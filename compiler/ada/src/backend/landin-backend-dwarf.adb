@@ -801,16 +801,20 @@ package body Landin.Backend.Dwarf is
          end loop;
          if With_Copies then
             for Copy in 1 .. Inline_Site_Count (Of_Unit, Item) loop
-               declare
-                  Scope : constant Scope_Id :=
-                    Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
-               begin
-                  Add_Scope_Path (Scope);
-                  Groups.Reference
-                    ((if Group_Indices.Contains (Scope)
-                      then Group_Indices.Element (Scope) else 1)).Inlines
-                    .Append (Copy);
-               end;
+               --  D4540: a copy made inside another is described inside
+               --  that one's.
+               if Nth_Inline_Site (Of_Unit, Item, Copy).Parent = Site then
+                  declare
+                     Scope : constant Scope_Id :=
+                       Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
+                  begin
+                     Add_Scope_Path (Scope);
+                     Groups.Reference
+                       ((if Group_Indices.Contains (Scope)
+                         then Group_Indices.Element (Scope) else 1)).Inlines
+                       .Append (Copy);
+                  end;
+               end if;
             end loop;
          end if;
          for Index in 2 .. Natural (Groups.Length) loop
@@ -844,10 +848,17 @@ package body Landin.Backend.Dwarf is
            (if Site = 0 then Item
             else Nth_Inline_Site (Of_Unit, Item, Site).Callee);
 
+         --  D4540: the copy made in Site's own code that Block is in or
+         --  nested in; zero for none.
+         function Inner_Copy (Block : Block_Id; Site : Natural) return Natural
+           is (Inline_Child_Of
+                 (Of_Unit, Item, Inlined_At (Of_Unit, Item, Block), Site));
+
          --  The address ranges of Item's blocks belonging to Site whose
          --  scope is inside Scope (any scope when Scope is No_Scope), each
          --  with the traps laid out after the body for them.  A lexical
-         --  block of Item's own holds the copies called inside it.
+         --  block holds the copies called inside it, and a copy those
+         --  made inside it (D4540).
          procedure Range_List
            (Name : String; Site : Natural; Scope : Scope_Id);
          procedure Range_List
@@ -870,14 +881,16 @@ package body Landin.Backend.Dwarf is
                        then Scope = Landin.Resolution.No_Scope
                          or else Debug_Locations.Within
                            (Meanings, Scope_Of (Of_Unit, Item, Block), Scope)
-                       else Site = 0
-                         and then Scope /= Landin.Resolution.No_Scope
-                         and then Debug_Locations.Within
-                           (Meanings,
-                            Nth_Inline_Site
-                              (Of_Unit, Item,
-                               Inlined_At (Of_Unit, Item, Block)).Scope,
-                            Scope))
+                       else Inner_Copy (Block, Site) /= 0
+                         and then
+                           (if Scope = Landin.Resolution.No_Scope
+                            then Site /= 0
+                            else Debug_Locations.Within
+                              (Meanings,
+                               Nth_Inline_Site
+                                 (Of_Unit, Item,
+                                  Inner_Copy (Block, Site)).Scope,
+                               Scope)))
                   then
                      US.Append (Ranges, HT & ".quad "
                        & L ("value", Item, Natural (Nth_Value
@@ -1374,7 +1387,7 @@ package body Landin.Backend.Dwarf is
             Range_List (Name, Site, Landin.Resolution.No_Scope);
             Coordinates (Copy.Call);
             Group_Scopes
-              (Item, Site, Signature_Root (Copy.Callee), Groups, False);
+              (Item, Site, Signature_Root (Copy.Callee), Groups, True);
             Lexical_Scope (Groups, 1, Site, Is_Root => True);
             U (0);
          end Inlined_Subroutine;

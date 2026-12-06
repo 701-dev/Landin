@@ -168,6 +168,20 @@ package body Landin.IR.Inlining is
       Plans : Expansion_Vectors.Vector;
       Changed : Boolean_Vectors.Vector;
       Any : Boolean := False;
+      --  D4540: copies are made in rounds.  The first considers every
+      --  direct call; each later one only the calls inside the copies the
+      --  round before it made, which are the copied bodies' own calls.
+      Round : Positive := 1;
+      --  Per item, the sites made before the last round: a block of a
+      --  later one is a copy that round made.
+      Fresh_From : Natural_Vectors.Vector;
+      --  Per item, what is left of its growth bound; set in the first
+      --  round, spent across all of them.
+      Budgets : Natural_Vectors.Vector;
+      --  Per item, the report's rows of every round, written in item order
+      --  once the rounds are done.
+      type Row_Lists is array (1 .. Items) of Copy_Vectors.Vector;
+      Rows : Row_Lists;
 
       function Held (Item : Item_Id) return Item_Record is
         (Into.Items.Element (Positive (Item)));
@@ -187,10 +201,12 @@ package body Landin.IR.Inlining is
 
       --  Whether lowering's by-value aggregate transport is what reached
       --  this parameter: an address of storage, a carrier kept in an
-      --  address slot, or D97's zero.
+      --  address slot, or D97's zero.  The storage may be reached through
+      --  an address, an `inout` parameter's or a field of what one names
+      --  (D4542): the copy copies from it there, as the routine's entry
+      --  copies from the address it is handed.
       function Is_Carrier (Item : Item_Id; Code : Instruction) return Boolean
-        is ((Code.Op = Storage_Address and then Code.Args = 0
-             and then Code.Destination.Kind /= Runtime_Address)
+        is ((Code.Op = Storage_Address and then Code.Args = 0)
             or else (Code.Op = Number and then Code.Number = 0
                      and then Code.Result = Landin.Types.Usize)
             or else (Code.Op = Load
@@ -290,6 +306,40 @@ package body Landin.IR.Inlining is
          end loop;
          return True;
       end Read_Only;
+
+      --  Whether a routine writes nothing but its own frame: no call, no
+      --  assembly, no store through an address or to module state, and
+      --  every whole-storage write to one of its own slots.  Nothing such
+      --  a routine's copy does can change storage its caller reaches.
+      function Writes_Own_Frame (Callee : Item_Id) return Boolean;
+      function Writes_Own_Frame (Callee : Item_Id) return Boolean is
+         Body_Of : constant Item_Record := Held (Callee);
+      begin
+         for V in 1 .. Body_Of.Values.Count loop
+            declare
+               Code : constant Instruction :=
+                 Into.Code.Element (Body_Of.Values.First + V);
+            begin
+               case Code.Op is
+                  when Call | Indirect_Call | Assembly | Store_Indirect
+                     | Store_Datum | Memory_Access =>
+                     return False;
+                  when Store_Field | Store_Element =>
+                     if Slot_Record_Of (Callee, Code.Slot).Addressed then
+                        return False;
+                     end if;
+                  when Copy_Array | Copy_Variant | Clear_Array | Fill_Array
+                     | Select_Variant | Store_Variant_Field =>
+                     if Code.Destination.Kind /= Frame_Slot then
+                        return False;
+                     end if;
+                  when others =>
+                     null;
+               end case;
+            end;
+         end loop;
+         return True;
+      end Writes_Own_Frame;
 
       --  The caller's slots something could write while a copy runs.  A
       --  frame slot is written from outside its own instructions only
@@ -663,8 +713,7 @@ package body Landin.IR.Inlining is
          then
             Refuse (Reports.No_Body);
             return;
-         elsif Body_Of.Inlines.Count /= 0
-           or else not Holds (Into, Signature)
+         elsif not Holds (Into, Signature)
            or else Signature_Uses_C_ABI (Into, Signature)
            or else Signature_Machine (Into, Signature)
              /= Landin.Machine.Ordinary
@@ -894,6 +943,22 @@ package body Landin.IR.Inlining is
                return Slot_Uses.Element (Positive (Status)) = 2 + Loads;
             end;
          end Failure_Test_Follows;
+         --  D4540: whether Callee is the routine of Site's copy or of
+         --  one Site's copy is nested in: copying it there again would
+         --  unroll a recursion one more level each round.
+         function On_Chain (Callee : Item_Id; Site : Natural) return Boolean;
+         function On_Chain (Callee : Item_Id; Site : Natural) return Boolean
+         is
+            Current : Natural := Site;
+         begin
+            while Current /= 0 loop
+               if Nth_Inline_Site (Into, Caller, Current).Callee = Callee then
+                  return True;
+               end if;
+               Current := Nth_Inline_Site (Into, Caller, Current).Parent;
+            end loop;
+            return False;
+         end On_Chain;
       begin
          for V in 1 .. Own.Values.Count loop
             declare
@@ -955,10 +1020,19 @@ package body Landin.IR.Inlining is
                      Callee : constant Item_Id := Code.Named;
                      Kind : Expansion := Kept;
                      Why : Reports.Copy_Reason := Reports.Copied;
+                     --  Whether this round decides the call: in the first
+                     --  every call, later only one in a copy just made.
+                     Open_Call : constant Boolean :=
+                       Code.Op = Call
+                       and then (Round = 1
+                                 or else Block.Inlined
+                                   > Fresh_From.Element (Positive (Caller)));
                   begin
-                     if Code.Op = Call then
+                     if Open_Call then
                         Why :=
-                          (if Callee = Caller then Reports.Recursive
+                          (if Callee = Caller
+                             or else On_Chain (Callee, Block.Inlined)
+                           then Reports.Recursive
                            elsif not Callees.Element (Positive (Callee))
                                        .Eligible
                            then Callees.Element (Positive (Callee)).Why
@@ -967,7 +1041,7 @@ package body Landin.IR.Inlining is
                            then Reports.Arguments
                            else Reports.Copied);
                      end if;
-                     if Code.Op = Call and then Why = Reports.Copied then
+                     if Open_Call and then Why = Reports.Copied then
                         Kind := Plain;
                         for A in 1 .. Code.Args loop
                            declare
@@ -995,6 +1069,27 @@ package body Landin.IR.Inlining is
                                 and then not Is_Carrier (Caller, Given)
                               then
                                  Kind := Kept;
+                              elsif (Parameter.Aggregate
+                                     or else Parameter.Array_Shape)
+                                and then Given.Op = Storage_Address
+                                and then Given.Destination.Kind
+                                  = Runtime_Address
+                                and then not
+                                  (Writes_Own_Frame (Callee)
+                                   and then Read_Only
+                                     (Callee,
+                                      Into.Parameters.Element
+                                        (Held (Callee).Parameters.First + A))
+                                   and then
+                                     (Parameter.Aggregate
+                                      or else (Given.Element_Field = 0
+                                               and then Given.Nested.Count
+                                                 = 0)))
+                              then
+                                 --  D4542: storage an address reaches is
+                                 --  read where it is, or the call stays
+                                 --  one, which reads it there itself.
+                                 Kind := Kept;
                               end if;
                            end;
                         end loop;
@@ -1017,7 +1112,7 @@ package body Landin.IR.Inlining is
                            Why := Reports.Crossing;
                         end if;
                      end if;
-                     if Code.Op = Call then
+                     if Open_Call then
                         Considered.Append
                           (Reports.Copy_Decision'
                              (Caller => Caller, Callee => Callee,
@@ -1028,7 +1123,11 @@ package body Landin.IR.Inlining is
                                  else Why),
                               Weight =>
                                 Callees.Element (Positive (Callee)).Weight,
-                              Depth => Code.Call_Depth));
+                              Depth => Code.Call_Depth,
+                              Within =>
+                                (if Block.Inlined = 0 then No_Item
+                                 else Nth_Inline_Site
+                                   (Into, Caller, Block.Inlined).Callee)));
                         if Kind /= Kept then
                            Found.Append
                              (Candidate'(Value => V, Depth => Code.Call_Depth,
@@ -1047,8 +1146,12 @@ package body Landin.IR.Inlining is
             end;
          end loop;
          Candidate_Order.Sort (Found);
+         if Round = 1 then
+            Budgets.Replace_Element
+              (Positive (Caller), Natural'Max (Growth_Floor, Weight));
+         end if;
          declare
-            Budget : Natural := Natural'Max (Growth_Floor, Weight);
+            Budget : Natural := Budgets.Element (Positive (Caller));
          begin
             for Chosen of Found loop
                if Chosen.Weight <= Budget then
@@ -1066,10 +1169,9 @@ package body Landin.IR.Inlining is
                   end;
                end if;
             end loop;
+            Budgets.Replace_Element (Positive (Caller), Budget);
          end;
-         for Decided of Considered loop
-            Reports.Append (Report, Decided);
-         end loop;
+         Rows (Positive (Caller)).Append (Considered);
       end Plan;
 
       New_Items : Item_Vectors.Vector;
@@ -1202,7 +1304,11 @@ package body Landin.IR.Inlining is
          --  an address slot, an address of one slot nothing can write, and
          --  nothing stored to it before the call, it is that slot when every
          --  address the address slot holds is the whole slot's (D3215), and
-         --  otherwise the address slot.
+         --  otherwise the address slot.  When the call was handed the whole
+         --  storage an address slot names -- an `inout` parameter, or the
+         --  storage an enclosing copy reads in place -- and the routine
+         --  writes nothing but its own frame, it is that address slot
+         --  (D4542): nothing the copy does can write what it reads.
          function Read_There (Call : Value_Id; A : Positive)
             return Slot_Id;
          function Read_There (Call : Value_Id; A : Positive)
@@ -1246,6 +1352,14 @@ package body Landin.IR.Inlining is
             then
                return No_Slot;
             elsif Producer.Op = Storage_Address
+              and then Producer.Destination.Kind = Runtime_Address
+              and then Producer.Args = 0
+              and then Producer.Element_Field = 0
+              and then Producer.Nested.Count = 0
+              and then Writes_Own_Frame (Code.Named)
+            then
+               return Producer.Destination.Address;
+            elsif Producer.Op = Storage_Address
               and then Producer.Destination.Kind = Frame_Slot
               and then Producer.Element_Field = 0
               and then Producer.Nested.Count = 0
@@ -1277,6 +1391,37 @@ package body Landin.IR.Inlining is
             return No_Slot;
          end Read_There;
 
+         --  D4542: a by-value struct the routine only reads, when the
+         --  routine writes nothing but its own frame and the call was handed
+         --  the address of storage, a field of a frame slot whose address
+         --  does not escape or of what an address reaches among them, that
+         --  Read_There does not read in place: nothing can write that
+         --  storage while the copy runs, so
+         --  the copy reads it there, through an address slot of its own
+         --  given the address the call was handed.
+         function Field_There (Call : Value_Id; A : Positive) return Boolean;
+         function Field_There (Call : Value_Id; A : Positive) return Boolean
+         is
+            Code : constant Instruction := Code_At (Caller, Call);
+            Parameter : constant Slot_Id := Into.Parameters.Element
+              (Held (Code.Named).Parameters.First + A);
+            Shaped : constant Slot_Record :=
+              Slot_Record_Of (Code.Named, Parameter);
+            Producer : constant Instruction :=
+              Code_At (Caller, Operand (Code, A));
+         begin
+            return Shaped.Aggregate and then not Shaped.Addressed
+              and then not (A = 1 and then Stores_Result (Code.Named))
+              and then Read_Only (Code.Named, Parameter)
+              and then Producer.Op = Storage_Address
+              and then (Producer.Destination.Kind = Runtime_Address
+                        or else (Producer.Destination.Kind = Frame_Slot
+                                 and then not Escapes.Element
+                                   (Positive (Producer.Destination.Slot))))
+              and then Producer.Args = 0
+              and then Writes_Own_Frame (Code.Named);
+         end Field_There;
+
          --  Whether the copy of a call names its A'th argument's storage
          --  itself, so that the address the call was handed has no other
          --  use: an argument read in place, an array copied from where it
@@ -1299,9 +1444,11 @@ package body Landin.IR.Inlining is
             if Producer.Op = Load then
                return Read_There (Call, A) /= No_Slot;
             elsif Producer.Op /= Storage_Address or else Producer.Args /= 0
-              or else Producer.Destination.Kind = Runtime_Address
             then
                return False;
+            elsif Producer.Destination.Kind = Runtime_Address then
+               return not (A = 1 and then Stores_Result (Code.Named))
+                 and then Read_There (Call, A) /= No_Slot;
             elsif A = 1 and then Stores_Result (Code.Named) then
                return not Slot_Record_Of
                  (Code.Named, Held (Code.Named).Returns_To).Aggregate;
@@ -1593,10 +1740,19 @@ package body Landin.IR.Inlining is
             In_Place : Slot_Ref_Vectors.Vector :=
               Slot_Ref_Vectors.To_Vector
                 (No_Slot, Ada.Containers.Count_Type (Body_Of.Slots.Count));
+            --  For each by-value parameter read as a field where an address
+            --  reaches it, through an address slot made for it (D4542).
+            Fields : Boolean_Vectors.Vector := Boolean_Vectors.To_Vector
+              (False, Ada.Containers.Count_Type (Body_Of.Slots.Count));
             Status : constant Slot_Id := Code.Slot;
             Success, Failure : Block_Id := No_Block;
             Kept_Result : Slot_Id := No_Slot;
             Continuation : Block_Id := No_Block;
+            --  This copy's site, and where a site of the routine's own
+            --  copies lands: under this one.
+            Own : Natural := 0;
+            function Moved (Inlined : Natural) return Natural is
+              (if Inlined = 0 then Own else Own + Inlined);
             --  Where each return copies a stored result, from and to.
             Result_From, Result_Into : Storage;
             Result_Field : Natural := 0;
@@ -1612,8 +1768,9 @@ package body Landin.IR.Inlining is
             --  through that address slot, as Landin.IR.In_Place reaches one.
             function Through (Slot : Slot_Id) return Boolean is
               (In_Place.Element (Positive (Slot)) /= No_Slot
-               and then Slot_Record_Of
-                 (Caller, In_Place.Element (Positive (Slot))).Addressed);
+               and then New_Slots.Element
+                 (Now.Slots.First
+                  + Positive (In_Place.Element (Positive (Slot)))).Addressed);
 
             function Copy_Of (Place : Storage) return Storage is
               (case Place.Kind is
@@ -1684,9 +1841,23 @@ package body Landin.IR.Inlining is
             end Prepare_Result;
          begin
             Site_Count := Site_Count + 1;
+            Own := Site_Count;
             New_Sites.Append
               (Inline_Site'(Callee => Callee, Call => Code.Site,
-                            Scope => Block.Scope));
+                            Scope => Block.Scope, Parent => Block.Inlined));
+            --  D4540: the routine's own copies come with it, nested under
+            --  this one, their order kept so a parent stays before its
+            --  children.
+            for K in 1 .. Body_Of.Inlines.Count loop
+               declare
+                  Sub : Inline_Site :=
+                    Into.Inline_Sites.Element (Body_Of.Inlines.First + K);
+               begin
+                  Sub.Parent := Moved (Sub.Parent);
+                  New_Sites.Append (Sub);
+               end;
+            end loop;
+            Site_Count := Site_Count + Body_Of.Inlines.Count;
             --  A by-value aggregate the routine only reads, given by the
             --  address of a caller slot nothing can write while the copy
             --  runs, is read there, as Landin.IR.In_Place would have the
@@ -1698,6 +1869,10 @@ package body Landin.IR.Inlining is
                     (Positive (Into.Parameters.Element
                        (Body_Of.Parameters.First + A)),
                      Read_There (Call, A));
+               elsif Field_There (Call, A) then
+                  Fields.Replace_Element
+                    (Positive (Into.Parameters.Element
+                       (Body_Of.Parameters.First + A)), True);
                end if;
             end loop;
             for S in 1 .. Body_Of.Slots.Count loop
@@ -1707,9 +1882,12 @@ package body Landin.IR.Inlining is
                begin
                   Made.Concrete_Evidence := No_Evidence;
                   Made.Home := No_Slot;
-                  Made.Inlined := Site_Count;
-                  Made.Origin := Slot_Id (S);
-                  if In_Place.Element (S) /= No_Slot then
+                  if Made.Inlined = 0 then
+                     Made.Origin := Slot_Id (S);
+                  end if;
+                  Made.Inlined := Moved (Made.Inlined);
+                  if In_Place.Element (S) /= No_Slot or else Fields.Element (S)
+                  then
                      --  Unused; the alias below names the parameter.
                      Made.Declaration := No_Declaration;
                   end if;
@@ -1722,8 +1900,10 @@ package body Landin.IR.Inlining is
                     Into.Aliases.Element (Body_Of.Aliases.First + A);
                begin
                   Made.Info.Place := Copy_Of (Made.Info.Place);
-                  Made.Inlined := Site_Count;
-                  Made.Origin := A;
+                  if Made.Inlined = 0 then
+                     Made.Origin := A;
+                  end if;
+                  Made.Inlined := Moved (Made.Inlined);
                   New_Aliases.Append (Made);
                end;
             end loop;
@@ -1749,7 +1929,7 @@ package body Landin.IR.Inlining is
                                     Field => 0,
                                     Initialized_On_Entry => False),
                            Path => (0, 0),
-                           Inlined => Site_Count,
+                           Inlined => Own,
                            Origin => 0,
                            Parameter => Slot_Id (S)));
                   end;
@@ -1769,6 +1949,17 @@ package body Landin.IR.Inlining is
                begin
                   if In_Place.Element (Positive (Parameter)) /= No_Slot then
                      null;
+                  elsif Fields.Element (Positive (Parameter)) then
+                     declare
+                        Carrier : constant Slot_Id := New_Slot
+                          (Address_Slot
+                             (Aggregate_Shape (Callee, Parameter), Code.Site));
+                     begin
+                        Store_Of
+                          (Carrier, Resolve (Given, Code.Site), Code.Site);
+                        In_Place.Replace_Element
+                          (Positive (Parameter), Carrier);
+                     end;
                   elsif (Shaped.Aggregate or else Shaped.Array_Shape)
                     and then not Shaped.Addressed
                   then
@@ -1903,7 +2094,7 @@ package body Landin.IR.Inlining is
                          (Body_Of.Blocks.First + Positive (From));
                   begin
                      Open (Block_Id (First_Copy + Order), Copied_Block.Scope,
-                           Copied_Block.Site, Site_Count);
+                           Copied_Block.Site, Moved (Copied_Block.Inlined));
                      for P in 1 .. Copied_Block.Values loop
                         declare
                            Original : constant Instruction :=
@@ -1989,7 +2180,7 @@ package body Landin.IR.Inlining is
             end loop;
 
             if Kind = Plain then
-               Open (Continuation, Block.Scope, Block.Site, 0);
+               Open (Continuation, Block.Scope, Block.Site, Block.Inlined);
                if Kept_Result /= No_Slot then
                   Waits.Replace_Element (Positive (Call), Kept_Result);
                end if;
@@ -2457,46 +2648,77 @@ package body Landin.IR.Inlining is
       end if;
       Callees := Callee_Vectors.To_Vector
         ((others => <>), Ada.Containers.Count_Type (Items));
-      Changed := Boolean_Vectors.To_Vector
-        (False, Ada.Containers.Count_Type (Items));
-      Plans := Expansion_Vectors.To_Vector (Kept, Into.Code.Length);
+      Fresh_From := Natural_Vectors.To_Vector
+        (0, Ada.Containers.Count_Type (Items));
+      Budgets := Natural_Vectors.To_Vector
+        (0, Ada.Containers.Count_Type (Items));
       Forward_Calls;
-      --  D3218: at size a forwarder's call is made a call of the routine
-      --  it forwards to, and nothing is copied.
-      if Objective = Landin.Optimization.Speed then
-         for I in 1 .. Items loop
-            Measure (Item_Id (I));
-         end loop;
-         for I in 1 .. Items loop
-            if Held (Item_Id (I)).Kind = Routine
-              and then not Held (Item_Id (I)).External
-              and then Held (Item_Id (I)).Blocks.Count > 0
-            then
-               Plan (Item_Id (I));
+      declare
+         Rewritten : Boolean := False;
+      begin
+         loop
+            Changed := Boolean_Vectors.To_Vector
+              (False, Ada.Containers.Count_Type (Items));
+            Plans := Expansion_Vectors.To_Vector (Kept, Into.Code.Length);
+            --  D3218: at size a forwarder's call is made a call of the
+            --  routine it forwards to, and nothing is copied.
+            if Objective = Landin.Optimization.Speed then
+               for I in 1 .. Items loop
+                  Measure (Item_Id (I));
+               end loop;
+               for I in 1 .. Items loop
+                  if Held (Item_Id (I)).Kind = Routine
+                    and then not Held (Item_Id (I)).External
+                    and then Held (Item_Id (I)).Blocks.Count > 0
+                  then
+                     Plan (Item_Id (I));
+                  end if;
+               end loop;
             end if;
+            exit when not Any;
+            Rewritten := True;
+            for I in 1 .. Items loop
+               Fresh_From.Replace_Element
+                 (I, Held (Item_Id (I)).Inlines.Count);
+            end loop;
+            New_Items.Clear;
+            New_Slots.Clear;
+            New_Blocks.Clear;
+            New_Code.Clear;
+            New_Args.Clear;
+            New_Aliases.Clear;
+            New_Sites.Clear;
+            New_Slots.Reserve_Capacity (Into.Slots.Length);
+            New_Blocks.Reserve_Capacity (Into.Blocks.Length);
+            New_Code.Reserve_Capacity (Into.Code.Length);
+            New_Args.Reserve_Capacity (Into.Operands.Length);
+            for I in 1 .. Items loop
+               if Changed.Element (I) then
+                  Expand_Item (Item_Id (I));
+               else
+                  Keep_Item (Item_Id (I));
+               end if;
+            end loop;
+            Into.Items.Move (New_Items);
+            Into.Slots.Move (New_Slots);
+            Into.Blocks.Move (New_Blocks);
+            Into.Code.Move (New_Code);
+            Into.Operands.Move (New_Args);
+            Into.Aliases.Move (New_Aliases);
+            Into.Inline_Sites.Move (New_Sites);
+            exit when Round = Copy_Rounds
+              or else Objective /= Landin.Optimization.Speed;
+            Round := Round + 1;
+            Any := False;
          end loop;
-      end if;
-      if not Any then
-         return;
-      end if;
-      New_Slots.Reserve_Capacity (Into.Slots.Length);
-      New_Blocks.Reserve_Capacity (Into.Blocks.Length);
-      New_Code.Reserve_Capacity (Into.Code.Length);
-      New_Args.Reserve_Capacity (Into.Operands.Length);
-      for I in 1 .. Items loop
-         if Changed.Element (I) then
-            Expand_Item (Item_Id (I));
-         else
-            Keep_Item (Item_Id (I));
+         for Each of Rows loop
+            for Decided of Each loop
+               Reports.Append (Report, Decided);
+            end loop;
+         end loop;
+         if Rewritten then
+            Verifier.Verify (Into, Facts);
          end if;
-      end loop;
-      Into.Items.Move (New_Items);
-      Into.Slots.Move (New_Slots);
-      Into.Blocks.Move (New_Blocks);
-      Into.Code.Move (New_Code);
-      Into.Operands.Move (New_Args);
-      Into.Aliases.Move (New_Aliases);
-      Into.Inline_Sites.Move (New_Sites);
-      Verifier.Verify (Into, Facts);
+      end;
    end Run_On_Verified;
 end Landin.IR.Inlining;

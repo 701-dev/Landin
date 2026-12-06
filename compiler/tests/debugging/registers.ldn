@@ -35,6 +35,26 @@ inline_outer: (start: i32) -> (result: i32) =
     result = inline_leaf(first) - first
 end inline_outer
 
+--  D4540 copies `nested_leaf` into the copy of `nested_middle` made in
+--  `nested_outer`: the first round copies `nested_middle` with its call,
+--  the next copies that call.  The stop inside is `nested_leaf`'s frame,
+--  inlined into `nested_middle`'s, inlined into `nested_outer`'s, each
+--  showing its own variables.
+nested_leaf: (part: i32) -> (tripled: i32) =
+    scaled: i32 = part * 3
+    tripled = scaled - 1
+end nested_leaf
+
+nested_middle: (base: i32) -> (total: i32) =
+    halfway: i32 = base + 2
+    total = nested_leaf(halfway) + halfway
+end nested_middle
+
+nested_outer: (start: i32) -> (result: i32) =
+    begun: i32 = start + 1
+    result = nested_middle(begun) - begun
+end nested_outer
+
 --  D339 copies `slice_count`, a loop, into `slice_outer`'s loop (D3216).
 --  The copy reads the slice in `slice_outer`'s own slot, which is split
 --  into registers (D3215), and the stop inside the copy reads `values`
@@ -75,9 +95,10 @@ public main: () -> (code: i32) =
     pick := register_pick
     inner := register_inner
     outer := inline_outer
+    nested := nested_outer
     slices := slice_outer
     lanes := register_lanes
     numbers: [3]i32 = [5, 1, 3]
     code = pick(40) + outer(1) - inner(1) + slices(numbers[0..<3]) - 3
-      + lanes(1) - 9
+           + nested(1) - 13 + lanes(1) - 9
 end main

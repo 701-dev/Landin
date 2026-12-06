@@ -2091,6 +2091,25 @@ package body Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Site : Positive) return Positive
      is (Element (Of_Unit, Item).Inlines.First + Site);
 
+   function Inline_Child_Of
+     (Of_Unit : Unit; Item : Item_Id; Site, Outer : Natural) return Natural
+   is
+      Current : Natural := Site;
+   begin
+      while Current /= 0 loop
+         declare
+            Parent : constant Natural :=
+              Nth_Inline_Site (Of_Unit, Item, Current).Parent;
+         begin
+            if Parent = Outer then
+               return Current;
+            end if;
+            Current := Parent;
+         end;
+      end loop;
+      return 0;
+   end Inline_Child_Of;
+
    function Inlined_At
      (Of_Unit : Unit; Item : Item_Id; Block : Block_Id) return Natural
      is (Of_Unit.Blocks.Element (Block_At (Of_Unit, Item, Block)).Inlined);

@@ -392,6 +392,19 @@ def register_transcript(lines: dict[str, int], pc: str = "0x401063",
                 f"#0  {leaf} (base=2) at {source}:{lines['leaf-ready']}\n"
                 f"#1  inline_outer (start=<optimized out>) at {source}:36\n"
                 f"#2  0x0000000000401161 in main () at {source}:47"),
+        section("register-nested-ready-line",
+                frame("nested_leaf", lines["nested-ready"])),
+        section("register-nested-ready-pc", "0x401140"),
+        "LANDIN-VALUE register-nested-ready.part=4",
+        "LANDIN-VALUE register-nested-ready.scaled=12",
+        section("register-nested-ready-caller",
+                f"#1  nested_middle (base=<optimized out>) at {source}:50"),
+        "LANDIN-VALUE register-nested-ready-caller.halfway=4",
+        section("register-nested-ready-backtrace",
+                f"#0  nested_leaf (part=4) at {source}:{lines['nested-ready']}\n"
+                f"#1  nested_middle (base=<optimized out>) at {source}:50\n"
+                f"#2  nested_outer (start=<optimized out>) at {source}:55\n"
+                f"#3  0x0000000000401161 in main () at {source}:89"),
         section("register-slice-ready-line",
                 frame("slice_count", lines["slice-ready"])),
         section("register-slice-ready-pc", "0x401200"),
@@ -445,6 +458,14 @@ class RegisterTranscriptTests(unittest.TestCase):
         transcript = register_transcript(self.lines).replace(
             "#0  inline_leaf (base=2)", "#0  inline_outer (start=1)")
         with self.assertRaisesRegex(ValueError, "leaf-ready backtrace"):
+            CHECK.check_register_transcript(transcript, self.lines)
+
+    def test_a_nested_copy_without_its_middle_frame_is_rejected(self) -> None:
+        transcript = register_transcript(self.lines).replace(
+            "#1  nested_middle (base=<optimized out>) at"
+            " compiler/tests/debugging/registers.ldn:50\n#2  nested_outer",
+            "#1  nested_outer")
+        with self.assertRaisesRegex(ValueError, "nested-ready backtrace"):
             CHECK.check_register_transcript(transcript, self.lines)
 
     def test_arm64_lanes_hold_the_vector_too(self) -> None:

@@ -2240,7 +2240,7 @@ images at `none` emit what they did.
 
 ### R16.61 — A copy's own leaf calls copied too
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The inliner copies one level: a body it copies keeps its own calls to
@@ -2261,6 +2261,41 @@ Exit evidence: k-nucleotide and random-next counted on x86-64 and arm64
 and timed on both hosts against the base; the build report naming a
 nested copy; a GDB and an LLDB stop inside a copy within a copy; no
 other combination over its own.
+
+Done: at `speed` the inliner copies in up to three rounds, each after the
+first considering only the calls inside the copies the round before made,
+by the same rules and within the caller's one growth bound, a routine
+with copies of its own copied with them and no recursion unrolled; each
+copy made inside another names it as its parent, so DWARF nests the
+inlined subroutine and CodeView's inline site is `within` the outer copy
+(D4540). The build report's `copies` rows now include the calls inside
+copies, each naming in `within` the routine whose copy it stands in
+(D4541): the stream's finding that `--build-report` never listed such a
+call is fixed by it. A routine that writes nothing but its own frame reads
+a by-value argument where its call was handed it, through an `inout`
+parameter's address or an address slot of the copy's own for a field;
+for any other routine such a call stays a call (D4542). Simplification
+carries a copy's parameter that its fold makes constant into the next copy
+(D4543), so `random.next`'s rotations become `rol`/`ror` through D1624
+with no change to a backend. On x86-64 at `speed` k-nucleotide falls from
+8,607.7 to 6,638.1 million instructions (−22.9%, cycles −13% to −15% on
+a loaded host), `random-next` from 175.0 to 69.0 million a rep (−60.6%,
+cycles −63%), `bits-ones-u64` from 128.0 to 88.0 million and the map
+operations by 9.5% to 15.1%; on arm64 under QEMU k-nucleotide from 884.9
+to 683.9 million (−22.7%), `random-next` from 212.0 to 118.0 million
+(−44.3%) and the map operations by 9.9% to 14.6%; timed on one of an
+arm64 host's big cores, medians of seven interleaved runs, k-nucleotide's
+cycles at the 2,500,000-line input fall 16.0% and `random-next`'s 50.7%. Of RV64's 612
+instruction counts 204 fall and none rises; Cortex-M0's 648 and every
+firmware image are unchanged, as are every image at `none` and `size`, so
+no board's hardware record moves. Hosted images at `speed` grow, x86-64's
+text by 3.3% for the library's data workloads and 4.5% for k-nucleotide,
+and compiling at `speed` takes 11% more instructions. GDB and LLDB stop
+inside `registers.ldn`'s `nested_leaf`, copied within `nested_middle`'s
+copy in `nested_outer`, and show all three frames with their variables.
+Found on the way: `activations.py` reading a backticked `compiler` as the
+directory, the defect `SR-2950` records, and `--emit ir` naming
+specialized routines `-`, merged into `SR-3051`.
 
 ### R16.62 — A trap site in a few bytes
 

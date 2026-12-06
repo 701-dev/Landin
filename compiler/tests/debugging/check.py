@@ -1504,6 +1504,15 @@ REGISTER_STOPS = {
                     "caller": "slice_outer",
                     "caller_values": {"total": 0},
                     "backtrace": ["slice_count", "slice_outer", "main"]},
+    #  D4540: inside `nested_leaf`'s copy within `nested_middle`'s copy in
+    #  `nested_outer`, two inlined frames above their caller's.
+    "nested-ready": {"function": "nested_leaf",
+                     "values": {"part": 4, "scaled": 12},
+                     "registers": [],
+                     "caller": "nested_middle",
+                     "caller_values": {"halfway": 4},
+                     "backtrace": ["nested_leaf", "nested_middle",
+                                   "nested_outer", "main"]},
     #  D4560: a [2]f64 held in a vector register past its last use, an
     #  XMM one on x86-64 and a V one on arm64 (D4720), which the lanes of
     #  VECTOR_TARGETS alone hold there and read (`vector`).  A float
@@ -1523,6 +1532,7 @@ REGISTER_LINES = {
                               "result = inner(picked)"),
     "inner-ready": source_line(REGISTER_SOURCE, "result = held + 1"),
     "leaf-ready": source_line(REGISTER_SOURCE, "total = doubled + 1"),
+    "nested-ready": source_line(REGISTER_SOURCE, "tripled = scaled - 1"),
     "slice-ready": source_line(REGISTER_SOURCE,
                                "if values[at] < limit"),
     "lanes-ready": source_line(REGISTER_SOURCE,

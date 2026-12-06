@@ -225,6 +225,7 @@ package body Landin.Build_Reports is
                  & """,""reason"":""" & Spelling (C.Reason) & """");
             Field ("weight", Landin.Targets.Byte_Count (C.Weight));
             Field ("loop_depth", Landin.Targets.Byte_Count (C.Depth));
+            Field ("within", Landin.Targets.Byte_Count (C.Within));
             Field ("source", Landin.Targets.Byte_Count (C.Site.Source));
             Field ("first", Landin.Targets.Byte_Count (C.Site.Where.First));
             Field ("last", Landin.Targets.Byte_Count (C.Site.Where.Last));

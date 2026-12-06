@@ -4354,10 +4354,18 @@ package Landin.IR is
    --  a copied slot or alias also names the one of the routine's own it
    --  copies.  Sites are one-based within their item.  None of this is an
    --  execution fact: what the copy does is its instructions.
+   --
+   --  D4540: a call inside a copy may be copied in turn.  Its site's
+   --  Parent is the site of the copy the call stood in, zero for a call of
+   --  the item's own, and its Scope is a scope of that copy's routine; a
+   --  parent's site always comes before its children's.  A debugger is
+   --  shown the chain: the inner copy is a frame of its routine called
+   --  from inside the outer copy's.
    type Inline_Site is record
       Callee : Item_Id := No_Item;
       Call   : Landin.Provenance.Origin := Landin.Provenance.No_Origin;
       Scope  : Scope_Id := Landin.Resolution.No_Scope;
+      Parent : Natural := 0;
    end record;
 
    function Inline_Site_Count (Of_Unit : Unit; Item : Item_Id) return Natural
@@ -4367,6 +4375,16 @@ package Landin.IR is
      (Of_Unit : Unit; Item : Item_Id; Site : Positive) return Inline_Site
      with Pre => Holds (Of_Unit, Item)
                  and then Site <= Inline_Site_Count (Of_Unit, Item);
+
+   --  The site on Site's chain of copies whose parent is Outer: Site
+   --  itself when Outer is its parent, an ancestor of it further in, and
+   --  zero when Site is not inside Outer's copy (or is Outer).  Outer zero
+   --  stands for the item's own code, inside which every site is.
+   function Inline_Child_Of
+     (Of_Unit : Unit; Item : Item_Id; Site, Outer : Natural) return Natural
+     with Pre => Holds (Of_Unit, Item)
+                 and then Site <= Inline_Site_Count (Of_Unit, Item)
+                 and then Outer <= Inline_Site_Count (Of_Unit, Item);
 
    --  Site's position among every item's sites, one-based and distinct
    --  across the unit, which names a copy where one numbering covers
