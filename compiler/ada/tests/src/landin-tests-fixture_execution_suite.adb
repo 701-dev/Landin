@@ -2183,6 +2183,116 @@ package body Landin.Tests.Fixture_Execution_Suite is
          Landin.Platform.No_Arguments, "getpid");
    end Hosted_Library_Links_And_Runs;
 
+   --  D4900: `--option=assembly_kernels=false` builds numeric/dense's
+   --  product from its ordinary Landin kernel alone.  The level 3 BLAS
+   --  test is built both ways at the lane's default level; on x86-64 and
+   --  arm64 the default's assembly holds the kernel's packed products,
+   --  SSE2's `mulpd` or NEON's `fmla`, and the switched-off build's holds
+   --  none, which refine never selects for the scalar kernel, and the
+   --  switched-off program passes its test.  On every other target both
+   --  builds are the ordinary kernel, which the fixture itself runs.
+   procedure Assembly_Kernels_Can_Be_Switched_Off
+     (Item : in out Landin.Testing.Context);
+
+   procedure Assembly_Kernels_Can_Be_Switched_Off
+     (Item : in out Landin.Testing.Context)
+   is
+      Host   : Landin.Platform.Native.Native_Filesystem;
+      Runner : Landin.Platform.Native.Tools.Native_Tool_Runner;
+      Found  : Catalogue;
+      Path   : constant String := "runtime/dense-blas-level-3-f64";
+      Arch   : constant Landin.Targets.Architecture :=
+        Landin.Targets.Architecture_Of (Lanes.Target);
+      Packed : constant String :=
+        (case Arch is
+           when Landin.Targets.X86_64 => ASCII.HT & "mulpd",
+           when Landin.Targets.Arm64 => ASCII.HT & "fmla",
+           when others => "");
+
+      --  Build the fixture's program as KIND, with the switch off when
+      --  OFF, into BUILT, and hand back whether it was built.
+      procedure Build
+        (Case_Item : Fixture; Built, Kind : String; Off : Boolean;
+         Ready : out Boolean);
+
+      procedure Build
+        (Case_Item : Fixture; Built, Kind : String; Off : Boolean;
+         Ready : out Boolean)
+      is
+         Args : Landin.Platform.Path_List;
+      begin
+         Args.Append ("compile");
+         Append_Module_Arguments (Case_Item, Fixture_Root, Args);
+         if Off then
+            Args.Append ("--option=assembly_kernels=false");
+         end if;
+         Args.Append ("--emit=" & Kind);
+         Args.Append ("-o");
+         Args.Append (Built);
+         if Lanes.Toolchain /= "" then
+            Args.Append ("--toolchain=" & Lanes.Toolchain);
+         end if;
+         Produce_Output
+           (Host, Runner, Refine_Path, Path & " [" & Kind
+            & (if Off then ", assembly_kernels=false" else "") & "]",
+            Built, Lane_Arguments (Args), Item, Ready);
+      end Build;
+
+      function Holds_Packed (Built : String) return Boolean;
+
+      function Holds_Packed (Built : String) return Boolean is
+         Text : Unbounded.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+      begin
+         Host.Read_File (Built, Text, Read);
+         Landin.Testing.Check
+           (Item, Read = Landin.Platform.Read_Ok,
+            Path & ": the assembly " & Built & " was read");
+         return Unbounded.Index (Text, Packed) > 0;
+      end Holds_Packed;
+   begin
+      Discover (Found, Fixture_Root, Host, Only => Path);
+      if Problem_Count (Found) /= 0 or else Count (Found) /= 1 then
+         Landin.Testing.Fail (Item, Path & ": the fixture was not found");
+         return;
+      end if;
+      declare
+         Case_Item : constant Fixture := Nth (Found, 1);
+         Base      : constant String :=
+           Output_Directory & "assembly-kernels";
+         Ready     : Boolean;
+         Ran       : Landin.Platform.Tool_Result;
+      begin
+         if Packed /= "" then
+            Build (Case_Item, Base & "-on.s", "asm", False, Ready);
+            if Ready then
+               Landin.Testing.Check
+                 (Item, Holds_Packed (Base & "-on.s"),
+                  Path & ": the default build holds the kernel's block");
+            end if;
+            Build (Case_Item, Base & "-off.s", "asm", True, Ready);
+            if Ready then
+               Landin.Testing.Check
+                 (Item, not Holds_Packed (Base & "-off.s"),
+                  Path & ": with assembly_kernels=false no block remains");
+            end if;
+         end if;
+         Build (Case_Item, Base & "-off", "exe", True, Ready);
+         if not Ready then
+            return;
+         end if;
+         Run_Program
+           (Runner, Base & "-off", Landin.Platform.No_Arguments, Ran,
+            Landin.Platform.Merged);
+         Landin.Testing.Check
+           (Item, Ran.Ended = Landin.Platform.Exited
+                    and then Ran.Exit_Code = Status (Case_Item),
+            Path & " with assembly_kernels=false returns"
+            & Integer'Image (Status (Case_Item)) & ASCII.LF
+            & Unbounded.To_String (Ran.Output));
+      end;
+   end Assembly_Kernels_Can_Be_Switched_Off;
+
    procedure Every_Positive_Fixture_Is_Emitted
      (Item : in out Landin.Testing.Context);
 
@@ -5684,6 +5794,10 @@ package body Landin.Tests.Fixture_Execution_Suite is
          Landin.Testing.Register
            (Into, "fixture execution", "hosted library links and runs",
             Hosted_Library_Links_And_Runs'Access);
+         Landin.Testing.Register
+           (Into, "fixture execution",
+            "the library's assembly kernels can be switched off",
+            Assembly_Kernels_Can_Be_Switched_Off'Access);
          Landin.Testing.Register
            (Into, "fixture execution", "every positive fixture is emitted",
             Every_Positive_Fixture_Is_Emitted'Access, Divided => True);

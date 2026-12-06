@@ -144,6 +144,538 @@ pack_columns: (item: type is math.floating, into: []mut item, b: matrix(item),
     end while
 end pack_columns
 
+--  The library's interim kernels in assembly, Q-767's answer (D4900):
+--  true, a kernel that has a straight-line block for the selected
+--  architecture and level runs it, and `--option=assembly_kernels=false`
+--  builds every such kernel from its ordinary Landin form alone.  Each
+--  block is removed once the ordinary form's code is measured within its
+--  stated margin of it.
+option assembly_kernels: bool = true
+
+--  Eight depth steps of the kernel's 4 by 2 block as one straight-line
+--  block for each level: SSE2 at the x86-64 baseline, AVX2 with fused
+--  multiply-add from `x86-64-v3`, and NEON on arm64, the ordinary loop
+--  alone on every other target and with `assembly_kernels` false.  `a`
+--  and `b` are the packed slivers' first step and `s` the eight sums,
+--  column 0's rows 0 to 3 and then column 1's, read and written back;
+--  inside the block the steps are summed in two or four interleaved
+--  partial sums, so its order is not the loop's.  R22.97 replaces the
+--  blocks with the product on vector arrays.
+fixed if assembly_kernels and compiler.arch == x86_64 and compiler.feature.fma then
+    chunk_steps: usize = 8
+    chunk_f64: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            vmovupd ({s}), %ymm0
+            vmovupd 32({s}), %ymm1
+            vxorpd %ymm2, %ymm2, %ymm2
+            vxorpd %ymm3, %ymm3, %ymm3
+            vxorpd %ymm4, %ymm4, %ymm4
+            vxorpd %ymm5, %ymm5, %ymm5
+            vxorpd %ymm6, %ymm6, %ymm6
+            vxorpd %ymm7, %ymm7, %ymm7
+            vmovupd 0({a}), %ymm8
+            vbroadcastsd 0({b}), %ymm9
+            vbroadcastsd 8({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm0
+            vfmadd231pd %ymm10, %ymm8, %ymm1
+            vmovupd 32({a}), %ymm8
+            vbroadcastsd 16({b}), %ymm9
+            vbroadcastsd 24({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm2
+            vfmadd231pd %ymm10, %ymm8, %ymm3
+            vmovupd 64({a}), %ymm8
+            vbroadcastsd 32({b}), %ymm9
+            vbroadcastsd 40({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm4
+            vfmadd231pd %ymm10, %ymm8, %ymm5
+            vmovupd 96({a}), %ymm8
+            vbroadcastsd 48({b}), %ymm9
+            vbroadcastsd 56({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm6
+            vfmadd231pd %ymm10, %ymm8, %ymm7
+            vmovupd 128({a}), %ymm8
+            vbroadcastsd 64({b}), %ymm9
+            vbroadcastsd 72({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm0
+            vfmadd231pd %ymm10, %ymm8, %ymm1
+            vmovupd 160({a}), %ymm8
+            vbroadcastsd 80({b}), %ymm9
+            vbroadcastsd 88({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm2
+            vfmadd231pd %ymm10, %ymm8, %ymm3
+            vmovupd 192({a}), %ymm8
+            vbroadcastsd 96({b}), %ymm9
+            vbroadcastsd 104({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm4
+            vfmadd231pd %ymm10, %ymm8, %ymm5
+            vmovupd 224({a}), %ymm8
+            vbroadcastsd 112({b}), %ymm9
+            vbroadcastsd 120({b}), %ymm10
+            vfmadd231pd %ymm9, %ymm8, %ymm6
+            vfmadd231pd %ymm10, %ymm8, %ymm7
+            vaddpd %ymm2, %ymm0, %ymm0
+            vaddpd %ymm6, %ymm4, %ymm4
+            vaddpd %ymm4, %ymm0, %ymm0
+            vaddpd %ymm3, %ymm1, %ymm1
+            vaddpd %ymm7, %ymm5, %ymm5
+            vaddpd %ymm5, %ymm1, %ymm1
+            vmovupd %ymm0, ({s})
+            vmovupd %ymm1, 32({s})
+            vzeroupper
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f64
+    chunk_f32: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            vmovups ({s}), %xmm0
+            vmovups 16({s}), %xmm1
+            vxorps %xmm2, %xmm2, %xmm2
+            vxorps %xmm3, %xmm3, %xmm3
+            vxorps %xmm4, %xmm4, %xmm4
+            vxorps %xmm5, %xmm5, %xmm5
+            vxorps %xmm6, %xmm6, %xmm6
+            vxorps %xmm7, %xmm7, %xmm7
+            vmovups 0({a}), %xmm8
+            vbroadcastss 0({b}), %xmm9
+            vbroadcastss 4({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm0
+            vfmadd231ps %xmm10, %xmm8, %xmm1
+            vmovups 16({a}), %xmm8
+            vbroadcastss 8({b}), %xmm9
+            vbroadcastss 12({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm2
+            vfmadd231ps %xmm10, %xmm8, %xmm3
+            vmovups 32({a}), %xmm8
+            vbroadcastss 16({b}), %xmm9
+            vbroadcastss 20({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm4
+            vfmadd231ps %xmm10, %xmm8, %xmm5
+            vmovups 48({a}), %xmm8
+            vbroadcastss 24({b}), %xmm9
+            vbroadcastss 28({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm6
+            vfmadd231ps %xmm10, %xmm8, %xmm7
+            vmovups 64({a}), %xmm8
+            vbroadcastss 32({b}), %xmm9
+            vbroadcastss 36({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm0
+            vfmadd231ps %xmm10, %xmm8, %xmm1
+            vmovups 80({a}), %xmm8
+            vbroadcastss 40({b}), %xmm9
+            vbroadcastss 44({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm2
+            vfmadd231ps %xmm10, %xmm8, %xmm3
+            vmovups 96({a}), %xmm8
+            vbroadcastss 48({b}), %xmm9
+            vbroadcastss 52({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm4
+            vfmadd231ps %xmm10, %xmm8, %xmm5
+            vmovups 112({a}), %xmm8
+            vbroadcastss 56({b}), %xmm9
+            vbroadcastss 60({b}), %xmm10
+            vfmadd231ps %xmm9, %xmm8, %xmm6
+            vfmadd231ps %xmm10, %xmm8, %xmm7
+            vaddps %xmm2, %xmm0, %xmm0
+            vaddps %xmm6, %xmm4, %xmm4
+            vaddps %xmm4, %xmm0, %xmm0
+            vaddps %xmm3, %xmm1, %xmm1
+            vaddps %xmm7, %xmm5, %xmm5
+            vaddps %xmm5, %xmm1, %xmm1
+            vmovups %xmm0, ({s})
+            vmovups %xmm1, 16({s})
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f32
+elsif assembly_kernels and compiler.arch == x86_64 then
+    chunk_steps: usize = 8
+    chunk_f64: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            movupd ({s}), %xmm0
+            movupd 16({s}), %xmm1
+            movupd 32({s}), %xmm2
+            movupd 48({s}), %xmm3
+            xorpd %xmm4, %xmm4
+            xorpd %xmm5, %xmm5
+            xorpd %xmm6, %xmm6
+            xorpd %xmm7, %xmm7
+            movupd 0({a}), %xmm8
+            movupd 16({a}), %xmm9
+            movsd 0({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 8({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm0
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm1
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm2
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm3
+            movupd 32({a}), %xmm8
+            movupd 48({a}), %xmm9
+            movsd 16({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 24({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm4
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm5
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm6
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm7
+            movupd 64({a}), %xmm8
+            movupd 80({a}), %xmm9
+            movsd 32({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 40({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm0
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm1
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm2
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm3
+            movupd 96({a}), %xmm8
+            movupd 112({a}), %xmm9
+            movsd 48({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 56({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm4
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm5
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm6
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm7
+            movupd 128({a}), %xmm8
+            movupd 144({a}), %xmm9
+            movsd 64({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 72({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm0
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm1
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm2
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm3
+            movupd 160({a}), %xmm8
+            movupd 176({a}), %xmm9
+            movsd 80({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 88({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm4
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm5
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm6
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm7
+            movupd 192({a}), %xmm8
+            movupd 208({a}), %xmm9
+            movsd 96({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 104({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm0
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm1
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm2
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm3
+            movupd 224({a}), %xmm8
+            movupd 240({a}), %xmm9
+            movsd 112({b}), %xmm10
+            unpcklpd %xmm10, %xmm10
+            movsd 120({b}), %xmm11
+            unpcklpd %xmm11, %xmm11
+            movapd %xmm8, %xmm12
+            mulpd %xmm10, %xmm12
+            addpd %xmm12, %xmm4
+            movapd %xmm9, %xmm13
+            mulpd %xmm10, %xmm13
+            addpd %xmm13, %xmm5
+            movapd %xmm8, %xmm14
+            mulpd %xmm11, %xmm14
+            addpd %xmm14, %xmm6
+            movapd %xmm9, %xmm15
+            mulpd %xmm11, %xmm15
+            addpd %xmm15, %xmm7
+            addpd %xmm4, %xmm0
+            addpd %xmm5, %xmm1
+            addpd %xmm6, %xmm2
+            addpd %xmm7, %xmm3
+            movupd %xmm0, ({s})
+            movupd %xmm1, 16({s})
+            movupd %xmm2, 32({s})
+            movupd %xmm3, 48({s})
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f64
+    chunk_f32: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            movups ({s}), %xmm0
+            movups 16({s}), %xmm1
+            xorps %xmm2, %xmm2
+            xorps %xmm3, %xmm3
+            movups 0({a}), %xmm8
+            movss 0({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 4({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm0
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm1
+            movups 16({a}), %xmm8
+            movss 8({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 12({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm2
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm3
+            movups 32({a}), %xmm8
+            movss 16({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 20({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm0
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm1
+            movups 48({a}), %xmm8
+            movss 24({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 28({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm2
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm3
+            movups 64({a}), %xmm8
+            movss 32({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 36({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm0
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm1
+            movups 80({a}), %xmm8
+            movss 40({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 44({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm2
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm3
+            movups 96({a}), %xmm8
+            movss 48({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 52({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm0
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm1
+            movups 112({a}), %xmm8
+            movss 56({b}), %xmm10
+            shufps $0, %xmm10, %xmm10
+            movss 60({b}), %xmm11
+            shufps $0, %xmm11, %xmm11
+            mulps %xmm8, %xmm10
+            addps %xmm10, %xmm2
+            mulps %xmm8, %xmm11
+            addps %xmm11, %xmm3
+            addps %xmm2, %xmm0
+            addps %xmm3, %xmm1
+            movups %xmm0, ({s})
+            movups %xmm1, 16({s})
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f32
+elsif assembly_kernels and compiler.arch == arm64 then
+    chunk_steps: usize = 8
+    chunk_f64: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            ldp q0, q1, [{s}]
+            ldp q2, q3, [{s}, #32]
+            movi v4.2d, #0
+            movi v5.2d, #0
+            movi v6.2d, #0
+            movi v7.2d, #0
+            ldp q16, q17, [{a}, #0]
+            ldr q18, [{b}, #0]
+            fmla v0.2d, v16.2d, v18.d[0]
+            fmla v1.2d, v17.2d, v18.d[0]
+            fmla v2.2d, v16.2d, v18.d[1]
+            fmla v3.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #32]
+            ldr q18, [{b}, #16]
+            fmla v4.2d, v16.2d, v18.d[0]
+            fmla v5.2d, v17.2d, v18.d[0]
+            fmla v6.2d, v16.2d, v18.d[1]
+            fmla v7.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #64]
+            ldr q18, [{b}, #32]
+            fmla v0.2d, v16.2d, v18.d[0]
+            fmla v1.2d, v17.2d, v18.d[0]
+            fmla v2.2d, v16.2d, v18.d[1]
+            fmla v3.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #96]
+            ldr q18, [{b}, #48]
+            fmla v4.2d, v16.2d, v18.d[0]
+            fmla v5.2d, v17.2d, v18.d[0]
+            fmla v6.2d, v16.2d, v18.d[1]
+            fmla v7.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #128]
+            ldr q18, [{b}, #64]
+            fmla v0.2d, v16.2d, v18.d[0]
+            fmla v1.2d, v17.2d, v18.d[0]
+            fmla v2.2d, v16.2d, v18.d[1]
+            fmla v3.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #160]
+            ldr q18, [{b}, #80]
+            fmla v4.2d, v16.2d, v18.d[0]
+            fmla v5.2d, v17.2d, v18.d[0]
+            fmla v6.2d, v16.2d, v18.d[1]
+            fmla v7.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #192]
+            ldr q18, [{b}, #96]
+            fmla v0.2d, v16.2d, v18.d[0]
+            fmla v1.2d, v17.2d, v18.d[0]
+            fmla v2.2d, v16.2d, v18.d[1]
+            fmla v3.2d, v17.2d, v18.d[1]
+            ldp q16, q17, [{a}, #224]
+            ldr q18, [{b}, #112]
+            fmla v4.2d, v16.2d, v18.d[0]
+            fmla v5.2d, v17.2d, v18.d[0]
+            fmla v6.2d, v16.2d, v18.d[1]
+            fmla v7.2d, v17.2d, v18.d[1]
+            fadd v0.2d, v0.2d, v4.2d
+            fadd v1.2d, v1.2d, v5.2d
+            fadd v2.2d, v2.2d, v6.2d
+            fadd v3.2d, v3.2d, v7.2d
+            stp q0, q1, [{s}]
+            stp q2, q3, [{s}, #32]
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f64
+    chunk_f32: (a: usize, b: usize, s: usize) -> none =
+        assembler.block("""
+            ldp q0, q1, [{s}]
+            movi v2.4s, #0
+            movi v3.4s, #0
+            movi v4.4s, #0
+            movi v5.4s, #0
+            movi v6.4s, #0
+            movi v7.4s, #0
+            ldr q16, [{a}, #0]
+            ldr d18, [{b}, #0]
+            fmla v0.4s, v16.4s, v18.s[0]
+            fmla v1.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #16]
+            ldr d18, [{b}, #8]
+            fmla v2.4s, v16.4s, v18.s[0]
+            fmla v3.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #32]
+            ldr d18, [{b}, #16]
+            fmla v4.4s, v16.4s, v18.s[0]
+            fmla v5.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #48]
+            ldr d18, [{b}, #24]
+            fmla v6.4s, v16.4s, v18.s[0]
+            fmla v7.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #64]
+            ldr d18, [{b}, #32]
+            fmla v0.4s, v16.4s, v18.s[0]
+            fmla v1.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #80]
+            ldr d18, [{b}, #40]
+            fmla v2.4s, v16.4s, v18.s[0]
+            fmla v3.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #96]
+            ldr d18, [{b}, #48]
+            fmla v4.4s, v16.4s, v18.s[0]
+            fmla v5.4s, v16.4s, v18.s[1]
+            ldr q16, [{a}, #112]
+            ldr d18, [{b}, #56]
+            fmla v6.4s, v16.4s, v18.s[0]
+            fmla v7.4s, v16.4s, v18.s[1]
+            fadd v0.4s, v0.4s, v2.4s
+            fadd v4.4s, v4.4s, v6.4s
+            fadd v0.4s, v0.4s, v4.4s
+            fadd v1.4s, v1.4s, v3.4s
+            fadd v5.4s, v5.4s, v7.4s
+            fadd v1.4s, v1.4s, v5.4s
+            stp q0, q1, [{s}]
+            """,
+                        in a: usize at general = a, in b: usize at general = b,
+                        in s: usize at general = s)
+    end chunk_f32
+else
+    chunk_steps: usize = 0
+    chunk_f64: (a: usize, b: usize, s: usize) -> none =
+        _ = a
+        _ = b
+        _ = s
+    end chunk_f64
+    chunk_f32: (a: usize, b: usize, s: usize) -> none =
+        _ = a
+        _ = b
+        _ = s
+    end chunk_f32
+end if
+
 --  The kernel: `alpha` times the product of the packed sliver of `a` at
 --  `at_a` and of `b` at `at_b`, over `depth`, added to the `height` by
 --  `width` block of `c` from (`row`, `column`).  The packing guarantees
@@ -164,7 +696,30 @@ kernel: (item: type is math.floating, packed: []mut item,
     unchecked begin
         mut pa := at_a
         mut pb := at_b
-        for p in 0..<depth do
+        mut done: usize = 0
+        if chunk_steps > 0 then
+            mut sums: [8]item = [zero, zero, zero, zero, zero, zero, zero, zero]
+            at_sums := usize(addr sums[0])
+            while done + chunk_steps <= depth do
+                if sizeof item == 8 then
+                    chunk_f64(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
+                else
+                    chunk_f32(usize(addr packed[pa]), usize(addr packed[pb]), at_sums)
+                end if
+                pa += register_rows * chunk_steps
+                pb += register_columns * chunk_steps
+                done += chunk_steps
+            end while
+            s00 = sums[0]
+            s10 = sums[1]
+            s20 = sums[2]
+            s30 = sums[3]
+            s01 = sums[4]
+            s11 = sums[5]
+            s21 = sums[6]
+            s31 = sums[7]
+        end if
+        for p in done..<depth do
             b0 := packed[pb]
             b1 := packed[pb + 1]
             a0 := packed[pa]
