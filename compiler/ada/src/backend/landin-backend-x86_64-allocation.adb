@@ -461,6 +461,49 @@ package body Landin.Backend.X86_64.Allocation is
       Position : Positive;
       Facts : Landin.Targets.Target_Facts) return Boolean;
 
+   --  D4708: whether Value is an unsigned integer division or remainder
+   --  by a constant power of two above one.
+   function Unsigned_Power_Division
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id) return Boolean;
+
+   function Unsigned_Power_Division
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id) return Boolean
+   is
+      Op : constant Landin.IR.Opcode := Landin.IR.Op_Of (Of_Unit, Item, Value);
+      Kind : constant Landin.Types.Type_Kind :=
+        Landin.IR.Result_Of (Of_Unit, Item, Value);
+   begin
+      if Op not in Landin.IR.Divide | Landin.IR.Remainder
+        or else Kind not in Landin.Types.Integer_Name
+        or else Landin.Types.Is_Signed (Landin.Types.Integer_Name (Kind))
+      then
+         return False;
+      end if;
+      declare
+         Divisor : constant Landin.IR.Value_Id :=
+           Landin.IR.Nth_Operand (Of_Unit, Item, Value, 2);
+         Magnitude : Landin.Types.Magnitude;
+      begin
+         if Landin.IR.Op_Of (Of_Unit, Item, Divisor) /= Landin.IR.Number
+           or else Landin.IR.Is_Negated (Of_Unit, Item, Divisor)
+         then
+            return False;
+         end if;
+         Magnitude := Landin.IR.Number_Of (Of_Unit, Item, Divisor);
+         if Magnitude < 2 then
+            return False;
+         end if;
+         while Magnitude mod 2 = 0 loop
+            Magnitude := Magnitude / 2;
+         end loop;
+         return Magnitude = 1;
+      end;
+   end Unsigned_Power_Division;
+
    function Takes_Immediate
      (Of_Unit : Landin.IR.Unit;
       Item : Landin.IR.Item_Id;
@@ -491,6 +534,11 @@ package body Landin.Backend.X86_64.Allocation is
             return Position = 2 and then Wide;
          when Landin.IR.Rotate_Left =>
             return Position = 2;
+         --  D4708: an unsigned division by a power of two is a shift and
+         --  its remainder a mask, each of an immediate.
+         when Landin.IR.Divide | Landin.IR.Remainder =>
+            return Position = 2
+              and then Unsigned_Power_Division (Of_Unit, Item, User);
          when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
             declare
                Amount : constant Landin.IR.Value_Id :=
@@ -711,7 +759,8 @@ package body Landin.Backend.X86_64.Allocation is
       declare
          Start_Data, Last_Data, Sequence_Data :
            Count_Buffers.Buffer (Value_Count);
-         Use_Data, Weight_Data : Count_Buffers.Buffer (Slot_Count);
+         Use_Data, Weight_Data, Ref_Depth_Data :
+           Count_Buffers.Buffer (Slot_Count);
          Block_Data : Block_Buffers.Buffer (Slot_Count);
          Across_Data, Eligible_Data, Parameter_Data, Alias_Data,
            Deferred_Data :
@@ -736,6 +785,8 @@ package body Landin.Backend.X86_64.Allocation is
          Sequence : Counts renames Sequence_Data.Data.all;
          Uses : Counts renames Use_Data.Data.all;
          Weights : Counts renames Weight_Data.Data.all;
+         --  D4703: the deepest loop nesting of each slot's references.
+         Ref_Depth : Counts renames Ref_Depth_Data.Data.all;
          First_Block : Blocks renames Block_Data.Data.all;
          Across_Blocks : Home_Mask renames Across_Data.Data.all;
          Eligible : Home_Mask renames Eligible_Data.Data.all;
@@ -897,6 +948,11 @@ package body Landin.Backend.X86_64.Allocation is
               | Landin.IR.Shift_Left
               | Landin.IR.Shift_Right | Landin.IR.Rotate_Left
               | Landin.IR.Pointer_Address | Landin.IR.Conversion
+              or else
+                (Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Divide
+                 and then Landin.IR.Result_Of (Of_Unit, Item, Value)
+                   in Landin.Types.Float_Name)
+              or else Unsigned_Power_Division (Of_Unit, Item, Value)
             then
                declare
                   Left : constant Positive := Positive
@@ -909,6 +965,30 @@ package body Landin.Backend.X86_64.Allocation is
             end if;
             return 0;
          end Inherited;
+
+         --  Whether User computes where Current, dying there, lives: the
+         --  operand it inherits (Inherited), or D4716 the right operand of
+         --  an integer addition or bitwise operation, which selection
+         --  computes with the left one into the right one's register.
+         function Continues
+           (User : Landin.IR.Value_Id; Current : Positive) return Boolean;
+         function Continues
+           (User : Landin.IR.Value_Id; Current : Positive) return Boolean is
+         begin
+            return Inherited (User) = Current
+              or else
+                (Landin.IR.Op_Of (Of_Unit, Item, User) in Landin.IR.Add
+                   | Landin.IR.Wrapping_Add | Landin.IR.Bitwise_And
+                   | Landin.IR.Bitwise_Or | Landin.IR.Bitwise_Xor
+                 and then Landin.IR.Result_Of (Of_Unit, Item, User)
+                   in Landin.Types.Integer_Name
+                 and then Landin.IR.Operand_Count (Of_Unit, Item, User) = 2
+                 and then Positive
+                   (Landin.IR.Nth_Operand (Of_Unit, Item, User, 2)) = Current
+                 and then Positive
+                   (Landin.IR.Nth_Operand (Of_Unit, Item, User, 1)) /= Current
+                 and then Lasts (Current) = Starts (Positive (User)));
+         end Continues;
 
          --  SysV preserves no XMM register across a call, so an XMM
          --  location must not hold anything a call lies strictly inside.
@@ -1121,6 +1201,33 @@ package body Landin.Backend.X86_64.Allocation is
                --  it, until the last is stored back into the slot.
                Chained (Current) := Slot;
                loop
+                  --  D4716: or until one the slot's next store stores and
+                  --  something reads after it, as D2157's value is: nothing
+                  --  loads the slot before that store, nothing loads or
+                  --  stores it from there to the value's last use, and no
+                  --  other slot's interval opens in the register before
+                  --  then, so nothing that works in the register begins
+                  --  while it holds the value for its uses.
+                  if Next /= Natural'Last and then Next < Lasts (Current)
+                    and then Positive (Landin.IR.Nth_Operand
+                      (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Next)),
+                       1)) = Current
+                    and then Loaded_After (Left) > Next
+                    --  No interval placed in the register opens before
+                    --  then: the slot's own may end at the store.
+                    and then Reserved_After
+                      (Upcoming (Register), Lasts (Current))
+                    and then
+                      (for all P in Next + 1 .. Lasts (Current) =>
+                         Landin.IR.Op_Of
+                           (Of_Unit, Item, Landin.IR.Value_Id (Sequence (P)))
+                           not in Landin.IR.Load | Landin.IR.Store
+                         or else Positive (Landin.IR.Slot_Of
+                           (Of_Unit, Item, Landin.IR.Value_Id (Sequence (P))))
+                           /= Slot)
+                  then
+                     return Slot;
+                  end if;
                   declare
                      User : constant Landin.IR.Value_Id :=
                        Landin.IR.Value_Id (Sequence (Lasts (Current)));
@@ -1129,7 +1236,7 @@ package body Landin.Backend.X86_64.Allocation is
                          = Landin.IR.Store
                        and then Positive
                          (Landin.IR.Slot_Of (Of_Unit, Item, User)) = Slot;
-                     if Inherited (User) /= Current
+                     if not Continues (User, Current)
                        or else Result.Value (Positive (User)).Kind /= Stack
                        or else Result.Value (Positive (User)).Address_Required
                        or else Landin.IR.Result_Of (Of_Unit, Item, User)
@@ -1161,9 +1268,9 @@ package body Landin.Backend.X86_64.Allocation is
                Current := Value;
                while Chained (Current) = Slot loop
                   Chained (Current) := 0;
-                  exit when Inherited
-                    (Landin.IR.Value_Id (Sequence (Lasts (Current))))
-                    /= Current;
+                  exit when not Continues
+                    (Landin.IR.Value_Id (Sequence (Lasts (Current))),
+                     Current);
                   Current := Sequence (Lasts (Current));
                end loop;
                return 0;
@@ -1182,7 +1289,9 @@ package body Landin.Backend.X86_64.Allocation is
             declare
                Slot : constant Positive := Slot_Read (Value);
             begin
-               if Result.Slot (Slot).Kind = GP
+               if (Result.Slot (Slot).Kind = GP
+                   or else (Result.Slot (Slot).Kind = SSE
+                            and then Float_Eligible (Value)))
                  and then (if Interval_Slots (Slot) /= 0
                            then Spans (Slot).Last
                            else Last_Use (Slot)) = Starts (Value)
@@ -1347,25 +1456,49 @@ package body Landin.Backend.X86_64.Allocation is
                  (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Store_At))));
                Held : Location renames Result.Slot (Slot);
             begin
-               if Interval_Slots (Slot) = 0 or else Held.Kind /= GP
+               if Interval_Slots (Slot) = 0
                  or else Landin.IR.Is_Address
                    (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
                  or else Spans (Slot).First <= Starts (Value)
                  or else Spans (Slot).First > Store_At
                  or else Spans (Slot).Last < Lasts (Value)
-                 or else not Reservations.Has_Element
-                   (Upcoming (Held.Register))
-                 or else Reservations.Element (Upcoming (Held.Register))
-                   /= Slot
-                 or else Busy_Until (Held.Register) > Position
-                 or else Value_Until (Held.Register) > Position
-                 or else Named (Held.Register)
-                 or else (Held.Register in Caller_Saved
-                          and then not Untouched
-                            (Held.Register, Position, Spans (Slot).First))
                then
                   return 0;
                end if;
+               case Held.Kind is
+                  when GP =>
+                     if not Reservations.Has_Element
+                         (Upcoming (Held.Register))
+                       or else Reservations.Element
+                         (Upcoming (Held.Register)) /= Slot
+                       or else Busy_Until (Held.Register) > Position
+                       or else Value_Until (Held.Register) > Position
+                       or else Named (Held.Register)
+                       or else (Held.Register in Caller_Saved
+                                and then not Untouched
+                                  (Held.Register, Position,
+                                   Spans (Slot).First))
+                     then
+                        return 0;
+                     end if;
+                  --  D4712: a float slot's XMM register likewise, for a
+                  --  float value every use of which reads one.
+                  when SSE =>
+                     if not Float_Eligible (Value)
+                       or else not Reservations.Has_Element
+                         (Upcoming_SSE (Held.Float_Register))
+                       or else Reservations.Element
+                         (Upcoming_SSE (Held.Float_Register)) /= Slot
+                       or else SSE_Busy_Until (Held.Float_Register)
+                         > Position
+                       or else SSE_Value_Until (Held.Float_Register)
+                         > Position
+                     then
+                        return 0;
+                     end if;
+                  when others =>
+                     return 0;
+               end case;
                for Which in 1 .. Landin.IR.Operand_Count
                  (Of_Unit, Item, Landin.IR.Value_Id (Value))
                loop
@@ -1375,8 +1508,11 @@ package body Landin.Backend.X86_64.Allocation is
                           (Of_Unit, Item, Landin.IR.Value_Id (Value),
                            Which)));
                   begin
-                     if Which > 1 and then Other.Kind = GP
-                       and then Other.Register = Held.Register
+                     if Which > 1 and then Other.Kind = Held.Kind
+                       and then
+                         (if Held.Kind = GP
+                          then Other.Register = Held.Register
+                          else Other.Float_Register = Held.Float_Register)
                      then
                         return 0;
                      end if;
@@ -1584,6 +1720,189 @@ package body Landin.Backend.X86_64.Allocation is
             end;
          end Float_Forwardable;
 
+         --  D4706: whether Register holds the right operand of a float
+         --  operation Float_Binary selects, which it computes where its
+         --  result lives only after moving the left one there: the result
+         --  is not offered that register, which would send it through
+         --  %xmm0 and back.
+         --  D4703: whether no block from a slot's first use to its last,
+         --  in layout order, lies in a loop deeper than its references.
+         function Within_Depth (Slot : Positive) return Boolean;
+         function Within_Depth (Slot : Positive) return Boolean is
+         begin
+            if Last_Use (Slot) - First_Use (Slot) > 4096 then
+               return False;
+            end if;
+            for Position in First_Use (Slot) .. Last_Use (Slot) loop
+               if Depth (Positive (Landin.IR.Block_Of
+                   (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Position)))))
+                 > Ref_Depth (Slot)
+               then
+                  return False;
+               end if;
+            end loop;
+            return True;
+         end Within_Depth;
+
+         --  D4714: whether Value is an unchecked integer narrowing whose
+         --  operand a general register holds, and nothing up to the
+         --  narrowing's last use, a few operations on in its block,
+         --  writes that register: no store to a slot held there, no
+         --  interval placed there opening, nothing touching it as
+         --  scratch.  The narrow value is then the register's low part,
+         --  which D2369's narrowing moves nothing into, and values made
+         --  meanwhile see the register busy.
+         function Narrows_In_Place (Value : Positive) return Boolean;
+         function Narrows_In_Place (Value : Positive) return Boolean is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Has_Assembly
+              or else Landin.IR.Op_Of (Of_Unit, Item, Id)
+                /= Landin.IR.Conversion
+              or else not Landin.IR.Is_Unchecked (Of_Unit, Item, Id)
+              or else Result.Value (Value).Address_Required
+              or else Lasts (Value) <= Starts (Value)
+              or else Lasts (Value) - Starts (Value) > 8
+              or else Landin.IR.Block_Of
+                (Of_Unit, Item,
+                 Landin.IR.Value_Id (Sequence (Lasts (Value))))
+                /= Landin.IR.Block_Of (Of_Unit, Item, Id)
+              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
+                not in Landin.Types.Integer_Name
+            then
+               return False;
+            end if;
+            declare
+               Source : constant Landin.IR.Value_Id :=
+                 Landin.IR.Nth_Operand (Of_Unit, Item, Id, 1);
+               Register : constant Register_Id :=
+                 Result.Value (Positive (Source)).Register;
+            begin
+               if Landin.IR.Result_Of (Of_Unit, Item, Source)
+                   not in Landin.Types.Integer_Name
+                 or else Result.Value (Positive (Source)).Kind /= GP
+                 or else Size_Of
+                   (Landin.IR.Result_Of (Of_Unit, Item, Id), Facts)
+                   >= Size_Of
+                     (Landin.IR.Result_Of (Of_Unit, Item, Source), Facts)
+                 or else not Reserved_After
+                   (Upcoming (Register), Lasts (Value))
+                 or else (Register in Caller_Saved
+                          and then not Untouched
+                            (Register, Starts (Value), Lasts (Value)))
+               then
+                  return False;
+               end if;
+               for Position in Starts (Value) + 1 .. Lasts (Value) - 1 loop
+                  declare
+                     Between : constant Landin.IR.Value_Id :=
+                       Landin.IR.Value_Id (Sequence (Position));
+                  begin
+                     if Landin.IR.Op_Of (Of_Unit, Item, Between)
+                       = Landin.IR.Store
+                       and then Result.Slot (Positive (Landin.IR.Slot_Of
+                         (Of_Unit, Item, Between))).Kind = GP
+                       and then Result.Slot (Positive (Landin.IR.Slot_Of
+                         (Of_Unit, Item, Between))).Register = Register
+                     then
+                        return False;
+                     end if;
+                  end;
+               end loop;
+               return True;
+            end;
+         end Narrows_In_Place;
+
+         --  D4715: whether a parameter slot of four bytes is held, all
+         --  through its interval, in a general register the entry moves it
+         --  into with a 32-bit move, which zero-extends it, and nothing in
+         --  the routine stores it: its register's upper half stays zero.
+         function Parameter_Extended (Slot : Positive) return Boolean is
+           (Parameter_Slot (Slot) and then not C_Entry
+            and then not Has_Assembly
+            and then Stores (Slot) = 0
+            and then Result.Slot (Slot).Kind = GP
+            and then Result.Slot (Slot).Size = Landin.Targets.Byte_4
+            and then Result.Slot (Slot).Register in Caller_Saved
+              | Saved_Register
+            and then
+              (Result.Slot (Slot).Register not in Caller_Saved
+               or else Arriving (Result.Slot (Slot).Register) /= Slot));
+
+         --  D4715: whether Value widens a load of such a parameter, read in
+         --  its register, to an unsigned integer of eight bytes while the
+         --  parameter still holds that register: the wide value is the
+         --  register as it is, which D2249's widening moves nothing into.
+         function Widens_In_Place (Value : Positive) return Boolean;
+         function Widens_In_Place (Value : Positive) return Boolean is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Landin.IR.Op_Of (Of_Unit, Item, Id) /= Landin.IR.Conversion
+              or else Result.Value (Value).Address_Required
+              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
+                not in Landin.Types.Integer_Name
+              or else Landin.Types.Is_Signed (Landin.Types.Integer_Name
+                (Landin.IR.Result_Of (Of_Unit, Item, Id)))
+              or else Size_Of (Landin.IR.Result_Of (Of_Unit, Item, Id), Facts)
+                /= Landin.Targets.Byte_8
+            then
+               return False;
+            end if;
+            declare
+               Source : constant Positive := Positive
+                 (Landin.IR.Nth_Operand (Of_Unit, Item, Id, 1));
+               Kind : constant Landin.Types.Type_Kind :=
+                 Landin.IR.Result_Of
+                   (Of_Unit, Item, Landin.IR.Value_Id (Source));
+            begin
+               if Landin.IR.Op_Of
+                   (Of_Unit, Item, Landin.IR.Value_Id (Source))
+                   /= Landin.IR.Load
+                 or else Kind not in Landin.Types.Integer_Name
+                 or else Landin.Types.Is_Signed
+                   (Landin.Types.Integer_Name (Kind))
+               then
+                  return False;
+               end if;
+               declare
+                  Slot : constant Positive := Slot_Read (Source);
+               begin
+                  return Parameter_Extended (Slot)
+                    and then Result.Value (Source).Kind = GP
+                    and then Result.Value (Source).Register
+                      = Result.Slot (Slot).Register
+                    and then Interval_Slots (Slot) /= 0
+                    and then Lasts (Value) <= Spans (Slot).Last;
+               end;
+            end;
+         end Widens_In_Place;
+
+         function Holds_Right
+           (Value : Positive; Register : SSE_Register) return Boolean;
+         function Holds_Right
+           (Value : Positive; Register : SSE_Register) return Boolean
+         is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Landin.IR.Op_Of (Of_Unit, Item, Id) not in Landin.IR.Add
+                 | Landin.IR.Subtract | Landin.IR.Multiply | Landin.IR.Divide
+              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
+                not in Landin.Types.Float_Name
+            then
+               return False;
+            end if;
+            declare
+               Right : Location renames Result.Value
+                 (Positive (Landin.IR.Nth_Operand (Of_Unit, Item, Id, 2)));
+               Left : Location renames Result.Value
+                 (Positive (Landin.IR.Nth_Operand (Of_Unit, Item, Id, 1)));
+            begin
+               return Right.Kind = SSE and then Right.Float_Register = Register
+                 and then not (Left.Kind = SSE
+                               and then Left.Float_Register = Register);
+            end;
+         end Holds_Right;
+
          procedure Pin (Place : Landin.IR.Storage) is
          begin
             case Place.Kind is
@@ -1614,6 +1933,10 @@ package body Landin.Backend.X86_64.Allocation is
             end if;
             Last_Use (Slot) := Natural'Max (Last_Use (Slot), At_Position);
             Uses (Slot) := Uses (Slot) + 1;
+            if Weighted then
+               Ref_Depth (Slot) := Natural'Max
+                 (Ref_Depth (Slot), Depth (Positive (Block)));
+            end if;
             Weights (Slot) :=
               (if Weights (Slot) > Natural'Last - Step
                then Natural'Last else Weights (Slot) + Step);
@@ -1907,9 +2230,22 @@ package body Landin.Backend.X86_64.Allocation is
          end if;
          --  A source alias is described through its storage's location
          --  wherever the alias is in scope, so that location must hold
-         --  throughout the routine.
+         --  throughout the routine.  D4702: one naming a whole scalar
+         --  slot, a copied parameter read in its caller's slot (D4701), is
+         --  described as that slot is, through its register where the
+         --  plan holds one.  D4718: nor does one reached through an
+         --  address its carrier is given each time round, a `for`
+         --  element of a slice, which no location describes, since the
+         --  carrier must have been refilled where a debugger stops
+         --  (Landin.Backend.Debug_Locations): its carrier may hold a
+         --  register.
          for Index in 1 .. Landin.IR.Source_Alias_Count (Of_Unit, Item) loop
-            Pin (Landin.IR.Nth_Source_Alias (Of_Unit, Item, Index).Place);
+            if not Landin.IR.Names_Scalar_Slot (Of_Unit, Item, Index)
+              and then not Landin.IR.Carried_Each_Time
+                (Of_Unit, Item, Index)
+            then
+               Pin (Landin.IR.Nth_Source_Alias (Of_Unit, Item, Index).Place);
+            end if;
          end loop;
          for Block_Index in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
             declare
@@ -2000,9 +2336,12 @@ package body Landin.Backend.X86_64.Allocation is
                      Lasts (Operand) := Natural'Max
                        (Lasts (Operand), Starts (Index));
                      Traffic := Traffic + 1;
+                     --  D4710: a square root reads its operand in an
+                     --  XMM register as well as in memory (D3195).
                      if Op not in Landin.IR.Store | Landin.IR.Leave
                        | Landin.IR.Add | Landin.IR.Subtract
                        | Landin.IR.Multiply | Landin.IR.Divide
+                       | Landin.IR.Square_Root
                        | Landin.IR.Equal_To | Landin.IR.Not_Equal_To
                        | Landin.IR.Less_Than | Landin.IR.Less_Or_Equal
                        | Landin.IR.Greater_Than
@@ -2183,9 +2522,28 @@ package body Landin.Backend.X86_64.Allocation is
          --  nothing else writes meanwhile, and the store moves nothing.
          --  One stored once with a value that dies there is left to the
          --  scan too, which offers it that register first.
+         --  D4703: so is one used in several blocks whose live interval
+         --  lies wholly between its first store and its last load, in the
+         --  order the blocks are laid out: every position it is live at
+         --  is inside the span, which the scan holds the register over,
+         --  so no path reaches a load from outside it.  A copied body's
+         --  parameter stored before the jump into the copy and read in
+         --  the copy's block is the case.  A span reaching into a loop
+         --  deeper than any of the slot's own references is left to the
+         --  placement's weighing, which would not hold a register there
+         --  for a slot that loop never reads.
          if not Has_Assembly then
             for Index in 1 .. Slot_Count loop
-               if Eligible (Index) and then not Across_Blocks (Index)
+               if Eligible (Index)
+                 and then
+                   (not Across_Blocks (Index)
+                    or else
+                      (Weighted
+                       and then not Landin.IR.Liveness.Is_Empty
+                         (Spans (Index))
+                       and then Spans (Index).First >= First_Use (Index)
+                       and then Spans (Index).Last <= Last_Use (Index)
+                       and then Within_Depth (Index)))
                  and then not Parameter_Slot (Index)
                  and then First_Use (Index) /= 0
                  and then Landin.IR.Op_Of
@@ -2454,10 +2812,29 @@ package body Landin.Backend.X86_64.Allocation is
                        or else Rewrites (Index, Left) /= 0
                      then
                         --  The slot's register, which the slot itself
-                        --  holds on through the store.
+                        --  holds on through the store; D4716's last value
+                        --  holds it on through its own last use, which
+                        --  may come after the slot's interval ends.
                         Place.Kind := GP;
                         Place.Register :=
                           Result.Slot (Chained (Index)).Register;
+                        Busy_Until (Place.Register) := Natural'Max
+                          (Busy_Until (Place.Register), Lasts (Index));
+                     elsif Widens_In_Place (Index) then
+                        --  D4715: the parameter's own register.
+                        Place.Kind := GP;
+                        Place.Register := Result.Value
+                          (Positive (Landin.IR.Nth_Operand
+                             (Of_Unit, Item, Value, 1))).Register;
+                     elsif Narrows_In_Place (Index) then
+                        --  D4714: the low part of the operand's register,
+                        --  which D2369's narrowing moves nothing into.
+                        Place.Kind := GP;
+                        Place.Register := Result.Value
+                          (Positive (Landin.IR.Nth_Operand
+                             (Of_Unit, Item, Value, 1))).Register;
+                        Busy_Until (Place.Register) := Natural'Max
+                          (Busy_Until (Place.Register), Lasts (Index));
                      elsif Overwrites (Index) /= 0
                        and then Result.Slot (Overwrites (Index)).Kind = GP
                        and then not Named
@@ -2475,7 +2852,10 @@ package body Landin.Backend.X86_64.Allocation is
                         Place.Kind := GP;
                         Place.Register :=
                           Result.Slot (Overwrites (Index)).Register;
-                     elsif Opens_At_Store (Index, Position) /= 0 then
+                     elsif Opens_At_Store (Index, Position) /= 0
+                       and then Result.Slot
+                         (Opens_At_Store (Index, Position)).Kind = GP
+                     then
                         Place.Kind := GP;
                         Place.Register :=
                           Result.Slot (Opens_At_Store (Index, Position))
@@ -2501,6 +2881,7 @@ package body Landin.Backend.X86_64.Allocation is
                         Place.Register := Result.Slot (Into).Register;
                         Busy_Until (Place.Register) := Lasts (Index);
                      elsif Released_By (Index) /= 0
+                       and then Result.Slot (Released_By (Index)).Kind = GP
                        and then Clear (Result.Slot (Released_By (Index))
                                          .Register, Position, Lasts (Index))
                      then
@@ -2554,6 +2935,31 @@ package body Landin.Backend.X86_64.Allocation is
                         Place.Kind := SSE;
                         Place.Float_Register :=
                           Result.Slot (Overwrites (Index)).Float_Register;
+                     elsif Opens_At_Store (Index, Position) /= 0
+                       and then Result.Slot
+                         (Opens_At_Store (Index, Position)).Kind = SSE
+                     then
+                        --  D4712: the register of the slot its store
+                        --  opens, as D2654 gives an integer.
+                        Place.Kind := SSE;
+                        Place.Float_Register := Result.Slot
+                          (Opens_At_Store (Index, Position)).Float_Register;
+                        SSE_Busy_Until (Place.Float_Register) := Natural'Max
+                          (SSE_Busy_Until (Place.Float_Register),
+                           Lasts (Index));
+                     elsif Released_By (Index) /= 0
+                       and then Result.Slot (Released_By (Index)).Kind = SSE
+                       and then Clear (Result.Slot (Released_By (Index))
+                                         .Float_Register,
+                                       Position, Lasts (Index))
+                     then
+                        --  D4712: the register of the slot this load
+                        --  reads for the last time, as for an integer.
+                        Place.Kind := SSE;
+                        Place.Float_Register := Result.Slot
+                          (Released_By (Index)).Float_Register;
+                        SSE_Busy_Until (Place.Float_Register) :=
+                          Lasts (Index);
                      elsif Left /= 0 and then Result.Value (Left).Kind = SSE
                        and then Clear (Result.Value (Left).Float_Register,
                                        Position, Lasts (Index))
@@ -2580,7 +2986,9 @@ package body Landin.Backend.X86_64.Allocation is
                      end if;
                      for Register in High_SSE loop
                         exit when Place.Kind = SSE;
-                        if Clear (Register, Position, Lasts (Index)) then
+                        if Clear (Register, Position, Lasts (Index))
+                          and then not Holds_Right (Index, Register)
+                        then
                            Place.Kind := SSE;
                            Place.Float_Register := Register;
                            SSE_Busy_Until (Register) := Lasts (Index);
@@ -2597,7 +3005,9 @@ package body Landin.Backend.X86_64.Allocation is
                           or else Calls_Through (Lasts (Index))
                             /= (if Position = 1 then 0
                                 else Calls_Through (Position - 1));
-                        if Clear (Register, Position, Lasts (Index)) then
+                        if Clear (Register, Position, Lasts (Index))
+                          and then not Holds_Right (Index, Register)
+                        then
                            Place.Kind := SSE;
                            Place.Float_Register := Register;
                            SSE_Busy_Until (Register) := Lasts (Index);
@@ -2640,9 +3050,11 @@ package body Landin.Backend.X86_64.Allocation is
             Result.Slot (Slot).Zero_Extended :=
               Allocate_GP and then not Has_Assembly
               and then Result.Slot (Slot).Kind = GP
-              and then Result.Slot (Slot).Size
-                in Landin.Targets.Byte_1 | Landin.Targets.Byte_2
-              and then not Parameter_Slot (Slot);
+              and then
+                ((Result.Slot (Slot).Size
+                    in Landin.Targets.Byte_1 | Landin.Targets.Byte_2
+                  and then not Parameter_Slot (Slot))
+                 or else Parameter_Extended (Slot));
          end loop;
          for Index in 1 .. Value_Count loop
             declare

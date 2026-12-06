@@ -2297,7 +2297,7 @@ combination over its own.
 
 ### R16.65 — Values kept out of the frame on the hosted backends
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The rest of `SR-2543` and the copies the hosted allocators leave:
@@ -2316,6 +2316,41 @@ measured. Takes `SR-2543`.
 Exit evidence: spectral-norm, n-body, fasta and pidigits counted on
 x86-64 and arm64 and timed on both hosts against the base; n-body's
 `sqrtsd` reading its register; no other combination over its own.
+
+Done: a copy reads a scalar argument it only reads in its caller's
+slot, looking through lowering's temporaries, and an unchanged variable
+is loaded again after a copy rather than carried in a slot (D4700,
+D4701, D4709); the copied parameter's alias is described through that
+slot's register (D4702), and a `for` element's carrier may hold one
+(D4718). x86-64 makes a float quotient in its own register and its
+square root reads its operand's (D4706, D4710), gives floats D2654's
+and D2157's registers (D4712), holds a short-lived slot of several
+blocks over a span (D4703), lets a rewrite chain pass a commutative
+right operand and end at a store read after (D4716), narrows and widens
+in place (D4705, D4714, D4715), converts a register-held integer where
+it is (D4707) and divides by a power of two in place (D4708); arm64
+makes a float in a dying operand's register (D4711); hosted
+simplification narrows `x & mask` without the mask and forwards a store
+through an address to the next load (D4704, D4717), and hoisting moves
+widening conversions (D4713). Instructions at speed, base 369fdbe13 with
+R16.60 merged: spectral-norm 1000 1,441.1 M to 1,121.1 M on x86-64
+(-22.2%) and 961.0 M to 801.0 M on arm64 (-16.6%); n-body 1,000,000
+892.0 M to 772.0 M (-13.5%) and 833.0 M to 773.0 M (-7.2%); fasta
+2,500,000 1,902.1 M to 1,818.7 M (-4.4%) and 1,979.4 M to 1,917.5 M
+(-3.1%); pidigits 2,290.5 M to 1,915.6 M at 2000 (-16.4%) and 453.0 M to
+420.3 M at 1000 (-7.2%). Cycles, medians of interleaved runs on one
+core: on a Cortex-X925 spectral-norm 3000 -41.5%, n-body 5,000,000
+-8.3%, fasta 10,000,000 -3.2% and pidigits 4000 +0.7% (spreads at most
+0.4%); on an EPYC 7302 at load 40, spectral-norm -19.2%, n-body -20.0%,
+fasta -8.5% and pidigits -9.6% (spreads up to 6%). n-body's `sqrtsd`
+reads `%xmm12`. Every output is identical. Of the other hosted
+workloads' 60 counts at size and speed on both targets, all fall or
+hold but four x86-64 `speed` ones: k-nucleotide +0.3%, `library-text`
++0.3% and the fibre and thread switch counts +0.4%. Left of `SR-2543`:
+loads through a reference parameter moved before a loop, a field the
+loop updates kept in a register, `core/regex`'s DFA locals,
+`text-parse-f64` at two placements, and a `for` element described
+through its carrier.
 
 ### R16.66 — The high half of a product as one instruction
 

@@ -2032,7 +2032,9 @@ package body Landin.Backend.RiscV is
       Reached_Data : Mark_Buffers.Buffer (Value_Count);
       Reached : Value_Marks renames Reached_Data.Data.all;
    begin
-      Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Use_Of);
+      Landin.Backend.Placement.Measure
+        (Of_Unit, Item, Speed, Use_Of,
+         Free_Carriers => not Landin.Targets.Is_Firmware (Facts));
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then

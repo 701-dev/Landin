@@ -541,11 +541,20 @@ would, or reading it where the caller keeps it when the routine only reads
 it and nothing can write that storage while the copy runs: in the slot
 itself when the caller kept only that whole slot's address for the call,
 dropping the address it no longer takes, so scalar replacement can split
-the slot (D3215) and describes the copied parameter by its pieces (D3217). A parameter the
+the slot (D3215) and describes the copied parameter by its pieces (D3217). A scalar
+parameter the routine only reads, given as a load of a caller slot that
+only its own loads and stores name, is read in that slot when no store of
+it lies between the load and the call: the copy cannot write it, so no copy
+of the argument is made, and the debugger describes the parameter through
+the slot's own location, a register where allocation holds one (D4701,
+D4702). A load of a temporary that lowering filled from such a slot earlier
+in the block, with neither stored since, reads that slot instead (D4709):
+`sum += f(i)` keeps `sum` and `i` in temporaries across its call. A parameter the
 caller passes as a constant is read as that constant, which is what lets
 simplification fold the copy. The copy's blocks come next in the item, its
 one return last, and the rest of the caller's block after them; values that
-crossed the call wait in slots, constants are made again, and the call's
+crossed the call wait in slots, constants and loads of such a slot that
+nothing stores up to their last use are made again (D4700), and the call's
 result is read from the copy's result slot. A routine that can fail is
 copied only at lowering's failure test after its call: its `fail` stores
 the atom into the call's status slot and jumps to the failing block, and
@@ -606,7 +615,12 @@ assembly block, whose text is opaque. A later load of a slot that nothing
 stored to in the block is not replaced by the first one, which would only
 stretch a value across code that has no register left for it, but it is
 numbered the same. Overwritten stores are dropped only between calls,
-because the debugger shows a caller's variables while its callee runs. The
+because the debugger shows a caller's variables while its callee runs.
+On hosted targets a load through an address slot right after a store
+through it, from the same address with nothing between that writes memory
+or calls, reads the stored value, and a load of an address slot that
+nothing uses goes (D4717); an unchecked narrowing of `x & mask`, where the
+mask keeps every bit the narrowing keeps, narrows `x` (D4704). The
 effects model treats reads, writes, calls, traps, control flow and required
 instruction adjacency conservatively for everything else. An unused result
 alone is not enough to delete an operation: a possible trap is observable.
@@ -737,8 +751,10 @@ invariant when it is an integer, bool or atom constant, or a load of a
 private slot that no block of the loop stores; a value is invariant when it
 is a float constant, or an operation over invariant operands that cannot
 trap, call or touch memory: bitwise, wrapping, compared or chosen integers,
-`unchecked` integer arithmetic, unsigned shifts, and float arithmetic, which
-never traps. An invariant number that something staying in the loop reads
+`unchecked` integer arithmetic, unsigned shifts, float arithmetic, which
+never traps, and a conversion that cannot trap and changes the
+representation, an integer to a float, an f32 to an f64 or an integer to a
+wider one holding every value of its type (D4713). An invariant number that something staying in the loop reads
 is made again at the end of the preheader, before its jump, and stored in a
 new private slot; the loop loads that slot where it made the value, and
 what made it there and nothing else reads is dropped. Nothing that moved
@@ -934,7 +950,24 @@ store is one `movss` or `movsd` from it (D3736). A slot loaded and stored in one
 only, which stores it before reading it, and not given a register for its
 interval, may still hold one from that store through its last use, as a
 value does; a float slot stored once whose value outlives its last use
-holds that value's XMM register, so the store moves nothing (D3738).
+holds that value's XMM register, so the store moves nothing (D3738). At
+speed so may a slot of several blocks whose live interval lies wholly
+between its first store and its last load, as a copied parameter stored
+before the jump into the copy does, unless the span reaches a loop deeper
+than the slot's own references (D4703). A float is made in the XMM
+register of a slot its store opens, or of a slot a load reads for the last
+time, as an integer is (D4712); a float operation's result is not given
+its right operand's register, the quotient is made in its own (D4706), and
+a square root reads its operand in a register (D4710). A chain of values
+each the next one's left operand, or the right one of an addition or
+bitwise operation, may end at the store that a value read after it stores,
+while nothing else reaches the slot or its register (D4716). An unchecked
+narrowing is its operand's register's low part, and a four-byte parameter
+moved in with `movl` and never stored is widened where it lies (D4714,
+D4715). A word a 32-bit load wrote is widened or converted to a float
+where it was loaded (D4705, D4707), and an unsigned division or remainder
+by a power of two is a shift or mask of an immediate in the result's
+register (D4708).
 
 Size holds a source variable it gives a register there for the whole
 routine, and gives single-block spans to compiler temporaries alone, so
@@ -942,8 +975,12 @@ every source variable's debugger location covers the routine. At speed a
 source variable's debugger location covers its interval and, after the
 interval's last position, the rest of that block until a value writes over
 the register, including the first address of that value. Address-observed,
-parameter-at-a-C-entry, result and C transport slots keep stack homes, and
-source debugger locations follow the allocation plan. Argument spills
+parameter-at-a-C-entry, result and C transport slots keep stack homes, as
+does the storage a source alias names, on every backend, except a whole
+scalar slot, described as the slot is (D4702), and on a hosted target the
+carrier a `for` element of a slice is reached through, which no location
+describes since each iteration fills it (D4718); source debugger
+locations follow the allocation plan. Argument spills
 preserve left-to-right evaluation across later control-flow expressions.
 
 The shared arm64 backend gives every routine an x29/x30 frame record and
@@ -969,7 +1006,10 @@ stored at that offset from the slot's register while nothing writes it,
 and the slot's interval reaches the last access; at speed a slot of one
 block stored once, whose value outlives it or is stored into another such
 slot too, takes the value's register at the store, so `bodies[i]`'s
-address is never copied (D4520). Declared assembly registers remain excluded, addressable
+address is never copied (D4520). A float operation, one instruction that
+reads its operands before it writes, may be made in a register held only
+by an operand dying there, so `dx := b.x - c.x` subtracts into dx's
+register (D4711). Declared assembly registers remain excluded, addressable
 values stay in storage, and CFI describes the saved registers. Native Landin
 calls use integer bit carriers, address-based aggregate copies and a
 separate w8 failure carrier. The Darwin C planner maps the same verified
