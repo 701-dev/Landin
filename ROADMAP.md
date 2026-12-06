@@ -2355,7 +2355,7 @@ Cortex-M levels; no other combination over its own.
 
 ### R16.71 — Counted loops over slices vectorized
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 After R16.53, a counted unit-stride loop over slices with no
