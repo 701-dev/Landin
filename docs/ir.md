@@ -410,17 +410,20 @@ else reaches it.
 An array is storage, read and written element by element, with one
 exception (D4560). Where the target and level hold an array of its size in
 one vector register, which `Landin.Targets.Levels.Vector_Bytes` answers
-(on x86-64 16 bytes at every level and 32 from `x86-64-v3`; no other
-family yet), lowering gives [0590]'s element-wise arithmetic on an array
-of fixed-width integer or float lanes as vector values: a `Load` of a
-vector slot reads the whole array as one value whose type is
-`Fixed_Array`, a `Broadcast` makes every lane a scalar operand, a
+(on x86-64 16 bytes at every level and 32 from `x86-64-v3`, on arm64 16
+bytes, D4720; no other family yet), lowering gives [0590]'s element-wise
+arithmetic on an array of fixed-width integer or float lanes as vector
+values: a `Load` of a vector slot reads the whole array as one value
+whose type is `Fixed_Array`, a `Broadcast` makes every lane a scalar
+operand, a
 `Lanewise` applies one scalar operation to every lane, and a `Store`
 writes the whole answer back. Each of these carries its lane count and
 lane type. A lanewise operation is a float add, subtract, multiply, divide
-or negation, or a wrapping add, subtract or multiply of integers; a
-checked integer operation keeps D209's loop, and so does every array whose
-size fills no vector register. Lanes are independent and round as the
+or negation, or a wrapping add, subtract or multiply of integers, a
+multiply only of lanes the level multiplies
+(`Landin.Targets.Levels.Multiplies_Lanes`); a checked integer operation
+keeps D209's loop, and so does every array whose size fills no vector
+register. Lanes are independent and round as the
 scalar operation rounds, so the values are the loop's to the bit. The
 verifier holds every vector operation to agreeing lane counts and types
 and keeps vectors out of every other instruction.
@@ -437,6 +440,49 @@ across blocks though not across a call, so a loop's sums need no frame
 cell. One element read at a run-time index or a taken address keeps the
 slot in its frame cell, which the whole loads and stores still read and
 write.
+
+At `speed`, on a hosted x86-64 or arm64 target, `Landin.IR.Loop_Vectors`
+then runs a counted loop over slices on a vector register's lanes (D4780).
+It makes three more forms, all at once in the copy of a loop: a
+`Load_Indirect` whose lanes are not zero reads that many adjacent
+elements at its address as one vector, and a `Store_Indirect` of a vector
+writes them; `Lanewise` also applies the bitwise operations, complement,
+an unsigned shift by one scalar amount, its second operand, and
+`Equal_To`, whose lanes are all ones where the two lanes are equal; and
+`Any_Lane` is a bool, true when some lane of a mask is not zero. A loop
+qualifies when its head compares a `usize` counter with a bound it never
+changes and its latch steps the counter by one, up or down. Each value of
+its body is uniform, the same for every iteration a vector covers or an
+element address that differs only by position, or one per lane, computed
+as the scalar operation computes it. A slot carried from one iteration to
+the next keeps the loop scalar, so no sum is reordered.
+
+The pass leaves the loop as it was and puts a copy before it. The
+preheader's jump goes to a chain of guards, each a block whose branch
+goes on or to the original loop's head: the loop runs, a vector's worth
+of iterations remain, every other stepped slot steps by one, each checked
+access is in bounds for every iteration the copy runs, the slice written
+does not start just past a slice read in the loop's direction, and, by
+D4781, no field the loop reads of storage whose address is taken lies in
+what is written. The last guard block broadcasts each invariant a lane
+operation reads into a vector slot of its own, and jumps to the copy's
+head, which runs on while the counter has not reached where the whole
+vectors end. The copy has a block for each block of the body, lane slots
+for the slots written with lane values, and a latch that steps the
+counter and each stepped slot by a vector. When it ends, or a search's
+lanes find a match, it jumps to the original head, and the original loop
+runs what remains. The copy's blocks and slots come after the routine's
+own, so no identity the routine had changes; layout then places them.
+
+```text
+preheader -> guard -> guard -> ... -> broadcasts -> copy head <-----+
+               |        |                           |    |          |
+               v        v                           |    v          |
+         original head <----------------------------+  copy body ---+
+             |   ^
+             v   |
+         original body: the tail, and every iteration when a guard fails
+```
 
 ## Calls, evidence and failure
 

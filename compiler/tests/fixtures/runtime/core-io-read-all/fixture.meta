@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: io.read_all appends all of core/io.memory's standard input to a text builder, read whole or three bytes at a time, into a buffer it fits with room, one it fits exactly, where a one-byte probe finds the end, and one a byte short, which reports mem.out_of_memory holding a prefix of the input; an empty input into an empty and a nonempty buffer appends nothing; a failed read is io_failed with the bytes before it kept; a growing builder over an arena doubles from nothing, and a second read at the end appends nothing
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 0790, 0800, 0900, 0940, 0960, 1030, 1290, 1680
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64

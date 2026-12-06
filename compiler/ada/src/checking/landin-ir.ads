@@ -385,10 +385,21 @@ package Landin.IR is
       --  Extract_Lane reads lane Lane_Index_Of of its operand as a scalar,
       --  and Insert_Lane gives back its first operand with that lane
       --  replaced by its second.  None of them can trap.
+      --
+      --  D4780: Landin.IR.Loop_Vectors also makes a Load_Indirect whose
+      --  Lanes are not zero, which reads that many adjacent elements at
+      --  its address as one vector, and a Store_Indirect of a vector,
+      --  which writes them; Lanewise's bitwise operations, complement,
+      --  unsigned shifts by one scalar amount, its second operand, and
+      --  Equal_To, whose lanes are all ones where the two lanes are equal
+      --  and zero elsewhere; and Any_Lane, a bool that is true when some
+      --  lane of its one operand, such a mask, is not zero.  Lowering
+      --  makes none of these.
       Broadcast,
       Lanewise,
       Extract_Lane,
       Insert_Lane,
+      Any_Lane,
       --  D338's branchless selection: its first operand, a bool, chooses
       --  the second when true and the third when false, both computed
       --  already.  Lowering never makes one; Landin.IR.If_Conversion
@@ -3257,7 +3268,8 @@ package Landin.IR is
    subtype Lane_Operation is Opcode
      with Static_Predicate => Lane_Operation in
        Negation | Multiply | Divide | Wrapping_Multiply | Add | Subtract
-       | Wrapping_Add | Wrapping_Subtract;
+       | Wrapping_Add | Wrapping_Subtract | Complement | Bitwise_And
+       | Bitwise_Xor | Bitwise_Or | Shift_Left | Shift_Right | Equal_To;
 
    function Truth_Of
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean

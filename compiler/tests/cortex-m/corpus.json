@@ -2467,6 +2467,14 @@
     "runtime/core-io-line-reader": {
       "mode": "execute"
     },
+    "runtime/core-io-read-all": {
+      "mode": "execute"
+    },
+    "runtime/core-map-at-or-insert": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "A populated map counted through map.at_or_insert and rebuilt, its entries appended to a list and ranked by sort.sort_by, beside a failure injector over an arena, is 55 to 57 KB of flash at none/off on Cortex-M0 and the M33 and 45 to 100 KB on the RV32 maps, where the selected profile has 32 KiB; Cortex-M0's size and speed images, 32.0 KB, and the M33's, 30.1 to 30.9 KB, fit and execute, and the M7 lane executes every profile. Each profile still attempts execution; runtime/library-shared-map runs the seeded empty map on Cortex-M0 and RV32; this image limit is not runtime evidence."
+    },
     "runtime/core-mem-allocators": {
       "mode": "execute"
     },
@@ -2768,6 +2776,11 @@
     },
     "runtime/core-zone-blocks": {
       "mode": "execute"
+    },
+    "runtime/counted-loops-on-lanes": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the many loops and their scalar references take the image to 47,272 bytes of flash, over the 32 KiB profile by 14,504: the Cortex-M0 backend at none gives every IR slot a frame home of its own. On RV32's lane none/off needs 101,836 bytes and size/off and size/auto 36,492. Each profile still attempts execution; on Cortex-M0 size/off, size/auto and speed/auto, and on RV32 speed/auto, fit and execute the whole fixture, its results checked; this image limit is not runtime evidence. The fixture is about D4780's hosted vector lanes, which no firmware target has."
     },
     "runtime/cstring-conversion-truncated-traps": {
       "mode": "restriction",
@@ -3678,6 +3691,13 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/example-correct-a-word": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse",
+      "reason": "Firmware has no standard input. runtime/core-io-read-all executes io.read_all over core/io.memory here."
     },
     "runtime/example-dice-and-cards": {
       "codes": [

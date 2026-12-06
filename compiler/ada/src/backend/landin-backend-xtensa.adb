@@ -3736,7 +3736,8 @@ package body Landin.Backend.Xtensa is
             end if;
             case Op is
                when Landin.IR.Broadcast | Landin.IR.Lanewise
-                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                   raise Landin.Compiler_Defect with
                     "a vector reached the Xtensa backend (D4560)";
                when Landin.IR.Assembly =>
@@ -5638,7 +5639,8 @@ package body Landin.Backend.Xtensa is
                begin
                   case Op is
                      when Landin.IR.Broadcast | Landin.IR.Lanewise
-                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane =>
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
                         raise Landin.Compiler_Defect with
                           "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>

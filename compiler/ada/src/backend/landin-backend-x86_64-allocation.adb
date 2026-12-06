@@ -1630,6 +1630,8 @@ package body Landin.Backend.X86_64.Allocation is
             return Op in Landin.IR.Load_Datum | Landin.IR.Load_Element
                        | Landin.IR.Load_Field | Landin.IR.Load_Indirect
                        | Landin.IR.Load
+              and then Landin.IR.Result_Of (Of_Unit, Item, Id)
+                /= Landin.Types.Fixed_Array
               and then (Op /= Landin.IR.Load
                         or else Result.Slot (Slot_Read (Value)).Kind = Stack)
               and then Forwardable (Value)
@@ -2406,7 +2408,8 @@ package body Landin.Backend.X86_64.Allocation is
                  (Landin.IR.Result_Of (Of_Unit, Item, Value)
                     = Landin.Types.Fixed_Array
                   and then Op in Landin.IR.Load | Landin.IR.Broadcast
-                    | Landin.IR.Lanewise | Landin.IR.Insert_Lane)
+                    | Landin.IR.Lanewise | Landin.IR.Insert_Lane
+                    | Landin.IR.Load_Indirect)
                  or else
                  (Landin.IR.Result_Of (Of_Unit, Item, Value)
                    in Landin.Types.Float_Name
@@ -2456,6 +2459,7 @@ package body Landin.Backend.X86_64.Allocation is
                        | Landin.IR.Greater_Or_Equal
                        | Landin.IR.Broadcast | Landin.IR.Lanewise
                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                       | Landin.IR.Any_Lane
                        and then not Stores_Operand (Op, Position)
                      then
                         Float_Eligible (Operand) := False;

@@ -270,13 +270,23 @@ what each selects.
   image is read for the instructions its level selects. A description's
   float unit is not a level and does change the ABI; `compiler.feature.fp`
   and `compiler.feature.fp_dp` read it (D615).
-- On x86-64 an array whose size is a vector register's, 16 bytes at every
-  level and 32 from `x86-64-v3`, of one fixed-width integer or float type,
-  is held in an XMM or YMM register, and its element-wise float arithmetic
-  and wrapping integer arithmetic are one vector instruction each, lane
-  for lane the element loop's results; checked integer arithmetic keeps
-  the loop (D4560). `x86-64-v3` writes them in the AVX2 forms. Every other
-  target, arm64 among them, keeps the loop.
+- An array whose size is a vector register's, of one fixed-width integer
+  or float type, is held in that register, and its element-wise float
+  arithmetic and wrapping integer arithmetic are one vector instruction
+  each, lane for lane the element loop's results; checked integer
+  arithmetic and a 64-bit lane's wrapping multiply keep the loop. On
+  x86-64 that is 16 bytes in an XMM register at every level and 32 in a
+  YMM register from `x86-64-v3`, which writes them in the AVX2 forms
+  (D4560); on arm64, 16 bytes in a NEON V register, never held across a
+  call (D4720). Every other target keeps the loop.
+- At `--optimize speed` on those targets a counted loop over slices runs
+  its iterations a vector at a time, behind run-time guards, with the
+  loop itself running the iterations left over and every iteration when a
+  guard fails: element-wise float arithmetic, wrapping, bitwise and
+  shifted integers, fills and copies, `core/big`'s limb shifts, and
+  searches that stop at the first element that matches (D4780-D4782).
+  A loop that carries a value from one iteration to the next, such as a
+  sum, stays scalar.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -953,7 +963,10 @@ injector as arguments, as providers.
   maps, trees, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
-  writable slots with `at` alongside copying `get`. `vec.append_bytes`,
+  writable slots with `at` alongside copying `get`. A map lends a key's
+  slot inserting the key with a given item when it is absent (D4441), and
+  appends its entries to a list, which the sorts then order (D4442).
+  `vec.append_bytes`,
   `text.append` and `text.format` accept the container's own bytes
   (D1122); `core/mem`'s `reserve_admit_copy` is the growth that copies them
   before the old block is released. An arena is an ordinary
@@ -975,7 +988,8 @@ injector as arguments, as providers.
   scalar return where the match begins, so the parts around it are
   zero-copy `utf8` views of the source (D945, D946). Beside them are a
   prefix and a suffix test, the last occurrence, a count of occurrences
-  without overlap and byte searches over `[]u8` (D3114); trimming Unicode's
+  without overlap, byte searches over `[]u8` (D3114) and byte equality
+  beside text's (D4443); trimming Unicode's
   White_Space, which `core/text` holds as 25 scalars the Unicode generator
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
@@ -985,7 +999,8 @@ injector as arguments, as providers.
   strings, decimals of every integer width and hexadecimal, aligned in a
   field, parts joined by a separator, a text with each occurrence
   replaced or repeated, and a text quoted as a Landin literal spells it,
-  which reads back as the text (D3117, D3118), and a `utf8_builder` takes only text, scalars and numbers, so it
+  which reads back as the text (D3117, D3118); it lends the room past
+  its bytes for a read to fill, as a list does (D4440). A `utf8_builder` takes only text, scalars and numbers, so it
   always holds UTF-8 and lends it as one `utf8` view with no scan (D948).
   `compiler.utf8_unvalidated` makes such a view of bytes valid by
   construction, admitted only inside `unchecked` (D949), and
@@ -1187,7 +1202,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 
 | concept | what it does | its fake |
 | --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
 | process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
 | directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
 | environment | lends the read-only environment | an environment over data |

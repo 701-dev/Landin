@@ -7466,8 +7466,8 @@ still open; [0590]'s operators on arrays are the form that exists.
 
 **Chosen:** where the target and level hold an array of its size in one
 vector register (`Landin.Targets.Levels.Vector_Bytes`: on x86-64 16 bytes
-at every level and 32 bytes from x86-64-v3, which has AVX2; no other
-family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
+at every level and 32 bytes from x86-64-v3, which has AVX2; on arm64 16
+bytes, D4720; no other family yet), [0590]'s arithmetic on an array of 2 to 32 unpacked lanes of
 one fixed-width integer type (`u8` to `i64`) or float is lowered as vector
 values rather than D209's loop: a whole load of each array operand from a
 vector slot, a broadcast of a scalar operand, one lanewise operation and a
@@ -7518,6 +7518,200 @@ default level, x86-64-v2 and x86-64-v3 and on every hosted target,
 lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
 and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
 which reads a `[2]f64` from its XMM register.
+
+### D4720 — arm64 holds a 16-byte array in a V register
+
+**The tour said** nothing. D4560 held an array of a vector register's
+size in XMM and YMM registers on x86-64 alone; arm64 kept D209's element
+loop, though every Armv8-A level has NEON's 32 V registers of 16 bytes.
+The explicit vector form D4560 names is still open, and nothing here
+presumes its design.
+
+**Chosen:** `Landin.Targets.Levels.Vector_Bytes` is 16 at `armv8-a` and
+`armv8.1-a`, so D4560's lowering and `Landin.IR.Vector_Slots` apply on
+every arm64 target, and which wrapping multiplies a level has is
+`Landin.Targets.Levels.Multiplies_Lanes`'s: arm64 multiplies 8-, 16- and
+32-bit lanes and, as x86-64, no 64-bit ones, whose multiply keeps the
+loop. The backend holds a vector value or slot whole in one of v18-v31
+over its live interval, as a float, but never across a call or an
+assembly block, and never in v8-v15: AAPCS64 keeps only their low halves
+across a call. A vector given no register has a 16-byte frame home, and
+a vector slot its cell, aligned only as its elements are; `ldr q` and
+`str q`, which need no alignment, move it, through v16 and v17,
+selection's float scratch. Selection writes `dup` for a broadcast, from
+a float's register or a scalar's bits in a general register; `fadd`,
+`fsub`, `fmul`, `fdiv` and `fneg` on `.2d` and `.4s`, and `add`, `sub`
+and `mul` on `.2d`, `.4s`, `.8h` and `.16b`, `mul` never on `.2d`, for a
+lanewise operation; for a lane read, `mov` of the element into a float's
+register, `umov` into a general one, zero-extended as a load of the
+element leaves it, or a load of the lane from the vector's home; and
+`mov` of the element (`ins`) for a lane written. Every one reads its
+operands before it writes its result, so a lanewise operation or a lane
+written may take over the register of a vector operand that dies there,
+which keeps an array literal's insertions in one register. DWARF's
+registers 64-95 are v0-v31 whole, so a vector slot held in one is
+described as that register, as a float in its low half already was, and
+GDB reads a `[2]f64` from it; CodeView numbers it from 180, q0. Measured
+on D4560's 4 by 2 kernel of `numeric/dense`'s product with `[2]f64` sums,
+20,000 rounds of 1,000 steps at `armv8-a` (QEMU's instruction count,
+refine's own code): 4,521.5 M instructions with D209's loops at `speed`
+and 581.4 M with V registers (−87.1%), 9,922.6 M and 981.7 M (−90.1%) at
+`size`, 6.4% under the scalar kernel's 621.4 M at `speed`; the `[4]f64`
+kernel, 32 bytes, is unchanged at 4,021.6 M; every checksum the same.
+
+**The alternatives:** v8-v15 for a vector across a call, its upper half
+saved around each call, which nothing measured needed; a 32-byte array
+in a pair of V registers, which doubles every selection, as D4560
+declined below x86-64-v3; `fmla`, which rounds once where [0590]'s `*`
+and `+` round twice; and `fmul` by element, folding a broadcast into the
+multiply that reads it, which keeps the bits and is left to a later item.
+
+**Pinned by** the runtime fixture `vector-lanes-in-registers` on
+linux-arm64, darwin-arm64, freebsd-arm64 and windows-arm64,
+`arm64 selection/arrays are held in V registers`, and the stop
+`lanes-ready` in `compiler/tests/debugging/registers.ldn`, which GDB on
+linux-arm64 and LLDB on darwin-arm64 read a `[2]f64` from its V register
+at, its values written as floats.
+
+### D4780 — A counted loop over slices runs on a vector register's lanes
+
+**The tour said** at [0590] that vector instructions are an optimisation,
+never needed for a correct result, and that nothing is reassociated; D4560
+and D4720 hold an array of a vector register's size in one, but a loop
+over slices, an `axpy`, a fill, a copy, a byte search or `core/big`'s limb
+shifts, still ran one element at a time. The explicit vector form D4560
+names is still open, and nothing here presumes its design.
+
+**Chosen:** at `speed`, on a hosted x86-64 or arm64 target,
+`Landin.IR.Loop_Vectors` gives a counted loop a vector copy in front of it.
+The loop qualifies when its head compares one `usize` slot, the counter,
+with a constant or a slot the loop never writes, and its one latch steps
+the counter by one: up while it is below the bound, down while it is
+above. Its body is at most twelve blocks with no loop of their own and no
+way in but the head. Every value of the body is uniform, the same in every
+iteration a vector covers or differing only by an element's position, or
+holds one value per lane. Uniform values are constants, slots the loop
+never writes, the counter, other `usize` slots stepped by an amount the
+loop never changes, read before their step, and an element address of a
+slice at one of those plus or minus a constant. Lane values are read
+through such an address or computed from lane values and uniform ones by
+an operation each lane computes as the scalar one does: float `+`, `-`,
+`*`, `/` and negation, wrapping integer arithmetic and an unchecked one,
+which cannot trap, the bitwise operations, complement, and an unsigned
+shift of lanes of two bytes or more by an amount the loop never changes. A
+slot written with lane values is written before it is read in every
+iteration and read nowhere else; it becomes a vector slot. An equality of
+integer lanes is a mask, and its one use is a branch out of the loop: a
+search. A branch on a uniform condition inside the body stays a branch.
+Anything else keeps the loop scalar: a call, any other memory access, a
+conversion, a checked integer operation on lanes, a comparison other than
+equality, and above all a slot carried from one iteration to the next,
+such as a sum, so nothing is reordered and no product and sum are fused.
+At most one slice is written, a search writes none and steps nothing but
+its counter, and a loop that writes nothing and does not search is left
+alone.
+
+The copy runs only when guards before it pass, and otherwise the original
+loop runs every iteration: the loop runs at all; at least one vector's
+worth of iterations remain; every other stepped slot steps by exactly one;
+each checked element access is in bounds over every iteration the copy
+will run; the slice written does not start just above a slice read, going
+up, or just below it, going down, by less than a vector, where an
+iteration would read what an earlier one in the same vector wrote; and
+D4781's fields lie outside what is written. Where the slice read and the
+slice written are one slice indexed by one slot, the distance is known at
+compile time: a load an earlier lane's store could reach keeps the loop
+scalar, and no guard is made. Then the copy runs whole vectors of
+iterations, each block of the body one block of lanes, its loads before
+its store as each iteration's are, and steps the counter and every
+stepped slot by a vector. Going down, lane zero is the last iteration's
+element. It leaves the counter and every stepped slot where the original
+loop goes on, which runs the iterations that remain: the tail. A
+search's copy leaves for the original loop as soon as any lane matches,
+without stepping, and that loop leaves at the first element that does, as
+it would have. No trap moves: the copy's accesses were shown in bounds,
+its operations cannot trap, and the checks of the original loop are its
+own. A lane is as wide as the level's widest vector register: 16 bytes on
+x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`.
+
+Measured with `perf stat`'s user instructions, base `4234d9e41` against
+this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
+M at `x86-64-v1` (−30.7%) and 9,221.7 M to 6,121.6 M at `x86-64-v3`
+(−33.6%), the limb shifts, copies, compares, differences and searches of
+`core/big` among the loops vectorized. `numeric/dense`'s `multiply_vector`
+of a 1,000 by 1,000 matrix laid out by columns, 2,000 times: 48,148.4 M
+to 20,452.5 M at `x86-64-v1` (−57.5%) and 9,943.0 M at `x86-64-v3`
+(−79.3%). A matrix laid out by rows takes the dot-product path, a sum
+carried across its loop, which stays scalar.
+
+**The alternatives:** reordering a reduction across lanes, which [0590]
+and D162 refuse, and contracting a product and a sum, which rounds once;
+a separate tail loop of its own, where the original loop already is one,
+and with it no code but the copy's; versioning on alignment, which
+x86-64's and arm64's unaligned moves make unnecessary; masked or gathered
+lanes for a branch on a lane condition, which neither SSE2 nor NEON has
+cheaply; a guard per store and load pair of a loop that writes two
+slices, left until a loop needs it; and loops of the RISC-V, Cortex-M and
+Xtensa targets, whose descriptions have no vector registers.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, run at every
+profile and at `x86-64-v2` and `x86-64-v3`, which checks every loop shape
+above against a loop that carries a value and so stays scalar, over every
+length around a vector's and slices of one array overlapping at every
+distance both ways, and `ir opt/counted loops run on vector lanes`.
+
+### D4781 — A field the loop reads, of storage whose address is taken, is guarded against its store
+
+**The tour said** nothing. D4780 reads a slot the loop never writes as
+invariant; but a slot whose address something takes, as a by-value
+parameter handed to a callee is, could be reached through that address by
+the loop's own store, and the original loop would then read the new value
+in the next iteration. `numeric/dense`'s vectors and matrices are such
+parameters, and the slices, steps and lengths their loops read are their
+fields.
+
+**Chosen:** such a read is invariant, and watched. For each one the copy's
+guards form the field's address and go on only when its bytes lie wholly
+below or wholly above the bytes the copy will store, so the store cannot
+reach it and every iteration reads what the first did. A search, which
+stores nothing, watches nothing.
+
+**The alternatives:** refusing the loop, which left `multiply_vector`
+scalar; and assuming that no slice reaches a parameter's own storage,
+which Landin does not promise.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
+`add_strided` reads its steps from parameters as `numeric/dense` does.
+
+### D4782 — x86-64 and arm64 select D4780's lanes
+
+**The tour said** nothing.
+
+**Chosen:** a vector read or written through an address is one unaligned
+move of the whole register: `movupd`, or `vmovupd` at `x86-64-v3`,
+through whatever address operand the access is given; `ldr q` and `str q` on arm64, through a register, or through a
+base and an unscaled index for byte lanes, since a `q` access scales by
+sixteen only. x86-64 writes `pand`, `por`, `pxor` and `pcmpeq` for the
+bitwise operations and equality masks, complement as an exclusive or with
+all ones made in the scratch register, and `psll` and `psrl` with the
+amount in the low quadword of the scratch register, or of the result's own
+home where the result has no register, since the scratch then computes
+it; an amount at or past the lane's width gives zero, as D13's shift
+does. `pmovmskb` and a test give Any_Lane's bool. arm64 writes `and`,
+`orr`, `eor` and `mvn` on `.16b`, `cmeq` on the lanes' arrangement, and
+`ushl` by the amount at most the lane's width, broadcast and negated for a
+right shift, since `ushl` reads only each count's low byte; `umaxv` and a
+comparison give Any_Lane's bool.
+
+**The alternatives:** an all-ones constant in `.rodata` for complement, a
+load where `pcmpeqd` makes it in one instruction; a second scratch
+register, which the allocator would have to give up everywhere; and
+`ptest`, which needs SSE4.1.
+
+**Pinned by** the runtime fixture `counted-loops-on-lanes` at
+`x86-64-v1`, `x86-64-v2` and `x86-64-v3` and on every arm64 target it
+runs on.
+
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and
@@ -50826,6 +51020,46 @@ stands.
 **The alternatives:** comparing `append_folded`'s results, which needs a buffer as long as each folding; simple folding, which leaves "ß" apart from "ss"; a caseless `find`, which full folding makes a search over a text that is not the source's bytes, and which no measured caller needs beside `(?i)`; and the ASCII form as the only one, which Jan declined on 2026-11-27, since Landin's text is Unicode.
 
 **Pinned by** `runtime/unicode-caseless`, `runtime/unicode-caseless-scalars-1` to `runtime/unicode-caseless-scalars-4`, which between them hold every scalar's comparisons with its mappings and its neighbour to the database's folding by digest, and `runtime/unicode-caseless-sequences`, which holds the canonical match among every NormalizationTest line's forms to D145 over the database.
+
+### D4440 — `io.read_all` reads a stream to its end into the caller's builder, through a lent room `core/text` gives as `core/vec` does
+
+**The tour said** nothing; [0600] makes text UTF-8 and `core/text`'s builder the place text is written, D356 lets a container grow by its own allocator, and `vec.spare_bytes` and `vec.extend_bytes` already lend a list's spare capacity to a read and count what it wrote.
+
+**Chosen:** `io.read_all(host, opened, into)` reads `opened` until a read returns zero and appends every byte to the `text.builder` `into`, failing `io_failed` for a failed read and `mem.out_of_memory` for a builder that cannot hold the input, the bytes read before either kept. It returns nothing: `text.length` says how much was read. Each read fills the room the builder has, which `text.spare_bytes(into, extra)` lends, making room by the builder's own policy when fewer than `extra` bytes are spare, and `text.extend_bytes(into, count)` counts as appended, failing `mem.out_of_bounds` past the room, so no byte is copied twice and a growing builder's doublings set the size of each read. A full builder is probed with a one-byte read on the stack: zero is the end, so a buffer the input fills exactly succeeds, and otherwise the byte is appended, which grows a growing builder and is `mem.out_of_memory` for one `over` a buffer. The allocator is the builder's, as every append's is, so the call takes no capability beyond the reader's.
+
+**The alternatives:** a chunk on the stack copied into the builder, as the k-nucleotide port and the first programs a newcomer wrote did, which copies every byte and puts a fixed, unstated block on a firmware stack; a list of bytes, `vec.list(u8)`, which `core/text`'s calls and `text.used` do not take; a count returned, which every caller would discard; and a generic input concept in `core/text` beside its `outlet`, which adds a concept where two calls mirror `core/vec`'s.
+
+**Pinned by** `runtime/core-io-read-all`, and `runtime/benchmark-game-k-nucleotide`, which reads its input so.
+
+### D4441 — `map.at_or_insert` lends the slot of a key, inserting it with a given item when it is absent
+
+**The tour said** nothing; D2034 gives `at` one meaning, a writable slot, and `map.at` fails `mem.not_found` for an absent key, so updating a count took a failure handler that inserted.
+
+**Chosen:** `map.at_or_insert(value, memory, wanted, initial)` returns `ptr mut item from value`: the present key's item, `initial` unused, or the item of the key just inserted with `initial`, as `insert` inserts it, at the end of the insertion order. A present key is found by one probe of its chain; an absent one by that probe and `insert`'s own, after which the new entry is the last of the walk, so its slot is read from the walk's tail without a third probe. The only failure is `insert`'s, `mem.out_of_memory`, with the map as it was. The name is `at`'s with what it adds, as D1032 names a second way to make a value by `over` and what it adds; the slot borrows the map as `at`'s does [0800].
+
+**The alternatives:** Rust's `entry` value with `or_insert`, which needs a value that holds a borrowed map between two calls; Python's `setdefault` and Zig's `getOrPutValue`, whose names say nothing a Landin reader knows; and an item computed only when absent, which needs a function value and a context for what `initial` already gives.
+
+**Pinned by** `runtime/core-map-at-or-insert`. The k-nucleotide port keeps `map.at` with an `insert` where it fails: inlined, `at_or_insert` copies its key and the allocator's handle a byte at a time on every call, 4.7 to 5.7% more instructions on RV64.
+
+### D4442 — A map's entries are appended to the caller's list, and ranked by the sorts there are
+
+**The tour said** nothing; D1957 makes a map `iter.iterable`, each item a `map.entry`, and `sort.sort_by` already orders a slice by a comparison given a context.
+
+**Chosen:** `map.append_entries(value, memory, into)` appends a copy of every entry to a `vec.list(map.entry(key, item))` in insertion order, reserving room for all of them first, so a refused allocation appends nothing. `vec.used` then lends them as a slice to sort or index, and `core/map` imports `core/vec`, which imports neither. Ranking a map's counts needs nothing more: `sort.sort_by` with a context the comparison ignores, or a program's own `cmp.ordered` conformance for its `map.entry` instance, which `sort.sort` takes, each a few lines and both measured on a newcomer's program. `core/sort` gains no call.
+
+**The alternatives:** a sorted copy of the entries made by `core/map`, which chooses the order for the caller; a sort by a key function, which `sort_by` covers given the comparison; a generic collection of any `iterable` into a list in `core/vec`, which no second caller needs yet; and a `sort_by` without a context, a second name for what a context the comparison ignores does.
+
+**Pinned by** `runtime/core-map-at-or-insert`.
+
+### D4443 — Byte equality is `text.equal_bytes`, beside `text.equal`
+
+**The tour said** nothing; D3114 puts a byte form over `[]u8` beside each of `core/text`'s searches, named for the bytes (`find_bytes`), and D1953 gives one idea one name. `cmp.compare(left, right) == cmp.equal` compared bytes, under no name with `equal` in it, so a newcomer who searched for `equal_bytes`, `bytes_equal` and `same_bytes` found nothing and wrote it by hand.
+
+**Chosen:** `text.equal_bytes(left, right)` says whether two `[]u8` are the same bytes, and `text.equal` is it over the two texts' encoded bytes. `cmp.compare` stays the order of two byte strings, and `[]u8`'s `cmp.equatable` evidence keeps its own routine, which no program calls by name.
+
+**The alternatives:** no call, leaving `cmp.compare`, which answers a different question under the name a reader looks for; `mem.equal`, where `core/mem`'s byte calls copy and find a byte rather than compare; and a name of `cmp`'s, which holds the evidence and the order but no call a program makes by name.
+
+**Pinned by** `runtime/core-io-read-all`, which compares what it read with it.
 
 ### D3236 — `core/encoding` holds the Encoding Standard's encodings as schemes, with the Chinese, Japanese and Korean ones in submodules
 

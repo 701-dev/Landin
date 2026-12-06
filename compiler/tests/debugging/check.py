@@ -220,9 +220,12 @@ NAMED_VALUES = ("parser->look.what",)
 
 
 def emit_value(lines: list[str], name: str, expression: str,
-               unsigned: bool = False) -> None:
+               unsigned: bool = False, plain: bool = False) -> None:
+    """Print expression's value: an integer's in decimal; with plain, as
+    GDB prints it, which a float's expectation needs, since `output/d` of
+    a float gives its bits."""
     lines.append(f'printf "LANDIN-VALUE {name}="')
-    if expression in NAMED_VALUES:
+    if expression in NAMED_VALUES or plain:
         lines.append(f"output {expression}")
     else:
         lines.append(f"output/{'u' if unsigned else 'd'} {expression}")
@@ -564,9 +567,9 @@ def register_gdb_script(start_commands: list[str],
         for name in lane_expects(expected, "registers"):
             emit_section(lines, f"{scope}-{name}-address",
                          [f"info address {name}"])
-        emit_values(lines, scope,
-                    tuple((name, name)
-                          for name in lane_expects(expected, "values")))
+        for name, value in lane_expects(expected, "values").items():
+            emit_value(lines, f"{scope}.{name}", name,
+                       plain=isinstance(value, float))
         if "caller" in expected:
             lines.append("up")
             emit_section(lines, scope + "-caller", ["frame"])
@@ -906,7 +909,18 @@ def check_parser_transcript(transcript: str,
             f"debugged parser program did not return 42: {inferior_exit!r}")
 
 
-def expect_value(transcript: str, name: str, value: int | str) -> None:
+def expect_value(transcript: str, name: str,
+                 value: int | float | str) -> None:
+    if isinstance(value, float):
+        #  A float as GDB prints it, `3` for 3.0.
+        reported = re.search(r"^LANDIN-VALUE " + re.escape(name) + "=(.*)$",
+                             transcript, re.M)
+        try:
+            same = reported is not None and float(reported[1]) == value
+        except ValueError:
+            same = False
+        require(same, f"GDB did not report {name}={value}")
+        return
     require(re.search(r"^LANDIN-VALUE " + re.escape(name) + "=" +
                       re.escape(str(value)) + r"$", transcript, re.M) is not None,
             f"GDB did not report {name}={value}")
@@ -1499,16 +1513,20 @@ REGISTER_STOPS = {
                      "caller_values": {"halfway": 4},
                      "backtrace": ["nested_leaf", "nested_middle",
                                    "nested_outer", "main"]},
-    #  D4560: a [2]f64 held in an XMM register past its last use, which
-    #  the x86-64 lane alone holds there and reads (`x86_64`).  GDB's
-    #  `output/d` of a double gives its bits: 3.0 and 6.0.
+    #  D4560: a [2]f64 held in a vector register past its last use, an
+    #  XMM one on x86-64 and a V one on arm64 (D4720), which the lanes of
+    #  VECTOR_TARGETS alone hold there and read (`vector`).  A float
+    #  value is compared as the debugger prints it.
     "lanes-ready": {"function": "register_lanes",
                     "values": {"seed": 1},
                     "registers": [],
-                    "x86_64": {"registers": ["sums"],
-                               "values": {"sums[0]": 0x4008000000000000,
-                                          "sums[1]": 0x4018000000000000}}},
+                    "vector": {"registers": ["sums"],
+                               "values": {"sums[0]": 3.0,
+                                          "sums[1]": 6.0}}},
 }
+#  The targets whose backend holds a [2]f64 in a vector register at its
+#  default level, of those whose debuggers these sessions drive.
+VECTOR_TARGETS = ("linux-x86-64", "linux-arm64", "darwin-arm64")
 REGISTER_LINES = {
     "pick-ready": source_line(REGISTER_SOURCE,
                               "result = inner(picked)"),
@@ -1522,14 +1540,24 @@ REGISTER_LINES = {
 }
 
 
-def lane_expects(expected: dict, key: str) -> list[str] | dict[str, int]:
-    """A stop's registers or values, with what only this lane's backend
-    holds there (D4560's vectors on x86-64)."""
-    extra = (expected.get("x86_64", {}).get(key)
-             if LANE["target"] == "linux-x86-64" else None)
+def lane_expects(expected: dict, key: str, target: str | None = None
+                 ) -> list[str] | dict[str, int]:
+    """A stop's registers or values on target, this lane's by default,
+    with what only its backend holds there (D4560's vectors)."""
+    extra = (expected.get("vector", {}).get(key)
+             if (target or LANE["target"]) in VECTOR_TARGETS else None)
     if isinstance(expected[key], dict):
         return {**expected[key], **(extra or {})}
     return [*expected[key], *(extra or [])]
+
+
+def lane_stops(target: str) -> dict[str, dict]:
+    """REGISTER_STOPS as target's debugger session expects them."""
+    return {stop: {**{key: value for key, value in expected.items()
+                      if key != "vector"},
+                   "registers": lane_expects(expected, "registers", target),
+                   "values": lane_expects(expected, "values", target)}
+            for stop, expected in REGISTER_STOPS.items()}
 CALLER_LINE = source_line(ODD_TEMPLATE, "code = debug_outer(")
 CALLER_COLUMN = next(line.index("debug_outer") + 1 for line in
                      ODD_TEMPLATE.read_text().splitlines()

@@ -281,7 +281,7 @@ package body Landin.IR.Verifier is
             when Binary_Kind   => 2,
             when Failure_Test  => 1,
             when Choose        => 3,
-            when Broadcast | Extract_Lane => 1,
+            when Broadcast | Extract_Lane | Any_Lane => 1,
             when Lanewise | Insert_Lane => 2,
             when Evidence_Function | Evidence_Self | Evidence_Parent => 1,
             when Storage_Address | Place_Address | Function_Address
@@ -300,7 +300,11 @@ package body Landin.IR.Verifier is
    --  such a slot and a lane extraction; no other instruction reads or
    --  makes one.  Every lane index is inside its vector, and a lanewise
    --  operation is one [0590] lifts to arrays of its lanes' type and
-   --  rounds or wraps as the scalar one does.
+   --  rounds or wraps as the scalar one does.  D4780 adds a vector read
+   --  or written whole through an address (Load_Indirect and
+   --  Store_Indirect with lanes), the bitwise operations, complement,
+   --  equality masks and unsigned shifts by one scalar amount of integer
+   --  lanes, and Any_Lane's bool over a mask of integer lanes.
    function Vector_Agrees
      (Of_Unit : Unit; Id : Item_Id; V : Value_Id) return Boolean;
 
@@ -338,7 +342,9 @@ package body Landin.IR.Verifier is
                   | Landin.Types.F64 => 8,
                when others => 0);
          Defines : constant Boolean :=
-           Op in Load | Broadcast | Lanewise | Insert_Lane;
+           Op in Load | Load_Indirect | Broadcast | Lanewise | Insert_Lane;
+         Integer_Lanes : constant Boolean :=
+           Lane in Landin.Types.Integer_Name;
       begin
          if Lane_Bytes = 0 or else Lanes * Lane_Bytes not in 16 | 32
            or else Defines
@@ -365,7 +371,28 @@ package body Landin.IR.Verifier is
                end;
             when Broadcast =>
                return Result_Of (Of_Unit, Id, Operand (1)) = Lane;
+            --  D4780: the address is an ordinary usize; Indirect_Fault
+            --  holds the lanes' type to what it reaches.
+            when Load_Indirect =>
+               return Count = 1
+                 and then Result_Of (Of_Unit, Id, Operand (1))
+                   = Landin.Types.Usize;
+            when Store_Indirect =>
+               return Count = 2
+                 and then Result_Of (Of_Unit, Id, Operand (1))
+                   = Landin.Types.Usize
+                 and then Same_Vector (Operand (2));
             when Lanewise =>
+               if Lane_Op_Of (Of_Unit, Id, V) in Shift_Left | Shift_Right
+               then
+                  --  An unsigned shift: each lane by the one amount.
+                  return Count = 2
+                    and then Integer_Lanes
+                    and then not Landin.Types.Is_Signed
+                      (Landin.Types.Integer_Name (Lane))
+                    and then Same_Vector (Operand (1))
+                    and then Result_Of (Of_Unit, Id, Operand (2)) = Lane;
+               end if;
                return (for all Index in 1 .. Count =>
                          Same_Vector (Operand (Index)))
                  and then
@@ -374,7 +401,12 @@ package body Landin.IR.Verifier is
                       in Add | Subtract | Multiply | Divide | Negation
                     else Lane_Op_Of (Of_Unit, Id, V)
                       in Wrapping_Add | Wrapping_Subtract
-                       | Wrapping_Multiply);
+                       | Wrapping_Multiply | Bitwise_And | Bitwise_Xor
+                       | Bitwise_Or | Complement | Equal_To);
+            when Any_Lane =>
+               return Count = 1 and then Integer_Lanes
+                 and then Result_Of (Of_Unit, Id, V) = Landin.Types.Bool
+                 and then Same_Vector (Operand (1));
             when Extract_Lane =>
                return Same_Vector (Operand (1))
                  and then Result_Of (Of_Unit, Id, V) = Lane
@@ -2582,10 +2614,14 @@ package body Landin.IR.Verifier is
          Scalar : constant Value_Id :=
            (if Op = Load_Indirect then Value
             else Nth_Operand (Of_Unit, Item, Value, 2));
+         --  D4780: a vector's lanes are what the address reaches.
+         Lanes : constant Natural := Lanes_Of (Of_Unit, Item, Value);
+         Element : constant Landin.Types.Type_Kind :=
+           (if Lanes > 0 then Lane_Type_Of (Of_Unit, Item, Value)
+            else Result_Of (Of_Unit, Item, Scalar));
       begin
          if Result_Of (Of_Unit, Item, Address) /= Landin.Types.Usize
-           or else Result_Of (Of_Unit, Item, Scalar)
-             not in Landin.Types.Scalar_Name
+           or else Element not in Landin.Types.Scalar_Name
          then
             return Result_Disagrees;
          elsif Signature_Of (Of_Unit, Item, Address) /= No_Signature
@@ -2604,8 +2640,7 @@ package body Landin.IR.Verifier is
             end if;
             declare
                Shape : constant Field_Shape :=
-                 (Element => Landin.Types.Scalar_Name
-                    (Result_Of (Of_Unit, Item, Scalar)),
+                 (Element => Landin.Types.Scalar_Name (Element),
                   Signature => Signature_Of (Of_Unit, Item, Scalar),
                   Atoms => Atom_Set_Of (Of_Unit, Item, Scalar),
                   Pointee => Pointee_Of (Of_Unit, Item, Scalar), others => <>);
@@ -2645,7 +2680,7 @@ package body Landin.IR.Verifier is
             Shape : constant Field_Shape :=
               Address_Shape (Of_Unit, Item, Witness);
          begin
-            if Result_Of (Of_Unit, Item, Scalar) /= Shape.Element then
+            if Element /= Shape.Element then
                return Result_Disagrees;
             elsif not Function_Metadata_Agrees
               (Shape.Signature, Signature_Of (Of_Unit, Item, Scalar))
@@ -7501,7 +7536,7 @@ package body Landin.IR.Verifier is
                                      then 1 else 0),
                                  when Lanewise =>
                                     (if Lane_Op_Of (Of_Unit, Id, V)
-                                          = Negation
+                                          in Negation | Complement
                                      then 1 else 2),
                                  when others => Wanted (Op));
                         begin

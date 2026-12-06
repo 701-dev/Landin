@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -2533,7 +2533,7 @@ Cortex-M levels; no other combination over its own.
 
 ### R16.71 — Counted loops over slices vectorized
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 After R16.53, a counted unit-stride loop over slices with no
@@ -2548,15 +2548,47 @@ SSE2 by hand; a C reference of the same loops, an upper bound, gives
 `axpy` 44% fewer instructions at x86-64-v1 and 71% at x86-64-v3 and a
 byte search 55%. Taken after R16.53.
 
-Exit evidence: pidigits and a `core/dense` matrix-vector product timed
+Exit evidence: pidigits and a `numeric/dense` matrix-vector product timed
 at both x86-64 levels and on arm64 against the base; runtime fixtures of
 overlapping slices, tails and early exits; no other combination over
 its own.
 
+Done: a counted loop over slices runs on a vector register's lanes at
+`speed` on hosted x86-64 and arm64 (D4780): `Landin.IR.Loop_Vectors`
+puts a copy of the loop in front of it, which runs whole vectors of
+iterations behind run-time guards, and the loop itself runs the tail and,
+when a guard fails, everything. Lanes cover float arithmetic, wrapping,
+bitwise and complemented integers, unsigned shifts by one amount, fills
+and copies, a body that branches on a condition the loop never changes,
+counting down as `core/big`'s `shift_left` does, `usize` indices stepped
+beside the counter, and searches that leave for the scalar loop when any
+lane matches, so it stops at the first. Slices that may overlap are
+tested at run time, or refused when one slice and one index say so at
+compile time; a field of storage whose address is taken, as `numeric/dense`
+reads its parameters', is guarded against the store (D4781). Nothing
+carried from one iteration to the next is vectorized, so no reduction is
+reordered and nothing is fused. The IR gained a vector `Load_Indirect`
+and `Store_Indirect`, bitwise, complement, shift and equality lanes and
+`Any_Lane`, which both backends select (D4782). Measured base `4234d9e41`
+against this: pidigits 4,000 takes 30.7% fewer instructions at
+`x86-64-v1`, 33.6% at `x86-64-v3` and 29.7% on arm64 (QEMU), and 34% less
+time at `x86-64-v3` (0.675 to 0.445 s) and 19.5% on arm64's Cortex-X925
+(0.383 to 0.308 s); `numeric/dense`'s `multiply_vector` of a 1,000 by 1,000
+matrix laid out by columns takes 57.5% fewer instructions at `x86-64-v1`,
+79.3% at `x86-64-v3` and 62.1% on arm64, and 71% less time at
+`x86-64-v3` (3.46 to 1.02 s) and 59% on arm64 (1.62 to 0.67 s). A
+matrix laid out by rows takes the dot-product path, a carried sum, and is
+unchanged. The x86-64 times are medians of seven interleaved runs pinned
+to one core of a loaded host, the arm64 ones of a quiet one; the
+`x86-64-v1` times were too noisy there to state. `runtime/counted-loops-on-lanes`
+checks every shape against a loop that stays scalar, at every profile
+and at `x86-64-v1` to `v3` and arm64. Speed images grow: `numeric/dense`'s
+workload's text by 6.5% to 7.1%, pidigits' by 3.9% to 5.4%. Nothing says
+yet which loops ran on lanes or why one stayed scalar: SR-3090.
 
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
-Status: planned
+Status: complete
 Depends on: R16.53
 
 R16.53 held an array of a vector register's size in XMM and YMM registers
@@ -2577,6 +2609,43 @@ darwin-arm64, freebsd-arm64 and windows-arm64 with its vector
 instructions read from the image; the R16.53 kernel's arm64 instructions
 before and after; a GDB and an LLDB stop showing a `[2]f64` in a V
 register; no other combination over its own.
+
+Done: arm64 holds an array of 16 bytes, of one fixed-width integer or
+float type, whole in a NEON V register (D4720): `armv8-a` and
+`armv8.1-a` now have a vector size of 16 bytes, so D4560's lowering and
+`Landin.IR.Vector_Slots` apply on every arm64 target, and which lane
+multiplies a level has is `Landin.Targets.Levels.Multiplies_Lanes`'s,
+8- to 32-bit lanes on arm64. The allocator holds vector values and slots
+in v18 to v31 as it holds floats, never across a call or an assembly
+block and never in v8 to v15, whose upper halves AAPCS64 does not keep;
+a lanewise operation or a lane written takes over a vector operand that
+dies at it, which keeps an array literal's insertions in one register.
+Selection writes `ldr q` and `str q`, `dup`, the `.2d`, `.4s`, `.8h` and
+`.16b` forms of `fadd`, `fsub`, `fmul`, `fdiv`, `fneg`, `add`, `sub` and
+`mul`, `umov` and `mov` of an element, every lane the loop's to the bit:
+`runtime/vector-lanes-in-registers` returns 42 on linux-arm64 under QEMU
+at none, size and speed, and its linux-arm64 and windows-arm64 images,
+and the darwin-arm64 and freebsd-arm64 assembly, carry 47 NEON lane
+instructions at size and 49 at speed. The GDB stop `lanes-ready` reads
+the `[2]f64` from `$v18` on linux-arm64, as it does from `$xmm8` on
+x86-64, and the stop's values are now written as the floats 3.0 and 6.0
+and compared as the debugger prints them, which settles `SR-2980`; the
+darwin-arm64 LLDB session reads them from `v18` as well on a Mac
+(`registers-speed-auto`, 34 checks), and reads an indexed path.
+D4560's 4 by 2 kernel with `[2]f64` sums runs 581.4 M instructions at
+`armv8-a` `speed`, from 4,521.5 M with D209's loops (87.1% fewer), and
+981.7 M at `size`, from 9,922.6 M (90.1% fewer), 6.4% under the scalar
+kernel's 621.4 M; checksums equal. No size workload's image moved on
+linux-arm64 or windows-arm64 at any level or profile, and every board
+image matches its hardware record.
+Of the positive and runtime corpus's 111,852 emissions at `none-off`,
+`size-auto` and `speed-auto` in both build modes on every target, 72
+changed, all on the four arm64 targets and in three fixtures,
+`r450-array-arithmetic-source`, `runtime/r450-array-float-order` and
+`runtime/vector-lanes-in-registers`, both runtime ones returning their
+status on linux-arm64; every other target's are the base's byte for
+byte, and the debug and release compilers emit alike.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -4327,7 +4396,8 @@ What a newcomer expects to find, written against the library R20 left: a
 mathematical basis broad enough that people in most fields need no
 foreign library first, float text, Unicode, encodings, locale formatting
 and regular expressions, bits and byte order, random draws, sockets by
-name, command-line arguments, text's everyday calls, the five programs
+name, command-line arguments, text's everyday calls, the calls a
+newcomer's first programs missed, the five programs
 the Benchmarks Game comparison lacks, and at the end a measured basis for the library's optimization
 with a continuous lane, as R16 has for code generation.
 
@@ -6808,6 +6878,74 @@ first boards run timed `armv8-a/speed-auto/pidigits` at 1.40 times the
 base on a GitHub arm64 runner, with the same instruction count, and on
 both core types of an arm64 host of the project's 0.99 and 1.00:
 placement, which the next run's timing passed.
+
+### R22.53 — What a newcomer's first programs missed
+
+Status: complete
+Depends on: R22.45
+
+Five puzzle programs written by someone new to the language, against the
+library R22.45 left, met three calls the library lacks and three it has
+but does not show. Missing: reading a whole stream into memory, which no
+module offers and `runtime/benchmark-game-k-nucleotide` copies in ten
+lines of its own; updating a map's entry or inserting it when absent,
+six lines and a discarded failure today, in that fixture and in a
+program counting what it reads; and a map's entries as a list to sort,
+about twenty lines of a struct, an ordering, a walk and a push. Present
+but not found: the `utf8` calls of `core/text` over input that arrives as
+`[]u8`, through `text.from_bytes`; a builder over a stack buffer as
+scratch for a conversion; and byte equality, which `cmp.compare` gives
+under no name with `equal` in it, where `text.equal` takes only `utf8`.
+
+This item adds the three calls, each as its neighbours are made: an
+allocator or a builder the caller passes, the failure atoms the module
+already has, and nothing kept. `sort_by` is tried for the ranking before
+anything is added to `core/sort`. It shows the present calls in an
+executed example, and decides whether byte equality is worth a call by
+the library's naming rules. The language frictions the same programs met,
+a struct literal refused for a generic parameter, `from` refused as a
+parameter's name and the set-up every program repeats, are register rows,
+not this item's.
+
+Leaves out: reading a stream into a list of lines, which `io.lines_over`
+walks without holding the input; a map sorted in place, since its order
+is insertion order and the list is the caller's.
+
+Exit evidence: a fixture for each new call with its edges (an empty
+stream, a stream that ends exactly at a bounded builder's end and one a
+byte past it, a failed read; a present and an absent key, an insertion
+that rebuilds the table, a reused removed slot; an empty map); the
+k-nucleotide fixture calling the new read and update in place of its
+copies, its output unchanged; an example in `examples.md` reading bytes
+and working on them through `text.from_bytes`; the new fixtures within
+the firmware lanes' 32 KiB and 20-second limits where they run there.
+
+Done: `io.read_all` reads a stream to its end into the caller's builder,
+each read filling the room `text.spare_bytes` lends and
+`text.extend_bytes` counts, as `core/vec` lends a list's (D4440);
+`map.at_or_insert` lends a key's slot, inserting it with a given item when
+absent (D4441); `map.append_entries` appends a map's entries to a list,
+and the sorts already there rank them, `sort_by` or a program's own order
+for its `map.entry`, so `core/sort` gained nothing (D4442); and byte
+equality is `text.equal_bytes` beside `text.equal` (D4443). The
+k-nucleotide, reverse-complement, regex-redux, `regex-redux-patterns` and
+`library-read-whole-file` fixtures call `io.read_all` in place of their
+own loops. k-nucleotide keeps `map.at` and `insert` for its counts:
+through `map.at_or_insert` it took 4.7 to 5.7% more instructions on RV64,
+since the inlined call copies its arguments a byte at a time (`SR-2340`, met again).
+`examples.md`'s "Correcting a misspelling" reads its input whole and works
+on it through `text.from_bytes`, the `utf8` calls and a builder over a
+stack buffer. On the newcomer's own programs, kept outside the repository,
+the new calls take day 1 from 69 lines of code to 57 and day 5 from 205 to
+193, each with its answers unchanged. The three language frictions are
+`SR-1979` and `SR-2173`, met again, and `SR-2920`; `SR-2223` took a
+cross target run without its emulator. `runtime/core-map-at-or-insert`, a populated map with a list and a sort,
+is past 32 KiB at `none/off` on Cortex-M0, the M33 and RV32 and at every
+profile on RV32, recorded as a selected-image limit as the other map
+fixtures' are; `runtime/core-io-read-all` runs on every firmware lane.
+The size and RV64 instruction baselines of the Linux-hosted targets are
+recorded, the three workloads that read their input a few KB larger and
+fewer instructions; Darwin's and FreeBSD's come from the batch's gate.
 
 ### R22.60 — Regular expressions
 

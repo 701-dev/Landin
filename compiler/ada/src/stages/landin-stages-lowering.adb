@@ -4607,8 +4607,8 @@ package body Landin.Stages.Lowering is
 
       --  D4560: whether Level's vector registers apply Op to lanes of
       --  Element as one instruction.  Checked integer operations keep
-      --  their element loop and its traps; of the wrapping multiplies,
-      --  x86-64 has 16-bit lanes everywhere and 32-bit ones from SSE4.1.
+      --  their element loop and its traps; which wrapping multiplies a
+      --  level has, Landin.Targets.Levels.Multiplies_Lanes says.
       function Lane_Supported
         (Element : Ty.Scalar_Name; Op : IR.Opcode) return Boolean
       is
@@ -4617,11 +4617,8 @@ package body Landin.Stages.Lowering is
                   | IR.Negation
          else Op in IR.Wrapping_Add | IR.Wrapping_Subtract
            or else (Op = IR.Wrapping_Multiply
-                    and then (Element in Ty.U16 | Ty.I16
-                              or else (Element in Ty.U32 | Ty.I32
-                                       and then Landin.Targets.Levels.Has
-                                         (Level,
-                                          Landin.Targets.Levels.Sse4_1)))));
+                    and then Landin.Targets.Levels.Multiplies_Lanes
+                      (Level, Natural (Ty.Width (Element, Facts)) / 8)));
 
       --  One scalar loop per lifted operator, independent of array length.
       --  Source operands are retained left-to-right before the first element
