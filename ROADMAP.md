@@ -2866,7 +2866,7 @@ the gates.
 
 ### R16.68 — RISC-V reaches an element from its address
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 fannkuch-redux's swap loop on RISC-V takes 33 instructions a round where
