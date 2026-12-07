@@ -2442,9 +2442,14 @@ package body Landin.Diagnostics.Explanations is
                & "ore/failure` is refused too: the fix drops it when the f"
                & "ile uses only `failure.words`, and a file that names `fa"
                & "ilure.reason` gets no fix, since the program must name t"
-               & "he set it means. Separately, a pointer union refused at "
-               & "the application of a parameterized alias (D1659) names t"
-               & "he template's union beside the application (D2181)."
+               & "he set it means. A call of `limbs.read_decimal` or `limb"
+               & "s.read_hex` becomes `big.read_decimal` or `big.read_hex`"
+               & " (D5061): the readers moved up to `core/big`, so that no"
+               & " `core` module is in an import cycle, and the fix import"
+               & "s `core/big` if the file does not. Separately, a pointer"
+               & " union refused at the application of a parameterized ali"
+               & "as (D1659) names the template's union beside the applica"
+               & "tion (D2181)."
                & LF
                & LF
                & "An import of a library module that moved whole is refuse"

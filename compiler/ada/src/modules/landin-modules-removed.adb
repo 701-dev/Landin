@@ -138,7 +138,13 @@ package body Landin.Modules.Removed is
          "name the set a value may hold, `problem: type = posix.errno |"
          & " mem.not_found`, or make the routine generic over it,"
          & " `(failure_type: type, problem: failure_type)`; an errno and a"
-         & " library failure are worded alike by `compiler.summary`")];
+         & " library failure are worded alike by `compiler.summary`"),
+      --  No core module in a cycle (D5061): the readers of digits into
+      --  limbs fail `text.invalid_number`, so they moved up to `core/big`
+      --  and the limbs import no `core/text`, which imports them.
+      R ("core/big/limbs", "read_decimal", "core/big", "read_decimal",
+         "D5061"),
+      R ("core/big/limbs", "read_hex", "core/big", "read_hex", "D5061")];
 
    --  Fields of a library type, and entries of a library concept.
    Fields : constant array (Positive range <>) of Entry_Row :=

@@ -9314,7 +9314,7 @@ timing too.
 
 ### R24.70 — No `core` module reaches the rest
 
-Status: planned
+Status: complete
 Depends on: R24.60
 
 The check the R24 gate asks for, as Q-913 answered it. `check.py`
@@ -9334,6 +9334,31 @@ reach past the bound in its control; the two readers in `core/big` with
 their fixtures and the Cortex-M and RV32 corpus rows that ran them; each
 old name L0696 with its exact fix, pinned by a negative fixture and
 applied to the repository's own callers.
+
+Done: `check.py`'s `check_core_reaches_no_rest` refuses an import cycle
+among `core`'s modules, a submodule a module of its own, at the import
+that closes it with the modules it runs through, and a module whose
+imports, every one followed, reach half of `core`'s modules or more, at
+the import that takes it to the bound, with the count (D5060). Its
+controls `CoreReachesNoRest` pass layered modules and refuse a cycle and
+a reach; on the base it named the one cycle at `core/text/decimal.ldn`'s
+import of `core/big/limbs`, and on the item's tree it passes, the largest
+reach still `core/io/fake`'s, 12 of the other 31 against a bound of 16.
+`limbs.read_decimal` and `limbs.read_hex`, with their private
+`hex_value`, moved unchanged into `core/big/text.ldn` as `big.read_decimal`
+and `big.read_hex`, beside the parsers that call them, and
+`core/big/limbs` imports no `core/text` (D5061); `limbs.decimal_limbs`
+and `limbs.hex_limbs` stay. Each old name is a row of D2129's table: a
+call is L0696 naming the new one, and `refine fix` writes it and imports
+`core/big`, pinned by `negative/library-name-removed-limbs-readers`. The
+repository's callers, `core/big`'s parsers and `runtime/big-limbs` by
+`scripts/big_oracle.py`, call the new names; that fixture ran on the
+hosted target and on the M0, M33, M7, esp32c3 and sifive-e corpus lanes,
+executing at every profile that fits and keeping its recorded none/off
+image limits, whose M0 figures in the corpus rows of `big-limbs` and
+`big-integer-text` moved by tens of bytes and are restated. The guide,
+`core/README.md`'s migration tables, the capabilities, L0696's
+explanation and the lowering record follow.
 
 ### R24 gate
 

@@ -1,0 +1,14 @@
+error[L0696]: module `limbs` no longer has `read_decimal`
+  --> ../tests/fixtures/negative/library-name-removed-limbs-readers/main.ldn:14:26
+   |
+14 |     count: usize = limbs.read_decimal(number[0..<4], decimal)
+   |                          ^^^^^^^^^^^^
+  = note: D5061: `limbs.read_decimal` is `big.read_decimal`
+  = help: write `big.read_decimal`
+error[L0696]: module `limbs` no longer has `read_hex`
+  --> ../tests/fixtures/negative/library-name-removed-limbs-readers/main.ldn:19:26
+   |
+19 |     back: usize = (limbs.read_hex(number[0..<4], hex) else 3)
+   |                          ^^^^^^^^
+  = note: D5061: `limbs.read_hex` is `big.read_hex`
+  = help: write `big.read_hex`

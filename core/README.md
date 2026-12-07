@@ -39,7 +39,11 @@ is, under `strings` (D4800): `strings/encoding` with its submodules
 `strings/encoding/chinese`, `strings/encoding/japanese` and
 `strings/encoding/korean`, `strings/locale`, `strings/regex` and
 `strings/unicode`. A `core` module imports none of them; `check.py` says so
-where one does. Every public interface is available on every target, with
+where one does. Nor is a `core` module in an import cycle among `core`'s,
+or reaching half of `core`'s modules through its imports, every one
+followed, so that everything may import a `core` module and none imports
+the rest; `check.py` names the import that closes a cycle or crosses the
+bound (D5060). Every public interface is available on every target, with
 these exceptions. `core/fibre/stacks` switches stacks through the
 compiler's stack builtins, so a target whose backend does not emit them
 refuses a program where it reaches one (D453, D564); `core/fibre` itself,
@@ -962,3 +966,16 @@ path, a submodule's included, is refused with L0696 naming the new one, and
 |---|---|
 | `import core/unicode`, `core/encoding`, `core/encoding/chinese`, `core/encoding/japanese`, `core/encoding/korean`, `core/locale`, `core/regex` | `import strings/unicode`, and so on for each: the same name under `strings` (D4800) |
 | `core/text` | unchanged |
+
+### Migrating the readers of digits into limbs
+
+`limbs.read_decimal` and `limbs.read_hex` fail `text.invalid_number`, and
+`core/text` imports `core/big/limbs`, so the two readers moved up to
+`core/big`, unchanged, and no `core` module is in an import cycle (D5061).
+A call of an old name is refused with L0696 naming the new one, and
+`refine fix` writes it, importing `core/big` where the file does not.
+
+| Was | Now |
+|---|---|
+| `limbs.read_decimal(into, digits)`, `limbs.read_hex(into, digits)` | `big.read_decimal(into, digits)`, `big.read_hex(into, digits)` (D5061) |
+| `limbs.decimal_limbs`, `limbs.hex_limbs` | unchanged |

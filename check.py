@@ -12880,6 +12880,95 @@ def check_core_below_subjects(full_run):
     return out
 
 
+def check_core_reaches_no_rest(full_run):
+    """No `core` module is in an import cycle or reaches half of `core`
+    (D5060).
+
+    Everything may import a `core` module and no `core` module imports
+    everything else, the rule the R24 gate holds.  A submodule,
+    `core/big/limbs`, is a module of its own.  A cycle among `core`
+    modules is refused at the import that closes it, with the modules it
+    runs through; a module whose imports, every one followed, reach half
+    of `core`'s modules or more is refused at the import that takes its
+    reach to the bound, with the count.
+    """
+    if not full_run:
+        return []
+    modules = library_imports()
+    core = sorted(one for one in modules if one.startswith("core/"))
+    inside = set(core)
+
+    def onward(module):
+        return [(target, where) for target, where
+                in sorted(modules[module].items()) if target in inside]
+
+    def reached_from(starts):
+        seen = set(starts)
+        queue = list(starts)
+        while queue:
+            here = queue.pop()
+            for target, _ in onward(here):
+                if target not in seen:
+                    seen.add(target)
+                    queue.append(target)
+        return seen
+
+    out = []
+    reach = {module: reached_from([t for t, _ in onward(module)])
+             for module in core}
+    #  A cycle: each strongly connected set once, from its first module by
+    #  name, along a shortest route back to it.
+    done = set()
+    for module in core:
+        if module in done or module not in reach[module]:
+            continue
+        members = {one for one in reach[module]
+                   if module in reach[one]} | {module}
+        done |= members
+        route = {module: None}
+        queue = [module]
+        closing = None
+        while queue and closing is None:
+            here = queue.pop(0)
+            for target, where in onward(here):
+                if target == module:
+                    closing = (here, where)
+                    break
+                if target in members and target not in route:
+                    route[target] = here
+                    queue.append(target)
+        here, (path, number) = closing
+        chain = [here]
+        while route[chain[-1]] is not None:
+            chain.append(route[chain[-1]])
+        chain.reverse()
+        out.append((path, number, (
+            "%s imports %s, which closes the cycle %s: everything may"
+            " import a core module and no core module imports the rest, so"
+            " move what one side needs from the other to where it is"
+            " imported (D5060)" % (here, module,
+                                   " -> ".join(chain + [module])))))
+    #  The bound: half of core's modules, rounded up, against the others
+    #  a module reaches.
+    bound = (len(core) + 1) // 2
+    for module in core:
+        if len(reach[module] - {module}) < bound:
+            continue
+        gathered = set()
+        for target, (path, number) in onward(module):
+            gathered |= reached_from([target]) | {target}
+            gathered.discard(module)
+            if len(gathered) >= bound:
+                break
+        out.append((path, number, (
+            "%s imports %s, which takes its reach to half of core: its"
+            " imports reach %d of core's %d modules, and a core module"
+            " reaches fewer than half, so that none imports the rest;"
+            " move what it needs lower or the module out of core (D5060)"
+            % (module, target, len(reach[module] - {module}), len(core)))))
+    return out
+
+
 def check_core_module_places(full_run):
     """A module of `core` or of a subject namespace is known in each place a
     module has to be known.
@@ -13749,6 +13838,7 @@ def main(argv):
         (check_library_conventions, (full_run,)),
         (check_platform_below_protocols, (full_run,)),
         (check_core_below_subjects, (full_run,)),
+        (check_core_reaches_no_rest, (full_run,)),
         (check_library_comment_width, (full_run,)),
         (check_library_consumers, (full_run,)),
         (check_failure_words, (full_run,)),

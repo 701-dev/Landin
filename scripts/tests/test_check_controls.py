@@ -576,6 +576,45 @@ class CoreBelowSubjects(unittest.TestCase):
         self.assertIn("core/random imports numeric/dense", said[0])
 
 
+class CoreReachesNoRest(unittest.TestCase):
+    """D5060: no core module is in a cycle or reaches half of core."""
+
+    #  Six modules, so the bound is three others reached.
+    LAYERED = {"core/mem/mem.ldn": "x: i32 = 1\n",
+               "core/bits/bits.ldn": "x: i32 = 1\n",
+               "core/panic/panic.ldn": "x: i32 = 1\n",
+               "core/text/text.ldn": "import core/mem\n",
+               "core/big/big.ldn": "import core/text\n",
+               "core/big/limbs/limbs.ldn": "import core/bits\n"}
+
+    def test_layered_modules_pass(self):
+        self.assertEqual(faults(checker.check_core_reaches_no_rest,
+                                written=self.LAYERED), [])
+
+    def test_a_cycle_is_named_at_its_closing_import(self):
+        written = dict(self.LAYERED)
+        written["core/big/limbs/limbs.ldn"] = (
+            "import core/bits\nimport core/text\n")
+        written["core/text/text.ldn"] = (
+            "import core/mem\nimport core/big/limbs\n")
+        said = faults(checker.check_core_reaches_no_rest, written=written)
+        cycles = [why for _, _, why in said if "cycle" in why]
+        self.assertEqual(len(cycles), 1, said)
+        self.assertIn("core/text imports core/big/limbs, which closes the"
+                      " cycle core/big/limbs -> core/text -> core/big/limbs",
+                      cycles[0])
+
+    def test_a_reach_of_half_of_core_is_named(self):
+        written = dict(self.LAYERED)
+        written["core/big/big.ldn"] = (
+            "import core/big/limbs\nimport core/panic\nimport core/text\n")
+        said = reasons(checker.check_core_reaches_no_rest, written=written)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("core/big imports core/panic, which takes its reach"
+                      " to half of core: its imports reach 5 of core's 6"
+                      " modules", said[0])
+
+
 class PlatformBelowProtocols(unittest.TestCase):
     """D1951: no platform module reaches core/io or core/net."""
 

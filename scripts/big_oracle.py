@@ -856,12 +856,12 @@ LIMB_ARMS = {
     17: 'limbs.divide(out[0..<la - lb + 1], out[la - lb + 1..<la + 1], a, b,\n'
         '             room[0..<64])',
     18: 'written: usize = limbs.write_decimal(digits[0..<121], a, room[0..<64])\n'
-        'back: usize = (limbs.read_decimal(out, digits[0..<written]) else 9999)\n'
+        'back: usize = (big.read_decimal(out, digits[0..<written]) else 9999)\n'
         'yes = back == limbs.significant(a) and same(out[0..<back], a[0..<back])\n'
         '      and digest_text(digits[0..<written]) == word\n'
         'return',
     19: 'written: usize = limbs.write_hex(digits[0..<121], a)\n'
-        'back: usize = (limbs.read_hex(out, digits[0..<written]) else 9999)\n'
+        'back: usize = (big.read_hex(out, digits[0..<written]) else 9999)\n'
         'yes = back == limbs.significant(a) and same(out[0..<back], a[0..<back])\n'
         '      and digest_text(digits[0..<written]) == word\n'
         'return',
@@ -889,11 +889,13 @@ def chain(arms, ops, indent):
 def limb_table_program(records):
     ops = {record[0] for record in records}
     return HEADER + '''\
---  core/big/limbs against Python's integers: each record of `cases` holds
---  an operation, its operands and the result Python gives.  The program
---  exits 42 when every result agrees, and otherwise 1 for the first table
---  that did not and 2 for the refusals.  It uses no allocator: its numbers
---  live in the module's storage, as a firmware program's would.
+--  core/big/limbs, and core/big's readers of digits into limbs, against
+--  Python's integers: each record of `cases` holds an operation, its
+--  operands and the result Python gives.  The program exits 42 when every
+--  result agrees, and otherwise 1 for the first table that did not and 2
+--  for the refusals.  It uses no allocator: its numbers live in the
+--  module's storage, as a firmware program's would.
+import core/big
 import core/big/limbs
 import core/bits
 import core/cmp
@@ -957,13 +959,13 @@ refused: (source: []u8, decimal: bool) -> (yes: bool) =
     yes = false
     out: []mut u32 = result[0..<8]
     if decimal then
-        count: usize = limbs.read_decimal(out, source) else (problem)
+        count: usize = big.read_decimal(out, source) else (problem)
             yes = problem == text.invalid_number
             return
         end
         _ = count
     else
-        count: usize = limbs.read_hex(out, source) else (problem)
+        count: usize = big.read_hex(out, source) else (problem)
             yes = problem == text.invalid_number
             return
         end
@@ -1696,8 +1698,9 @@ RATIONAL_GROUPS = {
 }
 
 FIXTURE_SUMMARIES = {
-    'big-limbs': "core/big/limbs agrees with Python's integers on every operation of its "
-                 "table, results written over an operand included, with no allocator",
+    'big-limbs': "core/big/limbs, and core/big's readers of digits into limbs, agree with "
+                 "Python's integers on every operation of the table, results written over "
+                 "an operand included, with no allocator",
     'big-limbs-products': "core/big/limbs's products, quotients and decimal text of operands "
                           "drawn from core/random agree with Python's across the Karatsuba, "
                           "Toom-3, recursive division and decimal halving thresholds, with "

@@ -957,7 +957,9 @@ source links and examples taken directly from runtime fixtures.
 ### `core`
 
 The shared `core/*` modules take arena and pool allocators and a failure
-injector as arguments, as providers.
+injector as arguments, as providers. Everything may import a `core`
+module, and no `core` module is in an import cycle or reaches half of
+`core` through its imports, which `check.py` holds (D5060).
 
 - **Memory and containers.** Raw memory, vectors, inline-prefix spill lists,
   maps, trees, and sorting by ordering evidence or by a comparison given a
@@ -1098,7 +1100,9 @@ injector as arguments, as providers.
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's
-  complement bit operations (D2599) and decimal and hex text. A mistake in the program, as a zero divisor is, stops it,
+  complement bit operations (D2599) and decimal and hex text, which
+  `big.read_decimal` and `big.read_hex` also read into the caller's limbs
+  without allocating (D5061). A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float
   rounds once, to nearest with ties to even (D2598), and a rational is
   always in lowest terms (D2600). The `big-*` fixtures check every
