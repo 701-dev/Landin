@@ -3139,6 +3139,44 @@ writes a YMM register cleared the upper halves only after its first
 fixed in ac4f1299f. Size and instruction baselines were recorded from
 the gates.
 
+### R16.73 — A float's bits, a fused product, a square root and a wide shift in their instructions
+
+Status: planned
+Depends on: R16.10
+
+The backend parts of `SR-2756` that R16.66 left, planned on the
+maintainer's answer to Q-865. A float's bits, read as
+`ptr(usize(addr x)).val` at 27 sites of `core`, are a store, a reload and
+a null check where x86-64 has `movd`, arm64 `fmov` and RV64 `fmv`;
+`math.fma` and `math.sqrt` reach the float unit through a routine holding
+an `assembler.block` (D2551), which the inliner leaves a call whose
+operands pass through memory; RISC-V shifts a 64-bit value by a constant
+count with the variable-count sequence, where D4149 gives Cortex-M one to
+four instructions; and Cortex-M still decides a checked 64-bit product
+whose operands are wider than a word by dividing the type's limit with
+`__aeabi_uldivmod`, where RV32 decides it from the high words of the
+32-bit partial products. Measured: R22.90's `f32` cosine loop on arm64
+took 5% fewer cycles with an `fmov` for its bit cast; a `complex.multiply`
+by `fma` at `x86-64-v3` took 2,121 µs where Dekker's product inline took
+1,720; and the checked product was 52% of `firmware-fourier-q31` on
+Cortex-M0 at `speed/auto` before R16.55 took the case of operands within
+a word, from 6,192,800 instructions to 2,565,755. The library's parts of
+the row, `bits.read_u32`, `f32` programs on Cortex-M0 without double soft
+float and `trig_f32` with the exact product, stay in `SR-2756` for an R22
+item.
+
+Exit evidence: a float's bits selected as a register move on x86-64,
+arm64 and RV64, and `math.fma` and `math.sqrt` emitted inline where the
+target and level have the instruction, each read from the image, with a
+runtime fixture of their edge cases, NaNs, infinities and signed zeros
+among them, on each hosted target and Cortex-M at every profile; RISC-V's
+constant 64-bit shifts on RV32 and RV64 in a few instructions, a runtime
+fixture shifting by every count from 0 to 63; Cortex-M's checked `u64`
+and `i64` product decided from its partial products with no division, a
+runtime fixture trapping on each overflowing case, signed and unsigned,
+and the q31 sine's and fourier-q31's Cortex-M instruction counts with `*`
+and with `*%` before and after; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
