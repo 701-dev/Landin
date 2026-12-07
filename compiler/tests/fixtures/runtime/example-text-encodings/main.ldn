@@ -1,8 +1,8 @@
 --  Text in other encodings: bytes from Windows decoded to UTF-8, text
 --  encoded for an old mail reader, and what an encoding cannot hold, by
---  core/encoding.
-import core/encoding
-import core/encoding/japanese
+--  strings/encoding.
+import strings/encoding
+import strings/encoding/japanese
 import core/io
 import core/text
 import hosted/blocking

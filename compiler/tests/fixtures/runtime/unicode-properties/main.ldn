@@ -4,7 +4,7 @@
 --  properties the database gives it: the digest of the class and of
 --  the properties' bits, Alphabetic the lowest, is the database's.
 
-import core/unicode
+import strings/unicode
 
 --  Firmware walks every 37th scalar, within the emulator's
 --  session; a hosted target walks them all.

@@ -803,7 +803,7 @@ package body Landin.Tests.Commands_Suite is
          Landin.Testing.Check
            (Item, Contains (US.To_String (Refused.Report),
                             "--library=/empty holds no core, hosted,"
-                            & " platform or numeric directory"),
+                            & " platform, numeric or strings directory"),
             "the refusal says what is missing: "
             & US.To_String (Refused.Report));
       end;

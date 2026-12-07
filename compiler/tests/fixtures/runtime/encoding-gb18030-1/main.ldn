@@ -8,8 +8,8 @@
 --  gb18030-decoder.any.js decodes to its text.  This is part 1 of
 --  4 of them.
 
-import core/encoding
-import core/encoding/chinese
+import strings/encoding
+import strings/encoding/chinese
 import core/text
 
 --  Firmware walks every Nth input of each part, within the

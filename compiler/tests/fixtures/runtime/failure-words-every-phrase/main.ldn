@@ -9,14 +9,14 @@ import core/bits
 import core/cache
 import numeric/calculus
 import numeric/dense
-import core/encoding
+import strings/encoding
 import numeric/geometry
 import core/io
 import core/line
 import core/mem
 import core/net
 import numeric/pde
-import core/regex
+import strings/regex
 import core/text
 import core/tree
 import hosted/blocking

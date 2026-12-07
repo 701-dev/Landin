@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the characters, words and case of a few texts by core/unicode, as a reader counts and compares them, printed
+summary: the characters, words and case of a few texts by strings/unicode, as a reader counts and compares them, printed
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

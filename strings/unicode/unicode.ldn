@@ -10,7 +10,7 @@
 --  held before the call.  Nothing is allocated.  Case mapping, folding
 --  and caseless comparison are Unicode's default, which is right for
 --  every language but Turkish, Azerbaijani and Lithuanian; the routines
---  whose names end in `_in` take a `core/locale` locale and follow those
+--  whose names end in `_in` take a `strings/locale` locale and follow those
 --  three languages' rules for it (D3258).  A routine that takes a
 --  position into text takes a scalar's start, as `text.step` gives one.
 --
@@ -150,7 +150,7 @@ end is_case_ignorable
 --- `category(scalar)`, and the one after `last` has another, or `last` is
 --- U+10FFFF.  Stepping from run to run visits the code space in a few
 --- thousand steps where a scalar at a time takes over a million, which is
---- how core/regex builds `\p{L}`.
+--- how strings/regex builds `\p{L}`.
 public category_run_end: (scalar: u32) -> (last: u32) =
     last = category_code_run(scalar)
 end category_run_end

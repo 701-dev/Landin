@@ -1,11 +1,11 @@
---  Rust's `regex` test suite over core/regex: each case cases.ldn holds,
+--  Rust's `regex` test suite over strings/regex: each case cases.ldn holds,
 --  which scripts/regex_tests.py writes from the crate's testdata, is
 --  compiled, and every match is walked with its groups and compared with
 --  the case's.  The name of each case that fails is written to standard
 --  output.
 
 import core/io
-import core/regex
+import strings/regex
 import core/text
 import hosted/blocking
 import hosted/heap

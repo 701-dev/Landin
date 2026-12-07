@@ -98,7 +98,7 @@
   },
   {
    "name": "unicode-nfc",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.append_nfc",
    "stated": "NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de",
    "small": "8 KiB",
@@ -107,7 +107,7 @@
   },
   {
    "name": "unicode-nfd",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.append_nfd",
    "stated": "NFD of the text unicode-nfc takes",
    "small": "8 KiB",
@@ -116,7 +116,7 @@
   },
   {
    "name": "unicode-lower",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.append_lower",
    "stated": "full lowercase of the text unicode-nfc takes",
    "small": "8 KiB",
@@ -125,7 +125,7 @@
   },
   {
    "name": "unicode-fold",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.append_folded",
    "stated": "full case folding of the text unicode-nfc takes",
    "small": "8 KiB",
@@ -134,7 +134,7 @@
   },
   {
    "name": "unicode-graphemes",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.graphemes",
    "stated": "count the extended grapheme clusters of the text unicode-nfc takes",
    "small": "8 KiB",
@@ -143,7 +143,7 @@
   },
   {
    "name": "unicode-words",
-   "module": "core/unicode",
+   "module": "strings/unicode",
    "routine": "unicode.words",
    "stated": "count the UAX #29 word segments of the text unicode-nfc takes",
    "small": "8 KiB",
@@ -152,7 +152,7 @@
   },
   {
    "name": "encoding-utf16-from-utf8",
-   "module": "core/encoding",
+   "module": "strings/encoding",
    "routine": "encoding.utf16_from_utf8",
    "stated": "the text unicode-nfc takes in UTF-16, into a buffer made once",
    "small": "8 KiB",
@@ -161,7 +161,7 @@
   },
   {
    "name": "encoding-utf16-to-utf8",
-   "module": "core/encoding",
+   "module": "strings/encoding",
    "routine": "encoding.append_utf16",
    "stated": "that UTF-16 back in UTF-8, into a buffer made once",
    "small": "8 KiB",
@@ -170,7 +170,7 @@
   },
   {
    "name": "encoding-decode-windows-1252",
-   "module": "core/encoding",
+   "module": "strings/encoding",
    "routine": "encoding.decode with encoding.windows_1252",
    "stated": "decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece",
    "small": "8 KiB",
@@ -179,7 +179,7 @@
   },
   {
    "name": "encoding-decode-shift-jis",
-   "module": "core/encoding",
+   "module": "strings/encoding",
    "routine": "encoding.decode with japanese.shift_jis",
    "stated": "decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece",
    "small": "8 KiB",
@@ -188,7 +188,7 @@
   },
   {
    "name": "regex-compile",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.compile",
    "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
    "small": "the same, once",
@@ -203,7 +203,7 @@
   },
   {
    "name": "regex-variants",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.matches",
    "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
    "small": "8 KiB",
@@ -217,7 +217,7 @@
   },
   {
    "name": "regex-ip",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.matches",
    "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
    "small": "8 KiB",
@@ -231,7 +231,7 @@
   },
   {
    "name": "regex-captures",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.next_match with groups, regex.group",
    "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
    "small": "8 KiB",
@@ -245,7 +245,7 @@
   },
   {
    "name": "regex-level",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.matches",
    "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
    "small": "8 KiB",
@@ -259,7 +259,7 @@
   },
   {
    "name": "regex-replace",
-   "module": "core/regex",
+   "module": "strings/regex",
    "routine": "regex.replace_all",
    "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
    "small": "8 KiB",
@@ -274,7 +274,7 @@
   },
   {
    "name": "locale-integer-de",
-   "module": "core/locale",
+   "module": "strings/locale",
    "routine": "locale.append(locale.integer(locale.de, v))",
    "stated": "write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline",
    "small": "200",
@@ -283,7 +283,7 @@
   },
   {
    "name": "locale-decimal-de",
-   "module": "core/locale",
+   "module": "strings/locale",
    "routine": "locale.append(locale.with_places(locale.decimal(locale.de, v), 3))",
    "stated": "write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline",
    "small": "200",

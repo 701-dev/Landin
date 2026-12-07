@@ -7,7 +7,7 @@
 --  codeset is left out, `@latin` names a script, and C, POSIX and an
 --  environment that names nothing give no locale.
 import core/io
-import core/locale
+import strings/locale
 import core/text
 import hosted/blocking
 import hosted/system

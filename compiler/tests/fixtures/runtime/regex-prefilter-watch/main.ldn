@@ -1,4 +1,4 @@
---  core/regex's watch over its literal prefilter (D2834): over haystacks
+--  strings/regex's watch over its literal prefilter (D2834): over haystacks
 --  where the literals' first bytes are half the text, a search sets the
 --  prefilter aside after 40 tries and goes on with the lazy DFA from where
 --  the prefilter stopped.  Every match a walk finds, and every match
@@ -7,7 +7,7 @@
 --  them, and for a pattern the prefilter was chosen for, which keeps it.
 
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/heap
 
