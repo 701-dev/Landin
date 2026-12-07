@@ -2222,6 +2222,21 @@ build-modes shard check (D3997) first.
 Pinned by `verifier/release verifies the pipeline once` and `opt
 driver/stage reports measure each stage`.
 
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
+
 ### R16.58 — A static image without the C library's start-up
 
 Status: complete
@@ -2754,6 +2769,21 @@ were proved), arm64 90.0 M to 75.0 M (-16.7%), RV64 205.0 M to 147.0 M
 every hosted target and Cortex-M0 at every profile. The row's other
 parts were not measured here and stay in `SR-2756` (Q-865).
 
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
+
 ### R16.67 — RV32 code as dense as Thumb's
 
 Status: complete
@@ -2942,6 +2972,21 @@ half, `map.at_or_insert` dearer than `map.at` and `insert` with the
 crossing gone, is merged into SR-3070, the same lookup's row.
 Measuring met SR-2880 again (a relative `measure_count.py --output`, no
 `--library` for `measure.py instructions`), recorded there.
+
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
 
 ### R16.71 — Counted loops over slices vectorized
 
@@ -8242,6 +8287,21 @@ is as it was and still executes on Cortex-M0 at the size profiles, 28,336
 bytes at size/auto, firmware's division adding about 200 bytes behind its
 own routine; the new fixture executes there at the same profiles.
 
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
+
 ### R22.94 — `numeric/dense`'s matrix-vector loops
 
 Status: complete
@@ -8295,6 +8355,21 @@ not blocked, as that needs a scratch they do not take, asked as Q-890 with
 the signatures kept by default. What remains, the steps and storage reloaded
 from the frame, is R16.65's.
 
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
+
 ### R22.95 — `numeric/dense`'s triangular solves by blocks
 
 Status: complete
@@ -8332,6 +8407,21 @@ product's defect for a `row_block` not a multiple of `register_rows`,
 R22.97's, is not reached: those are 128 and 4 here. What remains of the
 substitution, 18% of `dense-lu-solve-f64`, is a checked loop;
 `unchecked` took a further 6% of instructions, R22.94's kind of change.
+
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
 
 ### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 
@@ -8392,6 +8482,21 @@ R22.97. `library_costs.py` and `dense_timing.py` gained `--level` and
 `x86-64-v3` too, and `fixture execution/the library's assembly kernels
 can be switched off` holds the switch to removing the blocks and runs the
 program without them.
+
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
@@ -9132,6 +9237,21 @@ found the gate's condition that no `core` module imports every other
 held by no check, and one cycle, `core/text` with `core/big/limbs`;
 Q-913's answer adds R24.70 for both. No module leaves `core/*` beyond
 R24.40's and R24.50's.
+
+Landed in batch-21 with seven other items and the register sweep of
+2026-12-07, on gate 47797607918 and boards 47797632471 on b1620cb99, over main
+c3f89c9dc. Its first gate, 47778282324 on 6c68f1c61, failed three jobs,
+all fixed before the second push: `freebsd-host-1`, where R22.96's case
+passed `--toolchain` to an assembly build on a host without its
+preferred driver (L0002), fixed in 4faf7d271; and `cortex-m-corpus` and
+`cortex-m-rv32`, where R16.70's frames brought
+`runtime/io-write-format-memory` under its recorded stack and image
+limits, whose row is plain execute since b1620cb99. Before the push,
+R22.96 linked its x86-64 block path on every target, 3.5 KB over the
+esp32c3 map at none/off for `runtime/library-shared-dense`, fixed in
+8d4e69000. Every board image matched its record, so none was
+re-recorded; boards 47778297602 on 6c68f1c61 had passed every leg and
+timing too.
 
 ### R24.70 — No `core` module reaches the rest
 
