@@ -90,3 +90,13 @@ same tree's product with and without the blocks:
 The blocks compute each sum exactly as the loop does, so the checksums
 agree; NEON's exact block, timed at 0.122 s on the same core, was no
 faster than the loop and was left out, and arm64 keeps the loop.
+
+On 7 December, on a rented Hetzner CX23's Intel Xeon (Skylake), two
+shared vCPUs, with images a debug refine of the same tree built and
+twenty-one interleaved rounds, the product took 0.434 s with the blocks
+and 0.494 s without at the baseline, and 0.362 s and 0.488 s at
+`x86-64-v3`, where the `f32` product took half its time; the AVX block
+ends in `vzeroupper` and the `f32` one writes only VEX's 128-bit
+registers, so no routine returns with the upper halves dirty, and LU and
+the general eigenvalues stayed within 6 per cent either way. The four
+builds printed the same results.
