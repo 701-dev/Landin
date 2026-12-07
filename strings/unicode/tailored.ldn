@@ -8,7 +8,7 @@
 --  `tailored_case`'s, which scripts/unicode_tables.py writes from the
 --  database; the conditions themselves, Unicode's table 3-17, are here.
 
-import core/locale
+import strings/locale
 import core/mem
 import core/text
 

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/unicode's sentence boundaries of every line of SentenceBreakTest.txt are the file's, by sentence_end and by walking sentences
+summary: strings/unicode's sentence boundaries of every line of SentenceBreakTest.txt are the file's, by sentence_end and by walking sentences
 program: main.ldn
 root: ../../../../..
 status: 42

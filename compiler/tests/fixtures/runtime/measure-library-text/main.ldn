@@ -1,5 +1,5 @@
 --  The library's text part, measured: the operations a user of
---  core/text, core/unicode, core/encoding, core/regex and core/locale
+--  core/text, strings/unicode, strings/encoding, strings/regex and strings/locale
 --  calls most, each on input made here by splitmix64 from a seed of its
 --  own, as compiler/tests/measure/library/text.cc makes the same input
 --  for the reference libraries.  With no arguments every operation runs
@@ -10,14 +10,14 @@
 --  64 over what each repetition computed.  text.json says what each
 --  operation computes and at which sizes.
 
-import core/encoding
-import core/encoding/japanese
+import strings/encoding
+import strings/encoding/japanese
 import core/io
-import core/locale
+import strings/locale
 import core/mem
-import core/regex
+import strings/regex
 import core/text
-import core/unicode
+import strings/unicode
 import core/vec
 import hosted/blocking
 import hosted/heap
@@ -523,7 +523,7 @@ unicode_written: (memory: memory_of, size: usize, reps: usize, which: u8)
     end for
 end unicode_written
 
---  core/unicode: count the mixed text's grapheme clusters (`words`
+--  strings/unicode: count the mixed text's grapheme clusters (`words`
 --  false) or its UAX #29 word segments (`words` true).
 unicode_segments: (memory: memory_of, size: usize, reps: usize, by_words: bool)
                   -> (result: u64)
@@ -563,7 +563,7 @@ fold_units: (inout state: u64, units: []u16) -> none =
     end while
 end fold_units
 
---  core/encoding: the mixed text in UTF-16 (`back` false), or that
+--  strings/encoding: the mixed text in UTF-16 (`back` false), or that
 --  UTF-16 back in UTF-8 (`back` true).
 encoding_utf16: (memory: memory_of, size: usize, reps: usize, back: bool)
                 -> (result: u64)
@@ -604,7 +604,7 @@ encoding_utf16: (memory: memory_of, size: usize, reps: usize, back: bool)
     end if
 end encoding_utf16
 
---  core/encoding: decode windows-1252 (`in_japanese` false) or Shift_JIS
+--  strings/encoding: decode windows-1252 (`in_japanese` false) or Shift_JIS
 --  (`in_japanese` true) to UTF-8, the whole input as one piece.
 encoding_decode: (memory: memory_of, size: usize, reps: usize, in_japanese: bool)
                  -> (result: u64) ! mem.out_of_memory | encoding.malformed =
@@ -646,7 +646,7 @@ log_patterns: [4]utf8 = ["[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+",
                          "([a-z]+)=([0-9]+)", "(?i)\\[(error|warn)\\]",
                          "[0-9]+"]
 
---  core/regex: compile the four log patterns, folding how many capturing
+--  strings/regex: compile the four log patterns, folding how many capturing
 --  groups each has: `group_count` counts the whole match too.
 regex_compile: (memory: memory_of, reps: usize)
                -> (result: u64) ! regex.compile_failure =
@@ -679,7 +679,7 @@ release_all: (memory: memory_of, inout compiled: vec.list(regex.regex)) -> none 
     vec.release(compiled, memory)
 end release_all
 
---  core/regex: count the nine regex-redux variants over DNA, each
+--  strings/regex: count the nine regex-redux variants over DNA, each
 --  compiled before the repetitions.
 regex_variants: (memory: memory_of, size: usize, reps: usize)
                 -> (result: u64)
@@ -711,7 +711,7 @@ regex_variants: (memory: memory_of, size: usize, reps: usize)
     end for
 end regex_variants
 
---  core/regex over a log: 0 counts the addresses, 1 walks the key=number
+--  strings/regex over a log: 0 counts the addresses, 1 walks the key=number
 --  pairs folding where each group begins and ends, 2 counts the levels
 --  in any case, 3 replaces every number by "#".
 regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
@@ -761,7 +761,7 @@ regex_log: (memory: memory_of, size: usize, reps: usize, which: usize)
     end for
 end regex_log
 
---  core/locale: write `count` integers (`decimals` false) or floats with
+--  strings/locale: write `count` integers (`decimals` false) or floats with
 --  German's conventions, each with a newline, the floats to three places.
 locale_numbers: (memory: memory_of, count: usize, reps: usize, decimals: bool)
                 -> (result: u64) ! mem.out_of_memory =

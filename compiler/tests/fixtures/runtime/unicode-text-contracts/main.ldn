@@ -1,11 +1,11 @@
---  What core/unicode's text routines promise beyond each scalar's mapping:
+--  What strings/unicode's text routines promise beyond each scalar's mapping:
 --  the final sigma by its context, title case word by word, Hangul
 --  composed by arithmetic, a long run of marks out of canonical order put
 --  in order, and every routine writing whole or not at all into a builder
 --  that is full.
 import core/mem
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Which routine `check` runs.
 upper: u8 = 0

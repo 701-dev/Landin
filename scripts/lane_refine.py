@@ -50,7 +50,7 @@ import refine_revision  # noqa: E402
 #  The library's roots as prose names them.  A lane bundle carries this
 #  file without the checkout, so it cannot read them from the compiler's
 #  table through library_roots.py; test_library_roots holds this to it.
-ROOTS = 'core, hosted, platform and numeric'
+ROOTS = 'core, hosted, platform, numeric and strings'
 
 #  The variable a lane taking `environment=True` reads without --refine.
 ENVIRONMENT = 'LANDIN_REFINE'

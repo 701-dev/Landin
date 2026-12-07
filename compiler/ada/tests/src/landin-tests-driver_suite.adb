@@ -8191,7 +8191,7 @@ package body Landin.Tests.Driver_Suite is
             and then Contains
               (Unbounded.To_String (Empty.Report),
                "--library=/empty holds no core, hosted,"
-               & " platform or numeric directory")
+               & " platform, numeric or strings directory")
             and then Host.Write_Count = 0,
             "--library naming no library is refused before reading");
          Landin.Testing.Check

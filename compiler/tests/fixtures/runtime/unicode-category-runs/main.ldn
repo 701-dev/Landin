@@ -1,9 +1,9 @@
---  core/unicode's category runs: walking the code space from run to run,
+--  strings/unicode's category runs: walking the code space from run to run,
 --  each run `category_run_end` gives holds scalars of one general category
 --  and the scalar after it has another.  A hosted target checks every
 --  scalar of every run; firmware every 37th, and each run's last.
 
-import core/unicode
+import strings/unicode
 
 fixed if compiler.os == freestanding then
     stride: u32 = 37

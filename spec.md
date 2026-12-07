@@ -50798,6 +50798,18 @@ became `negative/library-words-removed`. The rest stands.
 
 **Pinned by** `negative/numeric-modules-moved`, where an import of each of the seventeen old paths is refused naming its new one and the fix writes all seventeen; `scripts/tests/test_library_roots.py`, which reads the fourth row; and `check.py`'s check that no `core` module imports a subject namespace.
 
+### D4800 — Unicode, encodings, locales and patterns are `strings/*`, available wherever `core` is
+
+**From** D4238, D4239, D4340, and the maintainer's choice of the name.
+
+**The discrepancy:** After D4340, `core/*` still held four modules that are a subject rather than something the rest of `core` is written over: `core/unicode`, `core/encoding` with its three submodules, `core/locale` and `core/regex`, 1.9 MB of source, most of it generated tables. They import only each other and `core/mem`, `core/text`, `core/iter`, `core/sort` and `core/vec`, and no module of `core` imports them. The decisions that made them, D2614 and D3120 onward, name them by the paths they had; those records keep the paths they were written with.
+
+**Chosen:** the four modules move whole and unchanged to the root `strings`, a subject namespace of D4238 available on every target `core` serves, the maintainer's name over `writing`, which was recommended. `core/text` stays, since `core/io`, `core/net`, `core/args` and `core/big` are written over it. Each move is a row of D4239's table, so `import core/unicode` is refused with L0696 naming `strings/unicode`, an import of a submodule such as `core/encoding/japanese` names `strings/encoding/japanese`, and `refine fix` writes the new path; the import binds the same name, so `unicode.to_upper` is still `unicode.to_upper`. D4340's check holds `strings` as it holds `numeric`: a module of `core` imports none of it. The generators `scripts/unicode_tables.py`, `scripts/encoding_tables.py`, `scripts/cldr_locales.py` and `scripts/regex_tests.py` write the new paths and, from their pinned inputs, reproduce the moved tables and conformance fixtures byte for byte. The Unicode licence notices move with the tables they cover, and D2814's rule for third-party material in `core/*` holds for `strings/*` alike, since every program may link either. Each module of `strings` keeps its probe fixture of the freestanding lane; `strings/locale` and `strings/regex` stay past the reference profile's flash and run on the M7 corpus lane, as before.
+
+**The alternatives:** `writing/*`, recommended for not reading as `core/text`'s rival, which the maintainer declined; `text/*`, which reads as `core/text` itself and is a likely project directory; moving `core/text` with them, which would make `core/io`, `core/net` and `core/args` import a subject namespace; and a forwarding module at each old path, which D4239 rules out.
+
+**Pinned by** `negative/strings-modules-moved`, where an import of each of the four old paths and a submodule's is refused naming its new one and the fix writes each; `scripts/tests/test_library_roots.py`, which reads the fifth row; `check.py`'s check that no `core` module imports a subject namespace; and each generator's `--check` against its pinned input.
+
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 
 **The tour said** nothing; R13's conventions (D268-D271) fix parameter names but no order, and "subject first" appears only in D945.

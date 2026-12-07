@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""core/regex's conformance cases are the pinned `regex` crate's own.
+"""strings/regex's conformance cases are the pinned `regex` crate's own.
 
 scripts/regex_tests.py reads Rust's `regex` test suite out of a crate
 archive pinned by SHA-256 and writes runtime/regex-rust-suite's cases.ldn.
