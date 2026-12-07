@@ -6,1471 +6,1471 @@
  "level": "rv32imc",
  "entries": {
   "rv32imc/none-all/binary-search": {
-   "cycles": 3796,
+   "cycles": 2807,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1f784f00fe265bdf8ff370a1ffa3d72f3b72e540cdbe429c4f715c7c3a17b3fc",
-   "runs": 1
+   "image": "b24d527fc24e4a983449efcc73d46b84ebccdb1e8685ad1c5f5192d701386528",
+   "runs": 3
   },
   "rv32imc/none-all/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 12689 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 9049 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-all/fannkuch-redux": {
-   "cycles": 9977903,
+   "cycles": 8850255,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "804e2615e5c3aefae8b7be6fa90eadff2452edd30c5244ff5e047e1184b8cdc3",
-   "runs": 1,
+   "image": "3f14d8dd5a125f8b406b9387ea9b2afc48e495f2923eae737c4b3766f8e6783d",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/none-all/fourier-q15": {
-   "cycles": 5957683,
+   "cycles": 4925983,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "10b82894a573fd70f39af28e6a50c79f064473ccf6b9df971742816667a654e1",
+   "image": "5bfa138e8eb7541dbc17f7b5102ccd859cc994243088f784844f2fc9bfe17c4a",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/none-all/fourier-q31": {
-   "cycles": 7647840,
+   "cycles": 5577314,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "9793800f1c0bc63c316ac827cc40f8bdfcdaf6e6db38e0d339d01bc752808a22",
+   "image": "b4326f5a6f6f5882d7ad55f5c92d9b14494137608f3de768cda295ab2bd529c0",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/none-all/fractional-angle-f32": {
-   "cycles": 293138,
+   "cycles": 277461,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "8858f0bd9ed406eafa7e667d4f365697d2839573c22c0e1dcc51489a214be02f",
+   "image": "f1648b8523e1ded177e92321d5900ffff646996539aa751dd15b1ee56ca40e7c",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/none-all/fractional-angle-q15": {
-   "cycles": 349098,
+   "cycles": 326933,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c9e578929ac74b5f4abad54aa4a52405f8a300fdf727fded0e94e084f49efaf5",
+   "image": "f72ebba91ba6f7fcd5a6d7bd24f8379d4aadfeeb2abcdfccc7f0c435d9e763c4",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/none-all/fractional-angle-q31": {
-   "cycles": 355856,
+   "cycles": 326532,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "bc0aa741a2d05889650ab16b64e75665e231a4be6ca182ac3e18a9fe01d58efa",
+   "image": "7be18d6b7c5b8fd95215a964dd11e8068bed7fd96ee6c8d4129d8e49533a0674",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/none-all/fractional-f32": {
-   "cycles": 1414518,
+   "cycles": 1357341,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "9c5f3cefea3ac95d781ece0e32a8536baab5eb1eb4041e920be1a104391691d3",
+   "image": "367de7f77584d4ac53c333eae4494322896da9b287282bd6faffb27d489be45e",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/none-all/fractional-q15": {
-   "cycles": 1469811,
+   "cycles": 1304893,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "b69dbd94dc3f3c47a21a1b45281dbd8be61e512485ac112099acb16ae31c519f",
+   "image": "7c0b40953ccf0a456788587c173a15a1dc48e15d1628bebca7d15239657aecbc",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/none-all/fractional-q31": {
-   "cycles": 2080112,
+   "cycles": 1795104,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "8e852a481b21a2145ff2fef40bb189a6a26abd0c84eb672cc17f4416204eaea3",
+   "image": "4236d18f80946911612faff35e80dac38dafe1f57a034dea74693b00940abdea",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/none-all/fractional-sine-q15": {
-   "cycles": 249290,
+   "cycles": 234996,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "42d23e2f18ac31671b5a416fa5d8c1a5dd3de267cb6d846da2c0a3584cb113a4",
+   "image": "d7bdf37c32eb3cc64f429b0068c12c0f5712deeba1e2b33e4ec7c9a6f720694e",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/none-all/fractional-sine-q31": {
-   "cycles": 251659,
+   "cycles": 231798,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f4329ba60fad4df53d9d056cbdb00e90ed560314abe37d561a9e351db2f8793d",
+   "image": "94007629ed553a712c8479229ed0767d4763bd03cecae9b8f22c7f8de047efd0",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/none-all/library-float": {
-   "cycles": 522567,
+   "cycles": 497305,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c106bbfce39b13c2de806e483f8a74de056e4187af389739cd8f766d1d511fa5",
+   "image": "2e76eb7745d734589bf3d0e0a50739c4cf9e1a7e1a5c97c8226c60fc97c5cb01",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/none-all/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 30129 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 19229 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-all/mandelbrot": {
-   "cycles": 37463637,
+   "cycles": 35854953,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "961af4f5a3798b69807b26e43c320acb047b101c6c89994786a7acdbde0b3c1e",
-   "runs": 1,
+   "image": "c9bcdfbf8c5a965fe55599f80539d55290ba8f93c6970080ccf1af2ade9bbebc",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/none-all/merge-sort": {
-   "cycles": 16485,
+   "cycles": 11170,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5e3993c29fff596298b2aebb81655cf590c6848681e139db5246c5adbc67d815",
-   "runs": 1
+   "image": "e7ebbff5dc96be140991519f9f2b8e9c5aabb3862524feeec646011c459c0346",
+   "runs": 3
   },
   "rv32imc/none-all/sieve-of-eratosthenes": {
-   "cycles": 26675,
+   "cycles": 24904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "535f4fd74981994d4d5e94152238888ec4c59b6fc8da57415eac0f7dc88dea3d",
-   "runs": 1
+   "image": "151ab48bedcb177cad6b238451bdc7d41cfbbd4beab652cfd923551d6e5d2f08",
+   "runs": 3
   },
   "rv32imc/none-auto/binary-search": {
-   "cycles": 3796,
+   "cycles": 2807,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1f784f00fe265bdf8ff370a1ffa3d72f3b72e540cdbe429c4f715c7c3a17b3fc",
-   "runs": 1
+   "image": "b24d527fc24e4a983449efcc73d46b84ebccdb1e8685ad1c5f5192d701386528",
+   "runs": 3
   },
   "rv32imc/none-auto/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 12681 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 9081 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-auto/fannkuch-redux": {
-   "cycles": 9977903,
+   "cycles": 8850255,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "804e2615e5c3aefae8b7be6fa90eadff2452edd30c5244ff5e047e1184b8cdc3",
-   "runs": 1,
+   "image": "3f14d8dd5a125f8b406b9387ea9b2afc48e495f2923eae737c4b3766f8e6783d",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/none-auto/fourier-q15": {
-   "cycles": 5957683,
+   "cycles": 4925983,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "10b82894a573fd70f39af28e6a50c79f064473ccf6b9df971742816667a654e1",
+   "image": "5bfa138e8eb7541dbc17f7b5102ccd859cc994243088f784844f2fc9bfe17c4a",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/none-auto/fourier-q31": {
-   "cycles": 7647840,
+   "cycles": 5577314,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "9793800f1c0bc63c316ac827cc40f8bdfcdaf6e6db38e0d339d01bc752808a22",
+   "image": "b4326f5a6f6f5882d7ad55f5c92d9b14494137608f3de768cda295ab2bd529c0",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/none-auto/fractional-angle-f32": {
-   "cycles": 293138,
+   "cycles": 277461,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "8858f0bd9ed406eafa7e667d4f365697d2839573c22c0e1dcc51489a214be02f",
+   "image": "f1648b8523e1ded177e92321d5900ffff646996539aa751dd15b1ee56ca40e7c",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/none-auto/fractional-angle-q15": {
-   "cycles": 349098,
+   "cycles": 326933,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c9e578929ac74b5f4abad54aa4a52405f8a300fdf727fded0e94e084f49efaf5",
+   "image": "f72ebba91ba6f7fcd5a6d7bd24f8379d4aadfeeb2abcdfccc7f0c435d9e763c4",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/none-auto/fractional-angle-q31": {
-   "cycles": 355856,
+   "cycles": 326532,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "bc0aa741a2d05889650ab16b64e75665e231a4be6ca182ac3e18a9fe01d58efa",
+   "image": "7be18d6b7c5b8fd95215a964dd11e8068bed7fd96ee6c8d4129d8e49533a0674",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/none-auto/fractional-f32": {
-   "cycles": 1414518,
+   "cycles": 1357341,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "9c5f3cefea3ac95d781ece0e32a8536baab5eb1eb4041e920be1a104391691d3",
+   "image": "367de7f77584d4ac53c333eae4494322896da9b287282bd6faffb27d489be45e",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/none-auto/fractional-q15": {
-   "cycles": 1469811,
+   "cycles": 1304893,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "b69dbd94dc3f3c47a21a1b45281dbd8be61e512485ac112099acb16ae31c519f",
+   "image": "7c0b40953ccf0a456788587c173a15a1dc48e15d1628bebca7d15239657aecbc",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/none-auto/fractional-q31": {
-   "cycles": 2080112,
+   "cycles": 1795104,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "8e852a481b21a2145ff2fef40bb189a6a26abd0c84eb672cc17f4416204eaea3",
+   "image": "4236d18f80946911612faff35e80dac38dafe1f57a034dea74693b00940abdea",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/none-auto/fractional-sine-q15": {
-   "cycles": 249290,
+   "cycles": 234996,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "42d23e2f18ac31671b5a416fa5d8c1a5dd3de267cb6d846da2c0a3584cb113a4",
+   "image": "d7bdf37c32eb3cc64f429b0068c12c0f5712deeba1e2b33e4ec7c9a6f720694e",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/none-auto/fractional-sine-q31": {
-   "cycles": 251659,
+   "cycles": 231798,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f4329ba60fad4df53d9d056cbdb00e90ed560314abe37d561a9e351db2f8793d",
+   "image": "94007629ed553a712c8479229ed0767d4763bd03cecae9b8f22c7f8de047efd0",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/none-auto/library-float": {
-   "cycles": 522567,
+   "cycles": 497305,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c106bbfce39b13c2de806e483f8a74de056e4187af389739cd8f766d1d511fa5",
+   "image": "2e76eb7745d734589bf3d0e0a50739c4cf9e1a7e1a5c97c8226c60fc97c5cb01",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/none-auto/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 30125 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 19337 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-auto/mandelbrot": {
-   "cycles": 37463637,
+   "cycles": 35854953,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "961af4f5a3798b69807b26e43c320acb047b101c6c89994786a7acdbde0b3c1e",
-   "runs": 1,
+   "image": "c9bcdfbf8c5a965fe55599f80539d55290ba8f93c6970080ccf1af2ade9bbebc",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/none-auto/merge-sort": {
-   "cycles": 16485,
+   "cycles": 11170,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5e3993c29fff596298b2aebb81655cf590c6848681e139db5246c5adbc67d815",
-   "runs": 1
+   "image": "e7ebbff5dc96be140991519f9f2b8e9c5aabb3862524feeec646011c459c0346",
+   "runs": 3
   },
   "rv32imc/none-auto/sieve-of-eratosthenes": {
-   "cycles": 26675,
+   "cycles": 24904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "535f4fd74981994d4d5e94152238888ec4c59b6fc8da57415eac0f7dc88dea3d",
-   "runs": 1
+   "image": "151ab48bedcb177cad6b238451bdc7d41cfbbd4beab652cfd923551d6e5d2f08",
+   "runs": 3
   },
   "rv32imc/none-off/binary-search": {
-   "cycles": 3796,
+   "cycles": 2807,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1f784f00fe265bdf8ff370a1ffa3d72f3b72e540cdbe429c4f715c7c3a17b3fc",
-   "runs": 1
+   "image": "b24d527fc24e4a983449efcc73d46b84ebccdb1e8685ad1c5f5192d701386528",
+   "runs": 3
   },
   "rv32imc/none-off/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 12681 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 9081 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-off/fannkuch-redux": {
-   "cycles": 9977903,
+   "cycles": 8850255,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "804e2615e5c3aefae8b7be6fa90eadff2452edd30c5244ff5e047e1184b8cdc3",
-   "runs": 1,
+   "image": "3f14d8dd5a125f8b406b9387ea9b2afc48e495f2923eae737c4b3766f8e6783d",
+   "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/none-off/fourier-q15": {
-   "cycles": 5957652,
+   "cycles": 4927529,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5d571c59c9e503ab36a732c6efac238e730ca61fc1c40e0ffb4f8026f5bc1f8e",
+   "image": "b3c70b5d096dcbdbe91a2047d7ce199909f2a15e8b13df4390af44390547cb1b",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/none-off/fourier-q31": {
-   "cycles": 7647297,
+   "cycles": 5578604,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1c1f034c0d3e13d6d1fa4eafd70b3f53e845f216616c6c97403466e6fe814c86",
+   "image": "3601aa23f085ff125036e01a9a63d6488d2ac545f490dcdc93ca4409ba07e10b",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/none-off/fractional-angle-f32": {
-   "cycles": 293202,
+   "cycles": 278037,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f52f9030f2f770511b4dbf64567a57e54ac98e85553d12868a99f9b04e0a7e70",
+   "image": "dc693e34763da1ac7de1b410f576f8c53a20d4d67c7eddbdf97a78e7c6a2974a",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/none-off/fractional-angle-q15": {
-   "cycles": 349162,
+   "cycles": 327189,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "be81732d2e8a940c00d9b95a18c534d5a3009dc94af8188356ab2b7c62021c4e",
+   "image": "b996bb69b4ca8030afb4ec5d53bc45aa06c3ad0d2819a5fd9f6436409f3d0a83",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/none-off/fractional-angle-q31": {
-   "cycles": 355920,
+   "cycles": 326788,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ccec8687b230cdd1139fa3e6c95034f26baa58a8508e8a92b66c5bada65eb609",
+   "image": "720c767f2a4a400cc4026f177c411e871f36a6fa6d43b08a463b8870a7130d2b",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/none-off/fractional-f32": {
-   "cycles": 1414710,
+   "cycles": 1360093,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ae9d201182543b908328ac727b266c218376e4348d30966d1a4be148c6758380",
+   "image": "9b7f0ed987b04acb57f6a11c46da3f1c38427a29a9fb58d7c09a6d596a36e9e5",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/none-off/fractional-q15": {
-   "cycles": 1470133,
+   "cycles": 1306052,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "82f2dd1d9850a260a0ff2ccab98fc8ca8978682b9fb000110972715322f61099",
+   "image": "60bca833cd04ff235320609a39ed159c2bd88169534e834803985edc2fd14c7e",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/none-off/fractional-q31": {
-   "cycles": 2080690,
+   "cycles": 1796071,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c032e56a86ca1e3b9ee5fda1326b2acbca2b55f3ef692084ba9081627597da40",
+   "image": "d7b7f7bebb9c3467cc006491853210169263b2d807189637856dd469cea9938d",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/none-off/fractional-sine-q15": {
-   "cycles": 249354,
+   "cycles": 235252,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a05badf9cea7523fbe7a8d7950ad038367f803f227af587be95a01070bbdeac0",
+   "image": "bf63bc8bf61e3063b57ae6e13f425ecbe07229931dcd91f80387db6702ded1c0",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/none-off/fractional-sine-q31": {
-   "cycles": 251723,
+   "cycles": 231990,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ef454a499df70d09d0fd8495c031ca1d20a15841135bffc4d38bae41fe25e017",
+   "image": "0ea3a7e4581c692479ccadd4f8a5833a79c49f313730a987b870ed987935cb72",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/none-off/library-float": {
-   "cycles": 522647,
+   "cycles": 498281,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "8b225b26d823be9006d80df865613ac1e20c49318764f94d889a84a4fd87e32a",
+   "image": "e61b53b5ef0747b544432fd09421ff12f5b7090282837f61a1bdc7be4d175fd0",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/none-off/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 30109 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 19937 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/none-off/mandelbrot": {
-   "cycles": 37463637,
+   "cycles": 35854953,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "961af4f5a3798b69807b26e43c320acb047b101c6c89994786a7acdbde0b3c1e",
-   "runs": 1,
+   "image": "c9bcdfbf8c5a965fe55599f80539d55290ba8f93c6970080ccf1af2ade9bbebc",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/none-off/merge-sort": {
-   "cycles": 16485,
+   "cycles": 11170,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5e3993c29fff596298b2aebb81655cf590c6848681e139db5246c5adbc67d815",
-   "runs": 1
+   "image": "e7ebbff5dc96be140991519f9f2b8e9c5aabb3862524feeec646011c459c0346",
+   "runs": 3
   },
   "rv32imc/none-off/sieve-of-eratosthenes": {
-   "cycles": 26675,
+   "cycles": 24904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "535f4fd74981994d4d5e94152238888ec4c59b6fc8da57415eac0f7dc88dea3d",
-   "runs": 1
+   "image": "151ab48bedcb177cad6b238451bdc7d41cfbbd4beab652cfd923551d6e5d2f08",
+   "runs": 3
   },
   "rv32imc/size-all/binary-search": {
-   "cycles": 1874,
+   "cycles": 1331,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "11b3af14d39095410728400530998014ab02a580e08807d92e05f81dfe5169c0",
-   "runs": 1
+   "image": "172d019942d37fb91d69fee15437af6dd8ba35ae21ef29d06abbcdd36eccc675",
+   "runs": 3
   },
   "rv32imc/size-all/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 7241 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 6097 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-all/fannkuch-redux": {
-   "cycles": 4399619,
+   "cycles": 3675178,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "image": "de9a882713bfa2701e76c750ba5c7eb6e1f5d20045abaf6e001221b92c577686",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-all/fourier-q15": {
-   "cycles": 3963610,
+   "cycles": 2841020,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "81f6305c50f42f393069fd9a26789b0c78f9acc0fdc5fc3f24f9e81622e682e6",
+   "image": "0b1bd401971d66bac1bde0debe5478c2e2fc6203cef345ef1c1205ca22319b86",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/size-all/fourier-q31": {
-   "cycles": 5637148,
+   "cycles": 3269289,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "80cfa52a010ce41e7f1b77e188dd10fb31186af61881748bc80aef704193f7e6",
+   "image": "571464c221e5b6fbbaf4e14e07a6d326756a9937db9b6ac012cce3fceb72e24a",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/size-all/fractional-angle-f32": {
-   "cycles": 266983,
+   "cycles": 249529,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a72459f372470c8664932fed14e1ad86514e11c973c6385b30f1c201b7da0430",
+   "image": "e26ea129b80bc4ccf48d5e71e74d1110701a377c4f10d692d4ead0742ae21495",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/size-all/fractional-angle-q15": {
-   "cycles": 200898,
+   "cycles": 183549,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "4f6adeb29f2c646c5f8c661c4d0e2e88dca163aa5fc7678df249805477794f7f",
+   "image": "1361390a428a2071608ac24ba5f29df25a5f6fdb3184b55b9fa342e36520a61c",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/size-all/fractional-angle-q31": {
-   "cycles": 207783,
+   "cycles": 184299,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "fc9e007233a29ef550ab6af5d9f57b88110bd1f86140620dfe4d6af6fa7d66c7",
+   "image": "7afd58a9924842a9888efc295c6170fb4ea8612c93314933c8849f4307088e38",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/size-all/fractional-f32": {
-   "cycles": 975545,
+   "cycles": 903422,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "cd9710beb31902351a037d5c1814e6482f6d805f226c4851a89500e8c2456e63",
+   "image": "8246904c9437bf932d545736a50ec44a929c8a3a36676d1b306e53047feea5c2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/size-all/fractional-q15": {
-   "cycles": 802639,
+   "cycles": 619417,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "6e74b90e88bd0bfabace2495685cb93d529457a5688fdca3bf0b5f122bdd3733",
+   "image": "69c68f5778e46c2ea7042ecc3ff36575827034e8c252b3a3625f042d810657af",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/size-all/fractional-q31": {
-   "cycles": 1239814,
+   "cycles": 953673,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "d3b8b5b38b146b7028056c1458c301a79b83b5d47c8294786329e10a42935ad2",
+   "image": "3eec6fe7b37e908f56725f6f469db7449c835674e028a6530f1861775bc98aca",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/size-all/fractional-sine-q15": {
-   "cycles": 118315,
+   "cycles": 104114,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5e6c51a23baefe7b0fa2e44e77d33b0b94de335eb3ce745c7db86c3c07f8bba6",
+   "image": "c9eb46da31d0fb87c911ddec473ec8ecd66e277b56cde456d253554ca16725c3",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/size-all/fractional-sine-q31": {
-   "cycles": 121131,
+   "cycles": 102002,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "6cc62b49313aa71d619529587bf0a8b950ddc00a0ed1269f33cf39750d06150c",
+   "image": "1d05d290cd615c8390863dd2d56b2307937907272a952907211d63885546bfc5",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/size-all/library-float": {
-   "cycles": 376952,
+   "cycles": 347904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0cf61f17624b40c5a92c09906fcb565d99bab21a43eb87507c3980178acab492",
+   "image": "1aabb7702d6c702309d50b8a17298adf93cdad2bbc818df185dccb10b70a5ab7",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-all/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 15869 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 13271 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-all/mandelbrot": {
-   "cycles": 33916016,
+   "cycles": 32433946,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "850713ec02175c44d9077fb36bbae563363b9a6dc54b05df274b3263564e1b11",
-   "runs": 1,
+   "image": "be329fb1cfc2183b2ffa0d2d84b6fc91dc22d2b8e6c9cc062f42e9f484eb8587",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/size-all/merge-sort": {
-   "cycles": 6138,
+   "cycles": 5165,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "3913490e202065544f26bdbb8bd49ea9a8d9cdc83ea3013c9016586af0b94ea1",
-   "runs": 1
+   "image": "15cbbdd5318a8203009b86809095ceec9f36eeaed1c721d6a46e0d1bfa6a1f53",
+   "runs": 3
   },
   "rv32imc/size-all/sieve-of-eratosthenes": {
-   "cycles": 13529,
+   "cycles": 12142,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a8adeff95c1d8e69eb00fdd47b89286654618ad65479354cdc67c0f8996c208e",
-   "runs": 1
+   "image": "0028f7a04837875d9827a6317f461fb869566c8048c1a2db26fba3867f704aae",
+   "runs": 3
   },
   "rv32imc/size-auto/binary-search": {
-   "cycles": 1874,
+   "cycles": 1331,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "11b3af14d39095410728400530998014ab02a580e08807d92e05f81dfe5169c0",
-   "runs": 1
+   "image": "172d019942d37fb91d69fee15437af6dd8ba35ae21ef29d06abbcdd36eccc675",
+   "runs": 3
   },
   "rv32imc/size-auto/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 7193 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 6121 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-auto/fannkuch-redux": {
-   "cycles": 4399619,
+   "cycles": 3675178,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "image": "de9a882713bfa2701e76c750ba5c7eb6e1f5d20045abaf6e001221b92c577686",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-auto/fourier-q15": {
-   "cycles": 3963610,
+   "cycles": 2841020,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "81f6305c50f42f393069fd9a26789b0c78f9acc0fdc5fc3f24f9e81622e682e6",
+   "image": "0b1bd401971d66bac1bde0debe5478c2e2fc6203cef345ef1c1205ca22319b86",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/size-auto/fourier-q31": {
-   "cycles": 5637148,
+   "cycles": 3269289,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "80cfa52a010ce41e7f1b77e188dd10fb31186af61881748bc80aef704193f7e6",
+   "image": "571464c221e5b6fbbaf4e14e07a6d326756a9937db9b6ac012cce3fceb72e24a",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/size-auto/fractional-angle-f32": {
-   "cycles": 266983,
+   "cycles": 249529,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a72459f372470c8664932fed14e1ad86514e11c973c6385b30f1c201b7da0430",
+   "image": "e26ea129b80bc4ccf48d5e71e74d1110701a377c4f10d692d4ead0742ae21495",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/size-auto/fractional-angle-q15": {
-   "cycles": 200898,
+   "cycles": 183549,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "4f6adeb29f2c646c5f8c661c4d0e2e88dca163aa5fc7678df249805477794f7f",
+   "image": "1361390a428a2071608ac24ba5f29df25a5f6fdb3184b55b9fa342e36520a61c",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/size-auto/fractional-angle-q31": {
-   "cycles": 207783,
+   "cycles": 184299,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "fc9e007233a29ef550ab6af5d9f57b88110bd1f86140620dfe4d6af6fa7d66c7",
+   "image": "7afd58a9924842a9888efc295c6170fb4ea8612c93314933c8849f4307088e38",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/size-auto/fractional-f32": {
-   "cycles": 975545,
+   "cycles": 903422,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "cd9710beb31902351a037d5c1814e6482f6d805f226c4851a89500e8c2456e63",
+   "image": "8246904c9437bf932d545736a50ec44a929c8a3a36676d1b306e53047feea5c2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/size-auto/fractional-q15": {
-   "cycles": 802639,
+   "cycles": 619417,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "6e74b90e88bd0bfabace2495685cb93d529457a5688fdca3bf0b5f122bdd3733",
+   "image": "69c68f5778e46c2ea7042ecc3ff36575827034e8c252b3a3625f042d810657af",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/size-auto/fractional-q31": {
-   "cycles": 1239814,
+   "cycles": 953673,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "d3b8b5b38b146b7028056c1458c301a79b83b5d47c8294786329e10a42935ad2",
+   "image": "3eec6fe7b37e908f56725f6f469db7449c835674e028a6530f1861775bc98aca",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/size-auto/fractional-sine-q15": {
-   "cycles": 118315,
+   "cycles": 104114,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "5e6c51a23baefe7b0fa2e44e77d33b0b94de335eb3ce745c7db86c3c07f8bba6",
+   "image": "c9eb46da31d0fb87c911ddec473ec8ecd66e277b56cde456d253554ca16725c3",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/size-auto/fractional-sine-q31": {
-   "cycles": 121131,
+   "cycles": 102002,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "6cc62b49313aa71d619529587bf0a8b950ddc00a0ed1269f33cf39750d06150c",
+   "image": "1d05d290cd615c8390863dd2d56b2307937907272a952907211d63885546bfc5",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/size-auto/library-float": {
-   "cycles": 376952,
+   "cycles": 347904,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0cf61f17624b40c5a92c09906fcb565d99bab21a43eb87507c3980178acab492",
+   "image": "1aabb7702d6c702309d50b8a17298adf93cdad2bbc818df185dccb10b70a5ab7",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-auto/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 15849 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 13275 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-auto/mandelbrot": {
-   "cycles": 33916016,
+   "cycles": 32433946,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "850713ec02175c44d9077fb36bbae563363b9a6dc54b05df274b3263564e1b11",
-   "runs": 1,
+   "image": "be329fb1cfc2183b2ffa0d2d84b6fc91dc22d2b8e6c9cc062f42e9f484eb8587",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/size-auto/merge-sort": {
-   "cycles": 6138,
+   "cycles": 5165,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "3913490e202065544f26bdbb8bd49ea9a8d9cdc83ea3013c9016586af0b94ea1",
-   "runs": 1
+   "image": "15cbbdd5318a8203009b86809095ceec9f36eeaed1c721d6a46e0d1bfa6a1f53",
+   "runs": 3
   },
   "rv32imc/size-auto/sieve-of-eratosthenes": {
-   "cycles": 13529,
+   "cycles": 12142,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a8adeff95c1d8e69eb00fdd47b89286654618ad65479354cdc67c0f8996c208e",
-   "runs": 1
+   "image": "0028f7a04837875d9827a6317f461fb869566c8048c1a2db26fba3867f704aae",
+   "runs": 3
   },
   "rv32imc/size-off/binary-search": {
-   "cycles": 1874,
+   "cycles": 1331,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "11b3af14d39095410728400530998014ab02a580e08807d92e05f81dfe5169c0",
-   "runs": 1
+   "image": "172d019942d37fb91d69fee15437af6dd8ba35ae21ef29d06abbcdd36eccc675",
+   "runs": 3
   },
   "rv32imc/size-off/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 7193 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 6121 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-off/fannkuch-redux": {
-   "cycles": 4399619,
+   "cycles": 3675178,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "31eb563a4cc5920fb331d0536362103a31d01b1c103d82241d4fd738ed6c887f",
+   "image": "de9a882713bfa2701e76c750ba5c7eb6e1f5d20045abaf6e001221b92c577686",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/size-off/fourier-q15": {
-   "cycles": 3965555,
+   "cycles": 2842699,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f9ff0095c2a0642a939605c7e6b1755a03c6ff03e1918d154e80958748ade8e8",
+   "image": "742f6a21d86c17f269d2abac81e9eab6fab69cb1898fea589bf8ea4b86080781",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/size-off/fourier-q31": {
-   "cycles": 5640117,
+   "cycles": 3270968,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "507b2192123af555f3cc4af6117989b1e4e8ae9c234f85409e49669b36072d39",
+   "image": "6113b96ed9e23cc859881a7c0c5f1603da26aa1670cfe0059afdb5ddf837045b",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/size-off/fractional-angle-f32": {
-   "cycles": 267111,
+   "cycles": 249977,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1cdf10effbc54d91e548960e19e1c976660002ac0f75e879e1311f19775bfeb5",
+   "image": "dc4c3b37600fa7eb61c91f065eec2a9f381caa083e45e00a73e1f61b72a29481",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/size-off/fractional-angle-q15": {
-   "cycles": 201538,
+   "cycles": 184381,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c2c38a6b90aef1d0a460f5fd9a072cdf5a27d3134eebb4bc88d4bb3c57e6f9ba",
+   "image": "44189a9fc64733f00d6452ec088f3a9fc1f1dcfb86e5fb44be57aedf8483e6b3",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/size-off/fractional-angle-q31": {
-   "cycles": 208423,
+   "cycles": 185131,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a0a6fb0e2c5823213cc3cc035fbd1e2868ade1c64d4ac04b7979f51fcfd28093",
+   "image": "afa6d95265fba83615d195aa0a39098101e6740999e6ac3c032974bcbb5fd134",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/size-off/fractional-f32": {
-   "cycles": 977465,
+   "cycles": 906302,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f74f59084981543240c1ea05f131c86a540db19e97456f456d144fd3bbe55d04",
+   "image": "fd624241f3556becd8368c5ccc6b50b19b5a84f6847b2f3f19de8c083aacef8a",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/size-off/fractional-q15": {
-   "cycles": 803283,
+   "cycles": 621026,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "269f4466450061afcc23db7dad9eda5ca591df6c6be5d22ea6d72ca52e939678",
+   "image": "5befdbb5f4a723286d784e157b67911fcd95a8bdf4448fdc16cbc3f6c6465cda",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/size-off/fractional-q31": {
-   "cycles": 1242504,
+   "cycles": 955026,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "765baa7432e21f82b4b45842118b27d63cfe2867953daa779a86e749ff9dc56c",
+   "image": "79c09dbda00999ff27782aa5b104f2ad61a13af3891a3199b03257f32de51168",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/size-off/fractional-sine-q15": {
-   "cycles": 118699,
+   "cycles": 104434,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "53809d7f323084d420e57b94be0d6aea9087c2c03d76be74d33fbfa2f3cc3a8b",
+   "image": "01077e6d242afe22e69e226626e5175fdf7ed50b3941b9d80d81a759a8c5291a",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/size-off/fractional-sine-q31": {
-   "cycles": 121643,
+   "cycles": 102322,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "4bda3df65265c23614ef4a6b9c65577cb9f38ba8a221afc28da40d21c78894ca",
+   "image": "efb67c7ecb5bf1b10f620eae0a73fe24c7f4ad4d3c2247d2ee6a05d31e266eb1",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/size-off/library-float": {
-   "cycles": 377560,
+   "cycles": 348880,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0e30b308140b890a5006d9879443356069336943ee14b4a9d27ca2419b3f11a0",
+   "image": "eb24d39b9a3639c1ce9d40c6441a1e47d635af9b11def33758702317a406053b",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/size-off/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 15889 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 13399 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/size-off/mandelbrot": {
-   "cycles": 33916016,
+   "cycles": 32433946,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "850713ec02175c44d9077fb36bbae563363b9a6dc54b05df274b3263564e1b11",
-   "runs": 1,
+   "image": "be329fb1cfc2183b2ffa0d2d84b6fc91dc22d2b8e6c9cc062f42e9f484eb8587",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/size-off/merge-sort": {
-   "cycles": 6138,
+   "cycles": 5165,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "3913490e202065544f26bdbb8bd49ea9a8d9cdc83ea3013c9016586af0b94ea1",
-   "runs": 1
+   "image": "15cbbdd5318a8203009b86809095ceec9f36eeaed1c721d6a46e0d1bfa6a1f53",
+   "runs": 3
   },
   "rv32imc/size-off/sieve-of-eratosthenes": {
-   "cycles": 13529,
+   "cycles": 12142,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a8adeff95c1d8e69eb00fdd47b89286654618ad65479354cdc67c0f8996c208e",
-   "runs": 1
+   "image": "0028f7a04837875d9827a6317f461fb869566c8048c1a2db26fba3867f704aae",
+   "runs": 3
   },
   "rv32imc/speed-all/binary-search": {
-   "cycles": 1724,
+   "cycles": 1213,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c26e26ff453371857fcf11e2f16df2e867ca66a88a047b09cc65cc0860eb0fa0",
-   "runs": 1
+   "image": "4745806bd3058a19045ed2ba125c50913e7c9ba07824038c2af47c239a705e03",
+   "runs": 3
   },
   "rv32imc/speed-all/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 6841 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 5953 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-all/fannkuch-redux": {
-   "cycles": 4109266,
+   "cycles": 3445435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f07820c7822df6a0da5fca3bbf90508ca0db4f355ae0c7d662224da7f72c06fb",
+   "image": "be1454d9a38fd45e87be60760cee30ca6258aaf9f296c0ef783ccf0e230f3492",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-all/fourier-q15": {
-   "cycles": 3731064,
+   "cycles": 2539922,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c9f15e23953b7d9e4e92b24fa5168c810a38e25eaa428c68fd4c10a03bd980c0",
+   "image": "0b36c8f54b13076d03a6911c73cee9fe7787cc063b194001fc359a4a2f7a8007",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/speed-all/fourier-q31": {
-   "cycles": 5458365,
+   "cycles": 3019709,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "b294d992b33b27fcc1d478494dbeb237e028ffcb8428b775597aa1113766294c",
+   "image": "132df5efe5af2fddc5fdacf5284955d86210c7a1dbb1b55468e4acace68ecff5",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/speed-all/fractional-angle-f32": {
-   "cycles": 261707,
+   "cycles": 245021,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "af86570db29b908c77a41b96689eba418c7c450d088782e51debbce642410841",
+   "image": "d312a4ff0750c9eeef2daa90730e33919ec88d91c94d3bbd378bd264de42319a",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/speed-all/fractional-angle-q15": {
-   "cycles": 179173,
+   "cycles": 167641,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "07ac5c9a9dfbf62accadc10eabb4aacbaa99a86caaf589a870da1e9332dfac04",
+   "image": "551de9335edad429d0ce093ecc1ebe41b406b01b707582ddb9ee0e5728596505",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/speed-all/fractional-angle-q31": {
-   "cycles": 189066,
+   "cycles": 170821,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "d0825a2bdef34317307a1b748c613b9df6875552aeef6c6da1e94627f7c68c27",
+   "image": "c9ef96deed11e58da6d69ebbede3b303ed81d8209cbdf76777a2016488079f00",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-all/fractional-f32": {
-   "cycles": 933984,
+   "cycles": 870228,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "fdd703b267e87cdc6934357858e869a308a90b22a05da52300b60e378de9d244",
+   "image": "e1af57ea6d5d2a812775bb29ac06ccc5511cc5f7fce00eb1c4564e875d024034",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/speed-all/fractional-q15": {
-   "cycles": 731801,
+   "cycles": 560684,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ed08f0b4ba86972768579e921517562549bb4a25d07659829ed325051d5373be",
+   "image": "6c41a34164db1805d2a2218936ae7ae790292690e087ccbb3f8ad183631cda43",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/speed-all/fractional-q31": {
-   "cycles": 1174821,
+   "cycles": 899906,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "56284134ae413b8b636f65beb3a51ba624de4a112a629b6dba74290264d4dc41",
+   "image": "8f77731225c39e92f7dd1f605131543e65376822998531e49b8fe58f80dbd0c0",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/speed-all/fractional-sine-q15": {
-   "cycles": 107012,
+   "cycles": 94840,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "2075826ba75fc2b4d1bff324a38c76f3c67fc8852bd8a4d1c77746aebef09b8c",
+   "image": "f183f3d53781e139ed132b4096a3dba7ca7c7e5111038e85b70f212e5449d4d1",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/speed-all/fractional-sine-q31": {
-   "cycles": 111812,
+   "cycles": 94328,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "efaf7161f841b916a8c359ed8ad2108505d3596f8945ea516ee3a4a5e255ee82",
+   "image": "ef2db9cadef23c3bb0b1fce0af40aad51482f27620ae0d70d8adee5c5aded852",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/speed-all/library-float": {
-   "cycles": 361425,
+   "cycles": 335981,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1521cacb6c994f46f97fa935a057488ee766c940d3fe1168335f4a58258474c9",
+   "image": "e3344615cd32acb33b13793bb0f37e663a68914a4e7a9272e364efc33a78f6e1",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-all/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14393 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 12679 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-all/mandelbrot": {
-   "cycles": 33648142,
+   "cycles": 32270796,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0d7849422b5768519f3b6b5c20ea6e9e553c2050198434acef4e3255c532ee4a",
-   "runs": 1,
+   "image": "6e8b003778227fb28396ea3cfc63f3b0e301e0fcdc1e27265097481673e2dc4c",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/speed-all/merge-sort": {
-   "cycles": 4809,
+   "cycles": 4359,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f465e9cf5ad49746bc0454dfdabed06c1ddde641c1a4d02700d479dbd24fdf7c",
-   "runs": 1
+   "image": "3012054f36af1a01b91aa8b693e8500ef61feca8ce7d079c16eb71a6c5f15d2d",
+   "runs": 3
   },
   "rv32imc/speed-all/sieve-of-eratosthenes": {
-   "cycles": 9188,
+   "cycles": 8435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "85ba75351063f32f9f50f9495a482edde687737adaaead2ac78d7c724cf78bdd",
-   "runs": 1
+   "image": "f41b1bca55eddff133fa8f92a432b757f77ce9a7cda5580cc508fa620c579610",
+   "runs": 3
   },
   "rv32imc/speed-auto/binary-search": {
-   "cycles": 1724,
+   "cycles": 1213,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c26e26ff453371857fcf11e2f16df2e867ca66a88a047b09cc65cc0860eb0fa0",
-   "runs": 1
+   "image": "4745806bd3058a19045ed2ba125c50913e7c9ba07824038c2af47c239a705e03",
+   "runs": 3
   },
   "rv32imc/speed-auto/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 6841 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 5953 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-auto/fannkuch-redux": {
-   "cycles": 4109266,
+   "cycles": 3445435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f07820c7822df6a0da5fca3bbf90508ca0db4f355ae0c7d662224da7f72c06fb",
+   "image": "be1454d9a38fd45e87be60760cee30ca6258aaf9f296c0ef783ccf0e230f3492",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-auto/fourier-q15": {
-   "cycles": 3731064,
+   "cycles": 2539922,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c9f15e23953b7d9e4e92b24fa5168c810a38e25eaa428c68fd4c10a03bd980c0",
+   "image": "0b36c8f54b13076d03a6911c73cee9fe7787cc063b194001fc359a4a2f7a8007",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/speed-auto/fourier-q31": {
-   "cycles": 5458365,
+   "cycles": 3019709,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "b294d992b33b27fcc1d478494dbeb237e028ffcb8428b775597aa1113766294c",
+   "image": "132df5efe5af2fddc5fdacf5284955d86210c7a1dbb1b55468e4acace68ecff5",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/speed-auto/fractional-angle-f32": {
-   "cycles": 261707,
+   "cycles": 245021,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "af86570db29b908c77a41b96689eba418c7c450d088782e51debbce642410841",
+   "image": "d312a4ff0750c9eeef2daa90730e33919ec88d91c94d3bbd378bd264de42319a",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/speed-auto/fractional-angle-q15": {
-   "cycles": 179173,
+   "cycles": 167641,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "07ac5c9a9dfbf62accadc10eabb4aacbaa99a86caaf589a870da1e9332dfac04",
+   "image": "551de9335edad429d0ce093ecc1ebe41b406b01b707582ddb9ee0e5728596505",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/speed-auto/fractional-angle-q31": {
-   "cycles": 189066,
+   "cycles": 170821,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "d0825a2bdef34317307a1b748c613b9df6875552aeef6c6da1e94627f7c68c27",
+   "image": "c9ef96deed11e58da6d69ebbede3b303ed81d8209cbdf76777a2016488079f00",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-auto/fractional-f32": {
-   "cycles": 933984,
+   "cycles": 870228,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "fdd703b267e87cdc6934357858e869a308a90b22a05da52300b60e378de9d244",
+   "image": "e1af57ea6d5d2a812775bb29ac06ccc5511cc5f7fce00eb1c4564e875d024034",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/speed-auto/fractional-q15": {
-   "cycles": 731801,
+   "cycles": 560684,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ed08f0b4ba86972768579e921517562549bb4a25d07659829ed325051d5373be",
+   "image": "6c41a34164db1805d2a2218936ae7ae790292690e087ccbb3f8ad183631cda43",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/speed-auto/fractional-q31": {
-   "cycles": 1174821,
+   "cycles": 899906,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "56284134ae413b8b636f65beb3a51ba624de4a112a629b6dba74290264d4dc41",
+   "image": "8f77731225c39e92f7dd1f605131543e65376822998531e49b8fe58f80dbd0c0",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/speed-auto/fractional-sine-q15": {
-   "cycles": 107012,
+   "cycles": 94840,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "2075826ba75fc2b4d1bff324a38c76f3c67fc8852bd8a4d1c77746aebef09b8c",
+   "image": "f183f3d53781e139ed132b4096a3dba7ca7c7e5111038e85b70f212e5449d4d1",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/speed-auto/fractional-sine-q31": {
-   "cycles": 111812,
+   "cycles": 94328,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "efaf7161f841b916a8c359ed8ad2108505d3596f8945ea516ee3a4a5e255ee82",
+   "image": "ef2db9cadef23c3bb0b1fce0af40aad51482f27620ae0d70d8adee5c5aded852",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/speed-auto/library-float": {
-   "cycles": 361425,
+   "cycles": 335981,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "1521cacb6c994f46f97fa935a057488ee766c940d3fe1168335f4a58258474c9",
+   "image": "e3344615cd32acb33b13793bb0f37e663a68914a4e7a9272e364efc33a78f6e1",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-auto/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14393 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 12679 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-auto/mandelbrot": {
-   "cycles": 33648142,
+   "cycles": 32270796,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0d7849422b5768519f3b6b5c20ea6e9e553c2050198434acef4e3255c532ee4a",
-   "runs": 1,
+   "image": "6e8b003778227fb28396ea3cfc63f3b0e301e0fcdc1e27265097481673e2dc4c",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/speed-auto/merge-sort": {
-   "cycles": 4809,
+   "cycles": 4359,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f465e9cf5ad49746bc0454dfdabed06c1ddde641c1a4d02700d479dbd24fdf7c",
-   "runs": 1
+   "image": "3012054f36af1a01b91aa8b693e8500ef61feca8ce7d079c16eb71a6c5f15d2d",
+   "runs": 3
   },
   "rv32imc/speed-auto/sieve-of-eratosthenes": {
-   "cycles": 9188,
+   "cycles": 8435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "85ba75351063f32f9f50f9495a482edde687737adaaead2ac78d7c724cf78bdd",
-   "runs": 1
+   "image": "f41b1bca55eddff133fa8f92a432b757f77ce9a7cda5580cc508fa620c579610",
+   "runs": 3
   },
   "rv32imc/speed-off/binary-search": {
-   "cycles": 1724,
+   "cycles": 1213,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "c26e26ff453371857fcf11e2f16df2e867ca66a88a047b09cc65cc0860eb0fa0",
-   "runs": 1
+   "image": "4745806bd3058a19045ed2ba125c50913e7c9ba07824038c2af47c239a705e03",
+   "runs": 3
   },
   "rv32imc/speed-off/cmp-siphash-vectors": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 6785 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 5977 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-off/fannkuch-redux": {
-   "cycles": 4109266,
+   "cycles": 3445435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f07820c7822df6a0da5fca3bbf90508ca0db4f355ae0c7d662224da7f72c06fb",
+   "image": "be1454d9a38fd45e87be60760cee30ca6258aaf9f296c0ef783ccf0e230f3492",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "rv32imc/speed-off/fourier-q15": {
-   "cycles": 3732738,
+   "cycles": 2541467,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "67ae4fedf76f5ff60ce222d6e7a6d79b964c9196a9454598d4543c36cfb85e3a",
+   "image": "dc4594305004814cba522db79cc367b20627a5acabde6037a9ef116f6bc90fc3",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "rv32imc/speed-off/fourier-q31": {
-   "cycles": 5460551,
+   "cycles": 3021254,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "a4b80784ecab3e55c7965dab30cf617c0f58adce08ea4802d09afce34d8acf2a",
+   "image": "851ed3cd54a7e77c9d4e3c90b350fe0600fed137a0bebc995bd71fb4d1917e1b",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "rv32imc/speed-off/fractional-angle-f32": {
-   "cycles": 261771,
+   "cycles": 245405,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "463935bb66df2bd763dbb0d657a86206d587d47992f1f0ec7fd9c972bb0a6e42",
+   "image": "60de10fb8a53f4a0936cbf5f7140eae756a0dc430bf258e60ca2b00ff1f41a6e",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "rv32imc/speed-off/fractional-angle-q15": {
-   "cycles": 179557,
+   "cycles": 168217,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0a01aace8170027c180cf4bdd73fb86043808147288429e812a3cf539383f2e1",
+   "image": "584e478835590d30eb4b105d4bdbec0f12c85363750c57669ee15ad5cd3ba5c4",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "rv32imc/speed-off/fractional-angle-q31": {
-   "cycles": 189450,
+   "cycles": 171397,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "782986cbcf595e2ffae35bf566709d2d3e2305f47435e3fa0a0a539e6b550100",
+   "image": "86855c25f38631b02303922ae448bd276adb59eabbbe759dee11b647ab81c2f8",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "rv32imc/speed-off/fractional-f32": {
-   "cycles": 935904,
+   "cycles": 872788,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "9735495104090fdf62ae94c09ea06ce5dc6e96417a9b9ecffde925965c13a7c9",
+   "image": "52c43d8fecbbe977cd4701e5f620d425726529941af13208715b9338014cb9ea",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "rv32imc/speed-off/fractional-q15": {
-   "cycles": 734109,
+   "cycles": 562032,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "fcf2fbd999a6ff0c6d97b1c8978e159557051c87fe2f718250619fd60219c14c",
+   "image": "11b6d42a4d64dac1aad80162f5c727b834ac36e6b0a1db8f60cac2ca3e53d57d",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "rv32imc/speed-off/fractional-q31": {
-   "cycles": 1175339,
+   "cycles": 901510,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "ef848d42082c9903e4333e62ad1c6befb7fac6333a1a34b6d9ea141eca4a3e43",
+   "image": "0b5c75fcdc03474cb8ad628ba933016d5480f63a0761434289c02a8cd2f4d445",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "rv32imc/speed-off/fractional-sine-q15": {
-   "cycles": 107396,
+   "cycles": 95160,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "312e349229690043d0961d56d5194b4e729554d67373cb66b918800b90fede3d",
+   "image": "9d71719cb2f9bc7463af35b4fc3bebd840a3245904775e4eb3b6395fc35ad0b3",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "rv32imc/speed-off/fractional-sine-q31": {
-   "cycles": 112324,
+   "cycles": 94648,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "05f37a226b5c4f88c23be1a03fbd5274ee1e7444eb39f477117ff00a48ca4cc0",
+   "image": "96f0fb620df5018ea6cb9d385cf82a482e8f921ff9731c5ba5e3b374faa615bb",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "rv32imc/speed-off/library-float": {
-   "cycles": 362017,
+   "cycles": 336845,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f1deccc899e6da3981691d75de9293876fc5cbfe08ec4ca9b35fe1fe69a82ef9",
+   "image": "1a5c412c15535685765af45a59de01c6dd1a1c604adf112d51a225a414fd67f9",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "rv32imc/speed-off/library-integer": {
-   "limit": "its instruction SRAM segment at 0x40380180 holds 14417 bytes, not whole words, which the warm load refuses"
+   "limit": "its instruction SRAM segment at 0x40380180 holds 12751 bytes, not whole words, which the warm load refuses"
   },
   "rv32imc/speed-off/mandelbrot": {
-   "cycles": 33648142,
+   "cycles": 32270796,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "0d7849422b5768519f3b6b5c20ea6e9e553c2050198434acef4e3255c532ee4a",
-   "runs": 1,
+   "image": "6e8b003778227fb28396ea3cfc63f3b0e301e0fcdc1e27265097481673e2dc4c",
+   "runs": 3,
    "checksum": "0x6b603ccc"
   },
   "rv32imc/speed-off/merge-sort": {
-   "cycles": 4809,
+   "cycles": 4359,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "f465e9cf5ad49746bc0454dfdabed06c1ddde641c1a4d02700d479dbd24fdf7c",
-   "runs": 1
+   "image": "3012054f36af1a01b91aa8b693e8500ef61feca8ce7d079c16eb71a6c5f15d2d",
+   "runs": 3
   },
   "rv32imc/speed-off/sieve-of-eratosthenes": {
-   "cycles": 9188,
+   "cycles": 8435,
    "unit": "cycles",
    "counter": "mpccr",
    "clock": "xtal-20000000hz",
    "placement": "text:iram,data:dram,stack:dram",
-   "image": "85ba75351063f32f9f50f9495a482edde687737adaaead2ac78d7c724cf78bdd",
-   "runs": 1
+   "image": "f41b1bca55eddff133fa8f92a432b757f77ce9a7cda5580cc508fa620c579610",
+   "runs": 3
   }
  }
 }

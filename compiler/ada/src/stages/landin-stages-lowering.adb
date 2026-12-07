@@ -26,6 +26,7 @@ with Landin.Tokens.Text;
 with Landin.Syntax.Forest;
 with Landin.Targets;
 with Landin.Targets.Assembly;
+with Landin.Targets.Levels;
 with Landin.Types;
 
 package body Landin.Stages.Lowering is
@@ -147,6 +148,9 @@ package body Landin.Stages.Lowering is
         Landin.Stages.Code (Context);
       Facts : constant Landin.Targets.Target_Facts :=
         Landin.Stages.Target (Context);
+      --  D4560: which arrays the backend holds in vector registers.
+      Level : constant Landin.Targets.Levels.Feature_Level :=
+        Landin.Stages.Level (Context);
       Activity : constant not null access Landin.Configuration.Table :=
         Configurations (Context);
 
@@ -4570,10 +4574,58 @@ package body Landin.Stages.Lowering is
          Shape       : IR.Field_Shape;
          Destination : Stored_Place);
 
+      --  D4560: whether an array of Shape is one the backend holds as one
+      --  vector value: unpacked scalars of a fixed width, integer or float,
+      --  filling a vector register of Level's.
+      function Vector_Shape (Shape : IR.Field_Shape) return Boolean;
+
+      function Vector_Shape (Shape : IR.Field_Shape) return Boolean is
+      begin
+         if Shape.Kind /= IR.Array_Field_Shape
+           or else Shape.Packing.Bits /= 0
+           or else Shape.Length not in 2 .. 32
+         then
+            return False;
+         end if;
+         declare
+            Child : constant IR.Field_Shape :=
+              IR.Array_Element_Shape (Unit.all, Shape);
+         begin
+            return Child.Kind = IR.Scalar_Field_Shape
+              and then Child.Packing.Bits = 0
+              and then Child.Atoms = IR.No_Atom_Set
+              and then Child.Signature = IR.No_Signature
+              and then IR."=" (Child.Pointee, IR.No_Pointee)
+              and then Child.Element in Ty.U8 .. Ty.I64 | Ty.F32 | Ty.F64
+              and then Landin.Targets.Levels.Holds_Vector
+                (Level, Natural (Shape.Length)
+                   * (if Child.Element = Ty.F32 then 4
+                      elsif Child.Element = Ty.F64 then 8
+                      else Natural (Ty.Width (Child.Element, Facts)) / 8));
+         end;
+      end Vector_Shape;
+
+      --  D4560: whether Level's vector registers apply Op to lanes of
+      --  Element as one instruction.  Checked integer operations keep
+      --  their element loop and its traps; which wrapping multiplies a
+      --  level has, Landin.Targets.Levels.Multiplies_Lanes says.
+      function Lane_Supported
+        (Element : Ty.Scalar_Name; Op : IR.Opcode) return Boolean
+      is
+        (if Element in Ty.Float_Name
+         then Op in IR.Add | IR.Subtract | IR.Multiply | IR.Divide
+                  | IR.Negation
+         else Op in IR.Wrapping_Add | IR.Wrapping_Subtract
+           or else (Op = IR.Wrapping_Multiply
+                    and then Landin.Targets.Levels.Multiplies_Lanes
+                      (Level, Natural (Ty.Width (Element, Facts)) / 8)));
+
       --  One scalar loop per lifted operator, independent of array length.
       --  Source operands are retained left-to-right before the first element
       --  operation.  Disjoint named storage can itself retain the value;
-      --  other operands use private snapshots.
+      --  other operands use private snapshots.  D4560: an array a vector
+      --  register holds is one vector operation instead, its operands and
+      --  answer in vector slots.
       procedure Write_Array_Arithmetic
         (Of_Tree : Syn.Tree;
          Node : Syn.Node_Id;
@@ -4622,6 +4674,14 @@ package body Landin.Stages.Lowering is
              and then Stored_Shape (Destination, Shape).Packing.Bits = 0;
          Answer : Stored_Place;
          Direct_Answer : Boolean := False;
+         Operation : constant IR.Opcode :=
+           (if Unary then IR.Negation
+            elsif Updating then Update_Opcode
+              (Syn.Assignment_Operation (Of_Tree, Node))
+            else Opcode_For (Syn.Kind (Of_Tree, Node)));
+         Vectorized : constant Boolean :=
+           Vector_Shape (Shape)
+           and then Lane_Supported (Child.Element, Operation);
 
          function Same_Root (Left, Right : IR.Storage) return Boolean is
            (Left.Kind = Right.Kind
@@ -4649,6 +4709,9 @@ package body Landin.Stages.Lowering is
                     Lower_Stored_Place (Of_Tree, Operand, Scope);
                   Borrowed (Position) :=
                     Sources (Position).Place.Kind /= IR.Runtime_Address
+                    and then (not Vectorized
+                              or else Sources (Position).Place.Kind
+                                = IR.Frame_Slot)
                     and then Sources (Position).Base = 0
                     and then Sources (Position).Steps.Is_Empty
                     and then not Same_Root
@@ -4681,6 +4744,8 @@ package body Landin.Stages.Lowering is
          end loop;
 
          Direct_Answer := Unpacked_Destination
+           and then (not Vectorized
+                     or else Destination.Place.Kind = IR.Frame_Slot)
            and then (for all Position in Borrowed'Range =>
                        not Arrays (Position) or else Borrowed (Position));
          if Direct_Answer then
@@ -4690,7 +4755,40 @@ package body Landin.Stages.Lowering is
               ((Kind => IR.Frame_Slot,
                 Slot => Shaped_Temporary (Shape, Site)));
          end if;
-         if Shape.Length /= 0 then
+         if Vectorized then
+            declare
+               Vectors : array (1 .. Count) of IR.Value_Id;
+            begin
+               for Position in Vectors'Range loop
+                  if Arrays (Position) then
+                     declare
+                        Held : constant IR.Slot_Id :=
+                          (if Borrowed (Position)
+                           then Sources (Position).Place.Slot
+                           else Snapshots (Position));
+                     begin
+                        IR.Mark_Vector_Slot (Unit.all, Filling, Held);
+                        Vectors (Position) := IR.Emit_Vector_Load
+                          (Unit.all, Filling, Held, Site);
+                     end;
+                  else
+                     Vectors (Position) := IR.Emit_Broadcast
+                       (Unit.all, Filling,
+                        IR.Emit_Load
+                          (Unit.all, Filling, Snapshots (Position), Site),
+                        Positive (Shape.Length), Site);
+                  end if;
+               end loop;
+               IR.Mark_Vector_Slot (Unit.all, Filling, Answer.Place.Slot);
+               IR.Emit_Store
+                 (Unit.all, Filling, Answer.Place.Slot,
+                  IR.Emit_Lanewise
+                    (Unit.all, Filling, IR.Lane_Operation (Operation),
+                     Vectors (1),
+                     (if Unary then IR.No_Value else Vectors (2)), Site),
+                  Site);
+            end;
+         elsif Shape.Length /= 0 then
             declare
                Cursor : constant IR.Slot_Id := IR.Add_Slot
                  (Unit.all, Filling, Ty.Usize, Res.No_Declaration, Site);

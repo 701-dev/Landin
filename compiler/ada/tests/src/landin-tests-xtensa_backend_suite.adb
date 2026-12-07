@@ -556,6 +556,65 @@ package body Landin.Tests.Xtensa_Backend_Suite is
          "after the second call x is read from a2-a6");
    end Placed_Across_Call;
 
+   --  D4640: a word with no home of its own that finds no register, here
+   --  the sixth of six live across a call where CALL8 preserves five, is
+   --  kept in a home laid out for it, and the routine is still placed
+   --  rather than selected word by word.
+   procedure Homeless_Web_Spilled (Item : in out Landin.Testing.Context);
+   procedure Homeless_Web_Spilled (Item : in out Landin.Testing.Context) is
+      Body_Text : constant String :=
+        "landin.entry" & LF
+        & "lw x5, 0(x10)" & LF & "lw x6, 4(x10)" & LF
+        & "lw x7, 8(x10)" & LF & "lw x9, 12(x10)" & LF
+        & "lw x18, 16(x10)" & LF & "lw x26, 20(x10)" & LF
+        & "call helper, 0" & LF
+        & "add x10, x5, x6" & LF & "add x10, x10, x7" & LF
+        & "add x10, x10, x9" & LF & "add x10, x10, x18" & LF
+        & "add x10, x10, x26" & LF
+        & "landin.leave";
+      Placing : Landin.Backend.Xtensa_Machine.Routine;
+      Into : U.Unbounded_String;
+      Serial : Natural := 0;
+      Registers : Natural := 0;
+      Low : Landin.Targets.Byte_Count := 0;
+      procedure Prologue
+        (Low_Bytes : Landin.Targets.Byte_Count;
+         Saves_A7 : Boolean;
+         A7_Home : Landin.Targets.Byte_Count;
+         Frame_Bytes : out Landin.Targets.Byte_Count);
+      procedure Prologue
+        (Low_Bytes : Landin.Targets.Byte_Count;
+         Saves_A7 : Boolean;
+         A7_Home : Landin.Targets.Byte_Count;
+         Frame_Bytes : out Landin.Targets.Byte_Count)
+      is
+         use type Landin.Targets.Byte_Count;
+         pragma Unreferenced (Saves_A7, A7_Home);
+      begin
+         Low := Low_Bytes;
+         Frame_Bytes := Low_Bytes + 48;
+      end Prologue;
+   begin
+      Landin.Backend.Xtensa_Machine.Begin_Routine (Placing);
+      Landin.Backend.Xtensa_Machine.Add (Placing, Body_Text);
+      Landin.Backend.Xtensa_Machine.Finish_Routine
+        (Placing, Into, Serial, Registers, Prologue'Access);
+      declare
+         Text : constant String := U.To_String (Into);
+      begin
+         Landin.Testing.Check
+           (Item, Registers > 0 and then Low in 4 .. 8,
+            "the routine is placed and only the spilled word has a home:"
+            & Registers'Image & Low'Image & LF & Text);
+         Landin.Testing.Check
+           (Item, Contains (Text, "s32i a")
+              and then Contains (Text, "l32i a")
+              and then Contains (Text, ", a7, "),
+            "the spilled word is stored to and read from its home" & LF
+            & Text);
+      end;
+   end Homeless_Web_Spilled;
+
    --  Whether no label Text defines is defined twice.  A placed
    --  routine's prologue is written after its body is placed (D2116),
    --  and its stack check's labels must still be its own.
@@ -822,6 +881,9 @@ package body Landin.Tests.Xtensa_Backend_Suite is
       Landin.Testing.Register
         (Into, "xtensa backend", "a placed frame holds only what it spills",
          Placed_Frame'Access);
+      Landin.Testing.Register
+        (Into, "xtensa backend", "a homeless word with no register is spilled",
+         Homeless_Web_Spilled'Access);
       Landin.Testing.Register
         (Into, "xtensa backend", "a prepared stack's check counts the area",
          Prepared_Stack_Area'Access);

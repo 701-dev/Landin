@@ -1,4 +1,4 @@
---  core/statistics's moments at f64 and f32, on data far from zero
+--  numeric/statistics's moments at f64 and f32, on data far from zero
 --  whose answers are known exactly: four values offset + {4, 7, 13, 16},
 --  the offset 10^9 at f64 and 10^4 at f32, and 300 values offset +
 --  k²/16 at f64 and offset + k²/64 at f32, k drawn from a linear
@@ -29,7 +29,7 @@
 --  and otherwise with 42 plus the number of the first that did not,
 --  from 1; the f32 checks add 92.
 import core/math
-import core/statistics
+import numeric/statistics
 
 --  Per width and data set, the four values' then the 300's: the mean,
 --  m2, m3 and m4, the variance, the population variance, the skewness

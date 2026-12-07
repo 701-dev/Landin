@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hold the parallel scripts/tests runner to what the serial loop did."""
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -147,6 +148,62 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.ran.iterdir()),
                          sorted(str(n) for n in range(10)))
         self.assertEqual(result.stdout.count("(shard "), 3)
+
+    FLAKY = (
+        "import os, pathlib, unittest\n\n"
+        "class Cases(unittest.TestCase):\n"
+        "    def test_steady(self):\n"
+        "        pass\n\n"
+        "    def test_flaky(self):\n"
+        "        mark = pathlib.Path(os.environ['RAN']) / 'tries'\n"
+        "        tries = int(mark.read_text()) if mark.exists() else 0\n"
+        "        mark.write_text(str(tries + 1))\n"
+        "        self.assertGreaterEqual(tries, %d)\n\n"
+        "%s"
+        "unittest.main()\n")
+
+    def retrying(self, retries="2"):
+        record = Path(self.temporary.name) / "retries.jsonl"
+        return record, {"LANDIN_NOISE_RETRIES": retries, "LANDIN_NOISE_RECORD": str(record)}
+
+    def run_retrying(self, body, retries="2"):
+        self.module("test_flaky.py", body)
+        record, extra = self.retrying(retries)
+        result = subprocess.run(
+            [sys.executable, str(RUNNER), "--jobs=1", str(self.tests)],
+            capture_output=True, text=True, timeout=60,
+            env={"RAN": str(self.ran), "PATH": "/usr/bin:/bin", **extra})
+        rows = [json.loads(line) for line in record.read_text().splitlines()] \
+            if record.exists() else []
+        return result, rows
+
+    def test_a_test_failing_once_passes_on_its_retry_and_is_named(self):
+        result, rows = self.run_retrying(self.FLAKY % (1, ""))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Cases.test_flaky retried", result.stdout)
+        [row] = rows
+        self.assertEqual((row["lane"], row["part"], row["passed"], row["retries"]),
+                         ("scripts", "test_flaky.py Cases.test_flaky", True, ["passed"]))
+        self.assertTrue(row["first"].startswith("failed: FAILED (failures=1)"))
+        self.assertIn("passed on retry 1", result.stderr)
+
+    def test_a_test_failing_every_retry_fails_the_run(self):
+        result, rows = self.run_retrying(self.FLAKY % (9, ""))
+        self.assertEqual(result.returncode, 1, result.stdout)
+        [row] = rows
+        self.assertEqual((row["passed"], len(row["retries"])), (False, 2))
+        self.assertIn("test_flaky.py", result.stdout.split("FAILED: ", 1)[1])
+
+    def test_two_failing_tests_are_the_changes_and_not_retried(self):
+        second = ("class More(unittest.TestCase):\n"
+                  "    def test_broken(self):\n"
+                  "        self.fail('broken')\n\n")
+        result, rows = self.run_retrying(self.FLAKY % (1, second))
+        self.assertEqual((result.returncode, rows), (1, []))
+
+    def test_no_retry_where_the_gate_allows_none(self):
+        result, rows = self.run_retrying(self.FLAKY % (1, ""), retries="0")
+        self.assertEqual((result.returncode, rows), (1, []))
 
     def test_one_job_runs_the_module_whole(self):
         self.module("test_check_controls.py", SHARDED % (CASE % (1, 1)))

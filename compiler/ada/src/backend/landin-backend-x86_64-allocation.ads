@@ -36,7 +36,9 @@ package Landin.Backend.X86_64.Allocation is
    type Location_Kind is (Absent, Stack, GP, SSE);
    type Location is record
       Kind : Location_Kind := Absent;
-      Size : Width := Landin.Targets.Byte_8;
+      --  A general or float location's width; D4560's vector, held in an
+      --  XMM or YMM register or spilled, is Byte_16 or Byte_32.
+      Size : Landin.Targets.Scalar_Size := Landin.Targets.Byte_8;
       Register : Register_Id := No_Register;
       Float_Register : SSE_Register := XMM8;
       Home : Natural := 0;
@@ -76,6 +78,19 @@ package Landin.Backend.X86_64.Allocation is
       Used_SSE : SSE_Register_Set := [others => False];
       Spill_Homes : Natural := 0;
    end record;
+
+   --  D4560: how much room the vector Value defines, or the vector slot
+   --  Slot holds, takes: Byte_16 or Byte_32.
+   function Vector_Size
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id;
+      Facts : Landin.Targets.Target_Facts) return Landin.Targets.Scalar_Size;
+   function Slot_Vector_Size
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Slot : Landin.IR.Slot_Id;
+      Facts : Landin.Targets.Target_Facts) return Landin.Targets.Scalar_Size;
 
    function Make
      (Of_Unit : Landin.IR.Unit;

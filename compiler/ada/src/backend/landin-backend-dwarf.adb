@@ -654,6 +654,14 @@ package body Landin.Backend.Dwarf is
                  else Shape_Type (Shape));
       end Slot_Type;
 
+      --  D4702: a scalar slot's value, as a variable of it presents it.
+      function Scalar_Slot_Shape
+        (Item : Item_Id; Slot : Slot_Id) return Field_Shape is
+        ((Element => Type_Of (Of_Unit, Item, Slot),
+          Pointee => Pointee_Of (Of_Unit, Item, Slot),
+          Atoms => Atom_Set_Of (Of_Unit, Item, Slot),
+          others => <>));
+
       --  What a source alias presents, as Alias_Variables reaches it.
       function Alias_Shape
         (Item : Item_Id; Index : Positive) return Field_Shape;
@@ -690,6 +698,8 @@ package body Landin.Backend.Dwarf is
                             Nominal => Nominal_Of
                               (Of_Unit, Item, Alias.Place.Slot),
                             others => <>);
+               elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                  Shape := Scalar_Slot_Shape (Item, Alias.Place.Slot);
                else
                   Shape := Whole_Slot_Array_Shape
                     (Of_Unit, Item, Alias.Place.Slot);
@@ -791,16 +801,20 @@ package body Landin.Backend.Dwarf is
          end loop;
          if With_Copies then
             for Copy in 1 .. Inline_Site_Count (Of_Unit, Item) loop
-               declare
-                  Scope : constant Scope_Id :=
-                    Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
-               begin
-                  Add_Scope_Path (Scope);
-                  Groups.Reference
-                    ((if Group_Indices.Contains (Scope)
-                      then Group_Indices.Element (Scope) else 1)).Inlines
-                    .Append (Copy);
-               end;
+               --  D4540: a copy made inside another is described inside
+               --  that one's.
+               if Nth_Inline_Site (Of_Unit, Item, Copy).Parent = Site then
+                  declare
+                     Scope : constant Scope_Id :=
+                       Nth_Inline_Site (Of_Unit, Item, Copy).Scope;
+                  begin
+                     Add_Scope_Path (Scope);
+                     Groups.Reference
+                       ((if Group_Indices.Contains (Scope)
+                         then Group_Indices.Element (Scope) else 1)).Inlines
+                       .Append (Copy);
+                  end;
+               end if;
             end loop;
          end if;
          for Index in 2 .. Natural (Groups.Length) loop
@@ -834,10 +848,17 @@ package body Landin.Backend.Dwarf is
            (if Site = 0 then Item
             else Nth_Inline_Site (Of_Unit, Item, Site).Callee);
 
+         --  D4540: the copy made in Site's own code that Block is in or
+         --  nested in; zero for none.
+         function Inner_Copy (Block : Block_Id; Site : Natural) return Natural
+           is (Inline_Child_Of
+                 (Of_Unit, Item, Inlined_At (Of_Unit, Item, Block), Site));
+
          --  The address ranges of Item's blocks belonging to Site whose
          --  scope is inside Scope (any scope when Scope is No_Scope), each
          --  with the traps laid out after the body for them.  A lexical
-         --  block of Item's own holds the copies called inside it.
+         --  block holds the copies called inside it, and a copy those
+         --  made inside it (D4540).
          procedure Range_List
            (Name : String; Site : Natural; Scope : Scope_Id);
          procedure Range_List
@@ -860,14 +881,16 @@ package body Landin.Backend.Dwarf is
                        then Scope = Landin.Resolution.No_Scope
                          or else Debug_Locations.Within
                            (Meanings, Scope_Of (Of_Unit, Item, Block), Scope)
-                       else Site = 0
-                         and then Scope /= Landin.Resolution.No_Scope
-                         and then Debug_Locations.Within
-                           (Meanings,
-                            Nth_Inline_Site
-                              (Of_Unit, Item,
-                               Inlined_At (Of_Unit, Item, Block)).Scope,
-                            Scope))
+                       else Inner_Copy (Block, Site) /= 0
+                         and then
+                           (if Scope = Landin.Resolution.No_Scope
+                            then Site /= 0
+                            else Debug_Locations.Within
+                              (Meanings,
+                               Nth_Inline_Site
+                                 (Of_Unit, Item,
+                                  Inner_Copy (Block, Site)).Scope,
+                               Scope)))
                   then
                      US.Append (Ranges, HT & ".quad "
                        & L ("value", Item, Natural (Nth_Value
@@ -1081,6 +1104,14 @@ package body Landin.Backend.Dwarf is
                                      Nominal => Nominal_Of
                                        (Of_Unit, Item, Alias.Place.Slot),
                                      others => <>);
+                        elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                           --  D4702: a copied scalar parameter read in its
+                           --  caller's slot, wherever that slot is.
+                           Shape := Scalar_Slot_Shape
+                             (Item, Alias.Place.Slot);
+                           Expr := US.To_Unbounded_String
+                             (Slot_Expression (Plan, Frame_Plan,
+                                Alias.Place.Slot, False, False));
                         else
                            raise Landin.Compiler_Defect with
                              "a whole slot alias requires array storage";
@@ -1131,6 +1162,18 @@ package body Landin.Backend.Dwarf is
                     & (if Mach_O then "-" & Prefix & "debug_loc" else ""));
                   if Alias_Names_Pieces (Of_Unit, Item, Index) then
                      Pieces (Alias.Place.Slot, Loc, Index);
+                  elsif Names_Scalar_Slot (Of_Unit, Item, Index) then
+                     declare
+                        Live : Debug_Locations.Flags.Vector :=
+                          Debug_Locations.Available_Alias
+                            (Availability, Of_Unit, Meanings, Info, Item,
+                             Index);
+                        Overwriter : Value_Id := No_Value;
+                     begin
+                        Narrow (Of_Unit, Item, Plan, Alias.Place.Slot, Live,
+                                Overwriter);
+                        Location_List (Loc, Expr, Live, Overwriter);
+                     end;
                   else
                      Location_List
                        (Loc, Expr, Debug_Locations.Available_Alias
@@ -1344,7 +1387,7 @@ package body Landin.Backend.Dwarf is
             Range_List (Name, Site, Landin.Resolution.No_Scope);
             Coordinates (Copy.Call);
             Group_Scopes
-              (Item, Site, Signature_Root (Copy.Callee), Groups, False);
+              (Item, Site, Signature_Root (Copy.Callee), Groups, True);
             Lexical_Scope (Groups, 1, Site, Is_Root => True);
             U (0);
          end Inlined_Subroutine;

@@ -945,4 +945,28 @@ package body Landin.Backend.Toolchain is
       return List;
    end Link_Arguments;
 
+   function Link_Settings
+     (Facts : Landin.Targets.Target_Facts; Static : Boolean)
+      return Landin.Platform.Path_List
+   is
+      Triplet : constant String :=
+        Landin.Targets.Capabilities.Triplet (Facts);
+      Dash : constant Natural := Ada.Strings.Fixed.Index (Triplet, "-");
+      Result : Landin.Platform.Path_List;
+   begin
+      if Static
+        and then not Landin.Targets.Is_Firmware (Facts)
+        and then Landin.Targets.Capabilities.Hosted_System_Of (Facts)
+          = Landin.Targets.Capabilities.Linux
+        and then Dash > Triplet'First
+      then
+         --  The suffix is Nix's triple for the machine,
+         --  `MACHINE-unknown-linux-gnu`, its dashes underscores.
+         Result.Append
+           ("NIX_DONT_SET_RPATH_" & Triplet (Triplet'First .. Dash - 1)
+            & "_unknown_linux_gnu=1");
+      end if;
+      return Result;
+   end Link_Settings;
+
 end Landin.Backend.Toolchain;

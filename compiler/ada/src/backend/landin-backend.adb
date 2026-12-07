@@ -890,7 +890,8 @@ package body Landin.Backend is
       Values  : Spill_Assignments;
       Spills  : Layout.Field_Extent_Array;
       Saves   : Layout.Field_Extent_Array;
-      Maximum : Targets.Byte_Count := Targets.Byte_Count'Last) return Frame
+      Maximum : Targets.Byte_Count := Targets.Byte_Count'Last;
+      Words   : Targets.Byte_Alignment := 1) return Frame
    is
       Built : Frame;
       Below : Targets.Byte_Count := 0;
@@ -900,6 +901,16 @@ package body Landin.Backend is
       function Placed
         (Size : Targets.Byte_Count; Alignment : Targets.Byte_Alignment)
          return Targets.Byte_Count;
+      --  D4461: a whole home of at least Words bytes on a multiple of it.
+      function Home_Alignment
+        (Size : Targets.Byte_Count; Alignment : Targets.Byte_Alignment)
+         return Targets.Byte_Alignment;
+      function Home_Alignment
+        (Size : Targets.Byte_Count; Alignment : Targets.Byte_Alignment)
+         return Targets.Byte_Alignment
+      is (if Size >= Targets.Byte_Count (Words)
+          then Targets.Byte_Alignment'Max (Alignment, Words)
+          else Alignment);
 
       function Placed
         (Size : Targets.Byte_Count; Alignment : Targets.Byte_Alignment)
@@ -950,7 +961,8 @@ package body Landin.Backend is
                      Built.Field_Offsets.Append (Offset);
                   end loop;
                   Built.Slots.Append
-                    (Placed (Placed_Fields.Size, Placed_Fields.Alignment));
+                    (Placed (Placed_Fields.Size, Home_Alignment
+                       (Placed_Fields.Size, Placed_Fields.Alignment)));
                end;
             elsif IR.Is_Array (Of_Unit, Item, Slot)
             then
@@ -960,7 +972,8 @@ package body Landin.Backend is
                begin
                   Aggregate_Extent
                     (Of_Unit, Item, Slot, Facts, Size, Alignment);
-                  Built.Slots.Append (Placed (Size, Alignment));
+                  Built.Slots.Append
+                    (Placed (Size, Home_Alignment (Size, Alignment)));
                end;
             else
                declare
@@ -994,12 +1007,16 @@ package body Landin.Backend is
                Built.Values.Append (0);
             else
                if Home > Spills'Length
-                 or else Held not in Landin.Types.Scalar_Name
+                 or else (Held not in Landin.Types.Scalar_Name
+                          and then Held /= Landin.Types.Fixed_Array)
                then
                   raise Compiler_Defect with "a value names no scalar spill";
                end if;
                declare
-                  Size : constant Targets.Scalar_Size := Size_Of (Held, Facts);
+                  --  D4560: a vector's home is at least 16 bytes.
+                  Size : constant Targets.Scalar_Size :=
+                    (if Held = Landin.Types.Fixed_Array then Targets.Byte_16
+                     else Size_Of (Held, Facts));
                begin
                   if Spills (Home).Size
                        < Targets.Byte_Count (Targets.Bytes (Size))
@@ -1024,29 +1041,33 @@ package body Landin.Backend is
       Item    : IR.Item_Id;
       Facts   : Targets.Target_Facts;
       Maximum : Targets.Byte_Count;
-      Saves   : Natural) return Frame;
+      Saves   : Natural;
+      Words   : Targets.Byte_Alignment) return Frame;
 
    function Laid_Out
      (Of_Unit : IR.Unit;
       Item    : IR.Item_Id;
       Facts   : Targets.Target_Facts;
-      Maximum : Targets.Byte_Count := Targets.Byte_Count'Last) return Frame
-     is (Reference_Frame (Of_Unit, Item, Facts, Maximum, 0));
+      Maximum : Targets.Byte_Count := Targets.Byte_Count'Last;
+      Words   : Targets.Byte_Alignment := 1) return Frame
+     is (Reference_Frame (Of_Unit, Item, Facts, Maximum, 0, Words));
 
    function Laid_Out
      (Of_Unit : IR.Unit;
       Item    : IR.Item_Id;
       Facts   : Targets.Target_Facts;
       Maximum : Targets.Byte_Count;
-      Saves   : Positive) return Frame
-     is (Reference_Frame (Of_Unit, Item, Facts, Maximum, Saves));
+      Saves   : Positive;
+      Words   : Targets.Byte_Alignment := 1) return Frame
+     is (Reference_Frame (Of_Unit, Item, Facts, Maximum, Saves, Words));
 
    function Frame_Bound
      (Of_Unit : IR.Unit;
       Item    : IR.Item_Id;
       Facts   : Targets.Target_Facts;
       Largest : Targets.Byte_Count;
-      Saves   : Natural) return Targets.Byte_Count
+      Saves   : Natural;
+      Words   : Targets.Byte_Alignment := 1) return Targets.Byte_Count
    is
       Cell : constant Targets.Byte_Count :=
         8 + Targets.Byte_Count (Targets.Stack_Alignment (Facts));
@@ -1060,7 +1081,7 @@ package body Landin.Backend is
       declare
          Room : constant Targets.Byte_Count := Largest - Cells * Cell;
          Reference : constant Targets.Byte_Count :=
-           Extent (Laid_Out (Of_Unit, Item, Facts, Room));
+           Extent (Laid_Out (Of_Unit, Item, Facts, Room, Words));
       begin
          return (if Reference > Room then Largest + 1
                  else Reference + Cells * Cell);
@@ -1076,7 +1097,8 @@ package body Landin.Backend is
       Item    : IR.Item_Id;
       Facts   : Targets.Target_Facts;
       Maximum : Targets.Byte_Count;
-      Saves   : Natural) return Frame
+      Saves   : Natural;
+      Words   : Targets.Byte_Alignment) return Frame
    is
       package Mask_Buffers is new Work_Arrays (Boolean, Home_Mask, True);
       package Value_Buffers is new Work_Arrays
@@ -1108,6 +1130,12 @@ package body Landin.Backend is
                     (Targets.Byte_Count (Targets.Bytes (Size)),
                      Targets.Alignment_Of (Facts, Size));
                end;
+            elsif Held = Landin.Types.Fixed_Array then
+               --  D4560: a vector's home holds the widest one, 32 bytes.
+               Count := Count + 1;
+               Values (Index) := Count;
+               Spills (Count) :=
+                 (32, Targets.Alignment_Of (Facts, Targets.Byte_32));
             end if;
          end;
       end loop;
@@ -1115,7 +1143,7 @@ package body Landin.Backend is
         (Of_Unit, Item, Facts, Slots, Values, Spills (1 .. Count),
          Layout.Field_Extent_Array'(1 .. Saves =>
            (Targets.Byte_Count (Targets.Bytes (Targets.Pointer_Size (Facts))),
-            Targets.Pointer_Alignment (Facts))), Maximum);
+            Targets.Pointer_Alignment (Facts))), Maximum, Words);
    end Reference_Frame;
 
    ------------------------------------------------------------------
@@ -1740,6 +1768,8 @@ package body Landin.Backend is
             begin
                if Place.Kind = Landin.IR.Runtime_Address
                  and then Place.Address = Slot
+                 and then not Landin.IR.Carried_Each_Time
+                   (Of_Unit, Item, Index)
                then
                   return True;
                end if;

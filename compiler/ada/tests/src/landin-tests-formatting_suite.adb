@@ -16,6 +16,7 @@ with Ada.Strings.Unbounded;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Lexical;
 with Landin.Formatting;
+with Landin.Library_Roots;
 with Landin.Platform.Native;
 with Landin.Source.Names;
 with Landin.Source.Sets;
@@ -727,12 +728,12 @@ package body Landin.Tests.Formatting_Suite is
       end loop;
    end Every_Source_Keeps_What_It_Says;
 
-   --  What the gate holds: the library, the example programs and the
-   --  running examples are formatted, so what a reader copies from them is
-   --  the layout.  The running examples are read from examples.md, whose
-   --  listings check.py holds to the runtime sources byte for byte; the
-   --  examples of docs/from-c.md are read from the fixture whose files
-   --  check.py holds its listings to, one file each.
+   --  What the gate holds: the library, every root of it, the example
+   --  programs and the running examples are formatted, so what a reader
+   --  copies from them is the layout.  The running examples are read from
+   --  examples.md, whose listings check.py holds to the runtime sources
+   --  byte for byte; the examples of docs/from-c.md are read from the
+   --  fixture whose files check.py holds its listings to, one file each.
    procedure Core_And_Examples_Are_Formatted
      (Item : in out Landin.Testing.Context);
 
@@ -758,9 +759,11 @@ package body Landin.Tests.Formatting_Suite is
       Content : Unbounded.Unbounded_String;
       Status  : Landin.Platform.Read_Status;
    begin
-      Walk_Sources (Item, Root & "/core", Visit'Access);
-      Walk_Sources (Item, Root & "/hosted", Visit'Access);
-      Walk_Sources (Item, Root & "/platform", Visit'Access);
+      for Library_Root in Landin.Library_Roots.Root_Index loop
+         Walk_Sources
+           (Item, Root & "/" & Landin.Library_Roots.Name (Library_Root),
+            Visit'Access);
+      end loop;
       Walk_Sources (Item, Root & "/examples", Visit'Access);
       Landin.Testing.Check
         (Item, Files >= 30, "core and the examples were read, and"
@@ -809,7 +812,7 @@ package body Landin.Tests.Formatting_Suite is
       --  RUNNING_EXAMPLES names, and one for each firmware example, its
       --  FIRMWARE_EXAMPLES: publishing one raises both counts.
       Landin.Testing.Check
-        (Item, Listings = 39, "every published example was read, and"
+        (Item, Listings = 40, "every published example was read, and"
          & Listings'Image & " were: publishing an example raises the count"
          & " in Core_And_Examples_Are_Formatted beside check.py's"
          & " RUNNING_EXAMPLES or FIRMWARE_EXAMPLES");

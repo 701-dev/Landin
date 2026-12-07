@@ -1,0 +1,14 @@
+--  D4742: x less a mask of x shifted right cannot be negative, so that
+--  difference's check goes; shifted left the mask may exceed x, so this
+--  difference keeps its check and traps at its own operation.
+mut two: u32 = 2
+
+difference: (x: u32) -> (out: u32) =
+    out = x - ((x >> 1) & 0x55555555)
+    out = x - ((x << 1) & 0x55555555)
+end difference
+
+public main: () -> (code: i32) =
+    _ = difference(two)
+    code = 42
+end main

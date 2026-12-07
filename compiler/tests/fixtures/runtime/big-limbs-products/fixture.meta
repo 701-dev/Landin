@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/big/limbs's products and quotients of operands drawn from core/random agree with Python's across the Karatsuba and Toom-3 thresholds, with no allocator
+summary: core/big/limbs's products, quotients and decimal text of operands drawn from core/random agree with Python's across the Karatsuba, Toom-3, recursive division and decimal halving thresholds, with no allocator
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -141,7 +141,7 @@ puts the steps in order:
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
 | merging main | `item.py merge-main ITEM [--branch BRANCH] [--no-queue]` | a batch, or an item that gates alone, takes the [promotion token](#the-promotion-queue); an item a batch takes merges without it; either merges `origin/main`, or a window's item its integration branch, or `--branch`'s, without the token; naming any number of the item's reserved blocks the merged branch took; when every commit it brings says `Gate: explanatory` and the merged tree has the candidate's gate key, the merge says it too, so the gate reuses the candidate's pass and its boards still count; otherwise it names the commits and paths that make the tree new; exits 1 on a row the merge aged too far. Conflicts stop it with the token held. `--no-queue` is for a merge mid-work |
-| promotion | `item.py promote ITEM [--dry-run] [--partial] [--maintainer]` | refuses an item's own gate as its evidence unless it gates alone; pushes the head to main only as the [promotion rule](#physical-boards-and-promotion) allows: a passed push gate on it with its whole job listing and no figures it reported unrecorded, boards on its tree or before only explanatory commits, main its ancestor, the item, or each member, complete, the promotion token its own or free; writes a batch's members promoted with its runs; refuses an item, or a batch with a member, that says `Promotion: maintainer`, unless the maintainer promotes with `--maintainer`; a window's batch lands on its integration branch instead, without boards |
+| promotion | `item.py promote ITEM [--dry-run] [--partial] [--maintainer]` | refuses an item's own gate as its evidence unless it gates alone; pushes the head to main only as the [promotion rule](#physical-boards-and-promotion) allows: a passed push gate on it with its whole job listing and no figures it reported unrecorded, boards on its tree or before only explanatory commits, main its ancestor, the item, or each member, complete, the promotion token its own or free; writes a batch's members promoted with its runs; refuses an item, or a batch with a member, that says `Promotion: maintainer`, unless promoted with `--maintainer`; a window's batch lands on its integration branch instead, without boards |
 | finish | `item.py finish ITEM` | once main's gate on the promoted commit passed, its verdict or the whole run, a window's item once it landed, or an item whose head reached its landing branch or main by hand: removes the worktree and the local and remote branch, gives up the promotion token, keeps the state under `landin-items/done/`; run from the item's own worktree it works from the clone's main checkout |
 | watching items | `item.py status`, `item.py stalled`, `item.py queue [--wait NAME [--why TEXT] \| --release NAME \| --take NAME --why TEXT] [--target BRANCH]` | every running item, its gate runs as GitHub gives them now, and the tokens' holders and lines; those nothing has moved for an hour, exit 1; each token's holder and line, waiting until ITEM holds it (exit 124 at `--timeout`, 270 seconds by default), giving up a token or place, or taking a token for work that is no item, such as a register sweep, until it is released, in line when held |
 | work that is no item | `item.py start NAME --work TEXT [--adopt WORKTREE]` | a lower-case NAME, never an item's identity, with its own worktree and branch, reserved numbers, brief, and an item's steps, a batch taking it unless it gates alone; no roadmap entry is read or marked, and `promote` needs no complete item |
@@ -1277,7 +1277,10 @@ because it is not in this repository, renders and verifies, and runs no
 compiler test. `scripts/site.sh` renders and packages and does not publish.
 `links.yml` checks changed documents on a push and every document weekly or
 manually; a change to the link checker's configuration, or an unknown
-changed range, checks every document. `release.yml` is tag-driven and
+changed range, checks every document. A link answered 5xx or timed out is
+asked again after one and after five minutes, and one still failing names
+its host as not reached, apart from the broken links, which alone fail
+(`scripts/links_check.py`, D4397). `release.yml` is tag-driven and
 [releasing a version](#releasing-a-version) describes it. The repository
 submits no build manifests, and Nix CI is the gate's `flake` job alone,
 which builds the flake on every run that does not reuse a pass (D585): no
@@ -1464,6 +1467,59 @@ gate goes into a lane in the same change, or `test_gate_history`'s
   example, which `Lanes` matches against it, and whether a re-run can
   pass it.
 
+### Noise retried inside its job
+
+Four checks met noise that failed whole jobs, each costing a gate cycle,
+and the Microsoft links a fifth. Each retries inside its job the one part
+that met it, at most twice and never past the job's limit (D4395):
+
+- a script test: `scripts/script_tests.py` runs a module's one failed
+  case again; a module with several failed cases is the change's
+  (D4396);
+- `test_tool_cancellation.py`'s case in which `refine` ended before the
+  control saw its handlers (D4396);
+- `measure-time`'s pair still past its tolerance once every pair is
+  timed, on a fresh interleave at three times the samples, never past 160
+  minutes into the job (D4380); a pair whose base side moved is reported
+  as `NOISE` and still fails (D4381), and one whose two images execute the
+  same instruction count, counted on `linux-x86-64` alone, is `PLACEMENT`
+  and fails nothing (D4382);
+- a FreeBSD program at the guest's `timeout 60`, or an RV64 program at the
+  test program's two minutes on a `--runner=` lane, run again alone,
+  never past `LANDIN_JOB_DEADLINE`, ten minutes inside the job's limit;
+  both lanes keep every program's wall time, `summary.json`'s `seconds`
+  and the `rv64-qemu-times-N` artifact, and name the programs past half
+  their limit (D4383-D4385);
+- a `windows-microsoft` or `windows-arm64-microsoft` link that exits
+  non-zero, each command of Clang's link run by the lane, whose
+  `*.link.log` keeps each command's whole output and status, each
+  attempt's kept (D4392, D4393); and `windows-arm64-debugger`'s session in
+  which LLDB lost a step, which D2970 retries on every event, `main`
+  included, now recorded (D4391).
+
+The Cortex-M corpus lanes retry nothing; they keep each step's time beside
+its limit in the lane's `times.json`, uploaded as `cortex-m-times-PART` on
+every run, and name the steps past half their limit in the log and the job
+summary, as the Xtensa corpus does for each program's guest seconds
+(D4388). A corpus guest is found finished by its pc, not by a breakpoint,
+whose page QEMU runs an instruction at a time (D4387).
+
+A retry runs on branch and batch pushes and a dispatch off `main`:
+`gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
+push and the schedule, where the first failure fails the job, D2970's
+session alone excepted, as on a developer's host, where it is unset. It is never silent.
+`scripts/noise.py` records each retried part; the
+`.github/actions/noise-retries` step that ends each such job writes the
+job's summary with the part's first result and its retried ones, an
+annotation per part, and keeps the record. The aggregate counts the run's
+retries by lane in one `noise-retries` annotation and fails, naming a
+regression, when a lane passed more retried parts than its `noise` entry
+in the lane table allows. That entry keeps the lane's noise rate, its
+failed jobs a later attempt or the same tree passed per run, measured
+before the retries. `gate_history.py` records the count as `noise`
+causes beside the re-runs, and its `table` names a lane whose retries
+over the cached history pass its rate's bound.
+
 ### Checks too long for a gate
 
 A check that takes hours, such as the run of every `f32` input of
@@ -1501,6 +1557,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 | `scripts/tests/test_release.py` | nothing of the jobs: it names the workflow in the API path the release check asks for main's run. |
 | `scripts/tests/test_nix_route.py` | `Gate`: the `flake-compiler` leg runs `scripts/nix_route.py` (D1707); it holds the matrix's `compiler` part by that step's condition. |
 | `scripts/tests/test_gate_history.py` | `Lanes`: every job the aggregate needs is in exactly one lane of `.github/gate-lanes.json`, and no lane keeps a field of the retired selection. `Wiring`: the signatures' step `continue-on-error`, no step selects a gate, and `gate-rerun.yml` re-runs only a branch push's first attempt. |
+| `scripts/tests/test_noise.py` | `Wiring`: retries are off on `main` and the schedule, the aggregate counts every job's record, and every lane with a noise rate reports its retries. |
 | `scripts/tests/test_check_controls.py` | nothing of the jobs: `PinnedToolchain` copies the workflow, so that `check.py` can hold the scripts, editor-grammar and links jobs to taking their tools from the flake through `.github/actions/nix-tools`. |
 
 ### Physical boards and promotion
@@ -1666,7 +1723,10 @@ refuses while a member's branch has moved past the head it merged, and
 once it pushes it writes each member item as promoted with the batch's
 runs, marked `via`, so each member's `finish` waits for `main`'s gate on
 that commit. A batch with a `Promotion: maintainer` member is promoted by
-the maintainer, `item.py promote BATCH --maintainer`.
+the maintainer, `item.py promote BATCH --maintainer`, or by its integrator
+on the maintainer's own word for that candidate, relayed verbatim by the
+session that runs the roadmap: a word for one candidate covers no other,
+and none covers a release or a version.
 
 When the batch's gate fails, read its first failed job: an infrastructure
 failure is re-run, that job alone. Otherwise `item.py batch route BATCH

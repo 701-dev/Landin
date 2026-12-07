@@ -1,6 +1,6 @@
-# core/fourier against direct transforms
+# numeric/fourier against direct transforms
 
-`core/fourier`'s transforms are checked against direct transforms that
+`numeric/fourier`'s transforms are checked against direct transforms that
 each fixture computes itself, to about twice f64's precision: exact sums
 and fused multiply-adds of the fixture's own, and each `e^(-2πi·jk/n)`
 folded into the first octant in whole numbers and summed from its Taylor

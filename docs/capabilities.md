@@ -270,6 +270,23 @@ what each selects.
   image is read for the instructions its level selects. A description's
   float unit is not a level and does change the ABI; `compiler.feature.fp`
   and `compiler.feature.fp_dp` read it (D615).
+- An array whose size is a vector register's, of one fixed-width integer
+  or float type, is held in that register, and its element-wise float
+  arithmetic and wrapping integer arithmetic are one vector instruction
+  each, lane for lane the element loop's results; checked integer
+  arithmetic and a 64-bit lane's wrapping multiply keep the loop. On
+  x86-64 that is 16 bytes in an XMM register at every level and 32 in a
+  YMM register from `x86-64-v3`, which writes them in the AVX2 forms
+  (D4560); on arm64, 16 bytes in a NEON V register, never held across a
+  call (D4720). Every other target keeps the loop.
+- At `--optimize speed` on those targets a counted loop over slices runs
+  its iterations a vector at a time, behind run-time guards, with the
+  loop itself running the iterations left over and every iteration when a
+  guard fails: element-wise float arithmetic, wrapping, bitwise and
+  shifted integers, fills and copies, `core/big`'s limb shifts, and
+  searches that stop at the first element that matches (D4780-D4782).
+  A loop that carries a value from one iteration to the next, such as a
+  sum, stays scalar.
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -930,8 +947,8 @@ row.
 
 ## The library
 
-The standard library comes with `refine`: `core`, `hosted` and `platform`
-are found beside the executable. [The library overview](library.md)
+The standard library comes with `refine`: `core`, `numeric`, `hosted` and
+`platform` are found beside the executable. [The library overview](library.md)
 introduces each module, and the site's
 [library reference](https://www.701.dev/library.html) is generated from it,
 the public signatures and their doc comments, with module browsing, search,
@@ -946,7 +963,10 @@ injector as arguments, as providers.
   maps, trees, and sorting by ordering evidence or by a comparison given a
   context. A pool grows a block within its slot. Containers share
   construction and release names, and vectors, spill lists and maps lend
-  writable slots with `at` alongside copying `get`. `vec.append_bytes`,
+  writable slots with `at` alongside copying `get`. A map lends a key's
+  slot inserting the key with a given item when it is absent (D4441), and
+  appends its entries to a list, which the sorts then order (D4442).
+  `vec.append_bytes`,
   `text.append` and `text.format` accept the container's own bytes
   (D1122); `core/mem`'s `reserve_admit_copy` is the growth that copies them
   before the old block is released. An arena is an ordinary
@@ -968,7 +988,8 @@ injector as arguments, as providers.
   scalar return where the match begins, so the parts around it are
   zero-copy `utf8` views of the source (D945, D946). Beside them are a
   prefix and a suffix test, the last occurrence, a count of occurrences
-  without overlap and byte searches over `[]u8` (D3114); trimming Unicode's
+  without overlap, byte searches over `[]u8` (D3114) and byte equality
+  beside text's (D4443); trimming Unicode's
   White_Space, which `core/text` holds as 25 scalars the Unicode generator
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
@@ -978,7 +999,8 @@ injector as arguments, as providers.
   strings, decimals of every integer width and hexadecimal, aligned in a
   field, parts joined by a separator, a text with each occurrence
   replaced or repeated, and a text quoted as a Landin literal spells it,
-  which reads back as the text (D3117, D3118), and a `utf8_builder` takes only text, scalars and numbers, so it
+  which reads back as the text (D3117, D3118); it lends the room past
+  its bytes for a read to fill, as a list does (D4440). A `utf8_builder` takes only text, scalars and numbers, so it
   always holds UTF-8 and lends it as one `utf8` view with no scan (D948).
   `compiler.utf8_unvalidated` makes such a view of bytes valid by
   construction, admitted only inside `unchecked` (D949), and
@@ -1046,12 +1068,6 @@ injector as arguments, as providers.
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
-- **Special functions.** `core/special` has the incomplete gamma and
-  beta functions and their inverses, `log_beta`, `digamma`, the inverse
-  error functions, the exponential integral and the Bessel functions J,
-  Y, I and K of real order, each generic over `f32` and `f64` and
-  computed at `f64`, ported from Boost.Math, each routine's error stated
-  and checked against Arb or MPFR on every target (D3295-D3304).
 - **Unicode text.** `core/unicode` follows Unicode 18.0.0, its tables
   generated from a pinned copy of the Unicode Character Database: a
   scalar's general category, combining class and six binary properties;
@@ -1140,7 +1156,82 @@ injector as arguments, as providers.
   `none/off` (D3097). The examples read their arguments through it.
   Values from the environment or a configuration file, and shell
   completions, are not covered.
-- **Complex numbers.** `core/complex` has `complex.number(f32)` and
+- **Big numbers.** `core/big` has integers and rationals of any size over
+  the caller's allocator, and `core/big/limbs` the natural numbers in
+  caller-supplied slices of `u32` limbs beneath them, which allocates
+  nothing. A limb is 32 bits on every target, so a result is the same
+  limbs everywhere, Cortex-M0 included (D2594). A destination may be one
+  of the operands, and the routines that loop keep their temporaries, so
+  an arena holds them (D2595, D2596). Multiplication is schoolbook,
+  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
+  firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
+  recursion above 16 limbs on hosted targets, where decimal text of 20
+  limbs or more is written by halves over it (D2601, D4152, D4400); the
+  greatest common divisor is Lehmer's (D4151); the integers add powers,
+  roots, the greatest common divisor, modular inverse and power, two's
+  complement bit operations (D2599) and decimal and hex text. A mistake in the program, as a zero divisor is, stops it,
+  and what a caller can foresee fails (D2597). A conversion to a float
+  rounds once, to nearest with ties to even (D2598), and a rational is
+  always in lowest terms (D2600). The `big-*` fixtures check every
+  routine against Python's integers and fractions on every target.
+- **Bits and byte order.** `core/bits` has the bit operations of `u8`,
+  `u16`, `u32` and `u64`, written from shifts and masks so every target
+  gives the same answer; integers in either byte order and LEB128 read
+  from and written to the caller's bytes; and union, intersection,
+  difference and emptiness of a set of flags [0730]. The `u8` and `u16`
+  operations are checked on every input, and the `u32` and `u64` ones
+  against Python's integers on every target. `core/big` and `core/random`
+  use its operations instead of private copies.
+- **Atomic cells.** `core/atomic` holds a `u8`, `u16`, `u32` or `u64` in a
+  cell whose operations carry their orderings in their names, with a
+  relaxed family and the single writer's `sole_add`, a load and a store,
+  on every target. Cortex-M0 refuses a `u64` cell and a read-modify-write
+  where the program uses it, naming `sole_add` and the critical section
+  (D500, D510, D511); RV32 refuses a `u64` cell at both levels and a
+  read-modify-write at `rv32imc`, naming `rv32imac`, which admits it, the
+  one checking rule a level decides (D690, D691).
+
+### Providers
+
+An allocator or an I/O provider is reached through a handle passed by
+value over state its caller declares, so a program and its logger write
+through one handle, and a region allocates beside its parent while both are
+live; the checker ties neither up, and any lock is the provider's own
+business. Each one has a caller-backed fake; the fakes of a system's
+providers are `core/io/fake`'s, each named for what it fakes.
+
+| concept | what it does | its fake |
+| --- | --- | --- |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
+| directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
+| environment | lends the read-only environment | an environment over data |
+| programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
+| clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
+| entropy | the system's entropy | `fake.entropy`, scripted entropy |
+| network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
+| file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
+| terminals | whether a stream is one, and its size | `fake.terminals` |
+| signals, in `core/io/signal` | the signals a server cares about, delivered as events: `signals` refines `fibre.turns`, so only a provider whose fibres take turns delivers them, and a fibre waits for the next one as for a receive (D477, D482) | `fake.signals`, those a test raises, on Cortex-M0 too |
+
+The clocks, entropy, network, file system and terminals sit outside
+`world`. A write to a peer that has gone is an error atom, since a hosted
+process ignores SIGPIPE and gives its children the default back.
+
+### `numeric`
+
+The numerical methods, and the complex and fixed-point numbers they
+use, are `numeric/*` (D4340), available on every target `core` serves.
+Their storage is the caller's and their scratch a passed allocator or
+buffer, as `core`'s is.
+
+- **Special functions.** `numeric/special` has the incomplete gamma and
+  beta functions and their inverses, `log_beta`, `digamma`, the inverse
+  error functions, the exponential integral and the Bessel functions J,
+  Y, I and K of real order, each generic over `f32` and `f64` and
+  computed at `f64`, ported from Boost.Math, each routine's error stated
+  and checked against Arb or MPFR on every target (D3295-D3304).
+- **Complex numbers.** `numeric/complex` has `complex.number(f32)` and
   `complex.number(f64)`, a struct of a `real` and an `imaginary` part, and
   named routines generic over both: the arithmetic, the conjugate and the
   projection, magnitude, angle and polar form, `exp`, `log`, `pow` and
@@ -1156,7 +1247,7 @@ injector as arguments, as providers.
   at `f32` these three round the `f64` result once. On Cortex-M0 the arithmetic, `sqrt`, `atan` and `atanh` fit
   at `f32`; the larger functions pass 32 KiB and run on the Cortex-M7
   emulator lane instead.
-- **Fixed point.** `core/fractional` has the Q15 and Q31 fractions
+- **Fixed point.** `numeric/fractional` has the Q15 and Q31 fractions
   firmware signal processing uses on a core without a float unit,
   `fractional.q15` and `fractional.q31`, distinct integers whose routines
   are generic over both (D3375): saturating arithmetic, rounded once with a
@@ -1171,7 +1262,7 @@ injector as arguments, as providers.
   Cortex-M0 a q15 sine takes about a quarter of soft float's
   instructions; firmware workloads at q15, q31 and soft-float f32 time
   the same signal work and trigonometry on every board (D3381).
-- **Fourier transforms.** `core/fourier` transforms complex data of any
+- **Fourier transforms.** `numeric/fourier` transforms complex data of any
   length in place, forward and inverse, the inverse divided by n,
   through a plan made once in storage the caller gives and used with work
   space the caller gives (D3818): Stockham's mixed-radix passes where the
@@ -1190,7 +1281,7 @@ injector as arguments, as providers.
   (D3824). Transforms in more than two dimensions, wavelets,
   the other cosine and sine transforms and number-theoretic transforms
   are not covered.
-- **Dense vectors and matrices.** `core/dense` has `dense.vector` and
+- **Dense vectors and matrices.** `numeric/dense` has `dense.vector` and
   `dense.matrix`, views over the caller's storage generic over `f32` and
   `f64`, with a step for rows and one for columns, so either layout, a
   transpose and a block are views of the same storage (D2694-D2697); the
@@ -1229,7 +1320,7 @@ injector as arguments, as providers.
   cut-off (D3639); and the general eigenproblem by balancing, Hessenberg
   reduction and the real Schur form, the double-shift QR or for blocks of
   75 and more the multishift QR with aggressive early deflation, its
-  eigenvalues `core/complex`'s numbers and its eigenvectors on request,
+  eigenvalues `numeric/complex`'s numbers and its eigenvectors on request,
   right, left or both (D3640). An iteration past its bound fails with
   `dense.not_converged` (D3637). On them the exponential by Higham's
   scaling and squaring (D3641) and the principal square root by his real
@@ -1244,7 +1335,7 @@ injector as arguments, as providers.
   factorization updates, generalized and banded eigenproblems, selecting
   eigenvalues by range, reordering a Schur form, other functions of a
   matrix and complex elements are not covered.
-- **Functions of one variable.** `core/calculus` finds a root in a
+- **Functions of one variable.** `numeric/calculus` finds a root in a
   bracket by bisection, Brent's method or Newton's kept within it, failing
   `calculus.not_bracketed` when the bracket keeps its sign (D3678); a
   minimum in an interval by golden section or Brent's method (D3679); the
@@ -1253,11 +1344,11 @@ injector as arguments, as providers.
   method over finite, half-infinite and infinite intervals in the caller's
   scratch, saying when it did not reach its tolerance (D3681). The function
   is a function value given a context, and every result counts the
-  evaluations it took (D3677). `core/polynomial` holds polynomials as
+  evaluations it took (D3677). `numeric/polynomial` holds polynomials as
   slices of coefficients with their arithmetic, derivatives and integrals
-  (D3682), every root as `core/complex`'s numbers by the Aberth–Ehrlich
+  (D3682), every root as `numeric/complex`'s numbers by the Aberth–Ehrlich
   iteration (D3683), and Chebyshev series fitted to a function, with their
-  derivatives and integrals (D3684). `core/interpolation` interpolates
+  derivatives and integrals (D3684). `numeric/interpolation` interpolates
   tabulated data linearly, by the barycentric polynomial, at Chebyshev
   points among others (D3686), and by natural, clamped and not-a-knot
   cubic splines and the monotone cubic, all evaluated as their slopes
@@ -1267,7 +1358,7 @@ injector as arguments, as providers.
   Cortex-M0's 32 KiB and run on the Cortex-M7 lane, the modules' small
   consumers on Cortex-M0 (D3687). Cubature in several dimensions, rational
   and minimax approximation and symbolic differentiation are not covered.
-- **Filters.** `core/filter` writes ten window shapes, from rectangular
+- **Filters.** `numeric/filter` writes ten window shapes, from rectangular
   to Kaiser's, symmetric for a filter's taps or periodic for spectral
   analysis, with Kaiser's beta and tap count for an attenuation (D3825,
   D3827, D3828). It filters
@@ -1279,7 +1370,7 @@ injector as arguments, as providers.
   scipy.signal.firwin does, and Butterworth of any order by the bilinear
   transform, as second-order sections each of unit gain at its reference
   frequency (D3829, D3831). A frequency is a fraction of the Nyquist
-  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `core/fractional`,
+  frequency, from 0 to 1 (D3826). The same sections run in Q15 and Q31 over `numeric/fractional`,
   each section's coefficients scaled by a power of two and its products
   summed exactly and rounded once, so the result is the same bits on
   every target; the Q15 and Q31 FIR filter is `fractional.fir` (D3832). Each
@@ -1291,7 +1382,7 @@ injector as arguments, as providers.
   IIR families, Chebyshev, elliptic and Bessel, FIR design by the
   Parks–McClellan method or by least squares, and filters in more than
   one dimension are not covered.
-- **Optimization.** `core/optimize` finds the least value of a function
+- **Optimization.** `numeric/optimize` finds the least value of a function
   of many variables by BFGS with its whole inverse Hessian, by the
   limited-memory BFGS of Byrd, Lu, Nocedal and Zhu, which keeps the
   variables within bounds (D3760), by nonlinear conjugate gradients with
@@ -1321,7 +1412,7 @@ injector as arguments, as providers.
   constraints, integer and mixed-integer programming, global and
   stochastic methods, automatic differentiation, and conic and
   semidefinite programming are not covered.
-- **Differential equations.** `core/ode` solves initial value problems
+- **Differential equations.** `numeric/ode` solves initial value problems
   of a system given as a function value over slices with a context, its
   state advanced in place in the caller's scratch (D3776): by a stepper
   the caller advances, or `ode.solve` to the end with the state written at
@@ -1329,7 +1420,7 @@ injector as arguments, as providers.
   rejections and evaluations it spent (D3777). The adaptive methods are
   Bogacki and Shampine's 3(2) and Dormand and Prince's 5(4) explicit
   pairs with dense output, taking exactly SciPy's steps (D3778), and for
-  stiff systems Rodas5P over `core/dense`'s LU, its Jacobian the caller's
+  stiff systems Rodas5P over `numeric/dense`'s LU, its Jacobian the caller's
   or by differences (D3779). `ode.solve_until` stops at the first sign
   change of an event function, located on the dense output by
   `calculus.next_root`, Brent's method a step at a time (D3780).
@@ -1340,9 +1431,9 @@ injector as arguments, as providers.
   a stated number of tolerances, every count recorded, on every target at
   f64 and f32 (D3782). Boundary value problems, delay, stochastic and
   differential-algebraic equations are not covered.
-- **Partial differential equations.** `core/pde` turns a scalar field
+- **Partial differential equations.** `numeric/pde` turns a scalar field
   that diffuses, is carried by a flow and has sources into a sparse
-  system over `core/sparse`, assembled term by term into the caller's
+  system over `numeric/sparse`, assembled term by term into the caller's
   arrays (D3916): by finite differences on structured grids of one to
   three dimensions, each node standing for the box halfway to its
   neighbours, a node of fixed value held and the diffusion's matrix
@@ -1355,15 +1446,15 @@ injector as arguments, as providers.
   squares or Gauss's theorem (D3920); convection is upwind or central
   (D3921); boundaries take a fixed value or a fixed normal gradient. Time
   is stepped by the theta method, implicit Euler or Crank–Nicolson, or by
-  `core/ode`'s methods through the system's rate (D3922). Manufactured
+  `numeric/ode`'s methods through the system's rate (D3922). Manufactured
   solutions converge at each scheme's order on grids and on skewed
   meshes of triangles, quadrilaterals, hexahedra and prisms (D3923).
   Mesh generation and mesh files, finite elements, pressure–velocity
   coupling, turbulence models, adaptive refinement and parallel
   decomposition are not covered.
-- **Statistics and probability.** Two modules: `core/distribution` for
-  what a family's parameters determine and `core/statistics` for what
-  data determine (D3852). `core/distribution` has the uniform, normal,
+- **Statistics and probability.** Two modules: `numeric/distribution` for
+  what a family's parameters determine and `numeric/statistics` for what
+  data determine (D3852). `numeric/distribution` has the uniform, normal,
   log-normal, exponential, gamma, chi-squared, beta, Student's t, F and
   Weibull families, each with its density and log-density (D3839), its
   distribution function from below and from above, and the quantiles of
@@ -1371,14 +1462,14 @@ injector as arguments, as providers.
   take Loader's saddle-point form (D3840), and a rounded argument is
   corrected to first order (D3842). The binomial, Poisson, geometric and
   negative binomial families have masses in that form, tails by
-  `core/special`'s functions and searched quantiles over `u64` counts,
+  `numeric/special`'s functions and searched quantiles over `u64` counts,
   with `distribution.no_count` where a count does not exist (D3843). The
   multivariate normal has its density and draws from its covariance's
   Cholesky factor (D3844). Every family draws from `core/random`'s
   generator at f64 by a published method, the same values from a seed on
   every target (D3845). Each routine computes at f64 for both widths and
   rounds once, and a parameter outside its domain gives NaN (D3853).
-  `core/statistics` has streaming and two-pass moments and covariances in
+  `numeric/statistics` has streaming and two-pass moments and covariances in
   accumulators whose empty value is `zeroed` (D3836), with SciPy's edge
   values and adjusted skewness and kurtosis (D3837); quantiles of sorted
   data and histograms, NumPy's exactly (D3838); the one-sample, paired,
@@ -1395,8 +1486,8 @@ injector as arguments, as providers.
   statistics, the multivariate normal's distribution function, weighted
   statistics, quantiles of unsorted data and F with infinite degrees are
   not covered.
-- **Learning from data.** `core/learn` takes samples by features as a
-  `core/dense` matrix, classes counted from 0, generic over `f32` and
+- **Learning from data.** `numeric/learn` takes samples by features as a
+  `numeric/dense` matrix, classes counted from 0, generic over `f32` and
   `f64`, with every model and all work space the caller's. It has the
   standard, min-max, max-abs and robust scalings; k-fold and stratified
   k-fold assignments, a drawn permutation and a split into training and
@@ -1420,13 +1511,13 @@ injector as arguments, as providers.
   ensembles, Gaussian mixtures, kernel methods, reinforcement learning,
   the lasso and elastic net, shuffled stratified folds and distances
   other than the Euclidean are not covered.
-- **Sparse matrices and iterative solvers.** `core/sparse` has
+- **Sparse matrices and iterative solvers.** `numeric/sparse` has
   `sparse.matrix`, a view over the caller's `starts`, `indices` and
   `values` generic over `f32` and `f64`, compressed by rows or by columns
   with sorted indices, its transpose a view of the same arrays; the form
   by columns is the one sparse direct factorizations take (D3656). A
   matrix is built from triplets by two counting sorts, duplicates summed
-  and stored zeros kept (D3657). The products with `core/dense`'s vectors
+  and stored zeros kept (D3657). The products with `numeric/dense`'s vectors
   and matrices and the triangular solves take its triangles and diagonals
   (D3658). The preconditioners are Jacobi, symmetric Gauss–Seidel and the
   zero-fill incomplete Cholesky and LU, which keep the matrix's pattern
@@ -1444,7 +1535,7 @@ injector as arguments, as providers.
   and orderings, algebraic multigrid, eigensolvers, block and hierarchical
   formats, incomplete factorizations with fill, sparse–sparse products and
   complex elements are not covered.
-- **Small vectors, rotations and transforms.** `core/geometry` has
+- **Small vectors, rotations and transforms.** `numeric/geometry` has
   vectors and matrices of two, three and four elements as plain structs
   over `f32` and `f64`, each routine named for its size, `add3`,
   `inverse4` (D3475); a matrix is its columns and multiplies a vector on
@@ -1467,66 +1558,6 @@ injector as arguments, as providers.
   profiles; the angles' sine and cosine take a program past 32 KiB
   (D3482). Computational geometry, dual quaternions, Euler angles and
   camera models beyond the perspective projection are not covered.
-- **Big numbers.** `core/big` has integers and rationals of any size over
-  the caller's allocator, and `core/big/limbs` the natural numbers in
-  caller-supplied slices of `u32` limbs beneath them, which allocates
-  nothing. A limb is 32 bits on every target, so a result is the same
-  limbs everywhere, Cortex-M0 included (D2594). A destination may be one
-  of the operands, and the routines that loop keep their temporaries, so
-  an arena holds them (D2595, D2596). Multiplication is schoolbook,
-  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
-  firmware, and division Knuth's Algorithm D (D2601, D4152); the greatest
-  common divisor is Lehmer's (D4151); the integers add powers, roots, the
-  greatest common divisor, modular
-  inverse and power, two's complement bit operations (D2599) and decimal
-  and hex text. A mistake in the program, as a zero divisor is, stops it,
-  and what a caller can foresee fails (D2597). A conversion to a float
-  rounds once, to nearest with ties to even (D2598), and a rational is
-  always in lowest terms (D2600). The `big-*` fixtures check every
-  routine against Python's integers and fractions on every target.
-- **Bits and byte order.** `core/bits` has the bit operations of `u8`,
-  `u16`, `u32` and `u64`, written from shifts and masks so every target
-  gives the same answer; integers in either byte order and LEB128 read
-  from and written to the caller's bytes; and union, intersection,
-  difference and emptiness of a set of flags [0730]. The `u8` and `u16`
-  operations are checked on every input, and the `u32` and `u64` ones
-  against Python's integers on every target. `core/big` and `core/random`
-  use its operations instead of private copies.
-- **Atomic cells.** `core/atomic` holds a `u8`, `u16`, `u32` or `u64` in a
-  cell whose operations carry their orderings in their names, with a
-  relaxed family and the single writer's `sole_add`, a load and a store,
-  on every target. Cortex-M0 refuses a `u64` cell and a read-modify-write
-  where the program uses it, naming `sole_add` and the critical section
-  (D500, D510, D511); RV32 refuses a `u64` cell at both levels and a
-  read-modify-write at `rv32imc`, naming `rv32imac`, which admits it, the
-  one checking rule a level decides (D690, D691).
-
-### Providers
-
-An allocator or an I/O provider is reached through a handle passed by
-value over state its caller declares, so a program and its logger write
-through one handle, and a region allocates beside its parent while both are
-live; the checker ties neither up, and any lock is the provider's own
-business. Each one has a caller-backed fake; the fakes of a system's
-providers are `core/io/fake`'s, each named for what it fakes.
-
-| concept | what it does | its fake |
-| --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
-| process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
-| directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
-| environment | lends the read-only environment | an environment over data |
-| programs | starts a program by its path with the arguments and environment its parent builds, in the parent's working directory or another (D2534), each standard stream inherited, discarded or piped; reads its output and errors together while it runs, and waits for it to exit with a code or be ended by a signal; `find_program` finds a name on a `PATH` value as a shell does (D2535) | scripted programs, each in a directory |
-| clocks, in `core/time` | a monotonic clock with sleeping and a wall clock, with time in nanoseconds in a `u64` and no floating point; on Linux the clock is read through the vDSO the auxiliary vector names, falling back to the system call | `fake.clock`, a manual clock |
-| entropy | the system's entropy | `fake.entropy`, scripted entropy |
-| network, in `core/net` | TCP and UDP over IPv4 and IPv6 that listen, accept, connect, send and receive, blocking the thread over `hosted/blocking` and letting other fibres run over `hosted/events`; address values read from and written to their text, an IPv6 address's zone among it, `fe80::1%eth0`, which the hosted providers turn into the interface's number and back (D581); time limits whose passing is an atom, a connection's own among them (D580); a connection read and written as a file, a line reader and a buffered writer among them; a host name resolved to its addresses by the system's resolver, or from `/etc/hosts` and the name servers of `/etc/resolv.conf` by a static Linux program itself (D3075), and a connection by name that tries each address in turn (D3076); socket options set and read back, address and port reuse, keepalive and its spans, buffer sizes, broadcast, IPv6 only, hop limits and linger among them, with multicast groups joined and left (D3074); Unix-domain sockets at a path, streams on every hosted system and datagrams on all but Windows (D3077) | `fake.network`, loopback addresses in the caller's buffers, with names from a hosts file's text, options kept and read back, Unix-domain paths and multicast groups (D3078), whose calls take turns where they would wait when it is given a `fibre.turns`, beside a `fake.clock` whose sleepers it waits for (D483, D493) |
-| file system | opening with options, appending and exclusive creation among them, and a directory opened as a file refused as `io.is_a_directory`; renaming that replaces a taken name in one step; a status of size, kind, modification time, a read-only flag and whether a file is executable (D2535); read-only files, synchronizing, truncation, reading and writing at an offset; temporary files created exclusively under names drawn from entropy; the working directory's path | `fake.volume`, over the caller's nodes |
-| terminals | whether a stream is one, and its size | `fake.terminals` |
-| signals, in `core/io/signal` | the signals a server cares about, delivered as events: `signals` refines `fibre.turns`, so only a provider whose fibres take turns delivers them, and a fibre waits for the next one as for a receive (D477, D482) | `fake.signals`, those a test raises, on Cortex-M0 too |
-
-The clocks, entropy, network, file system and terminals sit outside
-`world`. A write to a peer that has gone is an error atom, since a hosted
-process ignores SIGPIPE and gives its children the default back.
 
 ### `hosted` and `platform`
 
@@ -1691,8 +1722,14 @@ process ignores SIGPIPE and gives its children the default back.
   down from a slice's length, as reverse-complement's, keeps none either
   (D2491, D2492). An index incremented after its bounds check in the
   same block, and a count stepped at most once a step of the loop that
-  counts it, as fasta's, keep no overflow check (D2816, D2817); one product
-  written four times is made once (D2247, D2248). On x86-64 and arm64
+  counts it, as fasta's, keep no overflow check (D2816, D2817). Sums and
+  products whose operands' bounds keep them within their type keep none,
+  with an index below a `[]f64`'s length at most an eighth of `usize`'s
+  greatest, as spectral-norm's, a popcount's sums and two widened words'
+  products among them; `panic.require`'s argument bounds what follows it,
+  and a shift by an amount so proved below the width has no width test
+  (D4740-D4745). One product written four times is made once (D2247,
+  D2248). On x86-64 and arm64
   two shifts that rotate a value are one rotate instruction, and a proved
   product by a power of two is a shift (D1624, D2251). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an
@@ -1716,7 +1753,11 @@ process ignores SIGPIPE and gives its children the default back.
   routine's text, emitted once with every value in a home, does not write
   over their intervals, checking its second emission against the plan; RV32
   holds eight-byte values in register pairs (D1503), and RV64 floats in the
-  float registers the convention does not preserve (D3696). Cortex-M does the same
+  float registers the convention does not preserve (D3696). RV32 then folds
+  a scratch address into its access, forwards a reloaded home from the
+  register it was stored from, drops stores no load reads, reaches a home
+  from sp where the compressed forms take it (D4660), and lets the linker
+  relax its calls and addresses (D4661). Cortex-M does the same
   over r4-r7, r3 and r1 at every level, eight-byte values keeping their
   homes (D1567), with r12, r8 and r10 at the Thumb-2 levels' speed (D1772)
   and, with a float unit, floats in d0-d15 (D1771); it makes a word constant
@@ -1737,10 +1778,19 @@ process ignores SIGPIPE and gives its children the default back.
   which the debuggers show as an inlined frame of that routine (D339), a
   routine weighed as it will run rather than as lowering made it, a loop
   and all (D2100, D3216), and a slice argument read where its caller keeps
-  it, split into registers (D3215, D3217); at size a call of a routine
-  that only forwards to another is a call of that one (D3218);
-  the build report's `copies` names every call considered and the rule
-  that copied or kept it;
+  it, split into registers (D3215, D3217); a copy's own calls of small
+  routines are copied in turn, up to three deep, each shown as an inlined
+  frame inside its caller's copy (D4540), and an argument reached through
+  an `inout` parameter is read where it is (D4542); a local aggregate only
+  filled by copies, such as a copied call's result or a copied body's
+  parameter, is read where its copy read from while nothing can write
+  those bytes (D4760), and a by-value aggregate parameter is read where its
+  caller keeps it when no write of any of its calls can reach that storage,
+  which a whole-program analysis of where arguments lie answers (D4761);
+  at size a call of a
+  routine that only forwards to another is a call of that one (D3218);
+  the build report's `copies` names every call considered, the rule
+  that copied or kept it and the copy it stands in (D4541);
   slices and small structs split into scalars; a branch whose arms only
   compute becomes a choice (D338); and on a hosted target a loop's float
   constants, invariant arithmetic and the addresses of arrays it indexes

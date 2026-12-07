@@ -663,7 +663,8 @@ package body Landin.Tests.Targets_Suite is
          Byte_2  => 2,
          Byte_4  => 4,
          Byte_8  => 8,
-         Byte_16 => 16];
+         Byte_16 => 16,
+         Byte_32 => 16];
 
       --  A 64-bit scalar aligns to eight here, and a 128-bit one does not
       --  align wider than eight either.  That is the difference a
@@ -673,7 +674,8 @@ package body Landin.Tests.Targets_Suite is
          Byte_2  => 2,
          Byte_4  => 4,
          Byte_8  => 8,
-         Byte_16 => 8];
+         Byte_16 => 8,
+         Byte_32 => 8];
    begin
       for Size in Scalar_Size loop
          Landin.Testing.Check_Equal

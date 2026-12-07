@@ -11,7 +11,8 @@ so each is taken, or its activation restated, before the item closes.
 
 It is a heuristic, and says so.  A path is found when an activation
 writes it -- in backticks or bare -- as a tracked file, a tracked
-directory, the base name of exactly one tracked file (`debug.sh`, when no
+directory (a top-level one with its `/`, `compiler/`: a bare `compiler`
+or `scripts` is the builtin or the gate job of that name), the base name of exactly one tracked file (`debug.sh`, when no
 tracked file is that exact path), or an Ada unit (`Landin.Driver.Usage`,
 its `.ads` and `.adb`), and AREAS gives a path to the few names of an area
 that activations use for one file.  Any other activation that names an
@@ -94,7 +95,7 @@ AREAS = (
 PASSES = (
     ("the editor grammar's corpus, the gate's editor-grammar job",
      ("highlight/tree-sitter/", "spec.md", "compiler/tests/fixtures/positive/",
-      "compiler/tests/fixtures/runtime/", "compiler/tests/fixtures/abi/", "core/"),
+      "compiler/tests/fixtures/runtime/", "compiler/tests/fixtures/abi/", "core/", "numeric/"),
      (("./highlight/test.sh", "--integration"),)),
     ("the flake, the gate's flake job",
      ("flake.nix", "flake.lock", "environments/pins.sh"),
@@ -213,10 +214,11 @@ def resolve(word, tracked, directories):
         stem = word.lower().replace(".", "-")
         return sorted(path for path in tracked
                       if os.path.basename(path) in (stem + ".ads", stem + ".adb")), []
+    slashed = "/" in word
     word = word.rstrip("/")
     if word in tracked:
         return [word], []
-    if word in directories:
+    if word in directories and (slashed or "/" in word):
         return [word + "/"], []
     if "/" not in word and "." in word:
         found = sorted(path for path in tracked if os.path.basename(path) == word)

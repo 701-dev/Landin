@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/optimize at the edges a review found: Nelder–Mead from a NaN start and in one variable, differences beside a fixed variable, and Powell's hybrid method past the logarithm's domain, each converging with its evaluations recorded
+summary: numeric/optimize at the edges a review found: Nelder–Mead from a NaN start and in one variable, differences beside a fixed variable, and Powell's hybrid method past the logarithm's domain, each converging with its evaluations recorded
 program: main.ldn
 root: ../../../../..
 status: 42

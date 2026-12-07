@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/ode consumer integrates y' = -y over [0, 1] in ten classical Runge–Kutta steps within its error of e^-1 and the harmonic oscillator over a period by Störmer–Verlet, its energy within h², at f32, small enough for Cortex-M0
+summary: Small shared numeric/ode consumer integrates y' = -y over [0, 1] in ten classical Runge–Kutta steps within its error of e^-1 and the harmonic oscillator over a period by Störmer–Verlet, its energy within h², at f32, small enough for Cortex-M0
 program: main.ldn
 root: ../../../../..
 status: 42

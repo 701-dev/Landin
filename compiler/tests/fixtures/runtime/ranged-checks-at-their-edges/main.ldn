@@ -1,0 +1,77 @@
+--  D4740-D4745: checks the operands' bounds prove are left out, and each
+--  proof's operands here sit at the edge it allows.  The values are
+--  module storage, so nothing folds.  Returns 42 when every result
+--  agrees, else the number of the first that does not.
+mut word: u32 = 0xffffffff
+mut least: i32 = -0x80000000
+mut amount: u32 = 31
+mut values: [4]f64 = [1.0, 2.0, 3.0, 4.0]
+
+--  Returns only when `holds` is true, as `panic.require` does.
+need: (holds: bool) -> none =
+    if not holds then compiler.unreachable() end if
+end need
+
+--  The set bits of a word, by sums no step of which can overflow.
+ones: (x: u32) -> (count: u32) =
+    mut v: u32 = x - ((x >> 1) & 0x55555555)
+    v = (v & 0x33333333) + ((v >> 2) & 0x33333333)
+    v = (v + (v >> 4)) & 0x0f0f0f0f
+    v = v + (v >> 8)
+    v = v + (v >> 16)
+    count = v & 0x3f
+end ones
+
+--  A shift by an amount the requirement keeps below the width.
+shifted: (x: u32, count: u32) -> (out: u32) =
+    need(count < 32)
+    out = x << count
+end shifted
+
+--  One whose amount may be the width, which then gives zero.
+up_to_width: (x: u32, count: u32) -> (out: u32) =
+    out = 0
+    if count <= 32 then out = x << count end if
+end up_to_width
+
+--  Either arm of an `if` times a word widened: at most 2^62 either way.
+product: (a: i32, b: i32, negate: bool) -> (out: i64) =
+    w: i64 = if negate then -i64(a) else i64(a) end if
+    out = w * i64(b)
+end product
+
+--  Two indices of a []f64 add, and double, without overflow.
+index_sum: (s: []f64, i: usize, j: usize) -> (out: usize) =
+    out = 0
+    if i < lenof s and j < lenof s and s[i] > 0.0 then
+        out = (i + j) * 2 + 1
+    end if
+end index_sum
+
+public main: () -> (code: i32) =
+    code = 42
+    if ones(word) <> 32 or ones(word - word) <> 0 then
+        code = 1
+        return
+    end if
+    if shifted(1, amount) <> 0x80000000 then
+        code = 2
+        return
+    end if
+    if up_to_width(1, amount + 1) <> 0
+      or up_to_width(1, amount) <> 0x80000000
+    then
+        code = 3
+        return
+    end if
+    if product(least, least, true) <> -0x4000000000000000
+      or product(least, least, false) <> 0x4000000000000000
+    then
+        code = 4
+        return
+    end if
+    if index_sum(values, 3, 3) <> 13 then
+        code = 5
+        return
+    end if
+end main

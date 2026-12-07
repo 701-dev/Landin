@@ -221,7 +221,7 @@ package body Landin.Tests.IR_Inlining_Suite is
                "a call through a function value stays indirect");
             Landin.Testing.Check_Equal
               (Item, Calls_To (Code, Main, Down), 1,
-               "a copy's own call is not copied again");
+               "a recursive routine's copy keeps its own call (D4540)");
             Landin.Testing.Check
               (Item, IR.Inline_Site_Count (Code, Down) = 0
                  and then Calls_To (Code, Down, Down) = 1,
@@ -417,6 +417,52 @@ package body Landin.Tests.IR_Inlining_Suite is
             "p, whose address is taken, is copied");
       end;
    end Copies_Read_Arguments_In_Place;
+
+   --  D4542: a routine that writes nothing but its own frame, given the
+   --  storage an `inout` parameter names, is copied and reads it there,
+   --  through the parameter's address; a call of one that calls stays a
+   --  call.
+   procedure Copies_Read_Through_Addresses
+     (Item : in out Landin.Testing.Context);
+   procedure Copies_Read_Through_Addresses
+     (Item : in out Landin.Testing.Context)
+   is
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+   begin
+      Lower (Item, Work,
+        "pair: type = struct left: u64 right: u64 rows: [6]u64 end pair "
+        & "total: (value: pair) -> (sum: u64) = "
+        & "sum = value.left + value.rows[5] end total "
+        & "told: (value: pair) -> (sum: u64) = "
+        & "sum = total(value) + value.right end told "
+        & "bump: (inout p: pair) -> (sum: u64) = "
+        & "p.right = 2 sum = total(p) end bump "
+        & "nudge: (inout p: pair) -> (sum: u64) = "
+        & "p.right = 3 sum = told(p) end nudge "
+        & "public main: () -> (code: i32) = mut p: pair = zeroed "
+        & "code = i32(bump(p) + nudge(p)) end main");
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Bump : constant IR.Item_Id := Named (Work, "bump");
+         Nudge : constant IR.Item_Id := Named (Work, "nudge");
+         Bump_Copies : constant Natural := Count (Code, Bump, IR.Copy_Array);
+         Nudge_Copies : constant Natural :=
+           Count (Code, Nudge, IR.Copy_Array);
+      begin
+         IR.Inlining.Run (Code, Landin.Stages.Target (Work), Opt.Speed);
+         Landin.Testing.Check_Equal
+           (Item, Calls_To (Code, Bump, Named (Work, "total")), 0,
+            "a call given an inout parameter's storage is copied");
+         Landin.Testing.Check_Equal
+           (Item, Count (Code, Bump, IR.Copy_Array), Bump_Copies,
+            "total, which writes only its frame, reads p where it is");
+         Landin.Testing.Check
+           (Item, Calls_To (Code, Nudge, Named (Work, "told")) = 1
+              and then Count (Code, Nudge, IR.Copy_Array) = Nudge_Copies,
+            "told, which calls, stays a call, which reads p where it is");
+      end;
+   end Copies_Read_Through_Addresses;
 
    --  D3216: a routine with a loop is weighed as one without, so fasta's
    --  select_symbol is copied into its caller's loop; D3215: a slice its
@@ -639,7 +685,9 @@ package body Landin.Tests.IR_Inlining_Suite is
            (Item, Calls_To (Code, Main, Outer), 0,
             "main calls no forwarder");
          for Site in 1 .. IR.Inline_Site_Count (Code, Main) loop
-            if IR.Nth_Inline_Site (Code, Main, Site).Callee = Inner then
+            if IR.Nth_Inline_Site (Code, Main, Site).Callee = Inner
+              and then IR.Nth_Inline_Site (Code, Main, Site).Parent = 0
+            then
                Copied := Copied + 1;
             end if;
          end loop;
@@ -652,8 +700,9 @@ package body Landin.Tests.IR_Inlining_Suite is
                      => IR.Nth_Inline_Site (Code, Main, Site).Callee = More),
             "a routine that passes a constant is no forwarder");
          Landin.Testing.Check_Equal
-           (Item, Calls_To (Code, Main, Inner), 1,
-            "only more's copy still calls inner, one level down");
+           (Item, Calls_To (Code, Main, Inner), 0,
+            "more's copy's call of inner is copied in the next round"
+            & " (D4540)");
       end;
       declare
          Sized : Landin.Stages.Compilation :=
@@ -677,6 +726,104 @@ package body Landin.Tests.IR_Inlining_Suite is
          end;
       end;
    end Forwarders_Call_Through;
+
+   --  D4540: a copied body's own calls are copied in the rounds after,
+   --  each such copy naming the copy it stands in; a constant reaches
+   --  through the chain (D4543); a recursion is not unrolled a round at a
+   --  time.
+   procedure Copies_Nest_In_Rounds (Item : in out Landin.Testing.Context);
+   procedure Copies_Nest_In_Rounds (Item : in out Landin.Testing.Context)
+   is
+      package Reports renames Landin.Build_Reports;
+      use type Reports.Copy_Reason;
+      Source : constant String :=
+        "leaf: (x: u32) -> (y: u32) = y = x * 3 end leaf "
+        & "middle: (x: u32) -> (y: u32) = y = leaf(x % 8) + 1 end middle "
+        & "spin: (n: u32) -> (r: u32) = r = 0 "
+        & "if n > 0 then r = spin(n - 1) end if end spin "
+        & "public main: () -> (code: i32) = "
+        & "code = i32(middle(4) + spin(3)) end main";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+      Report : Reports.Report;
+   begin
+      Lower (Item, Work, Source);
+      declare
+         Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         Main : constant IR.Item_Id := Named (Work, "main");
+         Leaf : constant IR.Item_Id := Named (Work, "leaf");
+         Middle : constant IR.Item_Id := Named (Work, "middle");
+         Spin : constant IR.Item_Id := Named (Work, "spin");
+         Nested : Boolean := False;
+         Leaf_Row, Spin_Row : Boolean := False;
+         Folded : Boolean := False;
+      begin
+         IR.Inlining.Run
+           (Code, Landin.Stages.Target (Work), Opt.Speed, Report);
+         Landin.Testing.Check
+           (Item, Calls_To (Code, Main, Middle) = 0
+              and then Calls_To (Code, Main, Leaf) = 0,
+            "main copies middle and, inside that copy, leaf");
+         for Site in 1 .. IR.Inline_Site_Count (Code, Main) loop
+            declare
+               Copy : constant IR.Inline_Site :=
+                 IR.Nth_Inline_Site (Code, Main, Site);
+            begin
+               if Copy.Callee = Leaf and then Copy.Parent in 1 .. Site - 1
+                 and then IR.Nth_Inline_Site (Code, Main, Copy.Parent).Callee
+                   = Middle
+                 and then IR.Inline_Child_Of (Code, Main, Site, 0)
+                   = Copy.Parent
+               then
+                  Nested := True;
+               end if;
+            end;
+         end loop;
+         Landin.Testing.Check
+           (Item, Nested, "leaf's copy names middle's copy as its parent");
+         for Index in 1 .. Reports.Copy_Count (Report) loop
+            declare
+               Row : constant Reports.Copy_Decision :=
+                 Reports.Nth_Copy (Report, Index);
+            begin
+               if Row.Caller = Main and then Row.Callee = Leaf
+                 and then Row.Within = Middle
+                 and then Row.Reason = Reports.Copied
+               then
+                  Leaf_Row := True;
+               elsif Row.Caller = Main and then Row.Callee = Spin
+                 and then Row.Within = Spin
+                 and then Row.Reason = Reports.Recursive
+               then
+                  Spin_Row := True;
+               end if;
+            end;
+         end loop;
+         Landin.Testing.Check
+           (Item, Leaf_Row,
+            "the report names the call copied inside middle's copy");
+         Landin.Testing.Check
+           (Item, Spin_Row and then Calls_To (Code, Main, Spin) = 1,
+            "spin's call of itself inside its copy is kept as recursive");
+         --  `4 % 8` is folded in middle's copy, stored once to leaf's
+         --  copied parameter, and reaches leaf's multiplication there.
+         IR.Simplification.Run
+           (Code, Landin.Stages.Target (Work), Opt.Speed);
+         for V in 1 .. IR.Value_Count (Code, Main) loop
+            if IR.Op_Of (Code, Main, IR.Value_Id (V)) = IR.Number
+              and then IR.Result_Of (Code, Main, IR.Value_Id (V))
+                = Landin.Types.U32
+              and then IR.Number_Of (Code, Main, IR.Value_Id (V)) = 13
+            then
+               Folded := True;
+            end if;
+         end loop;
+         Landin.Testing.Check
+           (Item, Folded and then Count (Code, Main, IR.Multiply) = 0
+              and then Count (Code, Main, IR.Remainder) = 0,
+            "middle(4) folds to 13 through both copies (D4543)");
+      end;
+   end Copies_Nest_In_Rounds;
 
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
@@ -704,5 +851,11 @@ package body Landin.Tests.IR_Inlining_Suite is
       Landin.Testing.Register
         (Into, "ir opt", "the build report says why each call stayed one",
          Report_Names_Each_Call'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "copies nest in rounds",
+         Copies_Nest_In_Rounds'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "inlined copies read through an inout's address",
+         Copies_Read_Through_Addresses'Access);
    end Register;
 end Landin.Tests.IR_Inlining_Suite;

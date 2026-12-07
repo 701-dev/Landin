@@ -1,6 +1,6 @@
 --  LAPACK's test of the singular value decomposition driver,
 --  TESTING/EIG/ddrvbd.f of Reference-LAPACK v3.12.1, for DGESVD,
---  translated for core/dense, with the parameters of its svd.in: its 19
+--  translated for numeric/dense, with the parameters of its svd.in: its 19
 --  sizes of M and N up to 40, ddrvbd's five matrix types, svd.in's
 --  five parameter sets, its seed, and the threshold 20.  The NOTICE
 --  beside this file carries LAPACK's licence.
@@ -30,7 +30,7 @@
 --
 --  Where this departs from ddrvbd:
 --  1. LWORK's four lengths, from the least to all of it, become
---     scratch lengths from core/dense's least, 3·min(m, n), to the one
+--     scratch lengths from numeric/dense's least, 3·min(m, n), to the one
 --     it is fastest with, in four steps.  NB is LAPACK's tuning and has
 --     no counterpart, so svd.in's five parameter sets would be one run
 --     five times on other matrices: the first runs, and the other four
@@ -38,14 +38,14 @@
 --     lanes' time limit.  The pairings of results 5 to 7 run at the
 --     fastest length only.
 --  2. JOBU or JOBVT 'O', the vectors overwriting A, is not offered by
---     core/dense, whose decomposition overwrites `into` with work: the
+--     numeric/dense, whose decomposition overwrites `into` with work: the
 --     pairings with 'O' are left out.  The values alone are the call
 --     with both empty, JOBU = JOBVT = 'N'.
 --  3. DGESDD, DGESVDQ, DGESVJ, DGEJSV and DGESVDX (results 8 to 39)
---     are left out: core/dense has none of them.  They draw no random
+--     are left out: numeric/dense has none of them.  They draw no random
 --     numbers but dgesvdx's IL and IU, from a copy of the seed, so
 --     leaving them out keeps the sequence.
---  4. No error exits (DERRED): a misused core/dense routine stops the
+--  4. No error exits (DERRED): a misused numeric/dense routine stops the
 --     program, and dense.not_converged fails result 1.
 --  5. Beyond svd.in's sizes, after all its parameter sets, cases of 45
 --     by 70 and 70 by 20 of every type at every length: the first
@@ -56,12 +56,12 @@
 --     seconds of an emulator.
 --
 --  The exit code is 42 when every ratio is under 20, and 9 when the
---  scratch core/dense is fastest with passes the arrays.  Otherwise it
+--  scratch numeric/dense is fastest with passes the arrays.  Otherwise it
 --  is 10 + r for result r (1 to 7) laid out by columns, and 50 + r laid
 --  out by rows.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/singular
-import core/dense
+import numeric/dense
 import core/math
 
 fixed if compiler.os == freestanding then

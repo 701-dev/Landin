@@ -1,0 +1,119 @@
+error[L0696]: module `core/calculus` moved to `numeric/calculus`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:4:8
+  |
+4 | import core/calculus
+  |        ^^^^^^^^^^^^^
+  = note: D4340: `core/calculus` is `numeric/calculus`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/calculus`
+error[L0696]: module `core/complex` moved to `numeric/complex`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:5:8
+  |
+5 | import core/complex
+  |        ^^^^^^^^^^^^
+  = note: D4340: `core/complex` is `numeric/complex`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/complex`
+error[L0696]: module `core/dense` moved to `numeric/dense`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:6:8
+  |
+6 | import core/dense
+  |        ^^^^^^^^^^
+  = note: D4340: `core/dense` is `numeric/dense`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/dense`
+error[L0696]: module `core/distribution` moved to `numeric/distribution`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:7:8
+  |
+7 | import core/distribution
+  |        ^^^^^^^^^^^^^^^^^
+  = note: D4340: `core/distribution` is `numeric/distribution`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/distribution`
+error[L0696]: module `core/filter` moved to `numeric/filter`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:8:8
+  |
+8 | import core/filter
+  |        ^^^^^^^^^^^
+  = note: D4340: `core/filter` is `numeric/filter`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/filter`
+error[L0696]: module `core/fourier` moved to `numeric/fourier`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:9:8
+  |
+9 | import core/fourier
+  |        ^^^^^^^^^^^^
+  = note: D4340: `core/fourier` is `numeric/fourier`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/fourier`
+error[L0696]: module `core/fractional` moved to `numeric/fractional`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:10:8
+   |
+10 | import core/fractional
+   |        ^^^^^^^^^^^^^^^
+  = note: D4340: `core/fractional` is `numeric/fractional`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/fractional`
+error[L0696]: module `core/geometry` moved to `numeric/geometry`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:11:8
+   |
+11 | import core/geometry
+   |        ^^^^^^^^^^^^^
+  = note: D4340: `core/geometry` is `numeric/geometry`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/geometry`
+error[L0696]: module `core/interpolation` moved to `numeric/interpolation`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:12:8
+   |
+12 | import core/interpolation
+   |        ^^^^^^^^^^^^^^^^^^
+  = note: D4340: `core/interpolation` is `numeric/interpolation`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/interpolation`
+error[L0696]: module `core/learn` moved to `numeric/learn`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:13:8
+   |
+13 | import core/learn
+   |        ^^^^^^^^^^
+  = note: D4340: `core/learn` is `numeric/learn`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/learn`
+error[L0696]: module `core/ode` moved to `numeric/ode`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:14:8
+   |
+14 | import core/ode
+   |        ^^^^^^^^
+  = note: D4340: `core/ode` is `numeric/ode`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/ode`
+error[L0696]: module `core/optimize` moved to `numeric/optimize`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:15:8
+   |
+15 | import core/optimize
+   |        ^^^^^^^^^^^^^
+  = note: D4340: `core/optimize` is `numeric/optimize`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/optimize`
+error[L0696]: module `core/pde` moved to `numeric/pde`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:16:8
+   |
+16 | import core/pde
+   |        ^^^^^^^^
+  = note: D4340: `core/pde` is `numeric/pde`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/pde`
+error[L0696]: module `core/polynomial` moved to `numeric/polynomial`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:17:8
+   |
+17 | import core/polynomial
+   |        ^^^^^^^^^^^^^^^
+  = note: D4340: `core/polynomial` is `numeric/polynomial`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/polynomial`
+error[L0696]: module `core/sparse` moved to `numeric/sparse`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:18:8
+   |
+18 | import core/sparse
+   |        ^^^^^^^^^^^
+  = note: D4340: `core/sparse` is `numeric/sparse`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/sparse`
+error[L0696]: module `core/special` moved to `numeric/special`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:19:8
+   |
+19 | import core/special
+   |        ^^^^^^^^^^^^
+  = note: D4340: `core/special` is `numeric/special`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/special`
+error[L0696]: module `core/statistics` moved to `numeric/statistics`
+  --> ../tests/fixtures/negative/numeric-modules-moved/main.ldn:20:8
+   |
+20 | import core/statistics
+   |        ^^^^^^^^^^^^^^^
+  = note: D4340: `core/statistics` is `numeric/statistics`; the numerical libraries are a subject of their own, `numeric`, available wherever `core` is
+  = help: write `numeric/statistics`

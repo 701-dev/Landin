@@ -84,7 +84,7 @@ class Emit(unittest.TestCase):
     def test_a_directory_that_is_no_library_is_refused(self):
         status, _, errors = self.run_main("--library=" + str(self.root))
         self.assertEqual(status, 2)
-        self.assertIn("holds no core, hosted or platform directory", errors)
+        self.assertIn("holds no core, hosted, platform or numeric directory", errors)
         self.assertFalse((self.root / "out.json").exists())
 
     def test_a_long_run_says_how_far_it_is(self):
@@ -99,6 +99,17 @@ class Emit(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(errors.getvalue(),
                          "emit: 1 of 2 entries\nemit: 2 of 2 entries\n")
+
+    def test_each_requests_output_is_removed_once_hashed(self):
+        #  A run that kept every output wrote 15 GB.  The stand-in
+        #  writes a sidecar too and counts the requests' directories it sees.
+        self.refine.write_text(REFINE + 'echo side > "$out.sidecar"\n'
+                               'ls "$(dirname -- "$(dirname -- "$out")")" | wc -l'
+                               ' >> "$(dirname -- "$0")/seen"\n')
+        status, _, errors = self.run_main()
+        self.assertEqual(status, 0, errors)
+        self.assertEqual([int(line) for line in
+                          (self.root / "seen").read_text().split()], [1, 1])
 
     def test_a_short_run_says_nothing_more(self):
         status, _, errors = self.run_main()

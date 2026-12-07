@@ -1,0 +1,383 @@
+--  Digital filters over f32 and f64: window functions, FIR filtering,
+--  IIR filtering as cascades of second-order sections, their frequency
+--  responses, and the design of windowed-sinc FIR filters and Butterworth
+--  IIR filters; and the same sections in Q15 and Q31 through
+--  `numeric/fractional`, for a core without a float unit.  Every float
+--  routine is generic over `math.floating`, which f32 and f64 meet, and is
+--  written once: the arithmetic is the caller's width.  Nothing allocates:
+--  windows, taps, sections and filter state are the caller's slices.
+--
+--  A frequency is a fraction of the Nyquist frequency, half the sample
+--  rate: 0 is a constant signal and 1 one that alternates sign every
+--  sample, as `numeric/fractional` counts an angle in half-turns and as
+--  scipy.signal's design routines count it by default.  A section is
+--  `b0 + b1·z^-1 + b2·z^-2` over `1 + a1·z^-1 + a2·z^-2`, the leading
+--  denominator coefficient 1 and the others' sign as scipy and MATLAB
+--  write them.
+--
+--  Filter state carries a signal across blocks: a stream filtered block
+--  by block gives the same output as the whole stream in one block.
+--  Operands that are a mistake in the calling program, slices whose
+--  lengths disagree or a frequency outside 0 to 1, stop it, reported at
+--  the call.
+--
+--  Nothing here is ported: each routine is written from the mathematics
+--  or the published method its comment names.  The `filter-*` runtime
+--  fixtures hold windows, designed taps and sections, filter outputs and
+--  responses against scipy's on every target, and the fractional
+--  sections against exact integer references, as
+--  compiler/tests/filter/README.md describes.
+import numeric/complex
+import core/math
+
+--- The shape of a window function, which `filter.window` writes and the
+--- windowed-sinc designs taper their taps with.  `tukey`, `gaussian` and
+--- `kaiser` take a parameter; the rest ignore it.
+public shape: type = rectangular | bartlett | hann | hamming | blackman
+    | blackman_harris | flat_top | tukey | gaussian | kaiser
+
+--- Every weight 1.
+public rectangular: atom
+--- The triangle that rises from 0 at the ends to 1 in the middle.
+public bartlett: atom
+--- `0.5 - 0.5·cos(2πn/(N-1))`, the raised cosine.
+public hann: atom
+--- `0.54 - 0.46·cos(2πn/(N-1))`.
+public hamming: atom
+--- `0.42 - 0.5·cos(2πn/(N-1)) + 0.08·cos(4πn/(N-1))`.
+public blackman: atom
+--- The four-term Blackman-Harris window, its sidelobes 92 dB down.
+public blackman_harris: atom
+--- The five-term flat top window, whose passband is flat to 0.01 dB.
+public flat_top: atom
+--- Flat in the middle and a raised cosine over the fraction `parameter`
+--- of its length at the ends: rectangular at 0, Hann at 1.
+public tukey: atom
+--- `exp(-m²/(2σ²))` for m samples from the middle, σ the `parameter`.
+public gaussian: atom
+--- Kaiser's window `I0(β·√(1 - r²))/I0(β)`, r from -1 to 1 along it, β
+--- the `parameter`, which `filter.kaiser_beta` gives for an attenuation.
+public kaiser: atom
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  The general cosine window's sum `Σ (-1)^k c_k cos(2πk·j/d)`, each
+--  angle reduced exactly as an integer multiple of π/d.
+cosine_sum: (item: type is math.floating, coefficients: []f64, j: usize, d: usize)
+            -> (value: item) =
+    pi := math.from_f64(item: item, x: math.pi)
+    mut sum := item(0)
+    for k in usize(0)..<lenof coefficients do
+        c := math.from_f64(item: item, x: coefficients[k])
+        r := (2 * k * j) % (2 * d)
+        term := c * math.cos(pi * item(r) / item(d))
+        sum = if k % 2 == 0 then sum + term else sum - term end if
+    end for
+    value = sum
+end cosine_sum
+
+hamming_terms: [2]f64 = [0.54, 0.46]
+blackman_terms: [3]f64 = [0.42, 0.5, 0.08]
+harris_terms: [4]f64 = [0.35875, 0.48829, 0.14128, 0.01168]
+flat_top_terms: [5]f64 = [0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368]
+
+--  I0(x), the modified Bessel function of the first kind and order zero,
+--  by its power series Σ ((x/2)^k / k!)², whose terms are all positive:
+--  summed until a term no longer raises the sum, within about k + 2
+--  floats for the k terms it takes, about |x| + 10; a NaN or infinite x
+--  ends at once.
+bessel_i0: (item: type is math.floating, x: item) -> (value: item) =
+    quarter := x * x / item(4)
+    mut term := item(1)
+    mut sum := item(1)
+    mut k: usize = 1
+    mut done := false
+    while not done do
+        term = term * quarter / (item(k) * item(k))
+        next := sum + term
+        done = not (next > sum)
+        sum = next
+        inc k
+    end while
+    value = sum
+end bessel_i0
+
+--  Stop the program unless `parameter` suits the shape: not NaN, and for
+--  `gaussian` above 0 and finite, for `kaiser` from 0 and finite.
+check_shape: (item: type is math.floating, kind: shape, parameter: item,
+              caller where: site) -> none =
+    require(not math.is_nan(parameter), where: where)
+    if kind == gaussian then
+        require(parameter > item(0) and math.is_finite(parameter), where: where)
+    elsif kind == kaiser then
+        require(parameter >= item(0) and math.is_finite(parameter), where: where)
+    end if
+end check_shape
+
+--  `a · b` reduced modulo 2 into [-1, 1] as an angle in half-turns, within
+--  a float of the exact product's: the product's rounding error, which
+--  `fma` gives exactly, is added back after the exact reduction, so the
+--  error does not grow with the product.
+half_turns: (item: type is math.floating, a: item, b: item) -> (t: item) =
+    p := a * b
+    t = math.remainder_nearest(p, item(2)) + math.fma(a, b, -p)
+end half_turns
+
+--  The weight at `j` of a symmetric window of `d + 1` points, for `j` at
+--  most `d / 2`, so the window's two halves are the same bits.
+weight: (item: type is math.floating, kind: shape, parameter: item, j: usize, d: usize)
+        -> (value: item) =
+    one: item = item(1)
+    pi := math.from_f64(item: item, x: math.pi)
+    mut w := one
+    match kind
+        rectangular: w = one
+        bartlett: w = item(2 * j) / item(d)
+        hann: begin
+            s := math.sin(pi * item(j) / item(d))
+            w = s * s
+        end
+        hamming: w = cosine_sum(item: item, coefficients: hamming_terms, j: j, d: d)
+        blackman: w = cosine_sum(item: item, coefficients: blackman_terms, j: j, d: d)
+        blackman_harris: w = cosine_sum(item: item, coefficients: harris_terms, j: j, d: d)
+        flat_top: w = cosine_sum(item: item, coefficients: flat_top_terms, j: j, d: d)
+        tukey: begin
+            if parameter > item(0) then
+                alpha := math.min(parameter, one)
+                width := math.floor(alpha * item(d) / item(2))
+                if item(j) <= width then
+                    s := math.sin(pi * item(j) / (alpha * item(d)))
+                    w = s * s
+                end if
+            end if
+        end
+        gaussian: begin
+            m := (item(d) - item(2 * j)) / item(2)
+            w = math.exp(-(m * m) / (item(2) * parameter * parameter))
+        end
+        kaiser: begin
+            r := item(2) * math.sqrt(item(j) * item(d - j)) / item(d)
+            w = bessel_i0(item: item, x: parameter * r) / bessel_i0(item: item, x: parameter)
+        end
+    end match
+    value = w
+end weight
+
+--- Write the window `kind` into `values`, its whole length: symmetric,
+--- the form a filter's taps take, when `periodic` is false, and when it
+--- is true the first N of the symmetric window of N + 1 points, the form
+--- spectral analysis takes, as scipy.signal.get_window's `fftbins`
+--- gives.  `parameter` is `tukey`'s tapered fraction, from 0 to 1,
+--- `gaussian`'s standard deviation in samples and `kaiser`'s β, and is
+--- ignored by the other shapes.  A window of one point is 1 in either
+--- form, as scipy's is.  The two halves of a symmetric window are the
+--- same bits.  Each value is within a few floats of 1 of the formula's
+--- at its exact place, `kaiser`'s within about β floats, since I0's
+--- argument is formed in the width and its relative error grows β-fold:
+--- the fixtures hold every shape within 2^-50 at f64 and 2^-20 at f32
+--- of scipy's, absolutely, `kaiser` at β = 14 the largest.  `kaiser`'s
+--- I0 is its own power series, not `numeric/special`'s, so the window needs
+--- nothing past `core/math`; `kaiser` overflows when β passes about 700
+--- at f64 and 90 at f32.  Stops the program when `parameter` is NaN,
+--- `gaussian`'s is not above 0 and finite, or `kaiser`'s not from 0 and
+--- finite.
+public window: (item: type is math.floating, values: []mut item, kind: shape,
+                parameter: item, periodic: bool, caller where: site) -> none =
+    check_shape(kind: kind, parameter: parameter, where: where)
+    count := lenof values
+    if count <= 1 then
+        for i in usize(0)..<count do
+            values[i] = item(1)
+        end for
+        return
+    end if
+    d := if periodic then count else count - 1 end if
+    for i in usize(0)..<count do
+        j := if 2 * i <= d then i else d - i end if
+        values[i] = weight(item: item, kind: kind, parameter: parameter, j: j, d: d)
+    end for
+end window
+
+--- Kaiser's β for a window whose sidelobes, and so the stopband of the
+--- filter it tapers, are `attenuation` decibels down: 0.1102 (A - 8.7)
+--- above 50 dB, 0.5842 (A - 21)^0.4 + 0.07886 (A - 21) from 21 dB, and
+--- 0 below, as scipy.signal.kaiser_beta gives.  Kaiser, "Nonrecursive
+--- digital filter design using the I0-sinh window function", 1974.
+public kaiser_beta: (item: type is math.floating, attenuation: item) -> (beta: item) =
+    a := attenuation
+    beta = item(0)
+    if a > item(50) then
+        beta = math.from_f64(item: item, x: 0.1102) * (a - math.from_f64(item: item, x: 8.7))
+    elsif a >= item(21) then
+        excess := a - item(21)
+        power := math.pow(excess, math.from_f64(item: item, x: 0.4))
+        beta = math.from_f64(item: item, x: 0.5842) * power
+               + math.from_f64(item: item, x: 0.07886) * excess
+    end if
+end kaiser_beta
+
+--- The number of taps Kaiser's formula gives a windowed-sinc filter
+--- whose stopband is `attenuation` decibels down and whose transition
+--- band is `width` wide, as a fraction of the Nyquist frequency:
+--- ⌈(A - 7.95) / (2.285·π·width) + 1⌉, as scipy.signal.kaiserord gives.
+--- A highpass or bandstop filter needs an odd count, one more when this
+--- is even.  Stops the program unless `attenuation` is at least 8, where
+--- the formula holds, `width` is above 0 and at most 1, and the count is
+--- at most 2^31.
+public kaiser_length: (item: type is math.floating, attenuation: item, width: item,
+                       caller where: site) -> (taps: usize) =
+    require(attenuation >= item(8) and width > item(0) and width <= item(1),
+            where: where)
+    pi := math.from_f64(item: item, x: math.pi)
+    count := (attenuation - math.from_f64(item: item, x: 7.95))
+             / (math.from_f64(item: item, x: 2.285) * pi * width) + item(1)
+    require(count <= math.from_f64(item: item, x: 2147483648.0), where: where)
+    taps = usize(math.to_f64(item: item, x: math.ceil(count)))
+end kaiser_length
+
+--- One block of a finite impulse response filter:
+--- `output[n] = Σ taps[k] · input[n - k]`, summed in the order of k, so
+--- within (k + 1)·ε of Σ |taps[k] · input[n - k]| for k taps, as a sum
+--- of products is.  The inputs before the block are read from `state`,
+--- the last `lenof taps - 1` inputs, oldest first, which the call then
+--- leaves holding this block's last ones, as `fractional.fir` keeps its
+--- state.  `state` is zeros before the first block; `output` has
+--- `input`'s length and is not `input`'s storage.
+public fir: (item: type is math.floating, taps: []item, state: []mut item, input: []item,
+             output: []mut item, caller where: site) -> none =
+    require(lenof taps > 0 and lenof state == lenof taps - 1
+            and lenof output == lenof input, where: where)
+    count := lenof taps
+    kept := lenof state
+    for n in usize(0)..<lenof input do
+        mut sum := item(0)
+        for k in usize(0)..<count do
+            sample := if k <= n then input[n - k] else state[kept + n - k] end if
+            sum = sum + taps[k] * sample
+        end for
+        output[n] = sum
+    end for
+    blocks := lenof input
+    if blocks >= kept then
+        for j in usize(0)..<kept do
+            state[j] = input[blocks - kept + j]
+        end for
+    else
+        for j in usize(0)..<kept - blocks do
+            state[j] = state[j + blocks]
+        end for
+        for j in usize(0)..<blocks do
+            state[kept - blocks + j] = input[j]
+        end for
+    end if
+end fir
+
+--- A second-order section, a biquad: `b0 + b1·z^-1 + b2·z^-2` over
+--- `1 + a1·z^-1 + a2·z^-2`.  A first-order section has `b2` and `a2`
+--- zero.
+public section: type (item: type is math.floating) = struct
+    b0: item
+    b1: item
+    b2: item
+    a1: item
+    a2: item
+end section
+
+--- How many elements of state `filter.cascade` needs for `sections`
+--- sections: two each.
+public cascade_state: (sections: usize) -> (length: usize) =
+    length = 2 * sections
+end cascade_state
+
+--- One block of an IIR filter given as a cascade of second-order
+--- sections, each section's output the next one's input, each in direct
+--- form II transposed: `y = b0·x + s1`, then `s1 = b1·x - a1·y + s2` and
+--- `s2 = b2·x - a2·y`, as scipy.signal.sosfilt computes it.  `state`
+--- holds each section's s1 and s2 in turn, `filter.cascade_state` long:
+--- zeros before the first block, and the call leaves it ready for the
+--- next.  `output` has `input`'s length and is not `input`'s storage.
+--- Rounding in a stable section is damped as the signal is, so the error
+--- is a few floats of the signal times the gain from each section's
+--- state to the output, which grows as a pole nears the unit circle.
+public cascade: (item: type is math.floating, sections: []section(item), state: []mut item,
+                 input: []item, output: []mut item, caller where: site) -> none =
+    require(lenof state == 2 * lenof sections and lenof output == lenof input,
+            where: where)
+    for n in usize(0)..<lenof input do
+        mut x := input[n]
+        for i in usize(0)..<lenof sections do
+            s := sections[i]
+            y := s.b0 * x + state[2 * i]
+            state[2 * i] = s.b1 * x - s.a1 * y + state[2 * i + 1]
+            state[2 * i + 1] = s.b2 * x - s.a2 * y
+            x = y
+        end for
+        output[n] = x
+    end for
+end cascade
+
+--  e^(-iπ·f·k), f·k reduced modulo 2 within a float.
+turn: (item: type is math.floating, frequency: item, k: usize) -> (result: complex.number(item)) =
+    pi := math.from_f64(item: item, x: math.pi)
+    t := half_turns(a: frequency, b: item(k))
+    result = (real: math.cos(pi * t), imaginary: -math.sin(pi * t))
+end turn
+
+--- The frequency response of the FIR filter `taps` at `frequency`, a
+--- fraction of the Nyquist frequency: `Σ taps[k]·e^(-iπ·frequency·k)`,
+--- its magnitude the gain and its argument the phase shift, as
+--- scipy.signal.freqz gives.  Each term's angle f·k is reduced modulo 2
+--- within a float, its product's rounding error kept by `math.fma`, so
+--- the error is a few floats of Σ |taps[k]| at any frequency and
+--- length.  Stops the program unless `frequency` is from 0 to 1.
+public fir_response: (item: type is math.floating, taps: []item, frequency: item,
+                      caller where: site) -> (result: complex.number(item)) =
+    require(frequency >= item(0) and frequency <= item(1), where: where)
+    mut real := item(0)
+    mut imaginary := item(0)
+    for k in usize(0)..<lenof taps do
+        e := turn(item: item, frequency: frequency, k: k)
+        real = real + taps[k] * e.real
+        imaginary = imaginary + taps[k] * e.imaginary
+    end for
+    result = (real: real, imaginary: imaginary)
+end fir_response
+
+--- The frequency response of a cascade of sections at `frequency`, a
+--- fraction of the Nyquist frequency: the product of each section's
+--- numerator over its denominator at `e^(iπ·frequency)`, as
+--- scipy.signal.sosfreqz gives.  Within a few floats of each section's
+--- response times its condition, which grows near a pole.  Stops the
+--- program unless `frequency` is from 0 to 1.
+public cascade_response: (item: type is math.floating, sections: []section(item),
+                          frequency: item, caller where: site)
+                         -> (result: complex.number(item)) =
+    require(frequency >= item(0) and frequency <= item(1), where: where)
+    one := turn(item: item, frequency: frequency, k: 1)
+    two := turn(item: item, frequency: frequency, k: 2)
+    mut product: complex.number(item) = (real: item(1), imaginary: item(0))
+    for i in usize(0)..<lenof sections do
+        s := sections[i]
+        top: complex.number(item) =
+            (real: s.b0 + s.b1 * one.real + s.b2 * two.real,
+             imaginary: s.b1 * one.imaginary + s.b2 * two.imaginary)
+        bottom: complex.number(item) =
+            (real: item(1) + s.a1 * one.real + s.a2 * two.real,
+             imaginary: s.a1 * one.imaginary + s.a2 * two.imaginary)
+        product = complex.multiply(product, complex.divide(top, bottom))
+    end for
+    result = product
+end cascade_response

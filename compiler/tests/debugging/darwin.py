@@ -217,7 +217,7 @@ def main():
                                  '--optimize=' + opt, '--specialize=' + spec])
         run(label + '-execute', [executable], 42)
         config = {'executable': str(executable), 'source': str(linux.REGISTER_SOURCE),
-                  'cwd': str(ROOT), 'lines': linux.REGISTER_LINES, 'stops': linux.REGISTER_STOPS,
+                  'cwd': str(ROOT), 'lines': linux.REGISTER_LINES, 'stops': linux.lane_stops('darwin-arm64'),
                   'result': str(output / (label + '-session.json'))}
         config_path = output / (label + '-config.json')
         config_path.write_text(json.dumps(config, indent=2) + '\n')

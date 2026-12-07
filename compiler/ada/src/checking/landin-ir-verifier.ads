@@ -76,6 +76,9 @@ package Landin.IR.Verifier is
       Target_Out_Of_Range,
       --  An instruction and its operands.
       Wrong_Operand_Count,
+      --  D4560: a vector value, slot, lane or lane operation that does not
+      --  agree with what it is made from or written into.
+      Vector_Malformed,
       Operand_Out_Of_Range,
       Operand_In_Another_Block,
       Operand_Not_Above_Its_Use,
@@ -98,6 +101,7 @@ package Landin.IR.Verifier is
       Field_Shape_Malformed,
       Condition_Is_Not_A_Bool,
       Unchecked_Not_Removable,
+      Within_Width_Not_A_Shift,
       Sealed_Slot_Exposed,
       --  Places [1900] and module values [1940].
       Slot_Out_Of_Range,

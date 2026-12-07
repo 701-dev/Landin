@@ -13,8 +13,19 @@
 #  because that is the compiler people run and the one the bound was
 #  measured on; the debug build's checks make every size slower alike.
 #
+#  It builds the release compiler first, minutes from clean and one of the
+#  host's heavy-job slots; --help prints this comment and builds nothing.
 #  Arguments are passed to scaling.py.  scripts/image_bounds.py then holds
 #  compact static images to the same kind of bound with the host assembler.
+
+case "${1:-}" in
+    --help | -h)
+        sed -n '2,/^$/s/^#  \{0,1\}//p' "$0"
+        echo "Options after the build are scaling.py's own:"
+        python3 "$(dirname -- "$0")/scaling.py" --help
+        exit 0
+        ;;
+esac
 
 LANDIN_BUILD_MODE=release
 export LANDIN_BUILD_MODE

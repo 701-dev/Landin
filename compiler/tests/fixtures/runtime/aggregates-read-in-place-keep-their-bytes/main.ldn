@@ -1,0 +1,142 @@
+--  At speed a by-value aggregate is read where its caller keeps it, and a
+--  local filled by a copy is read where the copy read from, when nothing
+--  could write those bytes in between.  Each case here writes them by
+--  another path while the value is still read, so each read must still
+--  see the bytes the copy or the call was given.
+
+block: type = struct
+    values: [8]u32
+    tag: u32
+end block
+
+--  A sum heavy enough that the routines below stay calls at speed.
+mix: (value: block) -> (sum: u32) =
+    sum = 0
+    rounds: [4]u32 = [1, 2, 3, 4]
+    for round in rounds do
+        for part in value.values do
+            sum = (sum * 31 + part * round) % 65521
+        end for
+        sum = (sum + value.tag) % 65521
+    end for
+end mix
+
+--  Reads value, writes other, reads value again: 2 when value began with
+--  1 and the write did not reach it.
+touch: (value: block, inout other: block) -> (result: u32) =
+    before: u32 = value.values[0]
+    mixed: u32 = mix(value)
+    other.values[0] = 100
+    for part in other.values do
+        other.tag = other.tag + part % 3
+    end for
+    result = before + value.values[0] + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+end touch
+
+--  The same, only ever given two apart blocks.
+touch_apart: (value: block, inout other: block) -> (result: u32) =
+    before: u32 = value.values[0]
+    mixed: u32 = mix(value)
+    other.values[0] = 100
+    for part in other.values do
+        other.tag = other.tag + part % 3
+    end for
+    result = before + value.values[0] + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+end touch_apart
+
+--  The same through a pointer it is given.
+write_through: (value: block, target: ptr mut block) -> (result: u32) =
+    before: u32 = value.values[0]
+    mixed: u32 = mix(value)
+    target.val.values[0] = 100
+    for part in target.val.values do
+        target.val.tag = target.val.tag + part % 3
+    end for
+    result = before + value.values[0] + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+             + (mix(value) - mixed) + (mix(value) - mixed)
+end write_through
+
+--  The same one call further in, its two places given by its caller.
+--  Writes row from given: given must still hold what it was given when
+--  row is the storage its caller copied it from.
+swap_in: (inout row: block, given: block) -> (result: u32) =
+    mixed: u32 = mix(given)
+    row.values[0] = given.values[1]
+    row.values[1] = given.values[0]
+    result = row.values[0] * 10 + row.values[1] + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+             + (mix(given) - mixed) + (mix(given) - mixed)
+end swap_in
+
+pass_on: (inout left: block, inout right: block) -> (result: u32) =
+    result = touch(left, right)
+end pass_on
+
+pick: (source: ptr [4]block, at: usize) -> (result: block) =
+    result = source.val[at]
+end pick
+
+poke: (into: ptr mut [4]block, at: usize) -> none =
+    into.val[at].values[0] = 100
+end poke
+
+filled: (first: u32) -> (made: block) =
+    made = (values: [first, 2, 3, 4, 5, 6, 7, 8], tag: 9)
+end filled
+
+public main: () -> (code: i32) =
+    code = 0
+
+    mut same: block = filled(1)
+    if touch(same, same) == 2 and same.values[0] == 100 then
+        code = code + 1
+    end if
+
+    mut pointed: block = filled(1)
+    if write_through(pointed, addr pointed) == 2 then
+        code = code + 2
+    end if
+
+    mut shared: block = filled(1)
+    left: ptr mut block = addr shared
+    right: ptr mut block = addr shared
+    if pass_on(left.val, right.val) == 2 then
+        code = code + 4
+    end if
+
+    mut table: [4]block = [filled(1), filled(1), filled(1), filled(1)]
+    seen: block = table[1]
+    table[1].values[0] = 100
+    if seen.values[0] == 1 and seen.tag == 9 then
+        code = code + 8
+    end if
+
+    picked: block = pick(addr table, 2)
+    poke(addr table, 2)
+    if picked.values[0] == 1 and table[2].values[0] == 100 then
+        code = code + 16
+    end if
+
+    mut pairs: [2]block = [filled(5), filled(5)]
+    --  Zero, known only when the program runs.
+    at: usize = usize(mix(pairs[1]) % 1)
+    snapshot: block = pairs[at]
+    if swap_in(pairs[at], snapshot) == 25 then
+        code = code + 64
+    end if
+
+    apart: block = filled(1)
+    mut other: block = filled(5)
+    if touch_apart(apart, other) == 2 and other.values[0] == 100 then
+        code = code + 32
+    end if
+end main

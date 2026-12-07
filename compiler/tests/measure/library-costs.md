@@ -41,8 +41,8 @@ reference:
 | numbers (`core/math`, `complex`, `special`, `big`, `polynomial`) | 21 | 9.78 | 7.54 |
 | text (`core/text`, `unicode`, `encoding`, `regex`, `locale`) | 32 | 5.00 | 4.59 |
 | data (containers, `sort`, `cmp`, `bits`, `random`, allocators) | 25 | 4.72 | 4.00 |
-| linear algebra (`core/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
-| methods (`core/fourier` to `core/learn`) | 25 | 3.53 | 2.12 |
+| linear algebra (`numeric/dense`, `sparse`, `geometry`) | 19 | 4.65 | 3.82 |
+| methods (`numeric/fourier` to `numeric/learn`) | 25 | 3.53 | 2.12 |
 
 ## The leading costs and whose they are
 
@@ -92,6 +92,56 @@ reduction is in f64; `complex.multiply` 24,500 and
 `complex.divide` 27,276; `complex.exp` 9,836 past the limit;
 `polynomial.roots` 29,196 on RV32; `core/map` 31,148; and `core/big`
 32 KiB past it. Each is timed in its hosted workload.
+
+## `core/big` and `numeric/dense` measured again, 2026-12-05
+
+The round planning of 2026-12-05 timed the `numbers` and `linalg` parts
+again at `994044ea4ffd` and, beside them, images built from that tree
+with each candidate fix, by the same protocol on the same core: on a
+rented CCX33 (EPYC Milan), another machine than 1 December's, so that
+only multiples and differences within one run compare, and on the arm64
+workstation's Cortex-X925, its load average 1.5 when the run began. The runs are
+kept under `library-runs/2026-12-05-x86-64/` and `-arm64/`, each with
+`candidates.json`, the candidates' times.
+
+Every multiple but two is the 1 December figure within 7 per cent:
+`big-gcd` is Lehmer's gcd since D4151, and `big-decimal`'s reference ran
+faster on this machine.
+
+| operation | × x86-64, 1 Dec | × x86-64, 5 Dec | × arm64, 1 Dec | × arm64, 5 Dec |
+|---|---:|---:|---:|---:|
+| `big-multiply` | 8.68 | 9.12 | 10.35 | 10.29 |
+| `big-divide` | 22.66 | 22.94 | 23.41 | 23.68 |
+| `big-power-modulo` | 14.00 | 13.72 | 16.51 | 16.55 |
+| `big-gcd` | 110.27 | 7.25 | 83.83 | 13.12 |
+| `big-decimal` | 34.85 | 41.39 | 68.73 | 68.96 |
+| `dense-multiply-f64` | 5.12 | 5.26 | 3.03 | 3.01 |
+| `dense-multiply-f32` | 9.73 | 9.62 | 5.69 | 5.75 |
+| `dense-lu-solve-f64` | 6.75 | 6.69 | 5.80 | 6.01 |
+| `dense-lu-solve-f32` | 11.61 | 11.73 | 8.44 | 8.41 |
+| `dense-cholesky-f64` | 10.31 | 10.26 | 7.11 | 7.06 |
+| `dense-qr-f64` | 5.19 | 4.87 | 5.25 | 5.27 |
+| `dense-least-squares-f64` | 4.78 | 4.84 | 4.29 | 4.41 |
+| `dense-symmetric-eigenvalues-f64` | 3.99 | 4.01 | 3.29 | 3.29 |
+| `dense-symmetric-eigen-f64` | 4.76 | 4.72 | 4.37 | 4.41 |
+| `dense-eigenvalues-f64` | 3.90 | 3.91 | 3.92 | 3.94 |
+| `dense-singular-values-f64` | 8.37 | 8.58 | 5.71 | 5.69 |
+
+What the candidates gave, as each operation's time with the candidate
+over its time without, x86-64 first and arm64 where an arm64 image was
+built. A library candidate was compiled by `refine`; a hand-patched kernel
+replaced the routine in the linked image. Each candidate's results agreed
+with the unchanged image's by the operation's comparison.
+
+| candidate | kind | operation: time with / without |
+|---|---|---|
+| Montgomery's reduction, a sliding window and a squaring routine in `big.power_modulo` | library | `big-power-modulo` 0.43, 0.44 on arm64; the reduction and the window without the squaring routine 0.52 on x86-64 |
+| the three limb kernels over 64-bit words with `mulx` and `adc`, hand-patched | assembly | `big-divide` 0.27, `big-power-modulo` 0.42, `big-multiply` 0.67, `big-gcd` 0.53, x86-64 only; with the row above, `big-power-modulo` 0.23 |
+| eight limbs of the add-multiply as one straight-line `assembler.block` | library | `big-multiply` 0.98 at `x86-64-v1`, `big-divide` 1.03 |
+| eight steps of `numeric/dense`'s kernel as one straight-line block for each level | library | `dense-multiply-f64` 0.80 at `x86-64-v1`, 0.63 at `x86-64-v3`, 0.86 on arm64; `-f32` 0.65, 0.58, 0.76; LU, Cholesky and QR 0.95 to 0.97, 0.90 to 0.92, 0.96 to 0.98 |
+| LU's triangular solves by blocks of 16 through the product | library | `dense-lu-solve-f64` 0.84, 0.83 on arm64; `-f32` 0.89, 0.87 |
+| `dense.multiply_vector`'s loops `unchecked` | library | `dense-singular-values-f64` 0.88, 0.97 on arm64; `dense-cholesky-f64` 0.87, 0.98; `dense-symmetric-eigenvalues-f64` 0.92, 0.99 |
+| the three `numeric/dense` candidates together | library | x86-64 at `x86-64-v3`: `dense-multiply-f64` 0.63, `-f32` 0.58, `dense-lu-solve-f64` 0.76, `dense-cholesky-f64` 0.78, `dense-singular-values-f64` 0.85; arm64: 0.85, 0.75, 0.82, 0.95, 0.97 |
 
 ## Every operation
 

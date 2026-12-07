@@ -40,6 +40,8 @@ from roadmap_order import (dependency_items, execution_order,
 #  is held to by compiler/tests/fixture-meta.cases.
 sys.path.insert(0, os.path.join(ROOT, "compiler", "tests"))
 import fixture_meta  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import library_roots  # noqa: E402
 
 
 def site_library():
@@ -177,6 +179,8 @@ LIVE_DOCS = FILES + ["AGENTS.md", "README.md", "handoff.md", "examples.md",
 RUNNING_EXAMPLES = [
     ("Word count",
      "compiler/tests/fixtures/runtime/word-count/main.ldn"),
+    ("Correcting a misspelling",
+     "compiler/tests/fixtures/runtime/example-correct-a-word/main.ldn"),
     ("Line numbers",
      "compiler/tests/fixtures/runtime/line-numbers/main.ldn"),
     ("Directory listing",
@@ -274,7 +278,8 @@ FIRMWARE_LANE = "environments/cortex-m/firmware.py"
 #  the same algorithm is a fixture of its own.  One that reads its standard
 #  input, or works on its arguments, as a Benchmarks Game program takes its
 #  size, also names the input or the arguments its fixture gives it.
-READING_EXAMPLES = {"Word count", "Line numbers",
+READING_EXAMPLES = {"Word count", "Correcting a misspelling",
+                    "Line numbers",
                     "Benchmarks Game reverse-complement",
                     "Benchmarks Game regex-redux",
                     "Benchmarks Game k-nucleotide"}
@@ -4590,7 +4595,7 @@ def check_grammar_corpus(full_run):
     #  Rooted runtime fixtures execute them, while this independent side
     #  holds each file to the normative grammar before the Ada parser is
     #  involved.
-    for corpus in ("core", "hosted", "platform", "examples"):
+    for corpus in library_roots.ROOTS + ("examples",):
         corpus_root = os.path.join(ROOT, corpus)
         if not os.path.isdir(corpus_root):
             continue
@@ -5753,6 +5758,10 @@ def reported_through(package):
 
 
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
+#  Outside the stages a `Lower_` name is no lowering function: the
+#  simplifier's `Lower_Of` is a value's least bound, the diagnostics'
+#  `Lower_Spelling` a case conversion.  There only `Emit_` calls count.
+EMISSION_CALL_OUTSIDE_STAGES = re.compile(r"\bEmit_\w+\s*\(")
 
 
 GATE_WORKFLOW = ".github/workflows/gate.yml"
@@ -5830,7 +5839,8 @@ def check_emission_order(full_run):
     can differ between -O0 and -O2, which only the build-modes comparison
     used to notice.  Each emission goes into a constant first, whose
     declaration order is the order emitted; compiler/ada/README.md states
-    the rule.
+    the rule.  A `Lower_` call counts only in a stage's own file,
+    `landin-stages-*.adb`, where the lowering functions are.
     """
     if not full_run:
         return []
@@ -5843,21 +5853,23 @@ def check_emission_order(full_run):
             path = os.path.join(here, name)
             with io.open(path, encoding="utf-8") as stream:
                 text = ada_without_comments(stream.read())
-            if not EMISSION_CALL.search(text):
+            emission = (EMISSION_CALL if name.startswith("landin-stages-")
+                        else EMISSION_CALL_OUTSIDE_STAGES)
+            if not emission.search(text):
                 continue
             for found in re.finditer(r"[(\[]", text):
                 arguments = ada_call_arguments(text, found.start())
                 if not arguments or len(arguments) < 2:
                     continue
                 emitting = [one for one in arguments
-                            if EMISSION_CALL.search(one)]
+                            if emission.search(one)]
                 if len(emitting) >= 2:
                     out.append((os.path.relpath(path, ROOT),
                                 text.count("\n", 0, found.start()) + 1,
                                 "two actuals here emit IR, %s and %s, in an"
                                 " order Ada leaves open; emit each into a"
                                 " constant first"
-                                % tuple(EMISSION_CALL.search(one).group(0)
+                                % tuple(emission.search(one).group(0)
                                         .rstrip(" (") for one in
                                         emitting[:2])))
     return out
@@ -8873,8 +8885,8 @@ def check_explanations(full_run):
 
 #  The texts `refine explain` reads for a construct or a decision (D1240):
 #  one file in the compiler's library, a checkout's own root, which
-#  scripts/package.sh and the flake's package install beside core, hosted
-#  and platform.  CITATIONS_FORMAT is its first line, and the compiler's
+#  scripts/package.sh and the flake's package install beside the library's
+#  roots.  CITATIONS_FORMAT is its first line, and the compiler's
 #  Landin.Diagnostics.Citations.Format_Line is the same words: a compiler
 #  refuses a file that opens with any other line.
 CITATIONS_DATA = "citations.txt"
@@ -10817,6 +10829,50 @@ def check_benchmark_game_oracles(full_run):
     return out
 
 
+CONFLICT_MARKER = re.compile(r"^(?:<{7} |>{7} |={7}$)")
+
+
+def check_conflict_markers(full_run):
+    """No tracked text file holds a merge's conflict markers.
+
+    A merge into an item's branch staged a README with its `<<<<<<<`,
+    `=======` and `>>>>>>>` lines and every check passed on that tree.  A
+    line beginning `<<<<<<< ` or `>>>>>>> `, or a lone `=======`, is
+    refused outside a Markdown file's fenced block, where an example may
+    show one.
+    """
+    if not full_run:
+        return []
+    listed = _git(ROOT, "ls-files", "-z")
+    if listed is not None:
+        paths = [name for name in listed.split("\0") if name]
+    else:
+        paths = []
+        for directory, names, files in os.walk(ROOT):
+            names[:] = [name for name in names if name != ".git"]
+            paths.extend(os.path.relpath(os.path.join(directory, name), ROOT)
+                         .replace(os.sep, "/") for name in files)
+    out = []
+    for path in sorted(paths):
+        try:
+            with open(os.path.join(ROOT, path), "rb") as source:
+                data = source.read()
+        except OSError:
+            continue
+        if b"\0" in data or not (b"<<<<<<< " in data or b">>>>>>> " in data
+                                  or b"\n=======\n" in data):
+            continue
+        fenced = False
+        for n, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if path.endswith(".md") and line.lstrip().startswith("```"):
+                fenced = not fenced
+                continue
+            if not fenced and CONFLICT_MARKER.match(line):
+                out.append((path, n, "a merge's conflict marker: resolve the"
+                                     " conflict and remove the marker lines"))
+    return out
+
+
 def check_benchmarks_game_name(full_run):
     """The game is called by its own name.
 
@@ -10981,6 +11037,11 @@ def windows_path_problem(path):
     return None
 
 
+#  Build locks written to a path missing its leading `/` landed
+#  under `home/USER/...` inside a worktree, and `git add -A` committed them.
+HOME_PATH = re.compile(r"(?:home|Users)/[^/]+/")
+
+
 def check_portable_paths(full_run):
     """Every tracked path is one a Windows or macOS checkout can hold.
 
@@ -10990,8 +11051,10 @@ def check_portable_paths(full_run):
     name a test needs that Windows refuses is written at run time, as
     `compiler/tests/debugging/check.py` writes that one.  Two paths that
     differ only in case are refused too, since both systems' default file
-    systems fold case and a checkout keeps only one of them.  The paths
-    are Git's index, or the tree's files where Git cannot answer.
+    systems fold case and a checkout keeps only one of them, and a path
+    under `home/USER/` or `Users/USER/` is one written without its leading
+    `/`.  The paths are Git's index, or the tree's files where
+    Git cannot answer.
     """
     if not full_run:
         return []
@@ -11008,6 +11071,10 @@ def check_portable_paths(full_run):
     out = []
     folded = {}
     for path in sorted(paths):
+        if HOME_PATH.match(path):
+            out.append((path, 1, "lies under a home directory's path, which a"
+                        " path written without its leading `/` puts inside"
+                        " the checkout; remove it and write the path whole"))
         problem = windows_path_problem(path)
         if problem:
             out.append((path, 1, problem + "; write it at run time instead"))
@@ -11320,8 +11387,10 @@ PROCESS_SECTION_BUDGETS = {
     #  check; and again when cross-host determinism moved to the events
     #  that run the boards, with the study that says why (D4178); and
     #  again when a release's flake-hash commit reused a pass (D4339), and
-    #  when a fix push learned to keep the jobs it does not reach (D4318).
-    "The mechanical gate": 68300,
+    #  when a fix push learned to keep the jobs it does not reach (D4318);
+    #  and again when the noise checks retry inside their jobs and the
+    #  links check tells a host down from a broken link (D4395-D4397).
+    "The mechanical gate": 72000,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
@@ -12393,7 +12462,7 @@ def check_macos_environment(full_run):
     return out
 
 
-LIBRARY_TOPS = ("core", "hosted", "platform")
+LIBRARY_TOPS = library_roots.ROOTS
 
 
 def _atom_summary(lines, index):
@@ -12537,7 +12606,7 @@ def check_library_module_names(full_run):
     if not full_run:
         return []
     out = []
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         base = os.path.join(ROOT, top)
         for here, folders, files in os.walk(base):
             folders.sort()
@@ -12714,7 +12783,7 @@ PROTOCOL_MODULES = ("core/io", "core/net")
 def library_imports():
     """Each library module's imports, by module path, from its sources."""
     modules = {}
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         base = os.path.join(ROOT, top)
         for here, folders, files in os.walk(base):
             folders.sort()
@@ -12782,29 +12851,54 @@ def check_platform_below_protocols(full_run):
     return out
 
 
+def check_core_below_subjects(full_run):
+    """No `core` module imports a subject namespace (D4238, D4340).
+
+    A subject namespace, `numeric` the first, is available wherever `core`
+    is and is written over it: everything may import a `core` module, and
+    a `core` module imports no subject.  Each import that does is named
+    where it is written.
+    """
+    if not full_run:
+        return []
+    subjects = tuple(name for name, available in library_roots.rows()
+                     if available == "Everywhere" and name != "core")
+    modules = library_imports()
+    out = []
+    for module in sorted(modules):
+        if not module.startswith("core/"):
+            continue
+        for target, (path, number) in sorted(modules[module].items()):
+            root = target.split("/", 1)[0]
+            if root in subjects:
+                out.append((path, number, (
+                    "%s imports %s: a core module imports no subject"
+                    " namespace (%s), which is written over core; move what"
+                    " it needs into core or the importing code into %s"
+                    " (D4340)" % (module, target, ", ".join(subjects),
+                                  root))))
+    return out
+
+
 def check_core_module_places(full_run):
-    """A `core` module is known in each place a module has to be known.
+    """A `core` or `numeric` module is known in each place a module has to
+    be known.
 
     Adding one took five edits that each surfaced only as its own check
     failed: the freestanding probe's MODULES, the probe fixture
     `runtime/library-shared-NAME`, that fixture's Cortex-M corpus row and
     the module's section of docs/library.md (environments/cortex-m/test.py
     holds MODULES to the directories).  This names every place a module is
-    missing from at once; core/README.md lists the same steps.
+    missing from at once; core/README.md lists the same steps.  Every root
+    available wherever `core` is serves every target (D4238), so each is
+    held alike.
     """
     if not full_run:
         return []
     out = []
-    core = os.path.join(ROOT, "core")
-    if not os.path.isdir(core):
-        return out
     probe = os.path.join(ROOT, "environments/cortex-m/freestanding.py")
-    listed = set()
-    if os.path.exists(probe):
-        found = re.search(r"MODULES = tuple\('core/'\+name for name in\s*"
-                          r"\(([^)]*)\)", read_file(probe, encoding="utf-8"))
-        if found:
-            listed = set(re.findall(r"'([a-z_]+)'", found.group(1)))
+    probe_text = (read_file(probe, encoding="utf-8")
+                  if os.path.exists(probe) else "")
     corpus_path = os.path.join(ROOT, "compiler/tests/cortex-m/corpus.json")
     rows = {}
     if os.path.exists(corpus_path):
@@ -12812,32 +12906,46 @@ def check_core_module_places(full_run):
     guide = os.path.join(ROOT, "docs/library.md")
     sections = set()
     if os.path.exists(guide):
-        sections = set(re.findall(r"^## (core/[a-z_/]+)$", read_file(
+        sections = set(re.findall(r"^## ([a-z]+/[a-z_/]+)$", read_file(
             guide, encoding="utf-8"), re.M))
-    for name in sorted(os.listdir(core)):
-        directory = os.path.join(core, name)
-        if not os.path.isdir(directory) or not any(
-                one.endswith(".ldn") for one in os.listdir(directory)):
+    for top, available in library_roots.rows():
+        if available != "Everywhere":
             continue
-        fixture = "runtime/library-shared-" + name
-        missing = []
-        if name not in listed:
-            missing.append("'%s' in MODULES in "
-                           "environments/cortex-m/freestanding.py" % name)
-        if not os.path.exists(os.path.join(
-                ROOT, "compiler/tests/fixtures", fixture, "fixture.meta")):
-            missing.append("the probe fixture compiler/tests/fixtures/%s"
-                           " (main.ldn and fixture.meta, as the others)"
-                           % fixture)
-        if fixture not in rows:
-            missing.append("its row in compiler/tests/cortex-m/corpus.json"
-                           " (python3 scripts/add_fixture.py %s)" % fixture)
-        if "core/" + name not in sections:
-            missing.append("a `## core/%s` section in docs/library.md" % name)
-        if missing:
-            out.append(("core/README.md", 1,
-                        "core/%s is missing from %s" % (
-                            name, "; ".join(missing))))
+        base = os.path.join(ROOT, top)
+        if not os.path.isdir(base):
+            continue
+        listed = set()
+        found = re.search(r"tuple\('%s/'\+name for name in\s*"
+                          r"\(([^)]*)\)" % top, probe_text)
+        if found:
+            listed = set(re.findall(r"'([a-z_]+)'", found.group(1)))
+        for name in sorted(os.listdir(base)):
+            directory = os.path.join(base, name)
+            if not os.path.isdir(directory) or not any(
+                    one.endswith(".ldn") for one in os.listdir(directory)):
+                continue
+            fixture = "runtime/library-shared-" + name
+            missing = []
+            if name not in listed:
+                missing.append("'%s' in the %s/ names of MODULES in "
+                               "environments/cortex-m/freestanding.py"
+                               % (name, top))
+            if not os.path.exists(os.path.join(
+                    ROOT, "compiler/tests/fixtures", fixture, "fixture.meta")):
+                missing.append("the probe fixture compiler/tests/fixtures/%s"
+                               " (main.ldn and fixture.meta, as the others)"
+                               % fixture)
+            if fixture not in rows:
+                missing.append("its row in compiler/tests/cortex-m/corpus.json"
+                               " (python3 scripts/add_fixture.py %s)"
+                               % fixture)
+            if top + "/" + name not in sections:
+                missing.append("a `## %s/%s` section in docs/library.md"
+                               % (top, name))
+            if missing:
+                out.append(("core/README.md", 1,
+                            "%s/%s is missing from %s" % (
+                                top, name, "; ".join(missing))))
     return out
 
 
@@ -13184,7 +13292,7 @@ def check_library_comment_width(full_run):
     if not full_run:
         return []
     out = []
-    for top in ("core", "hosted", "platform"):
+    for top in LIBRARY_TOPS:
         for here, folders, files in os.walk(os.path.join(ROOT, top)):
             folders.sort()
             for name in sorted(files):
@@ -13640,11 +13748,13 @@ def main(argv):
         (check_library_module_names, (full_run,)),
         (check_library_conventions, (full_run,)),
         (check_platform_below_protocols, (full_run,)),
+        (check_core_below_subjects, (full_run,)),
         (check_library_comment_width, (full_run,)),
         (check_library_consumers, (full_run,)),
         (check_failure_words, (full_run,)),
         (check_benchmark_game_oracles, (full_run,)),
         (check_benchmarks_game_name, (full_run,)),
+        (check_conflict_markers, (full_run,)),
         (check_table_shape, (full_run,)),
         (check_icon, (full_run,)),
         (check_fonts, (full_run,)),

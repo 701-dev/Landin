@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/optimize consumer minimizes a quadratic of two variables by Nelder–Mead and solves a linear program of two rows by the simplex method, at f32
+summary: Small shared numeric/optimize consumer minimizes a quadratic of two variables by Nelder–Mead and solves a linear program of two rows by the simplex method, at f32
 program: main.ldn
 root: ../../../../..
 status: 42

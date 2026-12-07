@@ -1,0 +1,478 @@
+--  Optimization: the least of a function of many variables, the least
+--  sum of squares of many functions, the zeros of a system of equations
+--  and the optimum of a linear program.
+--
+--  A function of `n` variables is the caller's, a function value given
+--  a context, as `calculus`'s routines take one: `f(by, x, gradient)`
+--  returns the function's value at `x`, and when `gradient` is not
+--  empty writes the function's gradient there too, NLopt's convention.
+--  A routine asks for the gradient only where it needs it, and a
+--  function that has no gradient of its own is given one by
+--  differences: `derivatives` says which, `given`, `forward` or
+--  `central`, and with either of the last two the function is always
+--  passed an empty `gradient`.  Many functions whose sum of squares is
+--  sought, or a system of equations, are `f(by, x, residuals,
+--  jacobian)`: the function writes its `m` values into `residuals` and,
+--  when `jacobian` has rows, their derivatives into the `m` by `n`
+--  matrix `jacobian`, row `i` the derivatives of value `i`.
+--
+--  The minimizers are BFGS with its whole inverse Hessian, the
+--  limited-memory BFGS of Byrd, Lu, Nocedal and Zhu with bounds on the
+--  variables, and nonlinear conjugate gradients, each with a line search
+--  for the strong Wolfe conditions, and Nelder and Mead's simplex
+--  search, which needs no derivatives.  Least squares are Gauss–Newton's
+--  method with a line search and Levenberg and Marquardt's, systems of
+--  equations Newton's method with a line search and Powell's hybrid
+--  method, and a linear program the simplex method in two phases.  Every
+--  routine is generic over `math.floating`, which f32 and f64 meet, and
+--  is written once; work space is the caller's, `scratch` of items and,
+--  for a routine that factors a matrix with pivots, `indices`, and a
+--  function beside each routine gives the lengths it needs.  Nothing
+--  allocates, and nothing keeps state between calls.
+--
+--  A routine starts from the point it is given in `x` and leaves the best
+--  point it found there.  How it ended is reported, never failed:
+--  `converged` when its stopping test held, `stalled` when no step could
+--  make progress at the arithmetic's precision, and `limit_reached` when
+--  it spent its `limit` of evaluations first, or of pivots for a linear
+--  program.  The limit is checked between steps and between a line
+--  search's trials, so it can be passed by one step's evaluations: those
+--  of one gradient or Jacobian by differences, or of one iteration of
+--  Nelder and Mead's.  Every result counts the calls of the function,
+--  `evaluations`, the ones the differences made included, since that is
+--  what a method costs when the function is dear.  Operands that are a
+--  mistake in the calling program, scratch too short or shapes that
+--  disagree, stop it, reported at the call.
+--
+--  Nothing here is ported: each routine is written from the published
+--  method its comment names.  The `optimize-*` runtime fixtures hold the
+--  methods on the test problems of Moré, Garbow and Hillstrom and on
+--  small linear programs, their evaluations counted, on every target, as
+--  compiler/tests/optimize/README.md describes.
+import numeric/dense
+import core/math
+
+--- Where the gradient or the Jacobian comes from: the function writes
+--- it, `given`, or the routine computes it by forward differences,
+--- `forward`, one evaluation more for each variable, or by central
+--- differences, `central`, two more, which are about twice as accurate.
+public derivative_source: type = given | forward | central
+--- The function writes its own derivatives when asked.
+public given: atom
+--- Forward differences, step `√ε·max(|xⱼ|, 1)`.
+public forward: atom
+--- Central differences, step `∛ε·max(|xⱼ|, 1)`.
+public central: atom
+
+--- How a minimization, a least squares fit or a solve ended: its
+--- stopping test held, `converged`; no step could be found that made
+--- progress, `stalled`, as happens once the point is as good as the
+--- arithmetic allows; or it spent its evaluations first,
+--- `limit_reached`.  The point it leaves is its best either way.
+public outcome: type = converged | stalled | limit_reached
+--- The routine's stopping test held.
+public converged: atom
+--- No step made progress.
+public stalled: atom
+--- The evaluations ran out first.
+public limit_reached: atom
+
+--- What a routine found and spent: `value`, the function at the point
+--- it leaves in `x`, or for least squares and systems the sum of the
+--- squares of the residuals there; `evaluations`, the calls of the
+--- function; `iterations`, the steps it took; and its `outcome`.
+public result: type (item: type is math.floating) = struct
+    value: item
+    evaluations: usize
+    iterations: usize
+    outcome: outcome
+end result
+
+--  Where a call was written, the struct a `caller` parameter takes
+--  ([1560]): a mistaken call stops the program and is reported there.
+site: type = struct
+    file_id: u32
+    line: u32
+    column: u32
+end site
+
+--  Stop the program at the caller's call when `holds` is false.
+require: (holds: bool, caller where: site) -> none =
+    if not holds then
+        compiler.unreachable(where)
+    end if
+end require
+
+--  Whether a tolerance can be met: not negative, which NaN also fails.
+usable: (item: type is math.floating, tolerance: item) -> (yes: bool) =
+    yes = tolerance >= item(0)
+end usable
+
+--  The sum of `x[i]·y[i]`, in order.
+inner: (item: type is math.floating, x: []item, y: []item) -> (total: item) =
+    total = item(0)
+    for i in 0..<lenof x do
+        total = total + x[i] * y[i]
+    end for
+end inner
+
+--  The greatest magnitude of `x`'s elements, NaN when one is.
+largest: (item: type is math.floating, x: []item) -> (norm: item) =
+    norm = item(0)
+    for i in 0..<lenof x do
+        a := math.abs(x[i])
+        if a > norm or math.is_nan(a) then
+            norm = a
+        end if
+    end for
+end largest
+
+--  The Euclidean norm of `x`, scaled by its largest element so that it
+--  neither overflows nor underflows unless the norm itself does.
+length_of: (item: type is math.floating, x: []item) -> (norm: item) =
+    biggest := largest(x)
+    norm = biggest
+    if biggest > item(0) and math.is_finite(biggest) then
+        mut total := item(0)
+        for i in 0..<lenof x do
+            t := x[i] / biggest
+            total = total + t * t
+        end for
+        norm = biggest * math.sqrt(total)
+    end if
+end length_of
+
+--  `into ← source`.
+copy_into: (item: type is math.floating, into: []mut item, source: []item) -> none =
+    for i in 0..<lenof into do
+        into[i] = source[i]
+    end for
+end copy_into
+
+--  Whether `x` has bounds: `lower` and `upper` are empty when it has
+--  none.
+bounded: (item: type is math.floating, lower: []item) -> (yes: bool) =
+    yes = lenof lower > 0
+end bounded
+
+--  `x` clipped into its bounds, element `i`.
+clip: (item: type is math.floating, value: item, lower: []item, upper: []item,
+       i: usize) -> (kept: item) =
+    kept = value
+    if lenof lower > 0 then
+        if kept < lower[i] then
+            kept = lower[i]
+        end if
+        if kept > upper[i] then
+            kept = upper[i]
+        end if
+    end if
+end clip
+
+--  The gradient of `f` at `x`, whose value there is `value`, by
+--  differences of the kind `kind`, written into `gradient`, and the
+--  evaluations that took.  Each variable in turn is moved by its step and
+--  put back, so `x` is as it was on return.  The step is rounded to one
+--  `x` can take, so the difference divides by the step it took, and
+--  turned back from a bound it would cross: a forward difference becomes
+--  a backward one, and a central difference one-sided, and where the
+--  bounds are closer together than the step it is taken to the farther
+--  bound, a gradient of 0 where they meet.
+difference_gradient: (item: type is math.floating, context: type,
+                      f: (by: context, x: []item, gradient: []mut item) -> (value: item),
+                      by: context, kind: derivative_source, x: []mut item, value: item,
+                      gradient: []mut item, lower: []item, upper: []item)
+                     -> (spent: usize) =
+    epsilon := math.epsilon(item: item)
+    root := if kind == central then math.cbrt(epsilon) else math.sqrt(epsilon) end if
+    nothing := gradient[0..<0]
+    spent = 0
+    for j in 0..<lenof x do
+        kept := x[j]
+        h := root * math.max(math.abs(kept), item(1))
+        room_up := lenof upper == 0 or kept + h <= upper[j]
+        room_down := lenof lower == 0 or kept - h >= lower[j]
+        if not room_up and not room_down then
+            --  The bounds are closer together than the step: difference
+            --  to the farther of them, or nowhere when they are one.
+            above := upper[j] - kept
+            below := kept - lower[j]
+            gradient[j] = item(0)
+            if above > item(0) or below > item(0) then
+                x[j] = if above >= below then upper[j] else lower[j] end if
+                step := x[j] - kept
+                moved := f(by, x, nothing)
+                inc spent
+                gradient[j] = (moved - value) / step
+            end if
+        elsif kind == central and room_up and room_down then
+            x[j] = kept + h
+            up := x[j] - kept
+            ahead := f(by, x, nothing)
+            x[j] = kept - h
+            down := kept - x[j]
+            behind := f(by, x, nothing)
+            spent += 2
+            gradient[j] = (ahead - behind) / (up + down)
+        else
+            x[j] = if room_up then kept + h else kept - h end if
+            step := x[j] - kept
+            moved := f(by, x, nothing)
+            inc spent
+            gradient[j] = (moved - value) / step
+        end if
+        x[j] = kept
+    end for
+end difference_gradient
+
+--  `f` at `x` and, into `gradient`, its gradient there, from `f` itself
+--  or by differences, and the evaluations that took.
+gradient_at: type (item: type is math.floating) = struct
+    value: item
+    spent: usize
+end gradient_at
+
+evaluate: (item: type is math.floating, context: type,
+           f: (by: context, x: []item, gradient: []mut item) -> (value: item),
+           by: context, kind: derivative_source, x: []mut item, gradient: []mut item,
+           lower: []item, upper: []item) -> (found: gradient_at(item)) =
+    if kind == given then
+        found = (value: f(by, x, gradient), spent: 1)
+    else
+        value := f(by, x, gradient[0..<0])
+        found = (value: value,
+                 spent: 1 + difference_gradient(f, by, kind, x, value, gradient, lower, upper))
+    end if
+end evaluate
+
+--  The Jacobian of the residuals `f` at `x`, whose residuals there are
+--  `residuals`, by differences of the kind `kind`, written into
+--  `jacobian`, and the evaluations that took; `moved` is `m` long, for
+--  the residuals at a moved point, and `behind` too for central
+--  differences, empty otherwise.  As `difference_gradient`, without
+--  bounds.
+difference_jacobian: (item: type is math.floating, context: type,
+                      f: (by: context, x: []item, residuals: []mut item,
+                          jacobian: dense.matrix(item)) -> none,
+                      by: context, kind: derivative_source, x: []mut item, residuals: []item,
+                      jacobian: dense.matrix(item), moved: []mut item,
+                      behind: []mut item) -> (spent: usize) =
+    epsilon := math.epsilon(item: item)
+    root := if kind == central then math.cbrt(epsilon) else math.sqrt(epsilon) end if
+    none_wanted := dense.block(jacobian, 0, 0, 0, 0)
+    m := lenof residuals
+    spent = 0
+    for j in 0..<lenof x do
+        kept := x[j]
+        h := root * math.max(math.abs(kept), item(1))
+        x[j] = kept + h
+        up := x[j] - kept
+        f(by, x, moved, none_wanted)
+        inc spent
+        if kind == central then
+            x[j] = kept - h
+            down := kept - x[j]
+            f(by, x, behind, none_wanted)
+            inc spent
+            for i in 0..<m do
+                dense.set_element(jacobian, i, j, (moved[i] - behind[i]) / (up + down))
+            end for
+        else
+            for i in 0..<m do
+                dense.set_element(jacobian, i, j, (moved[i] - residuals[i]) / up)
+            end for
+        end if
+        x[j] = kept
+    end for
+end difference_jacobian
+
+--  The residuals of `f` at `x` into `residuals` and, when `jacobian`
+--  has rows, their Jacobian there, from `f` itself or by differences;
+--  the evaluations that took.
+residuals_at: (item: type is math.floating, context: type,
+               f: (by: context, x: []item, residuals: []mut item,
+                   jacobian: dense.matrix(item)) -> none,
+               by: context, kind: derivative_source, x: []mut item, residuals: []mut item,
+               jacobian: dense.matrix(item), moved: []mut item, behind: []mut item)
+              -> (spent: usize) =
+    if kind == given or jacobian.rows == 0 then
+        f(by, x, residuals, jacobian)
+        spent = 1
+    else
+        f(by, x, residuals, dense.block(jacobian, 0, 0, 0, 0))
+        spent = 1 + difference_jacobian(f, by, kind, x, residuals, jacobian, moved, behind)
+    end if
+end residuals_at
+
+--  The sum of the squares of `r`'s elements, scaled against overflow.
+squares: (item: type is math.floating, r: []item) -> (total: item) =
+    norm := length_of(r)
+    total = norm * norm
+end squares
+
+--  The step a cubic through two points, their values and their slopes,
+--  puts its minimum at, Nocedal and Wright's (3.59), kept in the middle
+--  eight tenths of the interval between them; the midpoint where the
+--  cubic has no minimum there or the values are not finite.
+cubic_step: (item: type is math.floating, a0: item, f0: item, s0: item,
+             a1: item, f1: item, s1: item) -> (step: item) =
+    low := math.min(a0, a1)
+    high := math.max(a0, a1)
+    width := high - low
+    step = low + width / item(2)
+    d1 := s0 + s1 - item(3) * (f0 - f1) / (a0 - a1)
+    discriminant := d1 * d1 - s0 * s1
+    if math.is_finite(discriminant) and discriminant >= item(0) then
+        d2 := math.copy_sign(math.sqrt(discriminant), a1 - a0)
+        denominator := s1 - s0 + item(2) * d2
+        if denominator <> item(0) then
+            t := a1 - (a1 - a0) * (s1 + d2 - d1) / denominator
+            margin := width / item(10)
+            if t >= low + margin and t <= high - margin then
+                step = t
+            end if
+        end if
+    end if
+end cubic_step
+
+--  What a line search found: the `step` along the direction, the
+--  function's `value` there, its point and gradient in the search's
+--  `trial` and `trial_gradient`, the evaluations it `spent`, and whether
+--  it `found` a step that decreased the function sufficiently.
+search: type (item: type is math.floating) = struct
+    step: item
+    value: item
+    spent: usize
+    found: bool
+end search
+
+--  Work space of a line search: the point and gradient it tries, and the
+--  best point and gradient it has kept.
+search_space: type (item: type is math.floating) = struct
+    trial: []mut item
+    trial_gradient: []mut item
+    kept: []mut item
+    kept_gradient: []mut item
+end search_space
+
+--  `into ← x + step·d`, clipped into the bounds.
+point_along: (item: type is math.floating, into: []mut item, x: []item, d: []item,
+              step: item, lower: []item, upper: []item) -> none =
+    for i in 0..<lenof x do
+        into[i] = clip(x[i] + step * d[i], lower, upper, i)
+    end for
+end point_along
+
+--  The most evaluations one line search spends, as MINPACK-2's dcsrch
+--  is given 20 by L-BFGS-B's driver: past them the search takes what it
+--  has.
+search_limit: usize = 40
+
+--  A step along `d` from `x`, where `f` is `value` and its slope along
+--  `d` is `slope`, below 0, that meets the strong Wolfe conditions
+--  `φ(α) ≤ φ(0) + c₁·α·φ'(0)` and `|φ'(α)| ≤ c₂·|φ'(0)|`, with `c₁` =
+--  10⁻⁴: Nocedal and Wright, "Numerical Optimization", 2nd ed. (2006),
+--  Algorithms 3.5 and 3.6, the step tried first `first`, then doubled up
+--  to `longest` until the conditions hold or an interval is known to
+--  hold such a step, which is then narrowed by the minimum of the cubic
+--  through its ends.  A value that is not finite counts as too large.
+--  When the interval's width no longer moves `x` at the arithmetic's
+--  precision, or `budget` evaluations or `search_limit` are spent first,
+--  the best step with sufficient decrease found so far is taken, and
+--  none is `found` when there is no such step.
+line_search: (item: type is math.floating, context: type,
+              f: (by: context, x: []item, gradient: []mut item) -> (value: item),
+              by: context, kind: derivative_source, x: []item, d: []item, value: item,
+              slope: item, space: search_space(item), first: item, longest: item,
+              curvature: item, lower: []item, upper: []item, budget: usize)
+             -> (done: search(item)) =
+    c1 := item(1) / item(10000)
+    epsilon := math.epsilon(item: item)
+    done = (step: item(0), value: value, spent: 0, found: false)
+    --  The interval's ends: `low` always decreased the function
+    --  sufficiently and is the best such step yet; `high` did not, or
+    --  sloped upward.  `low` = 0 is `x` itself.
+    mut low := item(0)
+    mut f_low := value
+    mut s_low := slope
+    mut high := item(0)
+    mut f_high := value
+    mut s_high := slope
+    mut a := math.min(first, longest)
+    mut narrowing := false
+    mut in_trial := false
+    mut finished := false
+    mut tries: usize = 0
+    --  The interval is narrowed no further once its width moves no
+    --  element of `x` by more than its precision.
+    reach := largest(d)
+    scale := math.max(largest(x), math.least_normal(item: item))
+    while not finished do
+        if done.spent >= budget or tries >= search_limit then
+            break
+        end if
+        if narrowing then
+            if math.abs(high - low) * reach <= epsilon * scale then
+                break
+            end if
+            a = cubic_step(low, f_low, s_low, high, f_high, s_high)
+        end if
+        point_along(space.trial, x, d, a, lower, upper)
+        at := evaluate(f, by, kind, space.trial, space.trial_gradient, lower, upper)
+        done.spent += at.spent
+        fa := at.value
+        sa := inner(space.trial_gradient, d)
+        too_large := not (math.is_finite(fa) and math.is_finite(sa))
+                     or fa > value + c1 * a * slope
+                     or (fa >= f_low and (narrowing or tries > 0))
+        if too_large then
+            high = a
+            f_high = fa
+            s_high = sa
+            narrowing = true
+        elsif math.abs(sa) <= -curvature * slope then
+            done.step = a
+            done.value = fa
+            done.found = true
+            in_trial = true
+            finished = true
+        elsif not narrowing and sa < item(0) and a >= longest then
+            done.step = a
+            done.value = fa
+            done.found = true
+            in_trial = true
+            finished = true
+        else
+            --  `a` decreased the function sufficiently: the new `low`,
+            --  and when it slopes back up toward the old `low`, or the
+            --  search is still widening and it slopes upward, the old
+            --  `low` is the other end.
+            if sa * (high - low) >= item(0) and narrowing then
+                high = low
+                f_high = f_low
+                s_high = s_low
+            elsif not narrowing and sa >= item(0) then
+                high = low
+                f_high = f_low
+                s_high = s_low
+                narrowing = true
+            end if
+            low = a
+            f_low = fa
+            s_low = sa
+            copy_into(space.kept, space.trial)
+            copy_into(space.kept_gradient, space.trial_gradient)
+            if not narrowing then
+                a = math.min(item(2) * a, longest)
+            end if
+        end if
+        inc tries
+    end while
+    if not in_trial and low > item(0) then
+        copy_into(space.trial, space.kept)
+        copy_into(space.trial_gradient, space.kept_gradient)
+        done.step = low
+        done.value = f_low
+        done.found = true
+    end if
+end line_search

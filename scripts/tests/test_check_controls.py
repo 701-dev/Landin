@@ -235,6 +235,14 @@ class PortablePaths(unittest.TestCase):
             self.assertEqual(len(said), 1, (name, said))
             self.assertIn("write it at run time", said[0])
 
+    def test_a_path_under_a_home_directory_is_reported(self):
+        #  A lock path missing its leading `/` was committed.
+        said = reasons(checker.check_portable_paths, written={
+            "home/someone/src/Landin-x/compiler/ada/.build-locks/all": "x\n",
+            "docs/home/page.md": "x\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("home directory", said[0])
+
     def test_names_differing_only_in_case_are_reported(self):
         said = reasons(checker.check_portable_paths, written={
             "docs/Guide.md": "x\n", "docs/guide.md": "y\n"})
@@ -547,6 +555,25 @@ class LibraryConventions(unittest.TestCase):
         said = self.said(CONVENTIONAL_MODULE, {"core/drain.push": "D1954"})
         self.assertEqual(len(said), 1, said)
         self.assertIn("no longer departs", said[0][2])
+
+
+class CoreBelowSubjects(unittest.TestCase):
+    """D4340: no core module imports a subject namespace."""
+
+    def test_a_subject_over_core_passes(self):
+        self.assertEqual(faults(checker.check_core_below_subjects,
+                                written={"core/math/math.ldn": "x: i32 = 1\n",
+                                         "numeric/dense/dense.ldn":
+                                             "import core/math\n"}), [])
+
+    def test_a_core_import_of_a_subject_is_named(self):
+        said = reasons(checker.check_core_below_subjects,
+                       written={"numeric/dense/dense.ldn": "x: i32 = 1\n",
+                                "core/random/random.ldn":
+                                    "import core/math\nimport numeric/dense\n",
+                                "core/math/math.ldn": "x: i32 = 1\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("core/random imports numeric/dense", said[0])
 
 
 class PlatformBelowProtocols(unittest.TestCase):
@@ -1197,7 +1224,7 @@ QUALITY = ["compiler/tests/quality", "scripts/quality.sh",
            "compiler/ada/refine.gpr", "compiler/tests",
            #  The quality checker reads the derived programs' own sources
            #  for routine evidence, so its reach is most of the tree.
-           "examples", "core", "hosted", "platform", "compiler/ada"]
+           "examples", "core", "hosted", "platform", "numeric", "compiler/ada"]
 
 
 class SplitSubjects(unittest.TestCase):
@@ -1253,7 +1280,7 @@ class SplitSubjects(unittest.TestCase):
         from check_controls import tree
         with tree(copied=["scripts", "devices", "environments", "check.py",
                           "ROADMAP.md", "spec.md", "tour.md", "compiler",
-                          "core", "hosted", "platform", "examples", "highlight", "assets",
+                          "core", "hosted", "platform", "numeric", "examples", "highlight", "assets",
                           "bindings"] + list(checker.LIVE_DOCS)) as root:
             broken = root / "devices/test.py"
             broken.write_text("import sys\nsys.exit(3)\n")
@@ -3338,7 +3365,7 @@ REGISTERS = ["spec.md", "tour.md", "ROADMAP.md",
              "prototype-5-server.md",
              "compiler/tests", "compiler/ada/src", "compiler/ada/tests",
              "scripts", "check.py", "environments", "devices",
-             "examples", "core", "hosted", "platform", "bindings", "highlight"]
+             "examples", "core", "hosted", "platform", "numeric", "bindings", "highlight"]
 
 
 #  A question number past any the queue will reach, so it names nothing.
@@ -3874,6 +3901,22 @@ class CatalogueLabels(unittest.TestCase):
         self.assertIn("could not be read", said[0])
 
 
+class ConflictMarkers(unittest.TestCase):
+    """A merge's conflict markers are never committed."""
+
+    def test_markers_are_named(self):
+        said = reasons(checker.check_conflict_markers, written={
+            "docs/page.md": "text\n<<<<<<< HEAD\nours\n=======\ntheirs\n"
+                            ">>>>>>> origin/main\n"})
+        self.assertEqual(len(said), 3, said)
+        self.assertIn("conflict marker", said[0])
+
+    def test_a_fenced_example_and_plain_text_pass(self):
+        self.assertEqual(reasons(checker.check_conflict_markers, written={
+            "docs/page.md": "```\n<<<<<<< HEAD\n=======\n>>>>>>> x\n```\n",
+            "docs/other.md": "a <<<<<<< in a line\n========\n"}), [])
+
+
 class EmissionOrder(unittest.TestCase):
     """Two IR emissions are never sibling actuals of one call."""
 
@@ -3890,6 +3933,20 @@ class EmissionOrder(unittest.TestCase):
             "      Lower_Value (Node));\nend Go;\n"})
         self.assertEqual(len(said), 1)
         self.assertIn("Emit_Number and Lower_Value", said[0])
+
+    def test_a_bound_named_lower_outside_the_stages_is_no_emission(self):
+        #  The simplifier's `Lower_Of` is a value's least bound.
+        self.assertEqual(reasons(checker.check_emission_order, written={
+            "compiler/ada/src/checking/landin-ir-sample.adb":
+            "procedure Go is\nbegin\n"
+            "   Span\n     (Lower_Of (A, Counted),\n"
+            "      Lower_Of (B, Counted));\nend Go;\n"}), [])
+        said = reasons(checker.check_emission_order, written={
+            "compiler/ada/src/checking/landin-ir-sample.adb":
+            "procedure Go is\nbegin\n"
+            "   Use_Both\n     (IR.Emit_Number (Unit, 1),\n"
+            "      IR.Emit_Number (Unit, 2));\nend Go;\n"})
+        self.assertEqual(len(said), 1)
 
     def test_emissions_bound_first_pass(self):
         self.assertEqual(reasons(checker.check_emission_order, written={

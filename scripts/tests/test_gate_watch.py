@@ -3,6 +3,7 @@
 naming every failed job when asked to."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -540,6 +541,35 @@ class Answers(unittest.TestCase):
             gate_watch.graphql = held
         self.assertEqual(views, {})
         self.assertEqual([one["databaseId"] for one in listed["a" * 40]], [7])
+
+
+class UnexpectedAnswer(unittest.TestCase):
+    """An answer missing a field costs a poll, as a server error's
+    does, rather than ending every watch that reads it at once."""
+
+    def test_a_missing_field_is_a_failed_poll_naming_the_request(self):
+        place = Path(tempfile.mkdtemp(prefix="landin-unexpected-"))
+        self.addCleanup(shutil.rmtree, place, True)
+        held = gate_watch.ask
+        self.addCleanup(setattr, gate_watch, "ask", held)
+        gate_watch.ask = lambda repo, runs=(), commits=(): (
+            {7: {"attempt": 1, "checks": None}}, {})
+        failures = {}
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            gate_watch.poll(place, "example/landin", [7], [], {}, failures)
+        self.assertIn("did not expect", said.getvalue())
+        written = gate_watch.read_json(gate_watch.state_path(
+            place, "example/landin", "run", 7))
+        self.assertEqual(written["failures"], 1)
+        self.assertRegex(written["error"], gate_watch.SERVER_ERROR)
+        self.assertIn("the poll of run 7: TypeError", written["error"])
+        self.assertIn("at split, line", written["error"])
+        gate_watch.ask = lambda repo, runs=(), commits=(): (
+            {7: {"attempt": 1, "checks": [], "status": "in_progress"}}, {})
+        gate_watch.poll(place, "example/landin", [7], [], {}, failures)
+        self.assertEqual(failures, {})
 
 
 class SharedPoller(Fixture):

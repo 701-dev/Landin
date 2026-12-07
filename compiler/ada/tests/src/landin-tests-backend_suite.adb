@@ -28,6 +28,7 @@ with Landin.Backend.C_ABI;
 with Landin.Backend.Entry_Point;
 with Landin.Backend.RiscV;
 with Landin.Backend.RiscV_Instructions;
+with Landin.Backend.RiscV_Compaction;
 with Landin.Backend.X86_64;
 with Landin.Debugging;
 with Landin.IR;
@@ -8718,6 +8719,11 @@ package body Landin.Tests.Backend_Suite is
         "mul r3, r0, r3" & LF & HT & "mla r3, r1, r2, r3" & LF
         & HT & "umull r0, r1, r0, r2" & LF & HT & "add r1, r1, r3" & LF;
 
+      Fast_Test : constant String :=
+        "asrs r4, r2, #31" & LF & HT & "cmp r4, r3" & LF & HT;
+      Fast_Product : constant String :=
+        "smull r0, r1, r0, r2" & LF & HT & "b ";
+
       procedure Check_Thumb_2 (Text, Level : String);
 
       procedure Check_Thumb_2 (Text, Level : String) is
@@ -8832,6 +8838,18 @@ package body Landin.Tests.Backend_Suite is
          "armv6-m multiplies through the runtime helper");
       Check_Thumb_2 (Seven_Products, "armv7-m");
       Check_Thumb_2 (Mainline_Products, "armv8-m.main");
+      --  D4600: a checked i64 product first asks whether both operands
+      --  are sign-extended words; at a Thumb-2 level SMULL then makes the
+      --  whole product, and only the other operands reach the division.
+      Landin.Testing.Check
+        (Item, Occurrences (Base_Products, Fast_Test) = 1
+           and then Occurrences (Base_Products, "smull") = 0
+           and then Occurrences (Seven_Products, Fast_Test & "bne ") = 1
+           and then Occurrences (Seven_Products, Fast_Product) = 1
+           and then Occurrences (Mainline_Products, Fast_Test & "bne ") = 1
+           and then Occurrences (Mainline_Products, Fast_Product) = 1,
+         "a checked i64 product of two sign-extended words skips the"
+         & " division, by SMULL at a Thumb-2 level");
    end A_Level_Selects_Its_Instructions;
 
    --  D499: every native backend lowers an atomic by its ordering, by its
@@ -10381,6 +10399,90 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Reaches_Fields_At_Their_Offsets;
 
+   --  D4660: an RV32 routine's text after selection.  A scratch address
+   --  folds into its access, a reload becomes a move from the register
+   --  the home was stored from, a store nothing reads goes unless debug
+   --  output keeps it, and a home is reached from sp where sp's distance
+   --  below x8 is one on every way in; a copy written over before it is
+   --  read goes.  A frame address that leaves the routine keeps every
+   --  store; a label two depths reach, or one whose address is taken,
+   --  keeps its homes on x8.
+   procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context);
+
+   procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context) is
+      function Compact (Text : String; Keep_Stores : Boolean) return String
+        renames Landin.Backend.RiscV_Compaction.Compact;
+      function L (Text : String) return String is (HT & Text & LF);
+      Prologue : constant String :=
+        "f:" & LF & L ("addi sp, sp, -16") & L ("sw x8, 8(sp)")
+        & L ("sw ra, 12(sp)") & L ("addi x8, sp, 16")
+        & L ("addi sp, sp, -32");
+      Epilogue : constant String :=
+        L ("lw ra, -4(x8)") & L ("addi sp, x8, -16") & L ("lw x8, 8(sp)")
+        & L ("addi sp, sp, 16") & L ("ret");
+      Loop_Body : constant String :=
+        ".L1:" & LF & L ("lw x5, -20(x8)") & L ("addi x5, x5, -1")
+        & L ("sw x5, -20(x8)") & L ("bnez x5, .L1");
+      Routine : constant String :=
+        Prologue & L ("addi x6, x8, -20") & L ("mv x7, x17")
+        & L ("sw x10, 0(x6)") & L ("li x6, 0") & L ("sw x11, -24(x8)")
+        & L ("lw x12, -24(x8)") & L ("sw x12, -28(x8)") & Loop_Body
+        & Epilogue;
+      Kept_Prologue : constant String :=
+        "f:" & LF & L ("addi sp, sp, -16") & L ("sw x8, 8(sp)")
+        & L ("sw ra, 12(sp)") & L ("addi x8, sp, 16")
+        & L ("addi sp, sp, -32");
+      Kept_Loop : constant String :=
+        ".L1:" & LF & L ("lw x5, 28(sp)") & L ("addi x5, x5, -1")
+        & L ("sw x5, 28(sp)") & L ("bnez x5, .L1");
+      Kept_Epilogue : constant String :=
+        L ("lw ra, 44(sp)") & L ("addi sp, x8, -16") & L ("lw x8, 8(sp)")
+        & L ("addi sp, sp, 16") & L ("ret");
+      Escaping : constant String :=
+        Prologue & L ("sw x11, -28(x8)") & L ("addi x10, x8, -28")
+        & L ("call g") & Epilogue;
+      Two_Depths : constant String :=
+        Prologue & L ("addi sp, sp, -16") & L ("beqz x10, .L2")
+        & L ("addi sp, sp, 16") & ".L2:" & LF & L ("lw x5, -20(x8)")
+        & Epilogue;
+      Overwritten : constant String :=
+        L ("mv x17, x5") & L ("lw x5, 4(x9)") & L ("mv x17, x5")
+        & L ("sw x17, 0(x9)") & L ("ret");
+      Taken : constant String :=
+        Prologue & L ("lla x6, .L3") & ".L3:" & LF & L ("lw x5, -20(x8)")
+        & Epilogue;
+   begin
+      Landin.Testing.Check_Equal
+        (Item, Compact (Routine, Keep_Stores => False),
+         Kept_Prologue & L ("mv x7, x17") & L ("sw x10, 28(sp)")
+         & L ("li x6, 0") & L ("mv x12, x11") & Kept_Loop & Kept_Epilogue,
+         "folded, forwarded, unread stores dropped, homes from sp");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Routine, Keep_Stores => True),
+         Kept_Prologue & L ("mv x7, x17") & L ("sw x10, 28(sp)")
+         & L ("li x6, 0") & L ("sw x11, 24(sp)") & L ("mv x12, x11")
+         & L ("sw x12, 20(sp)") & Kept_Loop & Kept_Epilogue,
+         "debug output keeps every store");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Escaping, Keep_Stores => False),
+         Kept_Prologue & L ("sw x11, 20(sp)") & L ("addi x10, x8, -28")
+         & L ("call g") & Kept_Epilogue,
+         "a frame address that leaves keeps the stores");
+      Landin.Testing.Check
+        (Item, Ada.Strings.Fixed.Index
+           (Compact (Two_Depths, Keep_Stores => False),
+            HT & "lw x5, -20(x8)" & LF) /= 0,
+         "a label two depths reach keeps its home on x8");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Overwritten, Keep_Stores => False),
+         L ("lw x5, 4(x9)") & L ("mv x17, x5") & L ("sw x17, 0(x9)")
+         & L ("ret"),
+         "a copy written over before it is read goes");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Taken, Keep_Stores => False), Taken,
+         "a routine with a label's address taken is left as it is");
+   end RV32_Text_Is_Compacted;
+
    --  D4098: at speed an element's address, stored into the
    --  address slot of each field a statement names, is held in one
    --  register that every slot shares, so each field is loaded and stored
@@ -10752,6 +10854,171 @@ package body Landin.Tests.Backend_Suite is
    --  at an odd offset; its access is exactly as many byte loads or stores
    --  as it has bytes, at displacements 0 .. size - 1 from one register,
    --  with no wider access through that register among them.
+   --  D4460: a copy or a clear through a pointer moves by the alignment
+   --  of the shape it reaches, on RV64, RV32 and Cortex-M alike, and a
+   --  byte-packed C record, alignment one, still a byte at a time.  QEMU's
+   --  user emulation performs a misaligned RV64 access silently, so the
+   --  emitted text is held here.
+   procedure Copies_Move_By_The_Reached_Alignment
+     (Item : in out Landin.Testing.Context);
+
+   procedure Copies_Move_By_The_Reached_Alignment
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "ones: type = struct" & LF
+        & "    a: u8" & LF & "    b: [6]u8" & LF
+        & "end ones" & LF
+        & "fours: type = struct" & LF
+        & "    a: u32" & LF & "    b: u16" & LF
+        & "end fours" & LF
+        & "eights: type = struct" & LF
+        & "    a: u64" & LF & "    b: u32" & LF
+        & "end eights" & LF
+        & "wire: type = layout(c, packed) struct" & LF
+        & "    kind: u8" & LF & "    word: u32" & LF & "    long: u64" & LF
+        & "end wire" & LF
+        & "public copy_ones: (p: ptr mut ones, q: ptr ones) -> none ="
+        & " p.val = q.val end copy_ones" & LF
+        & "public copy_fours: (p: ptr mut fours, q: ptr fours) -> none ="
+        & " p.val = q.val end copy_fours" & LF
+        & "public copy_eights: (p: ptr mut eights, q: ptr eights) -> none ="
+        & " p.val = q.val end copy_eights" & LF
+        & "public copy_wire: (p: ptr mut wire, q: ptr wire) -> none ="
+        & " p.val = q.val end copy_wire" & LF
+        & "public clear_fours: (p: ptr mut fours) -> none ="
+        & " p.val = zeroed end clear_fours" & LF
+        & "public clear_eights: (p: ptr mut eights) -> none ="
+        & " p.val = zeroed end clear_eights" & LF
+        & "public clear_wire: (p: ptr mut wire) -> none ="
+        & " p.val = zeroed end clear_wire" & LF;
+
+      type Expectation is record
+         Routine : Ada.Strings.Unbounded.Unbounded_String;
+         Present : Ada.Strings.Unbounded.Unbounded_String;
+         Absent  : Ada.Strings.Unbounded.Unbounded_String;
+      end record;
+      type Expectations is array (Positive range <>) of Expectation;
+
+      function E (Routine, Present, Absent : String) return Expectation
+      is ((Ada.Strings.Unbounded.To_Unbounded_String (Routine),
+           Ada.Strings.Unbounded.To_Unbounded_String (Present),
+           Ada.Strings.Unbounded.To_Unbounded_String (Absent)));
+
+      Profiles : constant array (1 .. 2) of Landin.Optimization.Options :=
+        [Landin.Optimization.Reference_Options,
+         Landin.Optimization.Default_Options];
+
+      function Body_Of (Text, Routine : String) return String;
+
+      --  The text of ROUTINE in TEXT: from its label to the next `.size`.
+      function Body_Of (Text, Routine : String) return String is
+         First : constant Natural := Index (Text, LF & Routine & ":" & LF);
+         Last  : Natural;
+      begin
+         if First = 0 then
+            return "";
+         end if;
+         Last := Ada.Strings.Fixed.Index
+           (Text (First .. Text'Last), HT & ".size ");
+         return Text (First .. (if Last = 0 then Text'Last else Last));
+      end Body_Of;
+
+      procedure Hold
+        (Facts : Landin.Targets.Target_Facts;
+         Cases : Expectations);
+
+      procedure Hold
+        (Facts : Landin.Targets.Target_Facts;
+         Cases : Expectations)
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Ran : Natural;
+      begin
+         Lower (Work, Source, Ran);
+         Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+         if Landin.Stages.Failed (Work) then
+            return;
+         end if;
+         for Options of Profiles loop
+            declare
+               Assembly : Ada.Strings.Unbounded.Unbounded_String;
+               Report : Landin.Build_Reports.Report;
+            begin
+               if Facts = Landin.Targets.Cortex_M then
+                  Landin.Backend.Cortex_M.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all,
+                     Landin.Stages.Target (Work), Options, Assembly, Report);
+               else
+                  Landin.Backend.RiscV.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all,
+                     Landin.Stages.Target (Work), Options, Assembly, Report,
+                     Level => Landin.Targets.Levels.Default_Level (Facts));
+               end if;
+               for One of Cases loop
+                  declare
+                     Name : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Routine);
+                     Present : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Present);
+                     Absent : constant String :=
+                       Ada.Strings.Unbounded.To_String (One.Absent);
+                     Text : constant String := Body_Of
+                       (LF & Ada.Strings.Unbounded.To_String (Assembly),
+                        Name);
+                  begin
+                     Landin.Testing.Check
+                       (Item, Text /= ""
+                        and then (Present = ""
+                                  or else Contains (Text, Present))
+                        and then (Absent = ""
+                                  or else not Contains (Text, Absent)),
+                        Landin.Targets.Name (Facts) & " " & Name & " at "
+                        & Landin.Optimization.Objective'Image
+                            (Options.Optimize)
+                        & " holds `" & Present & "` and not `" & Absent
+                        & "`" & LF & Text);
+                  end;
+               end loop;
+            end;
+         end loop;
+      end Hold;
+   begin
+      --  `p.val = zeroed` may clear a temporary and copy it through p:
+      --  either way no byte loop for an aligned shape, and no wider access
+      --  than a byte through the packed record's pointer.
+      Hold (Landin.Targets.Linux_RV64,
+            [E ("copy_ones", HT & "lbu x28, 0(x6)", HT & "lhu x28"),
+             E ("copy_fours", HT & "lw x28, 4(x6)", HT & "lbu x28, 0(x6)"),
+             E ("copy_eights", HT & "ld x28, 8(x6)", HT & "lbu x28, 0(x6)"),
+             E ("copy_wire", HT & "lbu x28, 0(x6)", HT & "lw x28"),
+             E ("copy_wire", "", HT & "ld x28"),
+             E ("clear_fours", "", HT & "sb zero, 0(x5)"),
+             E ("clear_fours", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_eights", "", HT & "sb zero, 0(x5)"),
+             E ("clear_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_wire", "", HT & "sd x28"),
+             E ("clear_wire", "", HT & "sw x28")]);
+      Hold (Landin.Targets.RV32,
+            [E ("copy_eights", HT & "lw x28, 0(x6)", HT & "ld x28"),
+             E ("copy_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("copy_wire", HT & "lbu x28, 0(x6)", HT & "lw x28"),
+             E ("clear_eights", "", HT & "sb zero, 0(x5)"),
+             E ("clear_eights", "", HT & "lbu x28, 0(x6)"),
+             E ("clear_wire", "", HT & "sw x28")]);
+      Hold (Landin.Targets.Cortex_M,
+            [E ("copy_fours", HT & "ldmia r2!, {r4, r5}",
+                HT & "ldrb r5, [r2]"),
+             E ("copy_wire", HT & "ldrb r5, [r2]", HT & "ldmia r2!"),
+             E ("clear_fours", "", HT & "strb r5, [r0]"),
+             E ("clear_fours", "", HT & "ldrb r5, [r2]"),
+             E ("clear_wire", "", HT & "ldmia r2!")]);
+   end Copies_Move_By_The_Reached_Alignment;
+
    procedure RV64_Packed_Fields_Move_By_Byte
      (Item : in out Landin.Testing.Context);
 
@@ -11208,8 +11475,8 @@ package body Landin.Tests.Backend_Suite is
    --  assembly block and a fibre switch emits at both levels with no
    --  RV64-only instruction, pairs and libgcc helpers where an eight-byte
    --  value or a float is looked inside, a four-byte frame record with its
-   --  CFI, read-modify-write atomics only where A is, and near jumps and
-   --  pruned saves inside a profile's regions.
+   --  CFI, read-modify-write atomics only where A is, near jumps and
+   --  pruned saves inside a profile's regions, and relaxation (D4661).
    procedure RV32_Lowering_Is_RV64s_At_XLEN_32
      (Item : in out Landin.Testing.Context);
 
@@ -11382,6 +11649,9 @@ package body Landin.Tests.Backend_Suite is
         (Item, Has (Near, "(sp)") and then not Has (Near, "0(x5)" & LF
                                                     & HT & "sw x9"),
          "callee saves are single sp-relative stores");
+      Landin.Testing.Check
+        (Item, Has (Base, ".option relax") and then not Has (Base, "norelax"),
+         "the linker may shorten RV32's calls and addresses (D4661)");
    end RV32_Lowering_Is_RV64s_At_XLEN_32;
 
    --  D679: no emitted epilogue reads below the stack pointer.  An
@@ -12388,6 +12658,9 @@ package body Landin.Tests.Backend_Suite is
         (Into, "backend", "RV64 packed fields move by byte",
          RV64_Packed_Fields_Move_By_Byte'Access);
       Landin.Testing.Register
+        (Into, "backend", "copies move by the reached alignment",
+         Copies_Move_By_The_Reached_Alignment'Access);
+      Landin.Testing.Register
         (Into, "backend", "RV64 jumps are near within a routine",
          RV64_Jumps_Are_Near_Within_A_Routine'Access);
       Landin.Testing.Register
@@ -12402,6 +12675,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V reaches fields at their offsets",
          RISCV_Reaches_Fields_At_Their_Offsets'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RV32 text is compacted",
+         RV32_Text_Is_Compacted'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V address slots hold their register",
          RISCV_Address_Slots_Hold_Their_Register'Access);

@@ -14,7 +14,7 @@
 --  first that did not.
 import compiler/tests/sparse/cases
 import compiler/tests/sparse/collection/bai_cdde1
-import core/sparse
+import numeric/sparse
 
 --  Firmware runs none of these cases: its 20 seconds hold saylr1's
 --  alone, which runtime/sparse-collection-general-saylr1-pde900-sherman4

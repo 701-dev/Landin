@@ -1,0 +1,669 @@
+--  The standard tests: Student's t-tests, the chi-squared tests of fit
+--  and of independence, and the rank tests, Mann-Whitney's, Wilcoxon's
+--  signed-rank test, Kruskal and Wallis's and Spearman's correlation,
+--  with the ranks they stand on.  Each computes its statistic at f64 from
+--  the data converted once, and its p-value from `numeric/distribution` at
+--  f64, and rounds both once to the data's width, so an f32 result is
+--  the f64 one rounded.  The statistics, the p-values and their
+--  corrections are SciPy's, as each routine says, so that a result can be
+--  compared with the reference most readers have.
+import numeric/dense
+import numeric/distribution
+import core/math
+
+--  The mean of `values` and the sum of squares about it, at f64, in two
+--  passes: the mean first, then the squares and the sum of deviations,
+--  which corrects the mean's rounding (Chan, Golub and LeVeque 1983).
+tests_centered: (item: type is math.floating, values: []item) -> (mean: f64, squares: f64) =
+    n := f64(lenof values)
+    mut total: f64 = 0.0
+    for value in values do
+        total += item.to_f64(value)
+    end for
+    mean = total / n
+    mut deviations: f64 = 0.0
+    squares = 0.0
+    for value in values do
+        d := item.to_f64(value) - mean
+        deviations += d
+        squares += d * d
+    end for
+    squares -= deviations * deviations / n
+end tests_centered
+
+--  The p-value of Student's t statistic `t` of `degrees` degrees of
+--  freedom for the alternative `side`: twice the tail beyond |t|, the
+--  lower tail or the upper tail.
+tests_t_p: (t: f64, degrees: f64, side: alternative) -> (p: f64) =
+    p = 0.0
+    match side
+        two_sided: begin
+            tail := distribution.student_t_above(item: f64, x: math.abs(t), degrees: degrees)
+            p = tests_doubled(tail)
+        end
+        less: p = distribution.student_t_below(item: f64, x: t, degrees: degrees)
+        greater: p = distribution.student_t_above(item: f64, x: t, degrees: degrees)
+    end match
+end tests_t_p
+
+--  The p-value of a standard normal statistic `z` for the alternative
+--  `side`, as `tests_t_p` takes it of t.
+tests_normal_p: (z: f64, side: alternative) -> (p: f64) =
+    p = 0.0
+    match side
+        two_sided: begin
+            tail := distribution.normal_above(item: f64, x: math.abs(z), mean: 0.0, deviation: 1.0)
+            p = tests_doubled(tail)
+        end
+        less: p = distribution.normal_below(item: f64, x: z, mean: 0.0, deviation: 1.0)
+        greater: p = distribution.normal_above(item: f64, x: z, mean: 0.0, deviation: 1.0)
+    end match
+end tests_normal_p
+
+--  A test's result from its f64 statistic, p-value and degrees, each
+--  rounded once to the data's width.
+tests_result: (item: type is math.floating, statistic: f64, p: f64, degrees: f64)
+              -> (result: test(item)) =
+    result = (statistic: item.from_f64(statistic), p: item.from_f64(p),
+              degrees: item.from_f64(degrees))
+end tests_result
+
+--  Twice a one-sided tail, the two-sided p-value, at most 1; NaN stays
+--  NaN, as `math.min` would not keep it.
+tests_doubled: (tail: f64) -> (p: f64) =
+    p = if tail > 0.5 then 1.0 else 2.0 * tail end if
+end tests_doubled
+
+--  A quiet NaN at f64.
+tests_nan: () -> (value: f64) =
+    value = math.nan(item: f64)
+end tests_nan
+
+--- Student's one-sample t-test of whether `values` come from a normal
+--- population of mean `hypothesized`: t = (x̄ - μ) / (s / √n) with
+--- n - 1 degrees of freedom, s the sample standard deviation, and its
+--- p-value for `side`, `greater` for a population mean above
+--- `hypothesized`.  SciPy's ttest_1samp.  With fewer than two values the
+--- statistic and the p-value are NaN.  Values all equal have no
+--- variance: t is infinite and p is 0 or 1, or both are NaN where the
+--- mean is `hypothesized`; where the mean rounds, a tiny variance can be
+--- left instead, as in SciPy.  The mean
+--- and deviation are taken at f64 in two passes; the p-value is
+--- `distribution.student_t_above`'s, from the incomplete beta function.
+--- Measured on the statistics-t-tests fixture against the exact values
+--- of SciPy's definitions: at f64 t within 1 ulp and p within 2 ulp,
+--- and correctly rounded at f32.
+public t_test: (item: type is math.floating, values: []item, hypothesized: item,
+                side: alternative) -> (result: test(item)) =
+    c := tests_centered(values)
+    n := f64(lenof values)
+    degrees := n - 1.0
+    t := (c.mean - item.to_f64(hypothesized)) / math.sqrt(c.squares / degrees / n)
+    result = tests_result(item: item, statistic: t, p: tests_t_p(t, degrees, side),
+                          degrees: degrees)
+end t_test
+
+--- Student's paired t-test of whether the differences `xs[i] - ys[i]`
+--- have mean zero: the one-sample test of the differences, taken at f64,
+--- with n - 1 degrees of freedom; `greater` for `xs` larger.  SciPy's
+--- ttest_rel.  Stops the program unless `xs` and `ys` are of one
+--- length.  Edge values as `t_test`'s; measured as it is, p within 4
+--- ulp at f64, correctly rounded at f32.
+public t_test_paired: (item: type is math.floating, xs: []item, ys: []item, side: alternative,
+                       caller where: site) -> (result: test(item)) =
+    require(lenof xs == lenof ys, where: where)
+    n := f64(lenof xs)
+    mut total: f64 = 0.0
+    for x, i in xs do
+        total += item.to_f64(x) - item.to_f64(ys[i])
+    end for
+    mean := total / n
+    mut deviations: f64 = 0.0
+    mut squares: f64 = 0.0
+    for x, i in xs do
+        e := item.to_f64(x) - item.to_f64(ys[i]) - mean
+        deviations += e
+        squares += e * e
+    end for
+    squares -= deviations * deviations / n
+    degrees := n - 1.0
+    t := mean / math.sqrt(squares / degrees / n)
+    result = tests_result(item: item, statistic: t, p: tests_t_p(t, degrees, side),
+                          degrees: degrees)
+end t_test_paired
+
+--- Student's two-sample t-test of equal means, the variances taken
+--- equal: t = (x̄ - ȳ) / (s_p √(1/n + 1/m)), s_p² the pooled variance,
+--- with n + m - 2 degrees of freedom; `greater` for the mean of `xs`
+--- larger.  SciPy's ttest_ind with equal_var=True.  NaN where there are
+--- fewer than three values in all or a sample is empty.  Measured as
+--- `t_test` is: t within 2 ulp and p within 8 ulp at f64, correctly
+--- rounded at f32.
+public t_test_pooled: (item: type is math.floating, xs: []item, ys: []item,
+                       side: alternative) -> (result: test(item)) =
+    a := tests_centered(xs)
+    b := tests_centered(ys)
+    n := f64(lenof xs)
+    m := f64(lenof ys)
+    degrees := n + m - 2.0
+    pooled := (a.squares + b.squares) / degrees
+    t := (a.mean - b.mean) / math.sqrt(pooled * (1.0 / n + 1.0 / m))
+    result = tests_result(item: item, statistic: t, p: tests_t_p(t, degrees, side),
+                          degrees: degrees)
+end t_test_pooled
+
+--- Welch's two-sample t-test of equal means, the variances not taken
+--- equal: t = (x̄ - ȳ) / √(s_x²/n + s_y²/m), with the Welch-Satterthwaite
+--- degrees of freedom (s_x²/n + s_y²/m)² / ((s_x²/n)²/(n - 1) +
+--- (s_y²/m)²/(m - 1)), not a whole number in general (Welch 1947);
+--- `greater` for the mean of `xs` larger.  SciPy's ttest_ind with
+--- equal_var=False.  NaN unless each sample has at least two values.
+--- Measured as `t_test` is: t and the degrees within 2 ulp and p within
+--- 16 ulp at f64, correctly rounded at f32.
+public t_test_welch: (item: type is math.floating, xs: []item, ys: []item,
+                      side: alternative) -> (result: test(item)) =
+    a := tests_centered(xs)
+    b := tests_centered(ys)
+    n := f64(lenof xs)
+    m := f64(lenof ys)
+    u := a.squares / (n - 1.0) / n
+    v := b.squares / (m - 1.0) / m
+    degrees := (u + v) * (u + v) / (u * u / (n - 1.0) + v * v / (m - 1.0))
+    t := (a.mean - b.mean) / math.sqrt(u + v)
+    result = tests_result(item: item, statistic: t, p: tests_t_p(t, degrees, side),
+                          degrees: degrees)
+end t_test_welch
+
+--- Pearson's chi-squared test of goodness of fit: X² = Σ (o - e)² / e
+--- over the categories, `observed` counts against `expected` ones, with
+--- k - 1 - `constraints` degrees of freedom, `constraints` the number of
+--- the distribution's parameters estimated from the data, and its upper
+--- tail.  SciPy's chisquare with ddof = `constraints`.  The totals of
+--- `observed` and `expected` are not compared, as SciPy compares them;
+--- the caller scales `expected`.  A category expected zero times gives
+--- an infinite or NaN statistic; no degrees of freedom left gives a NaN
+--- p-value.  Stops the program unless the two are of one length.  The
+--- p-value is `distribution.chi_squared_above`'s, from the incomplete
+--- gamma function.  Measured on the
+--- statistics-chi-squared fixture against the exact values: at f64 the
+--- statistic within 4 ulp and p within 8 ulp, correctly rounded at
+--- f32.
+public chi_squared_fit: (item: type is math.floating, observed: []item, expected: []item,
+                         constraints: usize, caller where: site) -> (result: test(item)) =
+    require(lenof observed == lenof expected, where: where)
+    mut total: f64 = 0.0
+    for o, i in observed do
+        e := item.to_f64(expected[i])
+        d := item.to_f64(o) - e
+        total += d * d / e
+    end for
+    degrees := f64(lenof observed) - 1.0 - f64(constraints)
+    result = tests_result(item: item, statistic: total,
+                          p: distribution.chi_squared_above(item: f64, x: total,
+                                                            degrees: degrees),
+                          degrees: degrees)
+end chi_squared_fit
+
+--  The element in row `i` and column `j` of `m`.
+tests_at: (item: type is math.floating, m: dense.matrix(item), i: usize, j: usize)
+          -> (value: item) =
+    value = m.values[i * m.row_step + j * m.column_step]
+end tests_at
+
+--- Pearson's chi-squared test of independence of the rows and columns of
+--- the contingency table `table`, its cells counts: the expected count of
+--- each cell, its row's total times its column's over the table's,
+--- written to `expected`, X² = Σ (o - e)² / e, with (r - 1)(c - 1)
+--- degrees of freedom, and its upper tail.  With `correction`, a table
+--- of one degree of freedom, two by two, takes Yates's correction: each
+--- cell moved toward its expected count by half a count, or by the whole
+--- difference where that is less, as SciPy's chi2_contingency does.  A
+--- table of one row or column has no degrees of freedom and gives X² = 0
+--- and p = 1, as SciPy does; a row or column of zeros gives NaN.  Stops
+--- the program unless `expected` has the shape of `table`.  Measured
+--- as `chi_squared_fit` is, the expected counts within 4 ulp at f64:
+--- the same bounds.
+public chi_squared_independence: (item: type is math.floating, table: dense.matrix(item),
+                                  correction: bool, expected: dense.matrix(item),
+                                  caller where: site) -> (result: test(item)) =
+    require(expected.rows == table.rows and expected.columns == table.columns,
+            where: where)
+    r := table.rows
+    c := table.columns
+    mut total: f64 = 0.0
+    for i in usize(0)..<r do
+        for j in usize(0)..<c do
+            total += item.to_f64(tests_at(table, i, j))
+        end for
+    end for
+    degrees: f64 = if r == 0 or c == 0 then 0.0 else f64(r - 1) * f64(c - 1) end if
+    mut statistic: f64 = 0.0
+    for i in usize(0)..<r do
+        mut row: f64 = 0.0
+        for j in usize(0)..<c do
+            row += item.to_f64(tests_at(table, i, j))
+        end for
+        for j in usize(0)..<c do
+            mut column: f64 = 0.0
+            for k in usize(0)..<r do
+                column += item.to_f64(tests_at(table, k, j))
+            end for
+            e := row * column / total
+            expected.values[i * expected.row_step + j * expected.column_step] = item.from_f64(e)
+            mut d := item.to_f64(tests_at(table, i, j)) - e
+            if correction and degrees == 1.0 then
+                d = math.copy_sign(magnitude: math.max(0.0, math.abs(d) - 0.5), sign: d)
+            end if
+            statistic += d * d / e
+        end for
+    end for
+    mut p: f64 = 1.0
+    if degrees == 0.0 then
+        statistic = 0.0
+    else
+        p = distribution.chi_squared_above(item: f64, x: statistic, degrees: degrees)
+    end if
+    result = tests_result(item: item, statistic: statistic, p: p, degrees: degrees)
+end chi_squared_independence
+
+--  Whether `values[a]` is below `values[b]`.
+tests_before: (item: type is math.floating, values: []mut item, a: usize, b: usize)
+              -> (yes: bool) =
+    yes = values[a] < values[b]
+end tests_before
+
+--  Restore the max-heap of indices `order[0..<count]` below `root`,
+--  ordered by the values they index.
+tests_sift: (item: type is math.floating, values: []mut item, order: []mut usize, root: usize,
+             count: usize) -> none =
+    mut at := root
+    while at < count / 2 do
+        mut child: usize = at * 2 + 1
+        if child + 1 < count and tests_before(values, order[child], order[child + 1]) then
+            inc child
+        end if
+        if not tests_before(values, order[at], order[child]) then
+            return
+        end if
+        saved := order[at]
+        order[at] = order[child]
+        order[child] = saved
+        at = child
+    end while
+end tests_sift
+
+--  Replace `values[0..<count]` by their ranks, 1-based, ties given the
+--  average of the ranks they span, using `order[0..<count]` as scratch,
+--  and return the sum of t³ - t over the groups of t tied values.  The
+--  indices are heapsorted by value, then each group of equal values is
+--  found and its ranks written; a group's values are all read before
+--  any of its ranks is written, and none is read after, so the ranks can
+--  overwrite the values.  Any NaN makes every rank NaN.
+tests_rank_in_place: (item: type is math.floating, values: []mut item, order: []mut usize,
+                      count: usize) -> (ties: f64) =
+    ties = 0.0
+    for i in usize(0)..<count do
+        if math.is_nan(values[i]) then
+            for k in usize(0)..<count do
+                values[k] = math.nan(item: item)
+            end for
+            ties = tests_nan()
+            return
+        end if
+        order[i] = i
+    end for
+    mut start: usize = count / 2
+    while start > 0 do
+        dec start
+        tests_sift(values, order, start, count)
+    end while
+    mut remaining := count
+    while remaining > 1 do
+        dec remaining
+        saved := order[0]
+        order[0] = order[remaining]
+        order[remaining] = saved
+        tests_sift(values, order, 0, remaining)
+    end while
+    mut i: usize = 0
+    while i < count do
+        mut j := i
+        while j + 1 < count and values[order[j + 1]] == values[order[i]] do
+            inc j
+        end while
+        rank := item.from_f64((f64(i) + f64(j)) / 2.0 + 1.0)
+        for k in i..j do
+            values[order[k]] = rank
+        end for
+        t := f64(j - i + 1)
+        ties += t * t * t - t
+        i = j + 1
+    end while
+end tests_rank_in_place
+
+--- The ranks of `values` written to `into`, from 1, tied values each
+--- given the average of the ranks they span, SciPy's rankdata with
+--- method 'average'; and the sum of t³ - t over the groups of t tied
+--- values, the tie correction the rank tests take.  A NaN among the
+--- values makes every rank and the sum NaN, as SciPy's rankdata does.
+--- Ranks are halves of whole numbers, exact at f32 below 2^23 values.
+--- Heapsorts the indices into `order`: O(n log n) comparisons, no
+--- allocation.  Stops the program unless `into` is as long as `values`
+--- and `order` at least as long.
+public ranks: (item: type is math.floating, values: []item, into: []mut item,
+               order: []mut usize, caller where: site) -> (ties: item) =
+    count := lenof values
+    require(lenof into == count and lenof order >= count, where: where)
+    for value, i in values do
+        into[i] = value
+    end for
+    ties = item.from_f64(tests_rank_in_place(into, order, count))
+end ranks
+
+--  The Mann-Whitney statistic U₁ of `xs` against `ys`: their values
+--  ranked together in `ranks`, U₁ = R₁ - n(n + 1)/2, R₁ the ranks of
+--  `xs`; with the tie correction of the ranking.
+tests_u: (item: type is math.floating, xs: []item, ys: []item, order: []mut usize,
+          ranks: []mut item) -> (u: f64, ties: f64) =
+    n := lenof xs
+    for x, i in xs do
+        ranks[i] = x
+    end for
+    for y, i in ys do
+        ranks[n + i] = y
+    end for
+    ties = tests_rank_in_place(ranks, order, n + lenof ys)
+    mut sum: f64 = 0.0
+    for i in usize(0)..<n do
+        sum += item.to_f64(ranks[i])
+    end for
+    u = sum - f64(n) * (f64(n) + 1.0) / 2.0
+end tests_u
+
+--- Mann and Whitney's U test (Wilcoxon's rank-sum test) of whether `xs`
+--- and `ys` come from one distribution, against `side`, `greater` for
+--- `xs` tending larger.  The statistic is U₁, the number of pairs in
+--- which the value of `xs` is the larger, ties counting a half, as
+--- SciPy's mannwhitneyu returns it.  The p-value is the normal
+--- approximation with the tie correction and the continuity correction,
+--- SciPy's method='asymptotic' with use_continuity=True: U = U₁, the
+--- other sample's U₂ = nm - U₁ or the larger of the two for `greater`,
+--- `less` and `two_sided`, z = (U - nm/2 - 1/2) / σ with σ² = nm/12 ((N +
+--- 1) - Σ(t³ - t)/(N(N - 1))), and p = P(Z ≥ z), doubled for
+--- `two_sided` and at most 1.  Where a sample has eight values or
+--- fewer and there are no ties SciPy's default is the exact p-value,
+--- `mann_whitney_exact`'s.  NaN where a
+--- sample is empty or holds a NaN; degrees NaN.  Scratch: `order` and
+--- `ranks` each at least `lenof xs + lenof ys` long, or the program
+--- stops.  Measured on the statistics-rank-tests fixture against the
+--- exact values: U exact, p within 4 ulp at f64, correctly rounded at
+--- f32.
+public mann_whitney: (item: type is math.floating, xs: []item, ys: []item, side: alternative,
+                      order: []mut usize, ranks: []mut item, caller where: site)
+                     -> (result: test(item)) =
+    total := lenof xs + lenof ys
+    require(lenof order >= total and lenof ranks >= total, where: where)
+    s := tests_u(xs, ys, order, ranks)
+    n := f64(lenof xs)
+    m := f64(lenof ys)
+    big := n + m
+    mut u := s.u
+    match side
+        two_sided: u = math.max(s.u, n * m - s.u)
+        less: u = n * m - s.u
+        greater: u = s.u
+    end match
+    deviation := math.sqrt(n * m / 12.0 * ((big + 1.0) - s.ties / (big * (big - 1.0))))
+    z := (u - n * m / 2.0 - 0.5) / deviation
+    mut p := distribution.normal_above(item: f64, x: z, mean: 0.0, deviation: 1.0)
+    if side == two_sided then
+        p = tests_doubled(p)
+    end if
+    if lenof xs == 0 or lenof ys == 0 or math.is_nan(s.ties) then
+        p = tests_nan()
+    end if
+    result = tests_result(item: item, statistic: s.u, p: p, degrees: tests_nan())
+end mann_whitney
+
+--- Mann and Whitney's U test as `mann_whitney`, its p-value from the
+--- exact distribution of U for samples of these sizes without ties,
+--- SciPy's method='exact': P(U ≥ k) for k the U that `side` takes, as
+--- `mann_whitney` takes it, doubled for `two_sided` and at most 1.  With
+--- ties U is not whole, and k is its whole part, as SciPy has it; the
+--- distribution is still the one without ties, so `mann_whitney` is the
+--- test to use there.  The frequencies of U are the coefficients of the
+--- Gaussian binomial coefficient [N choose n]_q (Mann and Whitney 1947;
+--- Andrews, The Theory of Partitions, 1976, chapter 3), built by its
+--- product of (1 - q^(m+i)) / (1 - q^i) for i to n, truncated at the
+--- degree needed, in `counts`, whose length must be at least nm/2 + 1
+--- (n m divided by two, rounded down, plus one) or the program stops.
+--- The counts are whole numbers, exact while the number of arrangements
+--- C(N, n) is below 2^53, up to two samples of 28 values, or 15 and 66,
+--- or 10 and 172; above that the p-value is NaN.  Takes O(n²m)
+--- operations.  Scratch, edge values and the statistic as
+--- `mann_whitney`'s.  The p-value is the exact fraction rounded once
+--- in every case of the statistics-rank-tests fixture, at both widths.
+public mann_whitney_exact: (item: type is math.floating, xs: []item, ys: []item,
+                            side: alternative, order: []mut usize, ranks: []mut item,
+                            counts: []mut f64, caller where: site) -> (result: test(item)) =
+    total := lenof xs + lenof ys
+    small := if lenof xs < lenof ys then lenof xs else lenof ys end if
+    large := total - small
+    require(lenof order >= total and lenof ranks >= total
+            and lenof counts >= small * large / 2 + 1, where: where)
+    s := tests_u(xs, ys, order, ranks)
+    n := f64(lenof xs)
+    m := f64(lenof ys)
+    mut u := s.u
+    match side
+        two_sided: u = math.max(s.u, n * m - s.u)
+        less: u = n * m - s.u
+        greater: u = s.u
+    end match
+    mut p := tests_nan()
+    if small > 0 and not math.is_nan(s.ties) then
+        p = tests_u_above(math.floor(u), small, large, counts)
+        if side == two_sided then
+            p = tests_doubled(p)
+        end if
+    end if
+    result = tests_result(item: item, statistic: s.u, p: p, degrees: tests_nan())
+end mann_whitney_exact
+
+--  P(U ≥ k) for the Mann-Whitney U of samples of `small` and `large`
+--  values without ties.  U is symmetric about small·large/2, so the sum
+--  is taken over the shorter side: P(U ≤ nm - k) where k is above the
+--  middle, 1 - P(U ≤ k - 1) where it is not.  NaN where the number of
+--  arrangements is 2^53 or more, past which the counts are not exact.
+tests_u_above: (k: f64, small: usize, large: usize, counts: []mut f64) -> (p: f64) =
+    product := f64(small) * f64(large)
+    mut arrangements: f64 = 1.0
+    for i in usize(1)..small do
+        arrangements = arrangements * f64(large + i) / f64(i)
+    end for
+    arrangements = math.round(arrangements)
+    if arrangements >= 9007199254740992.0 then
+        p = tests_nan()
+        return
+    end if
+    upper := k > product - k
+    reach := if upper then product - k else k - 1.0 end if
+    if reach < 0.0 then
+        p = if upper then 0.0 else 1.0 end if
+        return
+    end if
+    degree := usize(reach)
+    for d in usize(0)..degree do
+        counts[d] = 0.0
+    end for
+    counts[0] = 1.0
+    for i in usize(1)..small do
+        top := large + i
+        mut d := degree
+        while d >= top do
+            counts[d] -= counts[d - top]
+            dec d
+        end while
+        for e in i..degree do
+            counts[e] += counts[e - i]
+        end for
+    end for
+    mut below: f64 = 0.0
+    for d in usize(0)..degree do
+        below += counts[d]
+    end for
+    p = if upper then below / arrangements else (arrangements - below) / arrangements end if
+end tests_u_above
+
+--- Wilcoxon's signed-rank test of whether `differences`, the differences
+--- of paired values, are symmetric about zero, against `side`, `greater`
+--- for differences tending positive.  Zero differences are dropped
+--- before ranking, SciPy's zero_method='wilcox'; the absolute values of
+--- the rest are ranked, ties taking the average rank.  The statistic is
+--- the smaller of the sums of the ranks of the positive and of the
+--- negative differences for `two_sided` and the positive sum R⁺
+--- otherwise, as SciPy's wilcoxon returns it.  The p-value is the normal
+--- approximation with the tie correction and no continuity correction,
+--- SciPy's method='asymptotic' with its default correction=False: z =
+--- (R⁺ - n(n + 1)/4) / σ, σ² = (n(n + 1)(2n + 1) - Σ(t³ - t)/2) / 24,
+--- n the differences not zero.  NaN where every difference is zero or
+--- one is NaN; degrees NaN.  Scratch: `order` and `ranks` each at least
+--- `lenof differences` long, or the program stops.  SciPy's default for
+--- fewer than 51 differences without ties or zeros is the exact
+--- distribution of R⁺, which is left out here.  Measured on the
+--- statistics-rank-tests fixture against the exact values: the
+--- statistic exact, p within 4 ulp at f64, correctly rounded at f32.
+public wilcoxon: (item: type is math.floating, differences: []item, side: alternative,
+                  order: []mut usize, ranks: []mut item, caller where: site)
+                 -> (result: test(item)) =
+    require(lenof order >= lenof differences and lenof ranks >= lenof differences,
+            where: where)
+    mut count: usize = 0
+    for d in differences do
+        if d <> item(0) then
+            ranks[count] = math.abs(d)
+            inc count
+        end if
+    end for
+    ties := tests_rank_in_place(ranks, order, count)
+    mut plus: f64 = 0.0
+    mut minus: f64 = 0.0
+    mut at: usize = 0
+    for d in differences do
+        if d <> item(0) then
+            if d > item(0) then
+                plus += item.to_f64(ranks[at])
+            else
+                minus += item.to_f64(ranks[at])
+            end if
+            inc at
+        end if
+    end for
+    n := f64(count)
+    deviation := math.sqrt((n * (n + 1.0) * (2.0 * n + 1.0) - ties / 2.0) / 24.0)
+    z := (plus - n * (n + 1.0) / 4.0) / deviation
+    statistic := if side == two_sided then math.min(plus, minus) else plus end if
+    mut p := tests_normal_p(z, side)
+    if count == 0 or math.is_nan(ties) then
+        p = tests_nan()
+    end if
+    result = tests_result(item: item, statistic: statistic, p: p, degrees: tests_nan())
+end wilcoxon
+
+--- Kruskal and Wallis's H test of whether several samples come from one
+--- distribution: the samples one after another in `values`, `sizes[g]`
+--- values in sample g; all of them ranked together, H = 12/(N(N + 1))
+--- Σ R_g²/n_g - 3(N + 1), R_g the rank sum of sample g, divided by the
+--- tie correction 1 - Σ(t³ - t)/(N³ - N); and the chi-squared
+--- approximation's upper tail with k - 1 degrees of freedom for k
+--- samples, as SciPy's kruskal (Kruskal and Wallis 1952).  H is summed
+--- as 12/(N(N + 1)) Σ (R_g - n_g(N + 1)/2)²/n_g, whose differences are
+--- exact, so that it does not lose the digits the textbook form's
+--- subtraction does where H is small.  NaN where a
+--- sample is empty, every value is equal or one is NaN.  Stops the
+--- program unless `sizes` add up to `lenof values` and `order` and
+--- `ranks` are each at least that long.  Measured on the
+--- statistics-rank-tests fixture against the exact values: H and p
+--- within 1 ulp at f64, correctly rounded at f32.
+public kruskal_wallis: (item: type is math.floating, values: []item, sizes: []usize,
+                        order: []mut usize, ranks: []mut item, caller where: site)
+                       -> (result: test(item)) =
+    count := lenof values
+    mut sum: usize = 0
+    for size in sizes do
+        sum += size
+    end for
+    require(sum == count and lenof order >= count and lenof ranks >= count, where: where)
+    for value, i in values do
+        ranks[i] = value
+    end for
+    ties := tests_rank_in_place(ranks, order, count)
+    n := f64(count)
+    mut squares: f64 = 0.0
+    mut at: usize = 0
+    for size in sizes do
+        mut r: f64 = 0.0
+        for i in at..<at + size do
+            r += item.to_f64(ranks[i])
+        end for
+        d := r - f64(size) * (n + 1.0) / 2.0
+        squares += d * d / f64(size)
+        at += size
+    end for
+    h := 12.0 / (n * (n + 1.0)) * squares / (1.0 - ties / (n * n * n - n))
+    degrees := f64(lenof sizes) - 1.0
+    result = tests_result(item: item, statistic: h,
+                          p: distribution.chi_squared_above(item: f64, x: h, degrees: degrees),
+                          degrees: degrees)
+end kruskal_wallis
+
+--- Spearman's rank correlation ρ of `xs` and `ys`: Pearson's correlation
+--- of their ranks, ties taking the average rank, and its p-value for the
+--- alternative `side`, `greater` for a positive correlation, from t =
+--- ρ √((n - 2) / ((1 + ρ)(1 - ρ))) and Student's t with n - 2 degrees of
+--- freedom, as SciPy's spearmanr.  ρ is ±1 with p = 0 where the ranks
+--- agree or disagree exactly; NaN where either sample's values are all
+--- equal, there are fewer than three pairs, or a value is NaN.  Stops the
+--- program unless `xs` and `ys` are of one length, `order` at least that
+--- long and `ranks` at least twice that.  Measured on the
+--- statistics-rank-tests fixture against the exact values: ρ exact
+--- and p within 8 ulp at f64, both correctly rounded at f32.
+public spearman: (item: type is math.floating, xs: []item, ys: []item, side: alternative,
+                  order: []mut usize, ranks: []mut item, caller where: site)
+                 -> (result: test(item)) =
+    count := lenof xs
+    require(lenof ys == count and lenof order >= count and lenof ranks >= 2 * count,
+            where: where)
+    for x, i in xs do
+        ranks[i] = x
+    end for
+    for y, i in ys do
+        ranks[count + i] = y
+    end for
+    a := ranks[0..<count]
+    b := ranks[count..<2 * count]
+    _ = tests_rank_in_place(a, order, count)
+    _ = tests_rank_in_place(b, order, count)
+    middle := (f64(count) + 1.0) / 2.0
+    mut sxx: f64 = 0.0
+    mut syy: f64 = 0.0
+    mut sxy: f64 = 0.0
+    for i in usize(0)..<count do
+        dx := item.to_f64(a[i]) - middle
+        dy := item.to_f64(b[i]) - middle
+        sxx += dx * dx
+        syy += dy * dy
+        sxy += dx * dy
+    end for
+    mut rho := tests_nan()
+    if sxx > 0.0 and syy > 0.0 then
+        rho = math.max(-1.0, math.min(1.0, sxy / math.sqrt(sxx * syy)))
+    end if
+    degrees := f64(count) - 2.0
+    t := rho * math.sqrt(degrees / ((1.0 + rho) * (1.0 - rho)))
+    mut p := tests_t_p(t, degrees, side)
+    if degrees <= 0.0 then
+        p = tests_nan()
+    end if
+    result = tests_result(item: item, statistic: rho, p: p, degrees: degrees)
+end spearman

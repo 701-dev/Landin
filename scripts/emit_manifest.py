@@ -135,6 +135,7 @@ import os
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -442,9 +443,14 @@ def compile_one(job):
         + (["--library=" + LIBRARY[0]] if LIBRARY else [])
         + ["--emit=asm", "-o", str(asm)] + sources,
         capture_output=True, cwd=fixture)
-    if result.returncode != 0 or not asm.exists():
-        return key, "refused:%d" % result.returncode, first_diagnostic(result)
-    return key, hashlib.sha256(asm.read_bytes()).hexdigest(), None
+    try:
+        if result.returncode != 0 or not asm.exists():
+            return key, "refused:%d" % result.returncode, first_diagnostic(result)
+        return key, hashlib.sha256(asm.read_bytes()).hexdigest(), None
+    finally:
+        #  Hashed, the request's output and its sidecars are spent: a run
+        #  that kept them wrote 15 GB before it ended.
+        shutil.rmtree(asm.parent, ignore_errors=True)
 
 
 def configured_levels(target, requested=None):
@@ -720,7 +726,9 @@ def emit_both(job):
                 hashlib.sha256(result.stdout + result.stderr).hexdigest()))
         else:
             results.append(hashlib.sha256(asm.read_bytes()).hexdigest())
-        asm.unlink(missing_ok=True)
+    #  The request's directory holds the assembly and every sidecar refine
+    #  writes beside it; kept to the run's end they filled a disk.
+    shutil.rmtree(tmp, ignore_errors=True)
     return key, results
 
 

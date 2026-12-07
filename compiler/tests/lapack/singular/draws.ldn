@@ -5,7 +5,7 @@
 --  draws the other's matrices, to keep the sequence: these routines
 --  draw them, the tests are the fixtures'.
 import compiler/tests/lapack/generate
-import core/dense
+import numeric/dense
 import core/math
 
 --- svd.in's 19 sizes, its M and N.

@@ -1,6 +1,6 @@
 --  LAPACK's test of the symmetric eigenproblem's routines,
 --  TESTING/EIG/dchkst.f of Reference-LAPACK v3.12.1 with its test ratios
---  dsyt21, dstt21 and dstech, translated for core/dense, with the
+--  dsyt21, dstt21 and dstech, translated for numeric/dense, with the
 --  parameters of TESTING/sep.in: N in 0 1 2 3 5 20, its twenty matrix
 --  types (all of dchkst's 21 but type 9), its five parameter sets, NB in
 --  1 3 3 3 10, and its seed, read as dchkee reads it, ISEED (0, 0, 0, 1)
@@ -21,7 +21,7 @@
 --  count of the eigenvalues (13), and dense.tridiagonal_eigen_split,
 --  checked by dstt21 (22 and 23) and against
 --  dense.tridiagonal_eigenvalues (26).  Beside dchkst's results,
---  core/dense's own of its products with the reduction's Q, which no
+--  numeric/dense's own of its products with the reduction's Q, which no
 --  LAPACK driver here calls: dense.multiply_tridiagonal_q_transposed's
 --  Qᵀ applied to the formed Q from the left and from the right gives
 --  the identity, ‖I - Qᵀ·U‖ and ‖I - U·Qᵀ‖ over n·ulp (results 38 and
@@ -37,31 +37,31 @@
 --  at none/off.
 --
 --  Where this departs from dchkst:
---  1. NB and NX are LAPACK's tuning; core/dense's block is its scratch.
+--  1. NB and NX are LAPACK's tuning; numeric/dense's block is its scratch.
 --     NB 1 runs with no scratch, a reflector at a time; NB 3 with the
 --     scratch of panels of 3, dense.multiply's packing and the update's
 --     diagonal block left out; NB 10 with the scratch the routines are
 --     fastest with.  Divide and conquer has its minimum scratch at NB 1
 --     and its fastest otherwise.  At sep.in's orders, all at most 25,
---     core/dense reduces a reflector at a time and divides nothing
+--     numeric/dense reduces a reflector at a time and divides nothing
 --     whatever its scratch, so hosted runs add orders 37 and 70 after
 --     sep.in's sets, drawn from the seed as it then stands: 37 at NB 1,
 --     3 and 10 in both layouts, and 70 at NB 10 by columns.  They cross
 --     the reduction's crossover and panel of 32, in panels of 3 at 37's
 --     NB 3 and of 32 twice at 70, and the division's leaves of 25, once
 --     at 37 and at two levels at 70.
---  2. The upper triangle's reflectors are stored as core/dense stores
+--  2. The upper triangle's reflectors are stored as numeric/dense stores
 --     them, in the lower triangle of the transposed view, so dsyt21's
 --     checks of the upper reduction read them there rather than in
 --     LAPACK's upper layout.
---  3. Left out, as core/dense has no such routines: the packed dsptrd
+--  3. Left out, as numeric/dense has no such routines: the packed dsptrd
 --     and dopgtr (results 5 to 8), dpteqr (14 to 16), dstebz and dstein
 --     (17 to 21), dstemr (27 to 37), and dstedc with COMPZ 'V' (24 and
 --     25), which given the identity, as dchkst gives it, answers
---     nothing 'I' does not; core/dense's divide and conquer computes the
+--     nothing 'I' does not; numeric/dense's divide and conquer computes the
 --     tridiagonal matrix's own vectors, COMPZ 'I'.  dsteqr with COMPZ
 --     'N' (11) is dense.tridiagonal_eigen with a matrix of no rows.
---  4. No error exits (DERRST): a misused core/dense routine stops the
+--  4. No error exits (DERRST): a misused numeric/dense routine stops the
 --     program.  A routine that fails with dense.not_converged fails its
 --     result, as dchkst's ULPINV would.
 --  5. Firmware runs sep.in's first parameter set at orders up to 5 and
@@ -83,7 +83,7 @@
 --  r laid out by rows.
 import compiler/tests/lapack/generate
 import compiler/tests/lapack/symmetric
-import core/dense
+import numeric/dense
 import core/math
 
 --  The width this program checks.

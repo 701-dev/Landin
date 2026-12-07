@@ -1,12 +1,13 @@
 # Library reference
 
 Landin's library is ordinary Landin source that ships with the compiler.
-Its modules are in three namespaces, and the namespace says where a module
-is available:
+Its modules are in four namespaces. The namespace says where a module
+is available, and `numeric` also says what it holds:
 
 | Namespace | Available on |
 |---|---|
 | `core` | Every enabled target, firmware included. |
+| `numeric` | Every enabled target, as `core` is. It holds the numerical methods and the complex and fixed-point numbers they use. |
 | `hosted` | A hosted system only. |
 | `platform` | The narrower target scope each module declares. |
 
@@ -48,7 +49,11 @@ several of the tasks together.
 | Give a shorter lifetime inside a region its own memory | `zone.over(space, parent)` over the region's parent, and `zone.reset(scratch)` after each round | [core/zone](../core/zone) |
 | Measure the program's own memory | `heap.in_use(memory)`, `heap.peak_in_use(memory)` and `heap.peak_resident(memory)` | [hosted/heap](../hosted/heap) |
 | Read a file line by line | `io.open_read(host, path)`, `io.lines_over(host, file, buffer)`, then `io.read_line(lines)` until `item.at_end`, and `io.close(host, file)` | [core/io](../core/io) |
-| Read a whole file into memory | `io.open_read(host, path)`, then `io.read(host, file, chunk)` until it gives 0, adding each piece to a builder with `text.append(whole, chunk[0..<got])`, and `io.close(host, file)`. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
+| Read a whole file or standard input into memory | `io.read_all(host, file, whole)` appends it to a builder, made with `text.growing(any(addr memory))` or `text.over(buffer)`. Call it after `io.open_read(host, path)` and before `io.close(host, file)`, or pass `io.input(host)` as the file. `text.used(whole)` lends the bytes. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
+| Work on input as text | `input := try text.from_bytes(bytes)` checks once that the bytes are UTF-8, and `text.lines`, `text.split`, `text.equal`, `text.append_replaced` and the rest take `input` | [core/text](../core/text) |
+| Compare bytes that need not be text | `text.equal_bytes(left, right)`; `cmp.compare(left, right)` orders them | [core/text](../core/text) |
+| Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
+| Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
@@ -57,7 +62,7 @@ several of the tasks together.
 | Change the case of text | `text.utf8_over(buffer)` makes a builder, `unicode.append_upper(into, source)`, `append_lower` or `append_title` writes the text, and `text.utf8_used(into)` lends it | [core/unicode](../core/unicode) |
 | Count characters as a reader does | `for cluster in unicode.graphemes(source) do`, counting the items | [core/unicode](../core/unicode) |
 | Compare text ignoring case | `unicode.append_folded(into, source)` for each text, `unicode.append_nfc` over each result where accents may be spelled apart, then `text.equal` | [core/unicode](../core/unicode) |
-| Turn a point in space by a rotation | `q := geometry.quaternion_from_axis_angle(turn)` for an `axis_angle` `turn`, then `geometry.rotate(q, point)`; `geometry.matrix_from_quaternion(q)` and `geometry.multiply_vector3(m, point)` for many points | [core/geometry](../core/geometry) |
+| Turn a point in space by a rotation | `q := geometry.quaternion_from_axis_angle(turn)` for an `axis_angle` `turn`, then `geometry.rotate(q, point)`; `geometry.matrix_from_quaternion(q)` and `geometry.multiply_vector3(m, point)` for many points | [numeric/geometry](../numeric/geometry) |
 | Decode bytes in another encoding to text | `encoding.decoder_new(encoding.windows_1252, encoding.replacing)`, `text.utf8_over(buffer)` for a builder, `encoding.decode(decoding, into, bytes, true)`, and `text.utf8_used(into)` lends the text | [core/encoding](../core/encoding) |
 | Encode text in another encoding | `encoding.encoder_new(japanese.shift_jis, encoding.refusing)`, `text.over(buffer)` for a builder, `encoding.encode(encoder, into, source, true)`, and `text.used(into)` lends the bytes | [core/encoding](../core/encoding) |
 
@@ -76,9 +81,9 @@ reads a file both ways. Its runs over
 [a smaller one](../compiler/tests/fixtures/runtime/library-read-whole-file-fits/output.txt)
 and
 [a missing one](../compiler/tests/fixtures/runtime/library-read-whole-file-missing/output.txt)
-are the compiler's own tests. The `read_all` function of
-[reverse-complement](../examples.md#benchmarks-game-reverse-complement) is
-the same loop over standard input.
+are the compiler's own tests.
+[Reverse-complement](../examples.md#benchmarks-game-reverse-complement)
+reads its standard input with the same call.
 
 The next program does the common tasks of a small tool in one place. It
 numbers the lines of the file named on the command line, as `cat -n`
@@ -283,7 +288,7 @@ The library covers:
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
-  and the special functions after them, `core/special`;
+  and the special functions after them, `numeric/special`;
 - Unicode's properties, case mapping, normalization and the boundaries
   of characters, words and sentences, `core/unicode`;
 - text converted between UTF-8 and the encodings of the WHATWG Encoding
@@ -292,31 +297,31 @@ The library covers:
   `core/regex`;
 - a command line parsed against the program's table of options and
   arguments, with its usage and help, `core/args`;
-- complex numbers over `f32` and `f64`, `core/complex`;
+- complex numbers over `f32` and `f64`, `numeric/complex`;
 - the discrete Fourier and cosine transforms, convolution and
-  correlation, in floating point and in Q15 and Q31, `core/fourier`;
+  correlation, in floating point and in Q15 and Q31, `numeric/fourier`;
 - the roots, minima, derivatives and integrals of a function of one
-  variable, `core/calculus`; polynomials, their roots and Chebyshev series,
-  `core/polynomial`; and interpolation by polynomials, splines and tables,
-  `core/interpolation`;
+  variable, `numeric/calculus`; polynomials, their roots and Chebyshev series,
+  `numeric/polynomial`; and interpolation by polynomials, splines and tables,
+  `numeric/interpolation`;
 - digital filters: window functions, FIR filters and IIR filters as
   cascades of second-order sections, their frequency responses, and the
   design of windowed-sinc and Butterworth filters, over `f32` and `f64`
-  and, for the sections, Q15 and Q31, `core/filter`;
+  and, for the sections, Q15 and Q31, `numeric/filter`;
 - minimizing a function of many variables, with or without bounds,
   nonlinear least squares, systems of nonlinear equations and linear
-  programs, `core/optimize`;
+  programs, `numeric/optimize`;
 - initial value problems of ordinary differential equations, stiff ones
-  and events among them, `core/ode`;
+  and events among them, `numeric/ode`;
 - partial differential equations by finite differences on grids and
-  finite volumes on meshes of polygons and polyhedra, `core/pde`;
+  finite volumes on meshes of polygons and polyhedra, `numeric/pde`;
 - the common probability distributions, their densities, tails,
-  quantiles and draws, `core/distribution`; and statistics of data, their
+  quantiles and draws, `numeric/distribution`; and statistics of data, their
   moments, quantiles and histograms, the standard tests and linear
-  regression, `core/statistics`;
+  regression, `numeric/statistics`;
 - vectors and matrices of two to four elements, rotations as matrices,
   quaternions and an axis and angle, rigid and affine transforms and a
-  perspective projection, `core/geometry`;
+  perspective projection, `numeric/geometry`;
 - blocking TCP and UDP sockets over IPv4 and IPv6, their options,
   resolving a host name, connecting by name and Unix-domain sockets;
 - threads started as a group the function joins, `hosted/thread`;
@@ -545,9 +550,11 @@ An insertion-ordered hash map with explicit entry walks.
 | `map.new` | Start an empty map that hashes its keys under a seed. |
 | `map.insert` | Add a key and its item, through the provider's handle. |
 | `map.get`, `map.at`, `map.contains` | Copy an item, lend a pointer to it, or ask whether a key is there. |
+| `map.at_or_insert` | Lend a pointer to a key's item. When the key is absent, first insert it with an item you give. |
 | `map.remove` | Remove a key. |
 | `map.entries`, `map.next_entry` | Walk the entries in insertion order. |
 | `for each in m` | The same walk through `core/iter`'s `iterable`, each entry a copy of its key and item. |
+| `map.append_entries` | Append a copy of every entry, in insertion order, to a list, to sort or index. |
 
 Keys are constrained on the `hashable` concept of `core/cmp`, whose table
 lists the types `hashable` ships for. An alternative policy uses a
@@ -582,6 +589,32 @@ share one probe chain and spread under another seed;
 draws its seed from the system's entropy, and
 [a firmware map](../compiler/tests/fixtures/runtime/map-firmware-seed/main.ldn)
 is given two words.
+
+Counting each key takes one call per key: `map.at_or_insert(counts, memory,
+key, 0)` lends the key's count, first inserting the key with 0 when it is
+absent, and `slot.val += 1` counts it. The pointer borrows the map until
+its last use, as `map.at`'s does.
+
+The only order a map has is insertion order. To rank its entries,
+`map.append_entries` appends them to a `vec.list(map.entry(key, item))`,
+and `vec.used` lends them as a slice for `sort.sort_by`. The comparison
+may ignore its context:
+
+```text
+more_often: (by: u8, left: map.entry(u64, u32),
+             right: map.entry(u64, u32)) -> (yes: bool) =
+    _ = by
+    yes = left.item > right.item
+end more_often
+
+    try map.append_entries(counts, memory, ranked)
+    sort.sort_by(vec.used(ranked), u8(0), more_often)
+```
+
+A program may instead give its entry type an order of its own,
+`map.entry(u64, u32) is cmp.ordered (less: before)`, and call `sort.sort`.
+[This program](../compiler/tests/fixtures/runtime/core-map-at-or-insert/main.ldn)
+counts keys and ranks them.
 
 There are two ways to walk a map. One starts at `map.entries()` and
 asks `map.at_end` before each `map.next_entry`, which never fails;
@@ -655,6 +688,7 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.trim` and its kin | Take White_Space, or a scalar you name, off either end. |
 | `text.split`, `text.split_scalar`, `text.fields`, `text.lines` | Walk the parts between separators, the fields between spaces, or the lines, in a `for` loop. |
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
+| `text.equal`, `text.equal_bytes` | Say whether two texts, or two byte strings that need not be text, are the same bytes. |
 | `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `core/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
 | `text.utf8_over`, `text.utf8_growing` | Make a builder that only ever holds UTF-8, over your buffer or growing from an allocator. |
@@ -824,7 +858,14 @@ The edges:
 `[]u8`, which need not be UTF-8, as C's `memchr` and `memmem` do. Each has
 a `_from` form, and `find_last_byte` and `find_last_bytes` search from the
 end. A position over bytes is a byte offset, so every offset is a
-position.
+position. `equal_bytes(left, right)` says whether two `[]u8` are the same
+bytes, as `equal` does for text.
+
+Bytes read from a file or standard input are text once `from_bytes` has
+checked them: `input := try text.from_bytes(text.used(whole))` lends them
+as `utf8`, copying nothing, and every call for text then takes `input`.
+[Correcting a misspelling](../examples.md#correcting-a-misspelling) reads
+its input this way.
 
 ### Comparing without case over ASCII
 
@@ -878,6 +919,7 @@ caller passes `inout`.
 | `used` | Lend what the builder holds, until the builder next changes. |
 | `length` | The offset the next piece begins at. |
 | `clear`, `truncate` | Empty the builder, or cut it back. |
+| `spare_bytes`, `extend_bytes` | Lend the room past what the builder holds, making room as an append does, for a read to fill; then count what was written there as appended. |
 
 An append, and `format`, may be given the builder's own bytes,
 `text.used(line)` or a part of it. What is written is what they held when
@@ -1957,6 +1999,7 @@ The table below shows typical use, as in the tour's first program:
 | Write straight to a stream | `io.write(host, io.err(host), bytes)` writes all the bytes, or fails with `io_failed`. |
 | Get an argument | `path := try io.argument(host, 0)` lends the first argument after the program's name as an OS string, or fails with `mem.not_found`. `io.arguments_length(host)` counts the arguments. |
 | Read a file line by line | `file := try io.open_read(host, path)` opens it. `mut lines := io.lines_over(host, file, buffer)` makes a line reader over your buffer. `item := try io.read_line(lines)` gives each line in `item.bytes` until `item.at_end`. `try io.close(host, file)` closes the file. |
+| Read a whole file or standard input | `try io.read_all(host, io.input(host), whole)` appends everything left to read to the builder `whole`; `text.used(whole)` lends it. A growing builder grows as the input arrives; one over your buffer reports `mem.out_of_memory` when the input does not fit, holding what did. |
 
 ### Providers
 
@@ -3167,7 +3210,7 @@ give each fixture's figures.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-math/main.ldn)
 
-## core/special
+## numeric/special
 
 The special functions statistics, physics and engineering reach for after
 `core/math`'s, over `f32` and `f64`, a module of their own so that a
@@ -3198,11 +3241,11 @@ exceed Cortex-M0's 32 KiB of flash with the soft double they need; the
 inverse error functions, digamma and the exponential integral fit.
 
 The routines port Boost.Math, under its licence, which asks only that the
-notice stay with the source, in `core/special/LICENSE.boost`.
+notice stay with the source, in `numeric/special/LICENSE.boost`.
 
 [Executable example](../compiler/tests/fixtures/runtime/special-digamma/main.ldn)
 
-## core/complex
+## numeric/complex
 
 Complex numbers over `f32` and `f64`: a number with a real and an
 imaginary part, its arithmetic and its elementary functions, built on
@@ -3266,7 +3309,7 @@ instead, and on the hosted targets.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-complex/main.ldn)
 
-## core/calculus
+## numeric/calculus
 
 What is done to a function of one variable that the program computes:
 its roots, its minima, its derivative and its integral, over `f32` and
@@ -3288,9 +3331,9 @@ and `by` carries whatever data it needs.
 | `calculus.not_bracketed` | The failure of a root finder whose interval does not change sign. |
 
 ```landin
-import core/calculus
+import numeric/calculus
 
---  core/calculus at f32 with no function of core/math's: Brent's root of
+--  numeric/calculus at f32 with no function of core/math's: Brent's root of
 --  x² - 2 within its stopping width, a bracket without a sign change
 --  refused, and the 15-point Kronrod rule integrating x⁴ exactly on one
 --  interval.
@@ -3336,7 +3379,7 @@ doc comment names. Nothing allocates, and nothing keeps state.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-calculus/main.ldn)
 
-## core/polynomial
+## numeric/polynomial
 
 Polynomials in one variable over `f32` and `f64`, each the caller's slice
 of coefficients, lowest power first: `[c0, c1, c2]` is c0 + c1·x + c2·x².
@@ -3348,7 +3391,7 @@ Chebyshev series, which approximate a function on an interval.
 | `polynomial.evaluate`, `polynomial.evaluate_with_slope`, `polynomial.degree` | The value at a point by Horner's rule, the value and the derivative, and the index of the last coefficient that is not zero. |
 | `polynomial.add`, `polynomial.subtract`, `polynomial.multiply`, `polynomial.divide` | The arithmetic, each into a slice of the caller's of the length the routine states; `divide` gives the quotient and the remainder. |
 | `polynomial.derivative`, `polynomial.integral` | The derivative, one coefficient shorter, and the antiderivative with a given constant, one longer. |
-| `polynomial.roots`, `polynomial.found` | Every root, as `core/complex`'s numbers, by the Aberth–Ehrlich iteration, and how many it found, with the evaluations it spent and whether it converged. |
+| `polynomial.roots`, `polynomial.found` | Every root, as `numeric/complex`'s numbers, by the Aberth–Ehrlich iteration, and how many it found, with the evaluations it spent and whether it converged. |
 | `polynomial.chebyshev_fit` | The Chebyshev series of n terms interpolating a function, given as `calculus`'s routines take it, at the Chebyshev points of an interval. |
 | `polynomial.chebyshev_evaluate`, `polynomial.chebyshev_derivative`, `polynomial.chebyshev_integral` | The series' value by Clenshaw's recurrence, and the series of its derivative and of its integral. |
 
@@ -3366,7 +3409,7 @@ target.
 
 [Executable example](../compiler/tests/fixtures/runtime/polynomial-roots/main.ldn)
 
-## core/interpolation
+## numeric/interpolation
 
 A function known by its values at nodes, evaluated between them, over
 `f32` and `f64`. The nodes are the caller's ascending slice `x`, the
@@ -3390,7 +3433,7 @@ hold each routine to its stated bound on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/interpolation-splines/main.ldn)
 
-## core/optimize
+## numeric/optimize
 
 What is done to a function of many variables: its least value, with or
 without bounds on the variables, the least sum of squares of many
@@ -3425,10 +3468,10 @@ their derivatives there, row `i` those of value `i`.
 | `optimize.program_outcome`, `optimize.optimal`, `optimize.infeasible`, `optimize.unbounded`, `optimize.program_result` | How a linear program ended, and what `linear_program` returns: `value`, the objective at the point left in `x`, `iterations`, its pivots, and the `outcome`. |
 
 ```landin
-import core/dense
-import core/optimize
+import numeric/dense
+import numeric/optimize
 
---  core/optimize at f32: Nelder and Mead's simplex search finds the
+--  numeric/optimize at f32: Nelder and Mead's simplex search finds the
 --  least of a quadratic of two variables, and the simplex method the
 --  optimum of a linear program of two rows, (x, y) = (2, 6) for the
 --  Wyndor glass problem's last two rows.
@@ -3486,7 +3529,7 @@ variables are few.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-optimize/main.ldn)
 
-## core/distribution
+## numeric/distribution
 
 What a family of probability distributions determines once its parameters
 are given: its density or mass, the probability of each tail, the
@@ -3494,7 +3537,7 @@ quantiles of both tails, and draws from `core/random`'s generator. A
 family's routines share its name as a prefix and take its parameters in
 one order, after the point or the probability:
 `normal_below(x, mean, deviation)`. What is computed from data is
-`core/statistics`'.
+`numeric/statistics`'.
 
 | Call | What it does |
 |---|---|
@@ -3522,10 +3565,10 @@ one order, after the point or the probability:
 | `distribution.multivariate_normal_draw` | Fills a vector with one draw: the mean plus the factor times independent normals. |
 
 ```landin
-import core/distribution
+import numeric/distribution
 import core/random
 
---  core/distribution at f32, small enough for Cortex-M0: the uniform
+--  numeric/distribution at f32, small enough for Cortex-M0: the uniform
 --  distribution on [2, 6] at points where its functions are exact, each
 --  quantile undoing its distribution function, and a hundred draws from a
 --  fixed seed inside its support.  The program exits 42 when every check
@@ -3566,7 +3609,7 @@ each routine to its stated bound against 40-digit values on every target,
 and [the measurements](../compiler/tests/statistics/README.md) give each
 routine's largest error.
 
-The distribution functions stand on `core/special`'s incomplete gamma and
+The distribution functions stand on `numeric/special`'s incomplete gamma and
 beta functions and their inverses; the densities of large shapes and the
 masses use Loader's saddle-point form. The binomial and Poisson are drawn
 by inversion where the mean is small and by Hörmann's transformed
@@ -3577,12 +3620,12 @@ generator.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-distribution/main.ldn)
 
-## core/statistics
+## numeric/statistics
 
 What data determine: their moments, quantiles and histogram, the standard
 tests of hypotheses, and least-squares regression, over `f32` and `f64`.
 The data are the caller's slices. The p-values come from
-`core/distribution`.
+`numeric/distribution`.
 
 | Call | What it does |
 |---|---|
@@ -3602,18 +3645,18 @@ The data are the caller's slices. The p-values come from
 | `statistics.wilcoxon` | Wilcoxon's signed-rank test of differences, zeros dropped. |
 | `statistics.kruskal_wallis` | The Kruskal–Wallis H test of several samples, given one after another with their sizes. |
 | `statistics.spearman` | Spearman's rank correlation and its test. |
-| `statistics.kolmogorov_smirnov`, `statistics.kolmogorov_scratch` | The Kolmogorov–Smirnov test of a sorted sample against a continuous distribution function, a function value given a context as `core/calculus` takes one, and the length of its scratch. |
+| `statistics.kolmogorov_smirnov`, `statistics.kolmogorov_scratch` | The Kolmogorov–Smirnov test of a sorted sample against a continuous distribution function, a function value given a context as `numeric/calculus` takes one, and the length of its scratch. |
 | `statistics.kolmogorov_smirnov_two`, `statistics.kolmogorov_smirnov_two_scratch` | The test of two sorted samples against each other, and the length of its scratch. |
 | `statistics.kolmogorov_above`, `statistics.smirnov_above` | The distributions the tests read: the probability that the two-sided, or the one-sided, statistic of a sample of a given size is at least a value. |
 | `statistics.linear_regression`, `statistics.regression_scratch`, `statistics.fit` | Least squares of a response on the columns of a design matrix by Householder QR. It writes the coefficients and their standard errors and returns the residual variance and degrees, R² and adjusted R², and the F statistic with its p. Fails `dense.singular` where the design is not of full rank. |
 | `statistics.coefficient_test` | The t and p of one coefficient from its estimate, its error and the residual degrees. |
-| `statistics.simple_regression`, `statistics.line` | The straight line through pairs, as SciPy's `linregress`: slope, intercept, correlation, p and both standard errors, without `core/dense`. |
+| `statistics.simple_regression`, `statistics.line` | The straight line through pairs, as SciPy's `linregress`: slope, intercept, correlation, p and both standard errors, without `numeric/dense`. |
 
 ```landin
 import core/sort
-import core/statistics
+import numeric/statistics
 
---  core/statistics at f32: eight readings near 1000, their mean and
+--  numeric/statistics at f32: eight readings near 1000, their mean and
 --  variance streamed and in two passes, their lower quartile once sorted,
 --  and a histogram of four bins with one reading above its range.  The
 --  program exits 42 when every check holds, and otherwise with the number
@@ -3679,7 +3722,7 @@ quantiles of unsorted data.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-statistics/main.ldn)
 
-## core/learn
+## numeric/learn
 
 Learning from data: clustering, principal components, nearest
 neighbours, linear, ridge and logistic regression, naive Bayes and
@@ -3700,7 +3743,7 @@ can be checked against the reference most readers have.
 | `learn.kmeans`, `learn.kmeans_scratch`, `learn.clustering` | K-means by Lloyd's iterations from the centres the caller gives, until none changes a sample's cluster or a limit of iterations. It writes each sample's cluster and the final centres and returns the `inertia`, the `iterations` and whether they `converged`. An empty cluster takes the sample farthest from its centre. |
 | `learn.kmeans_plus_plus`, `learn.kmeans_plus_plus_scratch` | Choose k starting centres among the samples by greedy k-means++, the best of 2 + floor(ln k) draws a centre, and say which samples they are. |
 | `learn.nearest_centres` | Assign samples to the nearest of fitted centres, the smaller index on a tie, and return their inertia. |
-| `learn.principal_components`, `learn.principal_components_scratch` | The feature means and the first q principal components, with their variances over n - 1, shares of the total variance and singular values, by `core/dense`'s singular value decomposition of a centred copy. Each component is signed so its largest element is positive. Fails `dense.not_converged`. |
+| `learn.principal_components`, `learn.principal_components_scratch` | The feature means and the first q principal components, with their variances over n - 1, shares of the total variance and singular values, by `numeric/dense`'s singular value decomposition of a centred copy. Each component is signed so its largest element is positive. Fails `dense.not_converged`. |
 | `learn.project` | The coordinates of samples along components after subtracting the means: the scores. |
 | `learn.build_kd_tree`, `learn.kd_tree`, `learn.kd_tree_nodes` | A k-d tree over the samples in the caller's arrays, each node halving its samples at the median of the feature of widest spread, down to leaves of a given size; and the length of its arrays. The tree reads the data and copies none. |
 | `learn.nearest`, `learn.within`, `learn.kd_tree_scratch`, `learn.search_cost` | The k nearest samples to a point by Euclidean distance, nearest first, a tie going to the smaller row; and the count of samples within a radius, with the smallest of their rows. `nearest` returns the `nodes` it entered and the `points` whose distance it computed. |
@@ -3722,10 +3765,10 @@ can be checked against the reference most readers have.
 | `learn.decision_tree_leaf`, `learn.decision_tree_class`, `learn.decision_tree_proportions`, `learn.decision_tree_value` | The leaf a sample reaches, going left where its feature is at most the threshold; and that leaf's most frequent class, its class shares, or its mean target. |
 
 ```landin
-import core/dense
-import core/learn
+import numeric/dense
+import numeric/learn
 
---  core/learn at f32: eight points in two groups, scaled to zero mean and
+--  numeric/learn at f32: eight points in two groups, scaled to zero mean and
 --  unit deviation, clustered by k-means from two of them, and a new point
 --  given the class of its three nearest neighbours.  The program exits 42
 --  when every check holds, and otherwise with the number of the first
@@ -3804,7 +3847,7 @@ stratified folds; and distances other than the Euclidean.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-learn/main.ldn)
 
-## core/ode
+## numeric/ode
 
 Initial value problems of ordinary differential equations over `f32` and
 `f64`. A system y' = f(t, y) is followed from its state at one time to
@@ -3826,9 +3869,9 @@ caller's slice, advanced in place.
 | `ode.run` | What every routine returns: the time reached, why it stopped, and the steps, rejected steps and evaluations it spent. |
 
 ```landin
-import core/ode
+import numeric/ode
 
---  core/ode at f32 with no function of core/math's: y' = -y from 1 at
+--  numeric/ode at f32 with no function of core/math's: y' = -y from 1 at
 --  t = 0 to t = 1, whose solution is e^-t, by ten steps of the classical
 --  Runge–Kutta method, within its error of e^-1; and the harmonic
 --  oscillator, H = (p² + q²)/2, over one period by fifty Störmer–Verlet
@@ -3881,21 +3924,21 @@ doc comment names. Nothing allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-ode/main.ldn)
 
-## core/pde
+## numeric/pde
 
 Partial differential equations over `f32` and `f64`: a scalar field that
 diffuses, is carried by a flow and has sources,
 `∂φ/∂t + ∇·(u·φ) − ∇·(Γ·∇φ) = s`, discretized by finite differences on a
 structured grid or by finite volumes on an unstructured mesh of polygons
 or polyhedra in OpenFOAM's form. Either way the equation becomes a sparse
-linear system, a row a node or a cell, which `core/sparse`'s solvers
+linear system, a row a node or a cell, which `numeric/sparse`'s solvers
 solve. Nothing allocates: the matrix, the mesh's geometry and every work
 space are the caller's arrays, and a function beside each routine gives
 their lengths.
 
 | Call | What it does |
 |---|---|
-| `pde.system`, `pde.clear`, `pde.add_source`, `pde.add_time`, `pde.rate` | The system `A·φ = b` of a grid or a mesh over `core/sparse`'s compressed rows; emptying it for a new assembly; a source; the time derivative of a step by the θ-method, implicit Euler at θ = 1 and Crank–Nicolson at 1/2; and `(b − A·φ)/V`, the field's rate of change, which a `core/ode` method follows by the method of lines. |
+| `pde.system`, `pde.clear`, `pde.add_source`, `pde.add_time`, `pde.rate` | The system `A·φ = b` of a grid or a mesh over `numeric/sparse`'s compressed rows; emptying it for a new assembly; a source; the time derivative of a step by the θ-method, implicit Euler at θ = 1 and Crank–Nicolson at 1/2; and `(b − A·φ)/V`, the field's rate of change, which a `numeric/ode` method follows by the method of lines. |
 | `pde.patch`, `pde.condition`, `pde.fixed_value`, `pde.fixed_gradient` | A part of the boundary, a side of a grid or a patch of a mesh, with a value or an outward normal gradient at each of its nodes or faces. |
 | `pde.scheme`, `pde.upwind`, `pde.central` | How convection takes a face's value: from upstream, of order 1, or linearly from both sides, of order 2. |
 | `pde.grid`, `pde.grid_over`, `pde.nodes`, `pde.coordinate`, `pde.side_nodes`, `pde.side_node`, `pde.grid_volumes` | A grid of equally spaced nodes in one to three dimensions, its nodes, their coordinates, the nodes of each side, and the box each node stands for. |
@@ -3933,7 +3976,7 @@ end grid
 
 A system is assembled term by term, each `add_` routine adding its term
 integrated over the node's or cell's volume, and is solved by
-`core/sparse`. Diffusion alone gives a symmetric positive definite
+`numeric/sparse`. Diffusion alone gives a symmetric positive definite
 matrix, for conjugate gradients; with convection the matrix is not
 symmetric, for BiCGSTAB or GMRES. A node of a grid on a side of fixed
 value is held: its row says `φ = value`, and its neighbours take that
@@ -3968,7 +4011,7 @@ names.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-pde/main.ldn)
 
-## core/fractional
+## numeric/fractional
 
 Fixed-point fractions in the Q15 and Q31 formats that firmware signal
 processing uses on a core without a float unit: saturating arithmetic,
@@ -4038,13 +4081,13 @@ allocates.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fractional/main.ldn)
 
-## core/fourier
+## numeric/fourier
 
 The discrete Fourier transform of any length, for complex and real data
 in one and two dimensions, with its inverse; the discrete cosine
 transforms of types II and III; convolution and correlation, directly
 and by transform; and the transform in Q15 and Q31 for firmware, through
-`core/fractional`.
+`numeric/fractional`.
 
 | Call | What it does |
 |---|---|
@@ -4110,13 +4153,13 @@ inverse transform on every board.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fourier/main.ldn)
 
-## core/filter
+## numeric/filter
 
 Digital filters over `f32` and `f64`: window functions, FIR filtering,
 IIR filtering as cascades of second-order sections, their frequency
 responses, and the design of windowed-sinc FIR filters and Butterworth
 IIR filters. The same sections run in Q15 and Q31 through
-`core/fractional`, for a core without a float unit. Windows, taps,
+`numeric/fractional`, for a core without a float unit. Windows, taps,
 sections and filter state are the caller's slices.
 
 | Call | What it does |
@@ -4125,17 +4168,17 @@ sections and filter state are the caller's slices.
 | `filter.kaiser_beta`, `filter.kaiser_length` | Kaiser's β for a stopband a given number of decibels down, and the number of taps his formula gives for that attenuation and a transition band's width. |
 | `filter.fir` | One block of a finite impulse response filter: `output[n] = Σ taps[k] · input[n - k]`. |
 | `filter.section`, `filter.cascade`, `filter.cascade_state` | A second-order section, one block of an IIR filter given as a cascade of them, and the length of state the cascade needs: two elements a section. |
-| `filter.fir_response`, `filter.cascade_response` | The frequency response of an FIR filter's taps or of a cascade at one frequency, as a `core/complex` number: its magnitude the gain, its argument the phase shift. |
+| `filter.fir_response`, `filter.cascade_response` | The frequency response of an FIR filter's taps or of a cascade at one frequency, as a `numeric/complex` number: its magnitude the gain, its argument the phase shift. |
 | `filter.windowed_lowpass`, `filter.windowed_highpass`, `filter.windowed_bandpass`, `filter.windowed_bandstop` | The taps of an FIR filter by the window method: the ideal response truncated to the taps, tapered by a window and scaled to a gain of 1 in its passband. |
 | `filter.butterworth_lowpass`, `filter.butterworth_highpass`, `filter.butterworth_bandpass`, `filter.butterworth_bandstop`, `filter.butterworth_sections` | The sections of a Butterworth filter of a given order, and how many sections that order has. |
 | `filter.fractional_section`, `filter.to_fractional` | A second-order section in `fractional.q15` or `fractional.q31`, and the fractional sections of float ones. |
 | `filter.fractional_cascade`, `filter.fractional_state` | One block of an IIR filter given as a cascade of fractional sections, and the length of state it needs: four elements a section. |
 
 ```landin
-import core/filter
-import core/fractional
+import numeric/filter
+import numeric/fractional
 
---  core/filter at f32 and q15 with no function of core/math's: a two-tap
+--  numeric/filter at f32 and q15 with no function of core/math's: a two-tap
 --  average carrying its state across two blocks, a one-pole section's
 --  impulse response, and the same section at q15, its output the exact
 --  powers of a half.
@@ -4169,7 +4212,7 @@ end exercise
 
 A frequency is a fraction of the Nyquist frequency, half the sample
 rate: 0 is a constant signal and 1 one that alternates sign every
-sample, as `core/fractional` counts an angle in half-turns and as
+sample, as `numeric/fractional` counts an angle in half-turns and as
 scipy.signal's design routines count a frequency by default. A section
 is `b0 + b1·z^-1 + b2·z^-2` over `1 + a1·z^-1 + a2·z^-2`, the leading
 denominator coefficient 1 and the others' sign as scipy and MATLAB write
@@ -4327,14 +4370,18 @@ divisor or denominator, an even root of a negative value, a root of degree
 0, a modulus that is not positive, a negative exponent for a modulus. A
 float is rounded once: `to_f32` never goes through an `f64`.
 
-Multiplication is schoolbook, Karatsuba and Toom-3 by size; division and
-decimal text are quadratic; the greatest common divisor takes Lehmer's
-steps, a limb's worth of Euclid's algorithm decided from the numbers' top
-bits and applied at once. On firmware every product is schoolbook and a
-greatest common divisor is Euclid's by division, which keeps the code
-small and gives the same results (D4152). On x86-64, a product of two million-bit
-numbers takes about 65 ms, and a division of two million bits by one
-million about 2.1 s;
+Multiplication is schoolbook, Karatsuba and Toom-3 by size; division is
+Algorithm D for short numbers and Burnikel and Ziegler's recursion over
+the multiplication for long ones, and decimal text of a long number is
+written by halves over that division (D4400); the greatest common divisor
+takes Lehmer's steps, a limb's worth of Euclid's algorithm decided from
+the numbers' top bits and applied at once. On firmware every product is
+schoolbook, every division Algorithm D, every decimal text written nine
+digits a pass, and a greatest common divisor is Euclid's by division,
+which keeps the code small and gives the same results (D4152). On x86-64,
+a product of two million-bit numbers takes about 60 ms, a division of two
+million bits by one million about 150 ms, and the decimal text of a
+million bits about 210 ms;
 [the measurements](../compiler/tests/big/README.md#timing) have the table. The
 module has no floating point of any precision, which the layers leave
 room for, no FFT or Toom variant above three, no primality test or
@@ -4372,15 +4419,17 @@ bits on every target, so a result is the same limbs everywhere.
 | `limbs.shift_left`, `limbs.shift_right` | A shift by a count below 32, returning the bits shifted out. |
 | `limbs.divide_limb`, `limbs.remainder_limb` | Division by one limb, returning the remainder, with or without the quotient. |
 | `limbs.multiply`, `limbs.multiply_scratch` | The product, of `lenof left + lenof right` limbs: schoolbook below 48 limbs, Karatsuba below 150 and Toom-3 above, and schoolbook at every length on firmware. `multiply_scratch` is the scratch length it needs, 0 on firmware. |
-| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder by Knuth's Algorithm D, for a divisor whose top limb is not zero and which is no longer than the numerator. `divide_scratch` is the scratch length it needs. |
-| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. |
+| `limbs.divide`, `limbs.divide_scratch` | The quotient and remainder, for a divisor whose top limb is not zero and which is no longer than the numerator: by Knuth's Algorithm D, and where the divisor and the quotient both reach 16 limbs on a hosted target by Burnikel and Ziegler's recursion. `divide_scratch` is the scratch length it needs. |
+| `limbs.write_decimal`, `limbs.decimal_length`, `limbs.decimal_scratch`, `limbs.write_hex`, `limbs.hex_length` | Digits written to bytes, returning their count; the hex is lower case, with no leading zero, and `0` for zero. The lengths are what the bytes must hold: 10 a limb and one for decimal, 8 a limb and one for hex. Decimal text of 20 limbs or more on a hosted target is written by halves, dividing by powers of ten; `decimal_scratch` is the scratch length it needs. |
 | `limbs.read_decimal`, `limbs.decimal_limbs`, `limbs.read_hex`, `limbs.hex_limbs` | Digits read into limbs, returning the limb count and failing `text.invalid_number`. The lengths are what the limbs must hold: for decimal, one limb for every nine digits and one more. |
 
 Each routine says how long its destination must be. `limbs.multiply`
 writes `lenof left + lenof right` limbs; `limbs.divide` writes a quotient
 of `lenof numerator - lenof divisor + 1` limbs and a remainder as long as
-the divisor, with scratch of the two lengths and one more;
-`limbs.write_decimal` takes scratch as long as the value. A requirement
+the divisor, with scratch of the two lengths and one more, and more where
+the recursion runs; `limbs.write_decimal` takes scratch as long as the
+value on firmware and below 20 limbs, and four to seven times as
+long above. A requirement
 not met stops the program, as `panic.require` does.
 
 A destination may be an operand's own slice for `add`, `add_limb`,
@@ -4398,7 +4447,7 @@ how they are written.
 
 [Executable example](../compiler/tests/fixtures/runtime/big-limbs/main.ldn)
 
-## core/dense
+## numeric/dense
 
 Dense vectors and matrices over `f32` and `f64`, as linear algebra sees
 them: a vector or a matrix is a view over the caller's storage, and every
@@ -4602,7 +4651,7 @@ the scaling worked on, and `undo_balance` takes `which`, `dense.right` or
 `dense.left`, for the side its eigenvectors are of.
 
 An eigenvalue of a general matrix is a `complex.number(item)` of
-`core/complex`, and of a conjugate pair the one with the positive
+`numeric/complex`, and of a conjugate pair the one with the positive
 imaginary part comes first. The eigenvectors are real columns, as LAPACK
 packs them: a complex pair's vector is two consecutive columns, its real
 and its imaginary part. Each vector has a 2-norm of one and its largest
@@ -4646,12 +4695,12 @@ the RV32 lanes record them as image limits.
 
 [Executable example](../compiler/tests/fixtures/runtime/dense-eigenvalues/main.ldn)
 
-## core/sparse
+## numeric/sparse
 
 Sparse matrices over `f32` and `f64`, compressed by rows or by columns:
 a matrix is a view over the caller's three arrays, given as they stand
 or built from triplets. On the views are the products with
-`core/dense`'s vectors and matrices, triangular solves, the Jacobi,
+`numeric/dense`'s vectors and matrices, triangular solves, the Jacobi,
 symmetric Gauss–Seidel and zero-fill incomplete Cholesky and LU
 preconditioners, and the Krylov solvers: conjugate gradients, BiCGSTAB
 and restarted GMRES. Nothing allocates.
@@ -4717,7 +4766,7 @@ the triplets and the matrix's order.
     sparse.multiply_vector(y, 1.0, a, x, 0.0)
 ```
 
-The products take `core/dense`'s vectors and matrices of any steps. When
+The products take `numeric/dense`'s vectors and matrices of any steps. When
 `beta` is 0 the output is not read, and when `alpha` is 0 `multiply_vector`
 reads neither the matrix nor `x`. A dense matrix times a sparse one,
 `C ← α·B·A + β·C`, is `sparse.multiply` on the transposes, which are
@@ -4733,7 +4782,7 @@ IC(0) and ILU(0) keep the matrix's pattern, its own `starts` and
 stores. ILU(0) does not pivot and fails with `dense.singular` at a pivot
 that is 0 or not stored; IC(0) fails with `dense.not_positive_definite`
 at a pivot that is not positive, which a positive definite matrix that
-is not an M-matrix can meet. Both failures are `core/dense`'s atoms.
+is not an M-matrix can meet. Both failures are `numeric/dense`'s atoms.
 
 [A Poisson problem](../compiler/tests/fixtures/runtime/sparse-poisson-cg/main.ldn)
 makes IC(0) of its matrix and solves by conjugate gradients with it:
@@ -4787,7 +4836,7 @@ elements are not here.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-sparse/main.ldn)
 
-## core/geometry
+## numeric/geometry
 
 Vectors and matrices of two, three and four elements, rotations and
 transforms of space, and a perspective projection, over `f32` and `f64`.
@@ -6444,7 +6493,9 @@ feature. The baseline checks nothing. `level`, `read_cpu_words` and
 When the C runtime started the program instead, under `--link=libc`,
 `adopt_start` takes the environment and the auxiliary vector from the
 `argc`, `argv` and `envp` C's `main` was given, which `platform/posix`'s
-argument initializer passes it.
+argument initializer passes it. A static program's initializer makes no
+such call, so its image does not hold `adopt_start` unless the program
+calls it itself.
 
 It takes them only when they are laid out as the kernel lays out the
 initial stack:

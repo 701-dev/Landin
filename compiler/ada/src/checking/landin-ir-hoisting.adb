@@ -245,6 +245,47 @@ package body Landin.IR.Hoisting is
                        or else Code.Unchecked;
                   when Divide =>
                      return Code.Result in Landin.Types.Float_Name;
+                  --  D4713: a conversion that cannot trap and changes the
+                  --  representation: an integer to a float, an f32 to an
+                  --  f64, or an integer to a wider one holding every
+                  --  value of its type.  A conversion to an integer of the
+                  --  same width may make an address, whose consumers ask
+                  --  what produced it, so it stays.
+                  when Conversion =>
+                     declare
+                        From : constant Landin.Types.Type_Kind :=
+                          Code_At (Operand (Code, 1)).Result;
+                     begin
+                        if From in Landin.Types.Integer_Name
+                          and then Code.Result in Landin.Types.Float_Name
+                        then
+                           return True;
+                        elsif From = Landin.Types.F32
+                          and then Code.Result = Landin.Types.F64
+                        then
+                           return True;
+                        elsif From in Landin.Types.Integer_Name
+                          and then Code.Result in Landin.Types.Integer_Name
+                        then
+                           declare
+                              Source : constant Landin.Types.Integer_Name :=
+                                Landin.Types.Integer_Name (From);
+                              Target : constant Landin.Types.Integer_Name :=
+                                Landin.Types.Integer_Name (Code.Result);
+                              Source_Width : constant Natural := Natural
+                                (Landin.Types.Width (Source, Facts));
+                              Target_Width : constant Natural := Natural
+                                (Landin.Types.Width (Target, Facts));
+                           begin
+                              return Target_Width > Source_Width
+                                and then
+                                  (Landin.Types.Is_Signed (Target)
+                                   or else not Landin.Types.Is_Signed
+                                     (Source));
+                           end;
+                        end if;
+                        return False;
+                     end;
                   when Shift_Left | Shift_Right =>
                      --  A shift traps only on a negative amount ([1950]).
                      declare
