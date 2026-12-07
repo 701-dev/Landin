@@ -84,6 +84,10 @@ Open:
 | [Q-768 — Does `numeric/dense` use several threads?](questions/Q-768.md) | `numeric/dense` stays single-threaded in this roadmap, the comparison stays on one core, and threaded forms are left to the Broader standard library family. | nothing in the round's items. |
 | [Q-805 — Raise the RV32 lanes' object-disassembly limit, or make the step cheaper?](questions/Q-805.md) | the job is re-run when only the disassembly limit failed, citing `SR-2892`, as batches 14 and 18 and R22.38 did. | nothing; each gate that meets it costs a re-run of `cortex-m-rv32`. |
 | [Q-835 — Does R16.65 close with four small instruction increases on x86-64 at speed?](questions/Q-835.md) | R16.65 is complete on its branch and goes into a batch as it is, with the four rises named. | whether a batch takes R16.65 now or after a further change. |
+| [Q-910 — Do the test doubles, `core/io/fake` and `core/fault`, stay in `core/*`?](questions/Q-910.md) | both modules stay in `core`, unchanged. | R24.60's completion. Option 2 or 3 adds an item before the R24 gate. |
+| [Q-911 — Does `core/line`, a serial line's settings, stay in `core/*`?](questions/Q-911.md) | `core/line` stays in `core`, unchanged. | R24.60's completion. Option 2 or 3 adds an item before the R24 gate. |
+| [Q-912 — Does `core/diag`, the log of positioned notes, stay in `core/*`?](questions/Q-912.md) | `core/diag` stays in `core`, and the row of option 1 is filed when the answer comes. | R24.60's completion and, for option 1, that register row. Option 3 adds an item before the R24 gate. |
+| [Q-913 — What check holds that no `core` module imports every other?](questions/Q-913.md) | option 1: an item before the R24 gate adds the check and moves the two readers. | the item that adds the check, which the R24 gate needs whichever option is taken short of option 3. |
 
 Answered:
 

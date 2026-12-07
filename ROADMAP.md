@@ -8942,6 +8942,14 @@ Exit evidence: the finding under `roadmap/inputs/` with the module graph
 after R24.50; a question for each proposed split, answered; the items
 added, or the sentence that none is.
 
+Read on 2026-12-07 over R24.50's main: the finding is
+[core-after-r24-50.md](roadmap/inputs/core-after-r24-50.md). `core/io`
+and `core/net` do not import each other as modules, and `core/args`
+stays. Q-910 asks whether the test doubles stay, Q-911 `core/line` and
+Q-912 `core/diag`. Q-913 asks what check holds the gate's condition that
+no `core` module imports every other, which nothing holds yet, and
+whether the one cycle, `core/text` with `core/big/limbs`, is broken.
+
 ### R24 gate
 
 Each subject under its own root on every target `core/*` serves; no
