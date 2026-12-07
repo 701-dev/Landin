@@ -2480,7 +2480,7 @@ the gates.
 
 ### R16.62 — A trap site in a few bytes
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Each check's failure path in a hosted image is about twenty bytes of
