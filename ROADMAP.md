@@ -8225,7 +8225,7 @@ over its own.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
