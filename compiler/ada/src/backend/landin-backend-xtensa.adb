@@ -4423,6 +4423,11 @@ package body Landin.Backend.Xtensa is
                   --  Simplification forms one only for x86-64 and arm64.
                   raise Compiler_Defect with
                     "a rotate on a target that selects none";
+               when Landin.IR.Multiply_High =>
+                  --  D4820: simplification forms one only for x86-64,
+                  --  arm64 and RV64.
+                  raise Compiler_Defect with
+                    "a high product on a 32-bit target";
                when Landin.IR.Add | Landin.IR.Subtract | Landin.IR.Multiply
                   | Landin.IR.Divide | Landin.IR.Remainder
                   | Landin.IR.Wrapping_Add | Landin.IR.Wrapping_Subtract
@@ -5863,6 +5868,11 @@ package body Landin.Backend.Xtensa is
                         --  Simplification forms one only in routines.
                         raise Compiler_Defect with
                           "a rotate in a static datum";
+                     when Landin.IR.Multiply_High =>
+                        --  D4820: simplification forms one only in
+                        --  routines.
+                        raise Compiler_Defect with
+                          "a high product in a static datum";
                      when Landin.IR.Add | Landin.IR.Subtract
                         | Landin.IR.Multiply | Landin.IR.Divide
                         | Landin.IR.Remainder

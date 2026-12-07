@@ -29553,6 +29553,44 @@ narrower widths, which neither instruction set rotates at their width.
 target, `x86 opt/shifts that rotate` and `arm64 selection/shifts that
 rotate`.
 
+### D4820 — Four products of halves that make a high word are one high multiply
+
+**The tour said** nothing; [0290] has no product wider than its
+operands. `core/bits`' `multiply_wide_u64` formed the high word of a
+128-bit product from four 32-bit products and their carries on every
+target, where x86-64 has `mul`, arm64 `umulh` and RV64 `mulhu`, and
+`bits-multiply-wide-u64` took 105.0 M instructions a million products on
+x86-64 at `speed`.
+
+**Chosen:** at `size` and `speed`, on x86-64, arm64 and RV64,
+simplification turns `x1 * y1 + (t >> 32) + (w >> 32)`, with `t = x1 *
+y0 + ((x0 * y0) >> 32)`, `w = (t & m) + x0 * y1`, `x0 = x & m`, `x1 = x
+>> 32` and the same of y, m being `0xffffffff`, into `Multiply_High` of x
+and y, an operation lowering never makes. The three sums and four
+products may come in either order, checked or wrapping, and x and y are
+each one value class. No step can overflow: each product is of two words
+below 2^32 and each sum stays below 2^64, so the whole is exactly the
+product's high word, and the replaced sums and products are removed when
+nothing else reads them, though an unchecked sum or product otherwise
+stays (its effect is a trap's). x86-64 selects `movq x, %rax; mulq y`
+and takes `%rdx`, arm64 `umulh` and RV64 `mulhu`. `multiply_wide_u64`
+is written as one expression with no named step, whose store a debugger
+would keep and with it every product. `bits-multiply-wide-u64` falls to
+81.0 M instructions on x86-64 (-22.9%), with the same checksum.
+
+**The alternatives:** an operation in the language, a source change for
+what the optimizer can recognise (D1624's reason); forming it on the
+32-bit targets and having their backends lower it, which would emit the
+products the source already gives; widening removal to every unchecked
+sum or product nothing reads, which would change code and images beyond
+this one; and `core/math`'s `multiply_high`, which drops the low product
+and the middle carries and is less by up to 2, not a product's high word,
+so it is left as written.
+
+**Pinned by** `runtime/high-product` at every profile on every hosted
+target and Cortex-M0, `ir opt/high products`, `x86 opt/high products`
+and `arm64 selection/high products`.
+
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
 **The tour said** nothing. x86-64 offered XMM8 to XMM15 at `speed` alone,

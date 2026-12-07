@@ -2719,7 +2719,7 @@ the gates.
 
 ### R16.66 — The high half of a product as one instruction
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `SR-2756`'s high product: `bits.multiply_wide_u64` and `math`'s
@@ -2738,6 +2738,21 @@ Exit evidence: the IR operation selected on x86-64, arm64 and RV64 and
 lowered on every 32-bit target, a runtime fixture of its edge cases on
 each; the bits-multiply-wide workload counted before and after; no
 other combination over its own.
+
+Done: at `size` and `speed` on x86-64, arm64 and RV64, simplification
+turns the high word of a `u64` product written as four products of
+32-bit halves, in any order, checked or wrapping, into the new IR
+operation `Multiply_High`, selected as `mulq`, `umulh` and `mulhu`; the
+32-bit targets keep the products, which is how they multiply, so no
+firmware image moves (D4820). The replaced sums and products go once
+nothing reads them, and `bits.multiply_wide_u64` is one expression, since
+a named step keeps its store for the debugger and with it every product.
+`bits-multiply-wide-u64` a million products: x86-64 105.0 M instructions
+to 81.0 M (-22.9%; the round's 28.6% was measured before its products
+were proved), arm64 90.0 M to 75.0 M (-16.7%), RV64 205.0 M to 147.0 M
+(-28.3%), checksums unchanged. `runtime/high-product` checks the edges on
+every hosted target and Cortex-M0 at every profile. The row's other
+parts were not measured here and stay in `SR-2756` (Q-865).
 
 ### R16.67 — RV32 code as dense as Thumb's
 

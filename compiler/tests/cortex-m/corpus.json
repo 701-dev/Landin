@@ -4257,6 +4257,9 @@
       ],
       "mode": "refuse"
     },
+    "runtime/high-product": {
+      "mode": "execute"
+    },
     "runtime/hosted-assembly-reaches-no-evidence-entry": {
       "mode": "execute",
       "lanes": {

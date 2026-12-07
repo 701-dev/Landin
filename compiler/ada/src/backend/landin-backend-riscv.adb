@@ -8231,7 +8231,8 @@ package body Landin.Backend.RiscV is
                   | Landin.IR.Wrapping_Add | Landin.IR.Wrapping_Subtract
                   | Landin.IR.Wrapping_Multiply | Landin.IR.Bitwise_And
                   | Landin.IR.Bitwise_Or | Landin.IR.Bitwise_Xor
-                  | Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
+                  | Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                  | Landin.IR.Multiply_High =>
                   if Kind (Value) in Landin.Types.Float_Name then
                      declare
                         Left : constant String := FP_Operand (1, "16");
@@ -8282,7 +8283,7 @@ package body Landin.Backend.RiscV is
                           | Landin.IR.Subtract | Landin.IR.Wrapping_Subtract
                           | Landin.IR.Multiply | Landin.IR.Wrapping_Multiply
                           | Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
-                          | Landin.IR.Bitwise_Xor;
+                          | Landin.IR.Bitwise_Xor | Landin.IR.Multiply_High;
                         Left : constant String :=
                           (if In_Place
                            then Operand_In (Operand (1), "x5", Kind (Value))
@@ -8370,6 +8371,14 @@ package body Landin.Backend.RiscV is
                                    & (if Signed then " " else "u ")
                                    & "x5, x5, x6");
                               end if;
+                           when Landin.IR.Multiply_High =>
+                              --  D4820: RV64's M extension has it.
+                              if Width /= 64 then
+                                 raise Compiler_Defect with
+                                   "a high product on RV32";
+                              end if;
+                              Emit ("mulhu " & Into & ", " & Left & ", "
+                                    & Right);
                            when Landin.IR.Bitwise_And =>
                               Emit ("and " & Into & ", " & Left & ", "
                                     & Right);
@@ -9717,6 +9726,11 @@ package body Landin.Backend.RiscV is
                         --  Simplification forms one only in routines.
                         raise Compiler_Defect with
                           "a rotate in a static datum";
+                     when Landin.IR.Multiply_High =>
+                        --  D4820: simplification forms one only in
+                        --  routines.
+                        raise Compiler_Defect with
+                          "a high product in a static datum";
                      when Landin.IR.Add | Landin.IR.Subtract
                         | Landin.IR.Multiply | Landin.IR.Divide
                         | Landin.IR.Remainder

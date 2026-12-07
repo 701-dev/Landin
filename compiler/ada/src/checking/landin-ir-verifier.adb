@@ -7786,6 +7786,14 @@ package body Landin.IR.Verifier is
                                               /= Number
                                             or else Is_Negated
                                               (Of_Unit, Id, R)))
+                                      --  D4820: two u64 operands and a
+                                      --  u64 result.
+                                      or else
+                                        (Op = Multiply_High
+                                         and then
+                                           (Operand_Kind /= Landin.Types.U64
+                                            or else Result_Of (Of_Unit, Id, V)
+                                              /= Landin.Types.U64))
                                     then
                                        return
                                          (Kind => Result_Disagrees,

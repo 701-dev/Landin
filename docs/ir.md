@@ -779,6 +779,13 @@ bits and a constant n, becomes `Rotate_Left`, an operation lowering never
 makes, which those backends select as `rol` and `ror` (D1624); a shift
 nothing reads is then removed, since a shift traps only on a negative
 amount.
+On x86-64, arm64 and RV64 the high word of a `u64` product written as
+four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
+it, becomes `Multiply_High` of the two words, another operation lowering
+never makes, which those backends select as `mul`, `umulh` and `mulhu`
+(D4820). No step of the four products can overflow, so their sums and
+products go once nothing else reads them, whatever their checks say; the
+32-bit targets keep the products, which is how they multiply.
 
 After those rewrites, one pass applies identities that may make an
 instruction the source never computed (D2447). `(x & y) ^ (x & z)` and
