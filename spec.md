@@ -49881,7 +49881,7 @@ placeholder too many, on every hosted target;
 `runtime/io-write-format-memory`, whose counted writes show a line that
 fits as one write, a longer value as the bytes before it, the value and
 the rest, a mismatch as no write and a failed write as `io_failed`, on
-Cortex-M0 too at every optimized profile; and `negative/core-io-println-is-write-format`,
+Cortex-M0 too at every profile; and `negative/core-io-println-is-write-format`,
 and `negative/core-io-printf-is-write-format`, under an alias, whose notes
 show the call.
 
