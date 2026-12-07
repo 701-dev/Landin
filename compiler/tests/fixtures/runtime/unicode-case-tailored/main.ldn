@@ -2,16 +2,16 @@
 --  Database 18.0.0; do not edit it.  Case mapped and
 --  compared for a language: each text below, in Turkish, Azerbaijani,
 --  Lithuanian and English, uppercased, lowercased, titlecased and
---  folded by core/unicode's `_in` routines, against the mappings
+--  folded by strings/unicode's `_in` routines, against the mappings
 --  SpecialCasing.txt and CaseFolding.txt give it with their
 --  conditions as Unicode's table 3-17 states them; and every pair
 --  of the texts compared without case, equal, a prefix and a
 --  suffix, against their foldings.  It exits 42 when every answer
 --  is the database's.
 
-import core/locale
+import strings/locale
 import core/text
-import core/unicode
+import strings/unicode
 
 mapped: type = struct
     index: u8

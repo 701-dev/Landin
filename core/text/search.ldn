@@ -201,7 +201,7 @@ public find_last_bytes: (source: []u8, sought: []u8)
 end find_last_bytes
 
 --  Comparing without case over ASCII alone, for an image that cannot carry
---  `core/unicode`'s case tables: A to Z fold to a to z and every other
+--  `strings/unicode`'s case tables: A to Z fold to a to z and every other
 --  byte is itself, so "STRASSE" does not equal "straße" here as it does in
 --  `unicode.equal_caseless`.
 

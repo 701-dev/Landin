@@ -82,7 +82,7 @@ end placeholder
 --- number, as the library's own numbers do: the placeholder's width then
 --- puts it to the right unless the placeholder names a side, and `0`
 --- pads it with zeros after its sign.  A conformance that pads its own
---- number to the width, as `core/locale`'s does in a locale's digits,
+--- number to the width, as `strings/locale`'s does in a locale's digits,
 --- leaves the template nothing to pad.  Outside a placeholder it has no
 --- effect that lasts.
 public mark_number: (inout into: builder) -> none =

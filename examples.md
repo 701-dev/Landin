@@ -707,7 +707,7 @@ H(30) = 9304682830147/2329089562800
 ## Text as a reader sees it
 
 What a person counts as a character, a word and the same text, with
-`core/unicode`. A character on the screen can be several scalars: an
+`strings/unicode`. A character on the screen can be several scalars: an
 accent written apart from its letter, or a flag, which is two regional
 indicators. `unicode.graphemes` walks the characters, `unicode.words` the
 pieces between word boundaries, and case mapping writes into a
@@ -719,10 +719,10 @@ Fixture source: `compiler/tests/fixtures/runtime/example-text-as-read/main.ldn`.
 
 ```landin
 --  Text as a reader sees it: the characters a person counts, the words
---  in a sentence, and case that a comparison ignores, by core/unicode.
+--  in a sentence, and case that a comparison ignores, by strings/unicode.
 import core/io
 import core/text
-import core/unicode
+import strings/unicode
 import hosted/blocking
 
 --  How many scalars and how many characters `source` holds: a character
@@ -822,7 +822,7 @@ STRASSE and Straße say the same: true
 
 ## Text in other encodings
 
-Text that is not UTF-8, with `core/encoding`. Each encoding is a value
+Text that is not UTF-8, with `strings/encoding`. Each encoding is a value
 the program names, `encoding.windows_1252` or `japanese.shift_jis`, and
 a decoder appends the bytes' text to a `text.utf8_builder` over the
 caller's buffer. An encoder writes text in an encoding, here ISO-2022-JP with its
@@ -834,9 +834,9 @@ Fixture source: `compiler/tests/fixtures/runtime/example-text-encodings/main.ldn
 ```landin
 --  Text in other encodings: bytes from Windows decoded to UTF-8, text
 --  encoded for an old mail reader, and what an encoding cannot hold, by
---  core/encoding.
-import core/encoding
-import core/encoding/japanese
+--  strings/encoding.
+import strings/encoding
+import strings/encoding/japanese
 import core/io
 import core/text
 import hosted/blocking
@@ -5620,7 +5620,7 @@ breaks with the pattern `>.*\n|\n`. It counts the matches of nine variant
 patterns, each an eight-letter DNA string and its reverse complement, then
 applies five IUB-code replacements one after another. It prints each
 variant with its count, and then the lengths of the input, the cleaned
-sequence and the replaced one. The patterns are matched with `core/regex`,
+sequence and the replaced one. The patterns are matched with `strings/regex`,
 which compiles a pattern at run time and matches in linear time. The
 correctness input is FASTA's output for 1000, the file reverse-complement
 reads, and the performance input is FASTA's output for 5,000,000:
@@ -5633,7 +5633,7 @@ Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-regex-redux/main
 
 ```landin
 --  A direct single-threaded implementation of the Benchmarks Game workload
---  over core/regex.  FASTA on standard input has its header lines and line
+--  over strings/regex.  FASTA on standard input has its header lines and line
 --  breaks taken out by `>.*\n|\n`; each of the nine variants is then
 --  counted over what is left, and the five IUB replacements are applied to
 --  it in turn.  The program prints each variant and its count, then the
@@ -5641,7 +5641,7 @@ Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-regex-redux/main
 --  the replacements.
 import core/io
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/blocking
 import hosted/heap

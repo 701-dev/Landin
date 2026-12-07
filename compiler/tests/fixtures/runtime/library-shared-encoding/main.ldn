@@ -1,7 +1,7 @@
-import core/encoding
+import strings/encoding
 import core/text
 
---  A little of core/encoding, as small as Cortex-M0 holds: windows-1252
+--  A little of strings/encoding, as small as Cortex-M0 holds: windows-1252
 --  decoded to UTF-8 and encoded back, with a byte it lacks replaced.
 exercise: () -> (ok: bool) =
     ok = false

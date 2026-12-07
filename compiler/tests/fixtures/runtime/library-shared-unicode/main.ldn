@@ -1,6 +1,6 @@
-import core/unicode
+import strings/unicode
 
---  A little of core/unicode, as small as Cortex-M0 holds: a letter's
+--  A little of strings/unicode, as small as Cortex-M0 holds: a letter's
 --  general category and its simple uppercase, and the database's version.
 exercise: () -> (ok: bool) =
     ok = false

@@ -8,7 +8,7 @@
 --  it, and whether it begins with the next scalar, is the database's.
 
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Firmware walks every 61st scalar, within the emulator's
 --  session; a hosted target walks them all.

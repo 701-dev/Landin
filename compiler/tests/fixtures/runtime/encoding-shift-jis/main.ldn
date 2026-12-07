@@ -5,8 +5,8 @@
 --  alone, as scripts/encoding_oracle.py computes the standard's
 --  algorithms over its indexes to give them; the digests are its.
 
-import core/encoding
-import core/encoding/japanese
+import strings/encoding
+import strings/encoding/japanese
 import core/text
 
 --  Firmware walks every Nth input of each part, within the

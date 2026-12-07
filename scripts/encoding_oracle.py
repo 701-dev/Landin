@@ -5,7 +5,7 @@ scripts/encoding_tables.py computes the `encoding-*` fixtures' expected
 results with these, and scripts/tests/test_encoding_tables.py holds them
 to the web-platform-tests' own expected results.  They follow the
 standard's algorithms as it writes them, an I/O queue with items restored
-to its front included, rather than core/encoding's routines, so that the
+to its front included, rather than strings/encoding's routines, so that the
 fixtures compare two independent readings of one text:
 https://encoding.spec.whatwg.org/ at the commit encoding_tables.py pins.
 
@@ -750,7 +750,7 @@ class UserDefinedEncoder:
 
 
 class Utf16Encoder:
-    """Not the standard's, which gives UTF-16BE/LE no encoder: core/encoding
+    """Not the standard's, which gives UTF-16BE/LE no encoder: strings/encoding
     writes each scalar's UTF-16 code units in the encoding's byte order."""
 
     def __init__(self, indexes, big):

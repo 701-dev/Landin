@@ -1,8 +1,8 @@
---  core/encoding's conversions between the language's `utf16` and `utf8`:
+--  strings/encoding's conversions between the language's `utf16` and `utf8`:
 --  lengths, a round trip through a caller's units, whole-or-nothing
 --  appends, and units checked to be UTF-16.
 
-import core/encoding
+import strings/encoding
 import core/mem
 import core/text
 

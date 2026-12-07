@@ -7,7 +7,7 @@
 --  to give them; a leading byte order mark is dropped, as
 --  TextDecoder drops it.  This is part 3 of 5 of the walks.
 
-import core/encoding
+import strings/encoding
 import core/text
 
 --  Firmware walks every Nth input of each part, within the

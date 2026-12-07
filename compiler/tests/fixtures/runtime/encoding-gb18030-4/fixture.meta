@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/encoding's gb18030 and GBK give every two-byte input, every four-byte sequence and every scalar the Encoding Standard's results, by digest, and the web-platform-tests' gb18030 decoder cases their text, part 4 of 4: every scalar in GBK; firmware walks every Nth
+summary: strings/encoding's gb18030 and GBK give every two-byte input, every four-byte sequence and every scalar the Encoding Standard's results, by digest, and the web-platform-tests' gb18030 decoder cases their text, part 4 of 4: every scalar in GBK; firmware walks every Nth
 program: main.ldn
 root: ../../../../..
 status: 42

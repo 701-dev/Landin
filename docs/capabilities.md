@@ -947,8 +947,8 @@ row.
 
 ## The library
 
-The standard library comes with `refine`: `core`, `numeric`, `hosted` and
-`platform` are found beside the executable. [The library overview](library.md)
+The standard library comes with `refine`: `core`, `numeric`, `strings`,
+`hosted` and `platform` are found beside the executable. [The library overview](library.md)
 introduces each module, and the site's
 [library reference](https://www.701.dev/library.html) is generated from it,
 the public signatures and their doc comments, with module browsing, search,
@@ -1022,8 +1022,8 @@ injector as arguments, as providers.
   prefix that names 16, 8 or 2, checked against Python at every width,
   prefix and radix, and a `bool` parses from `true` or `false` (D3119);
   no locale is consulted. Comparing without case by A to Z alone, for an
-  image without `core/unicode`, is here too; text a person wrote is
-  compared by `core/unicode`'s full folding.
+  image without `strings/unicode`, is here too; text a person wrote is
+  compared by `strings/unicode`'s full folding.
 - **Bytes.** Byte slices copy, with overlap allowed either way, fill,
   compare and search with their lengths checked.
 - **Failures and panics.** Bulk cleanup, panic dispatch, the
@@ -1068,79 +1068,6 @@ injector as arguments, as providers.
   checked against MPFR on every target, and measured on every input of
   each one-argument `f32` routine, on a host and recorded against the
   code it checked, whose freshness the gate reports (D2553, D2874).
-- **Unicode text.** `core/unicode` follows Unicode 18.0.0, its tables
-  generated from a pinned copy of the Unicode Character Database: a
-  scalar's general category, combining class and six binary properties;
-  simple case mappings and the default full upper, lower, title and
-  folded case of a text, with final sigma, and Turkish, Azerbaijani and
-  Lithuanian's tailorings for a `core/locale` locale (D3258); equality, a
-  prefix and a suffix without case by full folding with no buffer, and
-  the canonical caseless match, checked against the database over every
-  scalar and against every NormalizationTest line (D3120); the NFC,
-  NFD, NFKC and NFKD normalization forms; and UAX #29's default grapheme
-  cluster, word and sentence boundaries, as positions or as walks a `for`
-  loop takes. It is written in Landin and allocates nothing: a routine
-  that writes appends to a `text.utf8_builder`, whole or not at all.
-  Unicode's normalization and break conformance files pass on every
-  hosted target, where every table is checked against the database, and
-  firmware checks a sample of the scalars. An image links only the
-  tables its routines reach, which stay in flash; NFKC and NFKD alone do
-  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
-  are not covered.
-- **Character encodings.** `core/encoding` converts between `utf8` and
-  the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
-  UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,
-  gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and
-  x-user-defined. A decoder takes its input in pieces cut anywhere and
-  either replaces bytes not in the encoding with U+FFFD or refuses them;
-  an encoder either writes a scalar the encoding cannot hold as an HTML
-  numeric character reference or refuses it. Each encoding is a value,
-  and the Chinese, Japanese and Korean ones are submodules, so a program
-  carries only the tables of the encodings it names; a program names its
-  encoding, since nothing finds one by a label. The module also converts between `utf8` and
-  `utf16`, the language's UTF-16 text, and a program can make an
-  encoding of its own from its own steps. It is written in Landin and
-  allocates nothing: every call writes whole or not at all. The tables
-  are generated from ICU's mapping tables and Unicode's ISO 8859-16
-  table, so Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U, windows-874,
-  windows-1253, windows-1255, windows-1256 and windows-1257 map some byte
-  sequences otherwise than the standard, each of them listed; every
-  two-byte input and every scalar of each encoding is checked against an
-  independent reading of the standard's algorithms with those
-  differences, and the web-platform-tests' ISO-2022-JP and gb18030
-  decoder cases pass. Firmware
-  runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0; the
-  Chinese, Japanese and Korean tables are tens of kilobytes each.
-- **Locales.** `core/locale` holds the 105 modern-coverage locales of
-  CLDR 49 as values, generated from a pinned copy of CLDR, each a
-  function a program links only when it names it, so a firmware image
-  that writes German carries German alone: 31,100 bytes on Cortex-M0 at
-  `size/auto`, which RV32's 32 KiB does not hold (D3255, D3256). A locale is
-  passed, never global (D1955). It writes numbers plainly, as percents,
-  in scientific notation and compact short and long, in the locale's
-  digits, separators, grouping and signs, through a template's `{}` with
-  its width, precision, `+`, `0` and `e`, and gives a number's plural
-  category by CLDR's rules; every row of CLDR's own decimal test data
-  and every plural sample it lists pass on every hosted target (D3257).
-  `choose` picks the locale that fits a BCP 47 identifier, and
-  `hosted/system`'s `preferred_locale` reads the user's from the
-  environment on POSIX systems and from Windows (D3259, D3260).
-  Currencies, units, ordinal plurals, dates and collation are not
-  covered.
-- **Regular expressions.** `core/regex` compiles a pattern when the
-  program runs, with the caller's allocator, and searches `utf8` in time
-  linear in the text: the syntax and leftmost-first meaning of Rust's
-  `regex` crate, without backreferences and look-around, with groups,
-  walks over every match and replacement from a template. A Pike VM, a
-  lazy DFA, a one-pass DFA and a literal prefilter are chosen per
-  pattern, among the engines the options allow: `lean` options link none
-  of Unicode's tables, and `smallest` options the Pike VM alone. A
-  program of one pattern and one search is still about 113 KB of Thumb
-  code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
-  profile, a third of it the container routines instantiated once per
-  item type, so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
-  cases of the `regex` crate's test suite that it can state; scripts and
-  the other properties `core/unicode` lacks are not covered.
 - **Command-line arguments.** `core/args` reads a command line against
   a table the program declares as values: short and long options with
   `--name=value` and `--name value`, clustered and counted flags, `--`
@@ -1558,6 +1485,86 @@ buffer, as `core`'s is.
   profiles; the angles' sine and cosine take a program past 32 KiB
   (D3482). Computational geometry, dual quaternions, Euler angles and
   camera models beyond the perspective projection are not covered.
+
+### `strings`
+
+Unicode, the character encodings, the locales and regular expressions are
+`strings/*` (D4800), available on every target `core` serves and written
+over `core/text`, whose `utf8` they read and write.
+
+- **Unicode text.** `strings/unicode` follows Unicode 18.0.0, its tables
+  generated from a pinned copy of the Unicode Character Database: a
+  scalar's general category, combining class and six binary properties;
+  simple case mappings and the default full upper, lower, title and
+  folded case of a text, with final sigma, and Turkish, Azerbaijani and
+  Lithuanian's tailorings for a `strings/locale` locale (D3258); equality, a
+  prefix and a suffix without case by full folding with no buffer, and
+  the canonical caseless match, checked against the database over every
+  scalar and against every NormalizationTest line (D3120); the NFC,
+  NFD, NFKC and NFKD normalization forms; and UAX #29's default grapheme
+  cluster, word and sentence boundaries, as positions or as walks a `for`
+  loop takes. It is written in Landin and allocates nothing: a routine
+  that writes appends to a `text.utf8_builder`, whole or not at all.
+  Unicode's normalization and break conformance files pass on every
+  hosted target, where every table is checked against the database, and
+  firmware checks a sample of the scalars. An image links only the
+  tables its routines reach, which stay in flash; NFKC and NFKD alone do
+  not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
+  are not covered.
+- **Character encodings.** `strings/encoding` converts between `utf8` and
+  the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
+  UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,
+  gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR, replacement and
+  x-user-defined. A decoder takes its input in pieces cut anywhere and
+  either replaces bytes not in the encoding with U+FFFD or refuses them;
+  an encoder either writes a scalar the encoding cannot hold as an HTML
+  numeric character reference or refuses it. Each encoding is a value,
+  and the Chinese, Japanese and Korean ones are submodules, so a program
+  carries only the tables of the encodings it names; a program names its
+  encoding, since nothing finds one by a label. The module also converts between `utf8` and
+  `utf16`, the language's UTF-16 text, and a program can make an
+  encoding of its own from its own steps. It is written in Landin and
+  allocates nothing: every call writes whole or not at all. The tables
+  are generated from ICU's mapping tables and Unicode's ISO 8859-16
+  table, so Big5, EUC-KR, EUC-JP's JIS X 0212, KOI8-U, windows-874,
+  windows-1253, windows-1255, windows-1256 and windows-1257 map some byte
+  sequences otherwise than the standard, each of them listed; every
+  two-byte input and every scalar of each encoding is checked against an
+  independent reading of the standard's algorithms with those
+  differences, and the web-platform-tests' ISO-2022-JP and gb18030
+  decoder cases pass. Firmware
+  runs UTF-8, UTF-16 and the single-byte encodings on Cortex-M0; the
+  Chinese, Japanese and Korean tables are tens of kilobytes each.
+- **Locales.** `strings/locale` holds the 105 modern-coverage locales of
+  CLDR 49 as values, generated from a pinned copy of CLDR, each a
+  function a program links only when it names it, so a firmware image
+  that writes German carries German alone: 31,100 bytes on Cortex-M0 at
+  `size/auto`, which RV32's 32 KiB does not hold (D3255, D3256). A locale is
+  passed, never global (D1955). It writes numbers plainly, as percents,
+  in scientific notation and compact short and long, in the locale's
+  digits, separators, grouping and signs, through a template's `{}` with
+  its width, precision, `+`, `0` and `e`, and gives a number's plural
+  category by CLDR's rules; every row of CLDR's own decimal test data
+  and every plural sample it lists pass on every hosted target (D3257).
+  `choose` picks the locale that fits a BCP 47 identifier, and
+  `hosted/system`'s `preferred_locale` reads the user's from the
+  environment on POSIX systems and from Windows (D3259, D3260).
+  Currencies, units, ordinal plurals, dates and collation are not
+  covered.
+- **Regular expressions.** `strings/regex` compiles a pattern when the
+  program runs, with the caller's allocator, and searches `utf8` in time
+  linear in the text: the syntax and leftmost-first meaning of Rust's
+  `regex` crate, without backreferences and look-around, with groups,
+  walks over every match and replacement from a template. A Pike VM, a
+  lazy DFA, a one-pass DFA and a literal prefilter are chosen per
+  pattern, among the engines the options allow: `lean` options link none
+  of Unicode's tables, and `smallest` options the Pike VM alone. A
+  program of one pattern and one search is still about 113 KB of Thumb
+  code at `size/auto` with `smallest`, past the 32 KiB Cortex-M0
+  profile, a third of it the container routines instantiated once per
+  item type, so firmware runs it on the Cortex-M7 corpus lane. It passes the 897
+  cases of the `regex` crate's test suite that it can state; scripts and
+  the other properties `strings/unicode` lacks are not covered.
 
 ### `hosted` and `platform`
 
