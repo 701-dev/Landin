@@ -276,9 +276,12 @@ what each selects.
   each, lane for lane the element loop's results; checked integer
   arithmetic and a 64-bit lane's wrapping multiply keep the loop. On
   x86-64 that is 16 bytes in an XMM register at every level and 32 in a
-  YMM register from `x86-64-v3`, which writes them in the AVX2 forms
-  (D4560); on arm64, 16 bytes in a NEON V register, never held across a
-  call (D4720). Every other target keeps the loop.
+  YMM register from `x86-64-v3`, which writes them, and every scalar SSE
+  instruction beside them, in the VEX forms (D4560, D4983); on arm64, 16
+  bytes in a NEON V register, never held across a call (D4720). Such an
+  array read or written whole through an address, `core/mem`'s
+  `load_each` and `store_each` among them, moves as one vector (D4980,
+  D4982). Every other target keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a

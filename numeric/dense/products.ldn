@@ -424,8 +424,11 @@ end scale_result_matrix
 --- transposed view.  `scratch` is the caller's storage the operands are
 --- packed into, `dense.product_scratch` long for the fastest product: a
 --- shorter one cuts smaller blocks, and one too short for a single
---- sliver of each operand, eight elements per row of the depth block,
---- an empty one included, multiplies without packing.  When `beta` is 0
+--- sliver of each operand, an empty one included, multiplies without
+--- packing.  A sliver of each takes as many elements a row of the depth
+--- block as the kernel has rows and columns: 6 for the scalar kernel, 8
+--- and 12 for `f64` and `f32` at x86-64's baseline and on arm64, 12 and
+--- 20 at `x86-64-v3`.  When `beta` is 0
 --- `into` is not read, and when `alpha` is 0 `a` and `b` are not.  Each
 --- element of the product is a sum in order of depth within each block
 --- of `depth_block`.  `into` must not overlap `a`, `b` or `scratch`.

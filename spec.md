@@ -7712,6 +7712,50 @@ register, which the allocator would have to give up everywhere; and
 `x86-64-v1`, `x86-64-v2` and `x86-64-v3` and on every arm64 target it
 runs on.
 
+### D4980 — `core/mem` loads and stores an array whole, `core/math` fuses it element by element, and `library_kernels` turns the forms off
+
+**From** the maintainer's answer of 2026-12-06 on what explicit vector code adds to D240's arrays: library routines over them and no new syntax, "with the same rule to have an option to turn it off" that he gave for the library's assembly kernels.
+
+**The tour said** at [0590] that fixed arrays are the vector type and that vector instructions are an optimisation; D4560 and D4720 hold an array of a vector register's size in one, but a kernel could read such an array from a slice only by writing out its elements, which lowering assembled lane by lane.
+
+**Chosen:** `core/mem` gains `load_each(item, n, source, at) -> [n]item`, whose element `i` is `source[at + i]`, and `store_each(item, n, into, at, value)`, which writes them back; `core/math` gains `fma_each(x, y, z)`, element `i` being `fma(x[i], y[i], z[i])`. Each is an ordinary generic routine over `fixed n: usize`. `load_each` and `store_each` check once that the slice holds `at + n` elements, the last element's index, and then read or write the array whole through a view of the slice, which `Landin.IR.Vector_Slots` turns into one vector access where the level holds an `[n]item` (D4982); elsewhere the whole copy is the elements' copy. `fma_each` is its loop on every target: `fma` is correctly rounded, the float unit's instruction or computed (D2551), and a lanewise fused operation would need an IR operation nothing else reaches, which no library kernel uses while every kernel's results must be the same on every target (Q-885's default). `core/mem` also declares `vector_bytes`, by `fixed if` on the level as `core/math` selects its `fma`: 32 at `x86-64-v3`, 16 at x86-64's baseline and on arm64, 0 elsewhere; a fixed argument must be a literal or a fixed formal (D138), so a kernel's shape is still chosen by `fixed if` with its lane counts written out.
+
+`core/mem` declares `option library_kernels: bool = true`, the one switch for the library's forms written for a level: false builds `load_each` and `store_each` as their element loops, after the same one check, and `numeric/dense`'s product from its scalar kernel (D4981), with the same results. It replaces D4900's `assembly_kernels`, whose blocks have left, and sits in `core/mem` because every module with such a form imports it.
+
+**The alternatives:** a slice of constant length converting to `[n]item`, the question's second option, a rule for a convenience the routine gives; contraction of `a * b + c` in the language, which makes a result depend on the level; the processors' own operations in target modules, which D240 withdrew; the routines recognised by name in lowering, which the view's whole copy makes unneeded; `assembly_kernels` kept as the switch's name, which would name assembly where none is left; and a switch for each routine.
+
+**Pinned by** `runtime/vector-routines-each`, which holds each routine to its loop bit for bit at sizes a vector register holds and others, from every offset, at the baseline and `x86-64-v3` on every hosted target and, at the profiles whose image fits, on Cortex-M0; and `fixture execution/the library's kernels can be switched off`.
+
+### D4982 — A whole copy between a vector slot and an address is one vector access
+
+**The tour said** nothing. D4560's `Landin.IR.Vector_Slots` said a whole copy between two vector slots as one load and one store, but a whole array read through a pointer, `view.val` of a `ptr [4]f64`, or written through one, stayed D209's element copy through a frame cell, and an array element of a `[][4]f64` slice the same.
+
+**Chosen:** at `size` and `speed`, a whole `Copy_Array` from a checked address slot that reaches an unpacked array of a vector slot's lanes, aligned as its elements are, into that vector slot, is a `Load_Indirect` of those lanes from the address and a whole store; and one from a vector slot to such an address is a whole load and a `Store_Indirect` of its lanes, D4780's two forms. The verifier holds a lane-wide indirect access whose address is a checked address slot's load to an array of its lanes and lane type there. The copies keep their bits: a vector access reads and writes exactly the array's bytes.
+
+**The alternatives:** recognising `load_each` by name, which leaves every other whole copy through an address as it was; and a pass after lowering that pairs element copies into vectors, which must first prove what the copy already says.
+
+**Pinned by** `runtime/vector-routines-each` and `x86 opt/vector copies, VEX forms and broadcasts`.
+
+### D4983 — At a level with AVX every SSE instruction refine selects is its VEX form
+
+**The tour said** nothing. D4560 wrote vector operations in their VEX forms at `x86-64-v3` and cleared the upper halves before each call and return, so that other code's older SSE forms paid no transition; but a routine's own scalar loads, arithmetic and moves stayed SSE forms beside its YMM values. On a Zen 2 core a loop of the product's kernel whose scalar load was `movsd` beside YMM sums took 10.8 s where `vmovsd` took 0.18.
+
+**Chosen:** at a level with AVX, `x86-64-v3` and above, each SSE instruction selection emits for scalars, moves, conversions, comparisons and bitwise masks is written in its VEX form: a two-operand form that merges into its destination keeps that destination as its first source, `addsd S, D` as `vaddsd S, D, D`, and a load, a store, a move between whole registers, a comparison and a conversion to an integer keep their operands. The bits are the same; only the upper half of a YMM register that the destination names is cleared, where no value lives. An assembly block's text is never rewritten, and D4560's `vzeroupper` before each call and return stays for it.
+
+**The alternatives:** `vzeroupper` before each SSE instruction, which clears the YMM values a loop keeps; and selecting the VEX forms instruction by instruction in each emitter, the same rule written many times.
+
+**Pinned by** `x86 opt/vector copies, VEX forms and broadcasts` and the product's timing in `compiler/tests/dense/README.md`.
+
+### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
+
+**The tour said** nothing.
+
+**Chosen:** `Landin.IR.Simplification` numbers D4560's `Broadcast` as it numbers the other pure operations, so the product's kernel, which multiplies two arrays by one element of `b`, broadcasts it once a step. On x86-64 at `size` and `speed`, the address of an element of 16 or 32 bytes, an array a vector register holds, is its index doubled or shifted by two in `%rcx` and scaled by 8 in the operand, and a stride of any other power of two above 8 is a shift where it was an `imul`.
+
+**The alternatives:** the broadcast hoisted by the kernel's author into a named array, which [0590]'s operators give no way to write without a copy.
+
+**Pinned by** `x86 opt/vector copies, VEX forms and broadcasts` and the product's instruction counts in `compiler/tests/dense/README.md`.
+
 ### D438 — An immutable module integer is an array bound
 
 **The tour said** at [0520] that an array's length is part of its type, and
@@ -51815,6 +51859,8 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 ### D2700 — The matrix product is packed into the caller's scratch and blocked for the cache
 
+**Partly superseded by D4981.** Its packing, blocks and `product_scratch` stand; where refine holds an array in a vector register the kernel is eight arrays of sums, two of rows by four columns, its slivers that high and wide, and a block of `a` a whole number of its rows. What follows is history.
+
 **The tour said** nothing; the roadmap asks for the product blocked and packed for the cache from the start, the established strategy, and the library allocates only through a provider the caller passes.
 
 **Chosen:** `multiply(into, alpha, a, b, beta, scratch)` follows Goto and van de Geijn: a panel of `b`, up to 256 rows deep and 1024 columns wide, is copied into the scratch in slivers two columns wide, and for each block of `a`, up to 128 rows by the same depth, copied in slivers four rows high, a kernel multiplies one sliver of each with its eight sums in registers. `product_scratch(rows, columns, depth)` gives the length the largest blocks need, at most 294,912 elements; a shorter scratch cuts smaller blocks, and one that holds less than eight elements per row of the depth, an empty slice included, multiplies without packing, each element a dot product. The 4 by 2 kernel was measured against a 4 by 4 one, which spilled half its sums on x86-64's sixteen float registers: 4.9 GFLOP/s against 3.6 at n=1000. The other third-level routines are loops over the second level's and are not blocked.
@@ -51855,6 +51901,8 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 ### D4900 — `numeric/dense`'s kernel runs a straight-line block for each level, and `assembly_kernels` turns the blocks off
 
+**Superseded by D4981 and D4980.** The product's kernel keeps its sums in arrays of the level's vector registers, its blocks are gone, and `core/mem`'s `library_kernels` is the library's one switch; what follows is history.
+
 **From** the maintainer's answer of 2026-12-06 on assembly kernels in the library, its interim blocks with a switch beside them, and D2703.
 
 **The tour said** nothing; D2703 declined a kernel per target in assembly so that the language's own code generation stayed measured, and [1630]'s blocks are how a library routine reaches an instruction refine does not select.
@@ -51865,6 +51913,22 @@ The library declares one build option, `option assembly_kernels: bool = true`, i
 **The alternatives:** the round's prototype, which added each block's steps in two or four interleaved partial sums and fused the multiply-add from `x86-64-v3` and on arm64: it took 37 per cent off the product's time at `x86-64-v3` where these take 31, and 14 per cent on arm64 where NEON's exact block took none, but its results differed from the loop's in their last bits and from one target to another, and three `numeric/optimize` fixtures then spent other counts of evaluations than they record; whether a kernel may trade a target's bits for its speed is put to the maintainer. No assembly in the library, the question's first option, which leaves the product 5.3 and 9.6 times OpenBLAS's until R16's backends hold D240's arrays in vector registers; a callable looping kernel in assembly, its third, a language addition the maintainer did not take; a compiler flag of its own, `--no-assembly-kernels`, which would add a driver option for what a declared build option already expresses and could not name which kernels it means; and a switch for each kernel, which a user who wants the library's Landin code throughout would have to learn one by one.
 
 **Pinned by** `runtime/dense-blas-level-3-f64` and `runtime/dense-blas-level-3-f32`, which run at the baseline and at `x86-64-v3` on the x86-64 lanes and the ordinary loop on every other lane; `fixture execution/the library's assembly kernels can be switched off`, which holds the default build to the block and `--option=assembly_kernels=false`'s to none, and runs the latter; and `compiler/tests/dense/README.md`'s timing: on a CCX33's EPYC Milan core the `f64` product at n=1000 took 0.157 s with the blocks and 0.195 s without at the baseline, 0.136 s and 0.198 s at `x86-64-v3`, against OpenBLAS's 0.039 s, and `compiler/tests/measure/library-costs.md` records every operation of the two parts that reach the product with and without them.
+
+### D4981 — `numeric/dense`'s product keeps its sums in arrays of the level's vector registers, and a row block is a whole number of the kernel's rows
+
+**From** the maintainer's answers of 2026-12-06 on explicit vector code (D4980) and on assembly kernels in the library, whose interim blocks (D4900) leave once the ordinary form is measured near them.
+
+**The tour said** nothing; D2700 gave the product a 4 by 2 kernel of scalar sums, and D4900 ran it eight steps at a time in a straight-line block for each x86-64 level, its sums crossing each block through memory.
+
+**Chosen:** where refine holds an array in a vector register (D4560, D4720) and `library_kernels` is true, the kernel's sums are eight `[lanes]item` arrays, two of rows by four columns, `lanes` being how many elements of `item` one register holds: `[4]f64` and `[8]f32` at `x86-64-v3`, `[2]f64` and `[4]f32` at x86-64's baseline and on arm64. Each step reads the packed sliver of `a` as two whole arrays, through a `[][lanes]item` view of the scratch whose last element is checked once, multiplies each by one element of `b`, broadcast (D4984), and adds the products to the sums: every product is rounded before its add, in order of depth, so each sum is the scalar kernel's to the bit, on every target, at every level and with the switch off, and no multiply-add is fused (Q-885's default). The sums stay in registers through the loop and are copied out before the first call, and each column of `c` is updated by `mem.load_each` and `mem.store_each` where its elements are adjacent. The shape is chosen by `fixed if`, since a fixed argument is a literal (D138); every other target, and every target with `library_kernels` false, keeps D2700's scalar kernel. D4900's blocks and `assembly_kernels` are removed.
+
+`row_block`, 128, is the largest block of `a`'s rows; the block the product cuts is that rounded down to a whole number of the kernel's rows, `rows_block`, because the last sliver of a block is packed to the kernel's full height: a 12-row kernel with a block of 128 packed past its block into `b`'s panel, unchecked, and the product was silently wrong. `product_scratch` gives the larger of the `f64` and `f32` products' needs, so its one answer serves either.
+
+MEASURED
+
+**The alternatives:** D4900's blocks kept beside the vector kernel, which the measurements below make slower at both levels; the kernel reading its sliver by `load_each`, whose check and view cost about twelve instructions a load where the view's indexing in `unchecked` costs none; a 12 by 4 kernel at `x86-64-v3`, OpenBLAS's shape, whose twelve sums, three loads, a broadcast and a product need seventeen of AVX2's sixteen registers once nothing is fused; fused multiply-adds, which change the product's bits and wait on the maintainer (Q-885); and a shape per target written as separate kernels, where one routine over `fixed lanes` serves them all.
+
+**Pinned by** `runtime/dense-blas-level-3-f64` and `-f32`, at the baseline and `x86-64-v3`, which compare every product with the reference's; `fixture execution/the library's kernels can be switched off`; every `numeric/optimize` fixture and `measure-library-linalg`'s recorded output, unchanged; and `compiler/tests/dense/README.md`'s and `compiler/tests/measure/library-costs.md`'s timings.
 
 ### D3455 — The factorizations are `core/dense`'s, in place over the caller's views, and written from the mathematics
 

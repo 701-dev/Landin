@@ -409,8 +409,8 @@ stands out of the setup's noise and then sized so that a run takes about
 so that a tree before a change and the tree after it are timed at one R.
 `--level LEVEL` builds the Landin programs at a CPU feature level rather
 than refine's baseline, and `--option NAME=VALUE` overrides a build option
-for them, `assembly_kernels=false` for the library's ordinary code without
-its interim assembly kernels (D4900); both are recorded in the run's
+for them, `library_kernels=false` for the library's ordinary code without
+the forms it writes for the level (D4980); both are recorded in the run's
 `results.json` and named in its report, so a level's gain is measured as
 the baseline's is. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
