@@ -6,16 +6,16 @@
    "instructions": 2532
   },
   "armv6-m/none-all/cmp-siphash-vectors": {
-   "instructions": 842693
+   "instructions": 842501
   },
   "armv6-m/none-all/fannkuch-redux": {
-   "instructions": 8314855
+   "instructions": 7802591
   },
   "armv6-m/none-all/fourier-q15": {
    "instructions": 5507942
   },
   "armv6-m/none-all/fourier-q31": {
-   "instructions": 10106966
+   "instructions": 5485889
   },
   "armv6-m/none-all/fractional-angle-f32": {
    "instructions": 322784
@@ -24,7 +24,7 @@
    "instructions": 335393
   },
   "armv6-m/none-all/fractional-angle-q31": {
-   "instructions": 332159
+   "instructions": 327743
   },
   "armv6-m/none-all/fractional-f32": {
    "instructions": 1378640
@@ -33,43 +33,43 @@
    "instructions": 1314582
   },
   "armv6-m/none-all/fractional-q31": {
-   "instructions": 1807368
+   "instructions": 1712441
   },
   "armv6-m/none-all/fractional-sine-q15": {
    "instructions": 230411
   },
   "armv6-m/none-all/fractional-sine-q31": {
-   "instructions": 227404
+   "instructions": 224460
   },
   "armv6-m/none-all/library-float": {
-   "instructions": 516799
+   "instructions": 516030
   },
   "armv6-m/none-all/library-integer": {
    "instructions": 987310
   },
   "armv6-m/none-all/mandelbrot": {
-   "instructions": 48701530
+   "instructions": 48701506
   },
   "armv6-m/none-all/merge-sort": {
    "instructions": 9564
   },
   "armv6-m/none-all/sieve-of-eratosthenes": {
-   "instructions": 21092
+   "instructions": 20785
   },
   "armv6-m/none-auto/binary-search": {
    "instructions": 2532
   },
   "armv6-m/none-auto/cmp-siphash-vectors": {
-   "instructions": 842702
+   "instructions": 842510
   },
   "armv6-m/none-auto/fannkuch-redux": {
-   "instructions": 8314855
+   "instructions": 7802591
   },
   "armv6-m/none-auto/fourier-q15": {
    "instructions": 5507942
   },
   "armv6-m/none-auto/fourier-q31": {
-   "instructions": 10106966
+   "instructions": 5485889
   },
   "armv6-m/none-auto/fractional-angle-f32": {
    "instructions": 322784
@@ -78,7 +78,7 @@
    "instructions": 335393
   },
   "armv6-m/none-auto/fractional-angle-q31": {
-   "instructions": 332159
+   "instructions": 327743
   },
   "armv6-m/none-auto/fractional-f32": {
    "instructions": 1378640
@@ -87,43 +87,43 @@
    "instructions": 1314582
   },
   "armv6-m/none-auto/fractional-q31": {
-   "instructions": 1807368
+   "instructions": 1712441
   },
   "armv6-m/none-auto/fractional-sine-q15": {
    "instructions": 230411
   },
   "armv6-m/none-auto/fractional-sine-q31": {
-   "instructions": 227404
+   "instructions": 224460
   },
   "armv6-m/none-auto/library-float": {
-   "instructions": 516799
+   "instructions": 516030
   },
   "armv6-m/none-auto/library-integer": {
    "instructions": 989290
   },
   "armv6-m/none-auto/mandelbrot": {
-   "instructions": 48701530
+   "instructions": 48701506
   },
   "armv6-m/none-auto/merge-sort": {
    "instructions": 9564
   },
   "armv6-m/none-auto/sieve-of-eratosthenes": {
-   "instructions": 21092
+   "instructions": 20785
   },
   "armv6-m/none-off/binary-search": {
    "instructions": 2532
   },
   "armv6-m/none-off/cmp-siphash-vectors": {
-   "instructions": 842702
+   "instructions": 842510
   },
   "armv6-m/none-off/fannkuch-redux": {
-   "instructions": 8314855
+   "instructions": 7802591
   },
   "armv6-m/none-off/fourier-q15": {
    "instructions": 5509100
   },
   "armv6-m/none-off/fourier-q31": {
-   "instructions": 10108124
+   "instructions": 5487047
   },
   "armv6-m/none-off/fractional-angle-f32": {
    "instructions": 322976
@@ -132,7 +132,7 @@
    "instructions": 335585
   },
   "armv6-m/none-off/fractional-angle-q31": {
-   "instructions": 332351
+   "instructions": 327935
   },
   "armv6-m/none-off/fractional-f32": {
    "instructions": 1379600
@@ -141,367 +141,367 @@
    "instructions": 1315548
   },
   "armv6-m/none-off/fractional-q31": {
-   "instructions": 1808334
+   "instructions": 1713407
   },
   "armv6-m/none-off/fractional-sine-q15": {
    "instructions": 230603
   },
   "armv6-m/none-off/fractional-sine-q31": {
-   "instructions": 227596
+   "instructions": 224652
   },
   "armv6-m/none-off/library-float": {
-   "instructions": 517135
+   "instructions": 516366
   },
   "armv6-m/none-off/library-integer": {
    "instructions": 991183
   },
   "armv6-m/none-off/mandelbrot": {
-   "instructions": 48701530
+   "instructions": 48701506
   },
   "armv6-m/none-off/merge-sort": {
    "instructions": 9564
   },
   "armv6-m/none-off/sieve-of-eratosthenes": {
-   "instructions": 21092
+   "instructions": 20785
   },
   "armv6-m/size-all/binary-search": {
    "instructions": 997
   },
   "armv6-m/size-all/cmp-siphash-vectors": {
-   "instructions": 281411
+   "instructions": 281216
   },
   "armv6-m/size-all/fannkuch-redux": {
-   "instructions": 3038919
+   "instructions": 2637111
   },
   "armv6-m/size-all/fourier-q15": {
-   "instructions": 2967102
+   "instructions": 2909189
   },
   "armv6-m/size-all/fourier-q31": {
-   "instructions": 7201347
+   "instructions": 2346282
   },
   "armv6-m/size-all/fractional-angle-f32": {
-   "instructions": 294453
+   "instructions": 293321
   },
   "armv6-m/size-all/fractional-angle-q15": {
-   "instructions": 145070
+   "instructions": 145524
   },
   "armv6-m/size-all/fractional-angle-q31": {
-   "instructions": 140620
+   "instructions": 136466
   },
   "armv6-m/size-all/fractional-f32": {
-   "instructions": 809879
+   "instructions": 804727
   },
   "armv6-m/size-all/fractional-q15": {
-   "instructions": 570835
+   "instructions": 563203
   },
   "armv6-m/size-all/fractional-q31": {
-   "instructions": 777750
+   "instructions": 668571
   },
   "armv6-m/size-all/fractional-sine-q15": {
-   "instructions": 81294
+   "instructions": 79716
   },
   "armv6-m/size-all/fractional-sine-q31": {
-   "instructions": 78413
+   "instructions": 73763
   },
   "armv6-m/size-all/library-float": {
-   "instructions": 336306
+   "instructions": 333650
   },
   "armv6-m/size-all/library-integer": {
-   "instructions": 437355
+   "instructions": 428811
   },
   "armv6-m/size-all/mandelbrot": {
-   "instructions": 45784944
+   "instructions": 45784664
   },
   "armv6-m/size-all/merge-sort": {
    "instructions": 4284
   },
   "armv6-m/size-all/sieve-of-eratosthenes": {
-   "instructions": 8863
+   "instructions": 8556
   },
   "armv6-m/size-auto/binary-search": {
    "instructions": 997
   },
   "armv6-m/size-auto/cmp-siphash-vectors": {
-   "instructions": 281417
+   "instructions": 281222
   },
   "armv6-m/size-auto/fannkuch-redux": {
-   "instructions": 3038919
+   "instructions": 2637111
   },
   "armv6-m/size-auto/fourier-q15": {
-   "instructions": 2967102
+   "instructions": 2909189
   },
   "armv6-m/size-auto/fourier-q31": {
-   "instructions": 7201347
+   "instructions": 2346282
   },
   "armv6-m/size-auto/fractional-angle-f32": {
-   "instructions": 294453
+   "instructions": 293321
   },
   "armv6-m/size-auto/fractional-angle-q15": {
-   "instructions": 145070
+   "instructions": 145524
   },
   "armv6-m/size-auto/fractional-angle-q31": {
-   "instructions": 140620
+   "instructions": 136466
   },
   "armv6-m/size-auto/fractional-f32": {
-   "instructions": 809879
+   "instructions": 804727
   },
   "armv6-m/size-auto/fractional-q15": {
-   "instructions": 570835
+   "instructions": 563203
   },
   "armv6-m/size-auto/fractional-q31": {
-   "instructions": 777750
+   "instructions": 668571
   },
   "armv6-m/size-auto/fractional-sine-q15": {
-   "instructions": 81294
+   "instructions": 79716
   },
   "armv6-m/size-auto/fractional-sine-q31": {
-   "instructions": 78413
+   "instructions": 73763
   },
   "armv6-m/size-auto/library-float": {
-   "instructions": 336306
+   "instructions": 333650
   },
   "armv6-m/size-auto/library-integer": {
-   "instructions": 438675
+   "instructions": 430131
   },
   "armv6-m/size-auto/mandelbrot": {
-   "instructions": 45784944
+   "instructions": 45784664
   },
   "armv6-m/size-auto/merge-sort": {
    "instructions": 4284
   },
   "armv6-m/size-auto/sieve-of-eratosthenes": {
-   "instructions": 8863
+   "instructions": 8556
   },
   "armv6-m/size-off/binary-search": {
    "instructions": 997
   },
   "armv6-m/size-off/cmp-siphash-vectors": {
-   "instructions": 281417
+   "instructions": 281222
   },
   "armv6-m/size-off/fannkuch-redux": {
-   "instructions": 3038919
+   "instructions": 2637111
   },
   "armv6-m/size-off/fourier-q15": {
-   "instructions": 2968392
+   "instructions": 2910479
   },
   "armv6-m/size-off/fourier-q31": {
-   "instructions": 7202893
+   "instructions": 2347828
   },
   "armv6-m/size-off/fractional-angle-f32": {
-   "instructions": 294581
+   "instructions": 293449
   },
   "armv6-m/size-off/fractional-angle-q15": {
-   "instructions": 145134
+   "instructions": 145588
   },
   "armv6-m/size-off/fractional-angle-q31": {
-   "instructions": 140748
+   "instructions": 136594
   },
   "armv6-m/size-off/fractional-f32": {
-   "instructions": 810519
+   "instructions": 805367
   },
   "armv6-m/size-off/fractional-q15": {
-   "instructions": 571803
+   "instructions": 564171
   },
   "armv6-m/size-off/fractional-q31": {
-   "instructions": 779038
+   "instructions": 669859
   },
   "armv6-m/size-off/fractional-sine-q15": {
-   "instructions": 81486
+   "instructions": 79908
   },
   "armv6-m/size-off/fractional-sine-q31": {
-   "instructions": 78669
+   "instructions": 74019
   },
   "armv6-m/size-off/library-float": {
-   "instructions": 336530
+   "instructions": 333874
   },
   "armv6-m/size-off/library-integer": {
-   "instructions": 441259
+   "instructions": 432715
   },
   "armv6-m/size-off/mandelbrot": {
-   "instructions": 45784944
+   "instructions": 45784664
   },
   "armv6-m/size-off/merge-sort": {
    "instructions": 4284
   },
   "armv6-m/size-off/sieve-of-eratosthenes": {
-   "instructions": 8863
+   "instructions": 8556
   },
   "armv6-m/speed-all/binary-search": {
    "instructions": 1021
   },
   "armv6-m/speed-all/cmp-siphash-vectors": {
-   "instructions": 279679
+   "instructions": 279484
   },
   "armv6-m/speed-all/fannkuch-redux": {
-   "instructions": 2967692
+   "instructions": 2565884
   },
   "armv6-m/speed-all/fourier-q15": {
-   "instructions": 2938723
+   "instructions": 2517091
   },
   "armv6-m/speed-all/fourier-q31": {
-   "instructions": 7187307
+   "instructions": 2261251
   },
   "armv6-m/speed-all/fractional-angle-f32": {
-   "instructions": 294015
+   "instructions": 292883
   },
   "armv6-m/speed-all/fractional-angle-q15": {
-   "instructions": 141870
+   "instructions": 139252
   },
   "armv6-m/speed-all/fractional-angle-q31": {
-   "instructions": 139853
+   "instructions": 135123
   },
   "armv6-m/speed-all/fractional-f32": {
-   "instructions": 806458
+   "instructions": 800346
   },
   "armv6-m/speed-all/fractional-q15": {
-   "instructions": 553427
+   "instructions": 471778
   },
   "armv6-m/speed-all/fractional-q31": {
-   "instructions": 765667
+   "instructions": 643510
   },
   "armv6-m/speed-all/fractional-sine-q15": {
-   "instructions": 78361
+   "instructions": 74858
   },
   "armv6-m/speed-all/fractional-sine-q31": {
-   "instructions": 77016
+   "instructions": 71977
   },
   "armv6-m/speed-all/library-float": {
-   "instructions": 334989
+   "instructions": 332365
   },
   "armv6-m/speed-all/library-integer": {
-   "instructions": 425700
+   "instructions": 417156
   },
   "armv6-m/speed-all/mandelbrot": {
-   "instructions": 45756908
+   "instructions": 45756628
   },
   "armv6-m/speed-all/merge-sort": {
    "instructions": 4214
   },
   "armv6-m/speed-all/sieve-of-eratosthenes": {
-   "instructions": 7013
+   "instructions": 6590
   },
   "armv6-m/speed-auto/binary-search": {
    "instructions": 1021
   },
   "armv6-m/speed-auto/cmp-siphash-vectors": {
-   "instructions": 279679
+   "instructions": 279484
   },
   "armv6-m/speed-auto/fannkuch-redux": {
-   "instructions": 2967692
+   "instructions": 2565884
   },
   "armv6-m/speed-auto/fourier-q15": {
-   "instructions": 2938723
+   "instructions": 2517091
   },
   "armv6-m/speed-auto/fourier-q31": {
-   "instructions": 7187307
+   "instructions": 2261251
   },
   "armv6-m/speed-auto/fractional-angle-f32": {
-   "instructions": 294015
+   "instructions": 292883
   },
   "armv6-m/speed-auto/fractional-angle-q15": {
-   "instructions": 141870
+   "instructions": 139252
   },
   "armv6-m/speed-auto/fractional-angle-q31": {
-   "instructions": 139853
+   "instructions": 135123
   },
   "armv6-m/speed-auto/fractional-f32": {
-   "instructions": 806458
+   "instructions": 800346
   },
   "armv6-m/speed-auto/fractional-q15": {
-   "instructions": 553427
+   "instructions": 471778
   },
   "armv6-m/speed-auto/fractional-q31": {
-   "instructions": 765667
+   "instructions": 643510
   },
   "armv6-m/speed-auto/fractional-sine-q15": {
-   "instructions": 78361
+   "instructions": 74858
   },
   "armv6-m/speed-auto/fractional-sine-q31": {
-   "instructions": 77016
+   "instructions": 71977
   },
   "armv6-m/speed-auto/library-float": {
-   "instructions": 334989
+   "instructions": 332365
   },
   "armv6-m/speed-auto/library-integer": {
-   "instructions": 425700
+   "instructions": 417156
   },
   "armv6-m/speed-auto/mandelbrot": {
-   "instructions": 45756908
+   "instructions": 45756628
   },
   "armv6-m/speed-auto/merge-sort": {
    "instructions": 4214
   },
   "armv6-m/speed-auto/sieve-of-eratosthenes": {
-   "instructions": 7013
+   "instructions": 6590
   },
   "armv6-m/speed-off/binary-search": {
    "instructions": 1021
   },
   "armv6-m/speed-off/cmp-siphash-vectors": {
-   "instructions": 279685
+   "instructions": 279490
   },
   "armv6-m/speed-off/fannkuch-redux": {
-   "instructions": 2967692
+   "instructions": 2565884
   },
   "armv6-m/speed-off/fourier-q15": {
-   "instructions": 2940013
+   "instructions": 2518381
   },
   "armv6-m/speed-off/fourier-q31": {
-   "instructions": 7188853
+   "instructions": 2262797
   },
   "armv6-m/speed-off/fractional-angle-f32": {
-   "instructions": 294143
+   "instructions": 293011
   },
   "armv6-m/speed-off/fractional-angle-q15": {
-   "instructions": 141934
+   "instructions": 139316
   },
   "armv6-m/speed-off/fractional-angle-q31": {
-   "instructions": 139981
+   "instructions": 135251
   },
   "armv6-m/speed-off/fractional-f32": {
-   "instructions": 807098
+   "instructions": 800986
   },
   "armv6-m/speed-off/fractional-q15": {
-   "instructions": 554395
+   "instructions": 472746
   },
   "armv6-m/speed-off/fractional-q31": {
-   "instructions": 766955
+   "instructions": 644798
   },
   "armv6-m/speed-off/fractional-sine-q15": {
-   "instructions": 78553
+   "instructions": 75050
   },
   "armv6-m/speed-off/fractional-sine-q31": {
-   "instructions": 77272
+   "instructions": 72233
   },
   "armv6-m/speed-off/library-float": {
-   "instructions": 335213
+   "instructions": 332589
   },
   "armv6-m/speed-off/library-integer": {
-   "instructions": 429080
+   "instructions": 420536
   },
   "armv6-m/speed-off/mandelbrot": {
-   "instructions": 45756908
+   "instructions": 45756628
   },
   "armv6-m/speed-off/merge-sort": {
    "instructions": 4214
   },
   "armv6-m/speed-off/sieve-of-eratosthenes": {
-   "instructions": 7013
+   "instructions": 6590
   },
   "armv7-m/none-all/binary-search": {
    "instructions": 2504
   },
   "armv7-m/none-all/cmp-siphash-vectors": {
-   "instructions": 836612
+   "instructions": 836420
   },
   "armv7-m/none-all/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv7-m/none-all/fourier-q15": {
    "instructions": 4881256
   },
   "armv7-m/none-all/fourier-q31": {
-   "instructions": 6304514
+   "instructions": 4676570
   },
   "armv7-m/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -510,7 +510,7 @@
    "instructions": 292360
   },
   "armv7-m/none-all/fractional-angle-q31": {
-   "instructions": 290349
+   "instructions": 285933
   },
   "armv7-m/none-all/fractional-f32": {
    "instructions": 1050394
@@ -519,43 +519,43 @@
    "instructions": 1200996
   },
   "armv7-m/none-all/fractional-q31": {
-   "instructions": 1636660
+   "instructions": 1541716
   },
   "armv7-m/none-all/fractional-sine-q15": {
    "instructions": 218110
   },
   "armv7-m/none-all/fractional-sine-q31": {
-   "instructions": 215486
+   "instructions": 212542
   },
   "armv7-m/none-all/library-float": {
-   "instructions": 373080
+   "instructions": 372328
   },
   "armv7-m/none-all/library-integer": {
    "instructions": 873351
   },
   "armv7-m/none-all/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv7-m/none-all/merge-sort": {
    "instructions": 9544
   },
   "armv7-m/none-all/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv7-m/none-auto/binary-search": {
    "instructions": 2504
   },
   "armv7-m/none-auto/cmp-siphash-vectors": {
-   "instructions": 836621
+   "instructions": 836429
   },
   "armv7-m/none-auto/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv7-m/none-auto/fourier-q15": {
    "instructions": 4881256
   },
   "armv7-m/none-auto/fourier-q31": {
-   "instructions": 6304514
+   "instructions": 4676570
   },
   "armv7-m/none-auto/fractional-angle-f32": {
    "instructions": 203696
@@ -564,7 +564,7 @@
    "instructions": 292360
   },
   "armv7-m/none-auto/fractional-angle-q31": {
-   "instructions": 290349
+   "instructions": 285933
   },
   "armv7-m/none-auto/fractional-f32": {
    "instructions": 1050394
@@ -573,43 +573,43 @@
    "instructions": 1200996
   },
   "armv7-m/none-auto/fractional-q31": {
-   "instructions": 1636660
+   "instructions": 1541716
   },
   "armv7-m/none-auto/fractional-sine-q15": {
    "instructions": 218110
   },
   "armv7-m/none-auto/fractional-sine-q31": {
-   "instructions": 215486
+   "instructions": 212542
   },
   "armv7-m/none-auto/library-float": {
-   "instructions": 373080
+   "instructions": 372328
   },
   "armv7-m/none-auto/library-integer": {
    "instructions": 875331
   },
   "armv7-m/none-auto/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv7-m/none-auto/merge-sort": {
    "instructions": 9544
   },
   "armv7-m/none-auto/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv7-m/none-off/binary-search": {
    "instructions": 2504
   },
   "armv7-m/none-off/cmp-siphash-vectors": {
-   "instructions": 836621
+   "instructions": 836429
   },
   "armv7-m/none-off/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv7-m/none-off/fourier-q15": {
    "instructions": 4882414
   },
   "armv7-m/none-off/fourier-q31": {
-   "instructions": 6305672
+   "instructions": 4677728
   },
   "armv7-m/none-off/fractional-angle-f32": {
    "instructions": 203888
@@ -618,7 +618,7 @@
    "instructions": 292552
   },
   "armv7-m/none-off/fractional-angle-q31": {
-   "instructions": 290541
+   "instructions": 286125
   },
   "armv7-m/none-off/fractional-f32": {
    "instructions": 1051354
@@ -627,367 +627,367 @@
    "instructions": 1201962
   },
   "armv7-m/none-off/fractional-q31": {
-   "instructions": 1637626
+   "instructions": 1542682
   },
   "armv7-m/none-off/fractional-sine-q15": {
    "instructions": 218302
   },
   "armv7-m/none-off/fractional-sine-q31": {
-   "instructions": 215678
+   "instructions": 212734
   },
   "armv7-m/none-off/library-float": {
-   "instructions": 373416
+   "instructions": 372664
   },
   "armv7-m/none-off/library-integer": {
    "instructions": 877224
   },
   "armv7-m/none-off/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv7-m/none-off/merge-sort": {
    "instructions": 9544
   },
   "armv7-m/none-off/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv7-m/size-all/binary-search": {
    "instructions": 966
   },
   "armv7-m/size-all/cmp-siphash-vectors": {
-   "instructions": 274069
+   "instructions": 273874
   },
   "armv7-m/size-all/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv7-m/size-all/fourier-q15": {
-   "instructions": 2331128
+   "instructions": 2281745
   },
   "armv7-m/size-all/fourier-q31": {
-   "instructions": 3453424
+   "instructions": 1717328
   },
   "armv7-m/size-all/fractional-angle-f32": {
-   "instructions": 156176
+   "instructions": 154788
   },
   "armv7-m/size-all/fractional-angle-q15": {
-   "instructions": 101808
+   "instructions": 102006
   },
   "armv7-m/size-all/fractional-angle-q31": {
-   "instructions": 98709
+   "instructions": 94299
   },
   "armv7-m/size-all/fractional-f32": {
-   "instructions": 475121
+   "instructions": 467981
   },
   "armv7-m/size-all/fractional-q15": {
-   "instructions": 441004
+   "instructions": 432421
   },
   "armv7-m/size-all/fractional-q31": {
-   "instructions": 593511
+   "instructions": 488344
   },
   "armv7-m/size-all/fractional-sine-q15": {
-   "instructions": 67298
+   "instructions": 65569
   },
   "armv7-m/size-all/fractional-sine-q31": {
-   "instructions": 64930
+   "instructions": 60129
   },
   "armv7-m/size-all/library-float": {
-   "instructions": 190825
+   "instructions": 187736
   },
   "armv7-m/size-all/library-integer": {
-   "instructions": 320027
+   "instructions": 309427
   },
   "armv7-m/size-all/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv7-m/size-all/merge-sort": {
    "instructions": 4141
   },
   "armv7-m/size-all/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv7-m/size-auto/binary-search": {
    "instructions": 966
   },
   "armv7-m/size-auto/cmp-siphash-vectors": {
-   "instructions": 274076
+   "instructions": 273881
   },
   "armv7-m/size-auto/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv7-m/size-auto/fourier-q15": {
-   "instructions": 2331128
+   "instructions": 2281745
   },
   "armv7-m/size-auto/fourier-q31": {
-   "instructions": 3453424
+   "instructions": 1717328
   },
   "armv7-m/size-auto/fractional-angle-f32": {
-   "instructions": 156176
+   "instructions": 154788
   },
   "armv7-m/size-auto/fractional-angle-q15": {
-   "instructions": 101808
+   "instructions": 102006
   },
   "armv7-m/size-auto/fractional-angle-q31": {
-   "instructions": 98709
+   "instructions": 94299
   },
   "armv7-m/size-auto/fractional-f32": {
-   "instructions": 475121
+   "instructions": 467981
   },
   "armv7-m/size-auto/fractional-q15": {
-   "instructions": 441004
+   "instructions": 432421
   },
   "armv7-m/size-auto/fractional-q31": {
-   "instructions": 593511
+   "instructions": 488344
   },
   "armv7-m/size-auto/fractional-sine-q15": {
-   "instructions": 67298
+   "instructions": 65569
   },
   "armv7-m/size-auto/fractional-sine-q31": {
-   "instructions": 64930
+   "instructions": 60129
   },
   "armv7-m/size-auto/library-float": {
-   "instructions": 190825
+   "instructions": 187736
   },
   "armv7-m/size-auto/library-integer": {
-   "instructions": 321347
+   "instructions": 310747
   },
   "armv7-m/size-auto/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv7-m/size-auto/merge-sort": {
    "instructions": 4141
   },
   "armv7-m/size-auto/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv7-m/size-off/binary-search": {
    "instructions": 966
   },
   "armv7-m/size-off/cmp-siphash-vectors": {
-   "instructions": 274076
+   "instructions": 273881
   },
   "armv7-m/size-off/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv7-m/size-off/fourier-q15": {
-   "instructions": 2332418
+   "instructions": 2283035
   },
   "armv7-m/size-off/fourier-q31": {
-   "instructions": 3454970
+   "instructions": 1718874
   },
   "armv7-m/size-off/fractional-angle-f32": {
-   "instructions": 156304
+   "instructions": 154916
   },
   "armv7-m/size-off/fractional-angle-q15": {
-   "instructions": 101872
+   "instructions": 102070
   },
   "armv7-m/size-off/fractional-angle-q31": {
-   "instructions": 98837
+   "instructions": 94427
   },
   "armv7-m/size-off/fractional-f32": {
-   "instructions": 475761
+   "instructions": 468621
   },
   "armv7-m/size-off/fractional-q15": {
-   "instructions": 441972
+   "instructions": 433389
   },
   "armv7-m/size-off/fractional-q31": {
-   "instructions": 594799
+   "instructions": 489632
   },
   "armv7-m/size-off/fractional-sine-q15": {
-   "instructions": 67490
+   "instructions": 65761
   },
   "armv7-m/size-off/fractional-sine-q31": {
-   "instructions": 65186
+   "instructions": 60385
   },
   "armv7-m/size-off/library-float": {
-   "instructions": 191049
+   "instructions": 187960
   },
   "armv7-m/size-off/library-integer": {
-   "instructions": 323669
+   "instructions": 313069
   },
   "armv7-m/size-off/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv7-m/size-off/merge-sort": {
    "instructions": 4141
   },
   "armv7-m/size-off/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv7-m/speed-all/binary-search": {
    "instructions": 974
   },
   "armv7-m/speed-all/cmp-siphash-vectors": {
-   "instructions": 265458
+   "instructions": 265263
   },
   "armv7-m/speed-all/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv7-m/speed-all/fourier-q15": {
-   "instructions": 2267442
+   "instructions": 1883403
   },
   "armv7-m/speed-all/fourier-q31": {
-   "instructions": 3401464
+   "instructions": 1621944
   },
   "armv7-m/speed-all/fractional-angle-f32": {
-   "instructions": 154858
+   "instructions": 154238
   },
   "armv7-m/speed-all/fractional-angle-q15": {
-   "instructions": 98967
+   "instructions": 97181
   },
   "armv7-m/speed-all/fractional-angle-q31": {
-   "instructions": 98556
+   "instructions": 94018
   },
   "armv7-m/speed-all/fractional-f32": {
-   "instructions": 468995
+   "instructions": 464939
   },
   "armv7-m/speed-all/fractional-q15": {
-   "instructions": 420167
+   "instructions": 359209
   },
   "armv7-m/speed-all/fractional-q31": {
-   "instructions": 582078
+   "instructions": 466241
   },
   "armv7-m/speed-all/fractional-sine-q15": {
-   "instructions": 64766
+   "instructions": 61990
   },
   "armv7-m/speed-all/fractional-sine-q31": {
-   "instructions": 63934
+   "instructions": 59430
   },
   "armv7-m/speed-all/library-float": {
-   "instructions": 188377
+   "instructions": 186664
   },
   "armv7-m/speed-all/library-integer": {
-   "instructions": 302128
+   "instructions": 297696
   },
   "armv7-m/speed-all/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv7-m/speed-all/merge-sort": {
    "instructions": 3907
   },
   "armv7-m/speed-all/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   },
   "armv7-m/speed-auto/binary-search": {
    "instructions": 974
   },
   "armv7-m/speed-auto/cmp-siphash-vectors": {
-   "instructions": 265458
+   "instructions": 265263
   },
   "armv7-m/speed-auto/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv7-m/speed-auto/fourier-q15": {
-   "instructions": 2267442
+   "instructions": 1883403
   },
   "armv7-m/speed-auto/fourier-q31": {
-   "instructions": 3401464
+   "instructions": 1621944
   },
   "armv7-m/speed-auto/fractional-angle-f32": {
-   "instructions": 154858
+   "instructions": 154238
   },
   "armv7-m/speed-auto/fractional-angle-q15": {
-   "instructions": 98967
+   "instructions": 97181
   },
   "armv7-m/speed-auto/fractional-angle-q31": {
-   "instructions": 98556
+   "instructions": 94018
   },
   "armv7-m/speed-auto/fractional-f32": {
-   "instructions": 468995
+   "instructions": 464939
   },
   "armv7-m/speed-auto/fractional-q15": {
-   "instructions": 420167
+   "instructions": 359209
   },
   "armv7-m/speed-auto/fractional-q31": {
-   "instructions": 582078
+   "instructions": 466241
   },
   "armv7-m/speed-auto/fractional-sine-q15": {
-   "instructions": 64766
+   "instructions": 61990
   },
   "armv7-m/speed-auto/fractional-sine-q31": {
-   "instructions": 63934
+   "instructions": 59430
   },
   "armv7-m/speed-auto/library-float": {
-   "instructions": 188377
+   "instructions": 186664
   },
   "armv7-m/speed-auto/library-integer": {
-   "instructions": 302128
+   "instructions": 297696
   },
   "armv7-m/speed-auto/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv7-m/speed-auto/merge-sort": {
    "instructions": 3907
   },
   "armv7-m/speed-auto/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   },
   "armv7-m/speed-off/binary-search": {
    "instructions": 974
   },
   "armv7-m/speed-off/cmp-siphash-vectors": {
-   "instructions": 265465
+   "instructions": 265270
   },
   "armv7-m/speed-off/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv7-m/speed-off/fourier-q15": {
-   "instructions": 2268730
+   "instructions": 1884691
   },
   "armv7-m/speed-off/fourier-q31": {
-   "instructions": 3403008
+   "instructions": 1623488
   },
   "armv7-m/speed-off/fractional-angle-f32": {
-   "instructions": 154986
+   "instructions": 154366
   },
   "armv7-m/speed-off/fractional-angle-q15": {
-   "instructions": 99543
+   "instructions": 97757
   },
   "armv7-m/speed-off/fractional-angle-q31": {
-   "instructions": 99196
+   "instructions": 94658
   },
   "armv7-m/speed-off/fractional-f32": {
-   "instructions": 469635
+   "instructions": 465579
   },
   "armv7-m/speed-off/fractional-q15": {
-   "instructions": 421136
+   "instructions": 360178
   },
   "armv7-m/speed-off/fractional-q31": {
-   "instructions": 583367
+   "instructions": 467530
   },
   "armv7-m/speed-off/fractional-sine-q15": {
-   "instructions": 64958
+   "instructions": 62182
   },
   "armv7-m/speed-off/fractional-sine-q31": {
-   "instructions": 64190
+   "instructions": 59686
   },
   "armv7-m/speed-off/library-float": {
-   "instructions": 188601
+   "instructions": 186888
   },
   "armv7-m/speed-off/library-integer": {
-   "instructions": 305937
+   "instructions": 301505
   },
   "armv7-m/speed-off/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv7-m/speed-off/merge-sort": {
    "instructions": 3907
   },
   "armv7-m/speed-off/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   },
   "armv7e-m+fpv5-d16/none-all/binary-search": {
    "instructions": 2556
   },
   "armv7e-m+fpv5-d16/none-all/cmp-siphash-vectors": {
-   "instructions": 836664
+   "instructions": 836472
   },
   "armv7e-m+fpv5-d16/none-all/fannkuch-redux": {
-   "instructions": 7889227
+   "instructions": 7450403
   },
   "armv7e-m+fpv5-d16/none-all/fourier-q15": {
    "instructions": 4881308
   },
   "armv7e-m+fpv5-d16/none-all/fourier-q31": {
-   "instructions": 6329686
+   "instructions": 4678150
   },
   "armv7e-m+fpv5-d16/none-all/fractional-angle-f32": {
    "instructions": 130600
@@ -996,7 +996,7 @@
    "instructions": 292476
   },
   "armv7e-m+fpv5-d16/none-all/fractional-angle-q31": {
-   "instructions": 290585
+   "instructions": 286169
   },
   "armv7e-m+fpv5-d16/none-all/fractional-f32": {
    "instructions": 337745
@@ -1005,43 +1005,43 @@
    "instructions": 1201176
   },
   "armv7e-m+fpv5-d16/none-all/fractional-q31": {
-   "instructions": 1636968
+   "instructions": 1542024
   },
   "armv7e-m+fpv5-d16/none-all/fractional-sine-q15": {
    "instructions": 218162
   },
   "armv7e-m+fpv5-d16/none-all/fractional-sine-q31": {
-   "instructions": 215538
+   "instructions": 212594
   },
   "armv7e-m+fpv5-d16/none-all/library-float": {
-   "instructions": 158449
+   "instructions": 157697
   },
   "armv7e-m+fpv5-d16/none-all/library-integer": {
    "instructions": 873403
   },
   "armv7e-m+fpv5-d16/none-all/mandelbrot": {
-   "instructions": 6616058
+   "instructions": 6616034
   },
   "armv7e-m+fpv5-d16/none-all/merge-sort": {
    "instructions": 9596
   },
   "armv7e-m+fpv5-d16/none-all/sieve-of-eratosthenes": {
-   "instructions": 20207
+   "instructions": 19901
   },
   "armv7e-m+fpv5-d16/none-auto/binary-search": {
    "instructions": 2556
   },
   "armv7e-m+fpv5-d16/none-auto/cmp-siphash-vectors": {
-   "instructions": 836673
+   "instructions": 836481
   },
   "armv7e-m+fpv5-d16/none-auto/fannkuch-redux": {
-   "instructions": 7889227
+   "instructions": 7450403
   },
   "armv7e-m+fpv5-d16/none-auto/fourier-q15": {
    "instructions": 4881308
   },
   "armv7e-m+fpv5-d16/none-auto/fourier-q31": {
-   "instructions": 6329686
+   "instructions": 4678150
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-angle-f32": {
    "instructions": 130600
@@ -1050,7 +1050,7 @@
    "instructions": 292476
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-angle-q31": {
-   "instructions": 290585
+   "instructions": 286169
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-f32": {
    "instructions": 337745
@@ -1059,43 +1059,43 @@
    "instructions": 1201176
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-q31": {
-   "instructions": 1636968
+   "instructions": 1542024
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-sine-q15": {
    "instructions": 218162
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-sine-q31": {
-   "instructions": 215538
+   "instructions": 212594
   },
   "armv7e-m+fpv5-d16/none-auto/library-float": {
-   "instructions": 158449
+   "instructions": 157697
   },
   "armv7e-m+fpv5-d16/none-auto/library-integer": {
    "instructions": 875383
   },
   "armv7e-m+fpv5-d16/none-auto/mandelbrot": {
-   "instructions": 6616058
+   "instructions": 6616034
   },
   "armv7e-m+fpv5-d16/none-auto/merge-sort": {
    "instructions": 9596
   },
   "armv7e-m+fpv5-d16/none-auto/sieve-of-eratosthenes": {
-   "instructions": 20207
+   "instructions": 19901
   },
   "armv7e-m+fpv5-d16/none-off/binary-search": {
    "instructions": 2556
   },
   "armv7e-m+fpv5-d16/none-off/cmp-siphash-vectors": {
-   "instructions": 836673
+   "instructions": 836481
   },
   "armv7e-m+fpv5-d16/none-off/fannkuch-redux": {
-   "instructions": 7889227
+   "instructions": 7450403
   },
   "armv7e-m+fpv5-d16/none-off/fourier-q15": {
    "instructions": 4882466
   },
   "armv7e-m+fpv5-d16/none-off/fourier-q31": {
-   "instructions": 6330844
+   "instructions": 4679308
   },
   "armv7e-m+fpv5-d16/none-off/fractional-angle-f32": {
    "instructions": 130792
@@ -1104,7 +1104,7 @@
    "instructions": 292668
   },
   "armv7e-m+fpv5-d16/none-off/fractional-angle-q31": {
-   "instructions": 290777
+   "instructions": 286361
   },
   "armv7e-m+fpv5-d16/none-off/fractional-f32": {
    "instructions": 338705
@@ -1113,367 +1113,367 @@
    "instructions": 1202142
   },
   "armv7e-m+fpv5-d16/none-off/fractional-q31": {
-   "instructions": 1637934
+   "instructions": 1542990
   },
   "armv7e-m+fpv5-d16/none-off/fractional-sine-q15": {
    "instructions": 218354
   },
   "armv7e-m+fpv5-d16/none-off/fractional-sine-q31": {
-   "instructions": 215730
+   "instructions": 212786
   },
   "armv7e-m+fpv5-d16/none-off/library-float": {
-   "instructions": 158785
+   "instructions": 158033
   },
   "armv7e-m+fpv5-d16/none-off/library-integer": {
    "instructions": 877276
   },
   "armv7e-m+fpv5-d16/none-off/mandelbrot": {
-   "instructions": 6616058
+   "instructions": 6616034
   },
   "armv7e-m+fpv5-d16/none-off/merge-sort": {
    "instructions": 9596
   },
   "armv7e-m+fpv5-d16/none-off/sieve-of-eratosthenes": {
-   "instructions": 20207
+   "instructions": 19901
   },
   "armv7e-m+fpv5-d16/size-all/binary-search": {
    "instructions": 1018
   },
   "armv7e-m+fpv5-d16/size-all/cmp-siphash-vectors": {
-   "instructions": 274121
+   "instructions": 273926
   },
   "armv7e-m+fpv5-d16/size-all/fannkuch-redux": {
-   "instructions": 2711619
+   "instructions": 2309811
   },
   "armv7e-m+fpv5-d16/size-all/fourier-q15": {
-   "instructions": 2331180
+   "instructions": 2281797
   },
   "armv7e-m+fpv5-d16/size-all/fourier-q31": {
-   "instructions": 3478212
+   "instructions": 1717508
   },
   "armv7e-m+fpv5-d16/size-all/fractional-angle-f32": {
-   "instructions": 53802
+   "instructions": 52414
   },
   "armv7e-m+fpv5-d16/size-all/fractional-angle-q15": {
-   "instructions": 101924
+   "instructions": 102122
   },
   "armv7e-m+fpv5-d16/size-all/fractional-angle-q31": {
-   "instructions": 98945
+   "instructions": 94535
   },
   "armv7e-m+fpv5-d16/size-all/fractional-f32": {
-   "instructions": 115387
+   "instructions": 108311
   },
   "armv7e-m+fpv5-d16/size-all/fractional-q15": {
-   "instructions": 441184
+   "instructions": 432601
   },
   "armv7e-m+fpv5-d16/size-all/fractional-q31": {
-   "instructions": 593819
+   "instructions": 488652
   },
   "armv7e-m+fpv5-d16/size-all/fractional-sine-q15": {
-   "instructions": 67350
+   "instructions": 65621
   },
   "armv7e-m+fpv5-d16/size-all/fractional-sine-q31": {
-   "instructions": 64982
+   "instructions": 60181
   },
   "armv7e-m+fpv5-d16/size-all/library-float": {
-   "instructions": 55488
+   "instructions": 52432
   },
   "armv7e-m+fpv5-d16/size-all/library-integer": {
-   "instructions": 320079
+   "instructions": 309479
   },
   "armv7e-m+fpv5-d16/size-all/mandelbrot": {
-   "instructions": 622605
+   "instructions": 622325
   },
   "armv7e-m+fpv5-d16/size-all/merge-sort": {
    "instructions": 4193
   },
   "armv7e-m+fpv5-d16/size-all/sieve-of-eratosthenes": {
-   "instructions": 8214
+   "instructions": 7908
   },
   "armv7e-m+fpv5-d16/size-auto/binary-search": {
    "instructions": 1018
   },
   "armv7e-m+fpv5-d16/size-auto/cmp-siphash-vectors": {
-   "instructions": 274128
+   "instructions": 273933
   },
   "armv7e-m+fpv5-d16/size-auto/fannkuch-redux": {
-   "instructions": 2711619
+   "instructions": 2309811
   },
   "armv7e-m+fpv5-d16/size-auto/fourier-q15": {
-   "instructions": 2331180
+   "instructions": 2281797
   },
   "armv7e-m+fpv5-d16/size-auto/fourier-q31": {
-   "instructions": 3478212
+   "instructions": 1717508
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-angle-f32": {
-   "instructions": 53802
+   "instructions": 52414
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-angle-q15": {
-   "instructions": 101924
+   "instructions": 102122
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-angle-q31": {
-   "instructions": 98945
+   "instructions": 94535
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-f32": {
-   "instructions": 115387
+   "instructions": 108311
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-q15": {
-   "instructions": 441184
+   "instructions": 432601
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-q31": {
-   "instructions": 593819
+   "instructions": 488652
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-sine-q15": {
-   "instructions": 67350
+   "instructions": 65621
   },
   "armv7e-m+fpv5-d16/size-auto/fractional-sine-q31": {
-   "instructions": 64982
+   "instructions": 60181
   },
   "armv7e-m+fpv5-d16/size-auto/library-float": {
-   "instructions": 55488
+   "instructions": 52432
   },
   "armv7e-m+fpv5-d16/size-auto/library-integer": {
-   "instructions": 321399
+   "instructions": 310799
   },
   "armv7e-m+fpv5-d16/size-auto/mandelbrot": {
-   "instructions": 622605
+   "instructions": 622325
   },
   "armv7e-m+fpv5-d16/size-auto/merge-sort": {
    "instructions": 4193
   },
   "armv7e-m+fpv5-d16/size-auto/sieve-of-eratosthenes": {
-   "instructions": 8214
+   "instructions": 7908
   },
   "armv7e-m+fpv5-d16/size-off/binary-search": {
    "instructions": 1018
   },
   "armv7e-m+fpv5-d16/size-off/cmp-siphash-vectors": {
-   "instructions": 274128
+   "instructions": 273933
   },
   "armv7e-m+fpv5-d16/size-off/fannkuch-redux": {
-   "instructions": 2711619
+   "instructions": 2309811
   },
   "armv7e-m+fpv5-d16/size-off/fourier-q15": {
-   "instructions": 2332470
+   "instructions": 2283087
   },
   "armv7e-m+fpv5-d16/size-off/fourier-q31": {
-   "instructions": 3479758
+   "instructions": 1719054
   },
   "armv7e-m+fpv5-d16/size-off/fractional-angle-f32": {
-   "instructions": 54058
+   "instructions": 52670
   },
   "armv7e-m+fpv5-d16/size-off/fractional-angle-q15": {
-   "instructions": 101988
+   "instructions": 102186
   },
   "armv7e-m+fpv5-d16/size-off/fractional-angle-q31": {
-   "instructions": 99073
+   "instructions": 94663
   },
   "armv7e-m+fpv5-d16/size-off/fractional-f32": {
-   "instructions": 116667
+   "instructions": 109591
   },
   "armv7e-m+fpv5-d16/size-off/fractional-q15": {
-   "instructions": 442152
+   "instructions": 433569
   },
   "armv7e-m+fpv5-d16/size-off/fractional-q31": {
-   "instructions": 595107
+   "instructions": 489940
   },
   "armv7e-m+fpv5-d16/size-off/fractional-sine-q15": {
-   "instructions": 67542
+   "instructions": 65813
   },
   "armv7e-m+fpv5-d16/size-off/fractional-sine-q31": {
-   "instructions": 65238
+   "instructions": 60437
   },
   "armv7e-m+fpv5-d16/size-off/library-float": {
-   "instructions": 55936
+   "instructions": 52880
   },
   "armv7e-m+fpv5-d16/size-off/library-integer": {
-   "instructions": 323721
+   "instructions": 313121
   },
   "armv7e-m+fpv5-d16/size-off/mandelbrot": {
-   "instructions": 622605
+   "instructions": 622325
   },
   "armv7e-m+fpv5-d16/size-off/merge-sort": {
    "instructions": 4193
   },
   "armv7e-m+fpv5-d16/size-off/sieve-of-eratosthenes": {
-   "instructions": 8214
+   "instructions": 7908
   },
   "armv7e-m+fpv5-d16/speed-all/binary-search": {
    "instructions": 1026
   },
   "armv7e-m+fpv5-d16/speed-all/cmp-siphash-vectors": {
-   "instructions": 265510
+   "instructions": 265315
   },
   "armv7e-m+fpv5-d16/speed-all/fannkuch-redux": {
-   "instructions": 2579515
+   "instructions": 2177707
   },
   "armv7e-m+fpv5-d16/speed-all/fourier-q15": {
-   "instructions": 2267494
+   "instructions": 1883455
   },
   "armv7e-m+fpv5-d16/speed-all/fourier-q31": {
-   "instructions": 3426252
+   "instructions": 1622124
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-angle-f32": {
-   "instructions": 53313
+   "instructions": 52693
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-angle-q15": {
-   "instructions": 99083
+   "instructions": 97297
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-angle-q31": {
-   "instructions": 98792
+   "instructions": 94254
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-f32": {
-   "instructions": 110965
+   "instructions": 107036
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-q15": {
-   "instructions": 420347
+   "instructions": 359389
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-q31": {
-   "instructions": 582386
+   "instructions": 466549
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-sine-q15": {
-   "instructions": 64818
+   "instructions": 62042
   },
   "armv7e-m+fpv5-d16/speed-all/fractional-sine-q31": {
-   "instructions": 63986
+   "instructions": 59482
   },
   "armv7e-m+fpv5-d16/speed-all/library-float": {
-   "instructions": 53226
+   "instructions": 51483
   },
   "armv7e-m+fpv5-d16/speed-all/library-integer": {
-   "instructions": 302180
+   "instructions": 297748
   },
   "armv7e-m+fpv5-d16/speed-all/mandelbrot": {
-   "instructions": 541893
+   "instructions": 541613
   },
   "armv7e-m+fpv5-d16/speed-all/merge-sort": {
    "instructions": 3959
   },
   "armv7e-m+fpv5-d16/speed-all/sieve-of-eratosthenes": {
-   "instructions": 5479
+   "instructions": 5057
   },
   "armv7e-m+fpv5-d16/speed-auto/binary-search": {
    "instructions": 1026
   },
   "armv7e-m+fpv5-d16/speed-auto/cmp-siphash-vectors": {
-   "instructions": 265510
+   "instructions": 265315
   },
   "armv7e-m+fpv5-d16/speed-auto/fannkuch-redux": {
-   "instructions": 2579515
+   "instructions": 2177707
   },
   "armv7e-m+fpv5-d16/speed-auto/fourier-q15": {
-   "instructions": 2267494
+   "instructions": 1883455
   },
   "armv7e-m+fpv5-d16/speed-auto/fourier-q31": {
-   "instructions": 3426252
+   "instructions": 1622124
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-angle-f32": {
-   "instructions": 53313
+   "instructions": 52693
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-angle-q15": {
-   "instructions": 99083
+   "instructions": 97297
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-angle-q31": {
-   "instructions": 98792
+   "instructions": 94254
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-f32": {
-   "instructions": 110965
+   "instructions": 107036
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-q15": {
-   "instructions": 420347
+   "instructions": 359389
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-q31": {
-   "instructions": 582386
+   "instructions": 466549
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-sine-q15": {
-   "instructions": 64818
+   "instructions": 62042
   },
   "armv7e-m+fpv5-d16/speed-auto/fractional-sine-q31": {
-   "instructions": 63986
+   "instructions": 59482
   },
   "armv7e-m+fpv5-d16/speed-auto/library-float": {
-   "instructions": 53226
+   "instructions": 51483
   },
   "armv7e-m+fpv5-d16/speed-auto/library-integer": {
-   "instructions": 302180
+   "instructions": 297748
   },
   "armv7e-m+fpv5-d16/speed-auto/mandelbrot": {
-   "instructions": 541893
+   "instructions": 541613
   },
   "armv7e-m+fpv5-d16/speed-auto/merge-sort": {
    "instructions": 3959
   },
   "armv7e-m+fpv5-d16/speed-auto/sieve-of-eratosthenes": {
-   "instructions": 5479
+   "instructions": 5057
   },
   "armv7e-m+fpv5-d16/speed-off/binary-search": {
    "instructions": 1026
   },
   "armv7e-m+fpv5-d16/speed-off/cmp-siphash-vectors": {
-   "instructions": 265517
+   "instructions": 265322
   },
   "armv7e-m+fpv5-d16/speed-off/fannkuch-redux": {
-   "instructions": 2579515
+   "instructions": 2177707
   },
   "armv7e-m+fpv5-d16/speed-off/fourier-q15": {
-   "instructions": 2268782
+   "instructions": 1884743
   },
   "armv7e-m+fpv5-d16/speed-off/fourier-q31": {
-   "instructions": 3427796
+   "instructions": 1623668
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-angle-f32": {
-   "instructions": 53569
+   "instructions": 52949
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-angle-q15": {
-   "instructions": 99659
+   "instructions": 97873
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-angle-q31": {
-   "instructions": 99432
+   "instructions": 94894
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-f32": {
-   "instructions": 112245
+   "instructions": 108316
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-q15": {
-   "instructions": 421316
+   "instructions": 360358
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-q31": {
-   "instructions": 583675
+   "instructions": 467838
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-sine-q15": {
-   "instructions": 65010
+   "instructions": 62234
   },
   "armv7e-m+fpv5-d16/speed-off/fractional-sine-q31": {
-   "instructions": 64242
+   "instructions": 59738
   },
   "armv7e-m+fpv5-d16/speed-off/library-float": {
-   "instructions": 53674
+   "instructions": 51931
   },
   "armv7e-m+fpv5-d16/speed-off/library-integer": {
-   "instructions": 305989
+   "instructions": 301557
   },
   "armv7e-m+fpv5-d16/speed-off/mandelbrot": {
-   "instructions": 541893
+   "instructions": 541613
   },
   "armv7e-m+fpv5-d16/speed-off/merge-sort": {
    "instructions": 3959
   },
   "armv7e-m+fpv5-d16/speed-off/sieve-of-eratosthenes": {
-   "instructions": 5479
+   "instructions": 5057
   },
   "armv8-m.main/none-all/binary-search": {
    "instructions": 2504
   },
   "armv8-m.main/none-all/cmp-siphash-vectors": {
-   "instructions": 836612
+   "instructions": 836420
   },
   "armv8-m.main/none-all/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv8-m.main/none-all/fourier-q15": {
    "instructions": 4881256
   },
   "armv8-m.main/none-all/fourier-q31": {
-   "instructions": 6318568
+   "instructions": 4677440
   },
   "armv8-m.main/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -1482,7 +1482,7 @@
    "instructions": 292428
   },
   "armv8-m.main/none-all/fractional-angle-q31": {
-   "instructions": 290417
+   "instructions": 286001
   },
   "armv8-m.main/none-all/fractional-f32": {
    "instructions": 1050394
@@ -1491,43 +1491,43 @@
    "instructions": 1201060
   },
   "armv8-m.main/none-all/fractional-q31": {
-   "instructions": 1636788
+   "instructions": 1541844
   },
   "armv8-m.main/none-all/fractional-sine-q15": {
    "instructions": 218110
   },
   "armv8-m.main/none-all/fractional-sine-q31": {
-   "instructions": 215486
+   "instructions": 212542
   },
   "armv8-m.main/none-all/library-float": {
-   "instructions": 373080
+   "instructions": 372328
   },
   "armv8-m.main/none-all/library-integer": {
    "instructions": 873351
   },
   "armv8-m.main/none-all/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv8-m.main/none-all/merge-sort": {
    "instructions": 9544
   },
   "armv8-m.main/none-all/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv8-m.main/none-auto/binary-search": {
    "instructions": 2504
   },
   "armv8-m.main/none-auto/cmp-siphash-vectors": {
-   "instructions": 836621
+   "instructions": 836429
   },
   "armv8-m.main/none-auto/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv8-m.main/none-auto/fourier-q15": {
    "instructions": 4881256
   },
   "armv8-m.main/none-auto/fourier-q31": {
-   "instructions": 6318568
+   "instructions": 4677440
   },
   "armv8-m.main/none-auto/fractional-angle-f32": {
    "instructions": 203696
@@ -1536,7 +1536,7 @@
    "instructions": 292428
   },
   "armv8-m.main/none-auto/fractional-angle-q31": {
-   "instructions": 290417
+   "instructions": 286001
   },
   "armv8-m.main/none-auto/fractional-f32": {
    "instructions": 1050394
@@ -1545,43 +1545,43 @@
    "instructions": 1201060
   },
   "armv8-m.main/none-auto/fractional-q31": {
-   "instructions": 1636788
+   "instructions": 1541844
   },
   "armv8-m.main/none-auto/fractional-sine-q15": {
    "instructions": 218110
   },
   "armv8-m.main/none-auto/fractional-sine-q31": {
-   "instructions": 215486
+   "instructions": 212542
   },
   "armv8-m.main/none-auto/library-float": {
-   "instructions": 373080
+   "instructions": 372328
   },
   "armv8-m.main/none-auto/library-integer": {
    "instructions": 875331
   },
   "armv8-m.main/none-auto/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv8-m.main/none-auto/merge-sort": {
    "instructions": 9544
   },
   "armv8-m.main/none-auto/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv8-m.main/none-off/binary-search": {
    "instructions": 2504
   },
   "armv8-m.main/none-off/cmp-siphash-vectors": {
-   "instructions": 836621
+   "instructions": 836429
   },
   "armv8-m.main/none-off/fannkuch-redux": {
-   "instructions": 7889175
+   "instructions": 7450351
   },
   "armv8-m.main/none-off/fourier-q15": {
    "instructions": 4882414
   },
   "armv8-m.main/none-off/fourier-q31": {
-   "instructions": 6319726
+   "instructions": 4678598
   },
   "armv8-m.main/none-off/fractional-angle-f32": {
    "instructions": 203888
@@ -1590,7 +1590,7 @@
    "instructions": 292620
   },
   "armv8-m.main/none-off/fractional-angle-q31": {
-   "instructions": 290609
+   "instructions": 286193
   },
   "armv8-m.main/none-off/fractional-f32": {
    "instructions": 1051354
@@ -1599,352 +1599,352 @@
    "instructions": 1202026
   },
   "armv8-m.main/none-off/fractional-q31": {
-   "instructions": 1637754
+   "instructions": 1542810
   },
   "armv8-m.main/none-off/fractional-sine-q15": {
    "instructions": 218302
   },
   "armv8-m.main/none-off/fractional-sine-q31": {
-   "instructions": 215678
+   "instructions": 212734
   },
   "armv8-m.main/none-off/library-float": {
-   "instructions": 373416
+   "instructions": 372664
   },
   "armv8-m.main/none-off/library-integer": {
    "instructions": 877224
   },
   "armv8-m.main/none-off/mandelbrot": {
-   "instructions": 18267788
+   "instructions": 18267764
   },
   "armv8-m.main/none-off/merge-sort": {
    "instructions": 9544
   },
   "armv8-m.main/none-off/sieve-of-eratosthenes": {
-   "instructions": 20155
+   "instructions": 19849
   },
   "armv8-m.main/size-all/binary-search": {
    "instructions": 966
   },
   "armv8-m.main/size-all/cmp-siphash-vectors": {
-   "instructions": 274069
+   "instructions": 273874
   },
   "armv8-m.main/size-all/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv8-m.main/size-all/fourier-q15": {
-   "instructions": 2331128
+   "instructions": 2281745
   },
   "armv8-m.main/size-all/fourier-q31": {
-   "instructions": 3467350
+   "instructions": 1717456
   },
   "armv8-m.main/size-all/fractional-angle-f32": {
-   "instructions": 156176
+   "instructions": 154788
   },
   "armv8-m.main/size-all/fractional-angle-q15": {
-   "instructions": 101876
+   "instructions": 102074
   },
   "armv8-m.main/size-all/fractional-angle-q31": {
-   "instructions": 98777
+   "instructions": 94367
   },
   "armv8-m.main/size-all/fractional-f32": {
-   "instructions": 475121
+   "instructions": 467981
   },
   "armv8-m.main/size-all/fractional-q15": {
-   "instructions": 441068
+   "instructions": 432485
   },
   "armv8-m.main/size-all/fractional-q31": {
-   "instructions": 593639
+   "instructions": 488472
   },
   "armv8-m.main/size-all/fractional-sine-q15": {
-   "instructions": 67298
+   "instructions": 65569
   },
   "armv8-m.main/size-all/fractional-sine-q31": {
-   "instructions": 64930
+   "instructions": 60129
   },
   "armv8-m.main/size-all/library-float": {
-   "instructions": 190825
+   "instructions": 187736
   },
   "armv8-m.main/size-all/library-integer": {
-   "instructions": 320027
+   "instructions": 309427
   },
   "armv8-m.main/size-all/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv8-m.main/size-all/merge-sort": {
    "instructions": 4141
   },
   "armv8-m.main/size-all/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv8-m.main/size-auto/binary-search": {
    "instructions": 966
   },
   "armv8-m.main/size-auto/cmp-siphash-vectors": {
-   "instructions": 274076
+   "instructions": 273881
   },
   "armv8-m.main/size-auto/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv8-m.main/size-auto/fourier-q15": {
-   "instructions": 2331128
+   "instructions": 2281745
   },
   "armv8-m.main/size-auto/fourier-q31": {
-   "instructions": 3467350
+   "instructions": 1717456
   },
   "armv8-m.main/size-auto/fractional-angle-f32": {
-   "instructions": 156176
+   "instructions": 154788
   },
   "armv8-m.main/size-auto/fractional-angle-q15": {
-   "instructions": 101876
+   "instructions": 102074
   },
   "armv8-m.main/size-auto/fractional-angle-q31": {
-   "instructions": 98777
+   "instructions": 94367
   },
   "armv8-m.main/size-auto/fractional-f32": {
-   "instructions": 475121
+   "instructions": 467981
   },
   "armv8-m.main/size-auto/fractional-q15": {
-   "instructions": 441068
+   "instructions": 432485
   },
   "armv8-m.main/size-auto/fractional-q31": {
-   "instructions": 593639
+   "instructions": 488472
   },
   "armv8-m.main/size-auto/fractional-sine-q15": {
-   "instructions": 67298
+   "instructions": 65569
   },
   "armv8-m.main/size-auto/fractional-sine-q31": {
-   "instructions": 64930
+   "instructions": 60129
   },
   "armv8-m.main/size-auto/library-float": {
-   "instructions": 190825
+   "instructions": 187736
   },
   "armv8-m.main/size-auto/library-integer": {
-   "instructions": 321347
+   "instructions": 310747
   },
   "armv8-m.main/size-auto/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv8-m.main/size-auto/merge-sort": {
    "instructions": 4141
   },
   "armv8-m.main/size-auto/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv8-m.main/size-off/binary-search": {
    "instructions": 966
   },
   "armv8-m.main/size-off/cmp-siphash-vectors": {
-   "instructions": 274076
+   "instructions": 273881
   },
   "armv8-m.main/size-off/fannkuch-redux": {
-   "instructions": 2711567
+   "instructions": 2309759
   },
   "armv8-m.main/size-off/fourier-q15": {
-   "instructions": 2332418
+   "instructions": 2283035
   },
   "armv8-m.main/size-off/fourier-q31": {
-   "instructions": 3468896
+   "instructions": 1719002
   },
   "armv8-m.main/size-off/fractional-angle-f32": {
-   "instructions": 156304
+   "instructions": 154916
   },
   "armv8-m.main/size-off/fractional-angle-q15": {
-   "instructions": 101940
+   "instructions": 102138
   },
   "armv8-m.main/size-off/fractional-angle-q31": {
-   "instructions": 98905
+   "instructions": 94495
   },
   "armv8-m.main/size-off/fractional-f32": {
-   "instructions": 475761
+   "instructions": 468621
   },
   "armv8-m.main/size-off/fractional-q15": {
-   "instructions": 442036
+   "instructions": 433453
   },
   "armv8-m.main/size-off/fractional-q31": {
-   "instructions": 594927
+   "instructions": 489760
   },
   "armv8-m.main/size-off/fractional-sine-q15": {
-   "instructions": 67490
+   "instructions": 65761
   },
   "armv8-m.main/size-off/fractional-sine-q31": {
-   "instructions": 65186
+   "instructions": 60385
   },
   "armv8-m.main/size-off/library-float": {
-   "instructions": 191049
+   "instructions": 187960
   },
   "armv8-m.main/size-off/library-integer": {
-   "instructions": 323669
+   "instructions": 313069
   },
   "armv8-m.main/size-off/mandelbrot": {
-   "instructions": 15362993
+   "instructions": 15362713
   },
   "armv8-m.main/size-off/merge-sort": {
    "instructions": 4141
   },
   "armv8-m.main/size-off/sieve-of-eratosthenes": {
-   "instructions": 8162
+   "instructions": 7856
   },
   "armv8-m.main/speed-all/binary-search": {
    "instructions": 974
   },
   "armv8-m.main/speed-all/cmp-siphash-vectors": {
-   "instructions": 265458
+   "instructions": 265263
   },
   "armv8-m.main/speed-all/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv8-m.main/speed-all/fourier-q15": {
-   "instructions": 2267442
+   "instructions": 1883403
   },
   "armv8-m.main/speed-all/fourier-q31": {
-   "instructions": 3415390
+   "instructions": 1622072
   },
   "armv8-m.main/speed-all/fractional-angle-f32": {
-   "instructions": 154858
+   "instructions": 154238
   },
   "armv8-m.main/speed-all/fractional-angle-q15": {
-   "instructions": 99035
+   "instructions": 97249
   },
   "armv8-m.main/speed-all/fractional-angle-q31": {
-   "instructions": 98624
+   "instructions": 94086
   },
   "armv8-m.main/speed-all/fractional-f32": {
-   "instructions": 468995
+   "instructions": 464939
   },
   "armv8-m.main/speed-all/fractional-q15": {
-   "instructions": 420231
+   "instructions": 359273
   },
   "armv8-m.main/speed-all/fractional-q31": {
-   "instructions": 582206
+   "instructions": 466369
   },
   "armv8-m.main/speed-all/fractional-sine-q15": {
-   "instructions": 64766
+   "instructions": 61990
   },
   "armv8-m.main/speed-all/fractional-sine-q31": {
-   "instructions": 63934
+   "instructions": 59430
   },
   "armv8-m.main/speed-all/library-float": {
-   "instructions": 188377
+   "instructions": 186664
   },
   "armv8-m.main/speed-all/library-integer": {
-   "instructions": 302128
+   "instructions": 297696
   },
   "armv8-m.main/speed-all/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv8-m.main/speed-all/merge-sort": {
    "instructions": 3907
   },
   "armv8-m.main/speed-all/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   },
   "armv8-m.main/speed-auto/binary-search": {
    "instructions": 974
   },
   "armv8-m.main/speed-auto/cmp-siphash-vectors": {
-   "instructions": 265458
+   "instructions": 265263
   },
   "armv8-m.main/speed-auto/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv8-m.main/speed-auto/fourier-q15": {
-   "instructions": 2267442
+   "instructions": 1883403
   },
   "armv8-m.main/speed-auto/fourier-q31": {
-   "instructions": 3415390
+   "instructions": 1622072
   },
   "armv8-m.main/speed-auto/fractional-angle-f32": {
-   "instructions": 154858
+   "instructions": 154238
   },
   "armv8-m.main/speed-auto/fractional-angle-q15": {
-   "instructions": 99035
+   "instructions": 97249
   },
   "armv8-m.main/speed-auto/fractional-angle-q31": {
-   "instructions": 98624
+   "instructions": 94086
   },
   "armv8-m.main/speed-auto/fractional-f32": {
-   "instructions": 468995
+   "instructions": 464939
   },
   "armv8-m.main/speed-auto/fractional-q15": {
-   "instructions": 420231
+   "instructions": 359273
   },
   "armv8-m.main/speed-auto/fractional-q31": {
-   "instructions": 582206
+   "instructions": 466369
   },
   "armv8-m.main/speed-auto/fractional-sine-q15": {
-   "instructions": 64766
+   "instructions": 61990
   },
   "armv8-m.main/speed-auto/fractional-sine-q31": {
-   "instructions": 63934
+   "instructions": 59430
   },
   "armv8-m.main/speed-auto/library-float": {
-   "instructions": 188377
+   "instructions": 186664
   },
   "armv8-m.main/speed-auto/library-integer": {
-   "instructions": 302128
+   "instructions": 297696
   },
   "armv8-m.main/speed-auto/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv8-m.main/speed-auto/merge-sort": {
    "instructions": 3907
   },
   "armv8-m.main/speed-auto/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   },
   "armv8-m.main/speed-off/binary-search": {
    "instructions": 974
   },
   "armv8-m.main/speed-off/cmp-siphash-vectors": {
-   "instructions": 265465
+   "instructions": 265270
   },
   "armv8-m.main/speed-off/fannkuch-redux": {
-   "instructions": 2579463
+   "instructions": 2177655
   },
   "armv8-m.main/speed-off/fourier-q15": {
-   "instructions": 2268730
+   "instructions": 1884691
   },
   "armv8-m.main/speed-off/fourier-q31": {
-   "instructions": 3416934
+   "instructions": 1623616
   },
   "armv8-m.main/speed-off/fractional-angle-f32": {
-   "instructions": 154986
+   "instructions": 154366
   },
   "armv8-m.main/speed-off/fractional-angle-q15": {
-   "instructions": 99611
+   "instructions": 97825
   },
   "armv8-m.main/speed-off/fractional-angle-q31": {
-   "instructions": 99264
+   "instructions": 94726
   },
   "armv8-m.main/speed-off/fractional-f32": {
-   "instructions": 469635
+   "instructions": 465579
   },
   "armv8-m.main/speed-off/fractional-q15": {
-   "instructions": 421200
+   "instructions": 360242
   },
   "armv8-m.main/speed-off/fractional-q31": {
-   "instructions": 583495
+   "instructions": 467658
   },
   "armv8-m.main/speed-off/fractional-sine-q15": {
-   "instructions": 64958
+   "instructions": 62182
   },
   "armv8-m.main/speed-off/fractional-sine-q31": {
-   "instructions": 64190
+   "instructions": 59686
   },
   "armv8-m.main/speed-off/library-float": {
-   "instructions": 188601
+   "instructions": 186888
   },
   "armv8-m.main/speed-off/library-integer": {
-   "instructions": 305937
+   "instructions": 301505
   },
   "armv8-m.main/speed-off/mandelbrot": {
-   "instructions": 15330419
+   "instructions": 15330139
   },
   "armv8-m.main/speed-off/merge-sort": {
    "instructions": 3907
   },
   "armv8-m.main/speed-off/sieve-of-eratosthenes": {
-   "instructions": 5427
+   "instructions": 5005
   }
  },
  "environment": null

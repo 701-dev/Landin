@@ -1,6 +1,7 @@
 with Ada.Containers.Vectors;
 with Ada.Unchecked_Deallocation;
 with Landin.IR.Control_Flow;
+with Landin.IR.Dominance;
 with Landin.IR.Effects;
 with Landin.IR.Liveness;
 with Landin.IR.Origins;
@@ -21,6 +22,14 @@ package body Landin.IR.In_Place is
    type Flag_Access is access Flag_Array;
    procedure Free is new Ada.Unchecked_Deallocation (Flag_Array, Flag_Access);
    type Count_Array is array (Positive range <>) of Natural;
+
+   --  Past this many blocks times tracked candidates and views, a routine's
+   --  locals are judged by the linear test rather than the block walk.
+   Walk_Bound : constant := 1_000_000;
+   Many_Stores : constant := Natural'Last;
+   type Count_Access is access Count_Array;
+   procedure Free is new Ada.Unchecked_Deallocation
+     (Count_Array, Count_Access);
 
    function Code_Of
      (Into : Unit; Held : Item_Record; Value : Value_Id) return Instruction
@@ -1317,11 +1326,23 @@ package body Landin.IR.In_Place is
          Views : Count_Vectors.Vector;
          View_Index : Count_Vectors.Vector :=
            Count_Vectors.To_Vector (0, Slots);
-         --  The walk's state: its width, and each candidate's position in
-         --  it, or zero for one lost before the walk.
+         --  The block walk's state: its width, and each candidate's
+         --  position in it, or zero for one lost before the walk.
          Width : Natural := 0;
          Live_Count : Natural := 0;
          Position_Of : Count_Vectors.Vector;
+         --  Whether the linear test judges this routine; for it, each
+         --  view's one store, or Many when it has several.
+         Linear : Boolean := False;
+         View_Store : Count_Vectors.Vector :=
+           Count_Vectors.To_Vector (0, Slots);
+         Dominators : Dominance.Tree;
+         --  Each candidate's copies, Fill_At (Fill_First (C) + 1 ..
+         --  Fill_First (C + 1)).
+         Fill_First, Fill_Next, Fill_At : Count_Access;
+         --  The reachable blocks in reverse post-order.
+         Order, Rank : Count_Access;
+         Order_Count : Natural := 0;
          --  A frame slot a live candidate's copies read.
          Root : Flag_Vectors.Vector := Flag_Vectors.To_Vector (False, Slots);
          --  An address only ever stored into a carrier of its slot.
@@ -1702,6 +1723,21 @@ package body Landin.IR.In_Place is
                   exit when not Moving;
                end;
             end loop;
+            --  Each view's store, for the linear test, which reads through
+            --  a view stored once only.
+            for V in 1 .. Held.Values.Count loop
+               declare
+                  Code : constant Instruction := Code_At (Value_Id (V));
+               begin
+                  if Code.Op = Store
+                    and then View_Of (Positive (Code.Slot)) /= 0
+                  then
+                     View_Store (Positive (Code.Slot)) :=
+                       (if View_Store (Positive (Code.Slot)) = 0 then V
+                        else Many_Stores);
+                  end if;
+               end;
+            end loop;
             for S in 1 .. Held.Slots.Count loop
                if Not_View (S) then
                   View_Of (S) := 0;
@@ -1826,224 +1862,627 @@ package body Landin.IR.In_Place is
             end loop;
          end;
 
-         --  The walk's state: a position for each candidate still live
-         --  and, after them, one for each view of one.
-         for C in 1 .. Count loop
-            if not Lost (C) then
-               Width := Width + 1;
-               Position_Of (C) := Width;
+         --  The candidates' states are found by one of two walks.  A routine
+         --  whose blocks times live candidates and views stay below a
+         --  bound takes the block walk, a forward data flow with one state
+         --  per candidate and view at each block's end; a larger one takes
+         --  the epoch test below, linear in the routine and as sound, which
+         --  may judge a few candidates otherwise than the walk would.
+         declare
+            Tracked : Natural := 0;
+         begin
+            for C in 1 .. Count loop
+               if not Lost (C) then
+                  Tracked := Tracked + 1;
+               end if;
+            end loop;
+            for S in 1 .. Held.Slots.Count loop
+               if View_Of (S) /= 0 and then Live (View_Of (S)) then
+                  Tracked := Tracked + 1;
+               end if;
+            end loop;
+            Linear := Long_Long_Integer (Tracked)
+              * Long_Long_Integer (Blocks) > Walk_Bound;
+         end;
+         if not Linear then
+            --  The walk's state: a position for each candidate still live
+            --  and, after them, one for each view of one.
+            for C in 1 .. Count loop
+               if not Lost (C) then
+                  Width := Width + 1;
+                  Position_Of (C) := Width;
+               end if;
+            end loop;
+            if Width = 0 then
+               return;
             end if;
-         end loop;
-         if Width = 0 then
-            return;
-         end if;
-         Live_Count := Width;
-         for S in 1 .. Held.Slots.Count loop
-            if View_Of (S) /= 0 and then Live (View_Of (S)) then
-               Views.Append (S);
-               Width := Width + 1;
-               View_Index (S) := Width;
-            else
-               View_Of (S) := 0;
-            end if;
-         end loop;
+            Live_Count := Width;
+            for S in 1 .. Held.Slots.Count loop
+               if View_Of (S) /= 0 and then Live (View_Of (S)) then
+                  Views.Append (S);
+                  Width := Width + 1;
+                  View_Index (S) := Width;
+               else
+                  View_Of (S) := 0;
+               end if;
+            end loop;
 
-         loop
-            declare
-               --  Each reachable block's state at its end: per candidate,
-               --  whether it is clean, and per view, whether its candidate
-               --  has been filled again since it was given its address.
-               Out_State : Flag_Access :=
-                 new Flag_Array'(1 .. Blocks * Width => True);
-               State : Flag_Array (1 .. Width) := [others => False];
-               --  The last copy into each candidate in the walk that
-               --  stamped it.
-               Last_Fill : Count_Array (1 .. Count) := [others => 0];
-               Stamp : Count_Array (1 .. Count) := [others => 0];
-               Walks : Natural := 0;
-               Newly_Lost : Boolean := False;
-               Moving : Boolean := True;
+            loop
+               declare
+                  --  Each reachable block's state at its end: per candidate,
+                  --  whether it is clean, and per view, whether its candidate
+                  --  has been filled again since it was given its address.
+                  Out_State : Flag_Access :=
+                    new Flag_Array'(1 .. Blocks * Width => True);
+                  State : Flag_Array (1 .. Width) := [others => False];
+                  --  The last copy into each candidate in the walk that
+                  --  stamped it.
+                  Last_Fill : Count_Array (1 .. Count) := [others => 0];
+                  Stamp : Count_Array (1 .. Count) := [others => 0];
+                  Walks : Natural := 0;
+                  Newly_Lost : Boolean := False;
+                  Moving : Boolean := True;
 
-               procedure Enter (Block : Positive);
-               procedure Enter (Block : Positive) is
-                  Edge : Natural :=
-                    Control_Flow.First_Predecessor (Graph, Block_Id (Block));
-               begin
-                  State := [others => Block /= 1];
-                  while Edge /= 0 loop
-                     declare
-                        From : constant Natural := (Positive
-                          (Control_Flow.Predecessor (Graph, Edge)) - 1)
-                          * Width;
+                  procedure Enter (Block : Positive);
+                  procedure Enter (Block : Positive) is
+                     Edge : Natural :=
+                       Control_Flow.First_Predecessor
+                         (Graph, Block_Id (Block));
+                  begin
+                     State := [others => Block /= 1];
+                     while Edge /= 0 loop
+                        declare
+                           From : constant Natural := (Positive
+                             (Control_Flow.Predecessor (Graph, Edge)) - 1)
+                             * Width;
+                        begin
+                           for C in 1 .. Width loop
+                              State (C) := State (C)
+                                and then Out_State (From + C);
+                           end loop;
+                        end;
+                        Edge := Control_Flow.Next_Predecessor (Graph, Edge);
+                     end loop;
+                  end Enter;
+
+                  function Clean (C : Natural) return Boolean
+                    is (Position_Of (C) /= 0 and then State (Position_Of (C)));
+
+                  function Filled_Since (C : Natural; Taken : Natural)
+                    return Boolean
+                    is (Stamp (C) = Walks and then Last_Fill (C) > Taken);
+
+                  --  One block walked from State; with Check, every read that
+                  --  is not clean loses its candidate.
+                  procedure Walk (Block : Positive; Check : Boolean);
+                  procedure Walk (Block : Positive; Check : Boolean) is
+
+                     procedure Fail (C : Natural);
+                     procedure Fail (C : Natural) is
                      begin
-                        for C in 1 .. Width loop
-                           State (C) := State (C)
-                             and then Out_State (From + C);
-                        end loop;
+                        if Check and then Live (C) then
+                           Lost (C) := True;
+                           Newly_Lost := True;
+                        end if;
+                     end Fail;
+
+                     procedure Read (C : Natural);
+                     procedure Read (C : Natural) is
+                     begin
+                        if C /= 0 and then not Clean (C) then
+                           Fail (C);
+                        end if;
+                     end Read;
+
+                     --  A read through an address taken in this block: the
+                     --  candidate must not have been filled again since.
+                     procedure Read_At (C : Natural; Taken : Natural);
+                     procedure Read_At (C : Natural; Taken : Natural) is
+                     begin
+                        if C /= 0 then
+                           Read (C);
+                           if Taken = 0 or else Filled_Since (C, Taken) then
+                              Fail (C);
+                           end if;
+                        end if;
+                     end Read_At;
+
+                     --  A read through a view: of its candidate, which must
+                     --  not
+                     --  have been filled again since the view was given its
+                     --  address.
+                     procedure Through_View (Slot : Slot_Id);
+                     procedure Through_View (Slot : Slot_Id) is
+                     begin
+                        if Slot /= No_Slot then
+                           Read (View_Of (Positive (Slot)));
+                           if not State (View_Index (Positive (Slot))) then
+                              Fail (View_Of (Positive (Slot)));
+                           end if;
+                        end if;
+                     end Through_View;
+                  begin
+                     Walks := Walks + 1;
+                     for Position in 1 .. Length (Into, Item, Block_Id (Block))
+                     loop
+                        declare
+                           Value : constant Value_Id :=
+                             Nth_Value
+                               (Into, Item, Block_Id (Block), Position);
+                           Code : constant Instruction := Code_At (Value);
+                           Filling : constant Natural := Fills (Code);
+                        begin
+                           Through_View (Read_View (Code));
+                           case Code.Op is
+                              when Load_Field | Load_Element =>
+                                 Read (Candidate (Named (Code.Slot)));
+                              when Copy_Array | Copy_Variant
+                                 | Load_Variant_Tag | Load_Variant_Field =>
+                                 Read (Candidate (Code.Source));
+                              when Storage_Address | Place_Address =>
+                                 if not Carrying_Value (Positive (Value)) then
+                                    Read (Address_Of (Code));
+                                 end if;
+                              when Store =>
+                                 --  A view given an address taken in this
+                                 --  block, before any copy into its candidate.
+                                 if View_Of (Positive (Code.Slot)) /= 0 then
+                                    State
+                                      (View_Index (Positive (Code.Slot))) :=
+                                        not Filled_Since
+                                          (View_Of (Positive (Code.Slot)),
+                                           Natural
+                                             (Operand (Into, Code, 1)));
+                                 end if;
+                              when Call =>
+                                 for Index in 1 .. Code.Args loop
+                                    declare
+                                       Argument : constant Value_Id :=
+                                         Operand (Into, Code, Index);
+                                    begin
+                                       Read_At
+                                         (Address_Of (Code_At (Argument)),
+                                          Natural (Argument));
+                                    end;
+                                 end loop;
+                              when others =>
+                                 null;
+                           end case;
+                           if Live (Filling) then
+                              State (Position_Of (Filling)) :=
+                                (if Live (Candidate (Code.Source))
+                                 then Clean (Candidate (Code.Source))
+                                 else True);
+                              Last_Fill (Filling) := Positive (Value);
+                              Stamp (Filling) := Walks;
+                              for View of Views loop
+                                 if View_Of (View) = Filling then
+                                    State (View_Index (View)) := False;
+                                 end if;
+                              end loop;
+                           elsif Hazard (Code) then
+                              State (1 .. Live_Count) := [others => False];
+                           end if;
+                        end;
+                     end loop;
+                  end Walk;
+               begin
+                  Root := Flag_Vectors.To_Vector (False, Slots);
+                  for V in 1 .. Held.Values.Count loop
+                     declare
+                        Code : constant Instruction := Code_At (Value_Id (V));
+                     begin
+                        if Live (Fills (Code))
+                          and then Resolve (Code.Source).Kind = Frame_Slot
+                          and then not Live (Candidate (Code.Source))
+                        then
+                           Root (Positive (Resolve (Code.Source).Slot)) :=
+                             True;
+                        end if;
                      end;
-                     Edge := Control_Flow.Next_Predecessor (Graph, Edge);
                   end loop;
-               end Enter;
+                  while Moving loop
+                     Moving := False;
+                     for B in 1 .. Blocks loop
+                        if Control_Flow.Is_Reachable (Graph, Block_Id (B)) then
+                           Enter (B);
+                           Walk (B, Check => False);
+                           declare
+                              Last : constant Natural := B * Width;
+                           begin
+                              if Out_State (Last - Width + 1 .. Last) /= State
+                              then
+                                 Out_State (Last - Width + 1 .. Last) := State;
+                                 Moving := True;
+                              end if;
+                           end;
+                        end if;
+                     end loop;
+                  end loop;
+                  for B in 1 .. Blocks loop
+                     if Control_Flow.Is_Reachable (Graph, Block_Id (B)) then
+                        Enter (B);
+                        Walk (B, Check => True);
+                     end if;
+                  end loop;
+                  Free (Out_State);
+                  exit when not Newly_Lost;
+               end;
+            end loop;
+         else
+            --  Whether a candidate is clean where it is read, in time linear
+            --  in the routine.  Each instruction gets an epoch: a fresh one
+            --  after every write that might reach a source (Hazard), and at a
+            --  block whose predecessors end in different epochs.  A write on
+            --  some path between two points leaves them in different epochs,
+            --  since an epoch begins at one place only.  A candidate is clean
+            --  at a read when one of its copies dominates the read in the
+            --  read's epoch, and that copy's own source, when it is another
+            --  candidate, is clean at the copy.  A view is read through only
+            --  where its one store dominates the read with no copy into any
+            --  candidate or write between the address it stored and the read:
+            --  a second epoch numbering counts those copies too.
+            for S in 1 .. Held.Slots.Count loop
+               if View_Of (S) /= 0 and then View_Store (S) = Many_Stores then
+                  Lose (View_Of (S));
+                  View_Of (S) := 0;
+               end if;
+            end loop;
+            if (for all C in 1 .. Count => Lost (C)) then
+               return;
+            end if;
+            Dominance.Build (Dominators, Graph);
+            --  The reachable blocks in reverse post-order.
+            declare
+               Post : Count_Array (1 .. Blocks) := [others => 0];
+               Seen : array (1 .. Blocks) of Boolean := [others => False];
+               Stack : Count_Array (1 .. Blocks) := [others => 0];
+               Next_Edge : Count_Array (1 .. Blocks) := [others => 1];
+               Depth : Natural := 0;
+               Done : Natural := 0;
+            begin
+               Order := new Count_Array'(1 .. Blocks => 0);
+               Rank := new Count_Array'(1 .. Blocks => 0);
+               Seen (1) := True;
+               Depth := 1;
+               Stack (1) := 1;
+               while Depth > 0 loop
+                  declare
+                     B : constant Positive := Stack (Depth);
+                  begin
+                     if Next_Edge (B) <= 2 then
+                        declare
+                           S : constant Block_Id := Control_Flow.Successor
+                             (Graph, Block_Id (B), Next_Edge (B));
+                        begin
+                           Next_Edge (B) := Next_Edge (B) + 1;
+                           if S /= No_Block
+                             and then not Seen (Positive (S))
+                           then
+                              Seen (Positive (S)) := True;
+                              Depth := Depth + 1;
+                              Stack (Depth) := Positive (S);
+                           end if;
+                        end;
+                     else
+                        Depth := Depth - 1;
+                        Done := Done + 1;
+                        Post (Done) := B;
+                     end if;
+                  end;
+               end loop;
+               Order_Count := Done;
+               for I in 1 .. Done loop
+                  Order (I) := Post (Done - I + 1);
+                  Rank (Order (I)) := I;
+               end loop;
+            end;
+            Fill_First := new Count_Array'(1 .. Count + 1 => 0);
+            Fill_Next := new Count_Array'(1 .. Count + 1 => 0);
+            Fill_At := new Count_Array'
+              (1 .. Natural'Max (Held.Values.Count, 1) => 0);
+            --  Each candidate's copies, laid out by candidate.
+            declare
+               Next : Natural := 0;
+            begin
+               for V in 1 .. Held.Values.Count loop
+                  if Fills (Code_At (Value_Id (V))) /= 0 then
+                     Fill_First (Fills (Code_At (Value_Id (V))) + 1) :=
+                       Fill_First (Fills (Code_At (Value_Id (V))) + 1) + 1;
+                  end if;
+               end loop;
+               for C in 2 .. Count + 1 loop
+                  Fill_First (C) := Fill_First (C) + Fill_First (C - 1);
+               end loop;
+               Fill_Next.all := Fill_First.all;
+               for V in 1 .. Held.Values.Count loop
+                  if Fills (Code_At (Value_Id (V))) /= 0 then
+                     Next := Fills (Code_At (Value_Id (V)));
+                     Fill_Next (Next) := Fill_Next (Next) + 1;
+                     Fill_At (Fill_Next (Next)) := V;
+                  end if;
+               end loop;
+            end;
 
-               function Clean (C : Natural) return Boolean
-                 is (Position_Of (C) /= 0 and then State (Position_Of (C)));
+            loop
+               declare
+                  Newly_Lost : Boolean := False;
+                  --  The candidates lost before this pass.  A copy from a
+                  --  candidate takes the source's state where it copies:
+                  --  within the read's own block as the pass has found it so
+                  --  far, from another block as the pass began, which is how
+                  --  the block walk this replaces judged it.
+                  Was_Lost : constant Flag_Vectors.Vector := Lost;
 
-               function Filled_Since (C : Natural; Taken : Natural)
-                 return Boolean
-                 is (Stamp (C) = Walks and then Last_Fill (C) > Taken);
+                  --  Number the epochs; Fills_Too counts a copy into a live
+                  --  candidate as an event as well as a hazard.
+                  procedure Number
+                    (Fills_Too : Boolean; Marks : out Count_Array);
+                  procedure Number
+                    (Fills_Too : Boolean; Marks : out Count_Array)
+                  is
+                     In_Epoch, Out_Epoch : Count_Array (1 .. Blocks) :=
+                       [others => 0];
+                     --  A block whose back edges bring another epoch than it
+                     --  began with begins its own; marks only grow.
+                     Fresh : array (1 .. Blocks) of Boolean :=
+                       [others => False];
+                     Moving : Boolean := True;
+                  begin
+                     Marks := [others => 0];
+                     while Moving loop
+                        Moving := False;
+                        for Index in 1 .. Order_Count loop
+                           declare
+                              B : constant Positive := Order (Index);
+                              Found : Natural := 0;
+                              Agreed : Boolean := True;
+                              Edge : Natural :=
+                                Control_Flow.First_Predecessor
+                                  (Graph, Block_Id (B));
+                              Now : Natural;
+                           begin
+                              --  The forward edges, from blocks earlier in
+                              --  the order.
+                              while Edge /= 0 loop
+                                 declare
+                                    From : constant Positive := Positive
+                                      (Control_Flow.Predecessor (Graph, Edge));
+                                 begin
+                                    if Rank (From) /= 0
+                                      and then Rank (From) < Index
+                                    then
+                                       if Found = 0 then
+                                          Found := Out_Epoch (From);
+                                       elsif Found /= Out_Epoch (From) then
+                                          Agreed := False;
+                                       end if;
+                                    end if;
+                                 end;
+                                 Edge := Control_Flow.Next_Predecessor
+                                   (Graph, Edge);
+                              end loop;
+                              Now :=
+                                (if B = 1 or else Fresh (B) or else not Agreed
+                                   or else Found = 0
+                                 then B else Found);
+                              In_Epoch (B) := Now;
+                              for Position in
+                                1 .. Length (Into, Item, Block_Id (B))
+                              loop
+                                 declare
+                                    Value : constant Value_Id := Nth_Value
+                                      (Into, Item, Block_Id (B), Position);
+                                    Code : constant Instruction :=
+                                      Code_At (Value);
+                                    Filling : constant Natural := Fills (Code);
+                                 begin
+                                    Marks (Positive (Value)) := Now;
+                                    if Live (Filling) then
+                                       if Fills_Too then
+                                          Now := Blocks + Positive (Value);
+                                       end if;
+                                    elsif Hazard (Code) then
+                                       Now := Blocks + Positive (Value);
+                                    end if;
+                                 end;
+                              end loop;
+                              Out_Epoch (B) := Now;
+                           end;
+                        end loop;
+                        --  The back edges.
+                        for Index in 1 .. Order_Count loop
+                           declare
+                              B : constant Positive := Order (Index);
+                              Edge : Natural :=
+                                Control_Flow.First_Predecessor
+                                  (Graph, Block_Id (B));
+                           begin
+                              while Edge /= 0 loop
+                                 declare
+                                    From : constant Positive := Positive
+                                      (Control_Flow.Predecessor (Graph, Edge));
+                                 begin
+                                    if Rank (From) >= Index
+                                      and then not Fresh (B)
+                                      and then Out_Epoch (From) /= In_Epoch (B)
+                                    then
+                                       Fresh (B) := True;
+                                       Moving := True;
+                                    end if;
+                                 end;
+                                 Edge := Control_Flow.Next_Predecessor
+                                   (Graph, Edge);
+                              end loop;
+                           end;
+                        end loop;
+                     end loop;
+                  end Number;
 
-               --  One block walked from State; with Check, every read that
-               --  is not clean loses its candidate.
-               procedure Walk (Block : Positive; Check : Boolean);
-               procedure Walk (Block : Positive; Check : Boolean) is
+                  Epoch, Fill_Epoch : Count_Array (1 .. Held.Values.Count);
+
+                  function Before (Upper, Lower : Positive) return Boolean
+                    is (if Code_At (Value_Id (Upper)).In_Block
+                            = Code_At (Value_Id (Lower)).In_Block
+                        then Upper < Lower
+                        else Dominance.Dominates
+                          (Dominators, Code_At (Value_Id (Upper)).In_Block,
+                           Code_At (Value_Id (Lower)).In_Block));
+
+                  function Clean_At (C : Positive; At_Value : Positive)
+                    return Boolean;
+                  function Clean_At (C : Positive; At_Value : Positive)
+                    return Boolean is
+                  begin
+                     for E in Fill_First (C) + 1 .. Fill_First (C + 1) loop
+                        declare
+                           Fill : constant Positive := Fill_At (E);
+                           Source : constant Natural :=
+                             Candidate (Code_At (Value_Id (Fill)).Source);
+                        begin
+                           if Fill /= At_Value
+                             and then Epoch (Fill) = Epoch (At_Value)
+                             and then Before (Fill, At_Value)
+                             and then
+                               (Source = 0
+                                or else
+                                  (if Code_At (Value_Id (Fill)).In_Block
+                                  = Code_At
+                                    (Value_Id (At_Value)).In_Block
+                                   then Lost (Source) else Was_Lost (Source))
+                                or else Clean_At (Source, Fill))
+                           then
+                              return True;
+                           end if;
+                        end;
+                     end loop;
+                     return False;
+                  end Clean_At;
 
                   procedure Fail (C : Natural);
                   procedure Fail (C : Natural) is
                   begin
-                     if Check and then Live (C) then
+                     if Live (C) then
                         Lost (C) := True;
                         Newly_Lost := True;
                      end if;
                   end Fail;
 
-                  procedure Read (C : Natural);
-                  procedure Read (C : Natural) is
+                  procedure Read (C : Natural; At_Value : Positive);
+                  procedure Read (C : Natural; At_Value : Positive) is
                   begin
-                     if C /= 0 and then not Clean (C) then
+                     if Live (C) and then not Clean_At (C, At_Value) then
                         Fail (C);
                      end if;
                   end Read;
 
-                  --  A read through an address taken in this block: the
-                  --  candidate must not have been filled again since.
-                  procedure Read_At (C : Natural; Taken : Natural);
-                  procedure Read_At (C : Natural; Taken : Natural) is
+                  --  A read through an address taken earlier in this block:
+                  --  no copy into the candidate may come between.
+                  procedure Read_At (C : Natural; Taken, At_Value : Positive);
+                  procedure Read_At (C : Natural; Taken, At_Value : Positive)
+                  is
                   begin
-                     if C /= 0 then
-                        Read (C);
-                        if Taken = 0 or else Filled_Since (C, Taken) then
-                           Fail (C);
-                        end if;
+                     if Live (C) then
+                        Read (C, At_Value);
+                        for E in Fill_First (C) + 1 .. Fill_First (C + 1) loop
+                           if Code_At (Value_Id (Fill_At (E))).In_Block
+                                = Code_At (Value_Id (At_Value)).In_Block
+                             and then Fill_At (E) > Taken
+                             and then Fill_At (E) < At_Value
+                           then
+                              Fail (C);
+                           end if;
+                        end loop;
                      end if;
                   end Read_At;
 
-                  --  A read through a view: of its candidate, which must not
-                  --  have been filled again since the view was given its
-                  --  address.
-                  procedure Through_View (Slot : Slot_Id);
-                  procedure Through_View (Slot : Slot_Id) is
+                  --  A read through a view: of its candidate, through the
+                  --  address its one store gave it, with nothing copied or
+                  --  written since that address was taken.
+                  procedure Through_View (Slot : Slot_Id; At_Value : Positive);
+                  procedure Through_View (Slot : Slot_Id; At_Value : Positive)
+                  is
                   begin
                      if Slot /= No_Slot then
-                        Read (View_Of (Positive (Slot)));
-                        if not State (View_Index (Positive (Slot))) then
-                           Fail (View_Of (Positive (Slot)));
-                        end if;
-                     end if;
-                  end Through_View;
-               begin
-                  Walks := Walks + 1;
-                  for Position in 1 .. Length (Into, Item, Block_Id (Block))
-                  loop
-                     declare
-                        Value : constant Value_Id :=
-                          Nth_Value (Into, Item, Block_Id (Block), Position);
-                        Code : constant Instruction := Code_At (Value);
-                        Filling : constant Natural := Fills (Code);
-                     begin
-                        Through_View (Read_View (Code));
-                        case Code.Op is
-                           when Load_Field | Load_Element =>
-                              Read (Candidate (Named (Code.Slot)));
-                           when Copy_Array | Copy_Variant
-                              | Load_Variant_Tag | Load_Variant_Field =>
-                              Read (Candidate (Code.Source));
-                           when Storage_Address | Place_Address =>
-                              if not Carrying_Value (Positive (Value)) then
-                                 Read (Address_Of (Code));
-                              end if;
-                           when Store =>
-                              --  A view given an address taken in this
-                              --  block, before any copy into its candidate.
-                              if View_Of (Positive (Code.Slot)) /= 0 then
-                                 State (View_Index (Positive (Code.Slot))) :=
-                                   not Filled_Since
-                                     (View_Of (Positive (Code.Slot)),
-                                      Natural (Operand (Into, Code, 1)));
-                              end if;
-                           when Call =>
-                              for Index in 1 .. Code.Args loop
-                                 declare
-                                    Argument : constant Value_Id :=
-                                      Operand (Into, Code, Index);
-                                 begin
-                                    Read_At
-                                      (Address_Of (Code_At (Argument)),
-                                       Natural (Argument));
-                                 end;
-                              end loop;
-                           when others =>
-                              null;
-                        end case;
-                        if Live (Filling) then
-                           State (Position_Of (Filling)) :=
-                             (if Live (Candidate (Code.Source))
-                              then Clean (Candidate (Code.Source))
-                              else True);
-                           Last_Fill (Filling) := Positive (Value);
-                           Stamp (Filling) := Walks;
-                           for View of Views loop
-                              if View_Of (View) = Filling then
-                                 State (View_Index (View)) := False;
-                              end if;
-                           end loop;
-                        elsif Hazard (Code) then
-                           State (1 .. Live_Count) := [others => False];
-                        end if;
-                     end;
-                  end loop;
-               end Walk;
-            begin
-               Root := Flag_Vectors.To_Vector (False, Slots);
-               for V in 1 .. Held.Values.Count loop
-                  declare
-                     Code : constant Instruction := Code_At (Value_Id (V));
-                  begin
-                     if Live (Fills (Code))
-                       and then Resolve (Code.Source).Kind = Frame_Slot
-                       and then not Live (Candidate (Code.Source))
-                     then
-                        Root (Positive (Resolve (Code.Source).Slot)) := True;
-                     end if;
-                  end;
-               end loop;
-               while Moving loop
-                  Moving := False;
-                  for B in 1 .. Blocks loop
-                     if Control_Flow.Is_Reachable (Graph, Block_Id (B)) then
-                        Enter (B);
-                        Walk (B, Check => False);
                         declare
-                           Last : constant Natural := B * Width;
+                           C : constant Natural := View_Of (Positive (Slot));
+                           Store : constant Natural :=
+                             View_Store (Positive (Slot));
+                           Taken : constant Positive := Positive
+                             (Operand (Into, Code_At (Value_Id (Store)),
+                                       1));
                         begin
-                           if Out_State (Last - Width + 1 .. Last) /= State
+                           Read (C, At_Value);
+                           if not Before (Store, At_Value)
+                             or else Fill_Epoch (Taken)
+                                       /= Fill_Epoch (At_Value)
                            then
-                              Out_State (Last - Width + 1 .. Last) := State;
-                              Moving := True;
+                              Fail (C);
                            end if;
                         end;
                      end if;
+                  end Through_View;
+               begin
+                  Root := Flag_Vectors.To_Vector (False, Slots);
+                  for V in 1 .. Held.Values.Count loop
+                     declare
+                        Code : constant Instruction := Code_At (Value_Id (V));
+                     begin
+                        if Live (Fills (Code))
+                          and then Resolve (Code.Source).Kind = Frame_Slot
+                          and then not Live (Candidate (Code.Source))
+                        then
+                           Root (Positive (Resolve (Code.Source).Slot)) :=
+                             True;
+                        end if;
+                     end;
                   end loop;
-               end loop;
-               for B in 1 .. Blocks loop
-                  if Control_Flow.Is_Reachable (Graph, Block_Id (B)) then
-                     Enter (B);
-                     Walk (B, Check => True);
-                  end if;
-               end loop;
-               Free (Out_State);
-               exit when not Newly_Lost;
-            end;
-         end loop;
+                  Number (Fills_Too => False, Marks => Epoch);
+                  Number (Fills_Too => True, Marks => Fill_Epoch);
+                  for V in 1 .. Held.Values.Count loop
+                     declare
+                        Code : constant Instruction := Code_At (Value_Id (V));
+                     begin
+                        if Control_Flow.Is_Reachable
+                          (Graph, Code.In_Block)
+                        then
+                           Through_View (Read_View (Code), V);
+                           case Code.Op is
+                              when Load_Field | Load_Element =>
+                                 Read (Candidate (Named (Code.Slot)), V);
+                              when Copy_Array | Copy_Variant
+                                 | Load_Variant_Tag | Load_Variant_Field =>
+                                 Read (Candidate (Code.Source), V);
+                              when Storage_Address | Place_Address =>
+                                 if not Carrying_Value (V) then
+                                    Read (Address_Of (Code), V);
+                                 end if;
+                              when Call =>
+                                 for Index in 1 .. Code.Args loop
+                                    declare
+                                       Argument : constant Value_Id :=
+                                         Operand (Into, Code, Index);
+                                    begin
+                                       Read_At
+                                         (Address_Of (Code_At (Argument)),
+                                          Positive (Argument), V);
+                                    end;
+                                 end loop;
+                              when others =>
+                                 null;
+                           end case;
+                        end if;
+                     end;
+                  end loop;
+                  exit when not Newly_Lost;
+               end;
+            end loop;
+            Free (Order);
+            Free (Rank);
+            Free (Fill_First);
+            Free (Fill_Next);
+            Free (Fill_At);
+         end if;
 
          --  Each live candidate's copies store the address they read, every
          --  reach of it goes through that address, and its carriers go.
