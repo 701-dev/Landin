@@ -23791,8 +23791,8 @@ x86-64, 335 such sites were 19% of `.text` and their 316 lines 94% of
 `.rodata`.
 
 **Chosen:** a failed check calls the routine, and six bytes follow the call:
-a 32-bit word, LINE × 4096 + COLUMN, and a 16-bit half-word, FILE + KIND ×
-8192. FILE is an entry of the image's one table of strings, which holds the
+a 32-bit word, LINE × 4096 + COLUMN, and a 16-bit half-word,
+FILE + KIND × 8192. FILE is an entry of the image's one table of strings, which holds the
 kinds' endings, `: trap: KIND` and a newline, in its first five entries,
 each file's name once after them, and an empty string to close it. arm64
 keeps its instructions word-aligned, so its half-word is a word. The routine
