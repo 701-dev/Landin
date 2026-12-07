@@ -216,25 +216,32 @@ end shifts_of
 reflect_rows: (item: type is math.floating, h: matrix(item), k: usize,
                first: usize, last: usize, three: bool, tau: item, v1: item,
                v2: item) -> none =
-    t1 := tau * v1
-    t2 := tau * v2
-    r0 := k * h.row_step
-    r1 := r0 + h.row_step
-    r2 := r1 + h.row_step
-    mut at_j := first * h.column_step
-    for j in first..<last do
-        if three then
-            sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j] + v2 * h.values[r2 + at_j]
-            h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
-            h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
-            h.values[r2 + at_j] = h.values[r2 + at_j] - sum * t2
-        else
-            sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j]
-            h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
-            h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
-        end if
-        at_j += h.column_step
-    end for
+    --  The rows and columns lie within `h`, and `h` within its storage,
+    --  so the loop indexes it unchecked.
+    last_row := if three then k + 2 else k + 1 end if
+    require(matrix_within(h) and last_row < h.rows
+            and first <= last and last <= h.columns)
+    unchecked begin
+        t1 := tau * v1
+        t2 := tau * v2
+        r0 := k * h.row_step
+        r1 := r0 + h.row_step
+        r2 := r1 + h.row_step
+        mut at_j := first * h.column_step
+        for j in first..<last do
+            if three then
+                sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j] + v2 * h.values[r2 + at_j]
+                h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
+                h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
+                h.values[r2 + at_j] = h.values[r2 + at_j] - sum * t2
+            else
+                sum := h.values[r0 + at_j] + v1 * h.values[r1 + at_j]
+                h.values[r0 + at_j] = h.values[r0 + at_j] - sum * tau
+                h.values[r1 + at_j] = h.values[r1 + at_j] - sum * t1
+            end if
+            at_j += h.column_step
+        end for
+    end unchecked
 end reflect_rows
 
 --  The shifted QR iteration on rows and columns `low` up to `high` of

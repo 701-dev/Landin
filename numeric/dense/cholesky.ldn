@@ -113,12 +113,24 @@ subtract_lower_products: (item: type is math.floating, c: matrix(item),
         multiply(whole, item(1), block(x, first, 0, size, depth), mine_t,
                  item(0), product)
         diagonal_block := block(c, first, first, size, size)
-        for j in 0..<size do
-            for i in j..<size do
-                set_element(diagonal_block, i, j,
-                            element(diagonal_block, i, j) - element(whole, i, j))
+        --  Both blocks lie within their storage, so the subtraction
+        --  indexes them unchecked; `whole` is laid out by columns.
+        require(matrix_within(diagonal_block) and matrix_within(whole))
+        elements := diagonal_block.values
+        row_step := diagonal_block.row_step
+        column_step := diagonal_block.column_step
+        products := whole.values
+        unchecked begin
+            for j in 0..<size do
+                mut at := j * row_step + j * column_step
+                mut at_whole := j * size + j
+                for i in j..<size do
+                    elements[at] = elements[at] - products[at_whole]
+                    at += row_step
+                    inc at_whole
+                end for
             end for
-        end for
+        end unchecked
         rest := n - first - size
         if rest > 0 then
             multiply(block(c, first + size, first, rest, size), item(-1),

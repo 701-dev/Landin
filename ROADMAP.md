@@ -5378,7 +5378,7 @@ general eigenvalue fixtures on the Cortex-M7 at `size` and `speed`
 `SR-2381`, the derived Xtensa link script put every literal before all
 code, so the general eigenvalue images past 256 KiB did not link: each
 literal pool now lies beside its code (D3646), no board record moving.
-Filed: SR-2493, `core/dense`'s matrix-vector products and symmetric
+Filed: `SR-2493`, `core/dense`'s matrix-vector products and symmetric
 rank-k updates are unpacked loops, where the reductions lose most;
 SR-2494, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
@@ -8213,7 +8213,7 @@ own routine; the new fixture executes there at the same profiles.
 
 ### R22.94 — `numeric/dense`'s matrix-vector loops
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
@@ -8227,17 +8227,42 @@ singular values 12% less time on x86-64, Cholesky 13%, the symmetric
 eigenvalues 8% and their vectors 6%, but on arm64 only 1% to 3%. The other level-2 loops,
 `multiply_symmetric_vector`, `multiply_triangular_vector`, `reflect_left`,
 `add_scaled` and `reflect_rows`, take the same and were not measured. It
-takes SR-2493: the products step several columns at a time and the
+takes `SR-2493`: the products step several columns at a time and the
 symmetric rank-k updates are blocked over `dense.multiply`. What remains,
 about ten instructions a multiply-add with the steps kept in the frame,
 is R16.65's.
 
-Exit evidence: SR-2493's completion; `dense-singular-values-f64`,
+Exit evidence: `SR-2493`'s completion; `dense-singular-values-f64`,
 `dense-symmetric-eigenvalues-f64`, `dense-symmetric-eigen-f64`,
 `dense-cholesky-f64` and `dense-least-squares-f64` measured lower than
 their R22.80 baselines on both hosts, the `dense-lapack-*` and
 `dense-blas-level-2` fixtures passing on every target their namespace
 admits, and no other workload over its own.
+
+Done: `numeric/dense`'s second-level loops, `multiply_vector`,
+`multiply_symmetric_vector`, the triangular product and solve, the rank-one
+updates, `dot`, `add_scaled`, the Schur iteration's `reflect_rows` and
+Cholesky's diagonal-block subtraction, check once a call that each view lies
+within its storage and index it `unchecked` (D4920); `multiply_vector` takes
+four rows a pass along rows on hosted targets, one on firmware to keep
+`library-shared-dense` within RV32's 32 KiB, and `dot` sums in a local rather than in its
+result, which the backend kept in the frame. Every result is the same to the
+bit. Instructions on Zen 2: `dense-singular-values-f64` 27.6% fewer,
+`-symmetric-eigenvalues-f64` 28.1%, `-symmetric-eigen-f64` 18.9%,
+`-least-squares-f64` 27.3%, `-cholesky-f64` 8.4%, `-qr-f64` 21.7%,
+`-eigenvalues-f64` 13.0%, LU's 6.8%. Timed against the item's base, paired on
+one core: those five 18.7%, 25.7%, 17.8%, 18.9% and 8.7% less time on x86-64
+(EPYC Milan) and 17.6%, 8.4%, 11.1%, 18.1% and 10.2% less on arm64
+(Cortex-X925), every other workload lower or within 1.4%; the n=1000 drivers
+are measured again in `compiler/tests/lapack/README.md`, the symmetric
+eigenvalues 30% and pivoted QR 41% faster. `SR-2493` is taken: the products
+step several rows at a time where that measured faster, two and four columns
+a pass did not, since the backend runs the one-column loop two elements a
+step, and `multiply_symmetric_vector` stays at two columns, four gaining 1.2%
+of instructions with its values spilled; the symmetric rank-k updates are
+not blocked, as that needs a scratch they do not take, asked as Q-890 with
+the signatures kept by default. What remains, the steps and storage reloaded
+from the frame, is R16.65's.
 
 ### R22.95 — `numeric/dense`'s triangular solves by blocks
 
