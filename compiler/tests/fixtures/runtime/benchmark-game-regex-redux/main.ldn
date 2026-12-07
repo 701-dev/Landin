@@ -28,18 +28,6 @@ patterns: [5]utf8 = ["tHa[Nt]", "aND|caN|Ha[DS]|WaS", "a[NSt]|BY", "<[^>]*>",
                      "\\|[^|][^|]*\\|"]
 replacements: [5]utf8 = ["<4>", "<3>", "<2>", "|", "-"]
 
---- Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --- How many matches of `pattern` `haystack` has.
 count_of: (provider: type is mem.allocator, memory: provider, pattern: utf8,
            haystack: utf8) -> (count: usize) ! regex.compile_failure =
@@ -70,7 +58,7 @@ redux: (host: blocking.host, inout out: io.buffered_writer(blocking.host))
     memory := heap.new()
     mut whole := text.growing(any(addr memory))
     defer text.release(whole)
-    try read_all(host, whole)
+    try io.read_all(host, io.input(host), whole)
     mut one := text.growing(any(addr memory))
     defer text.release(one)
     mut other := text.growing(any(addr memory))

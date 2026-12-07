@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: map.at_or_insert lends the item of a present key, its initial item unused, and inserts an absent key with it, counting keys through the slot it lends, across a rebuild, into a removed key's slot and when an allocator that refuses the rebuild reports mem.out_of_memory with the map unchanged; map.append_entries appends every entry in insertion order after what a list held, nothing for an empty map or when the list cannot grow, and sort.sort_by ranks them by count
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 0790, 0800, 0900, 0940, 0960, 1030, 1290, 1680
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64

@@ -72,6 +72,9 @@ package body Landin.IR.Verifier is
                "a jump or a branch names a block the item does not have",
             when Wrong_Operand_Count  =>
                "an instruction carries the wrong number of operands",
+            when Vector_Malformed =>
+               "a vector value, slot, lane or lane operation disagrees with"
+               & " what it is made from or written into",
             when Operand_Out_Of_Range =>
                "an operand names a value the item does not have",
             when Operand_In_Another_Block =>
@@ -115,6 +118,9 @@ package body Landin.IR.Verifier is
             when Unchecked_Not_Removable =>
                "an instruction is marked unchecked and carries no check"
                & " D187 removes, or sits in a module value",
+            when Within_Width_Not_A_Shift =>
+               "an instruction other than a shift, or one in a module"
+               & " value, is marked as shifting within its width",
             when Sealed_Slot_Exposed =>
                "a sealed slot is named other than by a load, a store or"
                & " its call",
@@ -278,6 +284,8 @@ package body Landin.IR.Verifier is
             when Binary_Kind   => 2,
             when Failure_Test  => 1,
             when Choose        => 3,
+            when Broadcast | Extract_Lane | Any_Lane => 1,
+            when Lanewise | Insert_Lane => 2,
             when Evidence_Function | Evidence_Self | Evidence_Parent => 1,
             when Storage_Address | Place_Address | Function_Address
                | Evidence_Address | Call | Indirect_Call => 0,
@@ -286,6 +294,135 @@ package body Landin.IR.Verifier is
             when Leave         => 0,
             when Halt          => 0,
             when Fail          => 1);
+
+   --  D4560: whether V's part in a vector agrees.  A vector is 16 or 32
+   --  bytes of lanes of one fixed-width integer or float type, made by a
+   --  whole load of a vector slot of that shape, a broadcast, a lanewise
+   --  operation or a lane insertion, and read by the last three, a whole
+   --  store to
+   --  such a slot and a lane extraction; no other instruction reads or
+   --  makes one.  Every lane index is inside its vector, and a lanewise
+   --  operation is one [0590] lifts to arrays of its lanes' type and
+   --  rounds or wraps as the scalar one does.  D4780 adds a vector read
+   --  or written whole through an address (Load_Indirect and
+   --  Store_Indirect with lanes), the bitwise operations, complement,
+   --  equality masks and unsigned shifts by one scalar amount of integer
+   --  lanes, and Any_Lane's bool over a mask of integer lanes.
+   function Vector_Agrees
+     (Of_Unit : Unit; Id : Item_Id; V : Value_Id) return Boolean;
+
+   function Vector_Agrees
+     (Of_Unit : Unit; Id : Item_Id; V : Value_Id) return Boolean
+   is
+      Op : constant Opcode := Op_Of (Of_Unit, Id, V);
+      Lanes : constant Natural := Lanes_Of (Of_Unit, Id, V);
+      Count : constant Natural := Operand_Count (Of_Unit, Id, V);
+      function Operand (Index : Positive) return Value_Id
+        is (Nth_Operand (Of_Unit, Id, V, Index));
+      function Same_Vector (Other : Value_Id) return Boolean
+        is (Result_Of (Of_Unit, Id, Other) = Landin.Types.Fixed_Array
+            and then Lanes_Of (Of_Unit, Id, Other) = Lanes
+            and then Lane_Type_Of (Of_Unit, Id, Other)
+              = Lane_Type_Of (Of_Unit, Id, V));
+   begin
+      if Lanes = 0 then
+         --  Nothing else makes or reads a vector.
+         return Result_Of (Of_Unit, Id, V) /= Landin.Types.Fixed_Array
+           and then (for all Index in 1 .. Count =>
+                       Result_Of (Of_Unit, Id, Operand (Index))
+                         /= Landin.Types.Fixed_Array);
+      end if;
+      declare
+         Lane : constant Landin.Types.Scalar_Name :=
+           Lane_Type_Of (Of_Unit, Id, V);
+         Lane_Bytes : constant Natural :=
+           (case Lane is
+               when Landin.Types.U8 | Landin.Types.I8 => 1,
+               when Landin.Types.U16 | Landin.Types.I16 => 2,
+               when Landin.Types.U32 | Landin.Types.I32
+                  | Landin.Types.F32 => 4,
+               when Landin.Types.U64 | Landin.Types.I64
+                  | Landin.Types.F64 => 8,
+               when others => 0);
+         Defines : constant Boolean :=
+           Op in Load | Load_Indirect | Broadcast | Lanewise | Insert_Lane;
+         Integer_Lanes : constant Boolean :=
+           Lane in Landin.Types.Integer_Name;
+      begin
+         if Lane_Bytes = 0 or else Lanes * Lane_Bytes not in 16 | 32
+           or else Defines
+             /= (Result_Of (Of_Unit, Id, V) = Landin.Types.Fixed_Array)
+         then
+            return False;
+         end if;
+         case Op is
+            when Load | Store =>
+               declare
+                  Slot : constant Slot_Id := Slot_Of (Of_Unit, Id, V);
+               begin
+                  return Is_Array (Of_Unit, Id, Slot)
+                    and then Is_Vector_Slot (Of_Unit, Id, Slot)
+                    and then not Is_Address (Of_Unit, Id, Slot)
+                    and then Slot_Array_Element_Shape
+                      (Of_Unit, Id, Slot).Kind = Scalar_Field_Shape
+                    and then Slot_Array_Element (Of_Unit, Id, Slot) = Lane
+                    and then Slot_Array_Length (Of_Unit, Id, Slot)
+                      = Element_Total (Lanes)
+                    and then (Op = Load
+                              or else (Count = 1
+                                       and then Same_Vector (Operand (1))));
+               end;
+            when Broadcast =>
+               return Result_Of (Of_Unit, Id, Operand (1)) = Lane;
+            --  D4780: the address is an ordinary usize; Indirect_Fault
+            --  holds the lanes' type to what it reaches.
+            when Load_Indirect =>
+               return Count = 1
+                 and then Result_Of (Of_Unit, Id, Operand (1))
+                   = Landin.Types.Usize;
+            when Store_Indirect =>
+               return Count = 2
+                 and then Result_Of (Of_Unit, Id, Operand (1))
+                   = Landin.Types.Usize
+                 and then Same_Vector (Operand (2));
+            when Lanewise =>
+               if Lane_Op_Of (Of_Unit, Id, V) in Shift_Left | Shift_Right
+               then
+                  --  An unsigned shift: each lane by the one amount.
+                  return Count = 2
+                    and then Integer_Lanes
+                    and then not Landin.Types.Is_Signed
+                      (Landin.Types.Integer_Name (Lane))
+                    and then Same_Vector (Operand (1))
+                    and then Result_Of (Of_Unit, Id, Operand (2)) = Lane;
+               end if;
+               return (for all Index in 1 .. Count =>
+                         Same_Vector (Operand (Index)))
+                 and then
+                   (if Lane in Landin.Types.Float_Name
+                    then Lane_Op_Of (Of_Unit, Id, V)
+                      in Add | Subtract | Multiply | Divide | Negation
+                    else Lane_Op_Of (Of_Unit, Id, V)
+                      in Wrapping_Add | Wrapping_Subtract
+                       | Wrapping_Multiply | Bitwise_And | Bitwise_Xor
+                       | Bitwise_Or | Complement | Equal_To);
+            when Any_Lane =>
+               return Count = 1 and then Integer_Lanes
+                 and then Result_Of (Of_Unit, Id, V) = Landin.Types.Bool
+                 and then Same_Vector (Operand (1));
+            when Extract_Lane =>
+               return Same_Vector (Operand (1))
+                 and then Result_Of (Of_Unit, Id, V) = Lane
+                 and then Lane_Index_Of (Of_Unit, Id, V) < Lanes;
+            when Insert_Lane =>
+               return Same_Vector (Operand (1))
+                 and then Result_Of (Of_Unit, Id, Operand (2)) = Lane
+                 and then Lane_Index_Of (Of_Unit, Id, V) < Lanes;
+            when others =>
+               return False;
+         end case;
+      end;
+   end Vector_Agrees;
 
    function Checked_Scratch_Bytes
      (Count : Natural; Width : System.Storage_Elements.Storage_Count)
@@ -2480,10 +2617,14 @@ package body Landin.IR.Verifier is
          Scalar : constant Value_Id :=
            (if Op = Load_Indirect then Value
             else Nth_Operand (Of_Unit, Item, Value, 2));
+         --  D4780: a vector's lanes are what the address reaches.
+         Lanes : constant Natural := Lanes_Of (Of_Unit, Item, Value);
+         Element : constant Landin.Types.Type_Kind :=
+           (if Lanes > 0 then Lane_Type_Of (Of_Unit, Item, Value)
+            else Result_Of (Of_Unit, Item, Scalar));
       begin
          if Result_Of (Of_Unit, Item, Address) /= Landin.Types.Usize
-           or else Result_Of (Of_Unit, Item, Scalar)
-             not in Landin.Types.Scalar_Name
+           or else Element not in Landin.Types.Scalar_Name
          then
             return Result_Disagrees;
          elsif Signature_Of (Of_Unit, Item, Address) /= No_Signature
@@ -2502,8 +2643,7 @@ package body Landin.IR.Verifier is
             end if;
             declare
                Shape : constant Field_Shape :=
-                 (Element => Landin.Types.Scalar_Name
-                    (Result_Of (Of_Unit, Item, Scalar)),
+                 (Element => Landin.Types.Scalar_Name (Element),
                   Signature => Signature_Of (Of_Unit, Item, Scalar),
                   Atoms => Atom_Set_Of (Of_Unit, Item, Scalar),
                   Pointee => Pointee_Of (Of_Unit, Item, Scalar), others => <>);
@@ -2543,7 +2683,7 @@ package body Landin.IR.Verifier is
             Shape : constant Field_Shape :=
               Address_Shape (Of_Unit, Item, Witness);
          begin
-            if Result_Of (Of_Unit, Item, Scalar) /= Shape.Element then
+            if Element /= Shape.Element then
                return Result_Disagrees;
             elsif not Function_Metadata_Agrees
               (Shape.Signature, Signature_Of (Of_Unit, Item, Scalar))
@@ -6385,6 +6525,16 @@ package body Landin.IR.Verifier is
                                    Item => Id, Block => Block, Value => V);
                         end if;
 
+                        --  D4744: only a shift has a width to test.
+                        if Code.Within_Width
+                          and then (Is_Datum
+                                    or else Code.Op not in Shift_Left
+                                                         | Shift_Right)
+                        then
+                           return (Kind => Within_Width_Not_A_Shift,
+                                   Item => Id, Block => Block, Value => V);
+                        end if;
+
                         --  A sealed slot reads back only what a store of
                         --  its set wrote, which is why a backend does not
                         --  validate its loads: nothing but a Load or a
@@ -7397,6 +7547,10 @@ package body Landin.IR.Verifier is
                                           and then Has_Bool_Image
                                             (Of_Unit, Id))
                                      then 1 else 0),
+                                 when Lanewise =>
+                                    (if Lane_Op_Of (Of_Unit, Id, V)
+                                          in Negation | Complement
+                                     then 1 else 2),
                                  when others => Wanted (Op));
                         begin
                            if Code.Args < Expect
@@ -7489,6 +7643,14 @@ package body Landin.IR.Verifier is
                                    Item => Id, Block => Block, Value => V);
                         end if;
 
+                        --  D4560: a vector is made and used only by the
+                        --  operations that name one, each agreeing with
+                        --  the vector it reads.
+                        if not Vector_Agrees (Of_Unit, Id, V) then
+                           return (Kind => Vector_Malformed,
+                                   Item => Id, Block => Block, Value => V);
+                        end if;
+
                         --  Step four: the types [1890].
                         case Op is
                            when Load =>
@@ -7496,7 +7658,11 @@ package body Landin.IR.Verifier is
                                  Slot : constant Slot_Id :=
                                    Slot_Of (Of_Unit, Id, V);
                               begin
-                                 if Is_Aggregate (Of_Unit, Id, Slot)
+                                 if Result_Of (Of_Unit, Id, V)
+                                   = Landin.Types.Fixed_Array
+                                 then
+                                    null;
+                                 elsif Is_Aggregate (Of_Unit, Id, Slot)
                                    or else Is_Array (Of_Unit, Id, Slot)
                                    or else Result_Of (Of_Unit, Id, V)
                                      /= Type_Of (Of_Unit, Id, Slot)
@@ -8166,7 +8332,9 @@ package body Landin.IR.Verifier is
                                     end;
                                  end if;
 
-                                 if Is_Aggregate (Of_Unit, Id, S)
+                                 if Lanes_Of (Of_Unit, Id, V) > 0 then
+                                    null;
+                                 elsif Is_Aggregate (Of_Unit, Id, S)
                                    or else Is_Array (Of_Unit, Id, S)
                                    or else Type_Of (Of_Unit, Id, S)
                                     /= Result_Of

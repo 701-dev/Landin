@@ -69,6 +69,9 @@ package Landin.Build_Reports is
       Weight : Natural := 0;
       --  Loop depth of the call; deeper calls are planned first.
       Depth  : Natural := 0;
+      --  D4541: the routine whose copy the call stands in, when the call
+      --  is one of a copied body's own; No_Item for the caller's own call.
+      Within : Landin.IR.Item_Id := Landin.IR.No_Item;
    end record;
 
    type Routine_Statistics is record

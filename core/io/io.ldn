@@ -346,6 +346,37 @@ public read: (provider: type is reader, host: provider,
     count = try provider.read(host, opened, into)
 end read
 
+--- Append everything left to read from `opened` to `into`, reading until
+--- a read returns zero.  A builder from `text.growing` grows, doubling,
+--- and each read fills the room it has.  A builder `over` a buffer holds
+--- what fits: an input longer than the buffer reports `mem.out_of_memory`
+--- once the buffer is full, with the bytes read so far appended.  A failed
+--- read reports `io_failed`, also with the bytes before it appended.
+--- `text.used(into)` lends what was read, and `text.from_bytes` checks
+--- that it is UTF-8, as `core/text`'s calls for text need.
+public read_all: (provider: type is reader, host: provider, opened: file,
+                  inout into: text.builder)
+                 -> none ! io_failed | mem.out_of_memory =
+    loop do
+        spare: []mut u8 = try text.spare_bytes(into, 0)
+        if lenof spare == 0 then
+            --  A full builder: one byte says whether the input has ended,
+            --  and appending it makes room or reports that none can be.
+            mut probe: [1]u8 = zeroed
+            got: usize = try provider.read(host, opened, probe[0..<1])
+            return when got == 0
+            try text.append(into, probe[0..<1])
+            continue
+        end if
+        got: usize = try provider.read(host, opened, spare)
+        return when got == 0
+        text.extend_bytes(into, got) else (problem)
+            _ = problem
+            fail io_failed
+        end
+    end loop
+end read_all
+
 --- Write the complete byte slice through `writer` evidence. `io_failed` may
 --- follow partial output; callers must not assume retrying the whole buffer
 --- is safe.

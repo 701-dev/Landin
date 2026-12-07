@@ -392,6 +392,19 @@ def register_transcript(lines: dict[str, int], pc: str = "0x401063",
                 f"#0  {leaf} (base=2) at {source}:{lines['leaf-ready']}\n"
                 f"#1  inline_outer (start=<optimized out>) at {source}:36\n"
                 f"#2  0x0000000000401161 in main () at {source}:47"),
+        section("register-nested-ready-line",
+                frame("nested_leaf", lines["nested-ready"])),
+        section("register-nested-ready-pc", "0x401140"),
+        "LANDIN-VALUE register-nested-ready.part=4",
+        "LANDIN-VALUE register-nested-ready.scaled=12",
+        section("register-nested-ready-caller",
+                f"#1  nested_middle (base=<optimized out>) at {source}:50"),
+        "LANDIN-VALUE register-nested-ready-caller.halfway=4",
+        section("register-nested-ready-backtrace",
+                f"#0  nested_leaf (part=4) at {source}:{lines['nested-ready']}\n"
+                f"#1  nested_middle (base=<optimized out>) at {source}:50\n"
+                f"#2  nested_outer (start=<optimized out>) at {source}:55\n"
+                f"#3  0x0000000000401161 in main () at {source}:89"),
         section("register-slice-ready-line",
                 frame("slice_count", lines["slice-ready"])),
         section("register-slice-ready-pc", "0x401200"),
@@ -406,6 +419,16 @@ def register_transcript(lines: dict[str, int], pc: str = "0x401063",
                 f"{lines['slice-ready']}\n"
                 f"#1  slice_outer (values=...) at {source}:60\n"
                 f"#2  0x0000000000401161 in main () at {source}:70"),
+        section("register-lanes-ready-line",
+                frame("register_lanes", lines["lanes-ready"])),
+        section("register-lanes-ready-pc", "0x401300"),
+        section("register-lanes-ready-sums-address",
+                'Symbol "sums" is multi-location:\n'
+                "  Base address 0x0  Range 0x4012c0-0x401310: a variable in"
+                " $xmm9\n."),
+        "LANDIN-VALUE register-lanes-ready.seed=1",
+        "LANDIN-VALUE register-lanes-ready.sums[0]=3",
+        "LANDIN-VALUE register-lanes-ready.sums[1]=6",
         section("inferior-exit", "[Inferior 1 (process 1) exited with code 052]"),
     )) + "\n"
 
@@ -435,6 +458,38 @@ class RegisterTranscriptTests(unittest.TestCase):
         transcript = register_transcript(self.lines).replace(
             "#0  inline_leaf (base=2)", "#0  inline_outer (start=1)")
         with self.assertRaisesRegex(ValueError, "leaf-ready backtrace"):
+            CHECK.check_register_transcript(transcript, self.lines)
+
+    def test_a_nested_copy_without_its_middle_frame_is_rejected(self) -> None:
+        transcript = register_transcript(self.lines).replace(
+            "#1  nested_middle (base=<optimized out>) at"
+            " compiler/tests/debugging/registers.ldn:50\n#2  nested_outer",
+            "#1  nested_outer")
+        with self.assertRaisesRegex(ValueError, "nested-ready backtrace"):
+            CHECK.check_register_transcript(transcript, self.lines)
+
+    def test_arm64_lanes_hold_the_vector_too(self) -> None:
+        stops = CHECK.lane_stops("darwin-arm64")["lanes-ready"]
+        self.assertEqual(stops["registers"], ["sums"])
+        self.assertEqual(stops["values"]["sums[1]"], 6.0)
+        self.assertNotIn("vector", stops)
+        self.assertEqual(
+            CHECK.lane_expects(CHECK.REGISTER_STOPS["lanes-ready"],
+                               "registers", "linux-arm64"), ["sums"])
+        self.assertEqual(
+            CHECK.lane_expects(CHECK.REGISTER_STOPS["lanes-ready"],
+                               "registers", "linux-rv64"), [])
+
+    def test_a_float_is_compared_as_printed(self) -> None:
+        transcript = register_transcript(self.lines).replace(
+            "lanes-ready.sums[1]=6", "lanes-ready.sums[1]=4618441417868443648")
+        with self.assertRaisesRegex(ValueError, r"sums\[1\]=6.0"):
+            CHECK.check_register_transcript(transcript, self.lines)
+
+    def test_an_array_in_memory_is_not_in_its_vector_register(self) -> None:
+        transcript = register_transcript(self.lines).replace(
+            "a variable in $xmm9", "a variable at frame base reg $rbp offset 0+-40")
+        with self.assertRaisesRegex(ValueError, "sums is not in a register"):
             CHECK.check_register_transcript(transcript, self.lines)
 
     def test_memory_is_not_a_register(self) -> None:

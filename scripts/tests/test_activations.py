@@ -209,6 +209,17 @@ class Activations(unittest.TestCase):
         #  The spelled path, SR-2's, still matches.
         self.assertIn("SR-2", self.listed("environments/cortex-m/run.py")[0])
 
+    def test_a_bare_top_level_directory_name_is_no_directory(self):
+        #  "the next builtin `compiler` call" named every change under
+        #  compiler/; written with its slash it still does.
+        self.commit("rows", **rows(
+            T1=row("builtin", "The next builtin `compiler` call a program"
+                   " may want."),
+            T2=row("slashed", "The next change under `compiler/`.")))
+        listed, _ = self.listed("compiler/ada/src/landin-driver-usage.adb")
+        self.assertNotIn("T1", listed)
+        self.assertIn("T2", listed)
+
     def test_a_directory_named_as_an_owner_is_listed_apart(self):
         self.commit("rows", **rows(
             T3=row("owner", "The next change to `core/io`'s `make_temporary`."),

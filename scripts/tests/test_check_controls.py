@@ -235,6 +235,14 @@ class PortablePaths(unittest.TestCase):
             self.assertEqual(len(said), 1, (name, said))
             self.assertIn("write it at run time", said[0])
 
+    def test_a_path_under_a_home_directory_is_reported(self):
+        #  A lock path missing its leading `/` was committed.
+        said = reasons(checker.check_portable_paths, written={
+            "home/someone/src/Landin-x/compiler/ada/.build-locks/all": "x\n",
+            "docs/home/page.md": "x\n"})
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("home directory", said[0])
+
     def test_names_differing_only_in_case_are_reported(self):
         said = reasons(checker.check_portable_paths, written={
             "docs/Guide.md": "x\n", "docs/guide.md": "y\n"})
@@ -3893,6 +3901,22 @@ class CatalogueLabels(unittest.TestCase):
         self.assertIn("could not be read", said[0])
 
 
+class ConflictMarkers(unittest.TestCase):
+    """A merge's conflict markers are never committed."""
+
+    def test_markers_are_named(self):
+        said = reasons(checker.check_conflict_markers, written={
+            "docs/page.md": "text\n<<<<<<< HEAD\nours\n=======\ntheirs\n"
+                            ">>>>>>> origin/main\n"})
+        self.assertEqual(len(said), 3, said)
+        self.assertIn("conflict marker", said[0])
+
+    def test_a_fenced_example_and_plain_text_pass(self):
+        self.assertEqual(reasons(checker.check_conflict_markers, written={
+            "docs/page.md": "```\n<<<<<<< HEAD\n=======\n>>>>>>> x\n```\n",
+            "docs/other.md": "a <<<<<<< in a line\n========\n"}), [])
+
+
 class EmissionOrder(unittest.TestCase):
     """Two IR emissions are never sibling actuals of one call."""
 
@@ -3909,6 +3933,20 @@ class EmissionOrder(unittest.TestCase):
             "      Lower_Value (Node));\nend Go;\n"})
         self.assertEqual(len(said), 1)
         self.assertIn("Emit_Number and Lower_Value", said[0])
+
+    def test_a_bound_named_lower_outside_the_stages_is_no_emission(self):
+        #  The simplifier's `Lower_Of` is a value's least bound.
+        self.assertEqual(reasons(checker.check_emission_order, written={
+            "compiler/ada/src/checking/landin-ir-sample.adb":
+            "procedure Go is\nbegin\n"
+            "   Span\n     (Lower_Of (A, Counted),\n"
+            "      Lower_Of (B, Counted));\nend Go;\n"}), [])
+        said = reasons(checker.check_emission_order, written={
+            "compiler/ada/src/checking/landin-ir-sample.adb":
+            "procedure Go is\nbegin\n"
+            "   Use_Both\n     (IR.Emit_Number (Unit, 1),\n"
+            "      IR.Emit_Number (Unit, 2));\nend Go;\n"})
+        self.assertEqual(len(said), 1)
 
     def test_emissions_bound_first_pass(self):
         self.assertEqual(reasons(checker.check_emission_order, written={

@@ -19,16 +19,19 @@ sign_into: (digits: []mut u8, value: integer) -> (start: usize) =
 end sign_into
 
 --- Append `value`'s decimal digits to `into`, with a `-` before a
---- negative value's and no leading zero, `0` for zero.  The digits are
---- found by dividing by 10^9 again and again, so the work grows with the
---- square of the length.
+--- negative value's and no leading zero, `0` for zero.  On hosted
+--- targets a long value is split by powers of ten and its halves written
+--- in turn, which takes about a multiplication's time times the square of
+--- the logarithm of the length; a short one, and every one on firmware,
+--- by dividing by 10^9 again and again, whose work grows with the square
+--- of the length.
 public append_decimal: (provider: type is mem.allocator,
                         inout into: text.builder, memory: provider,
                         value: integer) -> none ! mem.out_of_memory =
     mut bytes := try mem.allocate_bytes(memory,
                                         limbs.decimal_length(value.length) + 1)
     defer mem.release_bytes(memory, bytes)
-    mut room := try scratch(memory, value.length)
+    mut room := try scratch(memory, limbs.decimal_scratch(value.length))
     defer release(room, memory)
     digits: []mut u8 = mem.bytes(bytes)
     start: usize = sign_into(digits, value)

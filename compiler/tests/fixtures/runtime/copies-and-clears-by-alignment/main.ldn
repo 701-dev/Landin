@@ -1,0 +1,311 @@
+--  D4460, D4461: a copy or a clear moves by the alignment of the part it
+--  reaches.  Each record below has another alignment, one, two, four or
+--  eight, and an extent that leaves a remainder of narrower units or runs
+--  past the unrolled limit; each is copied and cleared between locals,
+--  through a pointer, into an array element between two neighbours, as an
+--  argument and a result, and as a variant's payload.  A whole byte array
+--  in a frame slot may move by words; a byte-packed C record reached
+--  through an odd address must not.  Every neighbour keeps its bytes.
+
+ones: type = struct
+    a: u8
+    b: [5]u8
+    c: u8
+end ones
+
+twos: type = struct
+    a: u16
+    b: [8]u16
+    c: u16
+end twos
+
+fours: type = struct
+    a: u32
+    b: u32
+    c: u16
+end fours
+
+eights: type = struct
+    a: u64
+    b: [5]u64
+    c: u32
+end eights
+
+wire: type = layout(c, packed) struct
+    kind: u8
+    word: u32
+    half: u16
+end wire
+
+held: type = struct
+    tag: u8
+    which: variant
+        empty |
+        one: (o: ones) |
+        two: (t: twos) |
+        four: (f: fours) |
+        eight: (e: eights)
+    end which
+end held
+
+make_ones: (seed: u8) -> (r: ones) =
+    r = (a: seed, b: [seed + 1, seed + 2, seed + 3, seed + 4, seed + 5],
+         c: seed + 6)
+end make_ones
+
+sum_ones: (r: ones) -> (s: u32) =
+    s = u32(r.a) + u32(r.c) * 7
+    for i in usize(0)..<5 do s = s * 3 + u32(r.b[i]) end for
+end sum_ones
+
+make_twos: (seed: u16) -> (r: twos) =
+    r = zeroed
+    r.a = seed
+    for i in usize(0)..<8 do r.b[i] = seed + u16(i) * 257 end for
+    r.c = seed + 4000
+end make_twos
+
+sum_twos: (r: twos) -> (s: u32) =
+    s = u32(r.a) + u32(r.c) * 7
+    for i in usize(0)..<8 do s = s * 3 + u32(r.b[i]) end for
+end sum_twos
+
+make_fours: (seed: u32) -> (r: fours) =
+    r = (a: seed, b: seed * 3 + 1, c: u16(seed % 1000) + 7)
+end make_fours
+
+sum_fours: (r: fours) -> (s: u32) =
+    s = r.a + r.b * 5 + u32(r.c) * 11
+end sum_fours
+
+make_eights: (seed: u64) -> (r: eights) =
+    r = zeroed
+    r.a = seed
+    for i in usize(0)..<5 do r.b[i] = seed + u64(i) * 0x1_0001_0001 end for
+    r.c = u32(seed % 100_000) + 9
+end make_eights
+
+sum_eights: (r: eights) -> (s: u64) =
+    s = r.a + u64(r.c) * 7
+    for i in usize(0)..<5 do s = s * 3 + r.b[i] end for
+end sum_eights
+
+sum_bytes13: (r: [13]u8) -> (s: u32) =
+    s = 0
+    for i in usize(0)..<13 do s = s * 3 + u32(r[i]) end for
+end sum_bytes13
+
+--  By value both ways: the callee's copy in, the result's copy out.
+pass_ones: (r: ones) -> (o: ones) = o = r end pass_ones
+pass_twos: (r: twos) -> (o: twos) = o = r end pass_twos
+pass_fours: (r: fours) -> (o: fours) = o = r end pass_fours
+pass_eights: (r: eights) -> (o: eights) = o = r end pass_eights
+
+check_ones: (seed: u8) -> (fault: i32) =
+    fault = 0
+    x := make_ones(seed)
+    want := sum_ones(x)
+    mut y: ones = x
+    if sum_ones(y) <> want then fault = 1 return end if
+    p: ptr mut ones = addr y
+    p.val = make_ones(seed + 10)
+    if sum_ones(y) == want then fault = 2 return end if
+    mut row: [3]ones = [make_ones(1), make_ones(2), make_ones(3)]
+    row[1] = x
+    if sum_ones(row[1]) <> want or sum_ones(row[0]) <> sum_ones(make_ones(1))
+      or sum_ones(row[2]) <> sum_ones(make_ones(3)) then
+        fault = 3 return
+    end if
+    if sum_ones(pass_ones(x)) <> want then fault = 4 return end if
+    p.val = zeroed
+    if sum_ones(y) <> 0 then fault = 5 return end if
+    q: ptr mut ones = addr row[1]
+    q.val = zeroed
+    if sum_ones(row[1]) <> 0 or sum_ones(row[2]) <> sum_ones(make_ones(3))
+    then
+        fault = 6 return
+    end if
+end check_ones
+
+check_twos: (seed: u16) -> (fault: i32) =
+    fault = 0
+    x := make_twos(seed)
+    want := sum_twos(x)
+    mut y: twos = x
+    if sum_twos(y) <> want then fault = 11 return end if
+    p: ptr mut twos = addr y
+    p.val = make_twos(seed + 10)
+    if sum_twos(y) == want then fault = 12 return end if
+    mut row: [3]twos = [make_twos(1), make_twos(2), make_twos(3)]
+    row[1] = x
+    if sum_twos(row[1]) <> want or sum_twos(row[0]) <> sum_twos(make_twos(1))
+      or sum_twos(row[2]) <> sum_twos(make_twos(3)) then
+        fault = 13 return
+    end if
+    if sum_twos(pass_twos(x)) <> want then fault = 14 return end if
+    p.val = zeroed
+    if sum_twos(y) <> 0 then fault = 15 return end if
+    q: ptr mut twos = addr row[1]
+    q.val = zeroed
+    if sum_twos(row[1]) <> 0 or sum_twos(row[2]) <> sum_twos(make_twos(3))
+    then
+        fault = 16 return
+    end if
+end check_twos
+
+check_fours: (seed: u32) -> (fault: i32) =
+    fault = 0
+    x := make_fours(seed)
+    want := sum_fours(x)
+    mut y: fours = x
+    if sum_fours(y) <> want then fault = 21 return end if
+    p: ptr mut fours = addr y
+    p.val = make_fours(seed + 10)
+    if sum_fours(y) == want then fault = 22 return end if
+    mut row: [3]fours = [make_fours(1), make_fours(2), make_fours(3)]
+    row[1] = x
+    if sum_fours(row[1]) <> want
+      or sum_fours(row[0]) <> sum_fours(make_fours(1))
+      or sum_fours(row[2]) <> sum_fours(make_fours(3)) then
+        fault = 23 return
+    end if
+    if sum_fours(pass_fours(x)) <> want then fault = 24 return end if
+    p.val = zeroed
+    if sum_fours(y) <> 0 then fault = 25 return end if
+    q: ptr mut fours = addr row[1]
+    q.val = zeroed
+    if sum_fours(row[1]) <> 0
+      or sum_fours(row[2]) <> sum_fours(make_fours(3)) then
+        fault = 26 return
+    end if
+end check_fours
+
+check_eights: (seed: u64) -> (fault: i32) =
+    fault = 0
+    x := make_eights(seed)
+    want := sum_eights(x)
+    mut y: eights = x
+    if sum_eights(y) <> want then fault = 31 return end if
+    p: ptr mut eights = addr y
+    p.val = make_eights(seed + 10)
+    if sum_eights(y) == want then fault = 32 return end if
+    mut row: [3]eights = [make_eights(1), make_eights(2), make_eights(3)]
+    row[1] = x
+    if sum_eights(row[1]) <> want
+      or sum_eights(row[0]) <> sum_eights(make_eights(1))
+      or sum_eights(row[2]) <> sum_eights(make_eights(3)) then
+        fault = 33 return
+    end if
+    if sum_eights(pass_eights(x)) <> want then fault = 34 return end if
+    p.val = zeroed
+    if sum_eights(y) <> 0 then fault = 35 return end if
+    q: ptr mut eights = addr row[1]
+    q.val = zeroed
+    if sum_eights(row[1]) <> 0
+      or sum_eights(row[2]) <> sum_eights(make_eights(3)) then
+        fault = 36 return
+    end if
+end check_eights
+
+--  Whole byte arrays in frame slots, of an extent that is no whole number
+--  of words, beside a guard each side.
+check_bytes: () -> (fault: i32) =
+    fault = 0
+    mut before: [13]u8 = [9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+    mut x: [13]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    mut y: [13]u8 = zeroed
+    mut after: [13]u8 = [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7]
+    before[6] = 8
+    after[6] = 6
+    want := sum_bytes13(x)
+    guards := sum_bytes13(before) + sum_bytes13(after)
+    y = x
+    if sum_bytes13(y) <> want then fault = 41 return end if
+    x = zeroed
+    if sum_bytes13(x) <> 0 or sum_bytes13(y) <> want then
+        fault = 42 return
+    end if
+    if sum_bytes13(before) + sum_bytes13(after) <> guards then
+        fault = 43 return
+    end if
+    mut big: [64]u8 = zeroed
+    for i in usize(0)..<64 do big[i] = u8(i) + 1 end for
+    copy: [64]u8 = big
+    big = zeroed
+    mut total: u32 = 0
+    for i in usize(0)..<64 do
+        if big[i] <> 0 then fault = 44 return end if
+        total = total + u32(copy[i])
+    end for
+    if total <> 2080 then fault = 45 return end if
+end check_bytes
+
+--  A byte-packed record has alignment one: through an odd address it
+--  moves a byte at a time, and the bytes beside it stay.
+check_wire: () -> (fault: i32) =
+    fault = 0
+    mut buffer: [16]u8 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    w: wire = (kind: 0xa5, word: 0x1234_5678, half: 0x9abc)
+    p: ptr mut wire = ptr(usize(addr buffer) + 1)
+    p.val = w
+    if buffer[0] <> 1 or buffer[8] <> 9 then fault = 51 return end if
+    got: wire = p.val
+    if got.kind <> 0xa5 or got.word <> 0x1234_5678 or got.half <> 0x9abc then
+        fault = 52 return
+    end if
+    p.val = zeroed
+    for i in usize(1)..<8 do
+        if buffer[i] <> 0 then fault = 53 return end if
+    end for
+    if buffer[0] <> 1 or buffer[8] <> 9 then fault = 54 return end if
+end check_wire
+
+--  Selecting a case clears its payload, wherever in the variant it lies.
+check_variant: () -> (fault: i32) =
+    fault = 0
+    mut h: held = zeroed
+    h.tag = 0xee
+    h.which = eight(e: make_eights(5))
+    h.which = one(o: make_ones(3))
+    h.which = four(f: make_fours(9))
+    h.which = two(t: make_twos(7))
+    match h.which
+        two(t): if sum_twos(t) <> sum_twos(make_twos(7)) then fault = 61 end if
+        empty: fault = 62
+        one(o): fault = 62
+        four(f): fault = 62
+        eight(e): fault = 62
+    end match
+    return when fault <> 0
+    p: ptr mut held = addr h
+    p.val.which = eight(e: make_eights(11))
+    match h.which
+        eight(e):
+            if sum_eights(e) <> sum_eights(make_eights(11)) then
+                fault = 63
+            end if
+        empty: fault = 64
+        one(o): fault = 64
+        two(t): fault = 64
+        four(f): fault = 64
+    end match
+    if h.tag <> 0xee then fault = 65 end if
+end check_variant
+
+public main: () -> (code: i32) =
+    code = check_ones(20)
+    return when code <> 0
+    code = check_twos(300)
+    return when code <> 0
+    code = check_fours(70_000)
+    return when code <> 0
+    code = check_eights(0x1_0000_0003)
+    return when code <> 0
+    code = check_bytes()
+    return when code <> 0
+    code = check_wire()
+    return when code <> 0
+    code = check_variant()
+    return when code <> 0
+    code = 42
+end main

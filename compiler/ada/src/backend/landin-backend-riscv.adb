@@ -19,6 +19,7 @@ with Ada.Strings.Fixed;
 with Landin.Targets.Capabilities;
 with Landin.Backend.RiscV_ABI;
 with Landin.Backend.RiscV_Instructions;
+with Landin.Backend.RiscV_Compaction;
 with Landin.Backend.ELF;
 with Landin.Backend.Entry_Point;
 with Landin.Backend.Site_Counts;
@@ -2032,7 +2033,9 @@ package body Landin.Backend.RiscV is
       Reached_Data : Mark_Buffers.Buffer (Value_Count);
       Reached : Value_Marks renames Reached_Data.Data.all;
    begin
-      Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Use_Of);
+      Landin.Backend.Placement.Measure
+        (Of_Unit, Item, Speed, Use_Of,
+         Free_Carriers => not Landin.Targets.Is_Firmware (Facts));
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then
@@ -2279,14 +2282,19 @@ package body Landin.Backend.RiscV is
       Maximum : Landin.Targets.Byte_Count) return Frame
    is
       Saves : constant Natural := Save_Count (Plan.Saves);
+      --  D4461: whole homes on a register's width, so they move by words.
+      Home_Words : constant Landin.Targets.Byte_Alignment :=
+        Landin.Targets.Byte_Alignment (XLEN (Facts) / 8);
    begin
       if Options.Optimize = Landin.Optimization.None
         and then XLEN (Facts) = 64
       then
          if Saves = 0 then
-            return Laid_Out (Of_Unit, Item, Facts, Maximum);
+            return Laid_Out
+              (Of_Unit, Item, Facts, Maximum, Words => Home_Words);
          end if;
-         return Laid_Out (Of_Unit, Item, Facts, Maximum, Saves);
+         return Laid_Out
+           (Of_Unit, Item, Facts, Maximum, Saves, Words => Home_Words);
       end if;
       declare
          package Mask_Buffers is new Landin.Backend.Work_Arrays
@@ -2330,7 +2338,7 @@ package body Landin.Backend.RiscV is
          end loop;
          return Laid_Out
            (Of_Unit, Item, Facts, Slots_Data.Data.all, Values,
-            Spills, Save_Homes, Maximum);
+            Spills, Save_Homes, Maximum, Home_Words);
       end;
    end Frame_For;
 
@@ -2537,7 +2545,8 @@ package body Landin.Backend.RiscV is
       --  Only emission plans the frame; preflight plans it only when the
       --  reference frame cannot show it addressable.
       if Landin.Backend.Frame_Bound
-          (Of_Unit, Item, Facts, Limit, Saved_Set'Length) > Limit
+          (Of_Unit, Item, Facts, Limit, Saved_Set'Length,
+           Landin.Targets.Byte_Alignment (XLEN (Facts) / 8)) > Limit
         and then Extent (Routine_Frame (Of_Unit, Item, Facts, Options, Limit))
           > Limit
       then
@@ -2787,9 +2796,16 @@ package body Landin.Backend.RiscV is
       procedure Copy_Bytes (Bytes : Landin.Targets.Byte_Count);
       procedure Zero_Bytes (Bytes : Landin.Targets.Byte_Count);
       procedure Move_Words
-        (Bytes : Landin.Targets.Byte_Count;
-         Width : Landin.Targets.Byte_Count;
-         Copy  : Boolean);
+        (Bytes  : Landin.Targets.Byte_Count;
+         Width  : Landin.Targets.Byte_Count;
+         Copy   : Boolean;
+         Rolled : Boolean := False);
+      type Count_Array is array (Positive range <>)
+        of Landin.Targets.Byte_Count;
+      procedure Move_Aligned
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment;
+         Copy      : Boolean);
 
       --  The line Put wrote last, for Frame_Memory's reload test.
       Last_Line : Unbounded.Unbounded_String;
@@ -3160,20 +3176,24 @@ package body Landin.Backend.RiscV is
       end Zero_Bytes;
 
       --  A by-value parameter's transfer from its carrier at x6, or its
-      --  clear, into its fresh slot at x5: both aligned to Width, four or
-      --  eight bytes, over a whole number of Width units.  Up to four
-      --  units move unrolled; a longer extent moves one per iteration.
+      --  clear, into its fresh slot at x5: both aligned to Width, two,
+      --  four or eight bytes, over a whole number of Width units.  Up to
+      --  four units move unrolled unless Rolled asks for the loop; a
+      --  longer extent moves one per iteration, advancing x5 and x6.
       procedure Move_Words
-        (Bytes : Landin.Targets.Byte_Count;
-         Width : Landin.Targets.Byte_Count;
-         Copy  : Boolean)
+        (Bytes  : Landin.Targets.Byte_Count;
+         Width  : Landin.Targets.Byte_Count;
+         Copy   : Boolean;
+         Rolled : Boolean := False)
       is
-         Load : constant String := (if Width = 8 then "ld" else "lw");
-         Store : constant String := (if Width = 8 then "sd" else "sw");
+         Load : constant String :=
+           (if Width = 8 then "ld" elsif Width = 4 then "lw" else "lhu");
+         Store : constant String :=
+           (if Width = 8 then "sd" elsif Width = 4 then "sw" else "sh");
          Loop_Label : constant String := Fresh;
          Units : constant Landin.Targets.Byte_Count := Bytes / Width;
       begin
-         if Units <= 4 then
+         if Units <= 4 and then not Rolled then
             for Unit in 0 .. Units - 1 loop
                declare
                   Where : constant String := Trimmed
@@ -3204,6 +3224,132 @@ package body Landin.Backend.RiscV is
          Emit ("addi x7, x7, -1");
          Emit ("bnez x7, " & Loop_Label);
       end Move_Words;
+
+      --  D4460: a copy from x6 to x5, or a clear at x5, of disjoint ranges
+      --  that both start at a multiple of Alignment moves by a unit that
+      --  alignment allows, XLEN at most, and any remainder of the extent by
+      --  narrower units after it: the units unrolled, or one a round in a
+      --  loop.  Of the forms each unit gives, a byte at a time among them,
+      --  the one taken is never longer than the byte loop: the shortest,
+      --  or at `speed` the one that runs the fewest instructions.  Lengths
+      --  are estimated as compressed instructions assemble.  Neither x5
+      --  nor x6 is left at any particular place.
+      procedure Move_Aligned
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment;
+         Copy      : Boolean)
+      is
+         subtype Count is Landin.Targets.Byte_Count;
+         At_Offset : Count := 0;
+
+         --  The bytes `li x7, N` assembles to.
+         function Count_Bytes (N : Count) return Count
+         is (if N < 32 then 2 elsif N < 2048 then 4 else 8);
+
+         --  The pieces 4, 2 and 1 a remainder under a unit breaks into.
+         function Pieces (Left : Count) return Count
+         is (Left / 4 + (Left mod 4) / 2 + Left mod 2);
+
+         --  A loop's fixed part, `li` apart: a load and a store or a
+         --  store, the steps and the branch; and one unrolled piece.
+         Loop_Bytes : constant Count := (if Copy then 18 else 12);
+         Piece_Bytes : constant Count := (if Copy then 8 else 4);
+         Per_Piece : constant Count := (if Copy then 2 else 1);
+         Per_Round : constant Count := (if Copy then 6 else 4);
+
+         Byte_Loop : constant Count := Count_Bytes (Bytes) + Loop_Bytes;
+         Best_Width : Count := 1;
+         Best_Unrolled : Boolean := False;
+         Best_Bytes : Count := Byte_Loop;
+         Best_Runs : Count := 1 + Per_Round * Bytes;
+
+         procedure Unit (Size : Count);
+         procedure Unit (Size : Count) is
+            Where : constant String := Trimmed (Count'Image (At_Offset));
+         begin
+            if Copy then
+               Emit ((case Size is
+                        when 8 => "ld",
+                        when 4 => "lw",
+                        when 2 => "lhu",
+                        when others => "lbu")
+                     & " x28, " & Where & "(x6)");
+            end if;
+            Emit ((case Size is
+                     when 8 => "sd",
+                     when 4 => "sw",
+                     when 2 => "sh",
+                     when others => "sb")
+                  & (if Copy then " x28, " else " zero, ")
+                  & Where & "(x5)");
+            At_Offset := At_Offset + Size;
+         end Unit;
+
+         procedure Consider (Width : Count; Unrolled : Boolean);
+         procedure Consider (Width : Count; Unrolled : Boolean) is
+            Units : constant Count := Bytes / Width;
+            Tail : constant Count := Pieces (Bytes mod Width);
+            Size : constant Count :=
+              (if Unrolled then Piece_Bytes * (Units + Tail)
+               else Count_Bytes (Units) + Loop_Bytes + Piece_Bytes * Tail);
+            Runs : constant Count :=
+              (if Unrolled then Per_Piece * (Units + Tail)
+               else 1 + Per_Round * Units + Per_Piece * Tail);
+            Better : constant Boolean :=
+              (if Options.Optimize = Landin.Optimization.Speed
+               then Runs < Best_Runs
+               else Size < Best_Bytes
+                 or else (Size = Best_Bytes and then Runs < Best_Runs));
+         begin
+            if Units > 0 and then Size <= Byte_Loop and then Better then
+               Best_Width := Width;
+               Best_Unrolled := Unrolled;
+               Best_Bytes := Size;
+               Best_Runs := Runs;
+            end if;
+         end Consider;
+      begin
+         if Bytes = 0 then
+            return;
+         end if;
+         for Width of Count_Array'[8, 4, 2] loop
+            if Count (Alignment) >= Width
+              and then (Width < 8 or else not Pairs)
+            then
+               Consider (Width, Unrolled => True);
+               Consider (Width, Unrolled => False);
+            end if;
+         end loop;
+         if Best_Width = 1 then
+            if Copy then
+               Copy_Bytes (Bytes);
+            else
+               Zero_Bytes (Bytes);
+            end if;
+            return;
+         elsif Best_Unrolled then
+            for Each in 1 .. Bytes / Best_Width loop
+               Unit (Best_Width);
+            end loop;
+         else
+            --  Move_Words advances x5 and x6 past the whole units.
+            Move_Words
+              (Bytes - Bytes mod Best_Width, Best_Width, Copy,
+               Rolled => True);
+         end if;
+         --  The remainder is under the unit, so 4, 2 and 1 each fit once
+         --  at most, each at a multiple of itself.
+         declare
+            Left : Count := Bytes mod Best_Width;
+         begin
+            for Size of Count_Array'[4, 2, 1] loop
+               if Left >= Size then
+                  Unit (Size);
+                  Left := Left - Size;
+               end if;
+            end loop;
+         end;
+      end Move_Aligned;
 
       procedure Compare
         (Left, Right : String; Literal : Boolean := False);
@@ -4369,6 +4515,26 @@ package body Landin.Backend.RiscV is
             end if;
          end Align_Loop_Heads;
 
+         --  D4660: at XLEN 32, whose levels all compress, the routine's
+         --  final text is made denser, homes from sp included, unless an
+         --  assembly block's text, which is its author's, is in it.  A
+         --  store to a home stays where debug output describes the homes.
+         procedure Compact_Text;
+         procedure Compact_Text is
+         begin
+            if not Pairs
+              or else (for some Index in
+                         1 .. Landin.IR.Value_Count (Of_Unit, Item)
+                       => Landin.IR.Op_Of
+                            (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                              = Landin.IR.Assembly)
+            then
+               return;
+            end if;
+            RiscV_Compaction.Compact
+              (Output, Routine_Start, Keep_Stores => Debug /= null);
+         end Compact_Text;
+
          --  The jumps Emit wrote near while Settling stay near where the
          --  routine has no assembly block, whose text is its author's, and
          --  its lines assemble to less than JAL's 1 MiB: every jump's
@@ -5284,6 +5450,131 @@ package body Landin.Backend.RiscV is
          is (Landin.IR.Reaches_Byte_Packed
                (Of_Unit, Item, Place, Field, Nested));
 
+         --  D4460: the alignment of the part a copy or clear reaches, which
+         --  is its shape's in every storage: frame and module storage follow
+         --  the target layout, and a runtime address reaches storage aligned
+         --  for its shape ([0430], docs/ir.md).  D410's byte-packed record
+         --  has alignment one, and so has everything inside it.
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment;
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment
+         is
+            Size : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment;
+         begin
+            if Unaligned_Part
+                 (Place, Landin.IR.Element_Total (Field), Nested)
+              or else (Place.Kind in Landin.IR.Runtime_Address
+                       and then Landin.IR.Is_Unaligned_Address
+                         (Of_Unit, Item, Place.Address))
+            then
+               return 1;
+            end if;
+            if Field = 0 and then Nested'Length = 0 then
+               case Place.Kind is
+                  when Landin.IR.Module_Datum =>
+                     if Landin.IR.Result_Of (Of_Unit, Place.Datum)
+                          = Landin.Types.Aggregate
+                     then
+                        declare
+                           Placed : Landin.Targets.Placement;
+                           Ignored : Landin.Targets.Byte_Count;
+                        begin
+                           Place_Fields (Place.Datum, Placed, 0, Ignored);
+                           return Landin.Targets.Alignment_Of (Placed);
+                        end;
+                     end if;
+                  when Landin.IR.Frame_Slot =>
+                     if Landin.IR.Is_Aggregate (Of_Unit, Item, Place.Slot)
+                     then
+                        Landin.Backend.Aggregate_Extent
+                          (Of_Unit, Item, Place.Slot, Facts,
+                           Size, Alignment);
+                        return Alignment;
+                     end if;
+                  when Landin.IR.Runtime_Address =>
+                     if Landin.IR.Address_Shape
+                          (Of_Unit, Item, Place.Address).Kind
+                        = Landin.IR.Aggregate_Field_Shape
+                     then
+                        Landin.Backend.Field_Extent
+                          (Of_Unit,
+                           Landin.IR.Address_Shape
+                             (Of_Unit, Item, Place.Address),
+                           Facts, Size, Alignment);
+                        return Alignment;
+                     end if;
+               end case;
+            end if;
+            Landin.Backend.Field_Extent
+              (Of_Unit, Reached_Shape (Place, Field, Nested), Facts,
+               Size, Alignment);
+            return Alignment;
+         end Part_Alignment;
+
+         --  D4461: a whole frame slot lies where its offset below the
+         --  sixteen-byte-aligned frame pointer puts it, so it may be aligned
+         --  beyond its shape: a byte array at a multiple of eight moves by
+         --  words.  Any other part answers its shape's alignment.
+         function Root_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment;
+         function Root_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment
+         is
+            Shaped : constant Landin.Targets.Byte_Alignment :=
+              Part_Alignment (Place, Field, Nested);
+         begin
+            if Place.Kind in Landin.IR.Frame_Slot
+              and then Field = 0 and then Nested'Length = 0
+            then
+               declare
+                  Offset : constant Landin.Targets.Byte_Count :=
+                    Slot_Offset (Layout, Place.Slot);
+               begin
+                  return Landin.Targets.Byte_Alignment'Max
+                    (Shaped,
+                     (if Offset mod 8 = 0 then 8
+                      elsif Offset mod 4 = 0 then 4
+                      elsif Offset mod 2 = 0 then 2
+                      else 1));
+               end;
+            end if;
+            return Shaped;
+         end Root_Alignment;
+
+         --  The alignment left at Offset past a start aligned to Alignment.
+         function Offset_Alignment
+           (Alignment : Landin.Targets.Byte_Alignment;
+            Offset    : Landin.Targets.Byte_Count)
+            return Landin.Targets.Byte_Alignment;
+         function Offset_Alignment
+           (Alignment : Landin.Targets.Byte_Alignment;
+            Offset    : Landin.Targets.Byte_Count)
+            return Landin.Targets.Byte_Alignment
+         is
+            Result : Landin.Targets.Byte_Alignment := Alignment;
+         begin
+            while Result > 1
+              and then Offset mod Landin.Targets.Byte_Count (Result) /= 0
+            loop
+               Result := Result / 2;
+            end loop;
+            return Result;
+         end Offset_Alignment;
+
          function Unaligned_Element
            (Place         : Landin.IR.Storage;
             Field         : Natural;
@@ -5709,7 +6000,9 @@ package body Landin.Backend.RiscV is
                           (Place.Parts (1).Register + 9));
                      end if;
                      Frame_Address (Slot_Offset (Layout, Slot), "x5");
-                     Copy_Bytes (Place.Shape.Size);
+                     Move_Aligned
+                       (Place.Shape.Size, Place.Shape.Alignment,
+                        Copy => True);
                   else
                      Frame_Address (Slot_Offset (Layout, Slot), "x29");
                      for Chunk in 1 .. Place.Shape.Count loop
@@ -5775,7 +6068,9 @@ package body Landin.Backend.RiscV is
                   if Place.Shape.Indirect then
                      Load_Value (Argument (Index), "x6");
                      Stack_Address ("x5", Copies (Index));
-                     Copy_Bytes (Place.Shape.Size);
+                     Move_Aligned
+                       (Place.Shape.Size, Place.Shape.Alignment,
+                        Copy => True);
                      Stack_Address ("x29", Copies (Index));
                      if Place.Parts (1).Register = 0 then
                         Stack_Address ("x5", Place.Parts (1).Stack_At);
@@ -5834,7 +6129,9 @@ package body Landin.Backend.RiscV is
                Load_Slot (Landin.IR.Nth_Parameter (Of_Unit, Item, 1), "x5");
                Frame_Address (Slot_Offset
                  (Layout, Landin.IR.Result_Slot (Of_Unit, Item)), "x6");
-               Copy_Bytes (Place.Shape.Size);
+               Move_Aligned
+                 (Place.Shape.Size, Place.Shape.Alignment,
+                  Copy => True);
             else
                if Place.Shape.Aggregate then
                   Frame_Address (Slot_Offset
@@ -7098,6 +7395,11 @@ package body Landin.Backend.RiscV is
                end;
             end if;
             case Op is
+               when Landin.IR.Broadcast | Landin.IR.Lanewise
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
+                  raise Landin.Compiler_Defect with
+                    "a vector reached the RISC-V backend (D4560)";
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
                when Landin.IR.Number =>
@@ -7674,6 +7976,20 @@ package body Landin.Backend.RiscV is
                        Landin.IR.Source_Field_Of (Of_Unit, Item, Value);
                      Nested : constant Landin.IR.Path_Step_Array :=
                        Landin.IR.Source_Path_Of (Of_Unit, Item, Value);
+                     Destination : constant Landin.IR.Storage :=
+                       Landin.IR.Destination_Of (Of_Unit, Item, Value);
+                     To_Field : constant Natural :=
+                       Landin.IR.Element_Field_Of (Of_Unit, Item, Value);
+                     To_Path : constant Landin.IR.Path_Step_Array :=
+                       Landin.IR.Path_Of (Of_Unit, Item, Value);
+                     --  A variant payload's part lies at its own offset in
+                     --  the variant; the value's shape still aligns it.
+                     Into_Payload : constant Boolean :=
+                       Op = Landin.IR.Copy_Array
+                       and then (Landin.IR.Variant_Case_Of
+                                   (Of_Unit, Item, Value) /= 0
+                                 or else Landin.IR.Variant_Payload_Field_Of
+                                   (Of_Unit, Item, Value) /= 0);
                      Bytes : Landin.Targets.Byte_Count;
                      Alignment : Landin.Targets.Byte_Alignment;
                   begin
@@ -7684,9 +8000,17 @@ package body Landin.Backend.RiscV is
                           Reached_Shape (Source, Field, Nested), Facts,
                           Bytes, Alignment);
                      end if;
+                     --  D4460, D4461: both ends hold the same shape, so the
+                     --  copy moves by the alignment both of them have.
+                     Alignment := Landin.Targets.Byte_Alignment'Min
+                       (Root_Alignment (Source, Field, Nested),
+                        (if Into_Payload
+                         then Part_Alignment (Source, Field, Nested)
+                         else Root_Alignment
+                           (Destination, To_Field, To_Path)));
                      Storage_Address
-                       (Landin.IR.Destination_Of (Of_Unit, Item, Value),
-                        Landin.IR.Element_Field_Of (Of_Unit, Item, Value),
+                       (Destination,
+                        To_Field,
                           "x5",
                         (if Op = Landin.IR.Copy_Array then
                            Landin.IR.Variant_Case_Of (Of_Unit, Item, Value)
@@ -7694,9 +8018,9 @@ package body Landin.Backend.RiscV is
                         (if Op = Landin.IR.Copy_Array then
                            Landin.IR.Variant_Payload_Field_Of
                              (Of_Unit, Item, Value) else 0),
-                        Landin.IR.Path_Of (Of_Unit, Item, Value));
+                        To_Path);
                      Storage_Address (Source, Field, "x6", Nested => Nested);
-                     Copy_Bytes (Bytes);
+                     Move_Aligned (Bytes, Alignment, Copy => True);
                   end;
                when Landin.IR.Clear_Array | Landin.IR.Select_Variant =>
                   declare
@@ -7724,7 +8048,17 @@ package body Landin.Backend.RiscV is
                         if Op = Landin.IR.Select_Variant then
                            Add_Offset ("x5", Offset);
                         end if;
-                        Zero_Bytes (Bytes);
+                        --  D4460: a payload starts at its offset in the
+                        --  variant, so only as aligned as both allow.
+                        Move_Aligned
+                          (Bytes,
+                           (if Op = Landin.IR.Select_Variant
+                            then Offset_Alignment
+                              (Part_Alignment (Destination, Field, Nested),
+                               Offset)
+                            else Root_Alignment
+                              (Destination, Field, Nested)),
+                           Copy => False);
                      end if;
                      if Op = Landin.IR.Select_Variant then
                         Storage_Address
@@ -8046,17 +8380,23 @@ package body Landin.Backend.RiscV is
                               Emit ("xor " & Into & ", " & Left & ", "
                                     & Right);
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              if Signed then
-                                 Extract ("x18", "x6",
-                                          Natural (Width) - 1, 1);
-                                 Emit ("bnez x18, " & Trap);
+                              --  D4744: an amount proved at least zero and
+                              --  below the width needs neither test.
+                              if not Landin.IR.Is_Within_Width
+                                (Of_Unit, Item, Value)
+                              then
+                                 if Signed then
+                                    Extract ("x18", "x6",
+                                             Natural (Width) - 1, 1);
+                                    Emit ("bnez x18, " & Trap);
+                                 end if;
+                                 Compare ("x6", Trimmed (Natural'Image
+                                   (Bits)), Literal => True);
+                                 Branch ("lo", Done & "_shift");
+                                 Emit ("li x5, 0");
+                                 Emit ("j " & Done);
+                                 Put (Done & "_shift:");
                               end if;
-                              Compare ("x6", Trimmed (Natural'Image
-                                (Bits)), Literal => True);
-                              Branch ("lo", Done & "_shift");
-                              Emit ("li x5, 0");
-                              Emit ("j " & Done);
-                              Put (Done & "_shift:");
                               Emit ((if Op = Landin.IR.Shift_Left then "sll "
                                 elsif Signed then "sra " else "srl ") &
                                   "x5, x5, x6");
@@ -8494,9 +8834,16 @@ package body Landin.Backend.RiscV is
                      begin
                         Load_Slot (Landin.IR.Nth_Parameter (Of_Unit, Item, 1));
                         Frame_Address (Slot_Offset (Layout, Slot), "x6");
-                        Copy_Bytes (Whole_Clear_Extent
-                          ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
-                            Landin.IR.No_Path_Steps));
+                        --  The caller formed the result address from its
+                        --  own storage of this shape (docs/ir.md).
+                        Move_Aligned
+                          (Whole_Clear_Extent
+                             ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
+                               Landin.IR.No_Path_Steps),
+                           Part_Alignment
+                             ((Kind => Landin.IR.Frame_Slot, Slot => Slot), 0,
+                               Landin.IR.No_Path_Steps),
+                           Copy => True);
                      end;
                   end if;
                   Emit ("li x31, 0");
@@ -9040,6 +9387,7 @@ package body Landin.Backend.RiscV is
          Settle_Jumps;
          Prune_Saves;
          Align_Loop_Heads;
+         Compact_Text;
          Append_Statistics
            ((Item => Item, Frame_Bytes => Extent (Layout),
              Spill_Bytes => Spill_Bytes (Layout),
@@ -9150,6 +9498,11 @@ package body Landin.Backend.RiscV is
                     Landin.IR.Op_Of (Of_Unit, Item, Value);
                begin
                   case Op is
+                     when Landin.IR.Broadcast | Landin.IR.Lanewise
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
+                        raise Landin.Compiler_Defect with
+                          "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>
                         --  [1880]'s minus is carried apart from [1770]'s
                         --  magnitude, and this is where the two meet.
@@ -10440,7 +10793,11 @@ package body Landin.Backend.RiscV is
       --  -march says, and the attribute replaces what -march selected.
       Emit (".attribute arch, """ & Landin.Targets.Levels.Name (Level)
         & (if Pairs then "_zicsr_zifencei" else "") & """");
-      Emit (".option norelax");
+      --  D4661: at XLEN 32 the linker shortens a call, a tail call and
+      --  an address it can reach in fewer bytes; firmware's entry and
+      --  vector words keep their own `norelax` (D680).  RV64 keeps every
+      --  sequence as written.
+      Emit (if Pairs then ".option relax" else ".option norelax");
       --  Firmware is linked at its addresses, so only RV64 is PIC.
       if not Pairs then
          Emit (".option pic");

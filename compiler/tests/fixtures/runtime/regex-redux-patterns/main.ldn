@@ -30,18 +30,6 @@ input_length: usize = 10245
 clean_length: usize = 10000
 final_length: usize = 5262
 
---  Append all of standard input to `whole`, a read at a time.
-read_all: (host: blocking.host, inout whole: text.builder)
-          -> none ! io.io_failed | mem.out_of_memory =
-    input: io.file = io.input(host)
-    mut chunk: [65536]u8 = zeroed
-    loop do
-        got: usize = try io.read(host, input, chunk)
-        break when got == 0
-        try text.append(whole, chunk[0..<got])
-    end loop
-end read_all
-
 --  How many matches of `pattern` `haystack` has, with `which`'s engine.
 count_of: (provider: type is mem.allocator, memory: provider, pattern: utf8,
            haystack: utf8, which: regex.engine)
@@ -74,7 +62,7 @@ redux: (host: blocking.host) -> (ok: bool) ! regex.compile_failure
     memory := heap.new()
     mut whole := text.growing(any(addr memory))
     defer text.release(whole)
-    try read_all(host, whole)
+    try io.read_all(host, io.input(host), whole)
     return when text.length(whole) <> input_length
     mut one := text.growing(any(addr memory))
     defer text.release(one)

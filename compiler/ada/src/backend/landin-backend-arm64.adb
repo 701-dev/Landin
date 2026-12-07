@@ -263,10 +263,12 @@ package body Landin.Backend.Arm64 is
       return Count;
    end Save_Count;
 
+   --  A value's size is a scalar's, or Byte_16 for D4560's vector, which
+   --  a V register holds whole (D4720).
    type Value_Location is record
       Home : Natural := 0;
       Register : Natural := No_Register;
-      Size : Held_Size := Landin.Targets.Byte_8;
+      Size : Landin.Targets.Scalar_Size := Landin.Targets.Byte_8;
       Address_Required : Boolean := False;
    end record;
    --  The memory operands selection's folded addresses are read through.
@@ -278,9 +280,12 @@ package body Landin.Backend.Arm64 is
    --  order the routine's blocks are laid out: from the value From through
    --  the value Through, or from the entry when From is No_Value.  Both
    --  stay No_Value for a slot whose location holds everywhere.
+   --  Vector says the register is a V register holding D4560's vector
+   --  slot whole, 16 bytes (D4720).
    type Slot_Location is record
       Register : Natural := No_Register;
       From, Through : Landin.IR.Value_Id := Landin.IR.No_Value;
+      Vector : Boolean := False;
    end record;
    package Slot_Vectors is new Ada.Containers.Vectors
      (Positive, Slot_Location);
@@ -355,7 +360,10 @@ package body Landin.Backend.Arm64 is
          Next_Release_Data, Next_Free_Data, Opening_Data :
            Count_Buffers.Buffer (Value_Count);
          Release_Data : Count_Buffers.Buffer (Value_Count + 1);
-         Interval_Data : Count_Buffers.Buffer (Slot_Count);
+         Interval_Data, Store_Data : Count_Buffers.Buffer (Slot_Count);
+         Hold_Data : Count_Buffers.Buffer (Value_Count);
+         Deferred_Data :
+           Landin.Backend.Placement.Mask_Buffers.Buffer (Slot_Count);
          Lasts : Counts renames Facts_Of.Lasts.Data.all;
          Sequence : Counts renames Facts_Of.Sequence.Data.all;
          Releases : Counts renames Release_Data.Data.all;
@@ -379,11 +387,23 @@ package body Landin.Backend.Arm64 is
          Last_Use : Counts renames Facts_Of.Last_Use.Data.all;
          Across_Blocks : Home_Mask renames Facts_Of.Across_Blocks.Data.all;
          Opening : Counts renames Opening_Data.Data.all;
+         --  How many stores each slot has; D4098: whether one opening a
+         --  span waits for the scan rather than taking a register over its
+         --  interval, and for each register the value the slots the scan
+         --  gave it as that value's register hold, and through when.
+         Stores : Counts renames Store_Data.Data.all;
+         Deferred : Home_Mask renames Deferred_Data.Data.all;
+         Alias_Of, Alias_Until : array (Register_Number) of Natural :=
+           [others => 0];
+         --  D4098: for each value, the last position it or a slot waiting
+         --  for the scan that it is stored into is read at.
+         Hold : Counts renames Hold_Data.Data.all;
          --  How many calls and assembly blocks lie before each position.
          Calls_Before : Counts renames Facts_Of.Calls_Before.Data.all;
          --  Each parameter slot's place among the parameters, else 0.
          Parameter_Of : Counts renames Facts_Of.Parameter_Of.Data.all;
-         Free_Homes : array (Held_Size) of Natural := [others => 0];
+         Free_Homes : array (Landin.Targets.Scalar_Size) of Natural :=
+           [others => 0];
          Busy_Until : array (Register_Number) of Natural := [others => 0];
          --  The last position at which a value given each register is
          --  read: a slot's register is busy over the slot's interval, so
@@ -414,10 +434,15 @@ package body Landin.Backend.Arm64 is
          procedure Open (Position : Natural);
          function Clear (Number, Position, Last : Natural) return Boolean;
          function Read_In_Place (Value : Positive) return Natural;
+         function Vector_Taken_Over (Value : Positive; Position : Natural)
+            return Natural;
          function Released_By (Value : Positive; Position : Natural)
             return Natural;
          function Widened_From (Value : Positive; Position : Natural)
             return Natural;
+         function Dies_Into
+           (Value : Positive; Number : Natural; Position : Natural)
+            return Boolean;
          function Stored_Into (Value : Positive; Position : Natural)
             return Natural;
          function Stored_Late (Value : Positive; Position : Natural)
@@ -431,10 +456,47 @@ package body Landin.Backend.Arm64 is
            (Last >= First
             and then Calls_Before (Last + 1) > Calls_Before (First));
 
+         --  D4720: whether a value of Kind lives in the V registers'
+         --  class, a float or D4560's vector, and whether slot Index is a
+         --  vector one, which only d18-d31's whole V registers hold: AAPCS64
+         --  keeps only the low halves of v8-v15 across a call.
+         function In_V (Kind : Landin.Types.Type_Kind) return Boolean is
+           (Kind in Landin.Types.Float_Name
+            or else Kind = Landin.Types.Fixed_Array);
+         function Vector_Slot (Index : Positive) return Boolean is
+           (Landin.IR.Is_Array (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+            and then Landin.IR.Is_Vector_Slot
+              (Of_Unit, Item, Landin.IR.Slot_Id (Index)));
+
          --  The last position a slot placed in a register holds it.
          function Holds_Through (Slot : Positive) return Natural is
            (if Interval_Slots (Slot) = 2 then Last_Use (Slot)
             else Spans (Slot).Last);
+
+         --  Whether a slot may take a span from the store that opens it:
+         --  one of a single block that stores it before anything reads
+         --  it, and at size a compiler temporary.
+         function Opens_Span (Index : Positive) return Boolean is
+           (Eligible (Index) and then not Across_Blocks (Index)
+            and then Parameter_Of (Index) = 0
+            and then
+              (Speed
+               or else Landin.IR.Declares
+                 (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+                 = Landin.IR.No_Declaration)
+            and then First_Use (Index) /= 0
+            and then Landin.IR.Op_Of
+              (Of_Unit, Item,
+               Landin.IR.Value_Id (Sequence (First_Use (Index))))
+              = Landin.IR.Store);
+
+         --  The value the store that opens a slot's span stores.
+         function Stored_From (Index : Positive) return Positive is
+           (Positive (Landin.IR.Nth_Operand
+              (Of_Unit, Item,
+               Landin.IR.Value_Id (Sequence (First_Use (Index))), 1)));
+
+         procedure Reach_Spans;
 
          --  Each eligible slot read or written twice may hold a register
          --  over its whole interval: the heaviest slot first, ties to the
@@ -482,8 +544,10 @@ package body Landin.Backend.Arm64 is
                Index : constant Positive := Interval_Slots (Position);
                Span : constant Landin.IR.Liveness.Interval := Spans (Index);
                Slot : Slot_Location renames Result.Slots (Index);
-               Float : constant Boolean := Landin.IR.Type_Of
-                 (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+               Vector : constant Boolean := Vector_Slot (Index);
+               Float : constant Boolean := Vector
+                 or else Landin.IR.Type_Of
+                   (Of_Unit, Item, Landin.IR.Slot_Id (Index))
                    in Landin.Types.Float_Name;
                Free : constant Boolean := not Has_Assembly
                  and then not Calls_In
@@ -524,7 +588,7 @@ package body Landin.Backend.Arm64 is
                         Try (Number);
                      end loop;
                   end if;
-                  if Saving then
+                  if Saving and then not Vector then
                      for Number in Saved_Float loop
                         Try (Number);
                      end loop;
@@ -541,6 +605,7 @@ package body Landin.Backend.Arm64 is
                      end loop;
                   end if;
                end if;
+               Slot.Vector := Vector and then Slot.Register /= No_Register;
                if Slot.Register /= No_Register
                  and then (Span.First > 0 or else Span.Last < Value_Count)
                then
@@ -553,6 +618,7 @@ package body Landin.Backend.Arm64 is
          begin
             for Index in 1 .. Slot_Count loop
                if Eligible (Index) and then Uses (Index) >= 2
+                 and then not Deferred (Index)
                  and then not Landin.IR.Liveness.Is_Empty (Spans (Index))
                then
                   Count := Count + 1;
@@ -713,10 +779,102 @@ package body Landin.Backend.Arm64 is
             return No_Register;
          end Widened_From;
 
+         --  D4720: the V register of a vector operand that dies at the
+         --  lanewise operation or lane insertion Value at Position, which
+         --  Value may take over: every NEON form selection writes for
+         --  either reads its operands before it writes its result.  The
+         --  register must hold nothing else past Position, and the next
+         --  interval placed in it open after Value's last use, or at
+         --  that use when it is the store into that interval's slot,
+         --  which then moves nothing; else No_Register.
+         function Vector_Taken_Over (Value : Positive; Position : Natural)
+            return Natural
+         is
+            Code : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Landin.IR.Op_Of (Of_Unit, Item, Code)
+                not in Landin.IR.Lanewise | Landin.IR.Insert_Lane
+            then
+               return No_Register;
+            end if;
+            for Which in 1 .. Landin.IR.Operand_Count (Of_Unit, Item, Code)
+            loop
+               declare
+                  Source : constant Positive := Positive
+                    (Landin.IR.Nth_Operand (Of_Unit, Item, Code, Which));
+                  Number : constant Natural :=
+                    Result.Values (Source).Register;
+               begin
+                  if Landin.IR.Result_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Source))
+                      = Landin.Types.Fixed_Array
+                    and then Number in Free_Float
+                    and then Lasts (Source) = Position
+                    and then Busy_Until (Number) <= Position
+                    and then
+                      (not Reservations.Has_Element (Upcoming (Number))
+                       or else Lasts (Value)
+                         < Reservations.Key (Upcoming (Number))
+                       or else
+                         (Reservations.Key (Upcoming (Number))
+                            = Lasts (Value)
+                          and then Landin.IR.Op_Of
+                            (Of_Unit, Item,
+                             Landin.IR.Value_Id (Sequence (Lasts (Value))))
+                            = Landin.IR.Store
+                          and then Positive (Landin.IR.Slot_Of
+                            (Of_Unit, Item,
+                             Landin.IR.Value_Id (Sequence (Lasts (Value)))))
+                            = Reservations.Element (Upcoming (Number))))
+                  then
+                     return Number;
+                  end if;
+               end;
+            end loop;
+            return No_Register;
+         end Vector_Taken_Over;
+
          --  The register of the slot whose placed interval opens at the
          --  store that last uses a value, which the value may hold from
          --  Position on, so that the store moves nothing; else
          --  No_Register.
+         --  D4711: whether Value is a float operation selection emits as
+         --  one instruction reading its operands before it writes, `fsub
+         --  d18, d18, d19`, and register Number, busy through Position, is
+         --  held there only by an operand of Value that dies at it: Value
+         --  may then be made in Number.
+         function Dies_Into
+           (Value : Positive; Number : Natural; Position : Natural)
+            return Boolean
+         is
+            Id : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Value);
+         begin
+            if Number = No_Register
+              or else Busy_Until (Number) /= Position
+              or else Landin.IR.Op_Of (Of_Unit, Item, Id)
+                not in Landin.IR.Add | Landin.IR.Subtract
+                     | Landin.IR.Multiply | Landin.IR.Divide
+                     | Landin.IR.Square_Root
+              or else Landin.IR.Result_Of (Of_Unit, Item, Id)
+                not in Landin.Types.Float_Name
+            then
+               return False;
+            end if;
+            for Which in 1 .. Landin.IR.Operand_Count (Of_Unit, Item, Id) loop
+               declare
+                  Operand : constant Positive := Positive
+                    (Landin.IR.Nth_Operand (Of_Unit, Item, Id, Which));
+               begin
+                  if Result.Values (Operand).Register = Number
+                    and then Lasts (Operand) = Position
+                  then
+                     return True;
+                  end if;
+               end;
+            end loop;
+            return False;
+         end Dies_Into;
+
          function Stored_Into (Value : Positive; Position : Natural)
             return Natural
          is
@@ -733,7 +891,8 @@ package body Landin.Backend.Arm64 is
             begin
                if Interval_Slots (Slot) /= 0
                  and then Spans (Slot).First = Lasts (Value)
-                 and then Busy_Until (Number) < Position
+                 and then (Busy_Until (Number) < Position
+                           or else Dies_Into (Value, Number, Position))
                  and then Reservations.Has_Element (Upcoming (Number))
                  and then Reservations.Key (Upcoming (Number))
                    = Lasts (Value)
@@ -881,7 +1040,8 @@ package body Landin.Backend.Arm64 is
                    (Busy_Until (Number) = Position
                     and then Landin.IR.Op_Of
                       (Of_Unit, Item, Landin.IR.Value_Id (Value))
-                      /= Landin.IR.Load_Indirect)
+                      /= Landin.IR.Load_Indirect
+                    and then not Dies_Into (Value, Number, Position))
                  or else not Reservations.Has_Element (Upcoming (Number))
                  or else Reservations.Key (Upcoming (Number)) /= Store_At
                  or else Reservations.Element (Upcoming (Number)) /= Slot
@@ -934,10 +1094,27 @@ package body Landin.Backend.Arm64 is
          procedure Open_Span (Index : Positive; Position : Natural) is
             Slot : Slot_Location renames Result.Slots (Index);
             Last : constant Natural := Last_Use (Index);
-            Stored : constant Natural := Result.Values (Positive
+            Value : constant Positive := Positive
               (Landin.IR.Nth_Operand
                  (Of_Unit, Item, Landin.IR.Value_Id (Sequence (Position)),
-                  1))).Register;
+                  1));
+            Stored : constant Natural := Result.Values (Value).Register;
+            --  D4098: at speed a slot stored once holds what the value
+            --  holds, so it may also take the value's register while the
+            --  value holds it through Last, while nothing but the value
+            --  holds it past the value's last use, or while nothing but
+            --  the value and other such slots of it do; the register then
+            --  keeps the value through Last, since nothing placed later
+            --  may take it before then.
+            Shares : constant Boolean :=
+              Speed and then Stores (Index) = 1
+              and then Stored /= No_Register
+              and then
+                (Last <= Lasts (Value)
+                 or else Busy_Until (Stored) <= Lasts (Value)
+                 or else
+                   (Alias_Of (Stored) = Value
+                    and then Busy_Until (Stored) <= Alias_Until (Stored)));
 
             procedure Take (Number : Register_Number);
             procedure Take (Number : Register_Number) is
@@ -967,14 +1144,24 @@ package body Landin.Backend.Arm64 is
             end Take_Clear;
          begin
             if Stored /= No_Register and then not Declared_Set (Stored)
-              and then (Busy_Until (Stored) = Position or else Last = Position)
+              and then (Busy_Until (Stored) = Position or else Last = Position
+                        or else Shares)
               and then
                 (not Reservations.Has_Element (Upcoming (Stored))
                  or else Last < Reservations.Key (Upcoming (Stored)))
             then
                Take (Stored);
+               if Shares and then Slot.Register = Stored then
+                  Alias_Until (Stored) :=
+                    (if Alias_Of (Stored) = Value
+                     then Natural'Max (Alias_Until (Stored), Last)
+                     else Last);
+                  Alias_Of (Stored) := Value;
+               end if;
             end if;
-            if Landin.IR.Type_Of (Of_Unit, Item, Landin.IR.Slot_Id (Index))
+            if Vector_Slot (Index) then
+               Take_Clear (Free_Float'First, Free_Float'Last);
+            elsif Landin.IR.Type_Of (Of_Unit, Item, Landin.IR.Slot_Id (Index))
               in Landin.Types.Float_Name
             then
                Take_Clear (Free_Float'First, Free_Float'Last);
@@ -984,40 +1171,160 @@ package body Landin.Backend.Arm64 is
                Take_Clear (Saved_General'First, Saved_General'Last);
             end if;
             if Slot.Register /= No_Register then
+               Slot.Vector := Vector_Slot (Index);
                Interval_Slots (Index) := 2;
                Slot.From := Landin.IR.Value_Id (Sequence (Position));
                Slot.Through := Landin.IR.Value_Id (Sequence (Last));
             end if;
          end Open_Span;
+
+         --  D4097: a slot an access reads its address through, a field of
+         --  the element it holds reached at its offset, is live up to the
+         --  access, which reads its register there.  Read from the IR
+         --  alone; selection still checks the register holds.
+         procedure Reach_Spans is
+            package Use_Buffers is new Landin.Backend.Work_Arrays
+              (Natural, Use_Counts, 0);
+            Use_Data : Use_Buffers.Buffer (Value_Count);
+            Reference_Data : Use_Buffers.Buffer (Slot_Count);
+            Value_Uses : Use_Counts renames Use_Data.Data.all;
+            References : Use_Counts renames Reference_Data.Data.all;
+         begin
+            Count_Uses (Of_Unit, Item, Value_Uses, References);
+            for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
+               for Position in 1 .. Landin.IR.Length
+                 (Of_Unit, Item, Landin.IR.Block_Id (Block))
+               loop
+                  declare
+                     Value : constant Landin.IR.Value_Id :=
+                       Landin.IR.Nth_Value
+                         (Of_Unit, Item, Landin.IR.Block_Id (Block),
+                          Position);
+                     Op : constant Landin.IR.Opcode :=
+                       Landin.IR.Op_Of (Of_Unit, Item, Value);
+                  begin
+                     if (Op = Landin.IR.Place_Address
+                         or else (Op = Landin.IR.Storage_Address
+                                  and then not
+                                    Landin.IR.Storage_Address_Has_Index
+                                      (Of_Unit, Item, Value)))
+                       and then Landin.IR.Destination_Of
+                         (Of_Unit, Item, Value).Kind
+                         = Landin.IR.Runtime_Address
+                     then
+                        declare
+                           Base : constant Positive := Positive
+                             (Landin.IR.Destination_Of
+                                (Of_Unit, Item, Value).Address);
+                           Found : constant Address_Reach := Reach_Of
+                             (Of_Unit, Item, Landin.IR.Block_Id (Block),
+                              Position, Value_Uses, References);
+                           Span : Landin.IR.Liveness.Interval :=
+                             Spans (Base);
+                           Reached : Natural := 0;
+                        begin
+                           for Index in 1 .. Found.Count loop
+                              if Landin.IR.Op_Of
+                                  (Of_Unit, Item, Found.Values (Index))
+                                in Landin.IR.Load_Indirect
+                                 | Landin.IR.Store_Indirect
+                              then
+                                 Reached := Natural'Max
+                                   (Reached, Facts_Of.Starts.Data
+                                      (Positive (Found.Values (Index))));
+                              end if;
+                           end loop;
+                           if Reached /= 0 then
+                              if not Landin.IR.Liveness.Is_Empty (Span)
+                                and then Span.Last < Reached
+                              then
+                                 Span.Last := Reached;
+                                 Spans.Replace_Element (Base, Span);
+                              end if;
+                              Last_Use (Base) :=
+                                Natural'Max (Last_Use (Base), Reached);
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+         end Reach_Spans;
       begin
-         Landin.Backend.Placement.Measure (Of_Unit, Item, Speed, Facts_Of);
+         Landin.Backend.Placement.Measure
+           (Of_Unit, Item, Speed, Facts_Of, Free_Carriers => True,
+            Vectors => True);
          for Index in 1 .. Value_Count loop
             Result.Values (Index).Address_Required :=
               Facts_Of.Address_Required.Data (Index);
          end loop;
          Saving := Facts_Of.Traffic >= 12;
+         for Index in 1 .. Value_Count loop
+            Hold (Index) := Lasts (Index);
+         end loop;
          if not Has_Assembly then
-            Place_Intervals;
+            Reach_Spans;
             --  A slot loaded and stored in one block only, which stores it
             --  before reading it, and not placed over its interval, is
             --  dead before that store and after its last use there.  Like
             --  a value it needs a register only in between, which the scan
             --  gives it at the store when it can.  Size leaves a source
-            --  variable in its frame cell instead, for debuggers.
+            --  variable in its frame cell instead, for debuggers.  D4098:
+            --  at speed one stored once, with a value that outlives its
+            --  last use or that is stored once into another such slot too,
+            --  as an element's address is into the address slot of each
+            --  field a statement names, is not placed over its interval
+            --  first, which would give it a register of its own and the
+            --  store a move: the scan offers it the stored value's register
+            --  (Open_Span), and the value first the registers clear through
+            --  the last use of each such slot (Hold).
+            for Position in 1 .. Value_Count loop
+               declare
+                  Value : constant Landin.IR.Value_Id :=
+                    Landin.IR.Value_Id (Sequence (Position));
+               begin
+                  if Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Store
+                  then
+                     Stores (Positive (Landin.IR.Slot_Of
+                       (Of_Unit, Item, Value))) :=
+                       Stores (Positive (Landin.IR.Slot_Of
+                         (Of_Unit, Item, Value))) + 1;
+                  end if;
+               end;
+            end loop;
+            --  Hold first counts, for each value, the slots stored once
+            --  from it that may open a span.
+            for Index in 1 .. Value_Count loop
+               Hold (Index) := 0;
+            end loop;
             for Index in 1 .. Slot_Count loop
-               if Eligible (Index) and then Interval_Slots (Index) = 0
-                 and then not Across_Blocks (Index)
-                 and then Parameter_Of (Index) = 0
+               if Opens_Span (Index) and then Stores (Index) = 1 then
+                  Hold (Stored_From (Index)) :=
+                    Hold (Stored_From (Index)) + 1;
+               end if;
+            end loop;
+            for Index in 1 .. Slot_Count loop
+               Deferred (Index) := Speed and then Opens_Span (Index)
+                 and then Stores (Index) = 1
+                 and then not In_V (Landin.IR.Result_Of
+                   (Of_Unit, Item, Landin.IR.Value_Id (Stored_From (Index))))
                  and then
-                   (Speed
-                    or else Landin.IR.Declares
-                      (Of_Unit, Item, Landin.IR.Slot_Id (Index))
-                      = Landin.IR.No_Declaration)
-                 and then First_Use (Index) /= 0
-                 and then Landin.IR.Op_Of
-                   (Of_Unit, Item,
-                    Landin.IR.Value_Id (Sequence (First_Use (Index))))
-                   = Landin.IR.Store
+                   (Lasts (Stored_From (Index)) >= Last_Use (Index)
+                    or else Hold (Stored_From (Index)) >= 2);
+            end loop;
+            for Index in 1 .. Value_Count loop
+               Hold (Index) := Lasts (Index);
+            end loop;
+            for Index in 1 .. Slot_Count loop
+               if Deferred (Index) then
+                  Hold (Stored_From (Index)) :=
+                    Natural'Max (Hold (Stored_From (Index)),
+                                 Last_Use (Index));
+               end if;
+            end loop;
+            Place_Intervals;
+            for Index in 1 .. Slot_Count loop
+               if Opens_Span (Index) and then Interval_Slots (Index) = 0
                then
                   Opening (First_Use (Index)) := Index;
                end if;
@@ -1044,7 +1351,8 @@ package body Landin.Backend.Arm64 is
                if Opening (Position) /= 0 then
                   Open_Span (Opening (Position), Position);
                end if;
-               if Kind in Landin.Types.Scalar_Name
+               if (Kind in Landin.Types.Scalar_Name
+                   or else Kind = Landin.Types.Fixed_Array)
                  and then not Lives_Nowhere
                    (Of_Unit, Item, Landin.IR.Value_Id (Index),
                     Result.Values (Index).Address_Required)
@@ -1090,7 +1398,10 @@ package body Landin.Backend.Arm64 is
                         end loop;
                      end Take;
                   begin
-                     Place.Size := Size_Of (Kind, Facts);
+                     Place.Size :=
+                       (if Kind = Landin.Types.Fixed_Array
+                        then Landin.Targets.Byte_16
+                        else Size_Of (Kind, Facts));
                      if not Place.Address_Required
                        and then Last > Position
                      then
@@ -1100,7 +1411,46 @@ package body Landin.Backend.Arm64 is
                         Share (Stored_Into (Index, Position));
                         Share (Stored_Late (Index, Position));
                         Share (Stored_Early (Index, Position));
-                        if Kind in Landin.Types.Float_Name then
+                        Share (Vector_Taken_Over (Index, Position));
+                        --  D4098: a register the slots waiting for the
+                        --  scan that the value is stored into may share.
+                        if Hold (Index) > Last and then not In_V (Kind) then
+                           for Step in 0 .. Argument_Register'Last
+                             - Argument_Register'First
+                           loop
+                              declare
+                                 Number : constant Register_Number := Order
+                                   (Argument_Register'First,
+                                    Argument_Register'Last, Step);
+                              begin
+                                 if Clear (Number, Position, Hold (Index))
+                                   and then Fits
+                                     (Number, Position, Hold (Index))
+                                 then
+                                    Share (Number);
+                                 end if;
+                              end;
+                           end loop;
+                           for Step in 0 .. Saved_General'Last
+                             - Saved_General'First
+                           loop
+                              declare
+                                 Number : constant Register_Number := Order
+                                   (Saved_General'First,
+                                    Saved_General'Last, Step);
+                              begin
+                                 if Clear (Number, Position, Hold (Index))
+                                   and then Fits
+                                     (Number, Position, Hold (Index))
+                                 then
+                                    Share (Number);
+                                 end if;
+                              end;
+                           end loop;
+                        end if;
+                        if Kind = Landin.Types.Fixed_Array then
+                           Take (Free_Float'First, Free_Float'Last);
+                        elsif Kind in Landin.Types.Float_Name then
                            Take (Free_Float'First, Free_Float'Last);
                            Take (Saved_Float'First, Saved_Float'Last);
                         else
@@ -1229,7 +1579,8 @@ package body Landin.Backend.Arm64 is
    --  A slot in a general register is that register, or the address held
    --  there for an indirect binding; DWARF numbers x0-x30 as 0-30.  A
    --  float slot in a d register is that register, numbered past 31 and
-   --  so named with DW_OP_regx.
+   --  so named with DW_OP_regx; DWARF's 64-95 are v0-v31 whole, so D4560's
+   --  vector slot is described the same way (D4720).
    function Debug_Slot
      (Plan : Allocation_Plan; Layout : Frame; Slot : Landin.IR.Slot_Id;
       Indirect, Address_Only : Boolean) return String;
@@ -1373,8 +1724,12 @@ package body Landin.Backend.Arm64 is
       Register : constant Natural := Plan.Slots (Positive (Slot)).Register;
    begin
       if Register in Float_Register then
+         --  CodeView numbers d0-d31 from 140 and, for D4560's vector
+         --  slot, q0-q31 from 180 (D4720).
          if not Indirect and then not Address_Only then
-            return (CV.In_Register, 140 + Register - Float_Register'First, 0);
+            return (CV.In_Register,
+                    (if Plan.Slots (Positive (Slot)).Vector then 180
+                     else 140) + Register - Float_Register'First, 0);
          end if;
       elsif Register /= No_Register then
          if Indirect or else not Address_Only then
@@ -4504,6 +4859,403 @@ package body Landin.Backend.Arm64 is
             end if;
          end Assembly_Block;
 
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "");
+
+         --  D4720: the instructions D4560's vector is part of.  A 16-byte
+         --  array is held whole in a V register, d18-d31's, or in a frame
+         --  home of its own, and a vector slot in such a register or in
+         --  its cell, which is aligned only as its elements are: `ldr q`
+         --  and `str q` need no alignment.  v16 and v17, selection's float
+         --  scratch, carry an operand or a result that lives in memory.
+         --  Every NEON form here takes three operands, so a result may
+         --  share a register with an operand, and each lane is computed as
+         --  the scalar operation computes it, so the result is [0590]'s
+         --  element loop's to the bit.
+         --  D4780: Through is the base a vector Load_Indirect reads or a
+         --  vector Store_Indirect writes a whole q register at, which the
+         --  caller's address folding forms.
+         procedure Emit_Vector
+           (Value : Landin.IR.Value_Id; Through : String := "") is
+            Op : constant Landin.IR.Opcode :=
+              Landin.IR.Op_Of (Of_Unit, Item, Value);
+            Lane : constant Landin.Types.Scalar_Name :=
+              Landin.IR.Lane_Type_Of (Of_Unit, Item, Value);
+            Lane_Bytes : constant Positive :=
+              Landin.Targets.Bytes (Size_Of (Lane, Facts));
+            Float : constant Boolean := Lane in Landin.Types.Float_Name;
+            --  NEON's arrangement of a whole register in such lanes, and
+            --  the element's letter.
+            Shape : constant String :=
+              (case Lane_Bytes is
+                  when 1 => "16b",
+                  when 2 => "8h",
+                  when 4 => "4s",
+                  when others => "2d");
+            Letter : constant Character :=
+              (case Lane_Bytes is
+                  when 1 => 'b',
+                  when 2 => 'h',
+                  when 4 => 's',
+                  when others => 'd');
+
+            function Nth (Index : Positive) return Landin.IR.Value_Id
+              is (Landin.IR.Nth_Operand (Of_Unit, Item, Value, Index));
+
+            function Image (Number : Natural) return String
+              is (Trimmed (Natural'Image (Number)));
+
+            --  A V register's number, 0-31.
+            function Number_Of (Register : Register_Number) return Natural
+              is (Register - Float_Register'First);
+
+            function Whole (Number : Natural; Arrangement : String := "16b")
+              return String
+              is ("v" & Image (Number) & "." & Arrangement);
+
+            function Element (Number : Natural; Index : Natural)
+              return String
+              is ("v" & Image (Number) & "." & Letter
+                  & "[" & Image (Index) & "]");
+
+            --  The V register a vector value or slot is held in, else
+            --  None.
+            None : constant Integer := -1;
+            function Value_Register (Of_Value : Landin.IR.Value_Id)
+              return Integer
+              is (if In_Float (Of_Value)
+                  then Number_Of (Held (Of_Value)) else None);
+            function Slot_Register (Slot : Landin.IR.Slot_Id)
+              return Integer
+              is (if Optimized
+                    and then Plan.Slots (Positive (Slot)).Register
+                      in Float_Register
+                  then Number_Of (Plan.Slots (Positive (Slot)).Register)
+                  else None);
+
+            --  A whole q register read from or written to the frame Offset
+            --  bytes below x29.
+            procedure Frame_Q
+              (Store : Boolean; Number : Natural;
+               Offset : Landin.Targets.Byte_Count);
+            procedure Frame_Q
+              (Store : Boolean; Number : Natural;
+               Offset : Landin.Targets.Byte_Count) is
+            begin
+               if Offset <= 256 then
+                  Emit ((if Store then "stur" else "ldur") & " q"
+                        & Image (Number) & ", [x29, #"
+                        & Trimmed (Integer'Image (-Integer (Offset))) & "]");
+               else
+                  Frame_Address (Offset);
+                  Emit ((if Store then "str" else "ldr") & " q"
+                        & Image (Number) & ", [x15]");
+               end if;
+            end Frame_Q;
+
+            --  A whole vector moved from one register or frame place to
+            --  another, through v16 when both are memory.
+            procedure Move
+              (From : Integer; From_Offset : Landin.Targets.Byte_Count;
+               To : Integer; To_Offset : Landin.Targets.Byte_Count);
+            procedure Move
+              (From : Integer; From_Offset : Landin.Targets.Byte_Count;
+               To : Integer; To_Offset : Landin.Targets.Byte_Count) is
+            begin
+               if From /= None and then To /= None then
+                  if From /= To then
+                     Emit ("mov " & Whole (To) & ", " & Whole (From));
+                  end if;
+               elsif From /= None then
+                  Frame_Q (True, From, To_Offset);
+               elsif To /= None then
+                  Frame_Q (False, To, From_Offset);
+               elsif From_Offset /= To_Offset then
+                  Frame_Q (False, 16, From_Offset);
+                  Frame_Q (True, 16, To_Offset);
+               end if;
+            end Move;
+
+            function Home (Of_Value : Landin.IR.Value_Id)
+              return Landin.Targets.Byte_Count
+              is (if Value_Register (Of_Value) = None
+                  then Value_Offset (Layout, Of_Value) else 0);
+
+            --  The register a vector operand is read from: its own, or
+            --  Scratch loaded from its home.
+            function Operand
+              (Of_Value : Landin.IR.Value_Id; Scratch : Natural)
+               return Natural;
+            function Operand
+              (Of_Value : Landin.IR.Value_Id; Scratch : Natural)
+               return Natural is
+            begin
+               if Value_Register (Of_Value) /= None then
+                  return Value_Register (Of_Value);
+               end if;
+               Frame_Q (False, Scratch, Value_Offset (Layout, Of_Value));
+               return Scratch;
+            end Operand;
+
+            --  The register Value is computed in: its own, or v16, which
+            --  Deliver then writes to its home.
+            function Target return Natural
+              is (if Value_Register (Value) /= None
+                  then Value_Register (Value) else 16);
+
+            procedure Deliver (Computed : Natural);
+            procedure Deliver (Computed : Natural) is
+            begin
+               Move (Computed, 0, Value_Register (Value), Home (Value));
+            end Deliver;
+
+            --  A scalar operand's bits in a general register, w or x by
+            --  the lane's width.
+            function Scalar_Bits (Of_Value : Landin.IR.Value_Id)
+              return String;
+            function Scalar_Bits (Of_Value : Landin.IR.Value_Id)
+              return String
+            is
+               Register : constant String :=
+                 (if In_Float (Of_Value) then "x9"
+                  else Read_Or_Zero (Of_Value));
+            begin
+               if In_Float (Of_Value) then
+                  Move_From (Held (Of_Value), "x9", Size_Of_Value (Of_Value));
+               end if;
+               return (if Lane_Bytes = 8 or else Register = "xzr"
+                       then (if Lane_Bytes = 8 then Register else "wzr")
+                       else Short (Register));
+            end Scalar_Bits;
+
+            procedure Broadcast;
+            procedure Lanewise;
+            procedure Extract;
+            procedure Insert;
+
+            --  Every lane the scalar: from a V register's first element,
+            --  or from its bits in a general register.
+            procedure Broadcast is
+               Scalar : constant Landin.IR.Value_Id := Nth (1);
+               Into : constant Natural := Target;
+            begin
+               if In_Float (Scalar) then
+                  Emit ("dup " & Whole (Into, Shape) & ", "
+                        & Element (Number_Of (Held (Scalar)), 0));
+               else
+                  Emit ("dup " & Whole (Into, Shape) & ", "
+                        & Scalar_Bits (Scalar));
+               end if;
+               Deliver (Into);
+            end Broadcast;
+
+            procedure Lanewise is
+               Lane_Op : constant Landin.IR.Opcode :=
+                 Landin.IR.Lane_Op_Of (Of_Unit, Item, Value);
+               Mnemonic : constant String :=
+                 (if Float then
+                    (case Lane_Op is
+                        when Landin.IR.Add => "fadd",
+                        when Landin.IR.Subtract => "fsub",
+                        when Landin.IR.Multiply => "fmul",
+                        when Landin.IR.Divide => "fdiv",
+                        when Landin.IR.Negation => "fneg",
+                        when others => "")
+                  else
+                    (case Lane_Op is
+                        when Landin.IR.Wrapping_Add => "add",
+                        when Landin.IR.Wrapping_Subtract => "sub",
+                        when Landin.IR.Wrapping_Multiply =>
+                          (if Lane_Bytes < 8 then "mul" else ""),
+                        --  D4780's bitwise operations, equality masks and
+                        --  unsigned shifts.
+                        when Landin.IR.Bitwise_And => "and",
+                        when Landin.IR.Bitwise_Or => "orr",
+                        when Landin.IR.Bitwise_Xor => "eor",
+                        when Landin.IR.Complement => "mvn",
+                        when Landin.IR.Equal_To => "cmeq",
+                        when Landin.IR.Shift_Left
+                           | Landin.IR.Shift_Right => "ushl",
+                        when others => ""));
+               --  The bitwise forms take bytes whatever the lanes are.
+               Arrangement : constant String :=
+                 (if Lane_Op in Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
+                    | Landin.IR.Bitwise_Xor | Landin.IR.Complement
+                  then "16b" else Shape);
+            begin
+               if Mnemonic = "" then
+                  raise Landin.Compiler_Defect with
+                    "a lanewise operation arm64 has no instruction for";
+               end if;
+               declare
+                  Left : constant Natural := Operand (Nth (1), 16);
+                  Into : constant Natural := Target;
+               begin
+                  if Lane_Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                  then
+                     --  ushl shifts each lane by the signed low byte of
+                     --  the matching lane of v17: the amount, at most the
+                     --  lane's width, past which every bit is gone as
+                     --  D13's shift leaves none, negated for a right
+                     --  shift.
+                     declare
+                        Amount : constant String := Scalar_Bits (Nth (2));
+                        Wide : constant String :=
+                          (if Lane_Bytes = 8 then "x" else "w");
+                     begin
+                        Emit ("mov " & Wide & "9, "
+                              & (if Amount (Amount'First) in 'x' | 'w'
+                                 then Wide & Amount
+                                   (Amount'First + 1 .. Amount'Last)
+                                 else Amount));
+                        Emit ("mov " & Wide & "10, #"
+                              & Image (8 * Lane_Bytes));
+                        Emit ("cmp " & Wide & "9, " & Wide & "10");
+                        Emit ("csel " & Wide & "9, " & Wide & "9, "
+                              & Wide & "10, lo");
+                        Emit ("dup " & Whole (17, Shape) & ", " & Wide
+                              & "9");
+                        if Lane_Op = Landin.IR.Shift_Right then
+                           Emit ("neg " & Whole (17, Shape) & ", "
+                                 & Whole (17, Shape));
+                        end if;
+                        Emit ("ushl " & Whole (Into, Shape) & ", "
+                              & Whole (Left, Shape) & ", "
+                              & Whole (17, Shape));
+                     end;
+                  elsif Lane_Op in Landin.IR.Negation | Landin.IR.Complement
+                  then
+                     --  fneg flips each lane's sign bit, as the scalar
+                     --  one does.
+                     Emit (Mnemonic & " " & Whole (Into, Arrangement) & ", "
+                           & Whole (Left, Arrangement));
+                  else
+                     Emit (Mnemonic & " " & Whole (Into, Arrangement) & ", "
+                           & Whole (Left, Arrangement) & ", "
+                           & Whole (Operand (Nth (2), 17), Arrangement));
+                  end if;
+                  Deliver (Into);
+               end;
+            end Lanewise;
+
+            --  One lane as a scalar: moved within the V registers to a
+            --  float held in one, else its bits zero-extended into a
+            --  general register, as a load of the element leaves them.
+            --  A vector in its home gives the lane straight from memory.
+            procedure Extract is
+               Vector : constant Landin.IR.Value_Id := Nth (1);
+               Index : constant Natural :=
+                 Landin.IR.Lane_Index_Of (Of_Unit, Item, Value);
+            begin
+               if Value_Register (Vector) = None then
+                  declare
+                     Into : constant String := Load_Target (Value);
+                  begin
+                     Frame_Memory
+                       (False, Size_Of_Value (Value), Into,
+                        Value_Offset (Layout, Vector)
+                          - Landin.Targets.Byte_Count (Index * Lane_Bytes));
+                     Loaded (Value, Into);
+                  end;
+               elsif In_Float (Value) then
+                  Emit ("mov " & Float_Name (Value) & ", "
+                        & Element (Value_Register (Vector), Index));
+               else
+                  declare
+                     Into : constant String := Target (Value);
+                  begin
+                     Emit ("umov "
+                           & (if Lane_Bytes = 8 then Into else Short (Into))
+                           & ", " & Element (Value_Register (Vector), Index));
+                     Deliver (Value, Into, Extended => True);
+                  end;
+               end if;
+            end Extract;
+
+            --  The vector with one lane replaced, made in the result's
+            --  register or in v16.  A float scalar held in the register
+            --  the vector is moved into is copied to v17 first.
+            procedure Insert is
+               Scalar : constant Landin.IR.Value_Id := Nth (2);
+               Index : constant Natural :=
+                 Landin.IR.Lane_Index_Of (Of_Unit, Item, Value);
+               Into : constant Natural := Target;
+               From : Natural := 17;
+            begin
+               if In_Float (Scalar) then
+                  From := Number_Of (Held (Scalar));
+                  if From = Into then
+                     Emit ("mov v17.16b, " & Whole (From));
+                     From := 17;
+                  end if;
+                  Move (Operand (Nth (1), 16), 0, Into, 0);
+                  Emit ("mov " & Element (Into, Index) & ", "
+                        & Element (From, 0));
+               else
+                  Move (Operand (Nth (1), 16), 0, Into, 0);
+                  Emit ("mov " & Element (Into, Index) & ", "
+                        & Scalar_Bits (Scalar));
+               end if;
+               Deliver (Into);
+            end Insert;
+         begin
+            case Op is
+               when Landin.IR.Load_Indirect =>
+                  declare
+                     Into : constant Natural := Target;
+                  begin
+                     Emit ("ldr q" & Image (Into) & ", [" & Through & "]");
+                     Deliver (Into);
+                  end;
+               when Landin.IR.Store_Indirect =>
+                  Emit ("str q" & Image (Operand (Nth (2), 16)) & ", ["
+                        & Through & "]");
+               when Landin.IR.Any_Lane =>
+                  --  D4780: whether some lane of a mask is set, as a
+                  --  bool: the greatest of its bytes, compared with zero.
+                  declare
+                     Into : constant String := Target (Value);
+                  begin
+                     Emit ("umaxv b16, " & Whole (Operand (Nth (1), 16)));
+                     Emit ("umov w9, v16.b[0]");
+                     Emit ("cmp w9, #0");
+                     Emit ("cset " & Short (Into) & ", ne");
+                     Deliver (Value, Into, Extended => True);
+                  end;
+               when Landin.IR.Load =>
+                  declare
+                     Slot : constant Landin.IR.Slot_Id :=
+                       Landin.IR.Slot_Of (Of_Unit, Item, Value);
+                  begin
+                     Move (Slot_Register (Slot),
+                           (if Slot_Register (Slot) = None
+                            then Slot_Offset (Layout, Slot) else 0),
+                           Value_Register (Value), Home (Value));
+                  end;
+               when Landin.IR.Store =>
+                  declare
+                     Slot : constant Landin.IR.Slot_Id :=
+                       Landin.IR.Slot_Of (Of_Unit, Item, Value);
+                  begin
+                     Move (Value_Register (Nth (1)), Home (Nth (1)),
+                           Slot_Register (Slot),
+                           (if Slot_Register (Slot) = None
+                            then Slot_Offset (Layout, Slot) else 0));
+                  end;
+               when Landin.IR.Broadcast =>
+                  Broadcast;
+               when Landin.IR.Lanewise =>
+                  Lanewise;
+               when Landin.IR.Extract_Lane =>
+                  Extract;
+               when Landin.IR.Insert_Lane =>
+                  Insert;
+               when others =>
+                  raise Landin.Compiler_Defect with
+                    "a vector operation arm64 does not select";
+            end case;
+         end Emit_Vector;
+
          procedure Instruction (Value : Landin.IR.Value_Id);
 
          procedure Instruction (Value : Landin.IR.Value_Id) is
@@ -4606,6 +5358,10 @@ package body Landin.Backend.Arm64 is
             function Reach_Width (Found : Address_Reach) return Natural;
             function Reach (Base : String; Found : Address_Reach)
               return Boolean;
+            function Reach_Field
+              (Storage : Landin.IR.Storage;
+               Field : Natural;
+               Nested : Landin.IR.Path_Step_Array) return Boolean;
 
             --  The instruction after this one in its block, if any, and
             --  the block laid out after this one, which a branch to it
@@ -4854,6 +5610,9 @@ package body Landin.Backend.Arm64 is
 
             function Folded_Size (Fold : Address_Fold) return Natural is
               (if Fold.Access_Value = Landin.IR.No_Value then 0
+               --  D4780: a whole q register.
+               elsif Landin.IR.Is_Vector (Of_Unit, Item, Fold.Access_Value)
+               then 16
                elsif Landin.IR.Op_Of (Of_Unit, Item, Fold.Access_Value)
                  = Landin.IR.Load_Indirect
                then Landin.Targets.Bytes (Size_Of_Value (Fold.Access_Value))
@@ -4884,6 +5643,10 @@ package body Landin.Backend.Arm64 is
                        Found.Values (Index);
                      Moved : Natural;
                   begin
+                     if Landin.IR.Is_Vector (Of_Unit, Item, Other) then
+                        --  D4780: a whole q register.
+                        return 0;
+                     end if;
                      case Landin.IR.Op_Of (Of_Unit, Item, Other) is
                         when Landin.IR.Load_Indirect =>
                            Moved := Landin.Targets.Bytes
@@ -4963,9 +5726,11 @@ package body Landin.Backend.Arm64 is
                         end;
                      elsif Base (At_Char) in ',' | ' ' then
                         At_Char := At_Char + 1;
-                     elsif Base (At_Char .. Base'Last)'Length >= 3
-                       and then Base (At_Char .. At_Char + 2) = "lsl"
+                     elsif (Base (At_Char .. Base'Last)'Length >= 3
+                            and then Base (At_Char .. At_Char + 2) = "lsl")
+                       or else Base (At_Char) = '#'
                      then
+                        --  A shift, or D4097's field offset: no register.
                         exit;
                      else
                         --  sp, or anything else: not reasoned about.
@@ -5004,7 +5769,14 @@ package body Landin.Backend.Arm64 is
                        or else (Op_Other = Landin.IR.Store
                                 and then Names_Register
                                   (Plan.Slots (Positive (Landin.IR.Slot_Of
-                                     (Of_Unit, Item, Other))).Register))
+                                     (Of_Unit, Item, Other))).Register)
+                                --  D4097: a store from the register its
+                                --  slot is held in moves nothing.
+                                and then Plan.Values (Positive
+                                  (Landin.IR.Nth_Operand
+                                     (Of_Unit, Item, Other, 1))).Register
+                                  /= Plan.Slots (Positive (Landin.IR.Slot_Of
+                                     (Of_Unit, Item, Other))).Register)
                      then
                         return False;
                      end if;
@@ -5021,6 +5793,74 @@ package body Landin.Backend.Arm64 is
                end loop;
                return True;
             end Reach;
+
+            --  D4097: a field of the element an address slot holds, at a
+            --  constant offset from it, whose every use is an indirect
+            --  access later in the block (Landin.Backend.Reach_Of), is not
+            --  formed while the slot's register holds through the last of
+            --  them: each access reads or writes at the offset from that
+            --  register, when the offset fits the access's scaled
+            --  immediate.
+            function Reach_Field
+              (Storage : Landin.IR.Storage;
+               Field : Natural;
+               Nested : Landin.IR.Path_Step_Array) return Boolean
+            is
+            begin
+               if Storage.Kind /= Landin.IR.Runtime_Address then
+                  return False;
+               end if;
+               declare
+                  Held_In : constant Natural :=
+                    Plan.Slots (Positive (Storage.Address)).Register;
+                  Offset : constant Landin.Targets.Byte_Count :=
+                    Part_Offset (Storage, Landin.IR.Element_Total (Field),
+                                 Nested => Nested);
+                  Found : constant Address_Reach := Reach_Of
+                    (Of_Unit, Item, Current_Block, Current_Position, Uses,
+                     References);
+               begin
+                  if Held_In = No_Register or else Held_In in Float_Register
+                    or else Found.Count = 0
+                  then
+                     return False;
+                  end if;
+                  for Index in 1 .. Found.Count loop
+                     declare
+                        Other : constant Landin.IR.Value_Id :=
+                          Found.Values (Index);
+                        Bytes : Landin.Targets.Byte_Count;
+                     begin
+                        case Landin.IR.Op_Of (Of_Unit, Item, Other) is
+                           when Landin.IR.Load_Indirect =>
+                              Bytes := Landin.Targets.Byte_Count
+                                (Landin.Targets.Bytes
+                                   (Size_Of_Value (Other)));
+                           when Landin.IR.Store_Indirect =>
+                              Bytes := Landin.Targets.Byte_Count
+                                (Landin.Targets.Bytes (Size_Of_Value
+                                   (Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Other, 2))));
+                           when others =>
+                              goto Next;
+                        end case;
+                        if Offset mod Bytes /= 0
+                          or else Offset / Bytes > 4095
+                        then
+                           return False;
+                        end if;
+                     end;
+                     <<Next>>
+                     null;
+                  end loop;
+                  return Reach
+                    (Name (Held_In)
+                     & (if Offset = 0 then ""
+                        else ", #" & Trimmed
+                          (Landin.Targets.Byte_Count'Image (Offset))),
+                     Found);
+               end;
+            end Reach_Field;
 
             procedure Branch_On
               (Condition : String; Yes, No : Landin.IR.Block_Id) is
@@ -5299,6 +6139,22 @@ package body Landin.Backend.Arm64 is
                                (Pattern (Bits) - Right_Bits)));
                      Deliver (Value, Into, Extended => True);
                   when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
+                     --  D4744: an amount proved at least zero and below
+                     --  the width, in a register, shifts by it in place;
+                     --  a 32-bit view's shift takes it modulo 32, which
+                     --  changes nothing below 32.
+                     if not Known and then Bits >= 32
+                       and then Landin.IR.Is_Within_Width
+                         (Of_Unit, Item, Value)
+                     then
+                        Left := Unbounded.To_Unbounded_String
+                          (Read (Left_Value, "x9"));
+                        Emit ((if Op = Landin.IR.Shift_Left then "lsl "
+                               elsif Signed then "asr " else "lsr ")
+                              & View (Into) & ", " & L & ", " & Right (""));
+                        Deliver (Value, Into, Extended => True);
+                        return;
+                     end if;
                      if not Known or else Right_Bits >= Pattern (Bits) then
                         Done := False;
                         return;
@@ -5517,6 +6373,13 @@ package body Landin.Backend.Arm64 is
                return True;
             end Convert;
          begin
+            if Landin.IR.Is_Vector (Of_Unit, Item, Value)
+              and then Op not in Landin.IR.Load_Indirect
+                | Landin.IR.Store_Indirect
+            then
+               Emit_Vector (Value);
+               return;
+            end if;
             if Value = Folded.Store or else Value = Folded.Load
               or else Value = Fused_Branch or else Value = Fused_Increment
               or else (Optimized and then Carrying (Positive (Value)) > 0)
@@ -5532,6 +6395,11 @@ package body Landin.Backend.Arm64 is
                return;
             end if;
             case Op is
+               when Landin.IR.Broadcast | Landin.IR.Lanewise
+                  | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
+                  raise Landin.Compiler_Defect with
+                    "a vector reached the arm64 backend (D4560)";
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
                when Landin.IR.Number | Landin.IR.Truth | Landin.IR.Atom
@@ -5600,7 +6468,9 @@ package body Landin.Backend.Arm64 is
                               Deliver (Value, Into, Extended => True);
                            end if;
                         end;
-                     else
+                     elsif not (Optimized
+                                and then Reach_Field (Storage, Field, Nested))
+                     then
                         declare
                            Into : constant String := Target (Value);
                         begin
@@ -5921,20 +6791,28 @@ package body Landin.Backend.Arm64 is
                   end;
 
                when Landin.IR.Load_Indirect =>
-                  declare
-                     Into : constant String := Load_Target (Value);
-                  begin
-                     Memory (False, Size_Of_Value (Value), Into,
-                             Indirect_Base);
-                     Loaded (Value, Into);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Base);
+                  else
+                     declare
+                        Into : constant String := Load_Target (Value);
+                     begin
+                        Memory (False, Size_Of_Value (Value), Into,
+                                Indirect_Base);
+                        Loaded (Value, Into);
+                     end;
+                  end if;
                when Landin.IR.Store_Indirect =>
-                  declare
-                     Base : constant String := Indirect_Base;
-                  begin
-                     Memory (True, Size_Of_Value (Operand (2)),
-                             Store_Source (Operand (2)), Base);
-                  end;
+                  if Landin.IR.Is_Vector (Of_Unit, Item, Value) then
+                     Emit_Vector (Value, Indirect_Base);
+                  else
+                     declare
+                        Base : constant String := Indirect_Base;
+                     begin
+                        Memory (True, Size_Of_Value (Operand (2)),
+                                Store_Source (Operand (2)), Base);
+                     end;
+                  end if;
                when Landin.IR.Load_Datum | Landin.IR.Store_Datum =>
                   Datum_Address
                     ("x10", Landin.IR.Datum_Of (Of_Unit, Item, Value));
@@ -6483,19 +7361,33 @@ package body Landin.Backend.Arm64 is
                            when Landin.IR.Bitwise_Xor => Emit
                              ("eor x9, x9, x10");
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              if Signed then
-                                 Emit ("tbnz x10, #63, " & Trap);
+                              --  D4744: an amount proved at least zero and
+                              --  below the width needs neither test.
+                              if Optimized and then Landin.IR.Is_Within_Width
+                                (Of_Unit, Item, Value)
+                              then
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "lsl "
+                                        elsif Signed then "asr "
+                                        else "lsr ")
+                                       & "x9, x9, x10");
+                              else
+                                 if Signed then
+                                    Emit ("tbnz x10, #63, " & Trap);
+                                 end if;
+                                 Emit ("cmp x10, #" & Trimmed (Natural'Image
+                                   (Bits)));
+                                 Emit ("b.lo " & Done & "_shift");
+                                 Emit ("mov x9, #0");
+                                 Emit ("b " & Done);
+                                 Put (Done & "_shift:");
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "lsl "
+                                        elsif Signed then "asr "
+                                        else "lsr ")
+                                       & "x9, x9, x10");
+                                 Put (Done & ":");
                               end if;
-                              Emit ("cmp x10, #" & Trimmed (Natural'Image
-                                (Bits)));
-                              Emit ("b.lo " & Done & "_shift");
-                              Emit ("mov x9, #0");
-                              Emit ("b " & Done);
-                              Put (Done & "_shift:");
-                              Emit ((if Op = Landin.IR.Shift_Left then "lsl "
-                                elsif Signed then "asr " else "lsr ") &
-                                  "x9, x9, x10");
-                              Put (Done & ":");
                            when others => raise Compiler_Defect with
                              "invalid integer operation";
                         end case;
@@ -7688,6 +8580,11 @@ package body Landin.Backend.Arm64 is
                     Landin.IR.Op_Of (Of_Unit, Item, Value);
                begin
                   case Op is
+                     when Landin.IR.Broadcast | Landin.IR.Lanewise
+                        | Landin.IR.Extract_Lane | Landin.IR.Insert_Lane
+                  | Landin.IR.Any_Lane =>
+                        raise Landin.Compiler_Defect with
+                          "a vector reached a datum (D4560)";
                      when Landin.IR.Number =>
                         --  [1880]'s minus is carried apart from [1770]'s
                         --  magnitude, and this is where the two meet.

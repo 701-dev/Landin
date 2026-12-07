@@ -461,7 +461,9 @@ package body Landin.IR.Dump is
         is (Rendered_Op (Item, Value)
             & Pointee_Text (Pointee_Of (Of_Unit, Item, Value))
             & (if Is_Unchecked (Of_Unit, Item, Value)
-               then " unchecked" else ""));
+               then " unchecked" else "")
+            & (if Is_Within_Width (Of_Unit, Item, Value)
+               then " within width" else ""));
 
       function Rendered_Op (Item : Item_Id; Value : Value_Id) return String
       is
@@ -554,11 +556,27 @@ package body Landin.IR.Dump is
 
          Op : constant Opcode := Op_Of (Of_Unit, Item, Value);
          Held : constant String := Shown (Result_Of (Of_Unit, Item, Value));
+         --  D4560: a vector's lanes, after its type.
+         Lanes : constant String :=
+           (if Is_Vector (Of_Unit, Item, Value)
+            then " lanes" & Natural'Image (Lanes_Of (Of_Unit, Item, Value))
+              & " " & Shown (Lane_Type_Of (Of_Unit, Item, Value))
+            else "");
          Lead : constant String :=
            Trimmed (Value_Id'Image (Value)) & " " & Opcode'Image (Op)
-           & (if Held = "" then "" else " " & Held);
+           & (if Held = "" then "" else " " & Held) & Lanes;
       begin
          case Op is
+            when Lanewise =>
+               return Lead & " " & Opcode'Image
+                 (Lane_Op_Of (Of_Unit, Item, Value))
+                 & Operands (Item, Value);
+
+            when Extract_Lane | Insert_Lane =>
+               return Lead & " lane" & Natural'Image
+                 (Lane_Index_Of (Of_Unit, Item, Value))
+                 & Operands (Item, Value);
+
             when Number =>
                return Lead & " "
                       & Trimmed
@@ -1562,7 +1580,12 @@ package body Landin.IR.Dump is
                     & Trimmed (Item_Id'Image
                         (Nth_Inline_Site (Of_Unit, Id, Site).Callee))
                     & " " & Item_Named
-                      (Nth_Inline_Site (Of_Unit, Id, Site).Callee));
+                      (Nth_Inline_Site (Of_Unit, Id, Site).Callee)
+                    --  D4540: a copy made inside another names it.
+                    & (if Nth_Inline_Site (Of_Unit, Id, Site).Parent = 0
+                       then ""
+                       else " within " & Trimmed (Natural'Image
+                         (Nth_Inline_Site (Of_Unit, Id, Site).Parent))));
             end loop;
 
             for B in 1 .. Block_Count (Of_Unit, Id) loop

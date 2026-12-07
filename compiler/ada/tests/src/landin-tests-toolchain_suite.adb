@@ -238,6 +238,44 @@ package body Landin.Tests.Toolchain_Suite is
          "the libc link of arm64 collects unreached sections too");
    end A_Static_Linux_Link_Has_No_C_Runtime;
 
+   --  D4680: a static Linux link tells a Nix linker wrapper, by the name
+   --  its suffix gives the target, not to search for run paths; a dynamic
+   --  link, one of another system and a firmware link tell it nothing.
+   procedure Only_A_Static_Linux_Link_Skips_The_Run_Path_Search
+     (Item : in out Landin.Testing.Context);
+
+   procedure Only_A_Static_Linux_Link_Skips_The_Run_Path_Search
+     (Item : in out Landin.Testing.Context)
+   is
+      function Settings
+        (Facts : Landin.Targets.Target_Facts; Static : Boolean)
+         return String
+      is (Landin.Platform.Joined
+            (Landin.Backend.Toolchain.Link_Settings (Facts, Static)));
+   begin
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.Linux_X86_64, True),
+         "NIX_DONT_SET_RPATH_x86_64_unknown_linux_gnu=1" & LF,
+         "a static x86-64 link names the native wrapper's suffix");
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.Linux_Arm64, True),
+         "NIX_DONT_SET_RPATH_aarch64_unknown_linux_gnu=1" & LF,
+         "a static arm64 link names the arm64 wrapper's suffix");
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.Linux_RV64, True),
+         "NIX_DONT_SET_RPATH_riscv64_unknown_linux_gnu=1" & LF,
+         "a static RV64 link names the RV64 wrapper's suffix");
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.Linux_X86_64, False), "",
+         "a dynamic link keeps the wrapper's run paths");
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.FreeBSD_X86_64, False), "",
+         "a FreeBSD link sets nothing");
+      Landin.Testing.Check_Equal
+        (Item, Settings (Landin.Targets.Cortex_M, True), "",
+         "a firmware link sets nothing");
+   end Only_A_Static_Linux_Link_Skips_The_Run_Path_Search;
+
    --  D2188/D2189: a Windows executable links kernel32 and no C runtime,
    --  starts at platform/windows' entry, reserves an eight-megabyte stack
    --  and links with LLD through llvm-mingw's driver name.
@@ -839,6 +877,10 @@ package body Landin.Tests.Toolchain_Suite is
       Landin.Testing.Register
         (Into, "toolchain", "a static Linux link has no C runtime",
          A_Static_Linux_Link_Has_No_C_Runtime'Access);
+      Landin.Testing.Register
+        (Into, "toolchain",
+         "only a static Linux link skips the run-path search",
+         Only_A_Static_Linux_Link_Skips_The_Run_Path_Search'Access);
       Landin.Testing.Register
         (Into, "toolchain", "a Windows link has no C runtime",
          A_Windows_Link_Has_No_C_Runtime'Access);

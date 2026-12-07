@@ -4487,7 +4487,7 @@ package body Landin.Driver is
                      end if;
                   end if;
                   Tools.Prepare_Output (Host, Linked_Product);
-                  Tools.Run
+                  Tools.Run_With_Settings
                     (Program   => Driver,
                      Arguments =>
                        Landin.Backend.Toolchain.Link_Arguments
@@ -4509,6 +4509,8 @@ package body Landin.Driver is
                           Assembly_Is_Object => Separate_Debug_Object,
                           Driver => Unbounded.To_String (Toolchain),
                           Compilation_Directory => Host.Working_Directory),
+                     Settings  => Landin.Backend.Toolchain.Link_Settings
+                       (Facts, Static_Link),
                      Result    => Ran,
                      Capture   => Landin.Platform.Merged);
                exception
@@ -5264,7 +5266,7 @@ package body Landin.Driver is
             --  above only read it; each enabled pass verifies its output.
             Landin.IR.Pipeline.Run_On_Verified
               (Landin.Stages.Code (Context).all, Facts,
-               Optimization, Evidence);
+               Landin.Stages.Level (Context), Optimization, Evidence);
             if Stop_Requested then
                return;
             end if;

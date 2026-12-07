@@ -45,7 +45,7 @@ Options:
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
   --target VALUE            Select a target; default is this compiler's host
-  --level VALUE             CPU feature level whose instructions to use; default the baseline
+  --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
   --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
@@ -97,7 +97,7 @@ Options:
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
   --target VALUE            Select a target; default is this compiler's host
-  --level VALUE             CPU feature level whose instructions to use; default the baseline
+  --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
   --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
@@ -182,7 +182,7 @@ Options:
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
   --target VALUE            Select a target; default is this compiler's host
-  --level VALUE             CPU feature level whose instructions to use; default the baseline
+  --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
   --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
@@ -277,7 +277,7 @@ Options:
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
   --target VALUE            Select a target; default is this compiler's host
-  --level VALUE             CPU feature level whose instructions to use; default the baseline
+  --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
   --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
