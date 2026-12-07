@@ -522,14 +522,22 @@ package body Landin.Tests.Harness_Suite is
         (Host, Include_Target_Workloads => False);
       Landin.Testing.Check_Equal
         (Item, Landin.Testing.Case_Count (Complete),
-         Landin.Testing.Case_Count (Host) + 3,
-         "host scope excludes the three target workload cases");
+         Landin.Testing.Case_Count (Host) + 4,
+         "host scope excludes the four target workload cases");
       Landin.Testing.Check
         (Item, Landin.Testing.Is_Registered
            (Complete, "fixture execution", "hosted library links and runs")
          and then not Landin.Testing.Is_Registered
            (Host, "fixture execution", "hosted library links and runs"),
          "host scope excludes native linked library execution");
+      Landin.Testing.Check
+        (Item, Landin.Testing.Is_Registered
+           (Complete, "fixture execution",
+            "the library's assembly kernels can be switched off")
+         and then not Landin.Testing.Is_Registered
+           (Host, "fixture execution",
+            "the library's assembly kernels can be switched off"),
+         "host scope excludes the switched-off library build");
       Landin.Testing.Check
         (Item, Landin.Testing.Is_Registered
            (Complete, "fixture execution", "runtime fixtures execute")
