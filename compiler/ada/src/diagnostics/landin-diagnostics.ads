@@ -280,8 +280,12 @@ private
    package Diagnostic_Vectors is new Ada.Containers.Indefinite_Vectors
      (Index_Type => Positive, Element_Type => Diagnostic);
 
+   --  Errors counts the items of severity Error as they are appended, so
+   --  Has_Errors, which a stage reads on every step of a loop such as the
+   --  driver's check of the emitted assembly text, does not walk the list.
    type Diagnostic_List is tagged record
-      Items : Diagnostic_Vectors.Vector;
+      Items  : Diagnostic_Vectors.Vector;
+      Errors : Natural := 0;
    end record;
 
 end Landin.Diagnostics;

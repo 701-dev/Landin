@@ -65,6 +65,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Narrowed_Shifts_Move_Nothing
      (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
+   procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Speed_Multiplies_Known_Divisors
      (Item : in out Landin.Testing.Context);
    procedure Comparisons_Branch_On_Flags
@@ -1551,6 +1552,38 @@ package body Landin.Tests.Arm64_Selection_Suite is
          "none keeps every shift");
    end Shifts_Rotate;
 
+   --  D4820: core/bits' high word of a u64 product, four products of
+   --  32-bit halves, is one umulh at size and speed.
+   procedure High_Products (Item : in out Landin.Testing.Context) is
+      M : constant String := "0xffffffff";
+      Source : constant String :=
+        "public high: (x: u64, y: u64) -> (h: u64) = h = "
+        & "(x >> 32) * (y >> 32) + (((x >> 32) * (y & " & M & ") + "
+        & "(((x & " & M & ") * (y & " & M & ")) >> 32)) >> 32) + "
+        & "(((((x >> 32) * (y & " & M & ") + (((x & " & M & ") * (y & "
+        & M & ")) >> 32)) & " & M & ") + (x & " & M & ") * (y >> 32)) "
+        & ">> 32) end high";
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            High : constant String :=
+              Routine (Converted (Item, Source, Objective), "high");
+         begin
+            Landin.Testing.Check
+              (Item, Ada.Strings.Fixed.Count (High, HT & "umulh ") = 1
+                     and then not Contains (High, HT & "mul ")
+                     and then not Contains (High, HT & "lsr "),
+               "the four products are one umulh at "
+               & Opt.Objective'Image (Objective));
+         end;
+      end loop;
+      Landin.Testing.Check
+        (Item, Ada.Strings.Fixed.Count
+                 (Routine (Converted (Item, Source, Opt.None), "high"),
+                  HT & "mul ") >= 4,
+         "none keeps every product");
+   end High_Products;
+
    procedure Choices_Select_Conditionally
      (Item : in out Landin.Testing.Context)
    is
@@ -1666,6 +1699,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "shifts that rotate",
          Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "high products", High_Products'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "speed multiplies by known divisors",
          Speed_Multiplies_Known_Divisors'Access);

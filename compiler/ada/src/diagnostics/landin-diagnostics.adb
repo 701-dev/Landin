@@ -217,6 +217,9 @@ package body Landin.Diagnostics is
    procedure Append (List : in out Diagnostic_List; Item : Diagnostic) is
    begin
       List.Items.Append (Item);
+      if Item.Level = Error then
+         List.Errors := List.Errors + 1;
+      end if;
    end Append;
 
    function Count (List : Diagnostic_List) return Natural
@@ -226,7 +229,7 @@ package body Landin.Diagnostics is
      is (List.Items.Element (Index));
 
    function Has_Errors (List : Diagnostic_List) return Boolean
-     is (Count_Of (List, Error) > 0);
+     is (List.Errors > 0);
 
    function Count_Of
      (List : Diagnostic_List; Of_Level : Severity) return Natural
@@ -326,7 +329,7 @@ package body Landin.Diagnostics is
       Sorting.Sort (Decorated);
 
       for Item of Decorated loop
-         Result.Items.Append (Item.Item);
+         Append (Result, Item.Item);
       end loop;
 
       return Result;

@@ -347,14 +347,11 @@ public inverse_modulo: (provider: type is mem.allocator, inout into: integer,
     replace(into, memory, result)
 end inverse_modulo
 
---- Make `into` `base` raised to `exponent` modulo `modulus`, from 0 to
---- `modulus - 1`, by squaring and reducing from the exponent's highest bit
---- down.  A negative exponent, or a modulus that is not positive, stops
---- the program.
-public power_modulo: (provider: type is mem.allocator, inout into: integer,
-                      memory: provider, base: integer, exponent: integer,
-                      modulus: integer) -> none ! mem.out_of_memory =
-    panic.require(sign(modulus) > 0 and not exponent.negative)
+--  `power_modulo` by squaring and reducing from the exponent's highest bit
+--  down, each product reduced by division.
+division_power: (provider: type is mem.allocator, inout into: integer,
+                 memory: provider, base: integer, exponent: integer,
+                 modulus: integer) -> none ! mem.out_of_memory =
     mut result := new()
     undo release(result, memory)
     mut reduced := new()
@@ -382,4 +379,215 @@ public power_modulo: (provider: type is mem.allocator, inout into: integer,
         end if
     end while
     replace(into, memory, result)
-end power_modulo
+end division_power
+
+--  A power modulo a modulus squares and multiplies from the exponent's
+--  highest bit down.  On a hosted target an odd modulus of more than one
+--  limb takes Montgomery's reduction, a sliding window over the exponent
+--  and a squaring routine (D4860); an even modulus, one of a single limb,
+--  and every modulus on firmware reduce each product by division: the
+--  reduction, the window's table and the squaring routine are code a
+--  Cortex-M0 image of 32 KiB has little room for, and they gain on numbers
+--  of many limbs, which such a part seldom holds.
+fixed if compiler.os == freestanding then
+    --- Make `into` `base` raised to `exponent` modulo `modulus`, from 0 to
+    --- `modulus - 1`.  A negative exponent, or a modulus that is not
+    --- positive, stops the program.
+    public power_modulo: (provider: type is mem.allocator, inout into: integer,
+                          memory: provider, base: integer, exponent: integer,
+                          modulus: integer) -> none ! mem.out_of_memory =
+        panic.require(sign(modulus) > 0 and not exponent.negative)
+        try division_power(into, memory, base, exponent, modulus)
+    end power_modulo
+else
+    --  -1/m modulo 2^32 for an odd limb m, by Newton's iteration, each step
+    --  doubling the bits that are right; m itself is right to three.
+    negated_inverse: (low: u32) -> (inverse: u32) =
+        mut x: u32 = low
+        x = x *% (2 -% low *% x)
+        x = x *% (2 -% low *% x)
+        x = x *% (2 -% low *% x)
+        x = x *% (2 -% low *% x)
+        inverse = 0 -% x
+    end negated_inverse
+
+    --  `into[0..<n]` = `wide[0..<2n]` over B^n modulo `modulus`, of n limbs
+    --  and odd, `wide` below the modulus times B^n: Montgomery's reduction,
+    --  a row of the modulus per limb, each row's carry kept in the limb the
+    --  row cleared and added once at the end.
+    montgomery_reduce: (into: []mut u32, modulus: []u32, inverse: u32,
+                        wide: []mut u32) -> none =
+        n: usize = lenof modulus
+        for at in usize(0)..<n do
+            factor: u32 = wide[at] *% inverse
+            wide[at] = limbs.add_multiply_limb(wide[at..<at + n], modulus, factor)
+        end for
+        carry: u32 = limbs.add(into[0..<n], wide[n..<2 * n], wide[0..<n])
+        if carry <> 0 or limbs.compare(into[0..<n], modulus) <> cmp.less then
+            borrow := limbs.subtract(into[0..<n], into[0..<n], modulus)
+            _ = borrow
+        end if
+    end montgomery_reduce
+
+    --  `into[0..<n]` = left times right over B^n modulo `modulus`, every
+    --  operand below it.  `wide` is 2n limbs, `scratch` the product's.
+    --  `into` may be either operand.
+    montgomery_multiply: (into: []mut u32, left: []u32, right: []u32,
+                          modulus: []u32, inverse: u32, wide: []mut u32,
+                          scratch: []mut u32) -> none =
+        n: usize = lenof modulus
+        limbs.multiply(wide[0..<2 * n], left, right, scratch)
+        montgomery_reduce(into, modulus, inverse, wide)
+    end montgomery_multiply
+
+    --  `into[0..<2n]` = `value` squared, `value` n limbs, n at least two:
+    --  each product of two different limbs once, doubled, and the squares of
+    --  the limbs added along the diagonal.
+    square_schoolbook: (into: []mut u32, value: []u32) -> none =
+        n: usize = lenof value
+        limbs.clear(into[0..<2 * n])
+        for at in usize(0)..<n - 1 do
+            into[at + n] = limbs.add_multiply_limb(into[2 * at + 1..<at + n],
+                                                   value[at + 1..<n], value[at])
+        end for
+        out := limbs.shift_left(into[0..<2 * n], into[0..<2 * n], 1)
+        _ = out
+        mut carry: u64 = 0
+        unchecked begin
+            --  Every index is below 2n; a square and two limbs fit a `u64`.
+            for at in usize(0)..<n do
+                square: u64 = u64(value[at]) * u64(value[at])
+                low: u64 = u64(into[2 * at]) + (square & 0xffffffff) + carry
+                into[2 * at] = u32(low & 0xffffffff)
+                high: u64 = u64(into[2 * at + 1]) + (square >> 32) + (low >> 32)
+                into[2 * at + 1] = u32(high & 0xffffffff)
+                carry = high >> 32
+            end for
+        end unchecked
+    end square_schoolbook
+
+    --  `montgomery_multiply` of `value` by itself, squaring by rows below
+    --  the length, 48 limbs, at which core/big/limbs starts Karatsuba's
+    --  method, and by that method from it.
+    montgomery_square: (into: []mut u32, value: []u32, modulus: []u32,
+                        inverse: u32, wide: []mut u32, scratch: []mut u32)
+                       -> none =
+        n: usize = lenof modulus
+        if n >= 48 then
+            montgomery_multiply(into, value, value, modulus, inverse, wide, scratch)
+            return
+        end if
+        square_schoolbook(wide[0..<2 * n], value)
+        montgomery_reduce(into, modulus, inverse, wide)
+    end montgomery_square
+
+    --  `power_modulo` for an odd modulus and a nonzero exponent: Montgomery's
+    --  form, and the exponent's bits taken in windows of up to `width` that
+    --  end in a one, each an odd power from a table made first.
+    montgomery_power: (provider: type is mem.allocator, inout into: integer,
+                       memory: provider, base: integer, exponent: integer,
+                       modulus: integer) -> none ! mem.out_of_memory =
+        n: usize = modulus.length
+        bits: usize = bit_length(exponent)
+        width: usize = if bits > 512 then 5 elsif bits > 128 then 4
+                       elsif bits > 24 then 3 else 1 end if
+        entries: usize = usize(1) << (width - 1)
+        mut quotient := new()
+        defer release(quotient, memory)
+        mut reduced := new()
+        defer release(reduced, memory)
+        mut room := new()
+        defer release(room, memory)
+        try reserve(room, memory, limbs.divide_scratch(2 * n, n))
+        try divide_floor_with(quotient, reduced, memory, base, modulus, room)
+        --  The table of odd powers, the accumulator with a limb more for the
+        --  quotient below, a product's 2n limbs and the product's scratch,
+        --  in one block: an arena, which frees nothing, holds no more.
+        extra: usize = limbs.multiply_scratch(n, n)
+        mut work := new()
+        defer release(work, memory)
+        try reserve(work, memory, (entries + 3) * n + 1 + extra)
+        table: []mut u32 = work.limbs[0..<entries * n]
+        past: usize = entries * n
+        acc: []mut u32 = work.limbs[past..<past + n]
+        wide: []mut u32 = work.limbs[past + n + 1..<past + 3 * n + 1]
+        scratch: []mut u32 = work.limbs[past + 3 * n + 1..<past + 3 * n + 1 + extra]
+        m: []u32 = magnitude(modulus)
+        inverse: u32 = negated_inverse(m[0])
+        --  The base in Montgomery's form, times B^n modulo the modulus.
+        limbs.clear(work.limbs[0..<past + 3 * n + 1])
+        limbs.copy(wide[n..<2 * n], magnitude(reduced))
+        limbs.divide(work.limbs[past..<past + n + 1], table[0..<n], wide, m,
+                     room.limbs)
+        if entries > 1 then
+            --  The accumulator holds the base's square while the table is made.
+            montgomery_multiply(acc, table[0..<n], table[0..<n], m, inverse,
+                                wide, scratch)
+            for at in usize(1)..<entries do
+                montgomery_multiply(table[at * n..<at * n + n],
+                                    table[(at - 1) * n..<at * n], acc, m,
+                                    inverse, wide, scratch)
+            end for
+        end if
+        mut started: bool = false
+        mut at: usize = bits
+        while at > 0 do
+            if not bit(exponent, at - 1) then
+                if started then
+                    montgomery_square(acc, acc, m, inverse, wide, scratch)
+                end if
+                dec at
+            else
+                mut low: usize = if at > width then at - width else 0 end if
+                while not bit(exponent, low) do
+                    inc low
+                end while
+                mut value: usize = 0
+                mut place: usize = at
+                while place > low do
+                    dec place
+                    value = value * 2 + (if bit(exponent, place) then 1 else 0 end if)
+                    if started then
+                        montgomery_square(acc, acc, m, inverse, wide, scratch)
+                    end if
+                end while
+                entry: usize = (value - 1) / 2
+                if started then
+                    montgomery_multiply(acc, acc, table[entry * n..<entry * n + n], m,
+                                        inverse, wide, scratch)
+                else
+                    limbs.copy(acc, table[entry * n..<entry * n + n])
+                    started = true
+                end if
+                at = low
+            end if
+        end while
+        --  Out of Montgomery's form, over B^n: the accumulator reduced with
+        --  n zero limbs above it, and written into the reduced base's block.
+        limbs.clear(wide)
+        limbs.copy(wide[0..<n], acc)
+        montgomery_reduce(acc, m, inverse, wide)
+        mut result := new()
+        undo release(result, memory)
+        exchange(result, reduced)
+        try reserve(result, memory, n)
+        limbs.copy(result.limbs[0..<n], acc)
+        settle(result, n, false)
+        replace(into, memory, result)
+    end montgomery_power
+
+    --- Make `into` `base` raised to `exponent` modulo `modulus`, from 0 to
+    --- `modulus - 1`.  A negative exponent, or a modulus that is not
+    --- positive, stops the program.
+    public power_modulo: (provider: type is mem.allocator, inout into: integer,
+                          memory: provider, base: integer, exponent: integer,
+                          modulus: integer) -> none ! mem.out_of_memory =
+        panic.require(sign(modulus) > 0 and not exponent.negative)
+        odd: bool = modulus.length > 1 and modulus.limbs[0] & 1 == 1
+        if odd and exponent.length > 0 then
+            try montgomery_power(into, memory, base, exponent, modulus)
+        else
+            try division_power(into, memory, base, exponent, modulus)
+        end if
+    end power_modulo
+end if

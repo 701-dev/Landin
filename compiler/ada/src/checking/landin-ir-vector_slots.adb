@@ -395,7 +395,7 @@ package body Landin.IR.Vector_Slots is
       end loop;
       if Changed then
          Rewriting.Compact (Into, Keep, Additions);
-         Landin.IR.Verifier.Verify (Into, Facts);
+         Landin.IR.Verifier.Verify_Pass (Into, Facts);
       end if;
    end Run_On_Verified;
 

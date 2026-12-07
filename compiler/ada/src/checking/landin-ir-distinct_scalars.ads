@@ -25,7 +25,8 @@ with Landin.Targets;
 --  written only on success.
 package Landin.IR.Distinct_Scalars is
 
-   --  Input is verified; the output is verified when anything moved.
+   --  Input is verified; when anything moved, the output is verified as
+   --  Verifier.Verify_Pass verifies a pass's (D4480).
    procedure Run_On_Verified
      (Into : in out Unit;
       Facts : Landin.Targets.Target_Facts;

@@ -1173,7 +1173,7 @@ package body Landin.IR.Distinct_Scalars is
       Rebuild;
       Sweep;
       Fold;
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 
 end Landin.IR.Distinct_Scalars;

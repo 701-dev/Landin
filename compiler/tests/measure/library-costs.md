@@ -64,7 +64,7 @@ measures first. The multiples are x86-64's and arm64's.
 | `unicode-nfc`, `unicode-nfd` | 66, 22 | 54, 17 | R22 | about 0.36 s and 0.16 s a MiB on x86-64; not yet measured apart |
 | `big-decimal` | 35 | 69 | R22 | quadratic: a pass dividing by 10^9 per nine digits |
 | `special-beta-lower-f64` | 25 | 19 | R22 | not yet measured apart; its error is stated beside it |
-| `big-divide`, `big-multiply`, `big-power-modulo` | 23, 8.7, 14 | 23, 10, 17 | R22 | Knuth's Algorithm D, Toom-3 without GMP's assembly kernels, and a reduction by division after every product with no Montgomery form |
+| `big-divide`, `big-multiply`, `big-power-modulo` | 23, 8.7, 14 | 23, 10, 17 | R22 | Knuth's Algorithm D, Toom-3 without GMP's assembly kernels, and a reduction by division after every product with no Montgomery form, which `big-power-modulo` has had since D4860, 6.6 and 6.3 times GMP's |
 | `fourier-forward-f32` | 22 | 9.8 | unattributed | slower than the f64 transform on x86-64; FFTW's codelets are vectorised, which no backend emits |
 | `geometry-rotate-f32` | 20 | 13 | unattributed | against a plain C loop; the 4×4 routines are 1.8 to 5.3 times theirs |
 | `pool-allocate-free` | 19 | 21 | R22 | its heap of free indices, `take_free_index` and `return_free_index`, 79% of its time, against a free list |
@@ -142,6 +142,15 @@ with the unchanged image's by the operation's comparison.
 | LU's triangular solves by blocks of 16 through the product | library | `dense-lu-solve-f64` 0.84, 0.83 on arm64; `-f32` 0.89, 0.87 |
 | `dense.multiply_vector`'s loops `unchecked` | library | `dense-singular-values-f64` 0.88, 0.97 on arm64; `dense-cholesky-f64` 0.87, 0.98; `dense-symmetric-eigenvalues-f64` 0.92, 0.99 |
 | the three `numeric/dense` candidates together | library | x86-64 at `x86-64-v3`: `dense-multiply-f64` 0.63, `-f32` 0.58, `dense-lu-solve-f64` 0.76, `dense-cholesky-f64` 0.78, `dense-singular-values-f64` 0.85; arm64: 0.85, 0.75, 0.82, 0.95, 0.97 |
+
+The first candidate has been `big.power_modulo` since D4860, whose item
+timed the `numbers` part on 2026-12-06 with the release compiler of its
+base tree and of its own, twice each and interleaved, on a rented CCX33's
+core 3 and the arm64 workstation's Cortex-X925 core 9. `big-power-modulo`
+took 0.36 of its time on x86-64, 4,224 µs to 1,540, 18.3 times GMP's
+`mpz_powm` to 6.6, and 0.38 on arm64, 3,601 µs to 1,367, 16.1 times to
+6.3; every other operation of the part was within 3 per cent of its own,
+and every run's results agreed with the reference's.
 
 ## Every operation
 

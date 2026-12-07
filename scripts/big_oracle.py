@@ -51,7 +51,8 @@ TARGETS = ('linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, '
 #  fits, and mps2-an500 every profile.
 FIRMWARE_LIMITED = {
     'big-limbs', 'big-integer-quotients', 'big-integer-roots', 'big-integer-modular',
-    'big-integer-bits', 'big-integer-conversion', 'big-integer-text', 'big-rational',
+    'big-integer-power-modulo', 'big-integer-bits', 'big-integer-conversion',
+    'big-integer-text', 'big-rational',
     'big-rational-products', 'big-rational-powers', 'big-rational-rounding',
     'big-rational-floats', 'big-rational-from-floats', 'big-rational-text',
 }
@@ -677,6 +678,28 @@ def integer_cases(draw):
     record(8, fibonacci[-1], fibonacci[-2], r=1)
     a = lehmer.getrandbits(32 * 4)
     record(8, a * 0x123456789, a, r=a)
+    # Powers modulo a modulus long enough for Montgomery's reduction, from
+    # their own draw: odd moduli of two to five limbs, even ones and one of
+    # a single limb, which keep the division, and exponents of each bit
+    # length at which the window widens, 24/25, 128/129 and 512/513, with
+    # all ones, a lone top bit and a long run of zeros among them, those of
+    # more than 500 bits fewer, since each is 17 limbs of an image that must
+    # fit Cortex-M0's 32 KiB.  Longer moduli are drawn in the program:
+    # power_seeded.
+    window = random.Random(0x2293)
+    for limbs_of, bits in [(2, 1), (2, 24), (3, 25), (2, 128), (5, 129), (2, 512),
+                           (3, 513), (1, 129), (-2, 129), (-2, 513)]:
+        size = abs(limbs_of)
+        modulus = window.getrandbits(32 * size) | (1 << (32 * size - 1))
+        modulus = modulus & ~1 if limbs_of < 0 else modulus | 1
+        base = window.getrandbits(32 * size + 40) - (1 << (32 * size + 39))
+        exponents = [window.getrandbits(bits) | (1 << (bits - 1)) | 1,
+                     (1 << (bits - 1)) | 1, (1 << bits) - 1, 1 << (bits - 1)]
+        for exponent in exponents[:2] if bits > 500 else exponents:
+            record(31, base, exponent, modulus, r=pow(base, exponent, modulus))
+        if bits < 500:
+            record(0x11f, base, exponent, modulus, r=pow(base, exponent, modulus))
+            record(31, modulus * 3, exponent, modulus, r=0)
     return records
 
 
@@ -693,6 +716,32 @@ def integer_seeded():
             b[-1] = 1
         q, r = divmod(number(a), number(b))
         records.append([2, seed, la, lb] + split(digest(limbs(q))) + split(digest(limbs(r))))
+    return records + power_seeded()
+
+
+def power_seeded():
+    """Powers modulo moduli of 17 to 64 limbs drawn in the program, on
+    either side of the length, 48 limbs, at which Montgomery's squaring
+    takes Karatsuba's product: an operation, a seed, the base's and the
+    modulus's lengths, the result's digest, then the exponent's bit length
+    and 1 when the modulus is made even.  The base, the modulus and the
+    exponent are drawn in that order; the modulus's top bit is set and its
+    lowest made odd or even, and the exponent's top and lowest bits set."""
+    records = []
+    shapes = [(50, 48, 25, 0), (48, 48, 129, 0), (60, 64, 24, 0), (40, 47, 129, 0),
+              (20, 17, 513, 0), (48, 48, 25, 1)]
+    for at, (la, lb, bits, even) in enumerate(shapes):
+        seed = 3100 + at
+        source = Generator(seed)
+        base = number([source.next_u32() for _ in range(la)])
+        words = [source.next_u32() for _ in range(lb)]
+        words[-1] |= 0x80000000
+        words[0] = words[0] & ~1 if even else words[0] | 1
+        modulus = number(words)
+        exponent = number([source.next_u32() for _ in range((bits + 31) // 32)])
+        exponent = (exponent & ((1 << bits) - 1)) | (1 << (bits - 1)) | 1
+        value = pow(base, exponent, modulus)
+        records.append([3, seed, la, lb] + split(digest(limbs(value))) + [bits, even])
     return records
 
 
@@ -1098,12 +1147,14 @@ INTEGER_ARMS = {
     30: '(hash: hash, back: back) := try text_of(a, memory, false)\n'
         'yes = hash == word and back\n'
         'return',
+    31: 'try big.power_modulo(r, memory, a, b, c)',
 }
 for kind, call in ((1, 'add(r, memory, r, b)'), (2, 'subtract(r, memory, r, b)'),
                    (3, 'multiply(r, memory, r, b)'),
                    (4, 'divide_truncating(r, memory, s, r, b)'),
                    (5, 'divide_floor(r, memory, s, r, b)'), (8, 'gcd(r, memory, r, b)'),
                    (10, 'power_modulo(r, memory, r, b, c)'),
+                   (31, 'power_modulo(r, memory, r, b, c)'),
                    (11, 'and_bits(r, memory, r, b)'), (13, 'xor_bits(r, memory, r, b)'),
                    (15, 'shift_left(r, memory, r, usize(p))'),
                    (16, 'shift_right(r, memory, r, usize(p))')):
@@ -1219,6 +1270,18 @@ SEEDED_STEPS = {
     end if
     try big.divide_floor(r, memory, s, a, b)
     yes = digest(big.limbs_of(r)) == first and digest(big.limbs_of(s)) == second''',
+    3: '''    drawn[count - 1] = drawn[count - 1] | 0x80000000
+    drawn[0] = if second >> 32 == 1 then drawn[0] & 0xfffffffe else drawn[0] | 1 end if
+    try big.set_limbs(b, memory, drawn[0..<count], false)
+    bits: usize = usize(second & 0xffffffff)
+    top: usize = (bits - 1) / 32
+    try draw(source, e, memory, top + 1)
+    drawn[top] = (drawn[top] & u32((u64(2) << u64((bits - 1) % 32)) - 1))
+                 | (u32(1) << u32((bits - 1) % 32))
+    drawn[0] = drawn[0] | 1
+    try big.set_limbs(e, memory, drawn[0..<top + 1], false)
+    try big.power_modulo(r, memory, a, e, b)
+    yes = digest(big.limbs_of(r)) == first''',
 }
 
 
@@ -1330,7 +1393,7 @@ end main
            storage='\n'.join(storage), common=common,
            cases=landin_array('cases', table_words(records)),
            seeded_table=landin_array('seeded', table_words(seeded)) if seeded else '',
-           seeded_note=', 2 when a drawn product or quotient does not' if seeded else '',
+           seeded_note=', 2 when a drawn result does not' if seeded else '',
            refusal_note=' and 3 when text that is no number is not refused' if refusals else '',
            text_of=TEXT_OF if ops & {29, 30} else '', failures=failures,
            chain=chain(INTEGER_ARMS, ops, 4), backing=backing,
@@ -1339,7 +1402,8 @@ end main
            w_mut='mut ' if ops & {9, 17, 18, 19, 20, 27, 28} else '',
            seeded_code=INTEGER_SEEDED.format(
                backing=backing, seeded_step=SEEDED_STEPS[seeded[0][0]] if seeded else '',
-               seeded_s='    mut s := big.new()\n' if seeded and seeded[0][0] == 2 else '',
+               seeded_s={2: '    mut s := big.new()\n', 3: '    mut e := big.new()\n'}.get(
+                   seeded[0][0], '') if seeded else '',
                second_used='') if seeded else '',
            refusal_code=INTEGER_REFUSALS.format(backing=backing) if refusals else '',
            steps='\n    '.join(steps))
@@ -1583,6 +1647,11 @@ INTEGER_GROUPS = {
     'big-integer-modular': ({9, 10, 0x10a}, set(), False,
                             "core/big's integers against Python's: the inverse modulo a "
                             "modulus and the power modulo one"),
+    'big-integer-power-modulo': ({31, 0x11f}, {3}, False,
+                                 "core/big's integers against Python's: powers modulo odd "
+                                 "moduli in Montgomery's form, exponents at each window "
+                                 "width's edges, even moduli, and moduli of 17 to 64 limbs "
+                                 "drawn in the program"),
     'big-integer-bits': ({11, 12, 13, 14, 15, 16, 17, 18, 0x10b, 0x10d, 0x10f, 0x110},
                          set(), False,
                          "core/big's integers against Python's: and, or, exclusive or and "

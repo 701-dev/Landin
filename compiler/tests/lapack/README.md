@@ -211,3 +211,33 @@ as numeric/dense's does; the symmetric eigenvectors come by divide and
 conquer, three times as fast as the QL iteration's 4.4 seconds; and the
 general eigenproblem takes the multishift QR with aggressive early
 deflation.
+
+On 6 December 2026 the same programs were timed again on one core of a
+rented AMD EPYC Milan (Zen 3) under Debian 13, the machine idle but for
+them, numeric/dense before and after its second level's loops ran
+unchecked (D4920) and OpenBLAS beside them, built as the script builds
+them and run interleaved, the median of five runs:
+
+| routine | before | after | LAPACK | multiple after |
+|---|---|---|---|---|
+| LU, `getrf` | 0.088 s | 0.086 s | 0.017 s | 5.1 |
+| Cholesky, `potrf` | 0.045 s | 0.043 s | 0.008 s | 5.6 |
+| LDLᵀ, `sytrf` | 0.053 s | 0.051 s | 0.011 s | 4.8 |
+| QR, `geqrf` | 0.186 s | 0.170 s | 0.032 s | 5.3 |
+| pivoted QR, `geqp3` | 0.341 s | 0.201 s | 0.054 s | 3.7 |
+| least squares, `gels` | 0.201 s | 0.180 s | 0.038 s | 4.7 |
+| symmetric eigenvalues, `syev` | 0.331 s | 0.233 s | 0.069 s | 3.4 |
+| symmetric eigenvectors, `syevd` | 0.773 s | 0.645 s | 0.147 s | 4.4 |
+| singular values, `gesvd` | 0.652 s | 0.507 s | 0.122 s | 4.2 |
+| singular vectors, `gesvd` | 3.738 s | 3.578 s | 1.672 s | 2.1 |
+| general eigenvalues, `geev` | 1.593 s | 1.454 s | 0.407 s | 3.6 |
+| general eigenvectors, `geev` | 2.886 s | 2.757 s | 0.634 s | 4.4 |
+
+The routines that work through the matrix-vector products gain most:
+the symmetric eigenvalues 30 per cent, their tridiagonal reduction's
+`symv` and `gemv` being half their time, the singular values 22, and
+pivoted QR 41, whose panel, as `laqps`'s, forms each reflector's
+products with the panel and its updated row through
+`dense.multiply_vector`. Cholesky and LDLᵀ gain the update of their
+diagonal blocks. What is left of those loops is the backend's: their
+steps and storage are reloaded from the frame each step.

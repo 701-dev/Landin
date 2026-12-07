@@ -16,4 +16,9 @@ package Landin.IR.Verifier.Testing_Support is
    function Scratch_Bytes
      (Count : Natural; Width : System.Storage_Elements.Storage_Count)
       return System.Storage_Elements.Storage_Count;
+
+   --  What Verify_Pass does in a compiler built without its assertions:
+   --  note that the unit changed and leave its verification to
+   --  Verify_Pipeline (D4480), whichever way the test program was built.
+   procedure Defer_Pass (Into : in out Unit);
 end Landin.IR.Verifier.Testing_Support;

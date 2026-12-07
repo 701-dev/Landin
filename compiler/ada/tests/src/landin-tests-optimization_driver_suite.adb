@@ -684,8 +684,20 @@ package body Landin.Tests.Optimization_Driver_Suite is
               and then Has (US.To_String (Written),
                             "{""stage"":""lowering"",""processor_us"":10,")
               and then Has (US.To_String (Written),
-                            "{""stage"":""emission"",""processor_us"":10,"),
+                            "{""stage"":""emission"",""processor_us"":40,"),
             "each row is the meter's difference across one stage");
+         --  D4481: emission samples where each of its steps begins, the
+         --  first where the row does, and each step ends where the next
+         --  begins, so the steps add up to the row; assembly has no text
+         --  check.
+         Landin.Testing.Check
+           (Item, Has (US.To_String (Written),
+                       ",""steps"":[{""step"":""optimization"","
+                       & """processor_us"":10},{""step"":""verification"","
+                       & """processor_us"":10},{""step"":""backend"","
+                       & """processor_us"":10},{""step"":"
+                       & """writing and toolchain"",""processor_us"":10}]}"),
+            "the emission row's steps split it: " & US.To_String (Written));
          Landin.Testing.Check
            (Item, Has (US.To_String (Written),
                        """sources"":[" & ASCII.LF

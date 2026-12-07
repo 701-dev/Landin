@@ -8,6 +8,7 @@ with Landin.IR.Loop_Vectors;
 with Landin.IR.Simplification;
 with Landin.IR.Specialization;
 with Landin.IR.Vector_Slots;
+with Landin.IR.Verifier;
 
 package body Landin.IR.Pipeline is
 
@@ -23,6 +24,17 @@ package body Landin.IR.Pipeline is
    end Run_On_Verified;
 
    procedure Run_On_Verified
+     (Into    : in out Unit;
+      Facts   : Landin.Targets.Target_Facts;
+      Level   : Landin.Targets.Levels.Feature_Level;
+      Options : Landin.Optimization.Options;
+      Report  : in out Landin.Build_Reports.Report) is
+   begin
+      Run_Passes (Into, Facts, Level, Options, Report);
+      Verify_Passes (Into, Facts);
+   end Run_On_Verified;
+
+   procedure Run_Passes
      (Into    : in out Unit;
       Facts   : Landin.Targets.Target_Facts;
       Level   : Landin.Targets.Levels.Feature_Level;
@@ -45,6 +57,13 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Level, Options.Optimize);
       Landin.IR.In_Place.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Layout.Run_On_Verified (Into, Facts, Options.Optimize);
-   end Run_On_Verified;
+   end Run_Passes;
+
+   procedure Verify_Passes
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts) is
+   begin
+      Landin.IR.Verifier.Verify_Pipeline (Into, Facts);
+   end Verify_Passes;
 
 end Landin.IR.Pipeline;

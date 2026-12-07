@@ -1512,7 +1512,16 @@ signature or an instance lowers a generic written elsewhere. The
 backends and the optimizer work on the IR, whose items are no longer
 grouped by source. Splitting those stages' time by source would need a
 sample at every turn between sources and between passes, and would say
-where code is written rather than what made the work. No measurement reaches a
+where code is written rather than what made the work. The `emission` row
+is split by what it runs instead, in its `steps`, each
+`{"step":...,"processor_us":...}`, which add up to the row (D4481):
+`optimization`, the IR passes; `verification`, the verifier's walk of what
+they left, which the release compiler makes once and the debug compiler
+has already made after each pass, inside `optimization` (D4480);
+`backend`, the target's selection and the text it writes; `text check`,
+the driver's check of that text before an executable is linked; and
+`writing and toolchain`, the files written and the assembler and linker
+run. A request that stops early has the steps it reached. No measurement reaches a
 decision, a diagnostic or an artifact; a host without a meter writes zeros.
 An incompatible `--debug` emission request is refused before loading. With
 explicit source files, it writes a requested stage report with no stage rows
@@ -1668,7 +1677,16 @@ GDB's Python does not run there.
 
 Where `refine`'s time goes, by routine. Both build modes keep symbols and
 DWARF; build the release compiler with `LANDIN_BUILD_MODE=release
-./scripts/build.sh --compiler-only` to measure what a user runs.
+./scripts/build.sh --compiler-only` to measure what a user runs. A
+measurement of compile time says which build it used: the debug compiler
+runs eight to ten times the release compiler's instructions, checks its
+own assertions, and verifies the IR after each pass where the release
+compiler verifies it once (D4480), so the two spend their time in
+different places. Measure the release compiler for what a user waits for
+and the debug compiler for what the test lanes and the build-modes
+comparison pay. Compare two builds by their instructions, which `perf
+stat -e instructions:u` counts around `refine compile` and which repeat
+to a tenth of a percent on a loaded host where time does not.
 
 ```sh
 perf record --call-graph dwarf,65528 -o refine.perf -- \

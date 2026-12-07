@@ -2721,7 +2721,7 @@ package body Landin.IR.Inlining is
             end loop;
          end loop;
          if Rewritten then
-            Verifier.Verify (Into, Facts);
+            Verifier.Verify_Pass (Into, Facts);
          end if;
       end;
    end Run_On_Verified;
