@@ -15,26 +15,26 @@
    "runs": 3
   },
   "armv7e-m/none-all/cmp-siphash-vectors": {
-   "cycles": 1226129,
+   "cycles": 1226033,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "433a0ab988099e6d887c3da144dce614358d35f42e0d96623de4439ba854ea22",
+   "image": "ca192325db20c5736ea4f3613aad9d801ce3912b1f84699bb6ba9637a920522e",
    "runs": 3
   },
   "armv7e-m/none-all/fannkuch-redux": {
-   "cycles": 12420849,
+   "cycles": 12412206,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "2ec52174b40c15d8dc6a84a84b8169f5954698f48ddcdd24c1a9cb302ee8381c",
+   "image": "b7cbbe9c89b6ad795dc7d85c3e28f0b010fe138d6dbfbced63541b4ffab55a20",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/none-all/fourier-q15": {
-   "cycles": 7391261,
+   "cycles": 7391265,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -44,12 +44,12 @@
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/none-all/fourier-q31": {
-   "cycles": 9112500,
+   "cycles": 7261247,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "e92b7d8630796dec47e44d77855c16448178bb1166e22536def542f63b69537b",
+   "image": "ed7950e92d122eb41f231d6915d96e233a713ac286e5d64fd066c9fd090f70b8",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -64,22 +64,22 @@
    "checksum": "0xfba6d045"
   },
   "armv7e-m/none-all/fractional-angle-q15": {
-   "cycles": 456887,
+   "cycles": 457073,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bd7d6ae119ee56d6638539a7fa400ac6a490358ae6eef2e112c4ee61db731354",
+   "image": "f6c850c0fb79c0e387c0021c5f7150b7c30aca7dbb8fd54b437fc025fb00b037",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/none-all/fractional-angle-q31": {
-   "cycles": 455922,
+   "cycles": 452237,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "71a0a06f50a73197fafd5fe0def175239fd299362b1b40c49b56061c991b7220",
+   "image": "e70aeff58e40d738d12d8232f21fa2463fb01113544affafd2e47b328655e265",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
@@ -94,7 +94,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/none-all/fractional-q15": {
-   "cycles": 1864500,
+   "cycles": 1864494,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -104,12 +104,12 @@
    "checksum": "0x29a73930"
   },
   "armv7e-m/none-all/fractional-q31": {
-   "cycles": 2387047,
+   "cycles": 2327134,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "57a5ed1bf88038aadef5077a74e2a07cf47327342399ec7445f771c6ad4052e8",
+   "image": "372c6220a0e6253a6f2cfe410a99d99d36e562d6411e93d1b9b2d41c4f58edec",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -124,22 +124,22 @@
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/none-all/fractional-sine-q31": {
-   "cycles": 348597,
+   "cycles": 345337,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "77bde1b301ff329dce39bcf07e47bd12ffa2dbd2323137a0b9b5be2d5704f805",
+   "image": "69ed0a12510b899bf3ea34dbe172fccd52d122ed095c75a215f5f09d7eb754f6",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/none-all/library-float": {
-   "cycles": 253932,
+   "cycles": 253226,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "6b518bce5c0e69488bec1fb8395a4a6fabb5f9a72f9d2e650f768de08041a230",
+   "image": "4765ca83a3e2d5e4a2adfa456fbeaacde9e812bfb75cd211ebb22a12be2f96fa",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
@@ -154,12 +154,12 @@
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/none-all/mandelbrot": {
-   "cycles": 9814020,
+   "cycles": 9814000,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "cc5a8b7dd28e43682053ce41b80596f2bea594f65c7da2a9e1a568515b87471b",
+   "image": "4524542d9de913acd7bfca2441c317aa07926ee834afe81fe5fa6f55f9e98954",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -173,12 +173,12 @@
    "runs": 3
   },
   "armv7e-m/none-all/sieve-of-eratosthenes": {
-   "cycles": 29748,
+   "cycles": 29614,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "97eedc8c7f554adddfd1fe6fa42a6796517f59a1a514c93db11a09db7d6cc34f",
+   "image": "91819eb610bfcb33ae0f1b62c0ed58cbae947a11c6c330e0c79c7fb44684429a",
    "runs": 3
   },
   "armv7e-m/none-auto/binary-search": {
@@ -191,26 +191,26 @@
    "runs": 3
   },
   "armv7e-m/none-auto/cmp-siphash-vectors": {
-   "cycles": 1226163,
+   "cycles": 1226067,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "0b5784678b8b6fcc3d97ac3f8e3f1a099ea663f032e3a1ead2e0d70bd8762ec0",
+   "image": "826ceab902462ef0c251b415a0379b16b8eb589afe46f80470200b78a56d1149",
    "runs": 3
   },
   "armv7e-m/none-auto/fannkuch-redux": {
-   "cycles": 12420849,
+   "cycles": 12412206,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "2ec52174b40c15d8dc6a84a84b8169f5954698f48ddcdd24c1a9cb302ee8381c",
+   "image": "b7cbbe9c89b6ad795dc7d85c3e28f0b010fe138d6dbfbced63541b4ffab55a20",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/none-auto/fourier-q15": {
-   "cycles": 7391261,
+   "cycles": 7391265,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -220,12 +220,12 @@
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/none-auto/fourier-q31": {
-   "cycles": 9112500,
+   "cycles": 7261247,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "e92b7d8630796dec47e44d77855c16448178bb1166e22536def542f63b69537b",
+   "image": "ed7950e92d122eb41f231d6915d96e233a713ac286e5d64fd066c9fd090f70b8",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -240,22 +240,22 @@
    "checksum": "0xfba6d045"
   },
   "armv7e-m/none-auto/fractional-angle-q15": {
-   "cycles": 456887,
+   "cycles": 457073,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bd7d6ae119ee56d6638539a7fa400ac6a490358ae6eef2e112c4ee61db731354",
+   "image": "f6c850c0fb79c0e387c0021c5f7150b7c30aca7dbb8fd54b437fc025fb00b037",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/none-auto/fractional-angle-q31": {
-   "cycles": 455922,
+   "cycles": 452237,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "71a0a06f50a73197fafd5fe0def175239fd299362b1b40c49b56061c991b7220",
+   "image": "e70aeff58e40d738d12d8232f21fa2463fb01113544affafd2e47b328655e265",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
@@ -270,7 +270,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/none-auto/fractional-q15": {
-   "cycles": 1864500,
+   "cycles": 1864494,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -280,12 +280,12 @@
    "checksum": "0x29a73930"
   },
   "armv7e-m/none-auto/fractional-q31": {
-   "cycles": 2387047,
+   "cycles": 2327134,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "57a5ed1bf88038aadef5077a74e2a07cf47327342399ec7445f771c6ad4052e8",
+   "image": "372c6220a0e6253a6f2cfe410a99d99d36e562d6411e93d1b9b2d41c4f58edec",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -300,22 +300,22 @@
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/none-auto/fractional-sine-q31": {
-   "cycles": 348597,
+   "cycles": 345337,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "77bde1b301ff329dce39bcf07e47bd12ffa2dbd2323137a0b9b5be2d5704f805",
+   "image": "69ed0a12510b899bf3ea34dbe172fccd52d122ed095c75a215f5f09d7eb754f6",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/none-auto/library-float": {
-   "cycles": 253932,
+   "cycles": 253226,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "6b518bce5c0e69488bec1fb8395a4a6fabb5f9a72f9d2e650f768de08041a230",
+   "image": "4765ca83a3e2d5e4a2adfa456fbeaacde9e812bfb75cd211ebb22a12be2f96fa",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
@@ -330,12 +330,12 @@
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/none-auto/mandelbrot": {
-   "cycles": 9814020,
+   "cycles": 9814000,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "cc5a8b7dd28e43682053ce41b80596f2bea594f65c7da2a9e1a568515b87471b",
+   "image": "4524542d9de913acd7bfca2441c317aa07926ee834afe81fe5fa6f55f9e98954",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -349,12 +349,12 @@
    "runs": 3
   },
   "armv7e-m/none-auto/sieve-of-eratosthenes": {
-   "cycles": 29748,
+   "cycles": 29614,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "97eedc8c7f554adddfd1fe6fa42a6796517f59a1a514c93db11a09db7d6cc34f",
+   "image": "91819eb610bfcb33ae0f1b62c0ed58cbae947a11c6c330e0c79c7fb44684429a",
    "runs": 3
   },
   "armv7e-m/none-off/binary-search": {
@@ -367,26 +367,26 @@
    "runs": 3
   },
   "armv7e-m/none-off/cmp-siphash-vectors": {
-   "cycles": 1226163,
+   "cycles": 1226067,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "0b5784678b8b6fcc3d97ac3f8e3f1a099ea663f032e3a1ead2e0d70bd8762ec0",
+   "image": "826ceab902462ef0c251b415a0379b16b8eb589afe46f80470200b78a56d1149",
    "runs": 3
   },
   "armv7e-m/none-off/fannkuch-redux": {
-   "cycles": 12420849,
+   "cycles": 12412206,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "2ec52174b40c15d8dc6a84a84b8169f5954698f48ddcdd24c1a9cb302ee8381c",
+   "image": "b7cbbe9c89b6ad795dc7d85c3e28f0b010fe138d6dbfbced63541b4ffab55a20",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/none-off/fourier-q15": {
-   "cycles": 7400295,
+   "cycles": 7400304,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -396,12 +396,12 @@
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/none-off/fourier-q31": {
-   "cycles": 9115290,
+   "cycles": 7267740,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "1ed50459af726c0c352453308b3122e1151cb0e51c01c0c92ce4c74aff6dc318",
+   "image": "69df19dd36f1dfb761cee1a5786e99a184c291e4b5758f66e42546ac2551889f",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -416,22 +416,22 @@
    "checksum": "0xfba6d045"
   },
   "armv7e-m/none-off/fractional-angle-q15": {
-   "cycles": 457585,
+   "cycles": 457655,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "e5fa0e523ea24582165cd16e0a036743246b0b55f762e48e1dce8f295cbfb277",
+   "image": "67335fd14ed86a8fc2a53015a144590b1362097febf8152462f57707e6d7aa32",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/none-off/fractional-angle-q31": {
-   "cycles": 456818,
+   "cycles": 453133,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "9eb409c203a4abdb96fbdeb3e7980780b2630813f618997879b59899cbf89613",
+   "image": "fd7d6926fcd7ffdc13af743305d523ad2d8d4e205fcce06162069c59b4f15afb",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
@@ -446,7 +446,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/none-off/fractional-q15": {
-   "cycles": 1868674,
+   "cycles": 1868641,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
@@ -456,12 +456,12 @@
    "checksum": "0x29a73930"
   },
   "armv7e-m/none-off/fractional-q31": {
-   "cycles": 2390145,
+   "cycles": 2330381,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "24955e1801a904b1eada2c33d21c32b162b8034b373f783238fba420cef04cad",
+   "image": "ca3db22e8565758d030a73a8ea3a18acbebaaac2b42d4362736b3a6843d4e732",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -476,22 +476,22 @@
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/none-off/fractional-sine-q31": {
-   "cycles": 349365,
+   "cycles": 346105,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "15ac36c615878754d6b499e8b71cfc0119404984f7d98e7dc65b919205e3847e",
+   "image": "bd24378e71cd41b1bdaa9adfe0fe25de41b8b3ac868a737018f52f99ecaf981f",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/none-off/library-float": {
-   "cycles": 255381,
+   "cycles": 254300,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "5a8baf667ad48dbfad9f9b5333e28933cf6f2826138a662f8254516cdc67492d",
+   "image": "513827439ef7c7e536ac6340dd7a298d264a7614355aef9b73903fdd799a05a0",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
@@ -506,12 +506,12 @@
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/none-off/mandelbrot": {
-   "cycles": 9814020,
+   "cycles": 9814000,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "cc5a8b7dd28e43682053ce41b80596f2bea594f65c7da2a9e1a568515b87471b",
+   "image": "4524542d9de913acd7bfca2441c317aa07926ee834afe81fe5fa6f55f9e98954",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -525,12 +525,12 @@
    "runs": 3
   },
   "armv7e-m/none-off/sieve-of-eratosthenes": {
-   "cycles": 29748,
+   "cycles": 29614,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "97eedc8c7f554adddfd1fe6fa42a6796517f59a1a514c93db11a09db7d6cc34f",
+   "image": "91819eb610bfcb33ae0f1b62c0ed58cbae947a11c6c330e0c79c7fb44684429a",
    "runs": 3
   },
   "armv7e-m/size-all/binary-search": {
@@ -543,151 +543,151 @@
    "runs": 3
   },
   "armv7e-m/size-all/cmp-siphash-vectors": {
-   "cycles": 193177,
+   "cycles": 193068,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "11b4c424b96532b85556b01ecad9341cea948f76693e1d3efd9c6e483710f62c",
+   "image": "5e5558634d0abd5d3271da8865666affde3ffb281fe626e86b541d73fdd8b49e",
    "runs": 3
   },
   "armv7e-m/size-all/fannkuch-redux": {
-   "cycles": 2459256,
+   "cycles": 2250952,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
+   "image": "909cdf3991fbeb5c61a52014b89ce2edf3208c2e7fd93809ebae860d0ee805ad",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/size-all/fourier-q15": {
-   "cycles": 2233849,
+   "cycles": 2154366,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "191248c963d92cb1ea78c11c947d70ba927b5802e3164a046454cfc67ebe7d45",
+   "image": "d0f05453fd8683a3ba2a9e0cee3a207d8737b9c64e0c57fff9c3d89b3dc105ef",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/size-all/fourier-q31": {
-   "cycles": 3484563,
+   "cycles": 1595341,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "d133bd7ee6b0defa8b08218ba18858cb85d41afe37fa706ccf1cd152f8de2d0c",
+   "image": "b23b5ffafbb829346041c0a7afa5fafb11e8a7a6f3a05d151367aa7c5e2b7efc",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/size-all/fractional-angle-f32": {
-   "cycles": 64802,
+   "cycles": 61231,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f07e0681cc21c01fe370d3ecf66268a6639ecbd8be9d100339dc6607b7e6797a",
+   "image": "b089b58703d1842bc9d954f481eebc4bcfcf2c3217e94d277dc482fc1af27737",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/size-all/fractional-angle-q15": {
-   "cycles": 103023,
+   "cycles": 101914,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bcff6f88608dd56a76ebe438424000fbc42dd279be4c58f0f1ab0febbe8bca5d",
+   "image": "f25edfe7b6dc75cdc7495e58c9d2eaf980eab198d0140a038350e676f0019b49",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/size-all/fractional-angle-q31": {
-   "cycles": 100995,
+   "cycles": 95657,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "dc45d75024ffa22039a14da51852b1534c882095385c66eb8ec0f7eb021836e8",
+   "image": "44b6f915a1019f3faf8d6a7c7757e17979f9ed8148098717ac475ec3dd680d5f",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/size-all/fractional-f32": {
-   "cycles": 123549,
+   "cycles": 114793,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "d3e03288bc33183036501b0dcaef9850731bb0466829fc4d3003a87ca7a4d1be",
+   "image": "8fdca60f144d92a6355a11f547eb422479a1de85b1c4fdfed60b0790465c9306",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/size-all/fractional-q15": {
-   "cycles": 407768,
+   "cycles": 394615,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "a552ac125a7c7cbad7a33e48ddd5d590115b733095362eb33c7ee532ca27f125",
+   "image": "4fd57716335e858017a1bc9dd6fe9217168d8acbc12f53833e2dc0c302056c0b",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/size-all/fractional-q31": {
-   "cycles": 533600,
+   "cycles": 453414,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bfb16ae7391d181066e3feab4ff2ba3293e24c7ef4edd90ad33c21266ea54b43",
+   "image": "deb23d2b3cb07357f76297faab5a0539dd57f25d8d2cf7328a3ad72c1e7693a1",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/size-all/fractional-sine-q15": {
-   "cycles": 65590,
+   "cycles": 61236,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "98f57af376142e1a5bfbd074c9358f533c1fe9c5812f12d109917e3698b801de",
+   "image": "2902b0e77477f3e3b106824e792f672eef3403ffb0cd94b4cdafba6e7417934d",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/size-all/fractional-sine-q31": {
-   "cycles": 60620,
+   "cycles": 54369,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3c0e33cb247ada5cbea22056c4691360c15c92a532b681cfba75be98ca6229d0",
+   "image": "079b160327e060ca6ab1d7e2f465c0420755ac7f71232a7d879429037991841e",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/size-all/library-float": {
-   "cycles": 61966,
+   "cycles": 58497,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "feb55a18fd795c4296256632286cad77ef6569395a73e0fe86ec1dd828c01dc0",
+   "image": "04d453ba327930b42e506d2135c2ebc613227de243eae154629e66a6f148f847",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/size-all/library-integer": {
-   "cycles": 280530,
+   "cycles": 265850,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "6ab4b0b281cf143d2ddac388f41937bf273abe6a6a855ccc07c55289054ef54a",
+   "image": "96e91c45e9c1cfd27e0a58f87cd744a84fea47fc943584befd16a850ec732808",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/size-all/mandelbrot": {
-   "cycles": 1737960,
+   "cycles": 1737823,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c88589d03f77d9ccef0cba702c94ff6c61f3aa906d33a47bdae3d56968af2848",
+   "image": "764badf3314a59217ebf7bcdcc2b571b7afeb92df8b235ebf789c393a2895e59",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -701,12 +701,12 @@
    "runs": 3
   },
   "armv7e-m/size-all/sieve-of-eratosthenes": {
-   "cycles": 6671,
+   "cycles": 6504,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "eea660617675f50a2b72ef159459651d98ba93bae58d3f0d93bb01f2ca265f77",
+   "image": "e9ead19ac63066408e0656a5fabcd8e4525a7647ced32f780bf62950e4b85686",
    "runs": 3
   },
   "armv7e-m/size-auto/binary-search": {
@@ -719,151 +719,151 @@
    "runs": 3
   },
   "armv7e-m/size-auto/cmp-siphash-vectors": {
-   "cycles": 193207,
+   "cycles": 193101,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "b9ad91b2a83582879d4a981384f9566ea345bdc5a892aba1a523ea9fe0da05a9",
+   "image": "7582e2a1983795e71d5c6e01a53a16c80ea4b2d3b6fbc4b62c4cdb4bebc6340a",
    "runs": 3
   },
   "armv7e-m/size-auto/fannkuch-redux": {
-   "cycles": 2459256,
+   "cycles": 2250952,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
+   "image": "909cdf3991fbeb5c61a52014b89ce2edf3208c2e7fd93809ebae860d0ee805ad",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/size-auto/fourier-q15": {
-   "cycles": 2233849,
+   "cycles": 2154366,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "191248c963d92cb1ea78c11c947d70ba927b5802e3164a046454cfc67ebe7d45",
+   "image": "d0f05453fd8683a3ba2a9e0cee3a207d8737b9c64e0c57fff9c3d89b3dc105ef",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/size-auto/fourier-q31": {
-   "cycles": 3484563,
+   "cycles": 1595341,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "d133bd7ee6b0defa8b08218ba18858cb85d41afe37fa706ccf1cd152f8de2d0c",
+   "image": "b23b5ffafbb829346041c0a7afa5fafb11e8a7a6f3a05d151367aa7c5e2b7efc",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/size-auto/fractional-angle-f32": {
-   "cycles": 64802,
+   "cycles": 61231,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f07e0681cc21c01fe370d3ecf66268a6639ecbd8be9d100339dc6607b7e6797a",
+   "image": "b089b58703d1842bc9d954f481eebc4bcfcf2c3217e94d277dc482fc1af27737",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/size-auto/fractional-angle-q15": {
-   "cycles": 103023,
+   "cycles": 101914,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bcff6f88608dd56a76ebe438424000fbc42dd279be4c58f0f1ab0febbe8bca5d",
+   "image": "f25edfe7b6dc75cdc7495e58c9d2eaf980eab198d0140a038350e676f0019b49",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/size-auto/fractional-angle-q31": {
-   "cycles": 100995,
+   "cycles": 95657,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "dc45d75024ffa22039a14da51852b1534c882095385c66eb8ec0f7eb021836e8",
+   "image": "44b6f915a1019f3faf8d6a7c7757e17979f9ed8148098717ac475ec3dd680d5f",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/size-auto/fractional-f32": {
-   "cycles": 123549,
+   "cycles": 114793,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "d3e03288bc33183036501b0dcaef9850731bb0466829fc4d3003a87ca7a4d1be",
+   "image": "8fdca60f144d92a6355a11f547eb422479a1de85b1c4fdfed60b0790465c9306",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/size-auto/fractional-q15": {
-   "cycles": 407768,
+   "cycles": 394615,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "a552ac125a7c7cbad7a33e48ddd5d590115b733095362eb33c7ee532ca27f125",
+   "image": "4fd57716335e858017a1bc9dd6fe9217168d8acbc12f53833e2dc0c302056c0b",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/size-auto/fractional-q31": {
-   "cycles": 533600,
+   "cycles": 453414,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bfb16ae7391d181066e3feab4ff2ba3293e24c7ef4edd90ad33c21266ea54b43",
+   "image": "deb23d2b3cb07357f76297faab5a0539dd57f25d8d2cf7328a3ad72c1e7693a1",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/size-auto/fractional-sine-q15": {
-   "cycles": 65590,
+   "cycles": 61236,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "98f57af376142e1a5bfbd074c9358f533c1fe9c5812f12d109917e3698b801de",
+   "image": "2902b0e77477f3e3b106824e792f672eef3403ffb0cd94b4cdafba6e7417934d",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/size-auto/fractional-sine-q31": {
-   "cycles": 60620,
+   "cycles": 54369,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3c0e33cb247ada5cbea22056c4691360c15c92a532b681cfba75be98ca6229d0",
+   "image": "079b160327e060ca6ab1d7e2f465c0420755ac7f71232a7d879429037991841e",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/size-auto/library-float": {
-   "cycles": 61966,
+   "cycles": 58497,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "feb55a18fd795c4296256632286cad77ef6569395a73e0fe86ec1dd828c01dc0",
+   "image": "04d453ba327930b42e506d2135c2ebc613227de243eae154629e66a6f148f847",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/size-auto/library-integer": {
-   "cycles": 282272,
+   "cycles": 267663,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "ab9eba4671ba09cc67d419ddcd3004857b2566d8cfd2d191416bcfee41309761",
+   "image": "7d1ccabff96dfff4e4d0af8c1f32a61a41af3d41074365173ed020d8e4c7170f",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/size-auto/mandelbrot": {
-   "cycles": 1737960,
+   "cycles": 1737823,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c88589d03f77d9ccef0cba702c94ff6c61f3aa906d33a47bdae3d56968af2848",
+   "image": "764badf3314a59217ebf7bcdcc2b571b7afeb92df8b235ebf789c393a2895e59",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -877,12 +877,12 @@
    "runs": 3
   },
   "armv7e-m/size-auto/sieve-of-eratosthenes": {
-   "cycles": 6671,
+   "cycles": 6504,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "eea660617675f50a2b72ef159459651d98ba93bae58d3f0d93bb01f2ca265f77",
+   "image": "e9ead19ac63066408e0656a5fabcd8e4525a7647ced32f780bf62950e4b85686",
    "runs": 3
   },
   "armv7e-m/size-off/binary-search": {
@@ -895,151 +895,151 @@
    "runs": 3
   },
   "armv7e-m/size-off/cmp-siphash-vectors": {
-   "cycles": 193207,
+   "cycles": 193101,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "b9ad91b2a83582879d4a981384f9566ea345bdc5a892aba1a523ea9fe0da05a9",
+   "image": "7582e2a1983795e71d5c6e01a53a16c80ea4b2d3b6fbc4b62c4cdb4bebc6340a",
    "runs": 3
   },
   "armv7e-m/size-off/fannkuch-redux": {
-   "cycles": 2459256,
+   "cycles": 2250952,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "86a8de5af22129ede4d64dbd6581d62617ebc7b80732058e2a941ea71c493f00",
+   "image": "909cdf3991fbeb5c61a52014b89ce2edf3208c2e7fd93809ebae860d0ee805ad",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/size-off/fourier-q15": {
-   "cycles": 2236030,
+   "cycles": 2155019,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "db2eef54211283027013e25f02de179f44d4711a42a3eed8512e9eb437bb34ab",
+   "image": "6856cc716a0c2ae95d17e43caecd2605bae5d41329ef16b0588374f565363482",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/size-off/fourier-q31": {
-   "cycles": 3486352,
+   "cycles": 1598041,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "a3ebe7711d0ba5404f394621a67cd98b1a750fcf545e82b5b305241a2b27b824",
+   "image": "1e3c86b683f5aaad4fffd3fb54f6dd2b23b0f328c529f99f3c07a71ec7e20ebe",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/size-off/fractional-angle-f32": {
-   "cycles": 64225,
+   "cycles": 62048,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "a7544eaff9181e0a96baa051a9d5f180a0533d05703f65d865a57ea3df1fd670",
+   "image": "ba15f224e8db7a466275a57ee7aba4bc61569720622cb3ca336a83175e05195e",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/size-off/fractional-angle-q15": {
-   "cycles": 103157,
+   "cycles": 102164,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "eddb38bb7ceded121ae9f9e1b3454d4c4c42644d1a933206c902977bfc428fac",
+   "image": "0ce6f66c07091862b0e52ee3863eb4db1d24bd4989b63054e25eebd3a09efa87",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/size-off/fractional-angle-q31": {
-   "cycles": 101007,
+   "cycles": 95669,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "cd7f897372bcc95d6b6a89599e867a130df1cf4801e70d1606ce8dcfef358895",
+   "image": "8465d9e81a78fdbf05abda85f7c6e6f2626a4a5670d4383338505aa33224904c",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/size-off/fractional-f32": {
-   "cycles": 125296,
+   "cycles": 116333,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "dfdebeba66f4d05478c308557e65fa3d1e9415927e3876dbce21d9b6ce68213d",
+   "image": "aea7ff199ec8977027309d9531db4c940f69afa2b12c217ba66cca5dc7ee28c8",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/size-off/fractional-q15": {
-   "cycles": 409587,
+   "cycles": 396307,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "b93ce63104a7999229ae06f3deaf0954d3dd4027919933b2038fc71824980b31",
+   "image": "762757844573809abf3e998cc239e28a2291c61980ad7cad976d138d5ef31fbd",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/size-off/fractional-q31": {
-   "cycles": 535582,
+   "cycles": 455324,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "8aca311f79a6221f935b9d17dabbbe4c0dde04dd5f3d056671cf478f800ce883",
+   "image": "c07d0e750d906f37f1a19d4bf786461f00f12addd7eb2fbeeaa3d1cfba46a247",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/size-off/fractional-sine-q15": {
-   "cycles": 64785,
+   "cycles": 61219,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "89383f29d28197a20bacc895d8505b513ae21b59381cd9c4d3b2e0b7f5e6a5fb",
+   "image": "530b8dd476dae2d34d3f80b10a75b92caa74bfb6c783ad8cf70540fa0c1b3d4f",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/size-off/fractional-sine-q31": {
-   "cycles": 61345,
+   "cycles": 54493,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "69110bd6f65b969397371f83325aadbd4c1bc076a005113bfeb0c294808fad3e",
+   "image": "b8e69165b72135dbafdc7b4dd7e5a8309c81aee63ce837eece214612fc063cf9",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/size-off/library-float": {
-   "cycles": 62943,
+   "cycles": 59269,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "5dae6304cfc85d5352a27e28886b38e9b5fc9f3386acfd72f454b9b1e759002e",
+   "image": "629f992bdc931a3e070c88ad0b3e252e0fcd55d5db0d52e4f2fe6d766b4ff36d",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/size-off/library-integer": {
-   "cycles": 285061,
+   "cycles": 270501,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "44b49d8c1e32157d82fbc142e723e8b85b9b2df87b5a582c86ebc551973e5f53",
+   "image": "07836ffe2fd3b5633bf81bbb51242e4d0d6c474baa64979ff6d012c870374ca2",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/size-off/mandelbrot": {
-   "cycles": 1737960,
+   "cycles": 1737823,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c88589d03f77d9ccef0cba702c94ff6c61f3aa906d33a47bdae3d56968af2848",
+   "image": "764badf3314a59217ebf7bcdcc2b571b7afeb92df8b235ebf789c393a2895e59",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -1053,12 +1053,12 @@
    "runs": 3
   },
   "armv7e-m/size-off/sieve-of-eratosthenes": {
-   "cycles": 6671,
+   "cycles": 6504,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "eea660617675f50a2b72ef159459651d98ba93bae58d3f0d93bb01f2ca265f77",
+   "image": "e9ead19ac63066408e0656a5fabcd8e4525a7647ced32f780bf62950e4b85686",
    "runs": 3
   },
   "armv7e-m/speed-all/binary-search": {
@@ -1071,151 +1071,151 @@
    "runs": 3
   },
   "armv7e-m/speed-all/cmp-siphash-vectors": {
-   "cycles": 188164,
+   "cycles": 188057,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f7c0990c0bdaf820d301ec1d5925781f7a9d66cd5dad8dcb215bb945427d8e9b",
+   "image": "fa1c7db5d0ddd2d629520132e867a0e3a6102d09a9e21b5b94be85fe341b13a3",
    "runs": 3
   },
   "armv7e-m/speed-all/fannkuch-redux": {
-   "cycles": 2221981,
+   "cycles": 2018266,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "0cc5f3f4ba0631dd5e7686d8878665c2c4be435c04e3032b1d648ae4ab3ed3c4",
+   "image": "79af7d35549e517bd5bd194ff78389b4bac7bfa87481dbe1b7978fc88aaec3e1",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/speed-all/fourier-q15": {
-   "cycles": 2181932,
+   "cycles": 1766926,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "5048c3e9c9c4a94a0f0825fc745d5745077ef21eba3d841192f795ac3cb5a8cb",
+   "image": "2d1fa2392a730c0463c74818cb88dc259414b3641bc20ee780e6a62d31e33611",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/speed-all/fourier-q31": {
-   "cycles": 3414446,
+   "cycles": 1483202,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "1d869505e1a76f5a8c3236c04c0128f40a570d5426b11b95f0594d02ba999ab1",
+   "image": "43f7be1f7eccd7d79bc465b27173388d750498311ab90a7acaf8b9e3bcf81cdd",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/speed-all/fractional-angle-f32": {
-   "cycles": 62845,
+   "cycles": 62949,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "9207dab067fe00dca1e4a3abf9c5d5a6aad5391704f32b78ec6dbdd5f8ced69a",
+   "image": "48f2d2b7e255b7642663a4489e50b3172fa6655ef5541ed9878eb5f3273cac4a",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/speed-all/fractional-angle-q15": {
-   "cycles": 99800,
+   "cycles": 97593,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "68efe3d11d47cc71e5bf7a35a25a3861a4fd89c275b5f3b2afc454475b5d4531",
+   "image": "75b54509ee71c1ecb630c9f95605f9ccef842d63fa9d554676e97841759b59e0",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/speed-all/fractional-angle-q31": {
-   "cycles": 101046,
+   "cycles": 96206,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c2b2c3aa2c3e66ec3fafaa99a4722aa39b304ccbf7c24a6f9bf07b2d331d1828",
+   "image": "2d7f6a9bad7d410211578a355fc73097657ccec8ce667ab46723737955621823",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/speed-all/fractional-f32": {
-   "cycles": 115624,
+   "cycles": 113313,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "1eeb0dbbc92fe790d7c98f6980e8e5d2bc6a08f58b2bfa433e3b6720c8a2e264",
+   "image": "077cf3d73567bffafb70d6df4dde7ab5d345ed576636e3c62163ebf2c0c723e2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/speed-all/fractional-q15": {
-   "cycles": 387147,
+   "cycles": 333125,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "984d591136f51bfc9de103cab0a73e1fb71fb1601462bd63fda491601b650ae6",
+   "image": "4de45dfefb0c61655619ebeb7ba4550eee07cb19109907cbeee1fcc3d67aa350",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/speed-all/fractional-q31": {
-   "cycles": 518959,
+   "cycles": 430980,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "418af42c0dd9af32b0d98e6ab371fc839132a4ff08f4e4050228faa1055f91c7",
+   "image": "986ed6b7bb19ffe6770d83609a2fa477af741e22059d82c87db607699f8a45d5",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/speed-all/fractional-sine-q15": {
-   "cycles": 60213,
+   "cycles": 56710,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c027da9099ddc1b23d6aab655aeccd24484fe5c6b260dd112ddf12c75c2f5c8b",
+   "image": "d2c844d7c8cfbba1ea3863db82f8b13f30b1e9fc5f3a238f85cf3f5dab533588",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/speed-all/fractional-sine-q31": {
-   "cycles": 59028,
+   "cycles": 54100,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "307990be0662bd29baf1bef14ed550707dbb9642ccba714a40dbc4138d888c78",
+   "image": "25094cafb6400b81a0aef894b6430843b9fa0d6c99b3078cdb5f46eb48d18cad",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/speed-all/library-float": {
-   "cycles": 58891,
+   "cycles": 58145,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f0c205b9f1b3f631739eba3eeaab1abd05809c95df985679a709676b752f16d7",
+   "image": "8ba00060b4f45d5dcfacb7fa107e711a3d74ece62bd84b0931e69355607bf092",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/speed-all/library-integer": {
-   "cycles": 265147,
+   "cycles": 266083,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "916fbd1053cd2d997989601ac0fbfffe4760f215156b48299be8364cec8a55a2",
+   "image": "038255bb6aef7ba814eba02e1c03ee77405b57c0e7bcf71bdcad974ad47ea798",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/speed-all/mandelbrot": {
-   "cycles": 1582793,
+   "cycles": 1582603,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3a2be3118af815d16de3c8ba17b7c8150f8f0547127bd60fa1ef109f93e76d0b",
+   "image": "77cbf0d55fbf1ddc8752e4553ed5f06b934f72962baf25af11debf77156a68a8",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -1229,12 +1229,12 @@
    "runs": 3
   },
   "armv7e-m/speed-all/sieve-of-eratosthenes": {
-   "cycles": 4689,
+   "cycles": 4433,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "74fcdbfc814f7c182bff6760b4de8f515fd11da901ef6a79c0218c0716ed6bb4",
+   "image": "ce242b27f35dccdc246adbe817afdb0abb34f00ca5afd16773b22cc449c1098a",
    "runs": 3
   },
   "armv7e-m/speed-auto/binary-search": {
@@ -1247,151 +1247,151 @@
    "runs": 3
   },
   "armv7e-m/speed-auto/cmp-siphash-vectors": {
-   "cycles": 188164,
+   "cycles": 188057,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f7c0990c0bdaf820d301ec1d5925781f7a9d66cd5dad8dcb215bb945427d8e9b",
+   "image": "fa1c7db5d0ddd2d629520132e867a0e3a6102d09a9e21b5b94be85fe341b13a3",
    "runs": 3
   },
   "armv7e-m/speed-auto/fannkuch-redux": {
-   "cycles": 2221981,
+   "cycles": 2018266,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "0cc5f3f4ba0631dd5e7686d8878665c2c4be435c04e3032b1d648ae4ab3ed3c4",
+   "image": "79af7d35549e517bd5bd194ff78389b4bac7bfa87481dbe1b7978fc88aaec3e1",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/speed-auto/fourier-q15": {
-   "cycles": 2181932,
+   "cycles": 1766926,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "5048c3e9c9c4a94a0f0825fc745d5745077ef21eba3d841192f795ac3cb5a8cb",
+   "image": "2d1fa2392a730c0463c74818cb88dc259414b3641bc20ee780e6a62d31e33611",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/speed-auto/fourier-q31": {
-   "cycles": 3414446,
+   "cycles": 1483202,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "1d869505e1a76f5a8c3236c04c0128f40a570d5426b11b95f0594d02ba999ab1",
+   "image": "43f7be1f7eccd7d79bc465b27173388d750498311ab90a7acaf8b9e3bcf81cdd",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/speed-auto/fractional-angle-f32": {
-   "cycles": 62845,
+   "cycles": 62949,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "9207dab067fe00dca1e4a3abf9c5d5a6aad5391704f32b78ec6dbdd5f8ced69a",
+   "image": "48f2d2b7e255b7642663a4489e50b3172fa6655ef5541ed9878eb5f3273cac4a",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/speed-auto/fractional-angle-q15": {
-   "cycles": 99800,
+   "cycles": 97593,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "68efe3d11d47cc71e5bf7a35a25a3861a4fd89c275b5f3b2afc454475b5d4531",
+   "image": "75b54509ee71c1ecb630c9f95605f9ccef842d63fa9d554676e97841759b59e0",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/speed-auto/fractional-angle-q31": {
-   "cycles": 101046,
+   "cycles": 96206,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c2b2c3aa2c3e66ec3fafaa99a4722aa39b304ccbf7c24a6f9bf07b2d331d1828",
+   "image": "2d7f6a9bad7d410211578a355fc73097657ccec8ce667ab46723737955621823",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/speed-auto/fractional-f32": {
-   "cycles": 115624,
+   "cycles": 113313,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "1eeb0dbbc92fe790d7c98f6980e8e5d2bc6a08f58b2bfa433e3b6720c8a2e264",
+   "image": "077cf3d73567bffafb70d6df4dde7ab5d345ed576636e3c62163ebf2c0c723e2",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/speed-auto/fractional-q15": {
-   "cycles": 387147,
+   "cycles": 333125,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "984d591136f51bfc9de103cab0a73e1fb71fb1601462bd63fda491601b650ae6",
+   "image": "4de45dfefb0c61655619ebeb7ba4550eee07cb19109907cbeee1fcc3d67aa350",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/speed-auto/fractional-q31": {
-   "cycles": 518959,
+   "cycles": 430980,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "418af42c0dd9af32b0d98e6ab371fc839132a4ff08f4e4050228faa1055f91c7",
+   "image": "986ed6b7bb19ffe6770d83609a2fa477af741e22059d82c87db607699f8a45d5",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/speed-auto/fractional-sine-q15": {
-   "cycles": 60213,
+   "cycles": 56710,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "c027da9099ddc1b23d6aab655aeccd24484fe5c6b260dd112ddf12c75c2f5c8b",
+   "image": "d2c844d7c8cfbba1ea3863db82f8b13f30b1e9fc5f3a238f85cf3f5dab533588",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/speed-auto/fractional-sine-q31": {
-   "cycles": 59028,
+   "cycles": 54100,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "307990be0662bd29baf1bef14ed550707dbb9642ccba714a40dbc4138d888c78",
+   "image": "25094cafb6400b81a0aef894b6430843b9fa0d6c99b3078cdb5f46eb48d18cad",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/speed-auto/library-float": {
-   "cycles": 58891,
+   "cycles": 58145,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "f0c205b9f1b3f631739eba3eeaab1abd05809c95df985679a709676b752f16d7",
+   "image": "8ba00060b4f45d5dcfacb7fa107e711a3d74ece62bd84b0931e69355607bf092",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/speed-auto/library-integer": {
-   "cycles": 265147,
+   "cycles": 266083,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "916fbd1053cd2d997989601ac0fbfffe4760f215156b48299be8364cec8a55a2",
+   "image": "038255bb6aef7ba814eba02e1c03ee77405b57c0e7bcf71bdcad974ad47ea798",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/speed-auto/mandelbrot": {
-   "cycles": 1582793,
+   "cycles": 1582603,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3a2be3118af815d16de3c8ba17b7c8150f8f0547127bd60fa1ef109f93e76d0b",
+   "image": "77cbf0d55fbf1ddc8752e4553ed5f06b934f72962baf25af11debf77156a68a8",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -1405,12 +1405,12 @@
    "runs": 3
   },
   "armv7e-m/speed-auto/sieve-of-eratosthenes": {
-   "cycles": 4689,
+   "cycles": 4433,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "74fcdbfc814f7c182bff6760b4de8f515fd11da901ef6a79c0218c0716ed6bb4",
+   "image": "ce242b27f35dccdc246adbe817afdb0abb34f00ca5afd16773b22cc449c1098a",
    "runs": 3
   },
   "armv7e-m/speed-off/binary-search": {
@@ -1423,151 +1423,151 @@
    "runs": 3
   },
   "armv7e-m/speed-off/cmp-siphash-vectors": {
-   "cycles": 188180,
+   "cycles": 188087,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "68225b5e8c1a7eaf36fdf27e570d1c6b481ddd3d8c523eb6c2e68fa35b090bf4",
+   "image": "d7ccff3a28b902697a9e29aa479e182a90621ea18154fd96ab472cc4867c82cc",
    "runs": 3
   },
   "armv7e-m/speed-off/fannkuch-redux": {
-   "cycles": 2221981,
+   "cycles": 2018266,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "0cc5f3f4ba0631dd5e7686d8878665c2c4be435c04e3032b1d648ae4ab3ed3c4",
+   "image": "79af7d35549e517bd5bd194ff78389b4bac7bfa87481dbe1b7978fc88aaec3e1",
    "runs": 3,
    "checksum": "0x05b0c76f"
   },
   "armv7e-m/speed-off/fourier-q15": {
-   "cycles": 2183850,
+   "cycles": 1769486,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "bbc243300d841668fcc1b4038ec59da21ed90e9575f92d8afcfddf0f0c57ed33",
+   "image": "1d692165748742521205054bbad332241d5ceac9294739b6ac8c3fc583b89493",
    "runs": 3,
    "checksum": "0xfd485e7a"
   },
   "armv7e-m/speed-off/fourier-q31": {
-   "cycles": 3417655,
+   "cycles": 1486705,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "2bd06c22abbc5ba6e9330cf9ac16bd77627b039c04b613e14044119cdb02fea3",
+   "image": "3d9d955b501d03cf62394dd66d5e0de70e42062d7291433d27d0198dcee5448b",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv7e-m/speed-off/fractional-angle-f32": {
-   "cycles": 62527,
+   "cycles": 63315,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "b9784f97fe7ff7bcf54f7d38053801b69c63f277ff710638f57d26bdbe967d1e",
+   "image": "037ce62e1c1169b1e8430094d12c05a4eddbf5e342d7d1b4a91dcf76f2d3044f",
    "runs": 3,
    "checksum": "0xfba6d045"
   },
   "armv7e-m/speed-off/fractional-angle-q15": {
-   "cycles": 100504,
+   "cycles": 98297,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "ef9cec6eaa4aa19c7218ab800a9eaf922ffe2baf7d353ffa9ce7626574074a2d",
+   "image": "05acb855329227afa83f54cdd16bdf3b3e7fa16d9b7836bbbddb21f758428200",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv7e-m/speed-off/fractional-angle-q31": {
-   "cycles": 101686,
+   "cycles": 96846,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "44a35337e0c6599d7981417d35be41e6a8ce2e40623bb55732f9d63d3fe7d695",
+   "image": "a720194db9121915529591667c530fc6a604aacbfdccf0f546bf528f93def6dd",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv7e-m/speed-off/fractional-f32": {
-   "cycles": 115905,
+   "cycles": 116845,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "5e2c8cfe09a4170e9b4da3e35d55b97f5b05bb07275a98b330c1d02f2c5a025c",
+   "image": "372ebc559b655ab75b6b3940f238ff9e64a11bf76bc3888fd25dd55e03d96708",
    "runs": 3,
    "checksum": "0x0c4b3be3"
   },
   "armv7e-m/speed-off/fractional-q15": {
-   "cycles": 388654,
+   "cycles": 335223,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "69ea6987974fae2f943770ce428f3fdba3b50cc94efa53969cebc7e8c5d89b9c",
+   "image": "b05caff3cb6dd71d52d30a1cca0ccba012eb0a116d0e25a7cd3b5e85457302e7",
    "runs": 3,
    "checksum": "0x29a73930"
   },
   "armv7e-m/speed-off/fractional-q31": {
-   "cycles": 520789,
+   "cycles": 432958,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "4f99c2492d3da1a0de81ae3f1a223fc1a0a17c994c32b8acec636854fb04d06f",
+   "image": "d7e16ec7ff288964540c45aeb4dc1215ccd0e42ba714a62fdf1b86fec196440e",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
   "armv7e-m/speed-off/fractional-sine-q15": {
-   "cycles": 60384,
+   "cycles": 57285,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "ad4ccfe6c99d055e50d10a0135386562c3c71dea6a77004dd86f736a93bd8123",
+   "image": "b615281f7d391365bd6aba6ed89e9ba709338a3dcc47c72c6b0eaef943a112ad",
    "runs": 3,
    "checksum": "0x9dceeb28"
   },
   "armv7e-m/speed-off/fractional-sine-q31": {
-   "cycles": 59536,
+   "cycles": 54630,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "4a3eb61ffbd60412e0971c40dd7a87d226661a8b2c2d5a56a85f49d823ca9cc7",
+   "image": "b72210ffb7202a14002b5457c2ae478477cc0cfaa24f8a44a01cf17813092871",
    "runs": 3,
    "checksum": "0x9558faa5"
   },
   "armv7e-m/speed-off/library-float": {
-   "cycles": 59143,
+   "cycles": 58742,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "e5f338daeaeb13c8f9ee4e40c72824f72d6328a97d6e74ef828c79754c1f429c",
+   "image": "45ad0c5c5dbda9ed5aeaf457be459b521cbe1b332b96d0ee2c558eb4b4d95e12",
    "runs": 3,
    "checksum": "0x76f46ebe"
   },
   "armv7e-m/speed-off/library-integer": {
-   "cycles": 272088,
+   "cycles": 272427,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3dee32def2a0beef8277ef59840f3498c249139b8c0f0d92e49ca2aca57082bb",
+   "image": "005e8ff4b239c8a62d2db88cd412ac55106dc4a50ce5d2382472bbf2b747e951",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
   "armv7e-m/speed-off/mandelbrot": {
-   "cycles": 1582793,
+   "cycles": 1582603,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "3a2be3118af815d16de3c8ba17b7c8150f8f0547127bd60fa1ef109f93e76d0b",
+   "image": "77cbf0d55fbf1ddc8752e4553ed5f06b934f72962baf25af11debf77156a68a8",
    "runs": 3,
    "checksum": "0x6b603ccc"
   },
@@ -1581,12 +1581,12 @@
    "runs": 3
   },
   "armv7e-m/speed-off/sieve-of-eratosthenes": {
-   "cycles": 4689,
+   "cycles": 4433,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "hsi-64000000hz",
    "placement": "text:itcm,data:dtcm,stack:dtcm",
-   "image": "74fcdbfc814f7c182bff6760b4de8f515fd11da901ef6a79c0218c0716ed6bb4",
+   "image": "ce242b27f35dccdc246adbe817afdb0abb34f00ca5afd16773b22cc449c1098a",
    "runs": 3
   }
  }
