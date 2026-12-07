@@ -8919,7 +8919,10 @@ declaration.
 The moves are breaking: an import path changes. There is no window. Each
 item lands on main with the rows that let `refine fix` rewrite a
 program's imports, as R19.40's aid did for R20's renames, and the old
-path is refused with the new one named.
+path is refused with the new one named. R24 keeps no breaking list of its
+own, as R20 kept `roadmap/inputs/breaking-list.md`: what an item breaks is
+its rows of the removed-name table (D2129's `Landin.Modules.Removed`) and
+its section of [`core/README.md`'s migration notes](core/README.md#migration-notes).
 
 ### R24.10 — A declaration's name and summary
 
