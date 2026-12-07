@@ -192,6 +192,59 @@ class DecisionsOnBranches(unittest.TestCase):
         self.assertEqual(register_next.claims(self.root, today=later), {})
 
 
+class RowsInWorktrees(unittest.TestCase):
+    """Two worktrees of one clone, an item's streams, filed rows side by
+    side and were given the same number."""
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        top = Path(self.scratch.name)
+        self.root = top / "clone"
+        self.root.mkdir()
+        git(self.root, "init", "-q", "-b", "main")
+        (self.root / register_next.DIRECTORY).mkdir(parents=True)
+        (self.root / register_next.DIRECTORY
+         / (ROW % 90040 + ".md")).write_text(TEXT)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "x")
+        self.other = top / "stream"
+        git(self.root, "worktree", "add", "-q", "-b", "stream",
+            str(self.other))
+        original = register_next.blocks
+        register_next.blocks = lambda *a, **k: ([], [])
+        self.addCleanup(setattr, register_next, "blocks", original)
+
+    def test_a_filed_number_is_not_given_in_another_worktree(self):
+        with redirect_stdout(io.StringIO()):
+            register_next.main(["--file", "--root", str(self.root)])
+        self.assertTrue((self.root / register_next.DIRECTORY
+                         / (ROW % 90041 + ".md")).exists())
+        self.assertEqual(register_next.allocate(self.other, 1),
+                         [ROW % 90042])
+        #  A question's number is claimed apart from a row's.
+        with redirect_stdout(io.StringIO()):
+            register_next.main(["--question", "--file", "--asked-by", ASKER,
+                                "--root", str(self.other)])
+        self.assertEqual(register_next.allocate(self.root, 1, question=True),
+                         ["Q-%d" % 2])
+        #  A number only proposed, not filed, is not claimed.
+        with redirect_stdout(io.StringIO()):
+            register_next.main(["--root", str(self.other)])
+        self.assertEqual(register_next.allocate(self.root, 1),
+                         [ROW % 90042])
+
+    def test_a_stream_branch_takes_its_items_block(self):
+        class Items:
+            @staticmethod
+            def running_states(root):
+                return [{"item": "a", "branch": "str"},
+                        {"item": "b", "branch": "stream"}]
+        git(self.other, "checkout", "-q", "-b", "stream-two")
+        self.assertEqual(register_next.stream_item(Items, self.other), "b")
+        self.assertIsNone(register_next.stream_item(Items, self.root))
+
+
 class Delete(unittest.TestCase):
     def test_a_deleted_row_leaves_its_citations_quoted(self):
         scratch = tempfile.TemporaryDirectory()

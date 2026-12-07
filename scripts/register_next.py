@@ -40,7 +40,10 @@ branch of the clone, `origin/main` among them, and every running item's
 reserved block, the running item's own block first.  A number given
 outside a running item's block is claimed in the clone's item state for
 fourteen days, so that neither a later `--decision` nor `item.py start`'s
-reservation gives it again before a branch's `spec.md` cites it.
+reservation gives it again before a branch's `spec.md` cites it.  A row or
+question number `--file` writes is claimed the same way, so that another
+worktree of the clone, an item's stream among them, is not given it before
+a branch holds the file.
 
     python3 scripts/register_next.py --delete ROW ...
 
@@ -51,8 +54,10 @@ files, puts every citation of them in `ROADMAP.md` in a code span, which
 
 Items started with `scripts/item.py start` reserve blocks of numbers, kept
 in the clone's item state.  Run from a running item's worktree, this gives
-out that item's own block first; from anywhere it skips every other running
-item's block, so two items of one clone do not propose the same number.
+out that item's own block first, as it does from a worktree whose branch
+is the item's followed by `-` and a name, such as a stream's or a batch's
+fix branch; from anywhere it skips every other running item's block, so two
+items of one clone do not propose the same number.
 """
 import argparse
 import datetime
@@ -136,12 +141,15 @@ def taken(root, question=False):
               " the files alone" % error, file=sys.stderr)
     else:
         used |= numbers_in(log.stdout.decode("utf-8").splitlines(), number)
-    return used
+    return used | set(claims(root, kind="Q" if question else "SR"))
 
 
-#  Decision numbers handed out to work that is no running item, kept in
-#  the clone's item state until a branch's `spec.md` holds them.
+#  Decision numbers handed out to work that is no running item, and row and
+#  question numbers filed in any worktree, kept in the clone's item state
+#  until a branch holds them.
 CLAIMS = "decisions-claimed.json"
+CLAIM_FILES = {"D": CLAIMS, "SR": "rows-claimed.json",
+               "Q": "questions-claimed.json"}
 CLAIM_DAYS = 14
 
 
@@ -178,9 +186,9 @@ def branch_specs(root):
     return texts
 
 
-def claims_path(root):
-    """The clone's file of claimed decision numbers, or None outside a
-    clone."""
+def claims_path(root, kind="D"):
+    """The clone's file of claimed numbers of KIND, D, SR or Q, or None
+    outside a clone."""
     try:
         common = subprocess.run(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -188,12 +196,13 @@ def claims_path(root):
             check=True).stdout.decode("utf-8").strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return Path(common) / "landin-items" / CLAIMS if common else None
+    return (Path(common) / "landin-items" / CLAIM_FILES[kind] if common
+            else None)
 
 
-def claims(root, today=None):
-    """The decision numbers claimed in the last CLAIM_DAYS days."""
-    path = claims_path(root)
+def claims(root, today=None, kind="D"):
+    """The numbers of KIND claimed in the last CLAIM_DAYS days."""
+    path = claims_path(root, kind)
     if path is None or not path.exists():
         return {}
     today = today or datetime.date.today()
@@ -206,12 +215,12 @@ def claims(root, today=None):
             <= CLAIM_DAYS}
 
 
-def claim(root, numbers, by):
-    """Record NUMBERS, handed out to BY, in the clone's claims."""
-    path = claims_path(root)
+def claim(root, numbers, by, kind="D"):
+    """Record NUMBERS of KIND, handed out to BY, in the clone's claims."""
+    path = claims_path(root, kind)
     if path is None:
         return
-    kept = claims(root)
+    kept = claims(root, kind=kind)
     date = datetime.date.today().isoformat()
     kept.update({number: {"by": by, "date": date} for number in numbers})
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -233,6 +242,19 @@ def decisions_taken(root):
             | set(claims(root)) | {0})
 
 
+def stream_item(item, root):
+    """The running item whose branch ROOT's branch extends by `-` and a
+    name, a stream's or a batch's fix branch, or None."""
+    branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                            cwd=root, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL).stdout.decode(
+                                "utf-8").strip()
+    found = [state for state in item.running_states(root)
+             if branch.startswith(state["branch"] + "-")]
+    return max(found, key=lambda state: len(state["branch"]))["item"] \
+        if found else None
+
+
 def blocks(root, question=False, kind=None):
     """The reserved blocks: the running item's own, and every other's.
 
@@ -243,7 +265,7 @@ def blocks(root, question=False, kind=None):
     sys.path.insert(0, str(ROOT / "scripts"))
     import item
     try:
-        mine = item.item_of_branch(root)
+        mine = item.item_of_branch(root) or stream_item(item, root)
         own, others = [], []
         for state in item.running_states(root):
             low, high = state.get("reserved", {}).get(kind, (None, None))
@@ -366,6 +388,17 @@ def main(argv=None):
                 cwd=arguments.root, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL).stdout.decode("utf-8").strip()
             claim(arguments.root, outside, branch or "a checkout")
+    if arguments.file:
+        #  Another worktree of the clone does not see this one's files
+        #  until a branch holds them: two streams of one item were given
+        #  the same row.
+        branch = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=arguments.root, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL).stdout.decode("utf-8").strip()
+        claim(arguments.root, [int(identity.split("-")[1])
+                               for identity in identities],
+              branch or "a checkout", kind="Q" if arguments.question else "SR")
     date = datetime.date.today().isoformat()
     for identity in identities:
         if arguments.file:
