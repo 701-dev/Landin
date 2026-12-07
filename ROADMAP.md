@@ -2509,7 +2509,7 @@ D361's line, byte for byte, in 128 bytes of its stack, and a site that does
 not fit the record keeps its whole line in the table (D5020). `measure.py
 size` over the seventeen hosted workloads at `size/auto`, against the
 base's baselines: `.text` and `.rodata` together 27.0% smaller on Linux
-x86-64, 26.2% on arm64, 24.4% on RV64, 26.7% on Windows x86-64 and 26.0% on
+x86-64, 27.6% on arm64, 24.4% on RV64, 26.7% on Windows x86-64 and 27.6% on
 Windows arm64, and no workload's `.text` or `.rodata` larger at any profile
 on any of them; every firmware configuration's sections are unchanged. The
 thirteen `trap_report:` runtime fixtures write their lines with the same
@@ -2526,6 +2526,13 @@ defined scopes`). `scripts/records.py` drops a record's position and does
 not follow the table, so a digest still ignores where a check is;
 `compiler/tests/records/math-f32-exhaustive.json` read stale at the base
 already and still does.
+Batch 22's arm64 timing found a defect of the item's own: arm64's emitter
+read a check's comment and record lines as unknown, ending a branch-reach
+region at each, so every check after a routine's first report site took
+the long form, and fannkuch-redux, regex-redux, fibre, thread and
+library-methods ran 7% to 13% slower at `speed` (measure-time 47903256464);
+the lines are now sized, and the `driver` case `report sites are reached
+directly` holds it.
 
 ### R16.63 — A check the operands' ranges prove is removed
 

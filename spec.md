@@ -23817,13 +23817,19 @@ and line, an inlined copy's included. The panic map and a selected handler's
 `(kind, site)` are unchanged. The report's figure in the depth report grows
 by the 128 bytes, to 144 bytes on x86-64 Linux, arm64 and RV64 and 152 on
 x86-64 off Linux (D472, D474). Assembly written with `--keep-asm` keeps the
-line as a comment before each call, so the records can be read.
+line as a comment before each call, so the records can be read. On arm64 the
+comment and the record are known to the emitter's branch reach: a record's
+word is four bytes and a comment none, so a check's conditional branch
+still reaches its report site directly. The first emission counted each as
+an unknown line that ends a reach region, so every check after a routine's
+first report site branched round a `b`, and fannkuch-redux and regex-redux
+ran 7% to 13% slower at `speed` on the arm64 timing runner.
 
 Measured with `measure.py size` over the seventeen hosted workloads at
 `size/auto`, against the base's baselines: `.text` and `.rodata` together
-are 27.0% smaller on Linux x86-64, 26.2% on arm64, 24.4% on RV64, 26.7% on
-Windows x86-64 and 26.0% on Windows arm64. `.text` alone is 5.9%, 4.4%,
-6.1%, 5.8% and 4.3% smaller, and `.rodata` 78% to 83% smaller. No
+are 27.0% smaller on Linux x86-64, 27.6% on arm64, 24.4% on RV64, 26.7% on
+Windows x86-64 and 27.6% on Windows arm64. `.text` alone is 5.9%, 6.4%,
+6.1%, 5.8% and 6.5% smaller, and `.rodata` 78% to 83% smaller. No
 workload's `.text` or `.rodata` grew at any of the nine profiles on any of
 these targets.
 

@@ -2029,6 +2029,19 @@ package body Landin.Backend.Arm64 is
 
       procedure Put (Line : String; Known : Boolean := False) is
          Instruction : constant String := Trimmed (Line);
+         --  Whether the line, without the leading tab Trimmed keeps,
+         --  starts with Prefix.
+         function Starts (Prefix : String) return Boolean;
+         function Starts (Prefix : String) return Boolean is
+            First : constant Positive :=
+              (if Instruction'Length > 0
+                 and then Instruction (Instruction'First) = Character'Val (9)
+               then Instruction'First + 1 else Instruction'First);
+         begin
+            return Instruction'Last - First + 1 >= Prefix'Length
+              and then Instruction (First .. First + Prefix'Length - 1)
+                = Prefix;
+         end Starts;
       begin
          if COFF and then Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
          then
@@ -2052,11 +2065,11 @@ package body Landin.Backend.Arm64 is
            and then Instruction (Instruction'First) /= '.'
          then
             Offset := Offset + 4;
-         elsif Ada.Strings.Fixed.Index (Instruction, ".4byte ") = 1 then
-            --  D5020: a failed check's record.
+         elsif Starts (".4byte ") then
+            --  D5020: a failed check's record, which separates no region.
             Offset := Offset + 4;
          elsif Instruction'Length = 0
-           or else Ada.Strings.Fixed.Index (Instruction, "//") = 1
+           or else Starts ("//")
            or else Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
            or else Ada.Strings.Fixed.Index (Instruction, ".loc ") = 1
            or else Ada.Strings.Fixed.Index (Instruction, ".cv_loc ") = 1
