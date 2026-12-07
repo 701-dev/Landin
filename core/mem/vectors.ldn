@@ -13,16 +13,26 @@
 --- the same either way, to the bit.
 option library_kernels: bool = true
 
---- The bytes one vector register of the level holds an array of: 32 at
---- `x86-64-v3` and above, 16 at x86-64's baseline and on arm64, and 0 on
---- every target where refine holds no array in a vector register.  An
---- `[n]item` of this size, or of 16 bytes at `x86-64-v3`, lives in one
---- register.
 fixed if compiler.arch == x86_64 and compiler.feature.avx2 then
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
     public vector_bytes: usize = 32
 elsif compiler.arch == x86_64 or compiler.arch == arm64 then
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
     public vector_bytes: usize = 16
 else
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
     public vector_bytes: usize = 0
 end if
 
