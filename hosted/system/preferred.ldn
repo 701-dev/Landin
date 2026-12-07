@@ -1,5 +1,5 @@
 --  The locale the host's user prefers, as the BCP 47 identifier
---  `core/locale`'s `choose` reads (D1955, D3259): a POSIX system names it
+--  `strings/locale`'s `choose` reads (D1955, D3259): a POSIX system names it
 --  in the environment, and Windows gives the user's default locale name.
 
 import core/mem

@@ -185,6 +185,7 @@
   "library": [
    "core/**",
    "numeric/**",
+   "strings/**",
    "hosted/**",
    "platform/**"
   ],
@@ -388,6 +389,7 @@
      "when": [
       "core/**",
       "numeric/**",
+      "strings/**",
       "hosted/**",
       "platform/**"
      ],
@@ -527,6 +529,7 @@
      "when": [
       "core/**",
       "numeric/**",
+      "strings/**",
       "hosted/**",
       "platform/**"
      ],
@@ -1078,6 +1081,7 @@
     "compiler/tests/lexical.tokens",
     "core/**",
     "numeric/**",
+    "strings/**",
     "spec.md",
     "environments/pins.sh",
     "@packages",
@@ -1092,6 +1096,7 @@
       "compiler/tests/lexical.tokens",
       "core/**",
       "numeric/**",
+      "strings/**",
       "spec.md"
      ],
      "commands": [
@@ -2272,6 +2277,7 @@
     "devices/**",
     "core/**",
     "numeric/**",
+    "strings/**",
     "hosted/**",
     "platform/**",
     "@workflow"

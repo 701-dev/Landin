@@ -11,7 +11,8 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOTS = ('environments/boards', 'compiler/tests/board',
-                'compiler/tests/driver', 'devices', 'core', 'hosted', 'platform', 'numeric')
+                'compiler/tests/driver', 'devices', 'core', 'hosted', 'platform', 'numeric',
+                'strings')
 SOURCE_FILES = ('flake.nix', 'flake.lock', 'environments/pins.sh')
 IGNORED = {'__pycache__', '.git', 'build', 'target'}
 

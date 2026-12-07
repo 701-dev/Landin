@@ -20,7 +20,7 @@ import textwrap
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'highlight'))
 from landin_highlight import Scanner
 
-ROOTS = ('core', 'numeric', 'hosted', 'platform')
+ROOTS = ('core', 'numeric', 'strings', 'hosted', 'platform')
 PUBLIC = re.compile(r'^(\s*)public ((?:extern\((?:c|naked)\)\s+)?'
                     r'(?:link\(symbol:[^)]*\)\s+)?)'
                     r'(\w+):\s*(.*)')
@@ -323,7 +323,7 @@ def collect(root):
     return modules, files
 
 
-IMPORT = re.compile(r'^import ((?:core|numeric|hosted|platform)(?:/\w+)+)(?: as (\w+))?\s*$', re.M)
+IMPORT = re.compile(r'^import ((?:core|numeric|strings|hosted|platform)(?:/\w+)+)(?: as (\w+))?\s*$', re.M)
 #  A code span that opens with QUALIFIER.NAME; what follows the name, a
 #  call's arguments or a further member, is not read.
 QUALIFIED = re.compile(r'`([a-z_]\w*)\.([A-Za-z_]\w*)[^`]*`')
@@ -461,7 +461,7 @@ def drift_report(modules):
 
 def overviews(root, modules):
     text = (root / 'docs/library.md').read_text()
-    parts = re.split(r'^## ((?:core|numeric|hosted|platform)(?:/\w+)+)\s*$', text, flags=re.M)
+    parts = re.split(r'^## ((?:core|numeric|strings|hosted|platform)(?:/\w+)+)\s*$', text, flags=re.M)
     result = {}
     for module, body in zip(parts[1::2], parts[2::2]):
         example = re.search(r'^\[Executable example\]\(\.\./([^\n)]+)\)\s*$', body, re.M)
@@ -1457,7 +1457,7 @@ def write(root, destination, render):
         aliases = {}
         for path, text in sources.items():
             if str(Path(path).parent) == module:
-                for match in re.finditer(r'^import ((?:core|numeric|hosted|platform)(?:/\w+)+)(?: as (\w+))?\s*$', text, re.M):
+                for match in re.finditer(r'^import ((?:core|numeric|strings|hosted|platform)(?:/\w+)+)(?: as (\w+))?\s*$', text, re.M):
                     aliases[match[2] or match[1].split('/')[-1]] = match[1]
         def reference(name):
             if '.' in name:
@@ -1540,7 +1540,7 @@ def write(root, destination, render):
             if not assertions and not arms:
                 raise ValueError(f'{module}: no target assertion and no module-level fixed if')
         availability = ('Shared: available on every enabled target.'
-                        if module.startswith(('core/', 'numeric/'))
+                        if module.startswith(('core/', 'numeric/', 'strings/'))
                         else 'Hosted targets only.' if module.startswith('hosted/')
                         else 'Target scope is enforced by the module assertion below.' if assertions
                         else 'Importable on every target; it declares its items only where '
@@ -1635,7 +1635,7 @@ def write(root, destination, render):
     for path, text in sources.items():
         hl = render.Highlighter()
         #  A generated file, one whose opening comment says not to edit it,
-        #  is listed as plain text: core/unicode's tables are 336 KB of
+        #  is listed as plain text: strings/unicode's tables are 336 KB of
         #  numbers, which a span per token made a 4 MB page.
         plain = 'Do not edit it' in '\n'.join(text.splitlines()[:12])
         body = '<pre class="api-signature"><code>' + '\n'.join(

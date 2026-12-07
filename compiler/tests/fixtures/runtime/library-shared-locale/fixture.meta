@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/locale consumer writes an integer in German, grouped with its separator, and asks its plural category
+summary: Small shared strings/locale consumer writes an integer in German, grouped with its separator, and asks its plural category
 program: main.ldn
 root: ../../../../..
 status: 42

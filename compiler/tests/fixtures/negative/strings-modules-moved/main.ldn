@@ -1,0 +1,12 @@
+--  D4800: Unicode, the encodings, the locales and the patterns left `core`
+--  for `strings`, and an import of an old path, a submodule's included, is
+--  refused naming the new one, which the fix writes.
+import core/encoding
+import core/encoding/japanese
+import core/locale
+import core/regex
+import core/unicode
+
+public main: () -> (code: i32) =
+    code = 0
+end main

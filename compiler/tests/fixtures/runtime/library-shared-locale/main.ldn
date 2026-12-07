@@ -1,8 +1,8 @@
 import core/cmp
-import core/locale
+import strings/locale
 import core/text
 
---  A little of core/locale, as small as Cortex-M0 holds: an integer
+--  A little of strings/locale, as small as Cortex-M0 holds: an integer
 --  written in German, grouped by its separator, and its plural category.
 exercise: () -> (ok: bool) =
     ok = false

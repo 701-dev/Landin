@@ -7,7 +7,7 @@
 --  A lone capital sigma is no word's final sigma.
 
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Firmware walks every 31st scalar, within the emulator's
 --  session; a hosted target walks them all.

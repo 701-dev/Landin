@@ -565,13 +565,13 @@ run records and what the gate checks for each target.
 - **The library:** `core` modules of allocators, containers, text, I/O,
   time, networking, serial line settings, random numbers, atomic cells,
   bit operations and byte order, the elementary
-  mathematical functions, Unicode text, character encodings, numbers
-  written for CLDR's locales,
-  integers and rationals of any size, regular
-  expressions, command-line arguments parsed against a table with their
+  mathematical functions, integers and rationals of any size,
+  command-line arguments parsed against a table with their
   help, and floats written and read as text, with a template's
   placeholders taking Rust's format specification, each provider with a
   fake for testing;
+  `strings` modules, as available as `core`, of Unicode text, character
+  encodings, numbers written for CLDR's locales and regular expressions;
   `numeric` modules, as available as `core`, of the special functions,
   complex numbers, Q15 and Q31 fixed point, Fourier transforms,
   convolution and correlation, dense linear algebra's vectors

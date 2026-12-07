@@ -2039,7 +2039,7 @@
      "ratio": 0.7652
     },
     "unicode-nfc": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de",
      "reference": "ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8",
      "reps": 1,
@@ -2059,7 +2059,7 @@
      "ratio": 66.2687
     },
     "unicode-nfd": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "NFD of the text unicode-nfc takes",
      "reference": "ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8",
      "reps": 2,
@@ -2079,7 +2079,7 @@
      "ratio": 21.694
     },
     "unicode-lower": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "full lowercase of the text unicode-nfc takes",
      "reference": "ICU 78 ucasemap_utf8ToLower, root locale",
      "reps": 17,
@@ -2099,7 +2099,7 @@
      "ratio": 4.1737
     },
     "unicode-fold": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "full case folding of the text unicode-nfc takes",
      "reference": "ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT",
      "reps": 16,
@@ -2119,7 +2119,7 @@
      "ratio": 3.8973
     },
     "unicode-graphemes": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "count the extended grapheme clusters of the text unicode-nfc takes",
      "reference": "ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8",
      "reps": 9,
@@ -2139,7 +2139,7 @@
      "ratio": 2.1266
     },
     "unicode-words": {
-     "module": "core/unicode",
+     "module": "strings/unicode",
      "stated": "count the UAX #29 word segments of the text unicode-nfc takes",
      "reference": "ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8",
      "reps": 11,
@@ -2159,7 +2159,7 @@
      "ratio": 1.8805
     },
     "encoding-utf16-from-utf8": {
-     "module": "core/encoding",
+     "module": "strings/encoding",
      "stated": "the text unicode-nfc takes in UTF-16, into a buffer made once",
      "reference": "ICU 78 u_strFromUTF8",
      "reps": 49,
@@ -2179,7 +2179,7 @@
      "ratio": 3.262
     },
     "encoding-utf16-to-utf8": {
-     "module": "core/encoding",
+     "module": "strings/encoding",
      "stated": "that UTF-16 back in UTF-8, into a buffer made once",
      "reference": "ICU 78 u_strToUTF8",
      "reps": 35,
@@ -2199,7 +2199,7 @@
      "ratio": 4.8971
     },
     "encoding-decode-windows-1252": {
-     "module": "core/encoding",
+     "module": "strings/encoding",
      "stated": "decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece",
      "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"windows-1252\" converter)",
      "reps": 15,
@@ -2219,7 +2219,7 @@
      "ratio": 4.2537
     },
     "encoding-decode-shift-jis": {
-     "module": "core/encoding",
+     "module": "strings/encoding",
      "stated": "decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece",
      "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"Shift_JIS\" converter)",
      "reps": 19,
@@ -2239,7 +2239,7 @@
      "ratio": 2.8602
     },
     "regex-compile": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
      "reference": "RE2 2025-11-05, the RE2 constructor",
      "reps": 146,
@@ -2259,7 +2259,7 @@
      "ratio": 120.0239
     },
     "regex-compile@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
      "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile",
      "reps": 146,
@@ -2279,7 +2279,7 @@
      "ratio": 97.723
     },
     "regex-variants": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
      "reference": "RE2 2025-11-05 RE2::Match, in a loop",
      "reps": 11,
@@ -2299,7 +2299,7 @@
      "ratio": 2.0983
     },
     "regex-variants@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
      "reference": "PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check",
      "reps": 11,
@@ -2319,7 +2319,7 @@
      "ratio": 0.7358
     },
     "regex-ip": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "RE2 2025-11-05 RE2::Match, in a loop",
      "reps": 25,
@@ -2339,7 +2339,7 @@
      "ratio": 3.2952
     },
     "regex-ip@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "PCRE2 10.47 pcre2_match with its JIT",
      "reps": 25,
@@ -2359,7 +2359,7 @@
      "ratio": 9.5275
     },
     "regex-captures": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
      "reference": "RE2 2025-11-05 RE2::Match with three submatches, in a loop",
      "reps": 20,
@@ -2379,7 +2379,7 @@
      "ratio": 2.945
     },
     "regex-captures@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
      "reference": "PCRE2 10.47 pcre2_match with its JIT, the ovector",
      "reps": 20,
@@ -2399,7 +2399,7 @@
      "ratio": 9.3287
     },
     "regex-level": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "RE2 2025-11-05 RE2::Match, in a loop",
      "reps": 69,
@@ -2419,7 +2419,7 @@
      "ratio": 3.3435
     },
     "regex-level@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "PCRE2 10.47 pcre2_match with its JIT",
      "reps": 69,
@@ -2439,7 +2439,7 @@
      "ratio": 13.6868
     },
     "regex-replace": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "RE2 2025-11-05 RE2::GlobalReplace on a copy of the log",
      "reps": 9,
@@ -2459,7 +2459,7 @@
      "ratio": 2.9687
     },
     "regex-replace@pcre2": {
-     "module": "core/regex",
+     "module": "strings/regex",
      "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
      "reference": "PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once",
      "reps": 9,
@@ -2479,7 +2479,7 @@
      "ratio": 9.7542
     },
     "locale-integer-de": {
-     "module": "core/locale",
+     "module": "strings/locale",
      "stated": "write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline",
      "reference": "ICU 78 unum_formatInt64, UNUM_DECIMAL, \"de\"",
      "reps": 18,
@@ -2499,7 +2499,7 @@
      "ratio": 3.3249
     },
     "locale-decimal-de": {
-     "module": "core/locale",
+     "module": "strings/locale",
      "stated": "write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline",
      "reference": "ICU 78 unum_formatDouble, UNUM_DECIMAL, \"de\", minimum and maximum fraction digits 3",
      "reps": 18,

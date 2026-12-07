@@ -131,7 +131,7 @@ package body Landin.Modules.Removed is
       --  Words from their atoms (D4280): an atom's phrase is the summary
       --  of its doc comment, so no module words a failure.
       C ("core/args", "words", "summary", "D4280"),
-      C ("core/regex", "words", "summary", "D4280"),
+      C ("strings/regex", "words", "summary", "D4280"),
       C ("platform/posix", "words", "summary", "D4280"),
       C ("hosted/system", "words", "summary", "D4280"),
       H ("hosted/system", "reason", "D4280",
@@ -226,6 +226,12 @@ package body Landin.Modules.Removed is
      "the numerical libraries are a subject of their own, `numeric`,"
      & " available wherever `core` is";
 
+   --  D4800: Unicode, the encodings, the locales and the patterns left
+   --  `core` for a namespace of their own, available wherever `core` is.
+   Strings : constant String :=
+     "Unicode, encodings, locales and patterns are a subject of their own,"
+     & " `strings`, available wherever `core` is";
+
    Moves : constant array (Positive range <>) of Move_Row :=
      [M ("core/c", "platform/c", "D4239",
          "C's types are available where a C ABI is (D267)"),
@@ -247,7 +253,11 @@ package body Landin.Modules.Removed is
       M ("core/special", "numeric/special", "D4340", Numeric),
       M ("core/geometry", "numeric/geometry", "D4340", Numeric),
       M ("core/complex", "numeric/complex", "D4340", Numeric),
-      M ("core/fractional", "numeric/fractional", "D4340", Numeric)];
+      M ("core/fractional", "numeric/fractional", "D4340", Numeric),
+      M ("core/unicode", "strings/unicode", "D4800", Strings),
+      M ("core/encoding", "strings/encoding", "D4800", Strings),
+      M ("core/locale", "strings/locale", "D4800", Strings),
+      M ("core/regex", "strings/regex", "D4800", Strings)];
 
    --  The row whose old path is Module or a parent of it, or 0.
    function Move_Of (Module : String) return Natural;

@@ -42,6 +42,7 @@ on:
       - 'docs/library.md'
       - 'core/**/*.ldn'
       - 'numeric/**/*.ldn'
+      - 'strings/**/*.ldn'
       - 'hosted/**/*.ldn'
       - 'platform/**/*.ldn'
       - 'compiler/tests/fixtures/runtime/**/*.ldn'

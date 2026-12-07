@@ -176,7 +176,8 @@ class Archive(unittest.TestCase):
                 self.assertTrue(archive.getmember("libexec/landin").isdir())
                 for name in self.SPLITS:
                     self.assertIn("libexec/landin/refine-" + name, names)
-                for namespace in ("core", "hosted", "platform", "numeric"):
+                for namespace in ("core", "hosted", "platform", "numeric",
+                              "strings"):
                     self.assertIn("lib/landin/" + namespace, names)
                 self.assertIn("lib/landin/core/mem/mem.ldn", names)
                 #  D1240: what `refine explain D275` reads.
@@ -274,7 +275,8 @@ class Archive(unittest.TestCase):
                          "LICENSE", "LICENSE-MIT", "LICENSE-APACHE"):
                 (tree / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, tree / name)
-            for namespace in ("core", "hosted", "platform", "numeric"):
+            for namespace in ("core", "hosted", "platform", "numeric",
+                              "strings"):
                 (tree / namespace).mkdir()
             (tree / "compiler/ada").mkdir(parents=True)
             (tree / "compiler/ada/refine_zap.gpr").write_text(
