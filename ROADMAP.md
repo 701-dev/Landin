@@ -3039,6 +3039,12 @@ one item a backend at a time, RISC-V and Cortex-M from R16.54, x86-64
 from R16.59, arm64 from R16.60 and the inliner from R16.61; an item
 whose text says it is taken after another waits for that one.
 
+An item is planned only for a measured gain of at least 5% on one
+recorded workload's instructions, cycles or time, or on one size
+baseline, of some target and profile (Q-750); a round that finds none
+ends the lane's planning until a new measurement, a new target or a
+library item gives one.
+
 ### R16 gate
 The standing invariant: every supported target, level and optimization
 combination within its committed baselines on every push.
@@ -7035,7 +7041,7 @@ reader now says what to write for a value it refuses. Controls:
 `test_noise.py`, `test_script_tests.py`, `test_measure.py`,
 `test_freebsd_lanes.py`, `test_windows_lane.py`, `test_links_check.py`,
 `environments/cortex-m/test.py` and the test program's limits cases.
-The first week's re-run minutes are owed as SR-2894. Its own gate found
+The first week's re-run minutes are owed as `SR-2894`. Its own gate found
 two defects of the pc polling, fixed before it passed: a look's interrupted
 frame, a routine named for an error, read by the session's oracle as GDB's
 own error, and a look that swallowed the stack guard's watchpoint hit,
@@ -8228,7 +8234,8 @@ over its own.
 Status: planned
 Depends on: R22.80
 
-Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
+Planned by the round of 2026-12-05 on Q-766's default, which its answer
+kept with a build option that turns the routines off. R22.96's blocks are
 straight-line, so the kernel's sums cross each block through memory,
 about 40% of what remains of the `x86-64-v3` product, and a 4 by 2 block
 of sums fills two of AVX2's registers where OpenBLAS keeps a 12 by 4
@@ -8241,10 +8248,13 @@ fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
 where the scalar one takes 0.325 s. A shape's `row_block` must be a
 multiple of its `register_rows`, or the unchecked packing writes past its
 block and the product is silently wrong, as a 12-row shape with a block
-of 128 was; the item derives the one from the other.
+of 128 was; the item derives the one from the other. It takes SR-1978,
+the vector instructions the product still lacks.
 
 Exit evidence: Q-766's routines with fixtures comparing them with their
-plain bodies on every target; `dense-multiply-f64` and `-f32` measured
+plain bodies on every target, and a build option, as R22.96's
+`assembly_kernels` is, that builds them and their callers from those
+plain bodies; `dense-multiply-f64` and `-f32` measured
 lower than R22.96's on both hosts at the default level and `x86-64-v3`;
 R22.96's blocks removed; and no other workload over its own.
 
@@ -8972,7 +8982,9 @@ waits for its activation.
   library, since Landin writes no cryptography of its own. Serialization
   and JSON join them, with their shape and formats still open with the
   maintainer. An HTTP client and server may follow, which nothing decides
-  yet.
+  yet. Threaded forms of `numeric/dense`'s level-3 routines, taking a
+  worker provider, belong here, a program keeping the single-threaded
+  ones (Q-768).
 - **Competitive optimization:** optimization beyond correct deterministic
   baseline code.
 - **Language evolution:** parked constructs, watches and proposals whose

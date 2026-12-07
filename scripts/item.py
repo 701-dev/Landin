@@ -1132,8 +1132,25 @@ def boards(arguments):
 
 
 def watch_boards(arguments, run_number, attempt):
-    arguments.name = "boards-%s" % run_number + (
+    """Follow boards run RUN_NUMBER's ATTEMPT.  A watch of it still running
+    is named rather than started twice; one that ended, at its limit or
+    killed by a reopen, is followed by a new watch under a new name."""
+    name = "boards-%s" % run_number + (
         "-attempt%d" % attempt if attempt > 1 else "")
+    runs = item_directory(arguments.item) / "runs"
+    for going in sorted(runs.glob(name + "*")):
+        if run_state(going) == "running":
+            print("already watched: python3 scripts/run_logged.py --wait %s"
+                  % going)
+            return 0
+    if (runs / name).exists():
+        again = 2
+        while (runs / ("%s-again%d" % (name, again))).exists():
+            again += 1
+        print("the watch %s has ended; watching the run again"
+              % (runs / name))
+        name = "%s-again%d" % (name, again)
+    arguments.name = name
     arguments.limit, arguments.light = 7200, True
     arguments.command = ["python3", str(ROOT / "scripts/gate_watch.py"),
                          "--all", "--run", str(run_number)]

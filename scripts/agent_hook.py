@@ -23,8 +23,10 @@ session until no command of the session could start.
 this clone.  It names each file holding a Landin hook: the user file's
 fallback, a copy beside the checkout's (older, to be removed), and a worktree
 whose checked-in hooks are not this checkout's (one cut before them, which
-takes them by merging main).  It exits 1 when a copy outside the checked-in
-files holds a hook, and gives the one command that removes it.
+takes them by merging main), each by its path.  It exits 1 when a copy
+outside the checked-in files holds a hook, giving the one command that removes
+it, or when a worktree has no checked-in hooks, giving the merge that brings
+them.
 
 `--install` replaces any Landin hook in the user file with the fallback: one
 SessionStart hook that says nothing in a checkout with the checked-in hooks or
@@ -187,7 +189,7 @@ def main(argv=None):
     print("current  %s" % (ROOT / PROJECT))
     user = state(args.settings, current)
     print("%-8s %s" % (user, args.settings))
-    copies, without = [], 0
+    copies, without = [], []
     for checkout in checkouts:
         for name in CHECKOUT_SETTINGS:
             place = checkout / ".claude" / name
@@ -195,7 +197,9 @@ def main(argv=None):
                 continue
             said = state(place, current)
             if said == "none":
-                without += name == "settings.json"
+                if name == "settings.json":
+                    without.append(checkout)
+                    print("without  %s" % place)
                 continue
             if name == "settings.local.json":
                 copies.append(place)
@@ -205,11 +209,13 @@ def main(argv=None):
           " list` names; not in other clones" % (
               args.settings, " and .claude/".join(CHECKOUT_SETTINGS),
               len(checkouts)))
-    if without:
-        print("%d worktree(s) have no checked-in hooks: a branch that left main"
-              " before them takes them with `git -C WORKTREE merge origin/main`;"
-              " the fallback names the checkout to a session started there" % without)
     status = 0
+    if without:
+        print("%d worktree(s) have no checked-in hooks, so a session there has"
+              " none of them: a branch that left main before them takes them"
+              " with `git -C WORKTREE merge origin/main`; the fallback names the"
+              " checkout to a session started there" % len(without))
+        status = 1
     if user in ("current", "older"):
         print("%s holds a copy of the hooks beside the checked-in ones: a"
               " command that differs from a checkout's runs twice there, and"

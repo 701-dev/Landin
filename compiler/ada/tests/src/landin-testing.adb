@@ -423,6 +423,9 @@ package body Landin.Testing is
       Suite_Cases  : Natural := 0;
       Suite_Failed : Natural := 0;
       Suite_Began  : Ada.Calendar.Time := Ada.Calendar.Clock;
+      --  Each failed case's selector, repeated after the counts, so that
+      --  the end of a long transcript names what failed.
+      Failed_Cases : Unbounded.Unbounded_String;
 
       procedure Suite_Ended;
 
@@ -534,6 +537,10 @@ package body Landin.Testing is
                   Suite_Failed  := Suite_Failed + 1;
                   Unbounded.Append (Transcript, "  FAIL  " & Label & LF);
                   Unbounded.Append (Transcript, Failure_Text (State));
+                  Unbounded.Append
+                    (Failed_Cases,
+                     "failed case: " & Unbounded.To_String (Item.Suite)
+                     & "/" & Label & LF);
                end if;
             end;
          end if;
@@ -546,6 +553,7 @@ package body Landin.Testing is
          & ", passed" & Natural'Image (Result.Passed)
          & ", failed" & Natural'Image (Result.Failed)
          & ", checks" & Natural'Image (Result.Checks) & LF);
+      Unbounded.Append (Transcript, Failed_Cases);
    end Run_Selected;
 
 end Landin.Testing;
