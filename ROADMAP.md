@@ -2866,7 +2866,7 @@ the gates.
 
 ### R16.68 — RISC-V reaches an element from its address
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 fannkuch-redux's swap loop on RISC-V takes 33 instructions a round where
@@ -2877,6 +2877,28 @@ instructions. Taken after R16.54, whose copies sit in the same routine.
 
 Exit evidence: fannkuch-redux's RV64 instructions and the RV32 boards'
 cycles against the base; no other combination over its own.
+
+Done: at `size` and `speed` RISC-V forms an element's address once, and
+each access the temporaries carrying it reach reads or writes at offset
+zero from the register it is held in, the temporaries moving nothing
+(D5040, D2573's RISC-V form); a load is made in its result's register
+and not extended again, and an access, a store and an element's address
+read a held address, value, index or base where it is held (D5041,
+D2654's); a constant of at most 2047 that one unchecked addition or
+subtraction reads is its `addi` immediate (D5042). The swap loop falls
+from 33 RV64 instructions a round to 13, one bound's `li` more than the
+prototype's. At rv64gc `speed-auto` fannkuch-redux runs 1,666,963
+instructions, from 2,655,676 (-37.2%; the prototype rewrote the loop
+alone), n-body 17.0% fewer, reverse-complement 16.9%, spectral-norm
+12.8%, fasta 12.6% and the other twelve workloads 3.6% to 11.0% fewer;
+at `size-auto` 2.9% to 34.2%. All 408 RV64 counts at `size` and `speed`
+fell, every RV64 `.text` there 2.5% to 5.2% and every RV32 one 0.4% to
+10.3% (216); none rose, and `none` emits what it did. The three RV32
+boards' images move, rp2350_hazard3, esp32c3 and esp32c5 in both
+layouts, and every Arm and Xtensa image still matches its hardware
+record (`environments/boards/build.py --mode both`).
+`backend/RISC-V reaches an element from its address` holds the loop's
+text at `size` and `speed`.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
