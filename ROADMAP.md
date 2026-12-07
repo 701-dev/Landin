@@ -8927,7 +8927,7 @@ Darwin, the Cortex-M, RV32 and Xtensa corpora and the boards' bundles.
 
 ### R24.60 — What is left in `core/*`
 
-Status: planned
+Status: active
 Depends on: R24.50
 
 A read of what remains against the phase's rule: each module of `core/*`
