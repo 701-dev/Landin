@@ -8225,8 +8225,7 @@ over its own.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: blocked
-Blocked because: R16.53, which keeps D240's arrays of a register's size in vector registers, is not complete.
+Status: planned
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
