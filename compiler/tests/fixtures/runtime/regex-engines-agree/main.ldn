@@ -1,4 +1,4 @@
---  Every engine of core/regex against the Pike VM, as RE2's tester checks
+--  Every engine of strings/regex against the Pike VM, as RE2's tester checks
 --  its engines: patterns and haystacks drawn from a seeded generator, and
 --  for each pair every match a walk finds, with its groups, compared,
 --  unanchored and anchored.  The lazy DFA, the one-pass DFA and the
@@ -8,7 +8,7 @@
 --  its cache mid-search, and give up.
 
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/heap
 

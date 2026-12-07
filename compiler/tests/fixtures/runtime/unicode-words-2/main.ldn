@@ -5,7 +5,7 @@
 --  `unicode.words` walks, ends at the next of them.
 
 import core/text
-import core/unicode
+import strings/unicode
 
 cases: [4152]u8 = [
     0, 204, 136, 97, 58, 0, 97, 39, 0, 204, 136, 97, 39, 0, 97, 39, 226, 129,

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/unicode's grapheme cluster boundaries of every line of GraphemeBreakTest.txt are the file's, by grapheme_end and by walking graphemes
+summary: strings/unicode's grapheme cluster boundaries of every line of GraphemeBreakTest.txt are the file's, by grapheme_end and by walking graphemes
 program: main.ldn
 root: ../../../../..
 status: 42

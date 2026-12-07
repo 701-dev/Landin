@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement give every short input and every scalar the Encoding Standard's results, by digest, part 4 of 5: UTF-16BE's encoder, x-user-defined's decoder; firmware walks every Nth
+summary: strings/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined and replacement give every short input and every scalar the Encoding Standard's results, by digest, part 4 of 5: UTF-16BE's encoder, x-user-defined's decoder; firmware walks every Nth
 program: main.ldn
 root: ../../../../..
 status: 42

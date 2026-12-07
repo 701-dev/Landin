@@ -19,24 +19,26 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 #  The library modules every target serves: `core` and the subject
-#  namespaces available wherever it is (D4238), `numeric` the first (D4340).
-EVERYWHERE = ('core/', 'numeric/')
+#  namespaces available wherever it is (D4238): `numeric` (D4340) and
+#  `strings` (D4800).
+EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'diag', 'encoding', 'fault',
-                 'fibre', 'io', 'iter', 'line', 'locale', 'map', 'math', 'mem', 'net', 'panic',
-                 'pool', 'random', 'regex', 'region', 'sort', 'spill', 'text', 'time', 'tree', 'unicode',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'diag', 'fault',
+                 'fibre', 'io', 'iter', 'line', 'map', 'math', 'mem', 'net', 'panic',
+                 'pool', 'random', 'region', 'sort', 'spill', 'text', 'time', 'tree',
                  'vec', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
-                 'statistics')) + ('platform/cortex_m',)
+                 'statistics')) + tuple('strings/'+name for name in
+                ('encoding', 'locale', 'regex', 'unicode')) + ('platform/cortex_m',)
 #  A library module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
 #  instead, whose map has room, as its corpus row records (D2680, D3097).
-#  core/locale's is past it at none/off, where writing any number links
+#  strings/locale's is past it at none/off, where writing any number links
 #  the shortest float writer and the pattern reader unoptimized (D3256).
 #  numeric/pde's, the grid and conjugate gradients at f32, is past it at
 #  none/off alone, 44,948 bytes, as core/args's is (D3923).
-OUTSIZED = {'core/args', 'core/locale', 'numeric/pde', 'core/regex'}
+OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex'}
 
 
 def imports(program):
@@ -46,7 +48,7 @@ def imports(program):
         if not line.startswith('import '):
             continue
         #  A submodule, `core/io/fake`, is staged with the module it is in.
-        match = re.fullmatch(r'import ((?:core|numeric|platform)/\w+)((?:/\w+)*)', line)
+        match = re.fullmatch(r'import ((?:core|numeric|strings|platform)/\w+)((?:/\w+)*)', line)
         require(match is not None and match[1] in MODULES,
                 'undeclared freestanding module: '+line)
         result.add(match[1] + match[2])

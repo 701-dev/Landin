@@ -47,7 +47,7 @@ Options:
   --target VALUE            Select a target; default is this compiler's host
   --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
   --option VALUE            Override a declared NAME=VALUE build option
   --build-mode VALUE        compiler.build_mode: debug (default), release; not optimization
@@ -99,7 +99,7 @@ Options:
   --target VALUE            Select a target; default is this compiler's host
   --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
   --option VALUE            Override a declared NAME=VALUE build option
   --build-mode VALUE        compiler.build_mode: debug (default), release; not optimization
@@ -184,7 +184,7 @@ Options:
   --target VALUE            Select a target; default is this compiler's host
   --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
   --option VALUE            Override a declared NAME=VALUE build option
   --build-mode VALUE        compiler.build_mode: debug (default), release; not optimization
@@ -279,7 +279,7 @@ Options:
   --target VALUE            Select a target; default is this compiler's host
   --level VALUE             CPU feature level whose instructions refine may select (x86-64-v3: AVX2, 32-byte vectors); default the baseline
   --root VALUE              Append an ordered module import root (repeatable)
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   -L DIR                    Search DIR for linker.library's libraries (repeatable)
   --option VALUE            Override a declared NAME=VALUE build option
   --build-mode VALUE        compiler.build_mode: debug (default), release; not optimization
@@ -324,7 +324,7 @@ Options:
   -q, --quiet               Suppress progress, retaining warnings and errors
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   --full                    Add a construct's text or a decision's chosen rule
 
 Shared options work before or after the command. Values may use
@@ -355,7 +355,7 @@ Options:
   -q, --quiet               Suppress progress, retaining warnings and errors
   --color VALUE             Diagnostic color: auto (default), always, never
   --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
-  --library VALUE           Where core, hosted, platform and numeric are; default beside refine
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
   --json                    Print structured query output
 
 Shared options work before or after the command. Values may use

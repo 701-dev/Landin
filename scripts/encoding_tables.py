@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write core/encoding's tables, and its fixtures, from pinned mapping tables.
+"""Write strings/encoding's tables, and its fixtures, from pinned mapping tables.
 
     scripts/encoding_tables.py --fetch [DIR]
     scripts/encoding_tables.py --inputs DIR
@@ -9,18 +9,18 @@
 The tables come from ICU's mapping tables at the commit ICU pins below and
 Unicode's ISO 8859-16 table, both under the Unicode License V3, read and
 never typed by hand, and are laid out as the Encoding Standard's indexes
-are, so that core/encoding's decoders and encoders follow the standard's
+are, so that strings/encoding's decoders and encoders follow the standard's
 algorithms over them (D3241).  The standard's own indexes, at the commit
 WHATWG pins, and the web-platform-tests' cases, at WPT's, are the fixtures'
 oracle only: scripts/encoding_oracle.py runs the standard's algorithms over
 its indexes with scripts/encoding_differences.json applied, the pointers
-where core/encoding's mappings differ, so that each fixture expects every
+where strings/encoding's mappings differ, so that each fixture expects every
 difference by name.  `--fetch` downloads every pinned file into DIR, or
 the inputs cache, $LANDIN_INPUTS or ~/.cache/landin/inputs, keeping those
 already there; `--inputs` names a directory holding them.  Each file's
 SHA-256 must be the pinned one before a byte of it is read.
 
-It writes the tables of core/encoding and of its submodules chinese,
+It writes the tables of strings/encoding and of its submodules chinese,
 japanese and korean, each a tables.ldn private to its module, the
 `encoding-*` runtime fixtures under compiler/tests/fixtures/runtime/ and
 the differences.  `--check` compares every one of those files with what
@@ -52,7 +52,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import encoding_oracle as oracle  # noqa: E402
 
-MODULE = ROOT / "core/encoding"
+MODULE = ROOT / "strings/encoding"
 FIXTURES = ROOT / "compiler/tests/fixtures/runtime"
 
 WHATWG = "7d2e3e08e11f57ba1b080390b490d53648c6f69c"
@@ -153,7 +153,7 @@ INDEX_SHA256 = {
 }
 
 
-#  The sources of core/encoding's tables (D3241): ICU's mapping tables and
+#  The sources of strings/encoding's tables (D3241): ICU's mapping tables and
 #  Unicode's ISO 8859-16 table, both under the Unicode License V3, which
 #  D2814 admits.  The WHATWG files above are the fixtures' oracle only.
 ICU = "9125b24c717865ec53c258a3fd48a7a2fb1ca365"
@@ -378,7 +378,7 @@ def two_byte_pointer(kind, data):
 
 
 class Sources:
-    """core/encoding's indexes, in the layout of the standard's index files,
+    """strings/encoding's indexes, in the layout of the standard's index files,
     built from the ICU and Unicode tables (D3241)."""
 
     def __init__(self, inputs):
@@ -505,8 +505,8 @@ DIFFERENCES = ROOT / "scripts/encoding_differences.json"
 
 
 def differences(sources, inputs):
-    """Where core/encoding's indexes differ from the standard's: for each
-    index, each pointer whose code point differs and core/encoding's code
+    """Where strings/encoding's indexes differ from the standard's: for each
+    index, each pointer whose code point differs and strings/encoding's code
     point there, null where it has none."""
     found = {}
     for index in INDEXES:
@@ -629,7 +629,7 @@ def header(what):
         "--  Standard's indexes (D3241).",
         "--  Do not edit it: change the pin in the generator and run it again.",
         "--  The mappings are Unicode, Inc.'s and others', under the Unicode",
-        "--  License V3, whose notice is core/encoding/LICENSE.unicode.",
+        "--  License V3, whose notice is strings/encoding/LICENSE.unicode.",
     ]
 
 
@@ -645,7 +645,7 @@ def wrap(text, prefix="--- ", limit=79):
 
 
 def render_single_byte(standard):
-    lines = header("core/encoding's single-byte tables") + [
+    lines = header("strings/encoding's single-byte tables") + [
         "--",
         "--  Each table holds the code point of each byte from 0x80 to 0xFF,",
         "--  zero for a byte the encoding leaves out.  A program links only",
@@ -711,7 +711,7 @@ def render_chinese(standard):
     gb_first = first_pointers(gb)
     ranges = indexes.ranges()
     side = standard.sources.side()
-    lines = header("core/encoding/chinese's tables") + [
+    lines = header("strings/encoding/chinese's tables") + [
         "--",
         "--  gb18030_points holds index gb18030's code point of each pointer",
         "--  and gb18030_order the first pointer of each code point, ordered",
@@ -722,7 +722,7 @@ def render_chinese(standard):
         "--  the pointer the standard's index Big5 pointer gives each code",
         "--  point, ordered by code point.",
         "",
-        "import core/encoding",
+        "import strings/encoding",
         "",
         "gb18030_points: []u8 = %s" % literal(pairs(dense(gb))),
         "gb18030_order: []u8 = %s" % literal(pairs(
@@ -752,7 +752,7 @@ def render_japanese(standard):
             again = indexes.shift_jis_pointer(point)
             moved.append((point, 0xFFFF if again is None else again))
     katakana = indexes.get("iso-2022-jp-katakana")
-    lines = header("core/encoding/japanese's tables") + [
+    lines = header("strings/encoding/japanese's tables") + [
         "--",
         "--  jis0208_points and jis0212_points hold the indexes' code point",
         "--  of each pointer, and jis0208_order the first pointer of each",
@@ -778,7 +778,7 @@ def render_japanese(standard):
 def render_korean(standard):
     index = standard.ours.get("euc-kr")
     first = first_pointers(index)
-    lines = header("core/encoding/korean's tables") + [
+    lines = header("strings/encoding/korean's tables") + [
         "--",
         "--  euc_kr_points holds index EUC-KR's code point of each pointer,",
         "--  and euc_kr_order the first pointer of each code point, ordered",
@@ -1142,7 +1142,7 @@ def fixture_specs(standard):
         parts = [pair_part(name)] + extra + [scalar_part(name)]
         specs.append(dict(
             name=fixture,
-            summary="core/encoding's %s decoder gives every one- and two-byte input"
+            summary="strings/encoding's %s decoder gives every one- and two-byte input"
             " the Encoding Standard's text, and its encoder every scalar the"
             " standard's bytes, by digest; firmware walks every Nth" % name,
             description=[
@@ -1150,7 +1150,7 @@ def fixture_specs(standard):
                 "alone, as scripts/encoding_oracle.py computes the standard's",
                 "algorithms over its indexes to give them; the digests are"
                 " its."],
-            imports=["core/encoding", "core/encoding/" + module,
+            imports=["strings/encoding", "strings/encoding/" + module,
                      "core/text"],
             parts=parts))
     gb_triples = Part(
@@ -1168,7 +1168,7 @@ def fixture_specs(standard):
         first = number == 1
         specs.append(dict(
             name="encoding-gb18030-%d" % number,
-            summary="core/encoding's gb18030 and GBK give every two-byte input,"
+            summary="strings/encoding's gb18030 and GBK give every two-byte input,"
             " every four-byte sequence and every scalar the Encoding"
             " Standard's results, by digest, and the web-platform-tests'"
             " gb18030 decoder cases their text, part %d of %d: %s%s;"
@@ -1186,7 +1186,7 @@ def fixture_specs(standard):
              "gb18030-decoder.any.js decodes to its text.  This is part %d of"
              % number,
              "%d of them." % len(gb_parts)],
-            imports=["core/encoding", "core/encoding/chinese", "core/text"],
+            imports=["strings/encoding", "strings/encoding/chinese", "core/text"],
             parts=parts,
             vectors=(wpt_vectors(standard, "wpt-gb18030-decoder.any.js")
                      if first else ()),
@@ -1204,7 +1204,7 @@ def fixture_specs(standard):
     iso_parts.append(scalar_part("ISO-2022-JP"))
     specs.append(dict(
         name="encoding-iso-2022-jp",
-        summary="core/encoding's ISO-2022-JP gives every two-byte input in each"
+        summary="strings/encoding's ISO-2022-JP gives every two-byte input in each"
         " state, every escape sequence and every scalar the Encoding"
         " Standard's results, by digest, and the web-platform-tests'"
         " ISO-2022-JP decoder cases their text; firmware walks every Nth",
@@ -1214,7 +1214,7 @@ def fixture_specs(standard):
          "standard's algorithms to give them, and each case of the",
          "web-platform-tests' iso-2022-jp-decoder.any.js decodes to its",
          "text."],
-        imports=["core/encoding", "core/encoding/japanese", "core/text"],
+        imports=["strings/encoding", "strings/encoding/japanese", "core/text"],
         parts=iso_parts,
         vectors=wpt_vectors(standard, "wpt-iso-2022-jp-decoder.any.js"),
         vector_scheme="ISO-2022-JP"))
@@ -1264,7 +1264,7 @@ def single_byte_spec(standard, part, parts):
     ]
     return dict(
         name="encoding-single-byte-%d" % part,
-        summary="core/encoding's single-byte encodings %s, part %d of %d of"
+        summary="strings/encoding's single-byte encodings %s, part %d of %d of"
         " the 28, give every byte and every scalar below U+10000 the"
         " Encoding Standard's results, by digest; firmware walks every Nth"
         % (which, part, parts),
@@ -1274,7 +1274,7 @@ def single_byte_spec(standard, part, parts):
             "to %s, part %d of %d of the 28, as" % (names[-1], part, parts),
             "scripts/encoding_oracle.py computes the standard's algorithms",
             "over its indexes to give them."],
-        imports=["core/encoding", "core/text"],
+        imports=["strings/encoding", "core/text"],
         declarations=array("schemes", "encoding.scheme",
                            [expression(name) for name in names]) + [""],
         parts=parts_of)
@@ -1315,7 +1315,7 @@ def utf_specs(standard):
     for number, (first, last) in enumerate(groups, 1):
         specs.append(dict(
             name="encoding-utf-%d" % number,
-            summary="core/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
+            summary="strings/encoding's UTF-8, UTF-16LE, UTF-16BE, x-user-defined"
             " and replacement give every short input and every scalar the"
             " Encoding Standard's results, by digest, part %d of %d: %s;"
             " firmware walks every Nth"
@@ -1327,7 +1327,7 @@ def utf_specs(standard):
                 "to give them; a leading byte order mark is dropped, as",
                 "TextDecoder drops it.  This is part %d of %d of the walks."
                 % (number, len(groups))],
-            imports=["core/encoding", "core/text"],
+            imports=["strings/encoding", "core/text"],
             parts=parts[first:last]))
     return specs
 

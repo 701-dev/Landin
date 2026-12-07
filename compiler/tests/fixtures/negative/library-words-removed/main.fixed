@@ -4,7 +4,7 @@
 --  naming `compiler.summary`, and the fix writes it, as the bytes the
 --  routine gave.
 import core/args
-import core/regex
+import strings/regex
 import hosted/system
 import platform/posix
 
