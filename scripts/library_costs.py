@@ -30,8 +30,8 @@ compute different things by design.
 
 `--level` builds the Landin programs at a CPU feature level, such as
 `x86-64-v3`, rather than refine's baseline, and `--option` overrides a
-build option the library declares, `assembly_kernels=false` for the
-ordinary form of a kernel the library also holds in assembly; the
+build option the library declares, `library_kernels=false` for the
+ordinary form of each kernel the library also writes for the level; the
 references are built as they always are.  Both are recorded in
 results.json and named in the report, so a level's gain is measured as
 the default's is.  `run` writes DIR/results.json and DIR/report.md; `report` writes the

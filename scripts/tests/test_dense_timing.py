@@ -35,10 +35,10 @@ class Building(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.object(dense_timing.subprocess, "run", compile_):
             built = dense_timing.build("refine", "cc", Path("/l"), Path("/h"), Path(out),
-                                       "x86-64-v3", ["assembly_kernels=false"])
+                                       "x86-64-v3", ["library_kernels=false"])
         landin = built["commands"]["landin"]
         self.assertIn("--level=x86-64-v3", landin)
-        self.assertIn("--option=assembly_kernels=false", landin)
+        self.assertIn("--option=library_kernels=false", landin)
         self.assertEqual(len(commands), 2)
 
 

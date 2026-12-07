@@ -100,8 +100,8 @@ class Report(unittest.TestCase):
     def test_names_the_level_and_options_the_landin_side_was_built_with(self):
         run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 3, "runs": 5,
                "refine": "refine", "level": "x86-64-v3",
-               "options": ["assembly_kernels=false"], "parts": {}}
-        self.assertIn("Landin built at x86-64-v3 --option=assembly_kernels=false",
+               "options": ["library_kernels=false"], "parts": {}}
+        self.assertIn("Landin built at x86-64-v3 --option=library_kernels=false",
                       library_costs.report([run]))
 
     def test_builds_at_the_level_and_options_asked(self):
@@ -114,9 +114,9 @@ class Report(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.object(library_costs.subprocess, "run", compile_):
             library_costs.build_landin("refine", part, Path(out), "x86-64-v3",
-                                       ["assembly_kernels=false"])
+                                       ["library_kernels=false"])
         self.assertIn("--level=x86-64-v3", seen["command"])
-        self.assertIn("--option=assembly_kernels=false", seen["command"])
+        self.assertIn("--option=library_kernels=false", seen["command"])
 
 
 if __name__ == "__main__":
