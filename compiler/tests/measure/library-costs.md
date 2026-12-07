@@ -210,7 +210,21 @@ reference after:
 | `dense-singular-values-f64` | 1.03 | 0.77 | 0.98 | 4.87 | 4.15 | 4.20 |
 | `filter-cascade-f64` | 1.03 | — | 0.75 | 1.34 | | 1.13 |
 
-INTERLEAVED
+The x86-64 baseline's two passes ran an hour apart, and the references,
+the same C programs, took 4.3 per cent longer in the second, this tree's:
+OpenBLAS's product 0.041 s against 0.039 s. Every operation that never
+reaches the kernel moved by that much, and the multiples above carry it.
+The operations at 0.97 to 1.03, and the slowest ten of the others, were
+timed again on the same core with the two trees alternating, three times
+each at one count of repetitions: `dense-lu-solve-f64` 0.96,
+`dense-least-squares-f64` 0.94, `dense-symmetric-eigenvalues-f64` 0.95,
+`dense-eigenvalues-f64` 0.95, `dense-singular-values-f64` 0.98,
+`filter-cascade-f64` 1.01 and `filter-fir-f64` 0.99 of their time before,
+and the ten others 0.98 to 1.03, among them `math-log-f64` at 1.02, whose
+instructions are the same in both trees, and `ode-rodas-f64` at 1.02,
+0.15 per cent more instructions. The arm64 runs, an hour apart too,
+moved the references by nothing; their operations that never reach the
+kernel moved by up to 5 per cent either way.
 
 ## Every operation
 
