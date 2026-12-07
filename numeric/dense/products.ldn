@@ -67,26 +67,20 @@ lesser: (x: usize, y: usize) -> (result: usize) =
     result = if x < y then x else y end if
 end lesser
 
---  The scratch `item`'s product packs into at its largest blocks.
-scratch_of: (item: type is math.floating, rows: usize, columns: usize,
-             depth: usize) -> (length: usize) =
-    depth_size := lesser(depth, depth_block)
-    row_size := lesser(round_up(rows, register_rows(item: item)),
-                       rows_block(item: item))
-    column_size := lesser(round_up(columns, register_columns(item: item)),
-                          column_block)
-    length = depth_size * (row_size + column_size)
-end scratch_of
-
 --- How many elements of scratch `dense.multiply` packs its operands
 --- into at its largest blocks, for a product of `rows` by `columns`
---- over `depth`: the length it is fastest with, for `f32` and `f64`
---- alike.  It is at most 294,912, 2.25 MiB of f64.
+--- over `depth`: the length it is fastest with.  It is at most 294,912,
+--- 2.25 MiB of f64.
 public product_scratch: (rows: usize, columns: usize, depth: usize)
                         -> (length: usize) =
-    wide := scratch_of(item: f64, rows: rows, columns: columns, depth: depth)
-    narrow := scratch_of(item: f32, rows: rows, columns: columns, depth: depth)
-    length = if wide < narrow then narrow else wide end if
+    --  D2700's measure, rows in fours and columns in twos: a vector
+    --  kernel's larger slivers cut their blocks from the same room, a
+    --  sliver narrower at most, so a caller's storage sized by it, in a
+    --  firmware image or a fixture, holds for every level and target.
+    depth_size := lesser(depth, depth_block)
+    row_size := lesser(round_up(rows, 4), row_block)
+    column_size := lesser(round_up(columns, 2), column_block)
+    length = depth_size * (row_size + column_size)
 end product_scratch
 
 --  The blocks one product cuts its scratch into: zero `depth` when the
