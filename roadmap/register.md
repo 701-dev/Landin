@@ -77,7 +77,6 @@ Open:
 | [Q-865 — Which item takes the parts of SR-2756 that R16.66 left?](questions/Q-865.md) | the row stays open with what R16.66 met written into it, one over the cap, until the batch that takes R16.66 brings the count under it by another member's settled row or by scheduling this one. | `python3 check.py`'s cap check on R16.66's branch, until the count is brought under the cap. |
 | [Q-880 — Do `numeric/dense`'s public triangular solves take a scratch, to solve by blocks?](questions/Q-880.md) | the four public solves keep their signatures and substitute a column at a time; only the factorization solves by blocks. | nothing in R22.95; option 2 would be an item of its own. |
 | [Q-890 — Do `numeric/dense`'s symmetric rank-k updates take a scratch, to update by blocks?](questions/Q-890.md) | both signatures stay as they are and the updates stay unblocked. | nothing in R22.94; option 2 or 3 would be an item of its own. |
-| [Q-905 — What may the fused product cost where the processor has no fused multiply-add?](questions/Q-905.md) | R22.99 builds the fused form on every target, the exact SSE2 emulation at the baseline among it, and measures it, and lands it only if the baseline's product is no slower than today's; otherwise the product stays exact everywhere and this is asked again with the measurements. | whether R22.99 lands its fused product when the baseline's emulation is slower than today's exact product; its building and measuring do not wait. |
 
 Answered:
 
@@ -192,6 +191,7 @@ Answered:
 - [Q-805 — Raise the RV32 lanes' object-disassembly limit, or make the step cheaper?](questions/Q-805.md)
 - [Q-835 — Does R16.65 close with four small instruction increases on x86-64 at speed?](questions/Q-835.md)
 - [Q-885 — May a library kernel in assembly give results whose last bits depend on the target?](questions/Q-885.md)
+- [Q-905 — What may the fused product cost where the processor has no fused multiply-add?](questions/Q-905.md)
 - [Q-910 — Do the test doubles, `core/io/fake` and `core/fault`, stay in `core/*`?](questions/Q-910.md)
 - [Q-911 — Does `core/line`, a serial line's settings, stay in `core/*`?](questions/Q-911.md)
 - [Q-912 — Does `core/diag`, the log of positioned notes, stay in `core/*`?](questions/Q-912.md)

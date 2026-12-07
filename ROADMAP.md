@@ -8570,8 +8570,8 @@ measured at 1.15 times OpenBLAS's time; the product's recorded outputs and
 `numeric/optimize`'s counts would then be recorded again. `SR-1978` is
 settled: the product uses the level's vector instructions, measured with
 `scripts/dense_timing.py` against OpenBLAS; its fused half is R22.99's,
-planned on Q-885's answer, with Q-905 asking what the fused product may
-cost where there is no fused instruction.
+planned on Q-885's answer, and Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
@@ -8626,17 +8626,21 @@ switch keeps the bits; and takes OpenBLAS's 12 by 4 block at `x86-64-v3`,
 twelve sums, two loads and a broadcast in AVX2's sixteen registers once no
 product is held apart, which R16's round measured at 1.15 times
 OpenBLAS's time. Where there is no fused instruction the result must
-still be the fused one: at the x86-64 baseline, the default level, an
-exact emulation in SSE2, Dekker's product and a correctly rounded sum two
-lanes at a time, and on the firmware targets `core/math`'s software
-`fma`. R22.97 measured `fma_each` through the software `fma` at 120 times
-the instructions of an unfused multiply-add on `[2]f64`, so what the
-baseline then costs is Q-905's.
+still be the fused one: at the x86-64 baseline an exact emulation in
+SSE2, Dekker's product and a correctly rounded sum two lanes at a time,
+and on the firmware targets `core/math`'s software `fma`. R22.97 measured
+`fma_each` through the software `fma` at 120 times the instructions of an
+unfused multiply-add on `[2]f64`. Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build, so the default has the fused
+instruction and the baseline, an explicit choice, pays the emulation;
+that change of default is a compiler, toolchain and gate change of its
+own, with every hosted x86-64 baseline record measured again, which the
+roadmap plans beside this item and which this item does not wait for.
 
 Exit evidence: `math.fma_each` and the product's fixtures comparing every
 target's fused bits with one record, the scalar kernel's among them;
 `dense-multiply-f64` and `-f32` measured lower than R22.97's at
-`x86-64-v3` and on arm64, and at the baseline as Q-905's answer says;
+`x86-64-v3` and on arm64, and the baseline's emulated product measured;
 `numeric/optimize`'s counts and `measure-library-linalg`'s output
 recorded again once, for every target; the firmware corpora within their
 flash and time limits; and no other workload over its own.
