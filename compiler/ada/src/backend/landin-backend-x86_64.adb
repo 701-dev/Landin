@@ -690,12 +690,11 @@ package body Landin.Backend.X86_64 is
                else Ada.Strings.Fixed.Trim
                  (Instruction (Last_Comma + 1 .. Instruction'Last),
                   Ada.Strings.Both));
-            --  A memory operand is the one with a parenthesis.
-            Opening : constant String := [1 => '('];
+            --  The first operand names a register: no memory operand,
+            --  which begins with its displacement or its base.
             Register_Source : constant Boolean :=
-              Last_Comma > 0
-              and then Ada.Strings.Fixed.Index
-                (Instruction (Space + 1 .. Last_Comma - 1), Opening) = 0;
+              Last_Comma > 0 and then Space < Instruction'Last
+              and then Instruction (Space + 1) = '%';
             Into_Register : constant Boolean :=
               Destination'Length > 4
               and then Destination
