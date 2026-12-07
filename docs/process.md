@@ -1531,8 +1531,8 @@ checked routine's code digest on each target the record claims.
 records' programs again and says whether each is fresh or stale since its
 commit. A stale record fails no push: the job writes a warning and a
 summary line. It blocks a release and a phase-gate claim that cite it, which
-run `records.py check --fail-stale RECORD`; a stale record's commands are run
-again on a host, then `records.py stamp RECORD` writes the new digests and
+run `records.py check --fail-stale RECORD`; whoever prepares that release
+or claim runs a stale record's commands again on a host, then `records.py stamp RECORD` writes the new digests and
 commit, or the claim it supports is withdrawn.
 
 ### The controls that hold the job inventory

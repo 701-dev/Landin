@@ -9501,6 +9501,27 @@ package body Landin.Tests.Driver_Suite is
                                    "for cortex-m55 use"),
             "an unrecognized core is not given an invented level");
       end;
+      --  A C compiler's -S and -c are offered refine's --emit=asm.
+      for Text of Landin.Platform.Path_List'
+        ["-S|; did you mean --emit=asm?",
+         "-c|; did you mean --emit=asm?"]
+      loop
+         declare
+            Bar : constant Natural := Ada.Strings.Fixed.Index (Text, "|");
+            Flag : constant String := Text (Text'First .. Bar - 1);
+            Host : Landin.Testing.Fakes.Fake_Filesystem;
+            Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+            Result : constant Landin.Driver.Outcome := Landin.Driver.Execute
+              ([Flag, "--target=linux-x86-64", "main.ldn"], Host, Tools);
+            Report : constant String := Unbounded.To_String (Result.Report);
+         begin
+            Landin.Testing.Check
+              (Item, Contains (Report, "unknown option: " & Flag
+                 & Text (Bar + 1 .. Text'Last))
+               and then not Contains (Report, "-L"),
+               Flag & " names refine's spelling: " & Report);
+         end;
+      end loop;
       --  A level's name, or the chip a level is named after, given as a
       --  target is refused naming the level and its target.
       for Text of Landin.Platform.Path_List'
