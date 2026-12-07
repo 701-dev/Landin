@@ -202,6 +202,9 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Level_Selects_Shifts (Item : in out Landin.Testing.Context);
    procedure Arrays_In_Vector_Registers
      (Item : in out Landin.Testing.Context);
+
+   procedure Vector_Copies_And_VEX_Forms
+     (Item : in out Landin.Testing.Context);
    procedure Speed_Unrolls_Transfers (Item : in out Landin.Testing.Context);
    procedure Slice_Elements_Check_Once
      (Item : in out Landin.Testing.Context);
@@ -1202,6 +1205,94 @@ package body Landin.Tests.X86_Optimization_Suite is
          end;
       end loop;
    end Arrays_In_Vector_Registers;
+
+   --  D4982: a whole array of a vector register's size read through an
+   --  address, an element of a `[][2]f64` slice here, is one vector load.
+   --  D4983: at x86-64-v3 the scalar arithmetic and moves beside a YMM
+   --  value are VEX forms, no legacy SSE instruction among them.  D4984:
+   --  one scalar multiplying two arrays is broadcast once.
+   procedure Vector_Copies_And_VEX_Forms
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public through: (a: []f64, at: usize, n: usize) -> (r: f64) =" & LF
+        & "    mut s: [2]f64 = zeroed" & LF
+        & "    first: ptr [1][2]f64 = ptr(usize(addr a[at]))" & LF
+        & "    mut steps: [][2]f64 = first.val[0..<1]" & LF
+        & "    unchecked begin" & LF
+        & "        steps = steps[0..<n]" & LF
+        & "        for p in 0..<n do" & LF
+        & "            s = s + steps[p] * a[p]" & LF
+        & "        end for" & LF
+        & "    end unchecked" & LF
+        & "    r = s[0] + s[1]" & LF
+        & "end through" & LF
+        & "public twice: (x: [2]f64, y: [2]f64, b: f64) -> (r: f64) =" & LF
+        & "    u := x * b" & LF
+        & "    v := y * b" & LF
+        & "    r = u[0] + v[1]" & LF
+        & "end twice" & LF
+        & "public scalar: (x: f64, y: f64, d: [4]f64) -> (r: f64) =" & LF
+        & "    k := d * d" & LF
+        & "    r = x * y + k[1]" & LF
+        & "end scalar" & LF;
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String
+      is
+         Level : constant Landin.Targets.Levels.Feature_Level :=
+           Landin.Targets.Levels.Level_Named (Facts, Name);
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Facts, Level);
+         Assembly : US.Unbounded_String;
+         Report : Reports.Report;
+      begin
+         Lower (Item, Work, Source, (Objective, Opt.Off));
+         X86.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all, Facts,
+            (Objective, Opt.Off), Assembly, Report, Level => Level);
+         return US.To_String (Assembly);
+      end At_Level;
+
+      function Routine (Text, Name : String) return String
+        is (Text (Ada.Strings.Fixed.Index (Text, Name & ":")
+                  .. Ada.Strings.Fixed.Index (Text, ".size " & Name)));
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Base : constant String := At_Level ("x86-64-v1", Objective);
+            Three : constant String := At_Level ("x86-64-v3", Objective);
+            Through : constant String := Routine (Base, "through");
+            Twice : constant String := Routine (Base, "twice");
+            Scalar : constant String := Routine (Three, "scalar");
+         begin
+            Check_Assembly
+              (Item, Through,
+               Contains (Through, "movupd (")
+               and then not Contains (Through, "movupd -"),
+               "a whole copy through an address is one vector access");
+            Check_Assembly
+              (Item, Scalar,
+               Contains (Scalar, "vmulsd ")
+               and then Contains (Scalar, "vmulpd %ymm")
+               and then not Contains (Scalar, ASCII.HT & "mulsd ")
+               and then not Contains (Scalar, ASCII.HT & "movsd ")
+               and then not Contains (Scalar, ASCII.HT & "addsd "),
+               "an AVX level writes scalar SSE in its VEX form");
+            Check_Assembly
+              (Item, Twice,
+               Ada.Strings.Fixed.Count (Twice, "unpcklpd") = 1,
+               "a broadcast is computed once");
+         end;
+      end loop;
+   end Vector_Copies_And_VEX_Forms;
 
    procedure Level_Selects_Shifts (Item : in out Landin.Testing.Context) is
       Source : constant String :=
@@ -3202,6 +3293,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "arrays in vector registers",
          Arrays_In_Vector_Registers'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "vector copies, VEX forms and broadcasts",
+         Vector_Copies_And_VEX_Forms'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "speed unrolls small transfers",
          Speed_Unrolls_Transfers'Access);
