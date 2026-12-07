@@ -135,6 +135,18 @@ package body Landin.Tests.Stack_Report_Suite is
       return Value;
    end Field;
 
+   --  The depth the report gives a failed check's call, D361's report or
+   --  a handler's: the `trap` object's own figure.
+   function Trap_Depth (Text : String) return Integer;
+
+   function Trap_Depth (Text : String) return Integer is
+      At_Trap : constant Natural :=
+        Ada.Strings.Fixed.Index (Text, """trap"":{");
+   begin
+      return (if At_Trap = 0 then -1
+              else Field (Text (At_Trap .. Text'Last), "depth_bytes"));
+   end Trap_Depth;
+
    Closed_Program : constant String :=
      "leaf: (x: u32) -> (y: u32) =" & LF
      & "    y = x" & LF
@@ -389,6 +401,12 @@ package body Landin.Tests.Stack_Report_Suite is
             Text : constant String := Report (Item, Switch_Program, Target);
             Fibre : constant String := Row (Text, "main.fibre");
             Want : constant Expected := Facts (Index);
+            --  The fibre traps after its switch, so its deepest point is
+            --  the larger of the switch's frame and the failed check's
+            --  report, which D5020 forms on the stack it runs on.
+            Trap : constant Integer := Trap_Depth (Text);
+            Deepest : constant String :=
+              (if Want.Switch >= Trap then "(switch)" else "(trap)");
          begin
             Landin.Testing.Check_Equal
               (Item, Field (Text, "switch_bytes"), Want.Switch,
@@ -409,12 +427,13 @@ package body Landin.Tests.Stack_Report_Suite is
               (Item, Contains (Fibre, """switches"":true")
                  and then Contains (Fibre, """address_taken"":true")
                  and then Contains
-                   (Fibre, """path"":[""main.fibre"",""(switch)""]"),
-               Target & ": the fibre's deepest point is its switch: "
-               & Fibre);
+                   (Fibre, """path"":[""main.fibre"",""" & Deepest & """]"),
+               Target & ": the fibre's deepest point is its " & Deepest
+               & ": " & Fibre);
             Landin.Testing.Check_Equal
               (Item, Field (Fibre, "depth_bytes"),
-               Field (Fibre, "stack_bytes") + Want.Switch,
+               Field (Fibre, "stack_bytes")
+                 + Integer'Max (Want.Switch, Trap),
                Target & ": a switch adds its frame, not the resumed stack");
          end;
       end loop;
@@ -483,16 +502,19 @@ package body Landin.Tests.Stack_Report_Suite is
         Report (Item, Trap_Program, "cortex-m0");
       Bare : constant String := Row (Firmware, "main.leaf");
    begin
+      --  D5020: the return address, the report's frame record and the 128
+      --  bytes it forms its line in, and a system call.
       Landin.Testing.Check
         (Item, Contains (Hosted, """trap"":{""calls"":""report"","
-           & """depth_bytes"":8,""closed"":true"),
-         "Linux x86-64's report is a return address and a system call");
+           & """depth_bytes"":144,""closed"":true"),
+         "Linux x86-64's report is its frame, its line and a system call");
       Landin.Testing.Check
         (Item, Contains (Leaf, """traps"":true")
            and then Contains (Leaf, """path"":[""main.leaf"",""(trap)""]"),
          "a checked add's trap is the leaf's deepest point: " & Leaf);
       Landin.Testing.Check_Equal
-        (Item, Field (Leaf, "depth_bytes"), Field (Leaf, "stack_bytes") + 8,
+        (Item, Field (Leaf, "depth_bytes"),
+         Field (Leaf, "stack_bytes") + Trap_Depth (Hosted),
          "the report adds to the frame it failed in");
       Landin.Testing.Check
         (Item, Contains (Firmware, """trap"":{""calls"":""none"","
@@ -629,7 +651,7 @@ package body Landin.Tests.Stack_Report_Suite is
          & " its address is taken");
       Landin.Testing.Check_Equal
         (Item, Field (Row (Text, "main.down"), "depth_bytes"),
-         Field (Row (Text, "main.down"), "stack_bytes") + 8,
+         Field (Row (Text, "main.down"), "stack_bytes") + Trap_Depth (Text),
          "a recursive routine's depth is what the rest of its graph closes,"
          & " here its trap");
    end Each_Opening_Is_Named;
