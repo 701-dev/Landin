@@ -8529,8 +8529,7 @@ R22.96's blocks removed; and no other workload over its own.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
-Status: blocked
-Blocked because: R16.66, the high half of a product as one instruction, and R16.65, which keeps `core/big`'s limb loops out of the frame, are not complete.
+Status: planned
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. Every `core/big` multiple but the
