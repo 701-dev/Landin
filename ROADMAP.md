@@ -8927,7 +8927,7 @@ Darwin, the Cortex-M, RV32 and Xtensa corpora and the boards' bundles.
 
 ### R24.60 — What is left in `core/*`
 
-Status: active
+Status: complete
 Depends on: R24.50
 
 A read of what remains against the phase's rule: each module of `core/*`
@@ -8942,13 +8942,49 @@ Exit evidence: the finding under `roadmap/inputs/` with the module graph
 after R24.50; a question for each proposed split, answered; the items
 added, or the sentence that none is.
 
-Read on 2026-12-07 over R24.50's main: the finding is
-[core-after-r24-50.md](roadmap/inputs/core-after-r24-50.md). `core/io`
-and `core/net` do not import each other as modules, and `core/args`
-stays. Q-910 asks whether the test doubles stay, Q-911 `core/line` and
-Q-912 `core/diag`. Q-913 asks what check holds the gate's condition that
-no `core` module imports every other, which nothing holds yet, and
-whether the one cycle, `core/text` with `core/big/limbs`, is broken.
+Done: the finding is
+[core-after-r24-50.md](roadmap/inputs/core-after-r24-50.md), the graph of
+`core/*`'s 32 modules over R24.50's main, which nothing running beside
+the item changed. Nineteen are written over by another library module.
+Of the thirteen no library module imports, the allocators, the
+containers and `core/big` stay by the rule's second clause or D4340,
+and `core/args` is what a program with a command line reaches for first.
+`core/io` and `core/net` do not import each other as modules: the edge
+back is `core/io/fake`'s memory network, the one-way dependency D348
+chose. The maintainer answered the four questions with option 1 each:
+the test doubles stay (Q-910), `core/line` stays (Q-911), and `core/diag`
+stays, SR-3200 holding the coming logging library to it (Q-912). The read
+found the gate's condition that no `core` module imports every other
+held by no check, and one cycle, `core/text` with `core/big/limbs`;
+Q-913's answer adds R24.70 for both. No module leaves `core/*` beyond
+R24.40's and R24.50's.
+
+### R24.70 — No `core` module reaches the rest
+
+Status: planned
+Depends on: R24.60
+
+The check the R24 gate asks for, as Q-913 answered it. `check.py`
+refuses a cycle among the modules of `core`, a submodule being a module
+of its own, and a `core` module whose imports, every one followed, reach
+half of `core`'s modules; each refusal names the modules and the import
+that closes the cycle or crosses the bound. The one cycle, `core/text`
+with `core/big/limbs`, is broken by moving `limbs.read_decimal` and
+`limbs.read_hex`, which fail with `text.invalid_number`, into `core/big`
+beside `big.parse_decimal` and `big.parse_hex`, so that `core/big/limbs`
+imports no `core/text`. Each moved routine is a row of the removed-name
+table, so a call of the old name is L0696 naming the new one and
+`refine fix` writes it. The fixtures it writes take on SR-2797:
+`scripts/add_fixture.py` refuses a positive fixture that imports the
+library as it refuses a negative one, saying the rule and the form to
+use.
+
+Exit evidence: the check passing on the tree and refusing a cycle and a
+reach past the bound in its control; the two readers in `core/big` with
+their fixtures and the Cortex-M and RV32 corpus rows that ran them; each
+old name L0696 with its exact fix, pinned by a negative fixture and
+applied to the repository's own callers; SR-2797's refusal in
+`add_fixture.py`'s tests.
 
 ### R24 gate
 
