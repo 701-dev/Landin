@@ -408,6 +408,16 @@ package body Landin.Tests.Harness_Suite is
         (Item,
          Unbounded.Index (Transcript, "this case is meant to fail") > 0,
          "the failure reason is in the transcript");
+      declare
+         Text : constant String := Unbounded.To_String (Transcript);
+         Last : constant String := "failed case: sample/bad" & ASCII.LF;
+      begin
+         Landin.Testing.Check
+           (Item,
+            Text'Length >= Last'Length
+            and then Text (Text'Last - Last'Length + 1 .. Text'Last) = Last,
+            "the transcript ends naming the failed case's selector");
+      end;
    end Failures_Are_Counted;
 
    --  The failing path of the assertions themselves.  Every other case in

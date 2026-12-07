@@ -1874,6 +1874,47 @@ package body Landin.Driver is
                   end if;
                end;
             end if;
+            --  A level's name, or the chip a level is named after, given
+            --  as a target: name the level and the targets it is one of.
+            declare
+               Holders : Unbounded.Unbounded_String;
+               Level   : Unbounded.Unbounded_String;
+               Count   : Natural := 0;
+            begin
+               for Index in 1 .. Landin.Targets.Selection.Described_Count loop
+                  declare
+                     Target : constant String :=
+                       Landin.Targets.Selection.Described_Name (Index);
+                     Facts  : constant Landin.Targets.Target_Facts :=
+                       Landin.Targets.Selection.Described_At (Index);
+                     Chip   : constant String := Target & "-" & Name;
+                     Found  : constant String :=
+                       (if Landin.Targets.Levels.Is_Level_Of (Facts, Name)
+                        then Name
+                        elsif Landin.Targets.Levels.Is_Level_Of (Facts, Chip)
+                        then Chip
+                        else "");
+                  begin
+                     if Found /= ""
+                       and then (Count = 0
+                                 or else Unbounded.To_String (Level) = Found)
+                     then
+                        Level := Unbounded.To_Unbounded_String (Found);
+                        Unbounded.Append
+                          (Holders, (if Count = 0 then "" else ", ") & Target);
+                        Count := Count + 1;
+                     end if;
+                  end;
+               end loop;
+               if Count > 0 then
+                  return "; " & Unbounded.To_String (Level)
+                    & " is a level, not a target: use --level="
+                    & Unbounded.To_String (Level)
+                    & (if Count = 1 then " with --target="
+                       else " with one of the targets ")
+                    & Unbounded.To_String (Holders);
+               end if;
+            end;
             --  A Cortex-M core the table lacks is near `cortex-m0` in
             --  spelling only: offering that target would read as if it
             --  covered the core, so the cores it does cover are named.

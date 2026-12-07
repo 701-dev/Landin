@@ -397,12 +397,12 @@ a copy that differs from the checkout's runs beside it, and an old one
 appended the environment on every resume. `python3 scripts/agent_hook.py
 --check` names every copy in `~/.claude/settings.json` or a worktree's
 `.claude/settings.local.json`, and a worktree whose checked-in hooks are
-not this checkout's, which takes them by merging main. For the user file
+not this checkout's or that has none, which takes them by merging main,
+and exits 1 for a copy or a hookless worktree. For the user file
 it gives the one command, `python3 scripts/agent_hook.py --install`, that
-replaces a copy there with a fallback: a SessionStart hook that says
-nothing in a checkout with the hooks or outside Landin, and in a Landin
-checkout cut before them says what the session lacks and how the checkout
-takes them; `--remove` takes every Landin hook out of the file.
+replaces a copy there with a fallback: a SessionStart hook that, only in
+a Landin checkout without the hooks, says what the session lacks and how
+the checkout takes them; `--remove` takes every Landin hook out of the file.
 
 The environment the hook loads is the one of the checkout the session
 started in; in a worktree whose flake or pins differ,

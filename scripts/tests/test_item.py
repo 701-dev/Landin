@@ -9,6 +9,7 @@ items' identities are built at run time, so this file names none.
 import contextlib
 import io
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -63,6 +64,12 @@ def git(root, *arguments):
 
 
 class Clone(unittest.TestCase):
+    def restore_slots(self):
+        if self.saved_slots is None:
+            os.environ.pop("LANDIN_HEAVY_JOBS_DIR", None)
+        else:
+            os.environ["LANDIN_HEAVY_JOBS_DIR"] = self.saved_slots
+
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
         self.top = Path(self.scratch.name)
@@ -79,6 +86,13 @@ class Clone(unittest.TestCase):
         git(self.clone, "remote", "add", "origin", str(self.origin))
         git(self.clone, "push", "-q", "origin", "main")
         git(self.clone, "fetch", "-q", "origin")
+        #  A run these cases start takes a heavy-job slot of their own, not
+        #  one of the host's, which other work may hold past their limit.
+        slots = self.top / "heavy-jobs"
+        slots.mkdir()
+        self.saved_slots = os.environ.get("LANDIN_HEAVY_JOBS_DIR")
+        os.environ["LANDIN_HEAVY_JOBS_DIR"] = str(slots)
+        self.addCleanup(self.restore_slots)
         #  A main run's verdict is read from GitHub's job listing, which
         #  these cases never ask for.
         self.saved_verdict = item.verdict_of
@@ -547,6 +561,40 @@ class Promote(Clone):
         self.assertEqual(started, [prefix + "-first", prefix,
                                    prefix + "-again2-first",
                                    prefix + "-again2"])
+
+    def test_a_boards_watch_that_ended_is_followed_again(self):
+        #  A watch killed by a reopen or ended at its limit leaves its
+        #  directory: `boards --watch` follows the run under a new name,
+        #  and names a watch still running rather than start a second.
+        started = []
+
+        def run(arguments):
+            directory = item.item_directory(FIRST) / "runs" / arguments.name
+            directory.mkdir(parents=True)
+            (directory / "result.json").write_text('{"exit_status": 143}')
+            started.append(arguments.name)
+            return 0
+
+        class Arguments:
+            item = FIRST
+
+        going = item.item_directory(FIRST) / "runs" / "boards-9-attempt2"
+        going.mkdir(parents=True)
+        (going / "running.json").write_text(json.dumps({"pid": os.getpid()}))
+        saved = item.run
+        item.run = run
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                item.watch_boards(Arguments(), 7, 1)
+                item.watch_boards(Arguments(), 7, 1)
+                item.watch_boards(Arguments(), 9, 2)
+        finally:
+            item.run = saved
+        self.assertEqual(started, ["boards-7", "boards-7-again2"])
+        self.assertIn("has ended; watching the run again", said.getvalue())
+        self.assertIn("already watched: python3 scripts/run_logged.py --wait"
+                      " %s" % going, said.getvalue())
 
     def test_run_in_another_directory_is_kept_and_reported(self):
         elsewhere = self.top / "stream"

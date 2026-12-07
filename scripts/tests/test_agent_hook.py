@@ -29,6 +29,11 @@ class AgentHook(unittest.TestCase):
         self.settings = self.scratch / "home" / "settings.json"
         self.entry = agent_hook.recipe_hook()
         self.current = agent_hook.recipe_commands(agent_hook.recipe_hooks())
+        #  The clone running the tests may have worktrees of its own cut
+        #  before the hooks; a test that reads worktrees makes its own.
+        self.worktrees = agent_hook.worktrees
+        agent_hook.worktrees = lambda root: [root]
+        self.addCleanup(setattr, agent_hook, "worktrees", self.worktrees)
 
     def run_main(self, *arguments):
         said = io.StringIO()
@@ -147,6 +152,7 @@ class AgentHook(unittest.TestCase):
                 {"type": "command", "command": OLDER}]}]}}))
         saved = agent_hook.ROOT
         agent_hook.ROOT = clone
+        agent_hook.worktrees = self.worktrees
         try:
             status, said = self.run_main("--check")
         finally:
@@ -157,6 +163,7 @@ class AgentHook(unittest.TestCase):
         self.assertIn("older    %s" % (behind / ".claude" / "settings.json").resolve(),
                       said)
         self.assertIn("1 worktree(s) have no checked-in hooks", said)
+        self.assertIn("without  %s" % (other / ".claude" / "settings.json"), said)
         self.assertIn("of the 3 worktree(s)", said)
         self.assertIn("not in other clones", said)
 
