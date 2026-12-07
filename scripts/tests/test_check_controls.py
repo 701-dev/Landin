@@ -2854,9 +2854,17 @@ class RoadmapStructure(unittest.TestCase):
     def test_an_item_active_before_its_dependencies_is_reported(self):
         text = real_roadmap()
         items = checker.roadmap_items(text)
-        early = next(work for work in UNSTARTED
-                     if checker.waiting_on(items[work], items))
-        said = roadmap_faults(restate(early, "planned", "active"))
+        early = next((work for work in UNSTARTED
+                      if checker.waiting_on(items[work], items)), None)
+        if early is not None:
+            edit = restate(early, "planned", "active")
+        else:
+            #  No planned item waits today: make the first wait on the
+            #  second, which is planned and so not complete.
+            early, waited = UNSTARTED[0], UNSTARTED[1]
+            edit = then(restate_depends(early, waited),
+                        restate(early, "planned", "active"))
+        said = roadmap_faults(edit)
         self.assertTrue(any("%s is active but dependency" % early in why
                             for why in said), said)
 
