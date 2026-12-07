@@ -2226,7 +2226,10 @@ package body Landin.Tests.Fixture_Execution_Suite is
          Args.Append ("--emit=" & Kind);
          Args.Append ("-o");
          Args.Append (Built);
-         if Lanes.Toolchain /= "" then
+         --  Only a link takes a driver: refine refuses `--toolchain` with
+         --  any other `--emit` (L0002), and a native lane whose preferred
+         --  driver is missing, FreeBSD's, names another one.
+         if Kind = "exe" and then Lanes.Toolchain /= "" then
             Args.Append ("--toolchain=" & Lanes.Toolchain);
          end if;
          Produce_Output
