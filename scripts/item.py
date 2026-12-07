@@ -480,6 +480,9 @@ under "### {item}" (line {line} at the base); read it, the Mechanics
 section and the rows and questions it names, not the file whole. Follow
 AGENTS.md, docs/process.md's current loop and its closing checklist, and
 the skill landin-change, which takes the item through this script's steps.
+A figure the item's text, a row or a question cites was measured on the
+tree of its day, and items landed since may have moved it: measure it again
+on {base} before a plan rests on it.
 
 Where things are:
 - Worktree {worktree}, branch {branch}, made from {base}. Work only there;
@@ -1131,6 +1134,24 @@ def boards(arguments):
                   " `item.py gate %s` records it once it does" % item)
 
 
+def boards_watch_limit(workflow=None):
+    """Seconds a boards watch may run: the bundles' limit and every board
+    leg's, which run one at a time on the rig, and an hour's queue.  Its
+    fixed 7,200 had batch 14's and batch 21's dispatches, two hours and a
+    half each, outlive their watches, whose waits then returned at once."""
+    path = workflow or ROOT / ".github/workflows/gate.yml"
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    legs = sum(int(minutes) for minutes in re.findall(
+        r"\{port: [\w-]+, timeout: (\d+)\}", text))
+    bundles = re.search(r"\n  board-bundles:\n(?:    .*\n)*?"
+                        r"    timeout-minutes: (\d+)", text)
+    minutes = legs + (int(bundles.group(1)) if bundles else 0) + 60
+    return max(7200, 60 * minutes)
+
+
 def watch_boards(arguments, run_number, attempt):
     """Follow boards run RUN_NUMBER's ATTEMPT.  A watch of it still running
     is named rather than started twice; one that ended, at its limit or
@@ -1151,7 +1172,7 @@ def watch_boards(arguments, run_number, attempt):
               % (runs / name))
         name = "%s-again%d" % (name, again)
     arguments.name = name
-    arguments.limit, arguments.light = 7200, True
+    arguments.limit, arguments.light = boards_watch_limit(), True
     arguments.command = ["python3", str(ROOT / "scripts/gate_watch.py"),
                          "--all", "--run", str(run_number)]
     return run(arguments)
@@ -2627,6 +2648,11 @@ def push(arguments):
     if arguments.no_check:
         journal(item, "pushed with --no-check: the pre-push checks skipped")
     else:
+        unreused = reuse_problems(state, git("rev-parse", "HEAD",
+                                             cwd=worktree))
+        if unreused:
+            raise Refused("\n".join(unreused) + "\n`--no-check` pushes"
+                          " anyway; nothing was pushed")
         run_prepush(item, worktree, prepush_checks(
             worktree, since, roadmap_checked=bool(since and git(
                 "diff", "--name-only", since, "HEAD", "--", *REGISTER_PATHS,
@@ -2669,6 +2695,55 @@ def push(arguments):
 
 
 # ---------------------------------------------------------------- promotion
+
+def reuse_problems(state, head):
+    """Why HEAD's push gate will run every lane rather than reuse the pass
+    it follows, and its promotion want another push: every commit since the
+    newest passed push gate is declared explanatory, but that run, or the
+    passed boards run beside it, reported figures no baseline records, and
+    nothing since changes a baseline.  Batch 21's Done commit was pushed so,
+    and its gate ran real lanes for twenty minutes before it was cancelled."""
+    worktree = state["worktree"]
+    passed = [entry for entry in state.get("gates", [])
+              if entry["kind"] == "software"
+              and entry["conclusion"] == "success" and entry["commit"] != head
+              and git("merge-base", "--is-ancestor", entry["commit"], head,
+                      cwd=worktree, check=False) is not None]
+    if not passed or not explanatory_since(worktree, passed[-1]["commit"],
+                                           head):
+        return []
+    inputs = gate_module("gate_inputs")
+    since = passed[-1]["commit"]
+    changed = changed_paths(worktree, since)
+    problems = []
+    moved = unrecorded_figures(passed[-1]["run"])
+    if moved and not any(inputs.MEASURED_BASELINES.fullmatch(path)
+                         for path in changed):
+        problems.append(
+            "run %s on %s reported figures no baseline records (%s), and"
+            " nothing since records them, so the gate on %s will run every"
+            " lane rather than reuse its pass: `scripts/measure.py record"
+            " --from-run %s`, committed with `%s`, before this push"
+            % (passed[-1]["run"], since[:12], inputs.describe_moves(moved),
+               head[:12], passed[-1]["run"], EXPLANATORY))
+    boards = [entry for entry in state.get("gates", [])
+              if entry["kind"] == "boards" and entry["conclusion"] == "success"
+              and git("merge-base", "--is-ancestor", entry["commit"], head,
+                      cwd=worktree, check=False) is not None]
+    if boards and not any(path.endswith(".cycles.json") for path in
+                          changed_paths(worktree, boards[-1]["commit"])):
+        cycles = {kind: targets for kind, targets in unrecorded_figures(
+            boards[-1]["run"]).items() if kind in ("cycles", "unreadable")}
+        if cycles:
+            problems.append(
+                "boards run %s reported cycles no baseline records (%s), and"
+                " promotion wants them recorded: `environments/boards/"
+                "timing.py record` of its measure-cycles artifact, committed"
+                " with `%s` in the same push" % (
+                    boards[-1]["run"], inputs.describe_moves(cycles),
+                    EXPLANATORY))
+    return problems
+
 
 def explanatory_since(worktree, older, newer):
     """Whether every commit after OLDER up to NEWER says Gate: explanatory."""
@@ -3353,7 +3428,9 @@ def main(argv=None):
                      " boards on the pushed head beside its gate; main must"
                      " be its ancestor")
     sub.add_argument("--no-check", action="store_true", help="push without"
-                     " the pre-push checks the changed paths select")
+                     " the pre-push checks the changed paths select, or the"
+                     " refusal of an explanatory push whose gate cannot"
+                     " reuse the pass it follows for unrecorded figures")
     sub.set_defaults(handler=push)
 
     sub = commands.add_parser("merge-main", help="take the promotion token,"

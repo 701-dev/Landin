@@ -181,6 +181,8 @@ class Start(Clone):
         for rule in ("exact `dev-test.sh` selectors", "no `-j` or `taskset`",
                      "agent_env.sh", "run_logged.py --wait"):
             self.assertIn(rule, brief)
+        #  An item's plan rested on figures an item before it had moved.
+        self.assertIn("measure it again\non %s" % state["base"][:12], brief)
         #  The base has no checked-in hooks, which start names, and the
         #  agent's directory, which `paseo run --cwd` alone does not keep.
         self.assertIn("%s has no checked-in session hooks" % worktree, out)
@@ -595,6 +597,21 @@ class Promote(Clone):
         self.assertIn("has ended; watching the run again", said.getvalue())
         self.assertIn("already watched: python3 scripts/run_logged.py --wait"
                       " %s" % going, said.getvalue())
+
+    def test_a_boards_watch_outlasts_the_legs_it_follows(self):
+        #  Batch 21's boards dispatches took two hours and a half; the
+        #  watch's fixed 7,200 seconds ended before them.
+        workflow = self.top / "boards.yml"
+        workflow.write_text(
+            "jobs:\n  board-bundles:\n    needs: inputs\n"
+            "    timeout-minutes: 45\n  board:\n    strategy:\n"
+            "      matrix:\n        include:\n"
+            "          - {port: rp2040, timeout: 50}\n"
+            "          - {port: pico2, timeout: 70}\n")
+        self.assertEqual(item.boards_watch_limit(workflow),
+                         60 * (45 + 50 + 70 + 60))
+        self.assertEqual(item.boards_watch_limit(self.top / "none.yml"), 7200)
+        self.assertGreater(item.boards_watch_limit(), 3 * 3600)
 
     def test_run_in_another_directory_is_kept_and_reported(self):
         elsewhere = self.top / "stream"
@@ -1565,6 +1582,44 @@ class PrePush(Promote):
         self.assertEqual(status, 0, out)
         self.assertIn("pushed with --no-check",
                       (item.item_directory(FIRST) / "journal.md").read_text())
+
+    def test_an_explanatory_push_over_unrecorded_figures_is_refused(self):
+        #  Batch 21 pushed its Done commit over a pass whose sizes and
+        #  cycles were unrecorded; its gate ran every lane instead of
+        #  reusing the pass, and promotion wanted a third push.
+        saved = item.runs_of, item.unrecorded_figures
+        item.runs_of = lambda commit: []
+        moved = {1: {"size": {"linux-x86-64": 3}}, 2: {"cycles": {"rp2040": 2}}}
+        item.unrecorded_figures = lambda run: moved.get(run, {})
+        self.addCleanup(lambda: (setattr(item, "runs_of", saved[0]),
+                                 setattr(item, "unrecorded_figures", saved[1])))
+        passed = self.commit("work")
+        self.state["gates"].append(self.gate(passed, "software"))
+        self.state["gates"].append(self.gate(passed, "boards"))
+        item.save(self.state)
+        done = self.commit("Done\n\n" + item.EXPLANATORY)
+        problems = item.reuse_problems(item.load(FIRST), done)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("measure.py record --from-run 1", problems[0])
+        self.assertIn("boards run 2 reported cycles", problems[1])
+        status, out = self.item("push", FIRST)
+        self.assertEqual(status, 2, out)
+        self.assertIn("rather than reuse its pass", out)
+        self.assertIn("nothing was pushed", out)
+        #  Sizes recorded since, the cycles still wanted in the same push.
+        self.change("compiler/tests/measure/baselines/linux-x86-64.size.json",
+                    message="sizes\n\n" + item.EXPLANATORY)
+        head = git(self.worktree, "rev-parse", "HEAD")
+        problems = item.reuse_problems(item.load(FIRST), head)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("timing.py record", problems[0])
+        self.change("compiler/tests/measure/baselines/rp2040.cycles.json",
+                    message="cycles\n\n" + item.EXPLANATORY)
+        head = git(self.worktree, "rev-parse", "HEAD")
+        self.assertEqual(item.reuse_problems(item.load(FIRST), head), [])
+        #  A commit that is not explanatory gates anew: nothing to reuse.
+        head = self.commit("more work")
+        self.assertEqual(item.reuse_problems(item.load(FIRST), head), [])
 
     def test_push_with_boards_dispatches_beside_the_gate(self):
         saved_runs, saved_boards = item.runs_of, item.boards
