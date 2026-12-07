@@ -380,6 +380,8 @@ Memory providers and typed storage: the foundation for allocation, initialized p
 | `mem.resize` | Give a block a new extent, larger or smaller, in place or by moving it. |
 | `mem.storage_over` | Make typed storage over the caller's bytes. |
 | `mem.copy`, `mem.fill`, `mem.find` | Copy, set and search byte blocks. |
+| `mem.load_each`, `mem.store_each` | Read `n` elements of a slice from an index as one `[n]item` array, and write one back. |
+| `mem.vector_bytes` | How many bytes of an array one vector register holds at the level the program is built for. |
 
 Supply storage explicitly, through `allocator` evidence. A provider is a
 handle passed by value, named `memory` in every signature, so several
@@ -421,6 +423,17 @@ time. How they do it depends on the target and the direction:
 | x86-64 and arm64 | Copying up and searching load and store words at any address, from the first byte, and move bytes only in the tail. |
 | Other hosted targets, and copying down or filling anywhere | Words move only at a multiple of the word. A head before them and a tail after them move a byte at a time. |
 | Firmware | Plain byte loops, whose code is smaller. |
+
+Fixed arrays are Landin's vector type ([0590]). Where the level holds an
+`[n]item` in one vector register, 16 bytes on x86-64 and arm64 and 32 at
+`x86-64-v3` (`vector_bytes`), refine keeps it there and gives its
+element-wise arithmetic as vector instructions; `load_each` and
+`store_each` move such an array between a slice and a register whole,
+after one check that the slice holds all `n` elements. On every other
+target they are the loops they mean. `--option=library_kernels=false`
+builds them, and every kernel the library writes for the level, such as
+`numeric/dense`'s product, from their element-by-element Landin form, with
+the same results.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-mem/main.ldn)
 
@@ -3163,6 +3176,7 @@ result is, which is the target's own.
 |---|---|
 | `math.sqrt`, `math.cbrt`, `math.hypot` | Square and cube roots, and the hypotenuse without overflow on the way. |
 | `math.fma` | `x * y + z` rounded once. |
+| `math.fma_each` | `fma` on each element of three `[n]` arrays. |
 | `math.exp`, `math.exp2`, `math.expm1` | e or 2 to a power; `expm1` is `exp(x) - 1`, accurate near zero. |
 | `math.log`, `math.log2`, `math.log10`, `math.log1p` | Logarithms; `log1p` is `log(1 + x)`, accurate near zero. |
 | `math.pow` | A power, with C's special cases. |

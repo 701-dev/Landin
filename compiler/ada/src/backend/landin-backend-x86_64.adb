@@ -6464,6 +6464,30 @@ package body Landin.Backend.X86_64 is
                            end;
                            return;
                         end if;
+                        --  A whole array of 16 or 32 bytes, a vector's: the
+                        --  index shifted in %rcx and scaled by 8 in the
+                        --  operand, so no sum is formed.
+                        if Optimized and then Stride in 16 | 32 then
+                           declare
+                              Base : constant String :=
+                                (if Allocation_Plan.Value
+                                      (Positive (Operand (1))).Kind
+                                    = Allocation.GP
+                                 then Value_Operand (Operand (1)) else "%rax");
+                           begin
+                              if Lower /= "%rcx" then
+                                 Emit ("movq " & Lower & ", %rcx");
+                              end if;
+                              Emit ((if Stride = 16 then "addq %rcx, %rcx"
+                                     else "shlq $2, %rcx"));
+                              if Base = "%rax" then
+                                 Emit ("movq " & Value_Operand (Operand (1))
+                                       & ", %rax");
+                              end if;
+                              Deliver_Address ("(" & Base & ",%rcx,8)");
+                           end;
+                           return;
+                        end if;
                         if Lower /= "%rcx" then
                            Emit ("movq " & Lower & ", %rcx");
                         end if;
