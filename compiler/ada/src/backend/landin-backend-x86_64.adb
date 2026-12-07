@@ -1773,6 +1773,38 @@ package body Landin.Backend.X86_64 is
         (Item : Landin.IR.Item_Id;
          Allocation_Plan : Allocation.Plan; Layout : Frame);
 
+      --  D4560, D4782: whether Item writes a YMM register's upper half
+      --  anywhere: a vector of 32 bytes, which only x86-64-v3 holds.  Its
+      --  every call and return then clears the upper halves.  Asked of the
+      --  whole routine before any of it is emitted, since blocks are laid
+      --  out in an order execution need not follow: a return written
+      --  before the first YMM instruction can still run after it, as a
+      --  counted loop's vector copy, laid out after the loop it leads
+      --  into, shows.
+      function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean;
+      function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean is
+      begin
+         if not Has_AVX2 then
+            return False;
+         end if;
+         for V in 1 .. Landin.IR.Value_Count (Of_Unit, Item) loop
+            declare
+               Value : constant Landin.IR.Value_Id := Landin.IR.Value_Id (V);
+               Lanes : constant Natural :=
+                 Landin.IR.Lanes_Of (Of_Unit, Item, Value);
+            begin
+               if Lanes > 0
+                 and then Lanes * Landin.Targets.Bytes
+                   (Size_Of (Landin.IR.Lane_Type_Of (Of_Unit, Item, Value),
+                             Facts)) = 32
+               then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Writes_Upper;
+
       procedure Emit_Routine
         (Item : Landin.IR.Item_Id;
          Allocation_Plan : Allocation.Plan; Layout : Frame) is
@@ -10988,7 +11020,7 @@ package body Landin.Backend.X86_64 is
                      Layout : constant Frame := Allocation.Frame_For
                        (Of_Unit, Item, Facts, Plan, Options);
                   begin
-                     Upper_Written := False;
+                     Upper_Written := Writes_Upper (Item);
                      Emit_Routine (Item, Plan, Layout);
                      Upper_Written := False;
                   end;
@@ -10999,8 +11031,10 @@ package body Landin.Backend.X86_64 is
                     (Allocation.Frame_For
                        (Of_Unit, Item, Facts, Saved.Plans (Index).all,
                         Options));
+                  Upper_Written := Writes_Upper (Item);
                   Emit_Routine
                     (Item, Saved.Plans (Index).all, Saved.Frames (Index).all);
+                  Upper_Written := False;
                end if;
                Bodies (Index) := Out_Text;
             end if;
