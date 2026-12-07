@@ -25,9 +25,16 @@ operation's `compare`: `exact`, `relative E`, or `none` where the two
 compute different things by design.
 
     library_costs.py run --refine PATH --core N --output DIR [--part P ...] [--only OP ...] [--reps R]
+                         [--level LEVEL] [--option NAME=VALUE ...]
     library_costs.py report DIR [DIR ...]
 
-`run` writes DIR/results.json and DIR/report.md; `report` writes the
+`--level` builds the Landin programs at a CPU feature level, such as
+`x86-64-v3`, rather than refine's baseline, and `--option` overrides a
+build option the library declares, `assembly_kernels=false` for the
+ordinary form of a kernel the library also holds in assembly; the
+references are built as they always are.  Both are recorded in
+results.json and named in the report, so a level's gain is measured as
+the default's is.  `run` writes DIR/results.json and DIR/report.md; `report` writes the
 ranked list again from one or more result directories, the second host's
 beside the first's.  Run it inside the pinned environment: refine's
 assembler and linker and the C compiler are the environment's, and the
@@ -87,13 +94,16 @@ def parts(chosen: list[str]) -> list[dict]:
 
 # --- building ----------------------------------------------------------------
 
-def build_landin(refine, part: dict, out: Path) -> Path:
+def build_landin(refine, part: dict, out: Path, level: str | None = None,
+                 options: list[str] = ()) -> Path:
     fixture = FIXTURES / part["fixture"]
     meta = fixture_meta.read(fixture)
     image = out / f"landin-{part['part']}"
     #  The library is this checkout's, whatever checkout `refine` was built
     #  in, so a before-and-after pair from one compiler times the two trees.
     command = [str(refine), "compile", "--optimize=speed", "--library", str(ROOT),
+               *([f"--level={level}"] if level else []),
+               *[f"--option={option}" for option in options],
                *meta.library_arguments(fixture),
                *meta.source_arguments(fixture), "-o", str(image)]
     done = subprocess.run(command, capture_output=True, text=True,
@@ -221,12 +231,13 @@ def run_command(args) -> int:
     scratch.mkdir(exist_ok=True)
     results = {"schema": 1, "host": host(), "core": args.core,
                "refine": identity([str(args.refine), "--version"]),
+               "level": args.level or "default", "options": args.option,
                "runs": args.runs, "seconds": args.seconds, "parts": {}}
     differ = []
     for part in parts(args.part):
         name = part["part"]
         print(f"{name}: building", flush=True)
-        landin = build_landin(args.refine, part, images)
+        landin = build_landin(args.refine, part, images, args.level, args.option)
         reference, compiler = build_reference(part, images, args.cc, args.cxx)
         env = {**os.environ, "LC_ALL": "C", **part["reference"].get("env", {})}
         fixture = FIXTURES / part["fixture"]
@@ -297,6 +308,16 @@ def microseconds(seconds: float) -> str:
     return f"{value:,.0f}" if value >= 100 else f"{value:.3g}"
 
 
+def built(run: dict) -> str:
+    """How the Landin side was built, when not at refine's baseline with the
+    library's defaults; a run from before `--level` was the baseline's."""
+    words = []
+    if run.get("level", "default") != "default":
+        words.append(f"at {run['level']}")
+    words += [f"--option={option}" for option in run.get("options", [])]
+    return f", Landin built {' '.join(words)}" if words else ""
+
+
 def report(runs: list[dict]) -> str:
     """Each part's operations ranked by their multiple of the reference's
     time on the first run, the other runs' multiples beside it."""
@@ -322,7 +343,7 @@ def report(runs: list[dict]) -> str:
                      f" {'—' if reference is None else microseconds(reference['per_rep'])} |"
                      + "".join(f" {m} |" for m in multiples))
     hosts = "\n".join(f"- {r['host']['cpu']}, {r['host']['system']}, core {r['core']},"
-                      f" {r['runs']} runs a side; {r['refine']}" for r in runs)
+                      f" {r['runs']} runs a side; {r['refine']}{built(r)}" for r in runs)
     return ("# The library's operations against their references\n\n"
             "Written by `scripts/library_costs.py report`. A multiple is Landin's"
             " time for one operation over the reference's, on one core.\n\n"
@@ -353,6 +374,10 @@ def main(argv=None) -> int:
                      help="about how long one `OP R` run takes (default 0.3)")
     one.add_argument("--reps", type=int, default=0,
                      help="run every operation at this R rather than calibrating one")
+    one.add_argument("--level", help="the CPU feature level refine builds the Landin"
+                     " programs at (default its baseline)")
+    one.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",
+                     help="a build option for the Landin programs, as refine's --option")
     one.add_argument("--cc", default="gcc")
     one.add_argument("--cxx", default="g++")
     two = sub.add_parser("report", help="write the ranked list from result directories")
