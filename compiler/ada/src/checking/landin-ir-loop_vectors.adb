@@ -189,9 +189,11 @@ package body Landin.IR.Loop_Vectors is
          is
             Terminator : constant Value_Id := Last_Of (Head);
             Term : constant Instruction := Code_At (Terminator);
-            In_Loop : Flag_Vectors.Vector :=
-              Flag_Vectors.To_Vector
-                (False, Ada.Containers.Count_Type (Total));
+            --  These three are made once a block has shown it heads a
+            --  loop: every other block is refused before they are needed,
+            --  and making them for each would cost a routine's blocks times
+            --  its blocks and slots.
+            In_Loop : Flag_Vectors.Vector;
             Values : constant Ada.Containers.Count_Type :=
               Ada.Containers.Count_Type (Own.Values.Count);
             Body_Entry : Block_Id := No_Block;
@@ -229,18 +231,14 @@ package body Landin.IR.Loop_Vectors is
             end Agrees;
 
             --  Slots the loop stores, and how often.
-            Stores_Of : Natural_Vectors.Vector :=
-              Natural_Vectors.To_Vector
-                (0, Ada.Containers.Count_Type (Own.Slots.Count));
+            Stores_Of : Natural_Vectors.Vector;
             Temporaries : Slot_Sets.Set;
             Temporary_Class : Class_Maps.Map;
             Step_Values : Value_Lists.Vector;
             --  The stream each address slot holds: every store to one in
             --  the body stores the same, and one comes before each read of
             --  it in an iteration.
-            Holding_Stream : Natural_Vectors.Vector :=
-              Natural_Vectors.To_Vector
-                (0, Ada.Containers.Count_Type (Own.Slots.Count));
+            Holding_Stream : Natural_Vectors.Vector;
          begin
             Made := (others => <>);
             Made.Head := Head;
@@ -285,6 +283,12 @@ package body Landin.IR.Loop_Vectors is
             if Made.Latch = No_Block or else Made.Preheader = No_Block then
                return False;
             end if;
+            In_Loop := Flag_Vectors.To_Vector
+              (False, Ada.Containers.Count_Type (Total));
+            Stores_Of := Natural_Vectors.To_Vector
+              (0, Ada.Containers.Count_Type (Own.Slots.Count));
+            Holding_Stream := Natural_Vectors.To_Vector
+              (0, Ada.Containers.Count_Type (Own.Slots.Count));
             declare
                Found : Natural := 1;
                Work : Block_Lists.Vector;

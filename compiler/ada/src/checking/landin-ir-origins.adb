@@ -282,120 +282,167 @@ package body Landin.IR.Origins is
          end;
       end Passes;
 
-      --  Whether an address goes anywhere a later write could come
-      --  through: the addresses of frame slot Seed when Frame, or those an
-      --  address parameter Seed holds.
-      function Escapes
-        (Item : Item_Id; Seed : Slot_Id; Frame : Boolean) return Boolean;
-      function Escapes
-        (Item : Item_Id; Seed : Slot_Id; Frame : Boolean) return Boolean
-      is
+      --  Which of a routine's values and slots carry an address that goes
+      --  anywhere a later write could come through: every value used where
+      --  an address escapes, and the routine's result slot, and everything
+      --  an address flows from into one of those.  A frame slot's address
+      --  escapes when one of its Storage_Address or Place_Address values
+      --  is marked, an address parameter's when its slot is.  One walk of
+      --  the routine and one backward search over its address flow: a
+      --  store into a slot, a load of it, an address formed through it and
+      --  an operation that carries an operand's address into its result.
+      type Bool_Array is array (Positive range <>) of Boolean;
+      type Natural_Array is array (Positive range <>) of Natural;
+
+      procedure Escaping (Item : Item_Id; Marked : out Bool_Array);
+      procedure Escaping (Item : Item_Id; Marked : out Bool_Array) is
+         Held : constant Item_Record := Held_Of (Item);
+         Values : constant Natural := Held.Values.Count;
+         Slots : constant Natural := Held.Slots.Count;
+         --  The values stored into each slot, laid out by slot.
+         First : Natural_Array (1 .. Slots + 1) := [others => 0];
+         Stored : Natural_Array (1 .. Natural'Max (Values, 1));
+         Fill : Natural_Array (1 .. Slots + 1);
+         Work : Natural_Array (1 .. Values + Slots);
+         Top : Natural := 0;
+
+         function Slot_Node (Slot : Slot_Id) return Positive
+           is (Values + Positive (Slot));
+
+         procedure Mark (Node : Positive);
+         procedure Mark (Node : Positive) is
+         begin
+            if not Marked (Node) then
+               Marked (Node) := True;
+               Top := Top + 1;
+               Work (Top) := Node;
+            end if;
+         end Mark;
+      begin
+         Marked := [others => False];
+         for V in 1 .. Values loop
+            declare
+               Code : constant Instruction := Code_Of (Held, Value_Id (V));
+            begin
+               if Code.Op = Store then
+                  First (Positive (Code.Slot) + 1) :=
+                    First (Positive (Code.Slot) + 1) + 1;
+               end if;
+            end;
+         end loop;
+         for S in 2 .. Slots + 1 loop
+            First (S) := First (S) + First (S - 1);
+         end loop;
+         Fill := First;
+         for V in 1 .. Values loop
+            declare
+               Code : constant Instruction := Code_Of (Held, Value_Id (V));
+            begin
+               if Code.Op = Store then
+                  Fill (Positive (Code.Slot)) :=
+                    Fill (Positive (Code.Slot)) + 1;
+                  Stored (Fill (Positive (Code.Slot))) :=
+                    Natural (Operand (Code, 1));
+               end if;
+               for A in 1 .. Code.Args loop
+                  declare
+                     Escapes_Here : constant Boolean :=
+                       (case Code.Op is
+                          when Store | Load_Indirect | Branch
+                             | Comparison_Kind => False,
+                          when Store_Indirect => A = 2,
+                          when Call | Indirect_Call => not Passes (Code, A),
+                          when others => not Propagates (Code.Op));
+                  begin
+                     if Escapes_Here then
+                        Mark (Positive (Operand (Code, A)));
+                     end if;
+                  end;
+               end loop;
+            end;
+         end loop;
+         if Held.Returns_To /= No_Slot then
+            Mark (Slot_Node (Held.Returns_To));
+         end if;
+         while Top > 0 loop
+            declare
+               Node : constant Positive := Work (Top);
+            begin
+               Top := Top - 1;
+               if Node > Values then
+                  for E in First (Node - Values) + 1
+                             .. First (Node - Values + 1)
+                  loop
+                     Mark (Stored (E));
+                  end loop;
+               else
+                  declare
+                     Code : constant Instruction :=
+                       Code_Of (Held, Value_Id (Node));
+                  begin
+                     if Code.Op = Load then
+                        Mark (Slot_Node (Code.Slot));
+                     elsif Code.Op in Storage_Address | Place_Address
+                       and then Code.Destination.Kind = Runtime_Address
+                     then
+                        Mark (Slot_Node (Code.Destination.Address));
+                     elsif Propagates (Code.Op) then
+                        for A in 1 .. Code.Args loop
+                           Mark (Positive (Operand (Code, A)));
+                        end loop;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end Escaping;
+
+      --  Whether each address parameter of a routine is retained, and
+      --  each of its frame slots private; Changed when a parameter's answer
+      --  grew.
+      procedure Answer (Item : Item_Id; Changed : in out Boolean);
+      procedure Answer (Item : Item_Id; Changed : in out Boolean) is
          Held : constant Item_Record := Held_Of (Item);
          Was : constant Item_Record := Current;
-         Derived_Value : Flag_Vectors.Vector :=
-           Flag_Vectors.To_Vector
-             (False, Ada.Containers.Count_Type (Held.Values.Count));
-         Derived_Slot : Flag_Vectors.Vector :=
-           Flag_Vectors.To_Vector
-             (False, Ada.Containers.Count_Type (Held.Slots.Count));
-         Moving : Boolean := True;
-
-         function Derived (Value : Value_Id) return Boolean
-           is (Derived_Value (Positive (Value)));
+         Marked : Bool_Array (1 .. Held.Values.Count + Held.Slots.Count);
       begin
          Current := Held;
-         if not Frame then
-            Derived_Slot (Positive (Seed)) := True;
-         end if;
-         while Moving loop
-            Moving := False;
-            for V in 1 .. Held.Values.Count loop
-               declare
-                  Code : constant Instruction := Code_Of (Held, Value_Id (V));
-               begin
-                  if not Derived_Value (V)
-                    and then
-                      ((Frame
-                        and then Code.Op in Storage_Address | Place_Address
-                        and then Code.Destination.Kind = Frame_Slot
-                        and then Code.Destination.Slot = Seed)
-                       or else (Code.Op = Load
-                                and then Derived_Slot (Positive (Code.Slot)))
-                       or else (Code.Op in Storage_Address | Place_Address
-                                and then Code.Destination.Kind
-                                           = Runtime_Address
-                                and then Derived_Slot
-                                  (Positive (Code.Destination.Address)))
-                       or else (Propagates (Code.Op)
-                                and then (for some A in 1 .. Code.Args =>
-                                            Derived (Operand (Code, A)))))
-                  then
-                     Derived_Value (V) := True;
-                     Moving := True;
-                  end if;
-                  if Code.Op = Store
-                    and then Derived (Operand (Code, 1))
-                    and then not Derived_Slot (Positive (Code.Slot))
-                  then
-                     Derived_Slot (Positive (Code.Slot)) := True;
-                     Moving := True;
-                  end if;
-               end;
-            end loop;
+         Escaping (Item, Marked);
+         Current := Was;
+         for P in 1 .. Held.Parameters.Count loop
+            declare
+               Slot : constant Slot_Id :=
+                 Into.Parameters.Element (Held.Parameters.First + P);
+            begin
+               if Is_Address (Into, Item, Slot)
+                 and then not Retains (Global (Held, Slot))
+                 and then Marked (Held.Values.Count + Positive (Slot))
+               then
+                  Retains (Global (Held, Slot)) := True;
+                  Changed := True;
+               end if;
+            end;
          end loop;
-
-         if Held.Returns_To /= No_Slot
-           and then Derived_Slot (Positive (Held.Returns_To))
-         then
-            Current := Was;
-            return True;
-         end if;
+         for S in 1 .. Held.Slots.Count loop
+            Privacy (Global (Held, Slot_Id (S))) := 1;
+         end loop;
          for V in 1 .. Held.Values.Count loop
             declare
                Code : constant Instruction := Code_Of (Held, Value_Id (V));
             begin
-               for A in 1 .. Code.Args loop
-                  if Derived (Operand (Code, A)) then
-                     case Code.Op is
-                        when Store | Load_Indirect | Branch
-                           | Comparison_Kind =>
-                           null;
-                        when Store_Indirect =>
-                           if A = 2 then
-                              Current := Was;
-                              return True;
-                           end if;
-                        when Call | Indirect_Call =>
-                           if not Passes (Code, A) then
-                              Current := Was;
-                              return True;
-                           end if;
-                        when others =>
-                           if not Propagates (Code.Op) then
-                              Current := Was;
-                              return True;
-                           end if;
-                     end case;
-                  end if;
-               end loop;
+               if Code.Op in Storage_Address | Place_Address
+                 and then Code.Destination.Kind = Frame_Slot
+                 and then Code.Destination.Slot /= No_Slot
+                 and then Marked (V)
+               then
+                  Privacy (Global (Held, Code.Destination.Slot)) := 2;
+               end if;
             end;
          end loop;
-         Current := Was;
-         return False;
-      end Escapes;
+      end Answer;
 
-      function Private_Slot (Item : Item_Id; Slot : Slot_Id) return Boolean;
       function Private_Slot (Item : Item_Id; Slot : Slot_Id) return Boolean
-      is
-         Held : constant Item_Record := Held_Of (Item);
-         At_Slot : constant Positive := Global (Held, Slot);
-      begin
-         if Privacy (At_Slot) = 0 then
-            Privacy (At_Slot) :=
-              (if Escapes (Item, Slot, Frame => True) then 2 else 1);
-         end if;
-         return Privacy (At_Slot) = 1;
-      end Private_Slot;
+        is (Privacy (Global (Held_Of (Item), Slot)) = 1);
 
       --  The origins of every value of a routine, from its parameters'
       --  origins and what it stores in its own slots.
@@ -520,32 +567,16 @@ package body Landin.IR.Origins is
          end if;
       end loop;
 
-      --  Which address parameters a routine retains: the least answer.
+      --  Which address parameters a routine retains: the least answer; the
+      --  last round, which changes nothing, leaves every frame slot's
+      --  privacy answered against the final retention.
       loop
          declare
             Moving : Boolean := False;
          begin
             for I in 1 .. Items loop
                if Has_Body (Item_Id (I)) then
-                  declare
-                     Held : constant Item_Record := Held_Of (Item_Id (I));
-                  begin
-                     for P in 1 .. Held.Parameters.Count loop
-                        declare
-                           Slot : constant Slot_Id := Into.Parameters.Element
-                             (Held.Parameters.First + P);
-                        begin
-                           if Is_Address (Into, Item_Id (I), Slot)
-                             and then not Retains (Global (Held, Slot))
-                             and then Escapes
-                               (Item_Id (I), Slot, Frame => False)
-                           then
-                              Retains (Global (Held, Slot)) := True;
-                              Moving := True;
-                           end if;
-                        end;
-                     end loop;
-                  end;
+                  Answer (Item_Id (I), Moving);
                end if;
             end loop;
             exit when not Moving;

@@ -1953,6 +1953,23 @@ written on this, and `scripts/dense_timing.py` takes `--level` for them.
 manifest was written, 17 GB at a third of the corpus, and filled the disk
 it ran on; it drops each once hashed. arm64's half is R16.72.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R16.54 — Copies and clearing by the reached shape's alignment
 
 Status: complete
@@ -2014,6 +2031,23 @@ user emulation hides a misaligned RV64 access. A variant payload is now
 cleared at the alignment its offset leaves on Cortex-M too, where a word
 clear at a payload offset that is no multiple of four could have faulted.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R16.55 — A checked 64-bit product on Cortex-M without a division
 
 Status: complete
@@ -2048,6 +2082,23 @@ edges of the case and just past it and traps one overflow to the panic
 handler; four `traps` fixtures overflow with an operand past a word on
 either side, signed and unsigned, one an unsigned operand whose high word
 is all ones. SR-2756 keeps the partial-products completion, for R16.66.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.56 — refine's static links without the Nix wrapper's rpath scan
 
@@ -2089,6 +2140,23 @@ instructions in each, refine's own unchanged. A `--link=libc` program
 built in the shell keeps its run path to glibc and runs. Closing met a
 false activation, SR-1979's builtin `compiler` read as the directory;
 the row was restated and the tool's reading is `SR-2950`.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.57 — The IR verified once a pipeline
 
@@ -2161,6 +2229,23 @@ routine called once would give every such routine at `size` a copy's
 debugger description, beside R16.61's inliner, for 78 bytes of one image;
 its row says why.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R16.59 — x86-64 counts a comparison into a register
 
 Status: complete
@@ -2185,6 +2270,23 @@ the same host: 2,187.1 M to 1,902.1 M instructions (-13.0%), 739.5 M to
 629.0 M cycles (-14.9%, median of seven interleaved runs, spread 1.0%),
 output identical; the instruction sequence it replaces is strictly
 longer, so no other program's count grows.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.60 — arm64 reaches a field from its base
 
@@ -2237,6 +2339,23 @@ batch's gate. An LLDB stop in `advance` at
 `&bodies[0]`, the same variables visible as at the base; the GDB
 sessions of `scripts/debug.sh --target=linux-arm64` passed. arm64's
 images at `none` emit what they did.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.61 — A copy's own leaf calls copied too
 
@@ -2296,6 +2415,23 @@ copy in `nested_outer`, and show all three frames with their variables.
 Found on the way: `activations.py` reading a backticked `compiler` as the
 directory, the defect `SR-2950` records, and `--emit ir` naming
 specialized routines `-`, merged into `SR-3051`.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.62 — A trap site in a few bytes
 
@@ -2378,6 +2514,23 @@ runtime fixtures `ranged-sum-past-its-bounds-traps`,
 `required-bound-past-its-edge-traps` trap at each check's edge, and
 `ranged-checks-at-their-edges` runs every proof at its limit.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R16.64 — An aggregate read where it lies
 
 Status: complete
@@ -2440,6 +2593,26 @@ stays with R16.65. `dfa_forward`, reached through the engine table,
 still copies its `literal_set`, its callers unknown. Filed: `SR-3080`,
 a run's summary naming no failed case.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates. Origins now answers every parameter's retention and every
+slot's privacy in one backward walk, and In_Place judges a large
+routine's locals by epochs and dominance past a bound of a million
+block-candidate pairs, the block walk unchanged below it.
+
 ### R16.65 — Values kept out of the frame on the hosted backends
 
 Status: complete
@@ -2496,6 +2669,23 @@ loads through a reference parameter moved before a loop, a field the
 loop updates kept in a register, `core/regex`'s DFA locals,
 `text-parse-f64` at two placements, and a `for` element described
 through its carrier.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.66 — The high half of a product as one instruction
 
@@ -2582,6 +2772,23 @@ and Xtensa ones are byte for byte the base's. Friction filed as
 `LANDIN_CORTEX_JOBS` is set, which `--help` does not say, and keeps 28
 GB of images.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R16.68 — RISC-V reaches an element from its address
 
 Status: planned
@@ -2625,6 +2832,23 @@ a routine now placed, mostly at `none`, among them `core/line`'s
 `divisor`, which the boards' serial ports call, so the ESP32 and ESP32-S3
 board images move and their hardware records are to be recorded again. The
 boards' fourier-q31 cycles come from the batch's boards.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R16.70 — A distinct scalar passed as its base
 
@@ -2729,6 +2953,25 @@ and at `x86-64-v1` to `v3` and arm64. Speed images grow: `numeric/dense`'s
 workload's text by 6.5% to 7.1%, pidigits' by 3.9% to 5.4%. Nothing says
 yet which loops ran on lanes or why one stayed scalar: `SR-3090`.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates. Loop_Vectors now makes a loop's tables only after its head
+and latch tests pass; a routine with many loops still costs loops times
+its size, which no scaling family measures.
+
 ### R16.72 — arm64 holds register-sized arrays in V registers
 
 Status: complete
@@ -2788,6 +3031,23 @@ changed, all on the four arm64 targets and in three fixtures,
 `runtime/vector-lanes-in-registers`, both runtime ones returning their
 status on linux-arm64; every other target's are the base's byte for
 byte, and the debug and release compilers emit alike.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### The continuous items
 
@@ -7090,6 +7350,23 @@ The size and RV64 instruction baselines of the Linux-hosted targets are
 recorded, the three workloads that read their input a few KB larger and
 fewer instructions; Darwin's and FreeBSD's come from the batch's gate.
 
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
+
 ### R22.60 — Regular expressions
 
 Status: complete
@@ -7849,6 +8126,23 @@ holds quotients on either side of 16 limbs and decimal texts of 19 to 160
 limbs; it and every other `core/big` fixture still fit Cortex-M0 where
 R22.90 left them, the division fixtures' images unchanged and the text
 fixtures' within 104 bytes, from the source lines their checks name.
+
+Landed in batch-20 with sixteen other items, the R16 and R22 round plans
+and the register sweep of 2026-12-05, on gate 47675496793 and boards
+47675506844, whose legs were those of boards 47628644934 on the same
+board identity and whose `measure-time-linux-x86-64` passed on its
+second attempt, the first having timed one pair, x86-64-v3 size-all
+k-nucleotide, at 1.28 on an image byte-identical to one timed at 0.99;
+every board's RAM and boot records were re-recorded on the merged tree
+first. Its first gate, 47628643796, failed only `scaling`: R16.64's
+`Landin.IR.Origins` and `In_Place` and R16.71's `Loop_Vectors` took time
+quadratic in a routine's size at speed, fixed by R16.64 in bc18a8b9f and
+3689cf698 with no emitted byte changed. Its second boards run,
+47662032318, timed x86-64-v3 n-body 2.9 times slower: a routine that
+writes a YMM register cleared the upper halves only after its first
+32-byte instruction, so R16.71's vector copy returned with them dirty,
+fixed in ac4f1299f. Size and instruction baselines were recorded from
+the gates.
 
 ### R22.93 — `core/big`'s power modulo by Montgomery's reduction
 
