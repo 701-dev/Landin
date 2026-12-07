@@ -8241,7 +8241,7 @@ admits, and no other workload over its own.
 
 ### R22.95 — `numeric/dense`'s triangular solves by blocks
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. LU's two triangular solves are 36% of
@@ -8259,6 +8259,23 @@ Exit evidence: `dense-lu-solve-f64` and `dense-lu-solve-f32` measured
 lower than their R22.80 baselines on both hosts, the `dense-lapack-*` LU
 and triangular fixtures and `dense-blas-level-3-f32` and `-f64` passing on
 every target their namespace admits, and no other workload over its own.
+
+Done: `dense.factor_lu` solves its triangle by diagonal blocks of 16,
+each by substitution, the rows below through `dense.multiply` with the
+scratch the factorization already holds (`solve_lower_by_blocks` in
+`numeric/dense/lu.ldn`); blocks of 8 and 32 cost 3% and 4% more
+instructions. `dense-lu-solve-f64` and `-f32` run 12.6% fewer
+instructions, and timed against the item's base, paired on one core,
+20.7% and 18.3% less time on x86-64 (EPYC Milan) and 16.7% and 13.7%
+less on arm64 (Cortex-X925); the other nine `dense-*` workloads moved by
+at most 0.5%, every result the same but `-f32`'s ninth digit. The
+public solves, `dense.solve_triangular`, `solve_lu`,
+`solve_lu_transposed` and `solve_cholesky`, take no scratch and still
+substitute a column at a time, as Q-880's default keeps them. The
+product's defect for a `row_block` not a multiple of `register_rows`,
+R22.97's, is not reached: those are 128 and 4 here. What remains of the
+substitution, 18% of `dense-lu-solve-f64`, is a checked loop;
+`unchecked` took a further 6% of instructions, R22.94's kind of change.
 
 ### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 

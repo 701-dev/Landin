@@ -78,6 +78,7 @@ Open:
 | --- | --- | --- |
 | [Q-767 — May the library carry kernels in assembly for one target and level?](questions/Q-767.md) | straight-line blocks for one target and level are allowed in the library as an interim beside the ordinary Landin kernel, selected by `fixed if`, both forms run by the fixtures, and removed once the ordinary form's code is measured within a stated margin; no callable assembly routine is added to the language. | R22.96, which writes `numeric/dense`'s kernel as such blocks; with option 3 a language item for callable assembly routines and a `core/big` item on it. |
 | [Q-865 — Which item takes the parts of SR-2756 that R16.66 left?](questions/Q-865.md) | the row stays open with what R16.66 met written into it, one over the cap, until the batch that takes R16.66 brings the count under it by another member's settled row or by scheduling this one. | `python3 check.py`'s cap check on R16.66's branch, until the count is brought under the cap. |
+| [Q-880 — Do `numeric/dense`'s public triangular solves take a scratch, to solve by blocks?](questions/Q-880.md) | the four public solves keep their signatures and substitute a column at a time; only the factorization solves by blocks. | nothing in R22.95; option 2 would be an item of its own. |
 
 Answered:
 
