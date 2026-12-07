@@ -8914,8 +8914,16 @@ flake's install and the FreeBSD and RV64 payloads among them;
 carry nothing new. Code is unchanged: the `library-text` and
 `regex-redux` workloads' strings grew on every hosted target, every
 source path three bytes longer, recorded for Linux and Windows; firmware
-images keep their sizes, and Darwin's and FreeBSD's figures are the
-gate's to record.
+images keep their sizes, and Darwin's and FreeBSD's figures were
+recorded from the gate.
+
+Gated alone, as a batch of one, since it changes `.github/`, `flake.nix`
+and the boards' bundle, on gate 47726600750 and boards 47726614789,
+whose second attempt replaced a Darwin manifest job whose artifact upload
+failed on a name lookup. Before the push its lanes the gate's selection
+reaches no further ran filtered to the moved modules' fixtures: Wine and
+the Windows VM's runtime, Microsoft link, LLDB and `refine dap`, native
+Darwin, the Cortex-M, RV32 and Xtensa corpora and the boards' bundles.
 
 ### R24.60 — What is left in `core/*`
 
