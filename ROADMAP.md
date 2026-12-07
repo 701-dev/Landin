@@ -8529,7 +8529,7 @@ R22.96's blocks removed; and no other workload over its own.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. Every `core/big` multiple but the
