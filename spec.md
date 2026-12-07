@@ -8265,7 +8265,8 @@ conversions neither erase provenance nor extend backing lifetime.
 Representation means the base's exact target size, alignment and byte image.
 The compiler stores an opaque nominal descriptor with one unnameable
 representation child and uses the existing native aggregate calling
-convention. This is an internal ABI classification, not an extra stored field
+convention, except that D4840 passes and returns one whose base is a scalar
+as that scalar. This is an internal ABI classification, not an extra stored field
 or an inherited source operation. Foreign C signatures continue to require
 [1975]'s admitted boundary types. A distinct identity whose base is admitted
 there has the same C layout and SysV transport as that base; its nominal
@@ -8315,6 +8316,59 @@ negative fixture until D428 turned it),
 `negative/r490-distinct-slice-cycle`, and the IR unit case
 "atom images retain their declared set" in
 `compiler/ada/tests/src/landin-tests-ir_suite.adb`.
+
+### D4840 — A distinct scalar crosses a call as its base
+
+**The tour said** nothing: [0650] keeps a distinct type's representation
+and says nothing of how it travels. D213 gave every distinct type the
+native aggregate calling convention, so a `fractional.q15`, a `distinct
+i16`, went to a call as the address of a copy, came back through a hidden
+result address, and was copied in and out by bytes. On the Cortex-M0
+reference at `speed/auto` a call of `fractional.multiply` on two q15
+values executed 212 instructions.
+
+**Chosen:** a distinct type whose base is a scalar without packing, atom
+codes, a pointee or a callable signature travels as that scalar in every
+Landin signature: an `in` parameter is passed in the base's register and a
+result that cannot fail is returned in it. `Landin.IR.Distinct_Scalars`,
+the first pass of the pipeline at every objective, rewrites the signature's
+part, has each caller read the value where its address pointed and store a
+returned one where the hidden address pointed, and carries the routine's
+parameter and result in the scalar. Where nothing but its own field loads
+and stores names the parameter's or result's declared slot, that slot keeps
+its nominal and is described by the scalar as its one piece, as scalar
+replacement describes a slot it split; otherwise the routine stores the
+incoming value into it on entry and scalar replacement may split it later.
+A debugger therefore still sees a formal parameter of the distinct type:
+DWARF and CodeView take a slot whose piece is a parameter for that
+parameter, available from entry. A whole copy or clear of such a value is one load
+and one store, except that at `speed` a copy out of memory stays a copy, so
+D4760 still reads a local filled only from memory where the bytes lie. The
+transport belongs to the type: it moves only when every signature that names
+it can, so agreeing signatures keep agreeing. The type keeps the aggregate
+convention when an erased table represents it, since an erased receiver
+travels as its object's address, and when a routine something outside the
+program may call names it: an import, a link name, a machine convention or
+a variadic signature. A C signature keeps the C transport D213 gives the
+base, which is the same. A result that can fail keeps its hidden address,
+which only a successful return writes. On the Cortex-M0 at `speed/auto`
+`multiply_q15` is now the same code as the routine written on `i16`, and
+the call of `fractional.multiply` 131 instructions, the rest being the
+generic routine's own evidence call.
+
+**The alternatives:** lowering a distinct scalar as its base throughout,
+which would erase the nominal from every slot, field and element shape that
+debugging, generic keys and layouts read; changing each backend's argument
+classification, eight conventions where one IR rewrite serves all; and
+keeping the copy-to-field rewrite at `speed` for copies out of memory, which
+took RV64 k-nucleotide from 64.0 to 66.96 million instructions by defeating
+D4760's in-place reads.
+
+**Pinned by** `runtime/r490-distinct-scalars`,
+`runtime/r490-distinct-generic-representations`,
+`runtime/r490-distinct-generic-dispatch`, `abi/r490-distinct-c-roundtrip`
+and the firmware fractional and fourier workloads, whose outputs are
+unchanged.
 
 ### D302 — Two values of one distinct scalar type compare equal, and flags combine
 

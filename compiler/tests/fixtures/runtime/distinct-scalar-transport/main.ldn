@@ -1,0 +1,118 @@
+--  A distinct type over a scalar crosses a call as its base (D4840),
+--  and keeps the aggregate convention where D4840 says it must: a
+--  result that can fail, and a type an erased table represents.  Every
+--  value is checked after it crosses, so a wrong transport changes the
+--  status.
+
+q15: type = distinct i16
+word: type = distinct u64
+ratio: type = distinct f64
+flag: type = distinct bool
+token: type = distinct u32
+
+too_small: atom
+
+--  A record holding a distinct scalar still crosses by address.
+pair: type = struct
+    left: q15
+    right: word
+end pair
+
+multiply: (x: q15, y: q15) -> (result: q15) =
+    product := i32(i16(x)) *% i32(i16(y))
+    result = q15(i16((product + 0x4000) >> 15))
+end multiply
+
+mix: (a: word, b: ratio, c: flag, d: q15) -> (result: word) =
+    extra: i64 = if bool(c) then i64(f64(b)) else 0 end if
+    result = word(u64(i64(u64(a)) + extra + i64(i16(d))))
+end mix
+
+swap: (value: pair) -> (result: pair) =
+    result = (left: q15(i16(u64(value.right))), right: word(u64(i64(i16(value.left)))))
+end swap
+
+--  A failing result keeps its hidden address.
+checked: (x: q15) -> (result: q15) ! too_small =
+    fail too_small when i16(x) < 0
+    result = x
+end checked
+
+--  An inout place stays a place.
+bump: (inout x: q15) -> none =
+    x = q15(i16(x) + 1)
+end bump
+
+--  A distinct value built at the call.
+is_zero: (x: word) -> (yes: bool) =
+    yes = u64(x) == 0
+end is_zero
+
+--  Generic code over a distinct scalar.
+twice: (item: type, apply: (value: item) -> (result: item), value: item)
+       -> (result: item) =
+    result = apply(apply(value))
+end twice
+
+negate: (x: q15) -> (result: q15) =
+    result = q15(-i16(x))
+end negate
+
+--  An erased receiver of a distinct type travels as its address.
+readable: type = concept (item: type)
+    read: (self: item) -> (value: i32)
+end readable
+
+read_token: (self: token) -> (value: i32) =
+    value = i32(u32(self))
+end read_token
+
+token is readable (read: read_token)
+
+--  Recursion through the transport.
+count_down: (x: q15, steps: i32) -> (result: q15) =
+    if steps == 0 then
+        result = x
+    else
+        result = count_down(q15(i16(x) - 1), steps - 1)
+    end if
+end count_down
+
+public main: () -> (code: i32) =
+    code = 42
+    half := q15(16384)
+    if i16(multiply(half, half)) <> 8192 then code = 1 end if
+    if u64(mix(word(40), ratio(2.0), flag(true), q15(-1))) <> 41 then code = 2 end if
+    if u64(mix(word(7), ratio(9.0), flag(false), q15(3))) <> 10 then code = 3 end if
+    swapped := swap((left: q15(5), right: word(9)))
+    if i16(swapped.left) <> 9 or u64(swapped.right) <> 5 then
+        code = 4
+    end if
+    good: q15 = checked(q15(12)) else (problem)
+        _ = problem
+        code = 5
+        return
+    end
+    if i16(good) <> 12 then code = 6 end if
+    bad: q15 = checked(q15(-3)) else (problem)
+        _ = problem
+        q15(77)
+    end
+    if i16(bad) <> 77 then code = 7 end if
+    mut counter := q15(4)
+    bump(counter)
+    if i16(counter) <> 5 then code = 8 end if
+    if not is_zero(word(0)) then code = 9 end if
+    callback: (value: q15) -> (result: q15) = negate
+    if i16(twice(callback, q15(300))) <> 300 then code = 10 end if
+    if i16(callback(q15(300))) <> -300 then code = 11 end if
+    held := token(42)
+    view: any readable = any(addr held)
+    if view.read() <> 42 then code = 12 end if
+    if i16(count_down(q15(100), 30)) <> 70 then code = 13 end if
+    mut values: [4]q15 = zeroed
+    for i in 0..<lenof values do
+        values[i] = multiply(q15(i16(i32(i) * 8192)), q15(16384))
+    end for
+    if i16(values[3]) <> 12288 then code = 14 end if
+end main

@@ -1,3 +1,4 @@
+with Landin.IR.Distinct_Scalars;
 with Landin.IR.Hoisting;
 with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
@@ -40,6 +41,8 @@ package body Landin.IR.Pipeline is
       Options : Landin.Optimization.Options;
       Report  : in out Landin.Build_Reports.Report) is
    begin
+      Landin.IR.Distinct_Scalars.Run_On_Verified
+        (Into, Facts, Options.Optimize);
       Landin.IR.Specialization.Run_On_Verified
         (Into, Facts, Options, Report);
       Landin.IR.Inlining.Run_On_Verified
