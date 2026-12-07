@@ -119,7 +119,9 @@ LANE_ROOT = HERE / 'lanes'
 #  The seconds `objdump -dr` may take over a program's object or image,
 #  and refine over a corpus program's compilation; compiler/tests/README.md
 #  states both, with SESSION_LIMIT and each lane's map.
-DISASSEMBLY_LIMIT = 120
+#  300 since D4398: the step is a host tool's, and slow runners took the
+#  largest unoptimised RV32 objects past 120.
+DISASSEMBLY_LIMIT = 300
 COMPILE_LIMIT = 60
 
 
