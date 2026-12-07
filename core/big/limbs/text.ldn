@@ -1,8 +1,10 @@
 --  Decimal and hexadecimal text of a natural number: digits written most
---  significant first into the caller's bytes, and digits read back into
---  the caller's limbs.  Decimal goes nine digits at a time, the most whole
---  digits below 2^32, and each step is one pass over the limbs, so the
---  work grows with the square of the length.
+--  significant first into the caller's bytes, and the limbs digits read
+--  back take.  `core/big` reads them, failing `text.invalid_number`, so
+--  that the limbs import no `core/text`, which imports them (D5060).
+--  Decimal goes nine digits at a time, the most whole digits below 2^32,
+--  and each step is one pass over the limbs, so the work grows with the
+--  square of the length.
 --
 --  On hosted targets a number of `convert_from` limbs or more is written
 --  by halves instead: divided by 10^(9 2^j), the power with the most
@@ -15,7 +17,6 @@
 
 import core/bits
 import core/panic
-import core/text
 
 nine_digits: u32 = 1000000000
 
@@ -32,13 +33,13 @@ public hex_length: (count: usize) -> (bytes: usize) =
     bytes = 8 * count + 1
 end hex_length
 
---- The limbs `read_decimal` may write for `count` digits: one for every
+--- The limbs `big.read_decimal` may write for `count` digits: one for every
 --- nine, since nine digits are below 2^32, and one more.
 public decimal_limbs: (count: usize) -> (slots: usize) =
     slots = count / 9 + 1
 end decimal_limbs
 
---- The limbs `read_hex` may write for `count` digits: one for every
+--- The limbs `big.read_hex` may write for `count` digits: one for every
 --- eight, and one more.
 public hex_limbs: (count: usize) -> (slots: usize) =
     slots = count / 8 + 1
@@ -346,81 +347,3 @@ public write_hex: (into: []mut u8, value: []u32) -> (count: usize) =
         digits = 8
     end while
 end write_hex
-
---- Read nonempty ASCII decimal digits into `into`, the least significant
---- limb first, and return how many limbs the number takes, high zeros
---- left out.  `into` is at least `decimal_limbs(lenof digits)` limbs, and
---- its limbs past the count hold nothing promised.  Refuses an empty slice,
---- a sign and any byte but a digit with `text.invalid_number`, having
---- written nothing it promises.
-public read_decimal: (into: []mut u32, digits: []u8)
-                     -> (count: usize) ! text.invalid_number =
-    panic.require(lenof into >= decimal_limbs(lenof digits))
-    fail text.invalid_number when lenof digits == 0
-    for byte in digits do
-        fail text.invalid_number when byte < u8('0') or byte > u8('9')
-    end for
-    count = 0
-    mut at: usize = 0
-    --  The first chunk is what is left over above whole nines.
-    mut take: usize = lenof digits % 9
-    if take == 0 then take = 9 end if
-    while at < lenof digits do
-        mut chunk: u32 = 0
-        mut scale: u32 = 1
-        for byte in digits[at..<at + take] do
-            chunk = chunk * 10 + u32(byte - u8('0'))
-            scale = scale * 10
-        end for
-        high: u32 = multiply_limb(into[0..<count], into[0..<count], scale)
-        if high <> 0 then
-            into[count] = high
-            inc count
-        end if
-        carry: u32 = add_limb(into[0..<count], into[0..<count], chunk)
-        if carry <> 0 then
-            into[count] = carry
-            inc count
-        end if
-        at = at + take
-        take = 9
-    end while
-end read_decimal
-
---- Read nonempty ASCII hexadecimal digits, of either case, into `into`,
---- as `read_decimal` reads decimal ones: `into` is at least
---- `hex_limbs(lenof digits)` limbs, and anything but a hexadecimal digit
---- is `text.invalid_number`.
-public read_hex: (into: []mut u32, digits: []u8)
-                 -> (count: usize) ! text.invalid_number =
-    panic.require(lenof into >= hex_limbs(lenof digits))
-    fail text.invalid_number when lenof digits == 0
-    for byte in digits do
-        fail text.invalid_number when hex_value(byte) > 15
-    end for
-    mut length: usize = 0
-    mut at: usize = lenof digits
-    while at > 0 do
-        start: usize = if at >= 8 then at - 8 else 0 end if
-        mut limb: u32 = 0
-        for byte in digits[start..<at] do
-            limb = (limb << 4) | hex_value(byte)
-        end for
-        into[length] = limb
-        inc length
-        at = start
-    end while
-    count = significant(into[0..<length])
-end read_hex
-
---  A hexadecimal digit's value, or 16 for any other byte.
-hex_value: (byte: u8) -> (value: u32) =
-    value = 16
-    if byte >= u8('0') and byte <= u8('9') then
-        value = u32(byte - u8('0'))
-    elsif byte >= u8('a') and byte <= u8('f') then
-        value = u32(byte - u8('a')) + 10
-    elsif byte >= u8('A') and byte <= u8('F') then
-        value = u32(byte - u8('A')) + 10
-    end if
-end hex_value

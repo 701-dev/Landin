@@ -3379,7 +3379,11 @@ file does not. A call of a removed `words` routine, `failure.words`,
 `[]u8(compiler.summary(...))` over the same argument (D4280). An import
 of the removed `core/failure` is refused too: the fix drops it when the
 file uses only `failure.words`, and a file that names `failure.reason`
-gets no fix, since the program must name the set it means. Separately, a
+gets no fix, since the program must name the set it means. A call of
+`limbs.read_decimal` or `limbs.read_hex` becomes `big.read_decimal` or
+`big.read_hex` (D5061): the readers moved up to `core/big`, so that no
+`core` module is in an import cycle, and the fix imports `core/big` if the
+file does not. Separately, a
 pointer union refused at the
 application of a parameterized alias (D1659) names the template's union
 beside the application (D2181).

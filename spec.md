@@ -50983,6 +50983,30 @@ became `negative/library-words-removed`. The rest stands.
 
 **Pinned by** `negative/strings-modules-moved`, where an import of each of the four old paths and a submodule's is refused naming its new one and the fix writes each; `scripts/tests/test_library_roots.py`, which reads the fifth row; `check.py`'s check that no `core` module imports a subject namespace; and each generator's `--check` against its pinned input.
 
+### D5060 — No `core` module is in an import cycle or reaches half of `core`
+
+**From** D4238, D4280, and the maintainer's choice of 2026-12-07 between refusing cycles and the reach, the reach alone, or no check.
+
+**The discrepancy:** The R24 phase's rule is that everything may import a `core` module and no `core` module imports everything else, and its gate asks that a check hold it. Only D4340's check held anything: that no `core` module imports a subject namespace. `core/failure`, the hub D4280 removed, would have passed it, since it was in no cycle and imported no subject; its imports, followed, reached nearly the whole of `core`. Mutual imports are legal, so whether a cycle among `core` modules breaks the rule was a choice about the rule, and the one cycle, `core/text` with `core/big/limbs`, was its test.
+
+**Chosen:** `check.py` refuses an import cycle among the modules of `core`, a submodule such as `core/big/limbs` being a module of its own, at the import that closes it, naming the modules it runs through; and a `core` module whose imports, every one followed, reach half of `core`'s modules or more, at the import that takes its reach to that bound, naming the count. The reach counts the other modules a module's imports reach, and the bound is half of all of `core`'s, rounded up: with 32 modules, a module may reach 15 others, and the largest reach when the check was added was `core/io/fake`'s, 12. The one cycle is broken by D5061.
+
+**The alternatives:** refusing only the reach, leaving the cycle as legal mutual imports, which the maintainer declined as the bottom importing upwards that the phase set out to remove; and no check, reading the gate as met by D4280, which the gate's words do not allow.
+
+**Pinned by** `check.py`'s `check_core_reaches_no_rest` on the tree, and the controls `CoreReachesNoRest` in `scripts/tests/test_check_controls.py`, which pass layered modules and refuse a cycle and a reach of half of `core`, each named where it is written.
+
+### D5061 — The readers of digits into limbs are `core/big`'s
+
+**From** D5060, D2129 and D4239.
+
+**The discrepancy:** `core/text` imports `core/big/limbs` to read and write floats and decimals exactly, and `core/big/limbs` imported `core/text` for one thing: `limbs.read_decimal` and `limbs.read_hex` fail with `text.invalid_number`. That made the one cycle among `core` modules, which D5060 refuses.
+
+**Chosen:** the two readers move up into `core/big`, beside `big.parse_decimal` and `big.parse_hex`, which call them, as `big.read_decimal` and `big.read_hex`, unchanged: they read into limbs of `core/big/limbs` the caller supplies, allocate nothing and fail `text.invalid_number`. `limbs.decimal_limbs` and `limbs.hex_limbs`, the lengths they need, stay with the limbs, which import no `core/text`. Each old name is a row of D2129's table, so `limbs.read_decimal` is refused with L0696 naming `big.read_decimal`, and `refine fix` writes the new name and imports `core/big` where the file does not.
+
+**The alternatives:** a failure atom of `core/big/limbs`' own, which would give one failure two atoms for a caller to name; and moving the readers into `core/text`, which holds no limb arithmetic and would make the text module the one place a firmware program reads a big number from.
+
+**Pinned by** `negative/library-name-removed-limbs-readers`, where both old names are refused naming their new ones and the fix writes both; and `runtime/big-limbs`, which reads every number of its table back through `big.read_decimal` and `big.read_hex` and checks their refusals, on the hosted targets and the Cortex-M and RV32 corpus lanes.
+
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 
 **The tour said** nothing; R13's conventions (D268-D271) fix parameter names but no order, and "subject first" appears only in D945.
