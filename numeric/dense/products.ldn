@@ -47,8 +47,9 @@ end register_columns
 --  by `column_block`.  For f64, `a`'s block is 256 KiB, half a Zen 2
 --  core's second-level cache, and `b`'s panel 2 MiB.  A block of `a` is
 --  a whole number of the kernel's slivers, since the last one is packed
---  to the kernel's full height: `rows_block` rounds `row_block` down to
---  one.
+--  to the kernel's full height and would otherwise run into `b`'s panel:
+--  `rows_block` is `row_block` rounded down to a multiple of the
+--  kernel's rows.
 row_block: usize = 128
 depth_block: usize = 256
 column_block: usize = 1024
