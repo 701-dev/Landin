@@ -1570,7 +1570,7 @@ its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
 instructions for 1,000,000 steps by `perf record`, and the call's
 set-up in `advance` a few more each pair, where the frame-routed float
-stores SR-1978 records are about 8%. D2551 left a builtin open for when a
+stores `SR-1978` records are about 8%. D2551 left a builtin open for when a
 measurement shows the block's cost. Scheduled by R16.45's close at the
 roadmap manager's request, as the largest measured cost among the open
 rows on the benchmark ports. Exit evidence: a square root in a hot loop
@@ -1738,7 +1738,7 @@ rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 Status: complete
 Depends on: R16.10
 
-SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
+`SR-1978`'s scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
 `products.ldn` stores each element it loads from the packed operands to
 its frame slot though nothing reads it there, and writes a product to a
 frame temporary and adds from it, about twelve needless stores and loads
@@ -8517,7 +8517,7 @@ fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
 where the scalar one takes 0.325 s. A shape's `row_block` must be a
 multiple of its `register_rows`, or the unchecked packing writes past its
 block and the product is silently wrong, as a 12-row shape with a block
-of 128 was; the item derives the one from the other. It takes SR-1978,
+of 128 was; the item derives the one from the other. It takes `SR-1978`,
 the vector instructions the product still lacks.
 
 Exit evidence: Q-766's routines with fixtures comparing them with their
@@ -8567,7 +8567,11 @@ which then needs its lanewise form, and could take OpenBLAS's 12 by 4
 shape at `x86-64-v3`, its twelve sums, three loads and a broadcast fitting
 AVX2's sixteen registers once no product is held apart, which R16's round
 measured at 1.15 times OpenBLAS's time; the product's recorded outputs and
-`numeric/optimize`'s counts would then be recorded again.
+`numeric/optimize`'s counts would then be recorded again. `SR-1978` is
+settled: the product uses the level's vector instructions, measured with
+`scripts/dense_timing.py` against OpenBLAS; its fused half is R22.99's,
+planned on Q-885's answer, with Q-905 asking what the fused product may
+cost where there is no fused instruction.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
@@ -8602,6 +8606,40 @@ Exit evidence: `big-multiply`, `big-divide`, `big-power-modulo` and
 unchanged against `scripts/big_oracle.py` with records at odd lengths, the
 `core/big` fixtures fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
+
+### R22.99 — `numeric/dense`'s product fused on every target alike
+
+Status: planned
+Depends on: R22.80
+
+Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
+for all targets alike". R22.97's product keeps its sums in arrays of the
+level's vector registers and adds each product rounded, the scalar
+kernel's bits everywhere; fused, each step is one rounding, so the
+product's bits change once and must then be the same on every target and
+level and with `library_kernels` false. The item adds a lanewise fused
+multiply-add to the IR, which `math.fma_each` lowers to where the level
+has the instruction (`vfmadd231pd` and `vfmadd231ps` from `x86-64-v3`,
+`fmla` on arm64), the scalar `fma` lane by lane elsewhere; writes the
+kernel's step as `fma_each` and the scalar kernel's as `math.fma`, so the
+switch keeps the bits; and takes OpenBLAS's 12 by 4 block at `x86-64-v3`,
+twelve sums, two loads and a broadcast in AVX2's sixteen registers once no
+product is held apart, which R16's round measured at 1.15 times
+OpenBLAS's time. Where there is no fused instruction the result must
+still be the fused one: at the x86-64 baseline, the default level, an
+exact emulation in SSE2, Dekker's product and a correctly rounded sum two
+lanes at a time, and on the firmware targets `core/math`'s software
+`fma`. R22.97 measured `fma_each` through the software `fma` at 120 times
+the instructions of an unfused multiply-add on `[2]f64`, so what the
+baseline then costs is Q-905's.
+
+Exit evidence: `math.fma_each` and the product's fixtures comparing every
+target's fused bits with one record, the scalar kernel's among them;
+`dense-multiply-f64` and `-f32` measured lower than R22.97's at
+`x86-64-v3` and on arm64, and at the baseline as Q-905's answer says;
+`numeric/optimize`'s counts and `measure-library-linalg`'s output
+recorded again once, for every target; the firmware corpora within their
+flash and time limits; and no other workload over its own.
 
 ### The library's continuous items
 
