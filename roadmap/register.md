@@ -79,7 +79,6 @@ Open:
 | [Q-880 — Do `numeric/dense`'s public triangular solves take a scratch, to solve by blocks?](questions/Q-880.md) | the four public solves keep their signatures and substitute a column at a time; only the factorization solves by blocks. | nothing in R22.95; option 2 would be an item of its own. |
 | [Q-885 — May a library kernel in assembly give results whose last bits depend on the target?](questions/Q-885.md) | the blocks compute exactly what the ordinary loop computes, and a product's bits are the same on every target, at every level and with the blocks switched off. | R22.96's arm64 gain, which its exit evidence asks for and the default cannot give; on option 2 arm64 gains a fused NEON block and x86-64 fused AVX2 ones, with their fixtures' tables recorded for each target or built with the blocks off. The answer also bears on how R22.97 writes the product on vector arrays. |
 | [Q-890 — Do `numeric/dense`'s symmetric rank-k updates take a scratch, to update by blocks?](questions/Q-890.md) | both signatures stay as they are and the updates stay unblocked. | nothing in R22.94; option 2 or 3 would be an item of its own. |
-| [Q-935 — R22.98's word kernels no longer pay: close it, or keep it for `big-gcd`?](questions/Q-935.md) | R22.98 does no more work; its branch holds only this question and its plan, until you choose. | all of R22.98's implementation. |
 
 Answered:
 
@@ -197,3 +196,4 @@ Answered:
 - [Q-911 — Does `core/line`, a serial line's settings, stay in `core/*`?](questions/Q-911.md)
 - [Q-912 — Does `core/diag`, the log of positioned notes, stay in `core/*`?](questions/Q-912.md)
 - [Q-913 — What check holds that no `core` module imports every other?](questions/Q-913.md)
+- [Q-935 — R22.98's word kernels no longer pay: close it, or keep it for `big-gcd`?](questions/Q-935.md)

@@ -8529,7 +8529,7 @@ R22.96's blocks removed; and no other workload over its own.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. Every `core/big` multiple but the
@@ -8559,6 +8559,25 @@ Exit evidence: `big-multiply`, `big-divide`, `big-power-modulo` and
 unchanged against `scripts/big_oracle.py` with records at odd lengths, the
 `core/big` fixtures fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
+
+Done: on hosted x86-64 and arm64 Lehmer's steps in `big.gcd` read two
+limbs at a time as one 64-bit word and multiply it by the cofactor with
+the high product, the carries as `adc $0` and `cinc`; the limb kernels
+stay a limb at a time (D5100). Q-935 chose that split once the kernels
+were measured: on R16.65's and R22.92's base, word kernels in `limbs`
+made `big-multiply`, `big-divide` and `big-power-modulo` slower on
+x86-64, 77 M to 88 M, 63 M to 72 M and 218 M to 280 M cycles for 30
+operations, since their rows are 24 to 48 limbs and a word path's set-up
+outweighs its loop there; a hand-written `mul` and `adc` loop bounds what
+a backend could add at 3% to 6%. `big-gcd`: x86-64 3.04 M to 2.55 M
+instructions an operation and 25% fewer cycles (perf, a loaded
+host); arm64, timed on a Cortex-X925 core by `library_costs.py`'s
+protocol, 227 µs to 150 µs an operation, 34% less. Every other
+workload's instructions are unchanged, since nothing else calls the new
+routines. `runtime/big-integer-gcd` gains records of 13 to 17 limbs, odd
+and even, from `scripts/big_oracle.py`; on Cortex-M0, whose gcd is
+D4152's division, it is 17,632 bytes at `size/auto`, 100 more.
+
 
 ### The library's continuous items
 
