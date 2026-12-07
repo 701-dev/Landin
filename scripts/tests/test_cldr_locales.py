@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""core/locale's locales are the pinned CLDR release's own.
+"""strings/locale's locales are the pinned CLDR release's own.
 
 scripts/cldr_locales.py reads CLDR out of a pinned cldr-common zip and
-writes core/locale/locales.ldn and the locale-* fixtures' programs.  These
+writes strings/locale/locales.ldn and the locale-* fixtures' programs.  These
 cases run it on a small repository of their own, so what it reads, how it
 inherits and what it refuses are held without the 37 MB archive; and they
 hold the checked-in locales.ldn to the pin.  When the pinned archive is in

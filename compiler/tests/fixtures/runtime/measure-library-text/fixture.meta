@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the library's text part measured: core/text's search, split, replace and number parsing and writing, core/unicode's normalization, case mapping and segmentation, core/encoding's UTF-16 and legacy decoders, core/regex compiling and searching logs and DNA, and core/locale's German numbers, each over input made by splitmix64, printing one checksum per operation at its small size; with arguments OP REPS it times one at its stated size against compiler/tests/measure/library/text.cc
+summary: the library's text part measured: core/text's search, split, replace and number parsing and writing, strings/unicode's normalization, case mapping and segmentation, strings/encoding's UTF-16 and legacy decoders, strings/regex compiling and searching logs and DNA, and strings/locale's German numbers, each over input made by splitmix64, printing one checksum per operation at its small size; with arguments OP REPS it times one at its stated size against compiler/tests/measure/library/text.cc
 program: main.ldn
 root: ../../../../..
 run_expect: output.txt

@@ -1,0 +1,10 @@
+class: negative
+summary: an import of each module of Unicode, encodings, locales and patterns under its old core path, a submodule's included, is refused naming its strings path, and the fix writes that path
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696, L0696, L0696, L0696, L0696
+fixed: main.fixed
+constructs: 1420, 1480
+targets: linux-x86-64
+expect: expected.txt

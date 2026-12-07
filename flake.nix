@@ -778,6 +778,7 @@
               #  compiler/ada, so the source tree is two levels up.
               mkdir -p "$out/lib/landin"
               cp -R ../../core ../../hosted ../../platform ../../numeric \
+                ../../strings \
                 "$out/lib/landin/"
               #  D1240: the texts `refine explain` reads for a construct
               #  or a decision, in the library with the modules.

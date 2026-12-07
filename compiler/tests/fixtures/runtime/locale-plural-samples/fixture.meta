@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: every integer and decimal sample CLDR 49 lists under each cardinal plural rule of the generated locales' languages, written with as many places as the sample shows, is in the category core/locale's reading of the rule gives it, other included
+summary: every integer and decimal sample CLDR 49 lists under each cardinal plural rule of the generated locales' languages, written with as many places as the sample shows, is in the category strings/locale's reading of the rule gives it, other included
 program: main.ldn
 root: ../../../../..
 status: 42

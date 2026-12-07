@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/encoding's Shift_JIS decoder gives every one- and two-byte input the Encoding Standard's text, and its encoder every scalar the standard's bytes, by digest; firmware walks every Nth
+summary: strings/encoding's Shift_JIS decoder gives every one- and two-byte input the Encoding Standard's text, and its encoder every scalar the standard's bytes, by digest; firmware walks every Nth
 program: main.ldn
 root: ../../../../..
 status: 42

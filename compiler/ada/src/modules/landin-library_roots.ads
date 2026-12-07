@@ -14,7 +14,7 @@ package Landin.Library_Roots is
 
    --  Where a root's modules are available.
    --  Everywhere: every target, freestanding included: `core`, and a
-   --  subject namespace (D4238), `numeric` the first (D4340).
+   --  subject namespace (D4238): `numeric` (D4340) and `strings` (D4800).
    --  Hosted: a target with a hosted system (D267).  Scoped: each module
    --  where Landin.Modules.Availability scopes it, and nowhere when it is
    --  not scoped (D1022).
@@ -29,6 +29,7 @@ package Landin.Library_Roots is
    Hosted_Name   : aliased constant String := "hosted";
    Platform_Name : aliased constant String := "platform";
    Numeric_Name  : aliased constant String := "numeric";
+   Strings_Name  : aliased constant String := "strings";
 
    --  The table, in the order the loader lists the roots and a message
    --  names them.  `scripts/library_roots.py` reads its rows from this
@@ -37,7 +38,8 @@ package Landin.Library_Roots is
      [(Core_Name'Access,     Everywhere),
       (Hosted_Name'Access,   Hosted),
       (Platform_Name'Access, Scoped),
-      (Numeric_Name'Access,  Everywhere)];
+      (Numeric_Name'Access,  Everywhere),
+      (Strings_Name'Access,  Everywhere)];
 
    subtype Root_Index is Positive range Rows'First .. Rows'Last;
 
@@ -55,9 +57,9 @@ package Landin.Library_Roots is
    function Is_Library_Path (Logical : String) return Boolean
      is (Root_Of (Logical) /= 0);
 
-   --  The roots' names as prose joins them: "core, hosted, platform and
-   --  numeric", or with Conjunction "or", "core, hosted, platform or
-   --  numeric".
+   --  The roots' names as prose joins them: "core, hosted, platform,
+   --  numeric and strings", or with Conjunction "or", "core, hosted,
+   --  platform, numeric or strings".
    function Listed (Conjunction : String := "and") return String;
 
 end Landin.Library_Roots;

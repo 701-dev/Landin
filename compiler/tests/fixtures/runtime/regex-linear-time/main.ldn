@@ -1,4 +1,4 @@
---  core/regex's searches take time linear in the text on patterns that
+--  strings/regex's searches take time linear in the text on patterns that
 --  make a backtracking engine take exponential time, or a DFA exponential
 --  space: each is searched over a text and over one twice as long, each
 --  time freshly compiled, and the work the second search does is at most
@@ -9,7 +9,7 @@
 --  Cortex-M0 profile.
 
 import core/arena
-import core/regex
+import strings/regex
 import core/text
 
 --  Firmware's texts are shorter, so that an emulator's session holds the

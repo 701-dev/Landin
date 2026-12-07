@@ -1,9 +1,9 @@
 --  The locale the host's user prefers on Windows, the user's default
 --  locale name, which is never empty: it reads as a BCP 47 identifier
---  whose language core/locale's `choose` reads, a letter first and only
+--  whose language strings/locale's `choose` reads, a letter first and only
 --  letters, digits and hyphens after it; a store too short for it is
 --  refused.
-import core/locale
+import strings/locale
 import core/mem
 import core/text
 import hosted/system

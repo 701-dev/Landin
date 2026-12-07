@@ -1,6 +1,6 @@
 --  Comparing without case by full folding, a scalar at a time: equality,
 --  a prefix and a suffix, each ending only where a scalar does.
-import core/unicode
+import strings/unicode
 
 --  Equality without case, and its prefix and suffix forms.
 caseless: () -> (yes: bool) =

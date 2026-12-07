@@ -15,7 +15,7 @@
 --  A number is written by a `number` value, which a template's `{}`
 --  takes as `text.formattable` evidence (D3257): its width, precision,
 --  `+`, `0` and `e` apply as they do to an `f64`, in the locale's digits
---  and symbols.  `core/unicode`'s `_in` routines take a locale to map
+--  and symbols.  `strings/unicode`'s `_in` routines take a locale to map
 --  and compare case as Turkish, Azerbaijani and Lithuanian do (D3258).
 --  Nothing is allocated, and a routine that writes appends whole or not
 --  at all.
