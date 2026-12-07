@@ -106,8 +106,8 @@ package body Landin.IR.Vector_Slots is
             end Reaches_Vector;
 
             --  The whole copy V between an address and a vector slot,
-            --  in either direction: Q-766's load and store of an array
-            --  through a view of a slice.
+            --  in either direction: core/mem's load and store of an
+            --  array through a view of a slice (D4982).
             function Indirect_Vector_Copy (Code : Instruction) return Boolean
               is (Code.Op = Copy_Array
                   and then Code.Variant_Case = 0
