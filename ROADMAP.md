@@ -8335,7 +8335,7 @@ substitution, 18% of `dense-lu-solve-f64`, is a checked loop;
 
 ### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-767's default, after the
@@ -8365,6 +8365,33 @@ with `scripts/dense_timing.py`; the `dense-blas-level-3-*` and
 `dense-lapack-*` fixtures passing at `x86-64-v1` and `x86-64-v3`, on arm64
 and on the targets that keep the ordinary kernel; and no other workload
 over its own.
+
+Done: Q-767 answered, its option 2 with a switch beside it, as D4900:
+eight depth steps of the product's 4 by 2 kernel as one straight-line
+`assembler.block` for each x86-64 level, SSE2 at the baseline and AVX's
+32-byte registers from `x86-64-v3`, in `kernel_blocks` beside the
+unchanged `kernel` and taken from a depth of 32, and the library's build
+option `assembly_kernels`, whose `--option=assembly_kernels=false` builds
+the ordinary loop alone. The round's prototype, partial sums and fused
+multiply-adds, changed results' last bits per target, and
+`runtime/optimize-least-squares`, `-narrow` and `-differences`, which hold
+every target to one count of evaluations, failed with it; the blocks keep
+the loop's arithmetic exactly, every product rounded before its add, so
+every recorded output stands, and Q-885 asks whether a kernel may trade
+those bits for speed. On a CCX33 the `f64` product at n=1000 took 0.157 s
+with the blocks and 0.195 s without at the baseline, 0.136 s and 0.198 s
+at `x86-64-v3`, OpenBLAS 0.039 s; `dense-multiply-f64` 0.83 and 0.73 of
+its time without them, `-f32` 0.70 at both, LU, Cholesky and QR 0.90 to
+0.96, and no operation of `linalg` or `methods` over its own once the
+general eigenvalues, 1.03 to 1.05 with the blocks at every depth, had the
+least depth of 32. On arm64 NEON's exact block was no faster than the
+loop, 0.122 s against 0.116 s on a Cortex-X925, and is left out, so
+arm64's gain this item's evidence asks for waits on Q-885's answer or on
+R22.97. `library_costs.py` and `dense_timing.py` gained `--level` and
+`--option`, recorded in their results; the level 3 BLAS fixtures run at
+`x86-64-v3` too, and `fixture execution/the library's assembly kernels
+can be switched off` holds the switch to removing the blocks and runs the
+program without them.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 

@@ -74,9 +74,9 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-767 — May the library carry kernels in assembly for one target and level?](questions/Q-767.md) | straight-line blocks for one target and level are allowed in the library as an interim beside the ordinary Landin kernel, selected by `fixed if`, both forms run by the fixtures, and removed once the ordinary form's code is measured within a stated margin; no callable assembly routine is added to the language. | R22.96, which writes `numeric/dense`'s kernel as such blocks; with option 3 a language item for callable assembly routines and a `core/big` item on it. |
 | [Q-865 — Which item takes the parts of SR-2756 that R16.66 left?](questions/Q-865.md) | the row stays open with what R16.66 met written into it, one over the cap, until the batch that takes R16.66 brings the count under it by another member's settled row or by scheduling this one. | `python3 check.py`'s cap check on R16.66's branch, until the count is brought under the cap. |
 | [Q-880 — Do `numeric/dense`'s public triangular solves take a scratch, to solve by blocks?](questions/Q-880.md) | the four public solves keep their signatures and substitute a column at a time; only the factorization solves by blocks. | nothing in R22.95; option 2 would be an item of its own. |
+| [Q-885 — May a library kernel in assembly give results whose last bits depend on the target?](questions/Q-885.md) | the blocks compute exactly what the ordinary loop computes, and a product's bits are the same on every target, at every level and with the blocks switched off. | R22.96's arm64 gain, which its exit evidence asks for and the default cannot give; on option 2 arm64 gains a fused NEON block and x86-64 fused AVX2 ones, with their fixtures' tables recorded for each target or built with the blocks off. The answer also bears on how R22.97 writes the product on vector arrays. |
 | [Q-890 — Do `numeric/dense`'s symmetric rank-k updates take a scratch, to update by blocks?](questions/Q-890.md) | both signatures stay as they are and the updates stay unblocked. | nothing in R22.94; option 2 or 3 would be an item of its own. |
 
 Answered:
@@ -187,6 +187,7 @@ Answered:
 - [Q-750 — How small a measured gain does R16 still plan an item for?](questions/Q-750.md)
 - [Q-765 — Does Landin get vector instructions from the backends alone, or also by an explicit form?](questions/Q-765.md)
 - [Q-766 — What does explicit vector code add to the arrays D240 made Landin's vector type?](questions/Q-766.md)
+- [Q-767 — May the library carry kernels in assembly for one target and level?](questions/Q-767.md)
 - [Q-768 — Does `numeric/dense` use several threads?](questions/Q-768.md)
 - [Q-805 — Raise the RV32 lanes' object-disassembly limit, or make the step cheaper?](questions/Q-805.md)
 - [Q-835 — Does R16.65 close with four small instruction increases on x86-64 at speed?](questions/Q-835.md)

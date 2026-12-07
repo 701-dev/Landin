@@ -429,7 +429,13 @@ a fresh copy pinned to one core and the two programs interleaved; R is
 chosen from Landin's own runs, grown until a run's difference from `OP 0`
 stands out of the setup's noise and then sized so that a run takes about
 0.3 s, and both sides run the same R (D4058); `--reps R` fixes R instead,
-so that a tree before a change and the tree after it are timed at one R. The references are msun's routines as
+so that a tree before a change and the tree after it are timed at one R.
+`--level LEVEL` builds the Landin programs at a CPU feature level rather
+than refine's baseline, and `--option NAME=VALUE` overrides a build option
+for them, `assembly_kernels=false` for the library's ordinary code without
+its interim assembly kernels (D4900); both are recorded in the run's
+`results.json` and named in its report, so a level's gain is measured as
+the baseline's is. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,

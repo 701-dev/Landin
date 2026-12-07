@@ -152,6 +152,44 @@ took 0.36 of its time on x86-64, 4,224 µs to 1,540, 18.3 times GMP's
 6.3; every other operation of the part was within 3 per cent of its own,
 and every run's results agreed with the reference's.
 
+## `numeric/dense`'s kernel blocks, 2026-12-06
+
+The `linalg` and `methods` parts were timed with `numeric/dense`'s kernel
+blocks (D4900) and, by the same protocol in the same run, with
+`--option=assembly_kernels=false`, the same tree's ordinary loop: on a
+rented CCX33 (EPYC Milan) at the baseline and at `x86-64-v3`, and on the
+arm64 workstation's Cortex-X925 at its default level, where the block was
+NEON's, since left out. The runs are kept under
+`library-runs/2026-12-06-x86-64/` and `-arm64/`, one file for each level
+and setting, as `library_costs.py run --level --option` records them.
+Each operation's time with the blocks over its time without:
+
+| operation | x86-64 baseline | x86-64 `x86-64-v3` | × x86-64, 5 Dec | × baseline, 6 Dec | × `x86-64-v3`, 6 Dec |
+|---|---:|---:|---:|---:|---:|
+| `dense-multiply-f64` | 0.83 | 0.73 | 5.26 | 4.34 | 3.98 |
+| `dense-multiply-f32` | 0.70 | 0.70 | 9.62 | 7.03 | 7.01 |
+| `dense-lu-solve-f64` | 0.95 | 0.93 | 6.69 | 5.95 | 5.70 |
+| `dense-lu-solve-f32` | 0.91 | 0.92 | 11.73 | 10.15 | 10.04 |
+| `dense-cholesky-f64` | 0.91 | 0.90 | 10.26 | 5.83 | 4.94 |
+| `dense-qr-f64` | 0.92 | 0.96 | 4.87 | 4.16 | 4.72 |
+| `dense-least-squares-f64` | 0.96 | 0.97 | 4.84 | 3.46 | 4.38 |
+| `dense-symmetric-eigenvalues-f64` | 0.96 | 0.97 | 4.01 | 3.28 | 3.66 |
+| `dense-symmetric-eigen-f64` | 0.97 | 0.97 | 4.72 | 4.27 | 4.42 |
+| `dense-eigenvalues-f64` | 0.96 | 1.00 | 3.91 | 3.03 | 3.16 |
+| `dense-singular-values-f64` | 0.98 | 0.99 | 8.58 | 4.92 | 5.51 |
+| `filter-fir-f64` | 0.80 | — | | | |
+
+The operations that never reach the kernel moved by up to 4 per cent
+either way between the two runs, together, which is the runs' drift;
+`pde-grid-diffusion-f64`, 1.05 in the first, was 1.00 and 1.04 timed
+again with eleven runs a side. The general eigenvalues, 1.03 to 1.05
+with the blocks taken at every depth of eight or more, are within it
+since the blocks wait for a depth of 32. The multiples moved since 5 December
+by the blocks and by what main merged in between, which took Cholesky's
+and the singular values' furthest. On arm64 the exact NEON block took
+`dense-multiply-f64` to 1.04 and `-f32` to 0.97 of the loop's time,
+which is why it is not kept.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down. The
