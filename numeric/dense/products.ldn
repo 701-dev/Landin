@@ -262,8 +262,42 @@ kernel_lanes: (item: type is math.floating, fixed lanes: usize,
             q += 2
         end while
     end unchecked
-    --  The sums are copied out before the first call, which no vector
-    --  register outlives, so that the loop keeps them in registers.
+    if height == 2 * lanes and width == 4 and c.row_step == 1 then
+        --  A whole block of a matrix stored by columns: each array of
+        --  sums is added to its column whole, from the registers.
+        mut at := row + column * c.column_step
+        mut old := mem.load_each(item: item, n: lanes, source: c.values, at: at)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at,
+                       value: old + s00 * alpha)
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
+                       value: old + s10 * alpha)
+        at += c.column_step
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at,
+                       value: old + s01 * alpha)
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
+                       value: old + s11 * alpha)
+        at += c.column_step
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at,
+                       value: old + s02 * alpha)
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
+                       value: old + s12 * alpha)
+        at += c.column_step
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at,
+                       value: old + s03 * alpha)
+        old = mem.load_each(item: item, n: lanes, source: c.values, at: at + lanes)
+        mem.store_each(item: item, n: lanes, into: c.values, at: at + lanes,
+                       value: old + s13 * alpha)
+        return
+    end if
+    --  A block at an edge, or of a matrix stored by rows: the sums are
+    --  copied out before the first call, which no vector register
+    --  outlives, so that the loop keeps them in registers.
     t00 := s00
     t10 := s10
     t01 := s01
