@@ -11,7 +11,9 @@
 --  decomposition with partial pivoting", SIAM J. Matrix Anal. Appl. 18
 --  (1997), which halves the panel's columns so most of its work is a
 --  matrix product too, and the rest of the matrix is updated by one
---  triangular solve and one `dense.multiply`, where the time goes.
+--  triangular solve and one `dense.multiply`, where the time goes.  The
+--  triangular solve is blocked as well, its rows below each diagonal
+--  block of `substitution_block` updated by `dense.multiply`.
 --  Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed.
 --  (2002), ch. 9 and §14.3, gives the errors these meet and the inverse's
 --  method.
@@ -128,7 +130,7 @@ factor_panel: (item: type is math.floating, a: matrix(item), pivots: []mut usize
     end if
     swap_rows(right_half, pivots, 0, n1)
     a12 := block(a, 0, n1, n1, n2)
-    solve_triangular(a12, left, item(1), block(a, 0, 0, n1, n1), lower, unit)
+    solve_lower_by_blocks(a12, block(a, 0, 0, n1, n1), unit, scratch)
     a22 := block(a, n1, n1, m - n1, n2)
     multiply(a22, item(-1), block(a, n1, 0, m - n1, n1), a12, item(1), scratch)
     if factor_panel(a22, pivots[n1..<n], scratch) then
@@ -139,6 +141,39 @@ factor_panel: (item: type is math.floating, a: matrix(item), pivots: []mut usize
     end for
     swap_rows(left_half, pivots, n1, n)
 end factor_panel
+
+--  The rows of the diagonal blocks `solve_lower_by_blocks` cuts `L`
+--  into, chosen by counting instructions at n = 256: 8 and 32 cost 3%
+--  and 4% more than 16.
+substitution_block: usize = 16
+
+--  `B ← L⁻¹·B` for a lower triangular `L`, its diagonal as `diagonal`
+--  says, as `dense.solve_triangular` does on the left with `alpha` 1,
+--  by diagonal blocks of `substitution_block` rows: each block of rows
+--  of `B` is solved by substitution against its diagonal block, and the
+--  rows below it are updated through `dense.multiply` with `scratch` as
+--  its packing.  Substitution reads `L` along its rows, a column's
+--  length apart when `L` is laid out by columns, at about ten
+--  instructions a multiply-add; the product packs those rows once a
+--  block.  `b` must not overlap `l` or `scratch`.
+solve_lower_by_blocks: (item: type is math.floating, b: matrix(item),
+                        l: matrix(item), diagonal: diagonal_kind,
+                        scratch: []mut item) -> none =
+    n := l.rows
+    columns := b.columns
+    mut j: usize = 0
+    while j < n do
+        jb := lesser(substitution_block, n - j)
+        solved := block(b, j, 0, jb, columns)
+        solve_triangular(solved, left, item(1), block(l, j, j, jb, jb), lower, diagonal)
+        below := j + jb
+        if below < n then
+            multiply(block(b, below, 0, n - below, columns), item(-1),
+                     block(l, below, j, n - below, jb), solved, item(1), scratch)
+        end if
+        j = below
+    end while
+end solve_lower_by_blocks
 
 --- How many elements of scratch `dense.factor_lu` is fastest with for
 --- a matrix of `rows` by `columns`: what its largest matrix product
@@ -186,7 +221,7 @@ public factor_lu: (item: type is math.floating, into: matrix(item),
         if j + jb < n then
             swap_rows(block(into, 0, j + jb, m, n - j - jb), pivots, j, j + jb)
             a12 := block(into, j, j + jb, jb, n - j - jb)
-            solve_triangular(a12, left, item(1), block(into, j, j, jb, jb), lower, unit)
+            solve_lower_by_blocks(a12, block(into, j, j, jb, jb), unit, scratch)
             if j + jb < m then
                 multiply(block(into, j + jb, j + jb, m - j - jb, n - j - jb), item(-1),
                          block(into, j + jb, j, m - j - jb, jb), a12, item(1), scratch)

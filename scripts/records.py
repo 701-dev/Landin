@@ -344,7 +344,9 @@ def command_check(args, refine):
         for symbol, target, gone in changed:
             print('         %s on %s%s' % (symbol, target, ', no longer emitted' if gone else ''))
         print('       run its commands again and `records.py stamp %s`, or withdraw'
-              ' what cites it' % name)
+              ' what cites it; a push is not held, and whoever prepares the'
+              ' release or the phase-gate claim citing it renews it first'
+              % name)
         if args.github:
             routines = ', '.join(sorted({symbol for symbol, _, _ in changed}))
             print('::warning file=%s::%s is stale since %s: %s changed; a release or'

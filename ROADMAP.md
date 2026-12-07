@@ -2160,7 +2160,7 @@ the gates.
 
 ### R16.57 — The IR verified once a pipeline
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Measured in refine's own instructions, release compiler, the emitted
@@ -2191,6 +2191,36 @@ the regex, `core/dense` and `math-sqrt` programs named; the debug
 compiler's `math-sqrt` before and after; `docs/ir.md` saying where
 verification runs; `SR-2292` measured again and closed or kept with the
 figure.
+
+Done: the release compiler verifies the IR after lowering and once
+after the passes, when one changed the unit, and refuses a fault there
+"after the optimization pipeline"; the debug compiler verifies each
+pass's output as before (D4480). The diagnostic list counts its errors
+as they are added, so the assembly text check's per-byte `Failed` is a
+read; `Make_Array_Shape` finds a shape's run through a hashed index;
+checking's preparation appends each per-node and per-declaration vector
+in one call; the conformance check fetches each expected and each given
+entry's name once. The stage report's `emission` row carries `steps`,
+optimization, verification, backend, text check and writing and
+toolchain (D4481); `docs/ir.md`, `docs/measurement.md`,
+`compiler/ada/README.md`'s profiling recipe and `docs/process.md` say
+where verification runs and which build a measurement uses. Counted in
+the release compiler's own instructions over the 1,353 linux-x86-64
+runtime fixtures at speed, every emitted assembly identical: the corpus
+1,732.0G to 1,428.8G (-17.5%), the median fixture -10.6% (-4.1% to
+-45.9%), the regex family -37.6%, `regex-api` -45.9% and
+`benchmark-game-regex-redux` -35.8%, the dense family -18.5% and
+`dense-blas-level-1` -15.8%, `math-sqrt` -8.6%. The debug compiler,
+which keeps verifying each pass: `math-sqrt` 13.38G to 7.55G (-43.5%,
+checking 1,684 to 885 ms), `dense-blas-level-1` -16.8%, the regex
+programs -3% to -4%. `SR-2292` is retired: the cost it recorded was
+mostly the debug compiler's cubic conformance loop, now gone, and
+checking only the declarations a program reaches would save at most 5%
+to 6% of a release compile, too little for a row of its own while the
+register is at its cap; the next module that grows large meets the
+build-modes shard check (D3997) first.
+Pinned by `verifier/release verifies the pipeline once` and `opt
+driver/stage reports measure each stage`.
 
 ### R16.58 — A static image without the C library's start-up
 
@@ -2689,7 +2719,7 @@ the gates.
 
 ### R16.66 — The high half of a product as one instruction
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `SR-2756`'s high product: `bits.multiply_wide_u64` and `math`'s
@@ -2708,6 +2738,21 @@ Exit evidence: the IR operation selected on x86-64, arm64 and RV64 and
 lowered on every 32-bit target, a runtime fixture of its edge cases on
 each; the bits-multiply-wide workload counted before and after; no
 other combination over its own.
+
+Done: at `size` and `speed` on x86-64, arm64 and RV64, simplification
+turns the high word of a `u64` product written as four products of
+32-bit halves, in any order, checked or wrapping, into the new IR
+operation `Multiply_High`, selected as `mulq`, `umulh` and `mulhu`; the
+32-bit targets keep the products, which is how they multiply, so no
+firmware image moves (D4820). The replaced sums and products go once
+nothing reads them, and `bits.multiply_wide_u64` is one expression, since
+a named step keeps its store for the debugger and with it every product.
+`bits-multiply-wide-u64` a million products: x86-64 105.0 M instructions
+to 81.0 M (-22.9%; the round's 28.6% was measured before its products
+were proved), arm64 90.0 M to 75.0 M (-16.7%), RV64 205.0 M to 147.0 M
+(-28.3%), checksums unchanged. `runtime/high-product` checks the edges on
+every hosted target and Cortex-M0 at every profile. The row's other
+parts were not measured here and stay in `SR-2756` (Q-865).
 
 ### R16.67 — RV32 code as dense as Thumb's
 
@@ -2852,7 +2897,7 @@ the gates.
 
 ### R16.70 — A distinct scalar passed as its base
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 `SR-2340`: a `distinct` scalar crosses every call as an aggregate,
@@ -2866,6 +2911,37 @@ base, its C transport and debug description unchanged.
 Exit evidence: `fractional.multiply` of two q15 values costing what
 `i16` arithmetic does, fourier-q15 and fractional-q15 counted on both
 Cortex-M levels; no other combination over its own.
+
+Done: a `distinct` type over a plain scalar crosses a Landin call as its
+base (D4840). `Landin.IR.Distinct_Scalars`, the pipeline's first pass at
+every objective, rewrites each signature that names one, has each caller
+read the value and store a returned one, carries the routine's parameter
+and result in the scalar, describing the declared slot by that scalar as
+its one piece, and makes a whole copy or clear of the value one load and
+store (at `speed`, only a copy out of a frame slot, so D4760 still reads a
+local filled from memory in place). An erased receiver, a C, external,
+linked, machine-convention or variadic signature, and a result that can
+fail keep their transport; `runtime/distinct-scalar-transport` holds each.
+`multiply_q15` is now the routine written on `i16`, instruction for
+instruction, and a call of `fractional.multiply` on two q15 values on the
+Cortex-M0 at `speed/auto` 131 instructions, from 212; the rest is the
+generic routine's evidence call. Counted by `measure.py instructions`
+against the item's base, fourier-q15 runs 11.8% fewer at armv6-m
+`speed-auto`, 18.3% at `size-auto`, 15.3% and 22.5% at armv7-m;
+fractional-q15 3.9% and 15.8%, 5.2% and 20.3%; the other q15 and q31
+workloads 1.2% to 11.1% fewer, and every other Cortex-M configuration
+unchanged, none over its own. RV64 runs fewer instructions in all 612
+configurations, k-nucleotide 2.4% to 4.5% fewer, the rest under 0.2%.
+The inliner renumbers a copied slot's piece, which only scalar
+replacement had named before. The debug description is unchanged: a
+moved parameter is still a formal parameter of its distinct type, and
+DWARF and CodeView find it through its piece, available from entry; at
+`size` and `speed` it is `<optimized out>` once its register is reused,
+as a scalar parameter's is. `SR-2340` is settled and deleted; its other
+half, `map.at_or_insert` dearer than `map.at` and `insert` with the
+crossing gone, is merged into SR-3070, the same lookup's row.
+Measuring met SR-2880 again (a relative `measure_count.py --output`, no
+`--library` for `measure.py instructions`), recorded there.
 
 ### R16.71 — Counted loops over slices vectorized
 
@@ -3038,6 +3114,12 @@ driver), R16.58 (`platform/posix`), R16.69 (Xtensa) and R16.53 beside
 one item a backend at a time, RISC-V and Cortex-M from R16.54, x86-64
 from R16.59, arm64 from R16.60 and the inliner from R16.61; an item
 whose text says it is taken after another waits for that one.
+
+An item is planned only for a measured gain of at least 5% on one
+recorded workload's instructions, cycles or time, or on one size
+baseline, of some target and profile (Q-750); a round that finds none
+ends the lane's planning until a new measurement, a new target or a
+library item gives one.
 
 ### R16 gate
 The standing invariant: every supported target, level and optimization
@@ -5327,12 +5409,12 @@ general eigenvalue fixtures on the Cortex-M7 at `size` and `speed`
 `SR-2381`, the derived Xtensa link script put every literal before all
 code, so the general eigenvalue images past 256 KiB did not link: each
 literal pool now lies beside its code (D3646), no board record moving.
-Filed: SR-2493, `core/dense`'s matrix-vector products and symmetric
+Filed: `SR-2493`, `core/dense`'s matrix-vector products and symmetric
 rank-k updates are unpacked loops, where the reductions lose most;
 SR-2494, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
 fails the site's check without saying why. Met again: SR-1979 and
-SR-2173; SR-2292's activation measured.
+SR-2173; `SR-2292`'s activation measured.
 Landed in batch-9 on gate 46412540247 and boards 46412555779, the
 ESP32 and ESP32-S3 legs under `SR-2381`'s link script among them, with
 every board image matching its record; the batch's routed fix made the
@@ -7035,7 +7117,7 @@ reader now says what to write for a value it refuses. Controls:
 `test_noise.py`, `test_script_tests.py`, `test_measure.py`,
 `test_freebsd_lanes.py`, `test_windows_lane.py`, `test_links_check.py`,
 `environments/cortex-m/test.py` and the test program's limits cases.
-The first week's re-run minutes are owed as SR-2894. Its own gate found
+The first week's re-run minutes are owed as `SR-2894`. Its own gate found
 two defects of the pc polling, fixed before it passed: a look's interrupted
 frame, a routine named for an error, read by the session's oracle as GDB's
 own error, and a look that swallowed the stack guard's watchpoint hit,
@@ -8115,7 +8197,7 @@ the gates.
 
 ### R22.93 — `core/big`'s power modulo by Montgomery's reduction
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05, which timed `core/big` against GMP and
@@ -8141,9 +8223,28 @@ records for even moduli and for exponents at each window width's edges,
 the `core/big` fixtures still fitting Cortex-M0 where R22.90 left them,
 and no other workload over its own.
 
+Done: on hosted targets `big.power_modulo` takes an odd modulus of two
+limbs or more in Montgomery's form, every product reduced by REDC, a
+square below 48 limbs formed by its own routine, and the exponent taken
+in windows of up to five bits over a table of odd powers; an even
+modulus, one of a single limb and every modulus on firmware keep the
+division (D4860). Timed against the base tree's compiler, twice each on
+one core, `big-power-modulo` took 0.36 of its time on a rented CCX33,
+18.3 times GMP's to 6.6, and 0.38 on the arm64 workstation, 16.1 to 6.3;
+no other operation of the `numbers` part moved by more than 3 per cent,
+and every run agreed with GMP. The new `big-integer-power-modulo` holds
+the method to Python's at each window width's edges, for even moduli and
+for moduli of 17 to 64 limbs drawn in the program, either side of the
+squaring's Karatsuba threshold. The round's prototype needed an arena of
+twice the 4 KiB a record has; the table, accumulator and product now share
+one block and the result takes the reduced base's. `big-integer-modular`
+is as it was and still executes on Cortex-M0 at the size profiles, 28,336
+bytes at size/auto, firmware's division adding about 200 bytes behind its
+own routine; the new fixture executes there at the same profiles.
+
 ### R22.94 — `numeric/dense`'s matrix-vector loops
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. `numeric/dense`'s reductions spend their
@@ -8157,21 +8258,46 @@ singular values 12% less time on x86-64, Cholesky 13%, the symmetric
 eigenvalues 8% and their vectors 6%, but on arm64 only 1% to 3%. The other level-2 loops,
 `multiply_symmetric_vector`, `multiply_triangular_vector`, `reflect_left`,
 `add_scaled` and `reflect_rows`, take the same and were not measured. It
-takes SR-2493: the products step several columns at a time and the
+takes `SR-2493`: the products step several columns at a time and the
 symmetric rank-k updates are blocked over `dense.multiply`. What remains,
 about ten instructions a multiply-add with the steps kept in the frame,
 is R16.65's.
 
-Exit evidence: SR-2493's completion; `dense-singular-values-f64`,
+Exit evidence: `SR-2493`'s completion; `dense-singular-values-f64`,
 `dense-symmetric-eigenvalues-f64`, `dense-symmetric-eigen-f64`,
 `dense-cholesky-f64` and `dense-least-squares-f64` measured lower than
 their R22.80 baselines on both hosts, the `dense-lapack-*` and
 `dense-blas-level-2` fixtures passing on every target their namespace
 admits, and no other workload over its own.
 
+Done: `numeric/dense`'s second-level loops, `multiply_vector`,
+`multiply_symmetric_vector`, the triangular product and solve, the rank-one
+updates, `dot`, `add_scaled`, the Schur iteration's `reflect_rows` and
+Cholesky's diagonal-block subtraction, check once a call that each view lies
+within its storage and index it `unchecked` (D4920); `multiply_vector` takes
+four rows a pass along rows on hosted targets, one on firmware to keep
+`library-shared-dense` within RV32's 32 KiB, and `dot` sums in a local rather than in its
+result, which the backend kept in the frame. Every result is the same to the
+bit. Instructions on Zen 2: `dense-singular-values-f64` 27.6% fewer,
+`-symmetric-eigenvalues-f64` 28.1%, `-symmetric-eigen-f64` 18.9%,
+`-least-squares-f64` 27.3%, `-cholesky-f64` 8.4%, `-qr-f64` 21.7%,
+`-eigenvalues-f64` 13.0%, LU's 6.8%. Timed against the item's base, paired on
+one core: those five 18.7%, 25.7%, 17.8%, 18.9% and 8.7% less time on x86-64
+(EPYC Milan) and 17.6%, 8.4%, 11.1%, 18.1% and 10.2% less on arm64
+(Cortex-X925), every other workload lower or within 1.4%; the n=1000 drivers
+are measured again in `compiler/tests/lapack/README.md`, the symmetric
+eigenvalues 30% and pivoted QR 41% faster. `SR-2493` is taken: the products
+step several rows at a time where that measured faster, two and four columns
+a pass did not, since the backend runs the one-column loop two elements a
+step, and `multiply_symmetric_vector` stays at two columns, four gaining 1.2%
+of instructions with its values spilled; the symmetric rank-k updates are
+not blocked, as that needs a scratch they do not take, asked as Q-890 with
+the signatures kept by default. What remains, the steps and storage reloaded
+from the frame, is R16.65's.
+
 ### R22.95 — `numeric/dense`'s triangular solves by blocks
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. LU's two triangular solves are 36% of
@@ -8189,6 +8315,23 @@ Exit evidence: `dense-lu-solve-f64` and `dense-lu-solve-f32` measured
 lower than their R22.80 baselines on both hosts, the `dense-lapack-*` LU
 and triangular fixtures and `dense-blas-level-3-f32` and `-f64` passing on
 every target their namespace admits, and no other workload over its own.
+
+Done: `dense.factor_lu` solves its triangle by diagonal blocks of 16,
+each by substitution, the rows below through `dense.multiply` with the
+scratch the factorization already holds (`solve_lower_by_blocks` in
+`numeric/dense/lu.ldn`); blocks of 8 and 32 cost 3% and 4% more
+instructions. `dense-lu-solve-f64` and `-f32` run 12.6% fewer
+instructions, and timed against the item's base, paired on one core,
+20.7% and 18.3% less time on x86-64 (EPYC Milan) and 16.7% and 13.7%
+less on arm64 (Cortex-X925); the other nine `dense-*` workloads moved by
+at most 0.5%, every result the same but `-f32`'s ninth digit. The
+public solves, `dense.solve_triangular`, `solve_lu`,
+`solve_lu_transposed` and `solve_cholesky`, take no scratch and still
+substitute a column at a time, as Q-880's default keeps them. The
+product's defect for a `row_block` not a multiple of `register_rows`,
+R22.97's, is not reached: those are 128 and 4 here. What remains of the
+substitution, 18% of `dense-lu-solve-f64`, is a checked loop;
+`unchecked` took a further 6% of instructions, R22.94's kind of change.
 
 ### R22.96 — `numeric/dense`'s kernel in vector blocks for each level
 
@@ -8255,7 +8398,8 @@ program without them.
 Status: planned
 Depends on: R22.80
 
-Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
+Planned by the round of 2026-12-05 on Q-766's default, which its answer
+kept with a build option that turns the routines off. R22.96's blocks are
 straight-line, so the kernel's sums cross each block through memory,
 about 40% of what remains of the `x86-64-v3` product, and a 4 by 2 block
 of sums fills two of AVX2's registers where OpenBLAS keeps a 12 by 4
@@ -8268,10 +8412,13 @@ fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
 where the scalar one takes 0.325 s. A shape's `row_block` must be a
 multiple of its `register_rows`, or the unchecked packing writes past its
 block and the product is silently wrong, as a 12-row shape with a block
-of 128 was; the item derives the one from the other.
+of 128 was; the item derives the one from the other. It takes SR-1978,
+the vector instructions the product still lacks.
 
 Exit evidence: Q-766's routines with fixtures comparing them with their
-plain bodies on every target; `dense-multiply-f64` and `-f32` measured
+plain bodies on every target, and a build option, as R22.96's
+`assembly_kernels` is, that builds them and their callers from those
+plain bodies; `dense-multiply-f64` and `-f32` measured
 lower than R22.96's on both hosts at the default level and `x86-64-v3`;
 R22.96's blocks removed; and no other workload over its own.
 
@@ -8999,7 +9146,9 @@ waits for its activation.
   library, since Landin writes no cryptography of its own. Serialization
   and JSON join them, with their shape and formats still open with the
   maintainer. An HTTP client and server may follow, which nothing decides
-  yet.
+  yet. Threaded forms of `numeric/dense`'s level-3 routines, taking a
+  worker provider, belong here, a program keeping the single-threaded
+  ones (Q-768).
 - **Competitive optimization:** optimization beyond correct deterministic
   baseline code.
 - **Language evolution:** parked constructs, watches and proposals whose

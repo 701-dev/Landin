@@ -324,6 +324,14 @@ package Landin.IR is
       --  arm64), so no other backend meets it.  Neither shift could trap,
       --  so neither does this.
       Rotate_Left,
+      --  D4820: the high 64 bits of the 128-bit product of two u64
+      --  operands, the `high` of the source's product formed from four
+      --  products of 32-bit halves.  Lowering never makes one;
+      --  Landin.IR.Simplification forms it for a target whose backend
+      --  selects one instruction for it (x86-64, arm64 and RV64), so no
+      --  other backend meets it, and the 32-bit products it replaces
+      --  stay what the 32-bit targets select.  It cannot trap.
+      Multiply_High,
       --  [1890]: one type on both sides, and a bool back.
       Equal_To,
       Not_Equal_To,
@@ -4806,7 +4814,25 @@ private
    --  controlled finalization defers abort and looks up the current
    --  exception on every read; Element is a plain copy, which the
    --  optimizer reduces to the component the query names.
+   --  Make_Array_Shape's index of Variant_Fields: each shape's first
+   --  position, extended as the run grows, which it only ever does by
+   --  appending.  A search of the whole run on every call made lowering
+   --  quadratic in a program's array shapes.
+   function Field_Shape_Hash (Shape : Field_Shape)
+     return Ada.Containers.Hash_Type;
+
+   package Field_Shape_Positions is new Ada.Containers.Hashed_Maps
+     (Key_Type        => Field_Shape,
+      Element_Type    => Positive,
+      Hash            => Field_Shape_Hash,
+      Equivalent_Keys => "=");
+
    type Unit is tagged limited record
+      Shape_Positions : Field_Shape_Positions.Map;
+      Shapes_Indexed  : Natural := 0;
+      --  A pass changed the unit and left its verification to the end of
+      --  the pipeline (`Landin.IR.Verifier.Verify_Pass`).
+      Unverified : Boolean := False;
       Caller_Sources : Caller_Source_Vectors.Vector;
       Ready      : Boolean := False;
       Items      : Item_Vectors.Vector;

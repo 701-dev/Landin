@@ -393,6 +393,10 @@ package body Landin.Commands.Catalogue is
         and then Stem (Stem'First .. Stem'First + 1) = "-g"
       then
          return "--debug=full";
+      elsif Stem in "-S" | "-c" then
+         --  refine writes no object file: the assembly is the step before
+         --  the executable it links.
+         return "--emit=asm";
       elsif Stem in "--check" | "--format" then
          return "`refine fmt --check` (checking needs no option)";
       elsif Stem'Length >= 2

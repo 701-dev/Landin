@@ -352,6 +352,28 @@ package body Landin.IR.Simplification is
                   Known := True;
                end;
             end if;
+         when Multiply_High =>
+            --  D4820: the 128-bit product's high word, from 32-bit halves.
+            declare
+               X : constant Bits := Pattern (A) and Mask (Width);
+               Y : constant Bits := Pattern (B) and Mask (Width);
+               Low_Half : constant Bits := 16#FFFF_FFFF#;
+               X0 : constant Bits := X and Low_Half;
+               X1 : constant Bits := Interfaces.Shift_Right (X, 32);
+               Y0 : constant Bits := Y and Low_Half;
+               Y1 : constant Bits := Interfaces.Shift_Right (Y, 32);
+               T : constant Bits :=
+                 X1 * Y0 + Interfaces.Shift_Right (X0 * Y0, 32);
+               W : constant Bits := (T and Low_Half) + X0 * Y1;
+            begin
+               if Width = 64 then
+                  Result := Signed_Value
+                    (X1 * Y1 + Interfaces.Shift_Right (T, 32)
+                       + Interfaces.Shift_Right (W, 32),
+                     Width, Landin.Types.Is_Signed (Into_Kind));
+                  Known := True;
+               end if;
+            end;
          when Conversion =>
             Result := A;
             if Code.Unchecked then
@@ -794,6 +816,11 @@ package body Landin.IR.Simplification is
          Needed_Owner : constant Flags.Owner :=
            Flags.Create (Held.Values.Count);
          Needed : Flags.Elements renames Needed_Owner.Data.all;
+         --  D4820: the sums and products a high product replaced, none of
+         --  which can trap whatever its check says, so removable unused.
+         High_Step_Owner : constant Flags.Owner :=
+           Flags.Create (Held.Values.Count);
+         High_Step : Flags.Elements renames High_Step_Owner.Data.all;
          Required_Proof_Owner : constant Flags.Owner :=
            Flags.Create (Held.Values.Count);
          Required_Proof : Flags.Elements renames Required_Proof_Owner.Data.all;
@@ -1155,6 +1182,191 @@ package body Landin.IR.Simplification is
                Code.Op := Rotate_Left;
             end;
          end Form_Rotate;
+
+         --  D4820: the high word of a u64 product formed from the four
+         --  products of 32-bit halves, `x1 * y1 + (t >> 32) + (w >> 32)`
+         --  with `t = x1 * y0 + ((x0 * y0) >> 32)` and `w = (t & m) + x0
+         --  * y1`, where `x0 = x & m`, `x1 = x >> 32` and m is 2**32 - 1,
+         --  the sums and products in any order and checked or wrapping:
+         --  no step of it can overflow, so the whole is exactly the 128-bit
+         --  product's high word, one Multiply_High of x and y on a target
+         --  whose backend selects one instruction for it.  The steps are
+         --  left to removal when nothing else reads them.
+         procedure Form_High_Product (Code : in out Instruction);
+         procedure Form_High_Product (Code : in out Instruction) is
+            Low_Mask : constant := 16#FFFF_FFFF#;
+            type Step_List is array (1 .. 6) of Value_Id;
+
+            function Wide (Value : Value_Id) return Boolean
+              is (Plain (Code_At (Value)) and then Code_At (Value).Args = 2
+                  and then Code_At (Value).Result = Landin.Types.U64);
+
+            function Sum (Value : Value_Id) return Boolean
+              is (Wide (Value)
+                  and then Code_At (Value).Op in Add | Wrapping_Add);
+
+            function Product (Value : Value_Id) return Boolean
+              is (Wide (Value)
+                  and then Code_At (Value).Op in Multiply | Wrapping_Multiply);
+
+            function Constant_Is
+              (Value : Value_Id; Number : Integer_Value) return Boolean
+              is (Integer_Constant (Value) and then Numeric (Value) = Number);
+
+            --  `v >> 32`, and v.
+            function Upper (Value : Value_Id) return Value_Id
+              is (if Wide (Value) and then Code_At (Value).Op = Shift_Right
+                    and then Constant_Is (Operand (Code_At (Value), 2), 32)
+                  then Operand (Code_At (Value), 1) else No_Value);
+
+            --  `v & m`, and v.
+            function Lower (Value : Value_Id) return Value_Id;
+            function Lower (Value : Value_Id) return Value_Id is
+            begin
+               if Wide (Value) and then Code_At (Value).Op = Bitwise_And then
+                  for Position in 1 .. 2 loop
+                     if Constant_Is
+                          (Operand (Code_At (Value), 3 - Position), Low_Mask)
+                     then
+                        return Operand (Code_At (Value), Position);
+                     end if;
+                  end loop;
+               end if;
+               return No_Value;
+            end Lower;
+
+            function Same (Left, Right : Value_Id) return Boolean
+              is (Left /= No_Value and then Right /= No_Value
+                  and then Class (Positive (Left)) = Class (Positive (Right)));
+
+            --  A product of a half of u and a half of v, the upper one when
+            --  Upper_Left or Upper_Right says so: u and v, or No_Value.
+            procedure Halves
+              (Value : Value_Id; Upper_Left, Upper_Right : Boolean;
+               U, V : out Value_Id);
+            procedure Halves
+              (Value : Value_Id; Upper_Left, Upper_Right : Boolean;
+               U, V : out Value_Id)
+            is
+               function Half (Of_Value : Value_Id; Is_Upper : Boolean)
+                 return Value_Id
+                 is (if Is_Upper then Upper (Of_Value) else Lower (Of_Value));
+            begin
+               U := No_Value;
+               V := No_Value;
+               if not Product (Value) then
+                  return;
+               end if;
+               for Position in 1 .. 2 loop
+                  declare
+                     P : constant Value_Id :=
+                       Half (Operand (Code_At (Value), Position), Upper_Left);
+                     Q : constant Value_Id :=
+                       Half (Operand (Code_At (Value), 3 - Position),
+                             Upper_Right);
+                  begin
+                     if P /= No_Value and then Q /= No_Value then
+                        U := P;
+                        V := Q;
+                        return;
+                     end if;
+                  end;
+               end loop;
+            end Halves;
+
+            --  The three terms in this order: x1 * y1, t >> 32, w >> 32.
+            function Matches (Top, Middle, Carry : Value_Id) return Boolean;
+            function Matches (Top, Middle, Carry : Value_Id) return Boolean
+            is
+               T : constant Value_Id := Upper (Middle);
+               W : constant Value_Id := Upper (Carry);
+               X, Y, U, V, U2, V2, C, D : Value_Id;
+               Low_Product, Cross, Other_Cross : Value_Id := No_Value;
+            begin
+               if T = No_Value or else W = No_Value
+                 or else not Sum (T) or else not Sum (W)
+               then
+                  return False;
+               end if;
+               Halves (Top, True, True, X, Y);
+               if X = No_Value then
+                  return False;
+               end if;
+               --  t: x1 * y0 + ((x0 * y0) >> 32), in either order.
+               for Position in 1 .. 2 loop
+                  if Upper (Operand (Code_At (T), Position)) /= No_Value then
+                     Low_Product := Upper (Operand (Code_At (T), Position));
+                     Cross := Operand (Code_At (T), 3 - Position);
+                     exit;
+                  end if;
+               end loop;
+               --  w: (t & m) + x0 * y1, in either order.
+               for Position in 1 .. 2 loop
+                  if Same (Lower (Operand (Code_At (W), Position)), T) then
+                     Other_Cross := Operand (Code_At (W), 3 - Position);
+                     exit;
+                  end if;
+               end loop;
+               if Low_Product = No_Value or else Other_Cross = No_Value then
+                  return False;
+               end if;
+               Halves (Low_Product, False, False, C, D);
+               Halves (Cross, True, False, U, V);
+               Halves (Other_Cross, False, True, U2, V2);
+               if C = No_Value or else U = No_Value or else U2 = No_Value
+                 or else not Same (U, U2) or else not Same (V, V2)
+                 or else not ((Same (C, X) and then Same (D, Y))
+                              or else (Same (C, Y) and then Same (D, X)))
+                 or else not ((Same (U, X) and then Same (V, Y))
+                              or else (Same (U, Y) and then Same (V, X)))
+               then
+                  return False;
+               end if;
+               for Step of Step_List'(Top, T, W, Low_Product, Cross,
+                                      Other_Cross)
+               loop
+                  High_Step (Positive (Step)) := True;
+               end loop;
+               Into.Operands.Replace_Element (Code.First_Arg + 1, X);
+               Into.Operands.Replace_Element (Code.First_Arg + 2, Y);
+               Code.Op := Multiply_High;
+               Code.Unchecked := False;
+               return True;
+            end Matches;
+         begin
+            if Landin.Targets.Architecture_Of (Facts)
+                 not in Landin.Targets.X86_64 | Landin.Targets.Arm64
+                      | Landin.Targets.RV64
+              or else Code.Op not in Add | Wrapping_Add
+              or else not Plain (Code) or else Code.Args /= 2
+              or else Code.Result /= Landin.Types.U64
+            then
+               return;
+            end if;
+            for Position in 1 .. 2 loop
+               declare
+                  Inner : constant Value_Id := Operand (Code, Position);
+                  Outer : constant Value_Id := Operand (Code, 3 - Position);
+               begin
+                  if Sum (Inner) then
+                     declare
+                        A : constant Value_Id := Operand (Code_At (Inner), 1);
+                        B : constant Value_Id := Operand (Code_At (Inner), 2);
+                     begin
+                        if Matches (A, B, Outer) or else Matches (B, A, Outer)
+                          or else Matches (A, Outer, B)
+                          or else Matches (B, Outer, A)
+                          or else Matches (Outer, A, B)
+                          or else Matches (Outer, B, A)
+                        then
+                           High_Step (Positive (Inner)) := True;
+                           return;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+         end Form_High_Product;
 
          --  D4717: a load through an address slot right after a store
          --  through it, from an address of the same class, reaching the
@@ -1710,6 +1922,7 @@ package body Landin.IR.Simplification is
                         Apply_Identity (Code, Same_As);
                         if Same_As = No_Value then
                            Form_Rotate (Code);
+                           Form_High_Product (Code);
                            Unmask (Code);
                         end if;
                         if Same_As = No_Value
@@ -4004,7 +4217,9 @@ package body Landin.IR.Simplification is
                declare
                   Code : constant Instruction := Code_At (Value_Id (V));
                begin
-                  if Needed (V) or else not Removable (Code) then
+                  if Needed (V)
+                    or else not (Removable (Code) or else High_Step (V))
+                  then
                      for A in 1 .. Code.Args loop
                         Needed (Positive (Into.Operands.Element
                           (Code.First_Arg + A))) := True;
@@ -4046,6 +4261,6 @@ package body Landin.IR.Simplification is
       --  D2447: identities that make an instruction, on what the
       --  simplification left.
       Identities.Apply (Into, Facts);
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.Simplification;

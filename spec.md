@@ -8265,7 +8265,8 @@ conversions neither erase provenance nor extend backing lifetime.
 Representation means the base's exact target size, alignment and byte image.
 The compiler stores an opaque nominal descriptor with one unnameable
 representation child and uses the existing native aggregate calling
-convention. This is an internal ABI classification, not an extra stored field
+convention, except that D4840 passes and returns one whose base is a scalar
+as that scalar. This is an internal ABI classification, not an extra stored field
 or an inherited source operation. Foreign C signatures continue to require
 [1975]'s admitted boundary types. A distinct identity whose base is admitted
 there has the same C layout and SysV transport as that base; its nominal
@@ -8315,6 +8316,59 @@ negative fixture until D428 turned it),
 `negative/r490-distinct-slice-cycle`, and the IR unit case
 "atom images retain their declared set" in
 `compiler/ada/tests/src/landin-tests-ir_suite.adb`.
+
+### D4840 — A distinct scalar crosses a call as its base
+
+**The tour said** nothing: [0650] keeps a distinct type's representation
+and says nothing of how it travels. D213 gave every distinct type the
+native aggregate calling convention, so a `fractional.q15`, a `distinct
+i16`, went to a call as the address of a copy, came back through a hidden
+result address, and was copied in and out by bytes. On the Cortex-M0
+reference at `speed/auto` a call of `fractional.multiply` on two q15
+values executed 212 instructions.
+
+**Chosen:** a distinct type whose base is a scalar without packing, atom
+codes, a pointee or a callable signature travels as that scalar in every
+Landin signature: an `in` parameter is passed in the base's register and a
+result that cannot fail is returned in it. `Landin.IR.Distinct_Scalars`,
+the first pass of the pipeline at every objective, rewrites the signature's
+part, has each caller read the value where its address pointed and store a
+returned one where the hidden address pointed, and carries the routine's
+parameter and result in the scalar. Where nothing but its own field loads
+and stores names the parameter's or result's declared slot, that slot keeps
+its nominal and is described by the scalar as its one piece, as scalar
+replacement describes a slot it split; otherwise the routine stores the
+incoming value into it on entry and scalar replacement may split it later.
+A debugger therefore still sees a formal parameter of the distinct type:
+DWARF and CodeView take a slot whose piece is a parameter for that
+parameter, available from entry. A whole copy or clear of such a value is one load
+and one store, except that at `speed` a copy out of memory stays a copy, so
+D4760 still reads a local filled only from memory where the bytes lie. The
+transport belongs to the type: it moves only when every signature that names
+it can, so agreeing signatures keep agreeing. The type keeps the aggregate
+convention when an erased table represents it, since an erased receiver
+travels as its object's address, and when a routine something outside the
+program may call names it: an import, a link name, a machine convention or
+a variadic signature. A C signature keeps the C transport D213 gives the
+base, which is the same. A result that can fail keeps its hidden address,
+which only a successful return writes. On the Cortex-M0 at `speed/auto`
+`multiply_q15` is now the same code as the routine written on `i16`, and
+the call of `fractional.multiply` 131 instructions, the rest being the
+generic routine's own evidence call.
+
+**The alternatives:** lowering a distinct scalar as its base throughout,
+which would erase the nominal from every slot, field and element shape that
+debugging, generic keys and layouts read; changing each backend's argument
+classification, eight conventions where one IR rewrite serves all; and
+keeping the copy-to-field rewrite at `speed` for copies out of memory, which
+took RV64 k-nucleotide from 64.0 to 66.96 million instructions by defeating
+D4760's in-place reads.
+
+**Pinned by** `runtime/r490-distinct-scalars`,
+`runtime/r490-distinct-generic-representations`,
+`runtime/r490-distinct-generic-dispatch`, `abi/r490-distinct-c-roundtrip`
+and the firmware fractional and fourier workloads, whose outputs are
+unchanged.
 
 ### D302 — Two values of one distinct scalar type compare equal, and flags combine
 
@@ -28694,6 +28748,58 @@ asked for.
 
 **Pinned by** `opt driver/stage reports measure each stage`.
 
+### D4480 — The release compiler verifies the IR once after the optimization passes
+
+**The tour said** nothing of where the compiler verifies its IR, and
+`docs/ir.md` said every pass verified its output, in either build of
+`refine`. The verifier ran after lowering and after each of the seven
+passes that changed the unit: counted in the release compiler's own
+instructions it was 30.2% of `benchmark-game-regex-redux`'s compile and
+39.5% of `regex-api`'s, the largest single cost of compiling a program
+with many routines.
+
+**Chosen:** the debug compiler, which the test program, the test lanes
+and the build-modes comparison run, keeps verifying each pass's output,
+so a pass's defect is refused naming the pass. The release compiler
+verifies what lowering made, as before, and then once what the last pass
+left, when any pass changed the unit; a fault found there is refused as a
+compiler defect "after the optimization pipeline", which the debug
+compiler of the same tree reproduces naming the pass. A pass's `Run`
+still verifies its input in both builds. Which build `refine` is, it
+learns from whether its own assertions are checked, so no switch or
+environment variable chooses it. The emitted bytes are the same: the
+verifier reads the unit and changes nothing, and the runtime and
+positive corpora's manifests are identical before and after.
+
+**The alternatives:** skipping verification in the release compiler,
+which would save a further 1% to 7% of a release compile and which lets a pass's defect reach the
+backend as wrong code rather than a refusal; a `--verify-passes` switch
+the lanes pass, a second way to build the same compiler's behaviour; and
+making the verifier cheaper alone, whose copies were measured at under
+half a percent.
+
+**Pinned by** `verifier/release verifies the pipeline once`, and the
+build-modes comparison, which holds the two builds to the same bytes.
+
+### D4481 — The stage report's emission row says what its steps cost
+
+**The tour said** nothing; the `emission` row held the optimization
+passes, the verifier, the backend, the driver's check of the assembly
+text and the toolchain in one figure, so seeing which of them a change
+moved needed a profile.
+
+**Chosen:** the emission row carries `steps`, in order, each a name and
+its processor time: `optimization`, `verification`, `backend`, `text
+check` for an executable, and `writing and toolchain`. Each step begins
+where the one before it ends, the first where the row does, so they add
+up to the row. A request that stops early has the steps it reached. The
+report stays `landin-stage-report-1`, since a field was only added.
+
+**The alternatives:** rows of their own beside `emission`, which a reader
+that sums the rows, `scripts/scaling.py` among them, would count twice.
+
+**Pinned by** `opt driver/stage reports measure each stage`.
+
 ### D1382 — A board's cycle count is the program's own reading around `main`
 
 **The tour said** nothing; the rig's RAM runs judged a status alone.
@@ -29500,6 +29606,44 @@ narrower widths, which neither instruction set rotates at their width.
 **Pinned by** `runtime/shifts-that-rotate` at every profile on every hosted
 target, `x86 opt/shifts that rotate` and `arm64 selection/shifts that
 rotate`.
+
+### D4820 — Four products of halves that make a high word are one high multiply
+
+**The tour said** nothing; [0290] has no product wider than its
+operands. `core/bits`' `multiply_wide_u64` formed the high word of a
+128-bit product from four 32-bit products and their carries on every
+target, where x86-64 has `mul`, arm64 `umulh` and RV64 `mulhu`, and
+`bits-multiply-wide-u64` took 105.0 M instructions a million products on
+x86-64 at `speed`.
+
+**Chosen:** at `size` and `speed`, on x86-64, arm64 and RV64,
+simplification turns `x1 * y1 + (t >> 32) + (w >> 32)`, with `t = x1 *
+y0 + ((x0 * y0) >> 32)`, `w = (t & m) + x0 * y1`, `x0 = x & m`, `x1 = x
+>> 32` and the same of y, m being `0xffffffff`, into `Multiply_High` of x
+and y, an operation lowering never makes. The three sums and four
+products may come in either order, checked or wrapping, and x and y are
+each one value class. No step can overflow: each product is of two words
+below 2^32 and each sum stays below 2^64, so the whole is exactly the
+product's high word, and the replaced sums and products are removed when
+nothing else reads them, though an unchecked sum or product otherwise
+stays (its effect is a trap's). x86-64 selects `movq x, %rax; mulq y`
+and takes `%rdx`, arm64 `umulh` and RV64 `mulhu`. `multiply_wide_u64`
+is written as one expression with no named step, whose store a debugger
+would keep and with it every product. `bits-multiply-wide-u64` falls to
+81.0 M instructions on x86-64 (-22.9%), with the same checksum.
+
+**The alternatives:** an operation in the language, a source change for
+what the optimizer can recognise (D1624's reason); forming it on the
+32-bit targets and having their backends lower it, which would emit the
+products the source already gives; widening removal to every unchecked
+sum or product nothing reads, which would change code and images beyond
+this one; and `core/math`'s `multiply_high`, which drops the low product
+and the middle carries and is less by up to 2, not a product's high word,
+so it is left as written.
+
+**Pinned by** `runtime/high-product` at every profile on every hosted
+target and Cortex-M0, `ir opt/high products`, `x86 opt/high products`
+and `arm64 selection/high products`.
 
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
@@ -51211,6 +51355,16 @@ stands.
 
 **Pinned by** `runtime/big-limbs-products`, whose drawn quotients sit on either side of the recursion's threshold, with shapes whose quotient is many blocks or a part block and operands of all one bits, and whose drawn decimal texts of 19 to 160 limbs, all ones and powers of two among them, sit on either side of the halving's, held to Python's digits by digest and count; and `runtime/measure-library-numbers`, whose `big-decimal` text is held to its digest.
 
+### D4860 — On hosted targets `core/big` takes a power modulo an odd modulus by Montgomery's reduction and a sliding window
+
+**The tour said** nothing; D2601's `power_modulo` squared and multiplied from the exponent's highest bit down and reduced every product by the division, 18 times GMP's `mpz_powm` on x86-64 and 16 on arm64 for a 1,024-bit power modulo a 1,024-bit odd modulus in compiler/tests/measure/library-costs.md's measurement.
+
+**Chosen:** on hosted targets a modulus that is odd and of two limbs or more takes Montgomery's form. The base is reduced and brought into the form, times B^n modulo the n-limb modulus, by one division; every product is then reduced by Montgomery's REDC, a row of the modulus per limb times the limb that clears it, from -1/m modulo 2^32 got by Newton's iteration; a square below 48 limbs, where `limbs.multiply` starts Karatsuba's method, is formed by its own routine, each product of two different limbs once, doubled, and the diagonal's squares added; and the exponent is taken from the top in windows that end in a one, each an odd power from a table made first, of width 1 up to 24 bits of exponent, 3 to 128, 4 to 512 and 5 above. A final reduction of the accumulator with n zero limbs above it takes the result out of the form. The table, the accumulator, the product and its scratch are one block, and the result is written into the reduced base's, so that an arena of 4 KiB holds a call on a modulus of 48 limbs, as it held the division's. An even modulus, one of a single limb and a zero exponent keep the division, and so does every modulus on firmware, as D4152 keeps the schoolbook product there: the reduction, the table and the squaring routine gain on numbers of many limbs, which a part of 32 KiB seldom holds. Timed by library_costs.py's protocol against the base tree's compiler, twice each, `big-power-modulo` took 0.36 of its time on a rented CCX33, 6.6 times GMP's, and 0.38 on an arm64 workstation's Cortex-X925, 6.3 times; no other operation of the part moved by more than 3 per cent.
+
+**The alternatives:** Montgomery's form for an even modulus, through its odd part and the Chinese remainder theorem, which GMP takes and which no measured workload asks for; Barrett's reduction, which also serves an even modulus but needs a reciprocal of twice the modulus's length and a product more a step; a fixed window rather than a sliding one, which multiplies on every window whatever its bits; and the method on firmware too, which the 32 KiB reference has little room for. All were declined.
+
+**Pinned by** `runtime/big-integer-power-modulo`, whose records hold odd moduli of two to five limbs with exponents of 24 and 25, 128 and 129, and 512 and 513 bits, all ones, a lone top bit and a long run of zeros among them, even moduli and one of a single limb, a base that is a multiple of the modulus, a result written over the base, and moduli of 17 to 64 limbs drawn in the program on either side of the squaring's 48, even among them, held to Python's by digest; `runtime/big-integer-modular`; and `runtime/measure-library-numbers`, whose `big-power-modulo` agrees with GMP's.
+
 ### D2614 — `core/unicode`'s tables are generated from a pinned database into multi-stage tables a program links only in part
 
 **The tour said** nothing; the R22 phase requires a table derived from outside data to come from a generator with a pinned input, its output checked in and held by a check, and left to its Unicode item how a large constant table is laid out and what it costs a firmware image.
@@ -51905,6 +52059,16 @@ The library declares one build option, `option assembly_kernels: bool = true`, i
 **The alternatives:** unblocked factorizations, which the roadmap rules out and which ran at the second level's speed; LAPACK's block of 64 for every routine, which the sweeps measured slower for Cholesky, LDLᵀ and QR; and blocked `tzrzf`, deferred until a measurement asks for it.
 
 **Pinned by** the hosted `dense-lapack-*` cases at orders past each block, 65, 130, 130 by 70 and 70 by 130 for LU and 50 for the others, and `compiler/tests/lapack/README.md`'s timing.
+
+### D4920 — The second level's loops index their views `unchecked`, once each view is checked to lie within its storage
+
+**The tour said** nothing; D2698 checks a view against its storage when `strided_over`, `rows_over`, `columns_over`, `matrix_over`, `block` or `segment` makes it, and then every element a loop read was checked again, with the index arithmetic that reaches it: 22 instructions a multiply-add in `dense.multiply_vector`, which the reductions to tridiagonal and bidiagonal form spend half their time in.
+
+**Chosen:** `multiply_vector`, `multiply_symmetric_vector`, `multiply_triangular_vector`, `solve_triangular_vector`, `add_outer`, `add_symmetric_outer`, `add_symmetric_outers`, `dot`, `add_scaled`, the Schur iteration's reflector loop and the blocked Cholesky update's diagonal subtraction ask once a call that each view's last element lies within its storage, by a checked multiplication rather than the division the constructors use, and index the views in an `unchecked` region. A view whose fields were set by hand past its storage stops the program at the call, reported there, where before an element past it stopped it in the loop. `multiply_vector` along rows takes four rows a pass on a hosted target, so that each pass reads `x` once for all four, and one on firmware, where four took 2 KiB more of an RV32 image at none/off and put `library-shared-dense` past its 32 KiB; down columns it keeps one column a pass, the loop the backend runs two elements a step when the steps are 1. The loops other than `multiply_symmetric_vector`'s read the views' storage and steps through locals, and `dot` sums in a local rather than in its result, which lives in the frame. Every sum is formed in the order one column at a time forms it, so every result is the same to the bit. On one Zen 2 core the reductions run 13 to 28 per cent fewer instructions and Cholesky 8; timed against the change's base on one core, the five workloads of the reductions and Cholesky take 9 to 26 per cent less time on x86-64 (EPYC Milan) and 8 to 18 per cent less on arm64 (Cortex-X925), and the matrix product, which none of this reaches, moves by no more than 1.4 per cent.
+
+**The alternatives:** trusting the view as `dense.multiply`'s packing does, which lets a view set by hand write past its storage; the constructors' check once a call, whose divisions cost more than the loop of a short `dot` or `add_scaled`; `multiply_vector` two or four columns a pass, which run fewer instructions but lose the backend's two-element steps: Cholesky took 3 per cent more time on x86-64 with either, and 7.5 per cent more on arm64 with two; `multiply_symmetric_vector` at four columns a pass, 1.2 per cent fewer instructions with the backend spilling its sums and indices, and through locals, 15 per cent more, both left for the register allocator's work; and `dense.add_symmetric_product` and `add_symmetric_products` blocked over `dense.multiply`, which needs a scratch they do not take, the library's surface and so the maintainer's to change, and which no measured workload calls but `dense.invert_cholesky`'s diagonal blocks.
+
+**Pinned by** the `dense-lapack-*`, `dense-blas-level-1`, `dense-blas-level-2` and `dense-blas-level-3-*` fixtures, whose results are unchanged, and `measure-library-linalg`'s workloads.
 
 ### D3459 — A condition estimate is Higham's 1-norm estimator, driven by reverse communication
 

@@ -716,9 +716,13 @@ package body Landin.Backend.Dwarf is
            (Of_Unit, Shape, Source_Alias_Path (Of_Unit, Item, Index));
       end Alias_Shape;
 
+      --  D4840: a parameter whose value arrives as its base scalar is
+      --  declared by a slot that scalar is the one piece of.
       function Is_Parameter (Item : Item_Id; Slot : Slot_Id) return Boolean
         is (for some Index in 1 .. Parameter_Count (Of_Unit, Item) =>
-              Nth_Parameter (Of_Unit, Item, Index) = Slot);
+              Nth_Parameter (Of_Unit, Item, Index) = Slot
+              or else (First_Piece (Of_Unit, Item, Slot)
+                         = Nth_Parameter (Of_Unit, Item, Index)));
 
       package Index_Vectors is new Ada.Containers.Vectors
         (Positive, Positive);
@@ -1409,6 +1413,16 @@ package body Landin.Backend.Dwarf is
          for Index in 1 .. Parameter_Count (Of_Unit, Item) loop
             Parameters (Positive (Nth_Parameter (Of_Unit, Item, Index))) :=
               True;
+         end loop;
+         --  D4840: a parameter that arrives as its base scalar is declared
+         --  by the slot that scalar is the one piece of.
+         for Index in Parameters'Range loop
+            if First_Piece (Of_Unit, Item, Slot_Id (Index)) /= No_Slot
+              and then Parameters
+                (Positive (First_Piece (Of_Unit, Item, Slot_Id (Index))))
+            then
+               Parameters (Index) := True;
+            end if;
          end loop;
          Group_Scopes (Item, 0, Signature_Root (Item), Groups, True);
          Lexical_Scope (Groups, 1, 0, Is_Root => True);

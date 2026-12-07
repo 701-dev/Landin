@@ -946,6 +946,6 @@ package body Landin.IR.If_Conversion is
       Rewriting.Compact
         (Into,
          Rewriting.Keep_Vectors.To_Vector (True, Into.Code.Length));
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.If_Conversion;

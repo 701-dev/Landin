@@ -2676,7 +2676,7 @@ package body Landin.IR.In_Place is
       if Forwarded or else Read_Locals
         or else not Chosen_Items.Is_Empty
       then
-         Verifier.Verify (Into, Facts);
+         Verifier.Verify_Pass (Into, Facts);
       end if;
    end Run_On_Verified;
 end Landin.IR.In_Place;

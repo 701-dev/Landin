@@ -1,0 +1,7 @@
+class: runtime
+profiles: specialization
+summary: a distinct type over a scalar crosses direct, indirect, generic and recursive calls as its base, alone and beside other scalars, while a record of them, an inout place, a result that can fail and an erased receiver keep their own transport
+program: main.ldn
+status: 42
+constructs: 0630, 0650, 0700, 0870, 0940, 1000, 1030, 1150, 1280, 1290, 1300, 1370
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

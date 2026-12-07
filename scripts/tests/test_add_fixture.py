@@ -529,12 +529,16 @@ class AddFixtureTest(unittest.TestCase):
             plain = meta("negative/new", program="main.ldn", codes="L0202")
             self.assertEqual(add_fixture.library_import(plain, home),
                              "core/mem")
+            self.assertEqual(add_fixture.library_import(
+                meta("positive/new", program="main.ldn"), home), "core/mem")
             for unread in (
                     meta("negative/new", program="main.ldn", codes="L0015"),
                     meta("negative/new", program="main.ldn", codes="L0103"),
                     meta("negative/new", codes="L0202", expect="e.txt",
                          args="--root=../.. ../tests/fixtures/negative/new"),
-                    meta("runtime/new", program="main.ldn")):
+                    meta("runtime/new", program="main.ldn"),
+                    meta("positive/new", program="main.ldn",
+                         root="../../../../..")):
                 with self.subTest(unread=dict(unread)):
                     self.assertIsNone(add_fixture.library_import(unread, home))
             (home / "main.ldn").write_text("x: u32 = 1\n")
@@ -550,6 +554,15 @@ class AddFixtureTest(unittest.TestCase):
         self.assertIn("imports hosted/io", said)
         self.assertIn("args: --root=../.. ../tests/fixtures/negative/imports",
                       said)
+        status, _, _, _ = self.run_main(
+            ["positive/imports"],
+            {"positive/imports":
+             "class: positive\nsummary: s\ntargets: linux-x86-64\n"
+             "program: main.ldn\nstatus: 0\nconstructs: 0570\n"},
+            {"positive/imports": "import core/text\n"})
+        said = str(status)
+        self.assertIn("positive/imports: its program imports core/text", said)
+        self.assertIn("`root: ../../../../..`", said)
 
     def test_expect_without_args_names_the_line_to_write(self):
         status, _, err, _ = self.run_main(

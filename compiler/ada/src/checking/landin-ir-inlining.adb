@@ -1882,6 +1882,10 @@ package body Landin.IR.Inlining is
                begin
                   Made.Concrete_Evidence := No_Evidence;
                   Made.Home := No_Slot;
+                  --  D4840's pieces are named before inlining runs.
+                  if Made.First_Piece /= No_Slot then
+                     Made.First_Piece := Slot_Id (Base) + Made.First_Piece;
+                  end if;
                   if Made.Inlined = 0 then
                      Made.Origin := Slot_Id (S);
                   end if;
@@ -2717,7 +2721,7 @@ package body Landin.IR.Inlining is
             end loop;
          end loop;
          if Rewritten then
-            Verifier.Verify (Into, Facts);
+            Verifier.Verify_Pass (Into, Facts);
          end if;
       end;
    end Run_On_Verified;

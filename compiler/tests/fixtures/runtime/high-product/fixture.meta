@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: the high word of a u64 product at its edges, by core/bits' multiply_wide and by four products of 32-bit halves written with their terms turned, one high product at size and speed on x86-64, arm64 and RV64 and four products on every other target
+constructs: 0290, 0300, 0320, 0330
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
