@@ -29335,6 +29335,88 @@ measured need.
 **Pinned by** the RV32 lanes' corpus, the RV64 fixtures under QEMU and
 `compiler/tests/measure/baselines/`.
 
+### D5040 — RISC-V reaches an element from its address
+
+**The tour said** nothing. D2573 let x86-64 and arm64 read an element
+through the memory operand its address would have been formed from.
+RISC-V has no register plus register address, so it formed
+`values[left]`'s address in x6, copied it into its value's register and
+into each compiler temporary carrying it, and copied it into x6 again
+before each access: fannkuch-redux's swap loop, `reverse_prefix` copied
+into `fannkuch`, spent 33 RV64 instructions a round where 12 do.
+
+**Chosen:** at size and speed, an element address of an array or a slice
+whose accesses `Landin.Backend.Reach_Of` finds as D2573 takes them, with
+no assembly block before the last of them, is formed once, and each
+access reads or writes at offset zero from the register the address is
+held in, or from x6 loaded from its home; the temporaries' stores and
+loads move nothing. Both placements, the homes every routine is first
+emitted with and the registers after them, keep the address live
+through its last access. A value the text never makes, such a carrier,
+one of D4097's or a constant D5042 folds, is given neither a register
+nor a home. Every bounds check stays where the address is formed.
+
+**The alternatives:** forming the address again at each access, an `add`
+where one load or store serves; and Zba's and XTheadBa's shifted
+additions, which form an address in one instruction but still form it
+at each access, and which the baseline `rv64gc` lacks.
+
+**Pinned by** `backend/RISC-V reaches an element from its address` at
+size and speed, and the RV64 and RV32 baselines under
+`compiler/tests/measure/baselines/`.
+
+### D5041 — RISC-V reads and writes a held value where it is held
+
+**The tour said** nothing. RISC-V selection loaded every result into x5
+and moved it to the register it is held in, extending a byte, halfword
+or word again with `slli` and `srli` although `lbu`, `lhu` and `lwu` had
+zero-extended it, the case D2654 removed on x86-64. An indirect access
+copied its held address into x6 and a store its held value into x5; an
+element's address copied a held index into x29 and an address slot's
+held base into x6 and was formed in x6 before it was moved to its
+register; and a value stored into a slot kept in its frame cell went
+through x5.
+
+**Chosen:** a load is made in the register its result is held in, which
+it leaves zero-extended, with nothing after it; one made in x5 is not
+extended again where it goes. An indirect access reads its address, and
+a store its value, in the registers they are held in. An element's
+address reads a held index, and an address slot held in a register with
+nothing to add, where they are held, and is formed in the register it is
+held in; a stride of two, four or eight still takes Zba's or XTheadBa's
+one instruction where the level has it. A value stored into a slot's
+frame cell is stored from the register it is held in. `none`, where
+nothing is held, emits what it did.
+
+**The alternatives:** tracking which registers hold zero-extended values
+across operations, which D2249 left until a measurement asked; every
+load already leaves its result zero-extended, which is all this needs.
+
+**Pinned by** `backend/RISC-V reaches an element from its address`,
+`backend/RISC-V address slots hold their register` and the baselines
+under `compiler/tests/measure/baselines/`.
+
+### D5042 — RISC-V adds a small constant as an immediate
+
+**The tour said** nothing. RISC-V made each constant in a register of
+its own where it was defined, so `inc left` was `li x10, 1` and `add`,
+and the constant held a register from its definition to the addition.
+
+**Chosen:** at size and speed, an integer constant, not negated and at
+most 2047, whose one use is an addition or subtraction no wider than a
+register that checks nothing, a wrapping one or one the checker proved,
+is that operation's `addi` immediate, negated for a subtraction; an
+addition takes it on either side. The constant is made nowhere else and
+holds no location.
+
+**The alternatives:** D1767's rule on Cortex-M, every constant made where
+an operation reads it, which would move every comparison and call on
+RISC-V for a gain no measurement has asked for; and the checked sums,
+whose carry and overflow tests read both operands in registers.
+
+**Pinned by** `backend/RISC-V reaches an element from its address` and
+the baselines under `compiler/tests/measure/baselines/`.
+
 ### D4460 — A copy or a clear moves by the alignment of the part it reaches
 
 **The tour said** at [0430] that a pointer's alignment is the program's
