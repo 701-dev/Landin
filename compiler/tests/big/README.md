@@ -65,7 +65,8 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | `big-integer-powers` | powers | 14,684 bytes, every profile |
 | `big-integer-roots` | integer roots, of negative values at odd degrees | 25,576 bytes; none/off over |
 | `big-integer-gcd` | the greatest common divisor, of numbers of three to eight limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets | 17,532 bytes, every profile |
-| `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,420 bytes; none/off over |
+| `big-integer-modular` | the inverse modulo a modulus, the power modulo one | 28,336 bytes; none/off over |
+| `big-integer-power-modulo` | powers modulo a modulus, in Montgomery's form on hosted targets: exponents at each window width's edges, even moduli and one of a single limb, and moduli of 17 to 64 limbs drawn in the program | 30,084 bytes; none/off over |
 | `big-integer-bits` | and, or, exclusive or, complement, shifts, single bits, bit lengths, of negative values among them | 24,528 bytes; none/off over |
 | `big-integer-conversion` | to and from `i64`, `u64`, `f64` and `f32`: the limits of each, ties to even, overflow to infinity | 21,240 bytes; none/off over |
 | `big-integer-text` | decimal and hexadecimal text written and read back, and refusals | 20,688 bytes; none/off over |

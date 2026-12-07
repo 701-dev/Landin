@@ -8166,7 +8166,7 @@ the gates.
 
 ### R22.93 — `core/big`'s power modulo by Montgomery's reduction
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05, which timed `core/big` against GMP and
@@ -8191,6 +8191,25 @@ on both hosts, its results unchanged against `scripts/big_oracle.py` with
 records for even moduli and for exponents at each window width's edges,
 the `core/big` fixtures still fitting Cortex-M0 where R22.90 left them,
 and no other workload over its own.
+
+Done: on hosted targets `big.power_modulo` takes an odd modulus of two
+limbs or more in Montgomery's form, every product reduced by REDC, a
+square below 48 limbs formed by its own routine, and the exponent taken
+in windows of up to five bits over a table of odd powers; an even
+modulus, one of a single limb and every modulus on firmware keep the
+division (D4860). Timed against the base tree's compiler, twice each on
+one core, `big-power-modulo` took 0.36 of its time on a rented CCX33,
+18.3 times GMP's to 6.6, and 0.38 on the arm64 workstation, 16.1 to 6.3;
+no other operation of the `numbers` part moved by more than 3 per cent,
+and every run agreed with GMP. The new `big-integer-power-modulo` holds
+the method to Python's at each window width's edges, for even moduli and
+for moduli of 17 to 64 limbs drawn in the program, either side of the
+squaring's Karatsuba threshold. The round's prototype needed an arena of
+twice the 4 KiB a record has; the table, accumulator and product now share
+one block and the result takes the reduced base's. `big-integer-modular`
+is as it was and still executes on Cortex-M0 at the size profiles, 28,336
+bytes at size/auto, firmware's division adding about 200 bytes behind its
+own routine; the new fixture executes there at the same profiles.
 
 ### R22.94 — `numeric/dense`'s matrix-vector loops
 
