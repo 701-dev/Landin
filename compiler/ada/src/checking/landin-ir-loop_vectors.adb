@@ -2241,6 +2241,6 @@ package body Landin.IR.Loop_Vectors is
          return;
       end if;
       Rebuild;
-      Verifier.Verify (Into, Facts);
+      Verifier.Verify_Pass (Into, Facts);
    end Run_On_Verified;
 end Landin.IR.Loop_Vectors;

@@ -25,4 +25,9 @@ package body Landin.IR.Verifier.Testing_Support is
      (Count : Natural; Width : System.Storage_Elements.Storage_Count)
       return System.Storage_Elements.Storage_Count
      is (Checked_Scratch_Bytes (Count, Width));
+
+   procedure Defer_Pass (Into : in out Unit) is
+   begin
+      Into.Unverified := True;
+   end Defer_Pass;
 end Landin.IR.Verifier.Testing_Support;

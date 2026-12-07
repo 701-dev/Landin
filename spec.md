@@ -28694,6 +28694,58 @@ asked for.
 
 **Pinned by** `opt driver/stage reports measure each stage`.
 
+### D4480 — The release compiler verifies the IR once after the optimization passes
+
+**The tour said** nothing of where the compiler verifies its IR, and
+`docs/ir.md` said every pass verified its output, in either build of
+`refine`. The verifier ran after lowering and after each of the seven
+passes that changed the unit: counted in the release compiler's own
+instructions it was 30.2% of `benchmark-game-regex-redux`'s compile and
+39.5% of `regex-api`'s, the largest single cost of compiling a program
+with many routines.
+
+**Chosen:** the debug compiler, which the test program, the test lanes
+and the build-modes comparison run, keeps verifying each pass's output,
+so a pass's defect is refused naming the pass. The release compiler
+verifies what lowering made, as before, and then once what the last pass
+left, when any pass changed the unit; a fault found there is refused as a
+compiler defect "after the optimization pipeline", which the debug
+compiler of the same tree reproduces naming the pass. A pass's `Run`
+still verifies its input in both builds. Which build `refine` is, it
+learns from whether its own assertions are checked, so no switch or
+environment variable chooses it. The emitted bytes are the same: the
+verifier reads the unit and changes nothing, and the runtime and
+positive corpora's manifests are identical before and after.
+
+**The alternatives:** skipping verification in the release compiler,
+which would save a further 1% to 7% of a release compile and which lets a pass's defect reach the
+backend as wrong code rather than a refusal; a `--verify-passes` switch
+the lanes pass, a second way to build the same compiler's behaviour; and
+making the verifier cheaper alone, whose copies were measured at under
+half a percent.
+
+**Pinned by** `verifier/release verifies the pipeline once`, and the
+build-modes comparison, which holds the two builds to the same bytes.
+
+### D4481 — The stage report's emission row says what its steps cost
+
+**The tour said** nothing; the `emission` row held the optimization
+passes, the verifier, the backend, the driver's check of the assembly
+text and the toolchain in one figure, so seeing which of them a change
+moved needed a profile.
+
+**Chosen:** the emission row carries `steps`, in order, each a name and
+its processor time: `optimization`, `verification`, `backend`, `text
+check` for an executable, and `writing and toolchain`. Each step begins
+where the one before it ends, the first where the row does, so they add
+up to the row. A request that stops early has the steps it reached. The
+report stays `landin-stage-report-1`, since a field was only added.
+
+**The alternatives:** rows of their own beside `emission`, which a reader
+that sums the rows, `scripts/scaling.py` among them, would count twice.
+
+**Pinned by** `opt driver/stage reports measure each stage`.
+
 ### D1382 — A board's cycle count is the program's own reading around `main`
 
 **The tour said** nothing; the rig's RAM runs judged a status alone.

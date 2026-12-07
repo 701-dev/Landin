@@ -1027,7 +1027,7 @@ package body Landin.IR.Hoisting is
          end loop;
          if not Moves.Is_Empty then
             Rebuild;
-            Verifier.Verify (Into, Facts);
+            Verifier.Verify_Pass (Into, Facts);
          end if;
       end Hoist;
    begin

@@ -1739,7 +1739,12 @@ package body Landin.Checking is
      (Into      : in out Table;
       Trees     : Landin.Syntax.Forest.Table;
       Meanings  : Landin.Resolution.Table;
-      Spellings : in out Landin.Source.Names.Table) is
+      Spellings : in out Landin.Source.Names.Table)
+   is
+      use type Ada.Containers.Count_Type;
+      --  Copies one Append makes: a few hundred KiB of the largest
+      --  element on the stack at most.
+      Append_Chunk : constant Ada.Containers.Count_Type := 1_024;
    begin
       for Index in 1 .. Landin.Syntax.Forest.Count (Trees) loop
          declare
@@ -1748,46 +1753,69 @@ package body Landin.Checking is
                 (Trees, Landin.Source.Source_Id (Index));
             Held    : constant Natural :=
               Landin.Syntax.Node_Count (Of_Tree.all);
+            Left    : Ada.Containers.Count_Type :=
+              Ada.Containers.Count_Type (Held);
+            Nodes   : Ada.Containers.Count_Type;
          begin
             Into.Runs.Append
               (Run'(First => Natural (Into.Node_Types.Length),
                     Count => Held));
             Into.Tree_Serials.Append (Landin.Syntax.Identity (Of_Tree.all));
 
-            for Unused in 1 .. Held loop
-               Into.Node_Types.Append (Landin.Types.Undecided);
-               Into.Node_Nominals.Append (No_Nominal_Type);
-               Into.Node_Atom_Sets.Append (No_Atom_Set);
-               Into.Node_Signatures.Append (No_Signature);
-               Into.Node_References.Append (No_Reference);
-               Into.Node_Text_Conversions.Append (No_Text_Conversion);
-               Into.Node_Distinct_Conversions.Append (No_Nominal_Type);
-               Into.Node_Concepts.Append (No_Concept);
-               Into.Node_Any_Conversions.Append (No_Concept);
-               Into.Node_Result_Shapes.Append (No_Signature);
-               Into.Node_Lent_Arrays.Append (0);
-               Into.Node_Routine_Targets.Append (No_Routine_Instance);
-               Into.Node_Evidence.Append (No_Conformance);
-               Into.Node_Evidence_Entries.Append (0);
-               Into.Node_Fields.Append (0);
-               Into.Node_Shapes.Append (Array_Shape'(others => <>));
+            --  Each vector takes its copies a chunk at a time, not one
+            --  Append a node.  A chunk, not all at once: the container
+            --  builds the copies it inserts as one aggregate, on the stack
+            --  of a compiler built without optimization.
+            while Left > 0 loop
+               Nodes := Ada.Containers.Count_Type'Min (Left, Append_Chunk);
+               Left := Left - Nodes;
+               Into.Node_Types.Append (Landin.Types.Undecided, Nodes);
+               Into.Node_Nominals.Append (No_Nominal_Type, Nodes);
+               Into.Node_Atom_Sets.Append (No_Atom_Set, Nodes);
+               Into.Node_Signatures.Append (No_Signature, Nodes);
+               Into.Node_References.Append (No_Reference, Nodes);
+               Into.Node_Text_Conversions.Append (No_Text_Conversion, Nodes);
+               Into.Node_Distinct_Conversions.Append
+                 (No_Nominal_Type, Nodes);
+               Into.Node_Concepts.Append (No_Concept, Nodes);
+               Into.Node_Any_Conversions.Append (No_Concept, Nodes);
+               Into.Node_Result_Shapes.Append (No_Signature, Nodes);
+               Into.Node_Lent_Arrays.Append (0, Nodes);
+               Into.Node_Routine_Targets.Append
+                 (No_Routine_Instance, Nodes);
+               Into.Node_Evidence.Append (No_Conformance, Nodes);
+               Into.Node_Evidence_Entries.Append (0, Nodes);
+               Into.Node_Fields.Append (0, Nodes);
+               Into.Node_Shapes.Append (Array_Shape'(others => <>), Nodes);
             end loop;
          end;
       end loop;
 
-      for Unused in 1 .. Landin.Resolution.Declaration_Count (Meanings) loop
-         Into.Declarations.Append (Settlement'(others => <>));
-         Into.Link_Names.Append (Landin.Source.Names.No_Name);
-         Into.Unchecked_Bodies.Append (False);
-         Into.Declaration_Nominals.Append (No_Nominal_Type);
-         Into.Empty_Nominals.Append (No_Nominal_Type);
-         Into.Shapes.Append (Array_Shape'(others => <>));
-         Into.Declaration_Atom_Sets.Append (No_Atom_Set);
-         Into.Declaration_Signatures.Append (No_Signature);
-         Into.Declaration_References.Append (No_Reference);
-         Into.Declaration_Concepts.Append (No_Concept);
-         Into.Declaration_Result_Shapes.Append (No_Signature);
-      end loop;
+      declare
+         Left : Ada.Containers.Count_Type :=
+           Ada.Containers.Count_Type
+             (Landin.Resolution.Declaration_Count (Meanings));
+         Declarations : Ada.Containers.Count_Type;
+      begin
+         while Left > 0 loop
+            Declarations := Ada.Containers.Count_Type'Min (Left, Append_Chunk);
+            Left := Left - Declarations;
+            Into.Declarations.Append
+              (Settlement'(others => <>), Declarations);
+            Into.Link_Names.Append
+              (Landin.Source.Names.No_Name, Declarations);
+            Into.Unchecked_Bodies.Append (False, Declarations);
+            Into.Declaration_Nominals.Append (No_Nominal_Type, Declarations);
+            Into.Empty_Nominals.Append (No_Nominal_Type, Declarations);
+            Into.Shapes.Append (Array_Shape'(others => <>), Declarations);
+            Into.Declaration_Atom_Sets.Append (No_Atom_Set, Declarations);
+            Into.Declaration_Signatures.Append (No_Signature, Declarations);
+            Into.Declaration_References.Append (No_Reference, Declarations);
+            Into.Declaration_Concepts.Append (No_Concept, Declarations);
+            Into.Declaration_Result_Shapes.Append
+              (No_Signature, Declarations);
+         end loop;
+      end;
 
       --  Allocate every enabled empty-actual nominal instance in source
       --  declaration order before checking can follow a forward reference.
