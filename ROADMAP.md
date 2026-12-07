@@ -8252,7 +8252,7 @@ program without them.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default. R22.96's blocks are
@@ -8274,6 +8274,47 @@ Exit evidence: Q-766's routines with fixtures comparing them with their
 plain bodies on every target; `dense-multiply-f64` and `-f32` measured
 lower than R22.96's on both hosts at the default level and `x86-64-v3`;
 R22.96's blocks removed; and no other workload over its own.
+
+Done: Q-766 answered, its option 1 with a switch beside it, as D4980:
+`core/mem` gains `load_each`, `store_each` and `vector_bytes`, `core/math`
+`fma_each`, and `core/mem`'s `option library_kernels` replaces
+`assembly_kernels` as the library's one switch. `load_each` and
+`store_each` check the last index once and move the array through a view
+of the slice, which `Landin.IR.Vector_Slots` now turns into one vector
+access (D4982); against their loops, a load, an add and a store of
+`[4]f64` took 0.60 of the loops' time at x86-64's baseline, 0.28 at
+`x86-64-v3` and 0.89 on arm64, so both are kept. `fma_each` is its loop
+on every target: under Q-885's default no library kernel fuses, and its
+lanewise form, an IR operation nothing else reaches, was not built. The
+product (D4981) keeps its sums in eight arrays of the level's lanes, two
+of rows by four columns, reads the packed sliver of `a` as whole
+`[lanes]item` arrays through one checked view, adds each product
+rounded, so every result's bits are the scalar kernel's on every target
+and Q-885's default holds, and updates a whole block of `c` from the
+registers; R22.96's blocks are removed (D4900 superseded). The row-block
+defect the round met is fixed: a block of `a` is `row_block` rounded down
+to a whole number of the kernel's rows, `rows_block`. Two defects found on
+the way are fixed: at `x86-64-v3` refine wrote scalar SSE instructions
+beside YMM values, and a kernel loop's legacy `movsd` waited on a YMM
+register's whole value, 10.8 s against 0.18 s on a Zen 2 core, so every
+SSE form selection writes is now its VEX form at a level with AVX (D4983);
+and a broadcast was formed once a use, now numbered, with a 16- or
+32-byte element's address scaled in its operand (D4984). On a CCX33 the
+`f64` product at n=1000 took 0.126 s at the baseline against the blocks'
+0.158 s, 0.063 s at `x86-64-v3` against 0.138 s, OpenBLAS 0.039 s; on the
+arm64 workstation's Cortex-X925 0.080 s against the loop's 0.116 s,
+OpenBLAS 0.033 s. `dense-multiply-f64` took 0.88, 0.58 and 0.71 of its
+time before, `-f32` 0.69, 0.38 and 0.39, LU, Cholesky and QR 0.86 to
+1.00, 0.68 to 0.82 and 0.76 to 0.97 (`compiler/tests/measure/library-costs.md`).
+INTERLEAVED_DONE `product_scratch` keeps D2700's measure, since
+fixtures and firmware size storage by it, and a vector kernel cuts its
+blocks from that room. With Q-885's option 2 or 3 the kernel would fuse
+through `fma_each`, which then needs its lanewise form, and could take
+OpenBLAS's 12 by 4 shape at `x86-64-v3`, its twelve sums, three loads and
+a broadcast fitting AVX2's sixteen registers once no product is held
+apart, which R16's round measured at 1.15 times OpenBLAS's time; the
+product's recorded outputs and `numeric/optimize`'s counts would then be
+recorded again.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
