@@ -194,7 +194,8 @@ if test -x "$tree_cli"; then
                                compiler/tests/fixtures/runtime \
                                compiler/tests/fixtures/abi \
                                core \
-                               numeric; do
+                               numeric \
+                               strings; do
                 find "$root/$corpus_root" -name '*.ldn' -print \
                   > "$tree_work/corpus-root"
                 if ! test -s "$tree_work/corpus-root"; then

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: every row of CLDR 49's decimals.tsv, its nine core locales from Arabic in Latin and in Arabic digits to Japanese, each number written plainly, as a percent, in scientific notation and compact short and long, is the text core/locale writes, byte for byte, bidirectional marks and narrow spaces included
+summary: every row of CLDR 49's decimals.tsv, its nine core locales from Arabic in Latin and in Arabic digits to Japanese, each number written plainly, as a percent, in scientific notation and compact short and long, is the text strings/locale writes, byte for byte, bidirectional marks and narrow spaces included
 program: main.ldn
 root: ../../../../..
 status: 42

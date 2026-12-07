@@ -1,10 +1,10 @@
---  core/unicode's property runs: walking the code space from run to run,
+--  strings/unicode's property runs: walking the code space from run to run,
 --  each run `property_run_end` gives holds scalars with one set of the six
 --  binary properties and the scalar after it has another.  A hosted
 --  target checks every scalar of every run; firmware every 37th, and each
 --  run's last.
 
-import core/unicode
+import strings/unicode
 
 fixed if compiler.os == freestanding then
     stride: u32 = 37

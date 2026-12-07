@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""core/encoding's tables and fixtures are the pinned Encoding Standard's.
+"""strings/encoding's tables and fixtures are the pinned Encoding Standard's.
 
 scripts/encoding_tables.py reads the standard's indexes and labels from
-files pinned by SHA-256 and writes core/encoding's tables and the
+files pinned by SHA-256 and writes strings/encoding's tables and the
 encoding-* fixtures, whose expected digests scripts/encoding_oracle.py
 computes by following the standard's algorithms.  These cases hold the
 oracle to the algorithms on a small index of their own and the generated

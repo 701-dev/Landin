@@ -40,7 +40,8 @@ ROOTS = tuple(name for name, _ in rows())
 
 
 def listed(conjunction="and", roots=ROOTS):
-    """The roots as prose joins them: "core, hosted, platform and numeric"."""
+    """The roots as prose joins them: "core, hosted, platform, numeric and
+    strings"."""
     if len(roots) == 1:
         return roots[0]
     return ", ".join(roots[:-1]) + " %s %s" % (conjunction, roots[-1])

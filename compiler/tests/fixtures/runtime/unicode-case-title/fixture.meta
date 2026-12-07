@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/unicode's title case of every scalar as a text of its own is its full title mapping when it is cased and itself when not, as the Unicode Character Database gives them, by their digest; firmware walks every 31st scalar
+summary: strings/unicode's title case of every scalar as a text of its own is its full title mapping when it is cased and itself when not, as the Unicode Character Database gives them, by their digest; firmware walks every 31st scalar
 program: main.ldn
 root: ../../../../..
 status: 42

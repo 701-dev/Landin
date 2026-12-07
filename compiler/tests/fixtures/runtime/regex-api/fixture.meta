@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/regex refuses each kind of pattern with its own failure, fills replacement templates by number and name, walks empty matches as Rust's regex does, searches from a position and anchored, reads Unicode classes and case, and with smallest options builds no engine beside the Pike VM and finds what the defaults find
+summary: strings/regex refuses each kind of pattern with its own failure, fills replacement templates by number and name, walks empty matches as Rust's regex does, searches from a position and anchored, reads Unicode classes and case, and with smallest options builds no engine beside the Pike VM and finds what the defaults find
 program: main.ldn
 root: ../../../../..
 status: 42

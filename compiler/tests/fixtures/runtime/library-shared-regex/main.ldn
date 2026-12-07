@@ -1,8 +1,8 @@
 import core/arena
-import core/regex
+import strings/regex
 import core/text
 
---  A little of core/regex, as small as Cortex-M0 holds: a pattern
+--  A little of strings/regex, as small as Cortex-M0 holds: a pattern
 --  compiled with `smallest` options, the Pike VM alone, into an arena, a
 --  match and its group, a walk over the matches and a replacement.  The
 --  parser, the compiler and the Pike VM are still past the 32 KiB

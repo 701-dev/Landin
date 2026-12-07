@@ -1,10 +1,10 @@
---  core/regex's interface over a hosted heap: what each failure of
+--  strings/regex's interface over a hosted heap: what each failure of
 --  `compile` means, the replacement template's forms, a walk's empty
 --  matches, a search from a position, anchored searches, Unicode classes
 --  and case, and a compiled pattern that is released.
 
 import core/mem
-import core/regex
+import strings/regex
 import core/text
 import hosted/heap
 

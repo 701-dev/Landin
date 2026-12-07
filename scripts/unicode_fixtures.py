@@ -1,11 +1,11 @@
 """The `unicode-*` runtime fixtures scripts/unicode_tables.py writes.
 
 Each fixture's program is its oracle's, computed here from the Unicode
-Character Database and its conformance files, never from core/unicode's
-tables, and exits 42 only when core/unicode agrees with every value.
+Character Database and its conformance files, never from strings/unicode's
+tables, and exits 42 only when strings/unicode agrees with every value.
 
 A walk fixture goes through the scalars from zero to U+10FFFF, or one
-part of that range, and feeds what core/unicode answers for each into
+part of that range, and feeds what strings/unicode answers for each into
 FNV-1a, 32 bits, which must end at the digest written here from the
 database's own files.  A hosted target walks every scalar of its range.  Firmware walks every STRIDE-th one, under
 `fixed if compiler.os == freestanding`, to its own digest: the Cortex-M
@@ -28,7 +28,7 @@ firmware target checks is its own code over them.
   source column held and the other four by their digest.
 - `unicode-graphemes`, `-words-N` and `-sentences`: every line of their
   conformance file, its text and its boundaries, checked through both
-  core/unicode's boundary routine and its `for` walk, split into parts
+  strings/unicode's boundary routine and its `for` walk, split into parts
   that each fit Cortex-M0's 32 KiB of flash.
 """
 
@@ -182,7 +182,7 @@ def category_fixture(database):
         ["Every value from zero", "to U+10FFFF has the general category"
          " the database gives it: the", "digest of each one's code, its"
          " place in the database's order, is", "the database's."],
-        ["core/unicode"], [code_of],
+        ["strings/unicode"], [code_of],
         ["        feed(state, code_of(unicode.category(scalar)))"],
         digest, 7, False)
 
@@ -223,7 +223,7 @@ end bits_of
          " class and the binary", "properties the database gives it: the"
          " digest of the class and of", "the properties' bits, Alphabetic"
          " the lowest, is the database's."],
-        ["core/unicode"], [bits],
+        ["strings/unicode"], [bits],
         ["        feed(state, unicode.combining_class(scalar))",
          "        feed(state, bits_of(scalar))"],
         digest, 37, False)
@@ -269,7 +269,7 @@ def case_fixture(database):
          " first, and then of its full upper, lower and folded", "ones,"
          " each of the scalar as a text of its own, is the database's.",
          "A lone capital sigma is no word's final sigma."],
-        ["core/text", "core/unicode"], [FEED_TEXT, FEED_SCALAR, ENCODE],
+        ["core/text", "strings/unicode"], [FEED_TEXT, FEED_SCALAR, ENCODE],
         body, digest, 31, True, (("encoded", 4), ("storage", 64)))
 
 
@@ -295,7 +295,7 @@ def title_fixture(database):
          " title case is its full title mapping", "when it is cased and"
          " itself when it is not, and the digest of those", "is the"
          " database's."],
-        ["core/text", "core/unicode"], [FEED_TEXT, ENCODE], body, digest,
+        ["core/text", "strings/unicode"], [FEED_TEXT, ENCODE], body, digest,
         31, True, (("encoded", 4), ("storage", 64)))
 
 
@@ -386,7 +386,7 @@ def scalar_normalization_fixture(database, which, stride):
          " invariant says: the digest of the", "forms is the file's.  Each"
          " form of a form is what the file's", "first invariants require of"
          " its columns."],
-        ["core/mem", "core/text", "core/unicode"],
+        ["core/mem", "core/text", "strings/unicode"],
         [FEED_TEXT, ENCODE] + form_helpers(forms), body, digest, stride,
         True, (("encoded", 4), ("composed", 96), ("decomposed", 96),
                ("again", 96)))
@@ -427,11 +427,11 @@ def sequences_fixture(database):
         "NormalizationTest.txt but part 1's meets every invariant the file",
         "states.  The fixture holds each line's source, c1, and the digest",
         "of the other four columns, which are its NFC, NFD, NFKC and NFKD",
-        "forms: the digest of the forms core/unicode gives is the file's,",
+        "forms: the digest of the forms strings/unicode gives is the file's,",
         "and of those forms c2 is the NFC of c2 and c3, and c4 that of c4",
         "and c5; c3 is the NFD of c2 and c3, and c5 that of c4 and c5; c4 is",
         "the NFKC and c5 the NFKD of every column."])
-    lines += ["", "import core/mem", "import core/text", "import core/unicode",
+    lines += ["", "import core/mem", "import core/text", "import strings/unicode",
               "",
               "--  Firmware checks every %s line, within the emulator's"
               % ordinal(SEQUENCE_STRIDE),
@@ -577,7 +577,7 @@ def break_fixture(member, unit, plural, cases, part, parts):
             member.split("/")[-1], unit),
         "`unicode.%s_end` from the line's start, and each segment" % unit,
         "`unicode.%s` walks, ends at the next of them." % plural])
-    lines += ["", "import core/text", "import core/unicode", ""]
+    lines += ["", "import core/text", "import strings/unicode", ""]
     lines += byte_array("cases", data)
     lines += tables.array("ends", "u16", ends)
     lines += tables.array("boundaries", "u16", boundaries)
@@ -793,7 +793,7 @@ end bit
          "whether its upper mapping begins and its lower mapping ends with",
          "it, and whether it begins with the next scalar, is the"
          " database's."],
-        ["core/text", "core/unicode"], [ENCODE] + helpers, body, digest,
+        ["core/text", "strings/unicode"], [ENCODE] + helpers, body, digest,
         CASELESS_STRIDE, True,
         (("encoded", 4), ("beside", 4), ("upper_storage", 64),
          ("lower_storage", 64), ("fold_storage", 64)), first, last)
@@ -841,7 +841,7 @@ def caseless_sequences_fixture(database):
     lines = header([
         "Each line of",
         "NormalizationTest.txt but part 1's, whose source column c1 the",
-        "fixture holds and whose forms c2 to c5 core/unicode writes, as",
+        "fixture holds and whose forms c2 to c5 strings/unicode writes, as",
         "unicode-normalization-sequences holds them to the file, has the",
         "canonical caseless matches the database gives it: the",
         "digest of whether c1 matches c2, c3, c4 and c5, c4 matches c5,",
@@ -849,7 +849,7 @@ def caseless_sequences_fixture(database):
         "are equal without case and without normalization, is the",
         "database's, by Unicode's D145 over its case folding and",
         "decompositions."])
-    lines += ["", "import core/mem", "import core/text", "import core/unicode",
+    lines += ["", "import core/mem", "import core/text", "import strings/unicode",
               "",
               "--  Firmware checks every %s line, within the emulator's"
               % ordinal(SEQUENCE_STRIDE),
@@ -1059,14 +1059,14 @@ def tailored_fixture(database):
         "Case mapped and",
         "compared for a language: each text below, in Turkish, Azerbaijani,",
         "Lithuanian and English, uppercased, lowercased, titlecased and",
-        "folded by core/unicode's `_in` routines, against the mappings",
+        "folded by strings/unicode's `_in` routines, against the mappings",
         "SpecialCasing.txt and CaseFolding.txt give it with their",
         "conditions as Unicode's table 3-17 states them; and every pair",
         "of the texts compared without case, equal, a prefix and a",
         "suffix, against their foldings.  It exits 42 when every answer",
         "is the database's."])
-    lines += ["", "import core/locale", "import core/text",
-              "import core/unicode", "",
+    lines += ["", "import strings/locale", "import core/text",
+              "import strings/unicode", "",
               "mapped: type = struct",
               "    index: u8",
               "    source: utf8",

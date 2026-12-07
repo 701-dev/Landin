@@ -1,5 +1,5 @@
 --  The names \p takes: the general categories and their groups, by short
---  and long name, and the binary properties core/unicode holds.  A name
+--  and long name, and the binary properties strings/unicode holds.  A name
 --  is matched loosely, as Unicode's UAX44-LM3 says: case, spaces,
 --  underscores and hyphens are ignored, so `\p{Letter}`, `\p{letter}` and
 --  `\p{L}` are one.  `gc=` or `General_Category=` may come before a
@@ -117,7 +117,7 @@ more_properties: [21]property_entry = [
 ]
 
 --  The categories and flags a property name names, or whether it is
---  `ASCII`.  A name core/unicode holds no table for, a script's among
+--  `ASCII`.  A name strings/unicode holds no table for, a script's among
 --  them, is `unsupported_pattern`.
 property_named: (name: []u8) -> (categories: u32, flags: u8, ascii: bool)
                 ! invalid_pattern | unsupported_pattern =

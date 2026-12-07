@@ -4,7 +4,7 @@
 --  digest of each one's code, its place in the database's order, is
 --  the database's.
 
-import core/unicode
+import strings/unicode
 
 --  Firmware walks every 7th scalar, within the emulator's
 --  session; a hosted target walks them all.

@@ -433,7 +433,7 @@ class LibraryPage(unittest.TestCase):
 class LibraryDocumentation(unittest.TestCase):
     """Every public library declaration is documented before rendering."""
 
-    INPUTS = ["core", "hosted", "platform", "numeric", "docs/library.md", "docs/site",
+    INPUTS = ["core", "hosted", "platform", "numeric", "strings", "docs/library.md", "docs/site",
               "compiler/tests", "environments/cortex-m/probes",
               "examples"]
 

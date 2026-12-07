@@ -373,8 +373,8 @@ one hosted workload, `library-PART`, whose program
 numbers (`core/math`, `numeric/complex`, `numeric/special`, `core/big`,
 `numeric/polynomial`), linear algebra (`numeric/dense`, `numeric/sparse`,
 `numeric/geometry`), the numerical methods (`numeric/fourier` to `numeric/learn`),
-text (`core/text`, `core/unicode`, `core/encoding`, `core/regex`,
-`core/locale`) and data (the containers, `core/sort`, `core/cmp`'s
+text (`core/text`, `strings/unicode`, `strings/encoding`, `strings/regex`,
+`strings/locale`) and data (the containers, `core/sort`, `core/cmp`'s
 SipHash, `core/bits`, `core/random`, the allocators and `hosted/heap`).
 Two firmware workloads, `library-float` and `library-integer`, run the
 freestanding parts that fit the 32 KiB reference. They are in the sets of

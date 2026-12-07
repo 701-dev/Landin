@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/unicode's property runs each hold scalars with one set of the six binary properties and end where it changes, in under ten thousand runs; firmware checks every 37th scalar of each run and its last
+summary: strings/unicode's property runs each hold scalars with one set of the six binary properties and end where it changes, in under ten thousand runs; firmware checks every 37th scalar of each run and its last
 program: main.ldn
 root: ../../../../..
 status: 42
