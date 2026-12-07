@@ -51354,6 +51354,16 @@ stands.
 
 **Pinned by** `runtime/big-integer-gcd`, whose records of three to eight limbs with common factors of one to three, consecutive Fibonacci numbers and a value and its multiple each take several rounds, and which fails when the quotient test or the cofactors' signs are broken; and `runtime/big-rational`, whose lowest terms are the gcd's.
 
+### D5100 — Lehmer's steps take two limbs at a time on x86-64 and arm64, and the limb kernels stay limb by limb
+
+**The tour said** nothing; D2594 keeps a number in 32-bit limbs on every target, and D4151 applied Lehmer's steps to the whole numbers through `limbs.multiply_limb` and `limbs.subtract_multiply_limb`.
+
+**Chosen:** on hosted x86-64 and arm64, which read a 64-bit word at any address and keep its low half first, `big.gcd`'s Lehmer combination reads two limbs of each number at a time as one `u64` word and multiplies it by the cofactor with D4820's high product, so a step's two passes take one product a word where the limb kernels take two; each sum's carry is an increment on an unsigned comparison, which x86-64 makes `adc $0` (D4500) and arm64 `cinc`. An odd last limb is taken alone. The words are a view of the limbs, which stay `u32`, so the result is the same limbs on every target; RV64, where a word not at a multiple of eight is not certain to be read at a word's cost, and firmware, whose gcd is D4152's division, keep the limb kernels. `big-gcd` of two 8,192-bit numbers: x86-64 3.04 M to 2.55 M instructions an operation, cycles 25% lower on a loaded host; arm64, on a Cortex-X925 core, 227 µs to 150 µs an operation, 34% less, `big-multiply` unchanged at 537 and 539 µs. The limb kernels themselves stay a limb at a time: after D4700's values out of the frame and D4400's division, word kernels in `limbs` took `big-multiply`'s cycles on x86-64 from 77 M to 88 M for 30 operations, `big-divide`'s from 63 M to 72 M and `big-power-modulo`'s from 218 M to 280 M, since the rows Karatsuba's method and Montgomery's reduction leave are 24 to 48 limbs long, where a word path's set-up, about 80 instructions a call, costs more than its loop saves, and costs it even below a length at which the path is not taken. A word loop written by hand as GMP's, `mul` and `adc` at 13 instructions a word, bounds what a better backend could add there at 3% to 6%.
+
+**The alternatives:** word kernels in `limbs` for every caller, the measured loss above; closing the work with no word kernels, which leaves `big-gcd`'s gain; and backend work first, a cheaper set-up per call, one `mul` for both halves of a product and a sum's carry taken from the addition, bounded as above. All were declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose records of 13 to 17 limbs take the word passes at odd and even lengths on every hosted target, with its earlier records of three to eight, held to `scripts/big_oracle.py`'s Python integers.
+
 ### D4152 — On firmware `core/big` multiplies by schoolbook alone and finds a gcd by division
 
 **The tour said** at [1500] that `fixed if` chooses declarations by target, as `core/mem`'s byte blocks do on firmware; D2601 kept the multiplication's thresholds on every target.

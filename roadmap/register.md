@@ -195,3 +195,4 @@ Answered:
 - [Q-911 — Does `core/line`, a serial line's settings, stay in `core/*`?](questions/Q-911.md)
 - [Q-912 — Does `core/diag`, the log of positioned notes, stay in `core/*`?](questions/Q-912.md)
 - [Q-913 — What check holds that no `core` module imports every other?](questions/Q-913.md)
+- [Q-935 — R22.98's word kernels no longer pay: close it, or keep it for `big-gcd`?](questions/Q-935.md)

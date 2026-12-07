@@ -207,15 +207,133 @@ else
         end loop
     end lehmer_steps
 
+    --  Lehmer's steps apply their cofactors to the whole of two long
+    --  numbers, so on the targets with a 64-bit high product (D4820) that
+    --  read a word at any address and keep the low limb first, they take
+    --  the limbs two at a time, as one 64-bit word: one product of a word
+    --  and a cofactor in place of two of limbs, as GMP's kernels run over
+    --  64-bit limbs.  The limb kernels themselves stay limb by limb, since
+    --  a word path's set-up costs more than it saves on the rows of 24 to
+    --  48 limbs Karatsuba's method and Montgomery's reduction leave them
+    --  (D5100).  Elsewhere these are the limb kernels.
+    fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+        --  The high word of the 128-bit product of `x` and `y`, written as
+        --  four products of halves so that it is the one high multiply
+        --  D4820 selects.
+        high_product: (x: u64, y: u64) -> (high: u64) =
+            high = (x >> 32) * (y >> 32)
+                   + (((x >> 32) * (y & 0xffffffff)
+                       + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+                   + (((((x >> 32) * (y & 0xffffffff)
+                         + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                        & 0xffffffff)
+                       + (x & 0xffffffff) * (y >> 32)) >> 32)
+        end high_product
+
+        --  The `count` words from the first limb of `value` on, which holds
+        --  them; the view borrows nothing.
+        words_of: (value: []u32, count: usize) -> (words: []mut u64) =
+            first: ptr mut [1]u64 = ptr(usize(addr value[0]))
+            words = first.val[0..<1]
+            unchecked begin
+                --  The limbs hold `count` words.
+                words = words[0..<count]
+            end unchecked
+        end words_of
+
+        --  `limbs.multiply_limb` a word at a time.
+        multiply_words: (into: []mut u32, value: []u32, factor: u32)
+                        -> (high: u32) =
+            panic.require(lenof into >= lenof value)
+            count: usize = lenof value / 2
+            multiplier: u64 = u64(factor)
+            mut carried: u64 = 0
+            if count > 0 then
+                targets: []mut u64 = words_of(into, count)
+                sources: []u64 = words_of(value, count)
+                unchecked begin
+                    --  Every index is below `count`.  A word times a limb
+                    --  is below 2^96, so its high word and a carry below
+                    --  2^32 stay below 2^32 after a carry out of the low
+                    --  word.
+                    for at in usize(0)..<count do
+                        word: u64 = sources[at]
+                        low: u64 = word *% multiplier
+                        sum: u64 = low +% carried
+                        carried = high_product(word, multiplier)
+                        if sum < low then carried = carried +% 1 end if
+                        targets[at] = sum
+                    end for
+                end unchecked
+            end if
+            last: usize = 2 * count
+            if last < lenof value then
+                product: u64 = u64(value[last]) * multiplier + carried
+                into[last] = u32(product & 0xffffffff)
+                carried = product >> 32
+            end if
+            high = u32(carried)
+        end multiply_words
+
+        --  `limbs.subtract_multiply_limb` a word at a time.
+        subtract_multiply_words: (into: []mut u32, value: []u32, factor: u32)
+                                 -> (borrow: u32) =
+            panic.require(lenof into >= lenof value)
+            count: usize = lenof value / 2
+            multiplier: u64 = u64(factor)
+            mut owed: u64 = 0
+            if count > 0 then
+                targets: []mut u64 = words_of(into, count)
+                sources: []u64 = words_of(value, count)
+                unchecked begin
+                    --  Every index is below `count`.  The product and the
+                    --  borrow carried in are below 2^96; their low word
+                    --  comes off the word of `into`, and their high word,
+                    --  with a borrow from each step, is carried on, below
+                    --  2^32.
+                    for at in usize(0)..<count do
+                        word: u64 = sources[at]
+                        low: u64 = word *% multiplier
+                        taken: u64 = low +% owed
+                        owed = high_product(word, multiplier)
+                        if taken < low then owed = owed +% 1 end if
+                        have: u64 = targets[at]
+                        targets[at] = have -% taken
+                        if have < taken then owed = owed +% 1 end if
+                    end for
+                end unchecked
+            end if
+            last: usize = 2 * count
+            if last < lenof value then
+                product: u64 = u64(value[last]) * multiplier + owed
+                taken: u32 = u32(product & 0xffffffff)
+                have: u32 = into[last]
+                into[last] = have -% taken
+                owed = product >> 32
+                if have < taken then owed = owed +% 1 end if
+            end if
+            borrow = u32(owed)
+        end subtract_multiply_words
+    else
+        multiply_words: (into: []mut u32, value: []u32, factor: u32)
+                        -> (high: u32) =
+            high = limbs.multiply_limb(into, value, factor)
+        end multiply_words
+
+        subtract_multiply_words: (into: []mut u32, value: []u32, factor: u32)
+                                 -> (borrow: u32) =
+            borrow = limbs.subtract_multiply_limb(into, value, factor)
+        end subtract_multiply_words
+    end if
+
     --  `into[0..<n+1]` = `plus` times `times` less `minus` times `by`, which
     --  is not negative, `n` the longer operand's length.
     lehmer_combine: (into: []mut u32, plus: []u32, times: u64, minus: []u32, by: u64)
                     -> none =
         limbs.clear(into)
-        into[lenof plus] = limbs.multiply_limb(into[0..<lenof plus], plus,
-                                               u32(times))
-        borrow: u32 = limbs.subtract_multiply_limb(into[0..<lenof minus], minus,
-                                                   u32(by))
+        into[lenof plus] = multiply_words(into[0..<lenof plus], plus, u32(times))
+        borrow: u32 = subtract_multiply_words(into[0..<lenof minus], minus,
+                                              u32(by))
         if borrow <> 0 then
             span: usize = lenof minus
             owed := limbs.subtract_limb(into[span..<lenof into],

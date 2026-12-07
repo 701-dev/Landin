@@ -678,6 +678,13 @@ def integer_cases(draw):
     record(8, fibonacci[-1], fibonacci[-2], r=1)
     a = lehmer.getrandbits(32 * 4)
     record(8, a * 0x123456789, a, r=a)
+    # Long enough that a hosted target's Lehmer steps take two limbs at a
+    # time, with odd and even lengths and an odd last limb (D5100).
+    for la, lb, lc in [(15, 12, 2), (12, 12, 1)]:
+        common = lehmer.getrandbits(32 * lc) | 1
+        a = (lehmer.getrandbits(32 * la) | 1) * common
+        b = -(lehmer.getrandbits(32 * lb) | 1) * common
+        record(8, a, b, r=math.gcd(a, b))
     # Powers modulo a modulus long enough for Montgomery's reduction, from
     # their own draw: odd moduli of two to five limbs, even ones and one of
     # a single limb, which keep the division, and exponents of each bit
