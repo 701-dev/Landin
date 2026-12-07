@@ -9255,7 +9255,7 @@ timing too.
 
 ### R24.70 — No `core` module reaches the rest
 
-Status: planned
+Status: active
 Depends on: R24.60
 
 The check the R24 gate asks for, as Q-913 answered it. `check.py`
