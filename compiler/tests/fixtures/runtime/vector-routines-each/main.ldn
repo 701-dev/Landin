@@ -1,0 +1,135 @@
+import core/math
+import core/mem
+
+-- Each of core/mem's and core/math's routines over arrays against the
+-- loop that is its meaning, at sizes a vector register holds and sizes
+-- it does not, from offsets inside a slice, in a loop that keeps its
+-- sums whole across iterations as a kernel does.
+
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+-- Sums of four f64 lanes over `rounds` arrays of `values`, loaded
+-- whole, against the same sums element by element.
+sums_f64: (values: []f64, rounds: usize) -> (same: bool) =
+    mut whole: [4]f64 = zeroed
+    mut other: [2]f64 = zeroed
+    mut plain: [4]f64 = zeroed
+    for r in 0..<rounds do
+        lanes := mem.load_each(item: f64, n: 4, source: values, at: 3 * r + 1)
+        pair := mem.load_each(item: f64, n: 2, source: values, at: 3 * r)
+        whole = whole + lanes * values[r]
+        other = other * 0.5 + pair
+        for i in usize(0)..<4 do
+            plain[i] = plain[i] + values[3 * r + 1 + i] * values[r]
+        end for
+    end for
+    same = true
+    for i in usize(0)..<4 do
+        same = same and bits64(whole[i]) == bits64(plain[i])
+    end for
+    same = same and other[0] <> f64.infinity
+end sums_f64
+
+sums_f32: (values: []f32, rounds: usize) -> (same: bool) =
+    mut whole: [8]f32 = zeroed
+    mut plain: [8]f32 = zeroed
+    for r in 0..<rounds do
+        lanes := mem.load_each(item: f32, n: 8, source: values, at: r + 2)
+        whole = whole - lanes / values[r]
+        for i in usize(0)..<8 do
+            plain[i] = plain[i] - values[r + 2 + i] / values[r]
+        end for
+    end for
+    same = true
+    for i in usize(0)..<8 do
+        same = same and bits32(whole[i]) == bits32(plain[i])
+    end for
+end sums_f32
+
+public main: () -> (code: i32) =
+    mut doubles: [40]f64 = zeroed
+    mut singles: [40]f32 = zeroed
+    mut bytes: [40]u8 = zeroed
+    mut words: [40]i32 = zeroed
+    for i in usize(0)..<40 do
+        doubles[i] = f64(i) * 0.37 - 4.1
+        singles[i] = f32(i) * 1.3 + 0.01
+        bytes[i] = u8(i * 7 % 256)
+        words[i] = i32(i) * -91
+    end for
+
+    code = 1
+    return when not sums_f64(doubles[0..<40], 12)
+    code = 2
+    return when not sums_f32(singles[0..<40], 30)
+
+    -- Loads at every offset against the elements they name.
+    for at in usize(0)..<36 do
+        d := mem.load_each(item: f64, n: 4, source: doubles[0..<40], at: at)
+        s := mem.load_each(item: f32, n: 4, source: singles[0..<40], at: at)
+        w := mem.load_each(item: i32, n: 4, source: words[0..<40], at: at)
+        t := mem.load_each(item: f64, n: 3, source: doubles[0..<40], at: at)
+        code = 3
+        return when d[0] <> doubles[at] or d[3] <> doubles[at + 3]
+        code = 4
+        return when s[1] <> singles[at + 1] or s[2] <> singles[at + 2]
+        code = 5
+        return when w[0] <> words[at] or w[3] <> words[at + 3]
+        code = 6
+        return when t[2] <> doubles[at + 2]
+    end for
+    b := mem.load_each(item: u8, n: 16, source: bytes[0..<40], at: 21)
+    code = 7
+    return when b[0] <> bytes[21] or b[15] <> bytes[36]
+
+    -- Stores write exactly their elements.
+    mut into: [12]f64 = zeroed
+    mem.store_each(item: f64, n: 4, into: into[0..<12], at: 5,
+                   value: mem.load_each(item: f64, n: 4,
+                                        source: doubles[0..<40], at: 7))
+    code = 8
+    return when into[4] <> 0.0 or into[5] <> doubles[7] or into[8] <> doubles[10]
+      or into[9] <> 0.0
+    mut narrow: [9]u8 = zeroed
+    pattern: [2]u8 = [200, 7]
+    mem.store_each(item: u8, n: 2, into: narrow[0..<9], at: 7, value: pattern)
+    code = 9
+    return when narrow[6] <> 0 or narrow[7] <> 200 or narrow[8] <> 7
+    mut grown: [10]i32 = zeroed
+    mem.store_each(item: i32, n: 4, into: grown[0..<10], at: 0,
+                   value: mem.load_each(item: i32, n: 4,
+                                        source: words[0..<40], at: 30)
+                          +% mem.load_each(item: i32, n: 4,
+                                           source: words[0..<40], at: 1))
+    code = 10
+    return when grown[0] <> words[30] +% words[1] or grown[3] <> words[33] +% words[4]
+      or grown[4] <> 0
+
+    -- The fused multiply-add rounds each element once.
+    x: [4]f64 = [0.1, 1.0e16, -3.0, 2.5]
+    y: [4]f64 = [10.0, 1.0e16, 0.5, 4.0]
+    z: [4]f64 = [-1.0, -1.0e32, 1.5, 0.0]
+    r := math.fma_each(x, y, z)
+    code = 11
+    for i in usize(0)..<4 do
+        return when bits64(r[i]) <> bits64(math.fma(x[i], y[i], z[i]))
+    end for
+    code = 12
+    return when r[0] == x[0] * y[0] + z[0]
+    p: [8]f32 = mem.load_each(item: f32, n: 8, source: singles[0..<40], at: 3)
+    scale: [8]f32 = [of f32(-0.75)]
+    q := math.fma_each(p, scale, p)
+    code = 13
+    for i in usize(0)..<8 do
+        return when bits32(q[i]) <> bits32(math.fma(p[i], f32(-0.75), p[i]))
+    end for
+    code = 42
+end main

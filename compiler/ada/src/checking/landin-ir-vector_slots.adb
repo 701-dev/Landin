@@ -68,6 +68,71 @@ package body Landin.IR.Vector_Slots is
                   and then Same_Vector
                     (Code.Source.Slot, Code.Destination.Slot));
 
+            --  Whether the address slot Address reaches, aligned as its
+            --  elements are, a whole array of Slot's vector shape: the
+            --  other end of a whole copy that one vector access can move.
+            function Reaches_Vector
+              (Address : Slot_Id; Slot : Slot_Id) return Boolean;
+            function Reaches_Vector
+              (Address : Slot_Id; Slot : Slot_Id) return Boolean is
+            begin
+               if Address = No_Slot
+                 or else not Is_Address (Into, Item, Address)
+                 or else Is_Unaligned_Address (Into, Item, Address)
+               then
+                  return False;
+               end if;
+               declare
+                  Shape : constant Field_Shape :=
+                    Address_Shape (Into, Item, Address);
+               begin
+                  if Shape.Kind /= Array_Field_Shape
+                    or else Shape.Packing.Bits /= 0
+                    or else Shape.Length
+                      /= Slot_Array_Length (Into, Item, Slot)
+                  then
+                     return False;
+                  end if;
+                  declare
+                     Child : constant Field_Shape :=
+                       Array_Element_Shape (Into, Shape);
+                  begin
+                     return Child.Kind = Scalar_Field_Shape
+                       and then Child.Packing.Bits = 0
+                       and then Child.Element
+                         = Slot_Array_Element (Into, Item, Slot);
+                  end;
+               end;
+            end Reaches_Vector;
+
+            --  The whole copy V between an address and a vector slot,
+            --  in either direction: Q-766's load and store of an array
+            --  through a view of a slice.
+            function Indirect_Vector_Copy (Code : Instruction) return Boolean
+              is (Code.Op = Copy_Array
+                  and then Code.Variant_Case = 0
+                  and then Code.Source_Field = 0
+                  and then Code.Source_Nested.Count = 0
+                  and then Code.Element_Field = 0
+                  and then Code.Nested.Count = 0
+                  and then
+                    ((Code.Source.Kind = Runtime_Address
+                      and then Whole_Slot
+                        (Code.Destination, Code.Element_Field, Code.Nested)
+                      and then Is_Vector_Slot
+                        (Into, Item, Code.Destination.Slot)
+                      and then Vector_Shaped (Code.Destination.Slot)
+                      and then Reaches_Vector
+                        (Code.Source.Address, Code.Destination.Slot))
+                     or else
+                     (Code.Destination.Kind = Runtime_Address
+                      and then Whole_Slot
+                        (Code.Source, Code.Source_Field, Code.Source_Nested)
+                      and then Is_Vector_Slot (Into, Item, Code.Source.Slot)
+                      and then Vector_Shaped (Code.Source.Slot)
+                      and then Reaches_Vector
+                        (Code.Destination.Address, Code.Source.Slot))));
+
             procedure Add (Before : Positive; Code : Instruction;
                            First, Second : Value_Id := No_Value);
             procedure Add (Before : Positive; Code : Instruction;
@@ -218,6 +283,50 @@ package body Landin.IR.Vector_Slots is
                         Add (V, Whole_Load (Code.Source.Slot, Code));
                         Replace (V, Whole_Store (Code.Destination.Slot, Code),
                                  [Latest]);
+                     elsif Indirect_Vector_Copy (Code) then
+                        declare
+                           Loading : constant Boolean :=
+                             Code.Source.Kind = Runtime_Address;
+                           Slot : constant Slot_Id :=
+                             (if Loading then Code.Destination.Slot
+                              else Code.Source.Slot);
+                           Address_Slot : constant Slot_Id :=
+                             (if Loading then Code.Source.Address
+                              else Code.Destination.Address);
+                           Lanes : constant Natural :=
+                             Natural (Slot_Array_Length (Into, Item, Slot));
+                           Lane : constant Landin.Types.Scalar_Name :=
+                             Slot_Array_Element (Into, Item, Slot);
+                           Address : Value_Id;
+                        begin
+                           Add (V, Instruction'
+                                  (Op => Load, Result => Landin.Types.Usize,
+                                   Site => Code.Site,
+                                   In_Block => Code.In_Block,
+                                   Slot => Address_Slot, others => <>));
+                           Address := Latest;
+                           if Loading then
+                              Add (V, Instruction'
+                                     (Op => Load_Indirect,
+                                      Result => Landin.Types.Fixed_Array,
+                                      Site => Code.Site,
+                                      In_Block => Code.In_Block,
+                                      Lanes => Lanes, Lane_Type => Lane,
+                                      Args => 1, others => <>),
+                                   Address);
+                              Replace (V, Whole_Store (Slot, Code), [Latest]);
+                           else
+                              Add (V, Whole_Load (Slot, Code));
+                              Replace
+                                (V, Instruction'
+                                   (Op => Store_Indirect,
+                                    Site => Code.Site,
+                                    In_Block => Code.In_Block,
+                                    Lanes => Lanes, Lane_Type => Lane,
+                                    others => <>),
+                                 [Address, Latest]);
+                           end if;
+                        end;
                      elsif Code.Op in Clear_Array | Fill_Array
                        and then Whole_Slot
                          (Code.Destination, Code.Element_Field, Code.Nested)

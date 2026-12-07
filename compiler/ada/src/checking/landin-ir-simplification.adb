@@ -1273,11 +1273,13 @@ package body Landin.IR.Simplification is
          --  numbering may share.  Memory reads are not among them; loads
          --  of an eligible slot only lend their operands a class.  An
          --  address is shared only for a whole place or one indexed
-         --  element of it, whose bounds are its static shape's.
+         --  element of it, whose bounds are its static shape's.  D4560's
+         --  broadcast is pure too: the kernel that multiplies two arrays
+         --  by one element of another broadcasts it once.
          function Numbered (Code : Instruction) return Boolean
            is (Code.Op in Unary_Kind | Binary_Kind | Conversion | Range_Check
                  | Storage_Address | Place_Address | Pointer_Address
-                 | Slice_Address
+                 | Slice_Address | Broadcast
                and then Code.Assembly_Run.Count = 0
                and then Code.Source_Nested.Count = 0
                and then Code.Below_Element.Count = 0
