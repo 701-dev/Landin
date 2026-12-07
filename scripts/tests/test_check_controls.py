@@ -1224,7 +1224,7 @@ QUALITY = ["compiler/tests/quality", "scripts/quality.sh",
            "compiler/ada/refine.gpr", "compiler/tests",
            #  The quality checker reads the derived programs' own sources
            #  for routine evidence, so its reach is most of the tree.
-           "examples", "core", "hosted", "platform", "numeric", "compiler/ada"]
+           "examples", "core", "hosted", "platform", "numeric", "strings", "compiler/ada"]
 
 
 class SplitSubjects(unittest.TestCase):
@@ -1280,7 +1280,7 @@ class SplitSubjects(unittest.TestCase):
         from check_controls import tree
         with tree(copied=["scripts", "devices", "environments", "check.py",
                           "ROADMAP.md", "spec.md", "tour.md", "compiler",
-                          "core", "hosted", "platform", "numeric", "examples", "highlight", "assets",
+                          "core", "hosted", "platform", "numeric", "strings", "examples", "highlight", "assets",
                           "bindings"] + list(checker.LIVE_DOCS)) as root:
             broken = root / "devices/test.py"
             broken.write_text("import sys\nsys.exit(3)\n")
@@ -2854,9 +2854,17 @@ class RoadmapStructure(unittest.TestCase):
     def test_an_item_active_before_its_dependencies_is_reported(self):
         text = real_roadmap()
         items = checker.roadmap_items(text)
-        early = next(work for work in UNSTARTED
-                     if checker.waiting_on(items[work], items))
-        said = roadmap_faults(restate(early, "planned", "active"))
+        early = next((work for work in UNSTARTED
+                      if checker.waiting_on(items[work], items)), None)
+        if early is not None:
+            edit = restate(early, "planned", "active")
+        else:
+            #  No planned item waits today: make the first wait on the
+            #  second, which is planned and so not complete.
+            early, waited = UNSTARTED[0], UNSTARTED[1]
+            edit = then(restate_depends(early, waited),
+                        restate(early, "planned", "active"))
+        said = roadmap_faults(edit)
         self.assertTrue(any("%s is active but dependency" % early in why
                             for why in said), said)
 
@@ -3365,7 +3373,7 @@ REGISTERS = ["spec.md", "tour.md", "ROADMAP.md",
              "prototype-5-server.md",
              "compiler/tests", "compiler/ada/src", "compiler/ada/tests",
              "scripts", "check.py", "environments", "devices",
-             "examples", "core", "hosted", "platform", "numeric", "bindings", "highlight"]
+             "examples", "core", "hosted", "platform", "numeric", "strings", "bindings", "highlight"]
 
 
 #  A question number past any the queue will reach, so it names nothing.

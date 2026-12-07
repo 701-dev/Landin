@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/encoding consumer decodes windows-1252 to UTF-8 and encodes the text back
+summary: Small shared strings/encoding consumer decodes windows-1252 to UTF-8 and encodes the text back
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -84,7 +84,7 @@ class Emit(unittest.TestCase):
     def test_a_directory_that_is_no_library_is_refused(self):
         status, _, errors = self.run_main("--library=" + str(self.root))
         self.assertEqual(status, 2)
-        self.assertIn("holds no core, hosted, platform or numeric directory", errors)
+        self.assertIn("holds no core, hosted, platform, numeric or strings directory", errors)
         self.assertFalse((self.root / "out.json").exists())
 
     def test_a_long_run_says_how_far_it_is(self):

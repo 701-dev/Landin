@@ -27,12 +27,13 @@ end Landin.Library_Roots;
 
 
 class LibraryRootsTest(unittest.TestCase):
-    def test_the_compiler_table_gives_the_four_roots(self):
+    def test_the_compiler_table_gives_the_five_roots(self):
         self.assertEqual(library_roots.rows(),
                          [("core", "Everywhere"), ("hosted", "Hosted"),
-                          ("platform", "Scoped"), ("numeric", "Everywhere")])
+                          ("platform", "Scoped"), ("numeric", "Everywhere"),
+                          ("strings", "Everywhere")])
         self.assertEqual(library_roots.ROOTS,
-                         ("core", "hosted", "platform", "numeric"))
+                         ("core", "hosted", "platform", "numeric", "strings"))
 
     def test_a_fourth_root_is_one_row(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -61,9 +62,9 @@ class LibraryRootsTest(unittest.TestCase):
 
     def test_the_prose_list_matches_the_compiler_messages(self):
         self.assertEqual(library_roots.listed(),
-                         "core, hosted, platform and numeric")
+                         "core, hosted, platform, numeric and strings")
         self.assertEqual(library_roots.listed("or"),
-                         "core, hosted, platform or numeric")
+                         "core, hosted, platform, numeric or strings")
 
 
 if __name__ == "__main__":

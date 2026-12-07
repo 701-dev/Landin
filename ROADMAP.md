@@ -8231,8 +8231,7 @@ over its own.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: blocked
-Blocked because: R16.53, which keeps D240's arrays of a register's size in vector registers, is not complete.
+Status: planned
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default, which its answer
@@ -8886,7 +8885,7 @@ neither the dap suite nor a bundled lane for a change to the roots.
 
 ### R24.50 — Unicode, encodings, locales and patterns leave `core/*`
 
-Status: planned
+Status: complete
 Depends on: R24.40
 
 `unicode`, `encoding`, `locale` and `regex` move to `strings/*` (Q-716).
@@ -8897,6 +8896,44 @@ follow the modules.
 
 Exit evidence: as R24.40's, for these four; the generators writing to the
 new paths and reproducing the tables byte for byte.
+
+Done: four modules moved whole and unchanged to `strings/*`, a row of
+`Landin.Library_Roots` available everywhere (D4800): `unicode`,
+`encoding` with its submodules `chinese`, `japanese` and `korean`,
+`locale` and `regex`, 1.9 MB of source, most of it generated
+tables. Each is a row of D4239's table of moved modules, so
+`import core/unicode` is L0696 naming `strings/unicode`, a submodule's
+import names its own new path, and `refine fix` writes it, pinned by
+`negative/strings-modules-moved`; `refine fix` applied to the base
+commit's 73 directories that imported a moved module wrote every import
+exactly as the item's tree has it, `negative/library-words-removed`'s
+other fixes included. The four generators write the new paths, and
+each `--check` against its pinned UCD, Encoding Standard and ICU
+tables, CLDR and `regex` crate reproduces the moved tables and
+conformance fixtures byte for byte; the Unicode licence notices moved
+with the tables, and D2814's rule holds for `strings/*` as for
+`core/*`. `check.py`'s checks of a subject namespace hold `strings` as
+`numeric`: no `core` module imports it, and each module has its probe
+fixture, its Cortex-M corpus row and its section of the guide. The
+fixtures, the measured workloads, the guide, the reference, the tour's
+table of namespaces, the capabilities and `LICENSE` follow, and every
+place R24.40 found naming the roots names the fifth, the debug adapter's
+relayed source map, the boards' bundle, the package archive, the
+flake's install and the FreeBSD and RV64 payloads among them;
+`lane_refine.py` names it in its own constant, and the Windows bundles
+carry nothing new. Code is unchanged: the `library-text` and
+`regex-redux` workloads' strings grew on every hosted target, every
+source path three bytes longer, recorded for Linux and Windows; firmware
+images keep their sizes, and Darwin's and FreeBSD's figures were
+recorded from the gate.
+
+Gated alone, as a batch of one, since it changes `.github/`, `flake.nix`
+and the boards' bundle, on gate 47726600750 and boards 47726614789,
+whose second attempt replaced a Darwin manifest job whose artifact upload
+failed on a name lookup. Before the push its lanes the gate's selection
+reaches no further ran filtered to the moved modules' fixtures: Wine and
+the Windows VM's runtime, Microsoft link, LLDB and `refine dap`, native
+Darwin, the Cortex-M, RV32 and Xtensa corpora and the boards' bundles.
 
 ### R24.60 — What is left in `core/*`
 

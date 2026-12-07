@@ -1,11 +1,11 @@
---  core/encoding's promises beyond each encoding's algorithm: input cut
+--  strings/encoding's promises beyond each encoding's algorithm: input cut
 --  anywhere decodes as it does whole, a call writes whole or not at all,
 --  the error modes, byte order marks, and ISO-2022-JP's encoder ending in
 --  ASCII only when told the text has ended.
 
-import core/encoding
-import core/encoding/chinese
-import core/encoding/japanese
+import strings/encoding
+import strings/encoding/chinese
+import strings/encoding/japanese
 import core/mem
 import core/text
 

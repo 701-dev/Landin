@@ -3,14 +3,14 @@
 --  NormalizationTest.txt but part 1's meets every invariant the file
 --  states.  The fixture holds each line's source, c1, and the digest
 --  of the other four columns, which are its NFC, NFD, NFKC and NFKD
---  forms: the digest of the forms core/unicode gives is the file's,
+--  forms: the digest of the forms strings/unicode gives is the file's,
 --  and of those forms c2 is the NFC of c2 and c3, and c4 that of c4
 --  and c5; c3 is the NFD of c2 and c3, and c5 that of c4 and c5; c4 is
 --  the NFKC and c5 the NFKD of every column.
 
 import core/mem
 import core/text
-import core/unicode
+import strings/unicode
 
 --  Firmware checks every 97th line, within the emulator's
 --  session; a hosted target checks them all.

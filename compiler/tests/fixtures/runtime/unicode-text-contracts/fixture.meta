@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/unicode's case mapping, normalization and segmentation of whole texts keep their contracts: the final sigma by context, title case per word, Hangul, a long run of marks out of order, and whole or nothing into a full builder
+summary: strings/unicode's case mapping, normalization and segmentation of whole texts keep their contracts: the final sigma by context, title case per word, Hangul, a long run of marks out of order, and whole or nothing into a full builder
 program: main.ldn
 root: ../../../../..
 status: 42

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""core/unicode's tables are the pinned Unicode Character Database's own.
+"""strings/unicode's tables are the pinned Unicode Character Database's own.
 
 scripts/unicode_tables.py reads the database out of a pinned UCD.zip and
-writes core/unicode/tables.ldn and the unicode-* fixtures' programs.  These
+writes strings/unicode/tables.ldn and the unicode-* fixtures' programs.  These
 cases run it on a small database of their own, so what it reads, how it
 lays a table out and what it refuses are held without the 9 MB archive;
 and they hold the checked-in tables.ldn to the pin and to being its own

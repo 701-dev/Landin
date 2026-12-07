@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: core/encoding decodes input cut anywhere as it decodes it whole, writes each call whole or not at all, refuses or replaces malformed input and refuses or references unmappable scalars, drops one byte order mark at the start of UTF-8 and UTF-16, and ends ISO-2022-JP in ASCII only at the last piece
+summary: strings/encoding decodes input cut anywhere as it decodes it whole, writes each call whole or not at all, refuses or replaces malformed input and refuses or references unmappable scalars, drops one byte order mark at the start of UTF-8 and UTF-16, and ends ISO-2022-JP in ASCII only at the last piece
 program: main.ldn
 root: ../../../../..
 status: 42
