@@ -1299,7 +1299,7 @@ names, on that level's machine and map. The Cortex-M lanes are in
 [the embedded guide](../../environments/cortex-m/README.md), the Xtensa ones
 in [theirs](../../environments/xtensa/README.md). On the Cortex-M lanes each
 step on the host has a limit of its own as well: refine's compile 60
-seconds, each `objdump` disassembly of the program's object or image 120,
+seconds, each `objdump` disassembly of the program's object or image 300,
 and each other tool 30.
 
 A fixture past a limit fails, and is told which:
@@ -1309,7 +1309,7 @@ A fixture past a limit fails, and is told which:
   with its last pc and caller, or on Xtensa "guest timed out: it ran 20
   seconds without stopping";
 - a step past its limit, "object-disassembly timed out: it reached its
-  120-second limit", with the seconds it ran and its log;
+  300-second limit", with the seconds it ran and its log;
 - an image the map cannot hold, how much of each region it uses and by how
   much it overflows, and that its row in
   [`cortex-m/corpus.json`](cortex-m/corpus.json) records no

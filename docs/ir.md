@@ -30,11 +30,14 @@ The current path is:
 ```text
 checked source
     -> lowering -> verified IR
-    -> evidence specialization -> verified IR
-    -> inlining at speed, forwarders' calls at size -> verified IR
-    -> scalar replacement and simplification -> verified IR
-    -> if-conversion -> verified IR
-    -> in-place parameter reads -> verified IR
+    -> evidence specialization
+    -> inlining at speed, forwarders' calls at size
+    -> vector slots made whole, at size and speed
+    -> scalar replacement and simplification
+    -> if-conversion
+    -> loop-invariant hoisting
+    -> counted loops on vector lanes, at speed
+    -> in-place parameter reads
     -> block layout, for a hosted target -> verified IR
     -> target layout, allocation and instruction selection
     -> assembly -> platform assembler and linker
@@ -568,9 +571,21 @@ runtime traps such as a failed arithmetic check.
 ## Verification and optimization
 
 Verification runs in release builds as well as debug builds. It checks the
-completed unit before backend use, and the current specialization and
-simplification passes verify their inputs and outputs; scalar replacement
-runs first inside simplification, whose output verification covers both. It
+unit lowering completes and the unit the optimization passes leave, before
+backend use. Where in between it runs depends on how `refine` was built
+(D4480). The debug compiler, which the test program, the test lanes and
+the build-modes comparison run, verifies the output of each pass that
+changed the unit, so a pass's defect is refused naming that pass; scalar
+replacement runs first inside simplification, whose output verification
+covers both. The release compiler, which people run, verifies once after
+the last pass, and only when a pass changed the unit: each pass's own
+verification was more than a third of a release compile of a regular
+expression program, and the bytes emitted are the same either way. A
+fault found there is refused as a compiler defect "after the optimization
+pipeline", and the debug compiler names the pass. A pass's `Run`, which
+tests call on their own units, verifies its input first in both builds.
+The stage report shows the passes and that last verification as the
+`optimization` and `verification` steps of its `emission` row. It
 checks storage runs and identities before dereferencing them, then block structure,
 reachability, operand order, type agreement, signatures, shapes, paths,
 evidence and static images. Pointer-provenance verification indexes stores
@@ -597,6 +612,30 @@ a compiler defect, and the tests deliberately construct malformed units to
 check that they are rejected. Recorded lowering and executable fixtures test
 different things: what the compiler produced, and how the emitted program
 actually behaved.
+
+Before anything else, at every objective, `Landin.IR.Distinct_Scalars`
+gives a `distinct` type over a plain scalar its base's transport (D4840).
+Lowering keeps such a value as a one-field nominal record, which would go to
+a call as an address and come back through a hidden result address. The
+pass rewrites the signatures that name the type so the parameter or result
+is the base scalar; each caller reads the value where its address pointed
+and stores a returned one where the hidden address pointed, and the routine
+carries the parameter or result in the scalar. Where only the declared
+slot's own field loads and stores name it, those become loads and stores of
+the scalar, and the slot, which keeps the nominal, is described by the
+scalar as its one piece (`First_Piece`), so a debugger still sees a formal
+parameter of the distinct type; otherwise the routine stores the incoming
+value into the slot on entry. The inliner renumbers a copied slot's piece
+with the slot. A whole copy or clear of the type becomes one
+load and one store, through the frame slot an address slot only ever holds
+where there is one, and the address temporaries this leaves unread are
+dropped, so scalar replacement can split the slot. At `speed` a copy out
+of memory stays a copy, which `Landin.IR.In_Place` then reads where the
+bytes lie. A type keeps the aggregate convention when an erased table
+represents it, or when an import, a link name, a machine convention or a
+variadic signature names it, since something outside the program may rely
+on that transport; a C signature already passes the base. A result that
+can fail keeps its hidden address.
 
 Specialization currently proves incoming static evidence where it can and
 replaces eligible indirect dispatch with direct calls. It retains existing
@@ -679,7 +718,8 @@ kept, with the rule that decided it and, for a call inside a copy, the
 routine whose copy it stands in (D4541).
 
 Scalar replacement runs at size and speed, as the first step of
-simplification, which verifies the two passes' output in one walk; at speed
+simplification, whose output verification, in a debug compiler, covers
+the two passes in one walk; at speed
 that is after inlining, so an inlined copy's slots are split like the
 caller's own, and each piece keeps its slot's inline site. A slot
 holding a slice, or a record or fixed array of at most four scalars, is
@@ -763,6 +803,13 @@ bits and a constant n, becomes `Rotate_Left`, an operation lowering never
 makes, which those backends select as `rol` and `ror` (D1624); a shift
 nothing reads is then removed, since a shift traps only on a negative
 amount.
+On x86-64, arm64 and RV64 the high word of a `u64` product written as
+four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
+it, becomes `Multiply_High` of the two words, another operation lowering
+never makes, which those backends select as `mul`, `umulh` and `mulhu`
+(D4820). No step of the four products can overflow, so their sums and
+products go once nothing else reads them, whatever their checks say; the
+32-bit targets keep the products, which is how they multiply.
 
 After those rewrites, one pass applies identities that may make an
 instruction the source never computed (D2447). `(x & y) ^ (x & z)` and

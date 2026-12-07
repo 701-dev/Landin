@@ -13,8 +13,9 @@ others are still added, and the run ends unsuccessfully.  `--refuse`,
 fixture.  This then
 
 1. reads its metadata as the test program does, and stops on any fault,
-   or on a negative fixture whose `program:` imports the library, which
-   the parser suite reads without it, naming the directory form instead;
+   or on a positive or negative fixture whose `program:` imports the
+   library, which the test program reads without it, naming the directory
+   form instead;
 2. for a runtime or ABI fixture without one, adds its row to
    compiler/tests/cortex-m/corpus.json.  A runtime fixture is compiled for
    Cortex-M0 with refine, the one `--refine` names or the newest this
@@ -477,12 +478,15 @@ LIBRARY_IMPORT = re.compile(
 
 
 def library_import(meta, directory):
-    """The first library module an unrooted negative fixture's program or
-    `with` sources import, when its report would need the library to be
-    read: none of its codes comes before the imports are resolved, the
-    driver's, scanner's, loader's and parser's below L0200."""
-    if (meta.cls != "negative" or meta.rooted or not meta.get("program")
-            or any(code < "L0200" for code in meta.codes)):
+    """The first library module an unrooted positive or negative fixture's
+    program or `with` sources import, when its result would need the
+    library to be read: a positive's always, a negative's when none of its
+    codes comes before the imports are resolved, the driver's, scanner's,
+    loader's and parser's below L0200."""
+    if (meta.cls not in ("positive", "negative") or meta.rooted
+            or not meta.get("program")
+            or (meta.cls == "negative"
+                and any(code < "L0200" for code in meta.codes))):
         return None
     for name in [meta["program"], *meta.with_sources]:
         try:
@@ -514,6 +518,17 @@ def add_one(fixture, args, refine, executing):
                     encoding="utf-8", errors="replace"))
         raise SystemExit(str(error) + hint)
     imported = library_import(meta, directory)
+    if imported and meta.cls == "positive":
+        raise SystemExit(
+            "%s: its program imports %s, and the test program reads a"
+            " positive fixture's program with no import root, so the module"
+            " is not found and `--record=lowering` writes nothing.  Make the fixture a directory module: its source in"
+            " %s/%s and, in its metadata, `root: ../../../../..` beside"
+            " `program:`, and no `with:`, as compiler/tests/README.md's"
+            " account of `root` says and"
+            " positive/atomic-read-modify-write-rv32imac does"
+            % (meta.label, imported, directory.relative_to(ROOT),
+               meta["program"]))
     if imported:
         raise SystemExit(
             "%s: its program imports %s, and the parser suite reads a"

@@ -213,6 +213,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Arithmetic_Shapes (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
+   procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Operands_In_Place (Item : in out Landin.Testing.Context);
    procedure Low_Float_Slots (Item : in out Landin.Testing.Context);
    procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context);
@@ -2211,6 +2212,47 @@ package body Landin.Tests.X86_Optimization_Suite is
       end loop;
    end Shifts_Rotate;
 
+   --  D4820: core/bits' high word of a u64 product, four products of
+   --  32-bit halves, is one `mulq` at size and speed, its high half moved
+   --  out of %rdx.  None keeps the four products.
+   procedure High_Products (Item : in out Landin.Testing.Context) is
+      use type Opt.Objective;
+      M : constant String := "0xffffffff";
+      Source : constant String :=
+        "public high: (x: u64, y: u64) -> (h: u64) = h = "
+        & "(x >> 32) * (y >> 32) + (((x >> 32) * (y & " & M & ") + "
+        & "(((x & " & M & ") * (y & " & M & ")) >> 32)) >> 32) + "
+        & "(((((x >> 32) * (y & " & M & ") + (((x & " & M & ") * (y & "
+        & M & ")) >> 32)) & " & M & ") + (x & " & M & ") * (y >> 32)) "
+        & ">> 32) end high";
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+      HT : constant Character := Character'Val (9);
+   begin
+      Lower (Item, Work, Source);
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Emitted (Work, (Objective, Opt.Off));
+         begin
+            if Objective = Opt.None then
+               Check_Assembly
+                 (Item, Text,
+                  Ada.Strings.Fixed.Count (Text, HT & "mulq ") >= 4,
+                  "none keeps every product, each written");
+            else
+               Check_Assembly
+                 (Item, Text,
+                  Ada.Strings.Fixed.Count (Text, HT & "mulq ") = 1
+                  and then Contains (Text, HT & "movq %rdx, ")
+                  and then not Contains (Text, HT & "imul")
+                  and then not Contains (Text, HT & "shrq"),
+                  "size and speed select one mulq and nothing of the"
+                  & " products");
+            end if;
+         end;
+      end loop;
+   end High_Products;
+
    --  D2156-D2158: size and speed read an element loaded for the next
    --  operation alone as that operation's memory operand, add two
    --  registers into a third with one `lea`, and compute a value stored
@@ -3322,6 +3364,8 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Into, "x86 opt", "arithmetic shapes", Arithmetic_Shapes'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "shifts that rotate", Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "high products", High_Products'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "operands in place", Operands_In_Place'Access);
       Landin.Testing.Register

@@ -397,12 +397,12 @@ a copy that differs from the checkout's runs beside it, and an old one
 appended the environment on every resume. `python3 scripts/agent_hook.py
 --check` names every copy in `~/.claude/settings.json` or a worktree's
 `.claude/settings.local.json`, and a worktree whose checked-in hooks are
-not this checkout's, which takes them by merging main. For the user file
+not this checkout's or that has none, which takes them by merging main,
+and exits 1 for a copy or a hookless worktree. For the user file
 it gives the one command, `python3 scripts/agent_hook.py --install`, that
-replaces a copy there with a fallback: a SessionStart hook that says
-nothing in a checkout with the hooks or outside Landin, and in a Landin
-checkout cut before them says what the session lacks and how the checkout
-takes them; `--remove` takes every Landin hook out of the file.
+replaces a copy there with a fallback: a SessionStart hook that, only in
+a Landin checkout without the hooks, says what the session lacks and how
+the checkout takes them; `--remove` takes every Landin hook out of the file.
 
 The environment the hook loads is the one of the checkout the session
 started in; in a worktree whose flake or pins differ,
@@ -1531,8 +1531,8 @@ checked routine's code digest on each target the record claims.
 records' programs again and says whether each is fresh or stale since its
 commit. A stale record fails no push: the job writes a warning and a
 summary line. It blocks a release and a phase-gate claim that cite it, which
-run `records.py check --fail-stale RECORD`; a stale record's commands are run
-again on a host, then `records.py stamp RECORD` writes the new digests and
+run `records.py check --fail-stale RECORD`; whoever prepares that release
+or claim runs a stale record's commands again on a host, then `records.py stamp RECORD` writes the new digests and
 commit, or the claim it supports is withdrawn.
 
 ### The controls that hold the job inventory
@@ -1778,7 +1778,10 @@ decide the order; the Pico 2 covers both architectures.
 
 A change meant to alter no emitted output proves it with two manifests,
 emitted over the same checkout by a compiler built before the change and
-one built after it, and compared. Keep the first
+one built after it, and compared. A change to `refine`'s own speed is
+also counted in its instructions, in the release compiler a user runs,
+and a figure names its build, since the debug compiler verifies the IR
+after every pass (D4480); `docs/measurement.md` says how. Keep the first
 compiler where it was built. `refine` finds its library in `lib/landin`
 beside the `bin/` it runs from, or in the checkout six directories above a
 build tree's `bin/refine`, so a copy anywhere else refuses every hosted

@@ -16,52 +16,161 @@ scale_result: (item: type is math.floating, y: vector(item), beta: item)
     end if
 end scale_result
 
---- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
---- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
---- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
---- Stops the program when `a` is not `into.length` by `x.length`.
-public multiply_vector: (item: type is math.floating, into: vector(item),
-                         alpha: item, a: matrix(item), x: vector(item),
-                         beta: item, caller where: site) -> none =
-    require(a.rows == into.length and a.columns == x.length, where: where)
-    if into.length == 0 then
-        return
-    end if
-    scale_result(into, beta)
-    if alpha == item(0) or x.length == 0 then
-        return
-    end if
-    if a.column_step <= a.row_step then
-        --  Along rows: each element of `into` is a dot product.
-        mut to: usize = 0
-        for i in 0..<a.rows do
-            mut total := item(0)
-            mut at_a: usize = i * a.row_step
-            mut at_x: usize = 0
-            for j in 0..<a.columns do
-                total = total + a.values[at_a] * x.values[at_x]
-                at_a += a.column_step
-                at_x += x.step
-            end for
-            into.values[to] = into.values[to] + alpha * total
-            to += into.step
-        end for
-    else
-        --  Down columns: `into` gathers each column scaled.
-        mut at_x: usize = 0
-        for j in 0..<a.columns do
-            factor := alpha * x.values[at_x]
-            mut at_a: usize = j * a.column_step
-            mut to: usize = 0
-            for i in 0..<a.rows do
-                into.values[to] = into.values[to] + factor * a.values[at_a]
-                at_a += a.row_step
-                to += into.step
-            end for
-            at_x += x.step
-        end for
-    end if
-end multiply_vector
+fixed if compiler.os == freestanding then
+    --- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
+    --- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
+    --- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
+    --- Stops the program when `a` is not `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: vector(item),
+                             alpha: item, a: matrix(item), x: vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        if into.length == 0 then
+            return
+        end if
+        scale_result(into, beta)
+        if alpha == item(0) or x.length == 0 then
+            return
+        end if
+        require(matrix_within(a) and vector_within(x) and vector_within(into),
+                where: where)
+        --  On firmware one row a pass along rows, the code kept small: four
+        --  rows take 2 KiB more of an RV32 image at none/off, past the 32 KiB
+        --  of the small consumer's.  Down columns one column a pass, which
+        --  the backend runs two elements a step when the steps are 1.  The
+        --  views lie within their storage, so the loops index them unchecked.
+        rows := a.rows
+        columns := a.columns
+        row_step := a.row_step
+        column_step := a.column_step
+        elements := a.values
+        xs := x.values
+        x_step := x.step
+        ys := into.values
+        y_step := into.step
+        unchecked begin
+            if column_step <= row_step then
+                --  Along rows: each element of `into` is a dot product.
+                mut i: usize = 0
+                while i < rows do
+                    mut total := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        total = total + elements[at_a] * xs[at_x]
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total
+                    inc i
+                end while
+            else
+                --  Down columns: `into` gathers each column scaled.
+                for j in 0..<columns do
+                    factor := alpha * xs[j * x_step]
+                    mut at_a: usize = j * column_step
+                    mut to: usize = 0
+                    for i in 0..<rows do
+                        ys[to] = ys[to] + factor * elements[at_a]
+                        at_a += row_step
+                        to += y_step
+                    end for
+                end for
+            end if
+        end unchecked
+    end multiply_vector
+else
+    --- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
+    --- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
+    --- `into` is not read, and when `alpha` is 0, `a` and `x` are not.
+    --- Stops the program when `a` is not `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: vector(item),
+                             alpha: item, a: matrix(item), x: vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        if into.length == 0 then
+            return
+        end if
+        scale_result(into, beta)
+        if alpha == item(0) or x.length == 0 then
+            return
+        end if
+        require(matrix_within(a) and vector_within(x) and vector_within(into),
+                where: where)
+        --  Along rows, four rows at a time, so that each pass reads `x`
+        --  once for all four, each dot product summed in its own order.
+        --  Down columns, one column at a time: the backend runs that loop
+        --  two elements a step when the steps are 1, and two or four
+        --  columns a pass measured slower.  The views lie within their
+        --  storage, so the loops index them unchecked.
+        rows := a.rows
+        columns := a.columns
+        row_step := a.row_step
+        column_step := a.column_step
+        elements := a.values
+        xs := x.values
+        x_step := x.step
+        ys := into.values
+        y_step := into.step
+        unchecked begin
+            if column_step <= row_step then
+                --  Along rows: each element of `into` is a dot product.
+                row_2 := 2 * row_step
+                row_3 := 3 * row_step
+                mut i: usize = 0
+                while i + 4 <= rows do
+                    mut total_0 := item(0)
+                    mut total_1 := item(0)
+                    mut total_2 := item(0)
+                    mut total_3 := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        xj := xs[at_x]
+                        total_0 = total_0 + elements[at_a] * xj
+                        total_1 = total_1 + elements[at_a + row_step] * xj
+                        total_2 = total_2 + elements[at_a + row_2] * xj
+                        total_3 = total_3 + elements[at_a + row_3] * xj
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total_0
+                    ys[to + y_step] = ys[to + y_step] + alpha * total_1
+                    ys[to + 2 * y_step] = ys[to + 2 * y_step] + alpha * total_2
+                    ys[to + 3 * y_step] = ys[to + 3 * y_step] + alpha * total_3
+                    i += 4
+                end while
+                while i < rows do
+                    mut total := item(0)
+                    mut at_a: usize = i * row_step
+                    mut at_x: usize = 0
+                    for j in 0..<columns do
+                        total = total + elements[at_a] * xs[at_x]
+                        at_a += column_step
+                        at_x += x_step
+                    end for
+                    to := i * y_step
+                    ys[to] = ys[to] + alpha * total
+                    inc i
+                end while
+            else
+                --  Down columns: `into` gathers each column scaled.
+                for j in 0..<columns do
+                    factor := alpha * xs[j * x_step]
+                    mut at_a: usize = j * column_step
+                    mut to: usize = 0
+                    for i in 0..<rows do
+                        ys[to] = ys[to] + factor * elements[at_a]
+                        at_a += row_step
+                        to += y_step
+                    end for
+                end for
+            end if
+        end unchecked
+    end multiply_vector
+end if
 
 --- `A ← α·x·yᵀ + A`, the rank-one update, the BLAS's `ger`.  When
 --- `alpha` is 0 nothing is read or written.  Stops the program when
@@ -73,33 +182,44 @@ public add_outer: (item: type is math.floating, into: matrix(item),
     if alpha == item(0) then
         return
     end if
-    if into.column_step <= into.row_step then
-        mut at_x: usize = 0
-        for i in 0..<into.rows do
-            factor := alpha * x.values[at_x]
-            mut to: usize = i * into.row_step
-            mut at_y: usize = 0
-            for j in 0..<into.columns do
-                into.values[to] = into.values[to] + factor * y.values[at_y]
-                to += into.column_step
-                at_y += y.step
-            end for
-            at_x += x.step
-        end for
-    else
-        mut at_y: usize = 0
-        for j in 0..<into.columns do
-            factor := alpha * y.values[at_y]
-            mut to: usize = j * into.column_step
+    require(matrix_within(into) and vector_within(x) and vector_within(y),
+            where: where)
+    into_values := into.values
+    row_step := into.row_step
+    column_step := into.column_step
+    xs := x.values
+    x_step := x.step
+    ys := y.values
+    y_step := y.step
+    unchecked begin
+        if column_step <= row_step then
             mut at_x: usize = 0
             for i in 0..<into.rows do
-                into.values[to] = into.values[to] + x.values[at_x] * factor
-                to += into.row_step
-                at_x += x.step
+                factor := alpha * xs[at_x]
+                mut to: usize = i * row_step
+                mut at_y: usize = 0
+                for j in 0..<into.columns do
+                    into_values[to] = into_values[to] + factor * ys[at_y]
+                    to += column_step
+                    at_y += y_step
+                end for
+                at_x += x_step
             end for
-            at_y += y.step
-        end for
-    end if
+        else
+            mut at_y: usize = 0
+            for j in 0..<into.columns do
+                factor := alpha * ys[at_y]
+                mut to: usize = j * column_step
+                mut at_x: usize = 0
+                for i in 0..<into.rows do
+                    into_values[to] = into_values[to] + xs[at_x] * factor
+                    to += row_step
+                    at_x += x_step
+                end for
+                at_y += y_step
+            end for
+        end if
+    end unchecked
 end add_outer
 
 --  Whether element (i, j) lies in `part` of a square matrix.
@@ -126,75 +246,79 @@ public multiply_symmetric_vector: (item: type is math.floating,
     if alpha == item(0) then
         return
     end if
-    --  Two columns at a time, so that each pass over the rows they
-    --  share reads and writes `into` and reads `x` once for both; the
-    --  sums are formed in the order a column at a time forms them.
-    mut j: usize = 0
-    while j + 1 < n do
-        next := j + 1
-        factor := alpha * x.values[j * x.step]
-        factor_next := alpha * x.values[next * x.step]
-        between_at := if part == upper then j * a.row_step + next * a.column_step
-                      else next * a.row_step + j * a.column_step end if
-        between := a.values[between_at]
-        mut total := item(0)
-        mut total_next := item(0)
-        if part == lower then
-            --  Row j + 1 of column j comes first in its sum.
-            total = between * x.values[next * x.step]
-            into.values[next * into.step] = into.values[next * into.step] + factor * between
+    require(matrix_within(a) and vector_within(x) and vector_within(into),
+            where: where)
+    unchecked begin
+        --  Two columns at a time, so that each pass over the rows they
+        --  share reads and writes `into` and reads `x` once for both; the
+        --  sums are formed in the order a column at a time forms them.
+        mut j: usize = 0
+        while j + 1 < n do
+            next := j + 1
+            factor := alpha * x.values[j * x.step]
+            factor_next := alpha * x.values[next * x.step]
+            between_at := if part == upper then j * a.row_step + next * a.column_step
+                          else next * a.row_step + j * a.column_step end if
+            between := a.values[between_at]
+            mut total := item(0)
+            mut total_next := item(0)
+            if part == lower then
+                --  Row j + 1 of column j comes first in its sum.
+                total = between * x.values[next * x.step]
+                into.values[next * into.step] = into.values[next * into.step] + factor * between
+            end if
+            first: usize = if part == upper then 0 else j + 2 end if
+            last := if part == upper then j else n end if
+            mut at_a: usize = first * a.row_step + j * a.column_step
+            mut at_next: usize = first * a.row_step + next * a.column_step
+            mut at_x: usize = first * x.step
+            mut to: usize = first * into.step
+            for i in first..<last do
+                element := a.values[at_a]
+                element_next := a.values[at_next]
+                xi := x.values[at_x]
+                into.values[to] = into.values[to] + factor * element + factor_next * element_next
+                total = total + element * xi
+                total_next = total_next + element_next * xi
+                at_a += a.row_step
+                at_next += a.row_step
+                at_x += x.step
+                to += into.step
+            end for
+            diagonal_at := j * a.row_step + j * a.column_step
+            into.values[j * into.step] = into.values[j * into.step]
+                                         + factor * a.values[diagonal_at] + alpha * total
+            if part == upper then
+                --  Row j of column j + 1 comes last in its sum.
+                into.values[j * into.step] = into.values[j * into.step] + factor_next * between
+                total_next = total_next + between * x.values[j * x.step]
+            end if
+            next_at := next * a.row_step + next * a.column_step
+            into.values[next * into.step] = into.values[next * into.step]
+                                            + factor_next * a.values[next_at] + alpha * total_next
+            j += 2
+        end while
+        if j < n then
+            factor := alpha * x.values[j * x.step]
+            mut total := item(0)
+            first: usize = if part == upper then 0 else j + 1 end if
+            last := if part == upper then j else n end if
+            mut at_a: usize = first * a.row_step + j * a.column_step
+            mut at_x: usize = first * x.step
+            mut to: usize = first * into.step
+            for i in first..<last do
+                element := a.values[at_a]
+                into.values[to] = into.values[to] + factor * element
+                total = total + element * x.values[at_x]
+                at_a += a.row_step
+                at_x += x.step
+                to += into.step
+            end for
+            diagonal_at := j * a.row_step + j * a.column_step
+            into.values[j * into.step] = into.values[j * into.step]
+                                         + factor * a.values[diagonal_at] + alpha * total
         end if
-        first: usize = if part == upper then 0 else j + 2 end if
-        last := if part == upper then j else n end if
-        mut at_a: usize = first * a.row_step + j * a.column_step
-        mut at_next: usize = first * a.row_step + next * a.column_step
-        mut at_x: usize = first * x.step
-        mut to: usize = first * into.step
-        for i in first..<last do
-            element := a.values[at_a]
-            element_next := a.values[at_next]
-            xi := x.values[at_x]
-            into.values[to] = into.values[to] + factor * element + factor_next * element_next
-            total = total + element * xi
-            total_next = total_next + element_next * xi
-            at_a += a.row_step
-            at_next += a.row_step
-            at_x += x.step
-            to += into.step
-        end for
-        diagonal_at := j * a.row_step + j * a.column_step
-        into.values[j * into.step] = into.values[j * into.step]
-                                     + factor * a.values[diagonal_at] + alpha * total
-        if part == upper then
-            --  Row j of column j + 1 comes last in its sum.
-            into.values[j * into.step] = into.values[j * into.step] + factor_next * between
-            total_next = total_next + between * x.values[j * x.step]
-        end if
-        next_at := next * a.row_step + next * a.column_step
-        into.values[next * into.step] = into.values[next * into.step]
-                                        + factor_next * a.values[next_at] + alpha * total_next
-        j += 2
-    end while
-    if j < n then
-        factor := alpha * x.values[j * x.step]
-        mut total := item(0)
-        first: usize = if part == upper then 0 else j + 1 end if
-        last := if part == upper then j else n end if
-        mut at_a: usize = first * a.row_step + j * a.column_step
-        mut at_x: usize = first * x.step
-        mut to: usize = first * into.step
-        for i in first..<last do
-            element := a.values[at_a]
-            into.values[to] = into.values[to] + factor * element
-            total = total + element * x.values[at_x]
-            at_a += a.row_step
-            at_x += x.step
-            to += into.step
-        end for
-        diagonal_at := j * a.row_step + j * a.column_step
-        into.values[j * into.step] = into.values[j * into.step]
-                                     + factor * a.values[diagonal_at] + alpha * total
-    end if
+    end unchecked
 end multiply_symmetric_vector
 
 --- `A ← α·x·xᵀ + A` on the triangle `part` of a symmetric `A`, the
@@ -209,18 +333,27 @@ public add_symmetric_outer: (item: type is math.floating, into: matrix(item),
     if alpha == item(0) then
         return
     end if
-    for j in 0..<n do
-        factor := alpha * x.values[j * x.step]
-        first: usize = if part == upper then 0 else j end if
-        last := if part == upper then j + 1 else n end if
-        mut to: usize = first * into.row_step + j * into.column_step
-        mut at_x: usize = first * x.step
-        for i in first..<last do
-            into.values[to] = into.values[to] + x.values[at_x] * factor
-            to += into.row_step
-            at_x += x.step
+    require(matrix_within(into) and vector_within(x),
+            where: where)
+    into_values := into.values
+    row_step := into.row_step
+    column_step := into.column_step
+    xs := x.values
+    x_step := x.step
+    unchecked begin
+        for j in 0..<n do
+            factor := alpha * xs[j * x_step]
+            first: usize = if part == upper then 0 else j end if
+            last := if part == upper then j + 1 else n end if
+            mut to: usize = first * row_step + j * column_step
+            mut at_x: usize = first * x_step
+            for i in first..<last do
+                into_values[to] = into_values[to] + xs[at_x] * factor
+                to += row_step
+                at_x += x_step
+            end for
         end for
-    end for
+    end unchecked
 end add_symmetric_outer
 
 --- `A ← α·x·yᵀ + α·y·xᵀ + A` on the triangle `part` of a symmetric
@@ -235,22 +368,33 @@ public add_symmetric_outers: (item: type is math.floating, into: matrix(item),
     if alpha == item(0) then
         return
     end if
-    for j in 0..<n do
-        factor_y := alpha * y.values[j * y.step]
-        factor_x := alpha * x.values[j * x.step]
-        first: usize = if part == upper then 0 else j end if
-        last := if part == upper then j + 1 else n end if
-        mut to: usize = first * into.row_step + j * into.column_step
-        mut at_x: usize = first * x.step
-        mut at_y: usize = first * y.step
-        for i in first..<last do
-            into.values[to] = into.values[to] + x.values[at_x] * factor_y
-                              + y.values[at_y] * factor_x
-            to += into.row_step
-            at_x += x.step
-            at_y += y.step
+    require(matrix_within(into) and vector_within(x) and vector_within(y),
+            where: where)
+    into_values := into.values
+    row_step := into.row_step
+    column_step := into.column_step
+    xs := x.values
+    x_step := x.step
+    ys := y.values
+    y_step := y.step
+    unchecked begin
+        for j in 0..<n do
+            factor_y := alpha * ys[j * y_step]
+            factor_x := alpha * xs[j * x_step]
+            first: usize = if part == upper then 0 else j end if
+            last := if part == upper then j + 1 else n end if
+            mut to: usize = first * row_step + j * column_step
+            mut at_x: usize = first * x_step
+            mut at_y: usize = first * y_step
+            for i in first..<last do
+                into_values[to] = into_values[to] + xs[at_x] * factor_y
+                                  + ys[at_y] * factor_x
+                to += row_step
+                at_x += x_step
+                at_y += y_step
+            end for
         end for
-    end for
+    end unchecked
 end add_symmetric_outers
 
 --- `x ← A·x` for a triangular `A`, the triangle `part` and its
@@ -263,28 +407,37 @@ public multiply_triangular_vector: (item: type is math.floating,
                                     caller where: site) -> none =
     n := into.length
     require(a.rows == n and a.columns == n, where: where)
-    for k in 0..<n do
-        --  Upper: rows from the first, each reading only later elements;
-        --  lower: rows from the last, each reading only earlier ones.
-        i := if part == upper then k else n - 1 - k end if
-        mut total := item(0)
-        if diagonal == unit then
-            total = into.values[i * into.step]
-        else
-            total = a.values[i * a.row_step + i * a.column_step]
-                    * into.values[i * into.step]
-        end if
-        first := if part == upper then i + 1 else 0 end if
-        last := if part == upper then n else i end if
-        mut at_a: usize = i * a.row_step + first * a.column_step
-        mut at_x: usize = first * into.step
-        for j in first..<last do
-            total = total + a.values[at_a] * into.values[at_x]
-            at_a += a.column_step
-            at_x += into.step
+    require(matrix_within(a) and vector_within(into),
+            where: where)
+    elements := a.values
+    row_step := a.row_step
+    column_step := a.column_step
+    into_values := into.values
+    into_step := into.step
+    unchecked begin
+        for k in 0..<n do
+            --  Upper: rows from the first, each reading only later elements;
+            --  lower: rows from the last, each reading only earlier ones.
+            i := if part == upper then k else n - 1 - k end if
+            mut total := item(0)
+            if diagonal == unit then
+                total = into_values[i * into_step]
+            else
+                total = elements[i * row_step + i * column_step]
+                        * into_values[i * into_step]
+            end if
+            first := if part == upper then i + 1 else 0 end if
+            last := if part == upper then n else i end if
+            mut at_a: usize = i * row_step + first * column_step
+            mut at_x: usize = first * into_step
+            for j in first..<last do
+                total = total + elements[at_a] * into_values[at_x]
+                at_a += column_step
+                at_x += into_step
+            end for
+            into_values[i * into_step] = total
         end for
-        into.values[i * into.step] = total
-    end for
+    end unchecked
 end multiply_triangular_vector
 
 --- `x ← A⁻¹·x` for a triangular `A`, the triangle `part` and its
@@ -298,23 +451,32 @@ public solve_triangular_vector: (item: type is math.floating,
                                  caller where: site) -> none =
     n := into.length
     require(a.rows == n and a.columns == n, where: where)
-    for k in 0..<n do
-        --  Upper: back substitution from the last row; lower: forward
-        --  from the first.
-        i := if part == upper then n - 1 - k else k end if
-        first := if part == upper then i + 1 else 0 end if
-        last := if part == upper then n else i end if
-        mut total := into.values[i * into.step]
-        mut at_a: usize = i * a.row_step + first * a.column_step
-        mut at_x: usize = first * into.step
-        for j in first..<last do
-            total = total - a.values[at_a] * into.values[at_x]
-            at_a += a.column_step
-            at_x += into.step
+    require(matrix_within(a) and vector_within(into),
+            where: where)
+    elements := a.values
+    row_step := a.row_step
+    column_step := a.column_step
+    into_values := into.values
+    into_step := into.step
+    unchecked begin
+        for k in 0..<n do
+            --  Upper: back substitution from the last row; lower: forward
+            --  from the first.
+            i := if part == upper then n - 1 - k else k end if
+            first := if part == upper then i + 1 else 0 end if
+            last := if part == upper then n else i end if
+            mut total := into_values[i * into_step]
+            mut at_a: usize = i * row_step + first * column_step
+            mut at_x: usize = first * into_step
+            for j in first..<last do
+                total = total - elements[at_a] * into_values[at_x]
+                at_a += column_step
+                at_x += into_step
+            end for
+            if diagonal == stored then
+                total = total / elements[i * row_step + i * column_step]
+            end if
+            into_values[i * into_step] = total
         end for
-        if diagonal == stored then
-            total = total / a.values[i * a.row_step + i * a.column_step]
-        end if
-        into.values[i * into.step] = total
-    end for
+    end unchecked
 end solve_triangular_vector

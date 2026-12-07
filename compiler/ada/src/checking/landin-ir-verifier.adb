@@ -7807,6 +7807,14 @@ package body Landin.IR.Verifier is
                                               /= Number
                                             or else Is_Negated
                                               (Of_Unit, Id, R)))
+                                      --  D4820: two u64 operands and a
+                                      --  u64 result.
+                                      or else
+                                        (Op = Multiply_High
+                                         and then
+                                           (Operand_Kind /= Landin.Types.U64
+                                            or else Result_Of (Of_Unit, Id, V)
+                                              /= Landin.Types.U64))
                                     then
                                        return
                                          (Kind => Result_Disagrees,
@@ -9519,5 +9527,53 @@ package body Landin.IR.Verifier is
    begin
       Raise_On (Of_Unit, Check (Of_Unit, Facts));
    end Verify;
+
+   function Assertions_Checked return Boolean;
+   function Assertions_Checked return Boolean is
+      Checked : Boolean := False;
+
+      function Note return Boolean;
+      function Note return Boolean is
+      begin
+         Checked := True;
+         return True;
+      end Note;
+   begin
+      pragma Assert (Note);
+      return Checked;
+   end Assertions_Checked;
+
+   Checked_Build : constant Boolean := Assertions_Checked;
+
+   function Each_Pass return Boolean is (Checked_Build);
+
+   procedure Verify_Pass
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts) is
+   begin
+      if Each_Pass then
+         Verify (Into, Facts);
+      else
+         Into.Unverified := True;
+      end if;
+   end Verify_Pass;
+
+   procedure Verify_Pipeline
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts) is
+   begin
+      if Into.Unverified then
+         Into.Unverified := False;
+         declare
+            Found : constant Fault := Check (Into, Facts);
+         begin
+            if Found.Kind /= Nothing_Wrong then
+               raise Landin.Compiler_Defect with
+                 "after the optimization pipeline: "
+                 & Explain (Into, Found);
+            end if;
+         end;
+      end if;
+   end Verify_Pipeline;
 
 end Landin.IR.Verifier;

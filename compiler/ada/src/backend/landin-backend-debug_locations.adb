@@ -791,8 +791,18 @@ package body Landin.Backend.Debug_Locations is
       Item : Item_Id;
       Slot, Piece : Slot_Id;
       Alias_Index : Natural := 0) return Flags.Vector
-   is (Analyze (Work, Of_Unit, Meanings, Info, Item, Piece, False,
-                Alias_Index => Alias_Index, Named => Slot));
+   is
+      --  D4840: a parameter that arrives as its base scalar is that
+      --  scalar's one piece, which holds its value from entry.
+      Parameter : Boolean := False;
+   begin
+      for P in 1 .. Parameter_Count (Of_Unit, Item) loop
+         Parameter := Parameter
+           or else Nth_Parameter (Of_Unit, Item, P) = Piece;
+      end loop;
+      return Analyze (Work, Of_Unit, Meanings, Info, Item, Piece, Parameter,
+                      Alias_Index => Alias_Index, Named => Slot);
+   end Available_Piece;
 
    function Available_Alias
      (Work : in out Analysis;

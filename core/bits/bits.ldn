@@ -344,16 +344,18 @@ reverse_bits_u64: (x: u64) -> (result: u64) =
 end reverse_bits_u64
 
 --  Four products of halves, as Go's Mul64: each fits a u64, and the
---  middle sum's carries are gathered without overflow.
+--  middle sum's carries are gathered without overflow.  It is one
+--  expression with no named step, whose store a debugger would keep, so
+--  that x86-64, arm64 and RV64 select the whole as their one high
+--  multiply (D4820).
 multiply_wide_u64: (x: u64, y: u64) -> (high: u64, low: u64) =
-    x0: u64 = x & 0xffffffff
-    x1: u64 = x >> 32
-    y0: u64 = y & 0xffffffff
-    y1: u64 = y >> 32
-    w0: u64 = x0 * y0
-    t: u64 = x1 * y0 + (w0 >> 32)
-    w1: u64 = (t & 0xffffffff) + x0 * y1
-    high = x1 * y1 + (t >> 32) + (w1 >> 32)
+    high = (x >> 32) * (y >> 32)
+           + (((x >> 32) * (y & 0xffffffff)
+               + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+           + (((((x >> 32) * (y & 0xffffffff)
+                 + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                & 0xffffffff)
+               + (x & 0xffffffff) * (y >> 32)) >> 32)
     low = x *% y
 end multiply_wide_u64
 

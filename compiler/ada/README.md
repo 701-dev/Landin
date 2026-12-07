@@ -142,6 +142,7 @@ different responsibilities.
 | `Landin.IR` | the target-neutral instructions, shapes, descriptors, images, paths and source aliases into existing storage; the full list is under "What the four largest packages own" below | hold a scope tree, name a machine, ask a width, synthesize a declaration, or hold an offset, register or padding byte |
 | `Landin.IR.Control_Flow` | linear-space adjacency and entry reachability of structurally checked IR | assume reachability or store represented object bytes |
 | `Landin.IR.If_Conversion` | under size and speed, D338's proof that neither arm of a two-armed `if` can trap, call or touch anything but a private slot, or that its one trapping operation is a checked update `x = x + k` the other arm leaves alone, and the rewrite of its branch to choices and stores | speculate a trap, a call, a memory access or a store outside a private slot, or convert at `--optimize none` |
+| `Landin.IR.Distinct_Scalars` | the first pipeline pass at every objective: D4840's choice of which `distinct` types over a plain scalar travel as their base, the rewrite of every Landin signature that names one, each caller's read and result store and each routine's entry store and result load, whole copies and clears of such a value as one load and store, and dropping the address temporaries that leaves unread | move a type an erased table represents or one a C, external, linked, machine-convention or variadic signature names, change a result that can fail, or keep a copy out of memory from `Landin.IR.In_Place` at speed |
 | `Landin.IR.Hoisting` | at speed for a hosted target, D2149's loop-invariant values: a float constant or trap-free arithmetic over slots a loop never stores, made once in the loop's only predecessor outside it and read from a new private slot inside it, and the address of an array the loop indexes held in a new address slot, within each target's register budget | move a trap, a call or a memory access, or anything out of a loop with no single jumping predecessor, or touch a firmware target |
 | `Landin.IR.In_Place` | under size and speed, the proof that a callee cannot tell its `in` aggregate from its caller's storage (D94, D95), with a whole-unit summary of which routines may write outside their frame, and at speed `Landin.IR.Origins`' fence (D4761); the rewrite to an address parameter whose home a zero carrier clears; dropping a caller's slice or `any` temporary that nothing can change before its call; and at speed a local only filled by whole copies read where its copies read (D4760) | revise the convention, read a parameter in place across a write that may reach its argument, read a local in place across a write that may reach its source, or touch a C or machine-convention entry |
 | `Landin.IR.Origins` | at speed, the whole-program answer to where each address parameter's arguments may lie: which frame slots are private, which routines retain an `inout` place, through direct calls and function values of agreeing signature, and which by-value parameters no write of their calls can reach (D4761) | rewrite the unit, or fence a parameter of a routine whose address is taken |
@@ -369,7 +370,8 @@ target, verified block layout (D2096), then option-aware frame
 preflight and selected-target emission. Legacy
 backend `Text` callers explicitly retain none/off;
 the command-line default never inherits that reference convenience.
-`Landin.Optimization` owns typed controls; `Landin.IR.Specialization` owns
+`Landin.Optimization` owns typed controls; `Landin.IR.Distinct_Scalars`
+owns how a distinct scalar crosses a call; `Landin.IR.Specialization` owns
 incoming-evidence proof and profitability, `Landin.IR.Inlining` owns which
 calls are copied into their callers, `Landin.IR.Vector_Slots` owns which
 whole uses of a vector slot are whole loads and stores,
@@ -1510,7 +1512,16 @@ signature or an instance lowers a generic written elsewhere. The
 backends and the optimizer work on the IR, whose items are no longer
 grouped by source. Splitting those stages' time by source would need a
 sample at every turn between sources and between passes, and would say
-where code is written rather than what made the work. No measurement reaches a
+where code is written rather than what made the work. The `emission` row
+is split by what it runs instead, in its `steps`, each
+`{"step":...,"processor_us":...}`, which add up to the row (D4481):
+`optimization`, the IR passes; `verification`, the verifier's walk of what
+they left, which the release compiler makes once and the debug compiler
+has already made after each pass, inside `optimization` (D4480);
+`backend`, the target's selection and the text it writes; `text check`,
+the driver's check of that text before an executable is linked; and
+`writing and toolchain`, the files written and the assembler and linker
+run. A request that stops early has the steps it reached. No measurement reaches a
 decision, a diagnostic or an artifact; a host without a meter writes zeros.
 An incompatible `--debug` emission request is refused before loading. With
 explicit source files, it writes a requested stage report with no stage rows
@@ -1666,7 +1677,16 @@ GDB's Python does not run there.
 
 Where `refine`'s time goes, by routine. Both build modes keep symbols and
 DWARF; build the release compiler with `LANDIN_BUILD_MODE=release
-./scripts/build.sh --compiler-only` to measure what a user runs.
+./scripts/build.sh --compiler-only` to measure what a user runs. A
+measurement of compile time says which build it used: the debug compiler
+runs eight to ten times the release compiler's instructions, checks its
+own assertions, and verifies the IR after each pass where the release
+compiler verifies it once (D4480), so the two spend their time in
+different places. Measure the release compiler for what a user waits for
+and the debug compiler for what the test lanes and the build-modes
+comparison pay. Compare two builds by their instructions, which `perf
+stat -e instructions:u` counts around `refine compile` and which repeat
+to a tenth of a percent on a loaded host where time does not.
 
 ```sh
 perf record --call-graph dwarf,65528 -o refine.perf -- \

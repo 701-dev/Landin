@@ -323,12 +323,14 @@ kernel_lanes: (item: type is math.floating, fixed lanes: usize,
     end for
 end kernel_lanes
 
---  The vector kernel for the level's lanes of `item`, with the lanes as
---  the literal each instance needs: 32-byte arrays at `x86-64-v3`,
---  16-byte ones at x86-64's baseline and on arm64.  Elsewhere the
---  product takes the scalar kernel and never calls this.
+--  The kernel a block of the product takes: the vector kernel for the
+--  level's lanes of `item`, with the lanes as the literal each instance
+--  needs, 32-byte arrays at `x86-64-v3` and 16-byte ones at x86-64's
+--  baseline and on arm64, and the scalar kernel everywhere else.  Chosen
+--  in the fixed configuration, so a target without the vector kernel
+--  holds no path to it at any profile.
 fixed if library_kernels and compiler.arch == x86_64 and compiler.feature.avx2 then
-    kernel_vectors: (item: type is math.floating, packed: []mut item,
+    product_kernel: (item: type is math.floating, packed: []mut item,
                      at_a: usize, at_b: usize, depth: usize, alpha: item,
                      c: matrix(item), row: usize, column: usize,
                      height: usize, width: usize) -> none =
@@ -343,9 +345,9 @@ fixed if library_kernels and compiler.arch == x86_64 and compiler.feature.avx2 t
                          row: row, column: column, height: height,
                          width: width)
         end if
-    end kernel_vectors
+    end product_kernel
 elsif library_kernels and compiler.arch == x86_64 or library_kernels and compiler.arch == arm64 then
-    kernel_vectors: (item: type is math.floating, packed: []mut item,
+    product_kernel: (item: type is math.floating, packed: []mut item,
                      at_a: usize, at_b: usize, depth: usize, alpha: item,
                      c: matrix(item), row: usize, column: usize,
                      height: usize, width: usize) -> none =
@@ -360,15 +362,15 @@ elsif library_kernels and compiler.arch == x86_64 or library_kernels and compile
                          row: row, column: column, height: height,
                          width: width)
         end if
-    end kernel_vectors
+    end product_kernel
 else
-    kernel_vectors: (item: type is math.floating, packed: []mut item,
+    product_kernel: (item: type is math.floating, packed: []mut item,
                      at_a: usize, at_b: usize, depth: usize, alpha: item,
                      c: matrix(item), row: usize, column: usize,
                      height: usize, width: usize) -> none =
         kernel(packed, at_a, at_b, depth, alpha, c, row, column, height,
                width)
-    end kernel_vectors
+    end product_kernel
 end if
 
 --  The scalar kernel, on every target where refine holds no array in a
@@ -485,7 +487,6 @@ public multiply: (item: type is math.floating, into: matrix(item),
     end if
     tall := register_rows(item: item)
     wide := register_columns(item: item)
-    lanes := lanes_of(item: item)
     blocks := choose_blocking(item: item, room: lenof scratch, rows: m,
                               columns: n, depth: k)
     if blocks.depth == 0 then
@@ -511,13 +512,8 @@ public multiply: (item: type is math.floating, into: matrix(item),
                     mut ir: usize = 0
                     while ir < mb do
                         height := lesser(tall, mb - ir)
-                        if lanes > 0 then
-                            kernel_vectors(scratch, ir * kb, at_b, kb, alpha, into,
-                                           ic + ir, jc + jr, height, width)
-                        else
-                            kernel(scratch, ir * kb, at_b, kb, alpha, into,
-                                   ic + ir, jc + jr, height, width)
-                        end if
+                        product_kernel(scratch, ir * kb, at_b, kb, alpha, into,
+                                       ic + ir, jc + jr, height, width)
                         ir += tall
                     end while
                     jr += wide
