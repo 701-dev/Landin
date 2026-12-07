@@ -1,14 +1,14 @@
 {
   "status": "passed",
-  "image_sha256": "c1aea1bdf7836713f9743907627dce6ac81087325446d95ae8b35ea5b7189eb3",
+  "image_sha256": "98d7e1c70ce9c6af3dcacd118192cf4691e06ac843a9e0cadf4ea04d9f3c05d4",
   "image_name": "board.elf",
   "amoadd": [
     {
-      "address": "10001524",
+      "address": "100014c4",
       "function": "add_u32"
     }
   ],
-  "flashed_as": "RP235x",
+  "flashed_as": "RP235x_riscv",
   "flash_readback": "matches",
   "verdicts": {
     "boot": {
@@ -36,7 +36,7 @@
       "held_by_fifo": 32,
       "restarts": 3,
       "dma_completions": 2,
-      "timer_events": 1624,
+      "timer_events": 1607,
       "echoed": 11202,
       "sent": 11572
     },
@@ -64,22 +64,22 @@
     "reports": 7,
     "trans_count": 1094
   },
-  "uart_sha256": "307bda4cd84f6f4a40265ca70ca85cb571e628d96ab6119030f0743224a6877a",
+  "uart_sha256": "8dc226041c9df3828ad29426162319585f2d150d50709af9ad9d039514f4b866",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "72f88c3302e165414b5f366e549c0da685773bd51c3fe7cd8622ece8f6cb9c02",
+    "sha256": "7128eb687d3fa6464f5e59d43da67248de4cc643376cc1c86b0ad40e2447af62",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 536870932,
       "value": 1279678513,
-      "elf_sha256": "72f88c3302e165414b5f366e549c0da685773bd51c3fe7cd8622ece8f6cb9c02"
+      "elf_sha256": "7128eb687d3fa6464f5e59d43da67248de4cc643376cc1c86b0ad40e2447af62"
     }
   },
-  "seconds": 38.793,
+  "seconds": 35.412,
   "kernel_usb": {
-    "since": 1796541814.3251445,
-    "until": 1796541853.098221,
+    "since": 1796669132.8991385,
+    "until": 1796669168.2920835,
     "lines": [],
     "status": "captured"
   },
@@ -97,7 +97,7 @@
       "h": "00002bc2",
       "c": "00000003",
       "d": "00000002",
-      "m": "00000658",
+      "m": "00000647",
       "u": "00000001",
       "p": "8000000b",
       "n": "00000446",
@@ -114,14 +114,9 @@
     "probe-ping",
     "hub-before-attach",
     "attach-RP235x",
+    "attach-RP235x_riscv",
     "flash",
-    "hub-status",
-    "power-cycle",
     "hub-wait",
-    "probe-ping",
-    "hub-before-attach",
-    "reattach-RP235x",
-    "reattach-RP235x_riscv",
     "flash-readback",
     "hub-status",
     "power-cycle",

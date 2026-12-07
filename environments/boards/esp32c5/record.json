@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "f3152932564a0e989cc34372fa647ac3e34c580b8993b18e114c976bf7435e21",
+  "image_sha256": "8eceeb5f34ccd5fd833687cc801d77cbaa37743641e848506869ba44e81b4aa0",
   "image_name": "board.elf.bin",
-  "elf_sha256": "986bd8a364a0b18bac974aa2a145cf7f070ebc667933877387d52596b3521d63",
+  "elf_sha256": "e1c102654a2094c781156f646a5f9b76835ca3ca4c094da8e048e10cba699519",
   "image": {
     "chip": 23,
     "revisions": [
@@ -12,11 +12,11 @@
     "entry": "0x40800000",
     "segments": [
       "0x40800000+0x1c0",
-      "0x408001c0+0x4e78",
-      "0x40805038+0x68"
+      "0x408001c0+0x4ce4",
+      "0x40804ea8+0x68"
     ],
-    "checksum": "0xfc",
-    "sha256": "e7c670f20c75dadcfa3d2ee6594c0ae4c51ddebb61a40931b760cc5a19035c26"
+    "checksum": "0x32",
+    "sha256": "b397f368669ec501d36acadae08d948d28a429a592f658d371a9453f95afc38a"
   },
   "instructions": [
     "amoadd.w.aqrl",
@@ -32,8 +32,8 @@
     "boot_reason": 1,
     "app_state": 2,
     "timer_events": [
-      4864,
-      5575
+      4831,
+      5541
     ],
     "trap_count": 0
   },
@@ -42,8 +42,8 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40800000+0x1c0",
-      "0x408001c0+0x4e78",
-      "0x40805038+0x68"
+      "0x408001c0+0x4ce4",
+      "0x40804ea8+0x68"
     ],
     "entry": "0x40800000"
   },
@@ -91,7 +91,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 2459,
+      "timer_events": 2451,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -160,95 +160,95 @@
   },
   "readback": [
     "0x40800000+0x1c0",
-    "0x408001c0+0x4e78"
+    "0x408001c0+0x4ce4"
   ],
-  "uart_sha256": "f5a42934df3c4ebf2517495d6d159d4856838f43a9c1aadc074fe99e21511a53",
+  "uart_sha256": "0cd341cc8e6ab77c72a9a10ca0c266004b5de9f69a8b1e361749f463f5996fb8",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "6b4b5ef65e3132b9330a3dc0511696fe1399f49b902f95e030909bf8288e2f48",
+    "sha256": "4297bc448b40fed02b24b875de6e14b71c8cc253b6090f51fa33aa64fef644b1",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 1082131740,
       "value": 1279678513,
-      "elf_sha256": "d4f9755e6230b1f23b0aadce034ea9ec3ff9619b51a8bcaefabd23684d01a335"
+      "elf_sha256": "0a1b19030899d159622e2777c142c0a048c08cc4d02ee02e7e1f3c5e406f1e68"
     }
   },
-  "seconds": 45.601,
+  "seconds": 44.731,
   "kernel_usb": {
-    "since": 1796542050.5283067,
-    "until": 1796542096.09849,
+    "since": 1796669275.2533336,
+    "until": 1796669319.9546716,
     "lines": [
       {
-        "time": 1796542055.032754,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 101"
+        "time": 1796669279.780883,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 36"
       },
       {
-        "time": 1796542056.626629,
-        "text": "rigpi kernel: usb 1-1.2.4.3: USB disconnect, device number 99"
+        "time": 1796669281.374573,
+        "text": "rigpi kernel: usb 1-1.2.4.3: USB disconnect, device number 34"
       },
       {
-        "time": 1796542059.885973,
-        "text": "rigpi kernel: usb 1-1.2.4.3: new full-speed USB device number 114 using xhci_hcd"
+        "time": 1796669284.568699,
+        "text": "rigpi kernel: usb 1-1.2.4.3: new full-speed USB device number 47 using xhci_hcd"
       },
       {
-        "time": 1796542059.990406,
+        "time": 1796669284.672702,
         "text": "rigpi kernel: usb 1-1.2.4.3: ch341-uart converter now attached to ttyUSB3"
       },
       {
-        "time": 1796542061.628703,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 115 using xhci_hcd"
+        "time": 1796669286.288679,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 48 using xhci_hcd"
       },
       {
-        "time": 1796542061.728678,
+        "time": 1796669286.392717,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.3:1.0: ttyACM5: USB ACM device"
       },
       {
-        "time": 1796542067.928155,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 115"
+        "time": 1796669292.584701,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 48"
       },
       {
-        "time": 1796542068.25667,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 116 using xhci_hcd"
+        "time": 1796669292.888667,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 49 using xhci_hcd"
       },
       {
-        "time": 1796542068.35668,
+        "time": 1796669293.007133,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.3:1.0: ttyACM5: USB ACM device"
       },
       {
-        "time": 1796542084.320728,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 116"
+        "time": 1796669308.872737,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 49"
       },
       {
-        "time": 1796542085.934909,
-        "text": "rigpi kernel: usb 1-1.2.4.3: USB disconnect, device number 114"
+        "time": 1796669310.474511,
+        "text": "rigpi kernel: usb 1-1.2.4.3: USB disconnect, device number 47"
       },
       {
-        "time": 1796542089.156682,
-        "text": "rigpi kernel: usb 1-1.2.4.3: new full-speed USB device number 117 using xhci_hcd"
+        "time": 1796669313.716716,
+        "text": "rigpi kernel: usb 1-1.2.4.3: new full-speed USB device number 50 using xhci_hcd"
       },
       {
-        "time": 1796542089.260684,
+        "time": 1796669313.82042,
         "text": "rigpi kernel: usb 1-1.2.4.3: ch341-uart converter now attached to ttyUSB3"
       },
       {
-        "time": 1796542090.916663,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 118 using xhci_hcd"
+        "time": 1796669315.440777,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 51 using xhci_hcd"
       },
       {
-        "time": 1796542091.036699,
+        "time": 1796669315.54476,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.3:1.0: ttyACM5: USB ACM device"
       },
       {
-        "time": 1796542095.324739,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 118"
+        "time": 1796669319.212522,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: USB disconnect, device number 51"
       },
       {
-        "time": 1796542095.528693,
-        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 119 using xhci_hcd"
+        "time": 1796669319.416669,
+        "text": "rigpi kernel: usb 1-1.2.3.4.3: new full-speed USB device number 52 using xhci_hcd"
       },
       {
-        "time": 1796542095.64468,
+        "time": 1796669319.516698,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.3:1.0: ttyACM5: USB ACM device"
       }
     ],
@@ -279,7 +279,7 @@
       "h": "00000c9a",
       "c": "00000002",
       "i": "00001b8e",
-      "m": "000010a2",
+      "m": "00001099",
       "p": "b8000011",
       "q": "b8000012",
       "k": "00000064",
@@ -347,7 +347,6 @@
     "hub-wait",
     "hub-status",
     "power-on",
-    "hub-wait",
     "hub-wait",
     "resident-ready"
   ]

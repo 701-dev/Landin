@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "908300f76455a9f3e1efba6120bf2bb1971888e560c303f0c7e25e7af08ff685",
+  "image_sha256": "9492bc7a208ca3854951ee7325639262f58b74899322198138c9c9810d2e36cf",
   "image_name": "board.elf.bin",
-  "elf_sha256": "5787cbfe139818849f03c470703c204d682d7af99d4d0f35b202ddc9a1a233ae",
+  "elf_sha256": "0b4f586deb1e167093577a75280e8c63d55635d3e8274912b1df4b80ebc0c541",
   "image": {
     "chip": 5,
     "revisions": [
@@ -12,11 +12,11 @@
     "entry": "0x40380000",
     "segments": [
       "0x40380000+0x180",
-      "0x40380180+0x4398",
-      "0x40384518+0x54"
+      "0x40380180+0x4244",
+      "0x403843c8+0x54"
     ],
-    "checksum": "0xce",
-    "sha256": "caa4414cb9559c88d401385d1b901a5318e5236916d5831fb20603525fe120e2"
+    "checksum": "0xd6",
+    "sha256": "980669d11fbabea1ab2aa0f1776483938ecdd599ccf7130d5a6d0755b99d43ca"
   },
   "instructions": [],
   "flash": {
@@ -28,8 +28,8 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40380000+0x180",
-      "0x40380180+0x4398",
-      "0x40384518+0x54"
+      "0x40380180+0x4244",
+      "0x403843c8+0x54"
     ],
     "entry": "0x40380000"
   },
@@ -68,7 +68,7 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 3469,
+      "timer_events": 3514,
       "receive_interrupts": 6630,
       "echoed": 3014,
       "sent": 3614
@@ -96,47 +96,47 @@
   },
   "readback": [
     "0x40380000+0x180",
-    "0x40380180+0x4398"
+    "0x40380180+0x4244"
   ],
-  "uart_sha256": "bafd2c3b2278baa81b5a3d8862a6a1e1cde236341fbfe89a03c3230f33e97a0a",
+  "uart_sha256": "070a4743501bac4320efe48f175fd3052d55018f5a7b04dbdd6093e0d56bf7ad",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
-    "sha256": "4828c2b2640e060c83969336d2602e092c460905d384d1457570de15db5bce9f",
+    "sha256": "537970afd306241ecfc3f9c44734d0c40d8bdd6b6e3a67d20e291d5aa638bb1f",
     "marker": {
       "symbol": "_landin_fixed_ready",
       "address": 1070202900,
       "value": 1279678513,
-      "elf_sha256": "0acdcecfed61ce725de72a42185e64cdd13e9f69946f1c349163c22870694ab2"
+      "elf_sha256": "df0fb436190f9fd452a7f997fe8abc8bbaddf35c111eaaa8d5b87c4128eff27d"
     }
   },
-  "seconds": 27.592,
+  "seconds": 27.33,
   "kernel_usb": {
-    "since": 1796541976.4624681,
-    "until": 1796542004.026928,
+    "since": 1796669202.3179688,
+    "until": 1796669229.6196115,
     "lines": [
       {
-        "time": 1796541980.760747,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 89"
+        "time": 1796669206.572726,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 30"
       },
       {
-        "time": 1796541983.708681,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 112 using xhci_hcd"
+        "time": 1796669209.472687,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 45 using xhci_hcd"
       },
       {
-        "time": 1796541983.812719,
+        "time": 1796669209.588733,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       },
       {
-        "time": 1796541999.912722,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 112"
+        "time": 1796669225.512725,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 45"
       },
       {
-        "time": 1796542002.868682,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 113 using xhci_hcd"
+        "time": 1796669228.464686,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 46 using xhci_hcd"
       },
       {
-        "time": 1796542002.988693,
+        "time": 1796669228.568763,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       }
     ],
@@ -160,7 +160,7 @@
       "h": "00000bc7",
       "c": "00000002",
       "i": "000019e8",
-      "m": "00000dbb",
+      "m": "00000de8",
       "p": "80000001",
       "q": "80000002",
       "k": "00000064",
