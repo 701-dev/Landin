@@ -2,9 +2,12 @@
 
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import library_costs  # noqa: E402
@@ -92,6 +95,28 @@ class Report(unittest.TestCase):
                          ["slow", "fast", "alone"])
         self.assertIn("9.00", rows[0])
         self.assertIn("—", rows[2])
+        self.assertNotIn("Landin built", text)
+
+    def test_names_the_level_and_options_the_landin_side_was_built_with(self):
+        run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 3, "runs": 5,
+               "refine": "refine", "level": "x86-64-v3",
+               "options": ["assembly_kernels=false"], "parts": {}}
+        self.assertIn("Landin built at x86-64-v3 --option=assembly_kernels=false",
+                      library_costs.report([run]))
+
+    def test_builds_at_the_level_and_options_asked(self):
+        seen = {}
+
+        def compile_(command, **_):
+            seen["command"] = command
+            return subprocess.CompletedProcess(command, 0, "", "")
+        part = {"part": "dense", "fixture": "runtime/measure-library-linalg"}
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(library_costs.subprocess, "run", compile_):
+            library_costs.build_landin("refine", part, Path(out), "x86-64-v3",
+                                       ["assembly_kernels=false"])
+        self.assertIn("--level=x86-64-v3", seen["command"])
+        self.assertIn("--option=assembly_kernels=false", seen["command"])
 
 
 if __name__ == "__main__":

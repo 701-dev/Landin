@@ -53,6 +53,9 @@ python3 scripts/dense_timing.py \
 Run it inside `nix develop`, alone on its host. `--level=x86-64-v3`
 builds `timing.ldn` at that level, where refine holds 32-byte arrays in
 YMM registers (D4560); without it refine builds at its baseline.
+`--option=assembly_kernels=false` builds the product without its interim
+kernel blocks (D4900), so one run of each times the blocks against the
+ordinary Landin loop on one machine.
 
 On 5 December 2026, on vCPU 3 of a rented Hetzner CCX33 (AMD EPYC
 Milan, Debian 13) doing nothing else, with a release refine of `main` at
@@ -71,3 +74,29 @@ have since stayed in registers. OpenBLAS's kernel does eight flops an
 instruction with AVX2's fused multiply-add; refine emits scalar SSE2,
 two, at any `--level`, and the register records what the scalar
 kernel's loop still carries.
+
+On 6 December 2026, with the kernel's straight-line blocks (D4900): on
+vCPU 3 of a rented CCX33 (AMD EPYC Milan) doing nothing else, a release
+refine with them, and on core 9, a Cortex-X925, of the arm64
+workstation, its load average 1.5, the median of seven runs each, the
+same tree's product with and without the blocks:
+
+| host and level | with the blocks | with `assembly_kernels=false` | OpenBLAS |
+|---|---|---|---|
+| x86-64 baseline | 0.157 s, 4.1 times | 0.195 s, 5.0 times | 0.039 s |
+| x86-64 `x86-64-v3` | 0.136 s, 3.5 times | 0.198 s, 5.1 times | 0.039 s |
+| arm64 | no block | 0.116 s, 3.6 times | 0.032 s |
+
+The blocks compute each sum exactly as the loop does, so the checksums
+agree; NEON's exact block, timed at 0.122 s on the same core, was no
+faster than the loop and was left out, and arm64 keeps the loop.
+
+On 7 December, on a rented Hetzner CX23's Intel Xeon (Skylake), two
+shared vCPUs, with images a debug refine of the same tree built and
+twenty-one interleaved rounds, the product took 0.434 s with the blocks
+and 0.494 s without at the baseline, and 0.362 s and 0.488 s at
+`x86-64-v3`, where the `f32` product took half its time; the AVX block
+ends in `vzeroupper` and the `f32` one writes only VEX's 128-bit
+registers, so no routine returns with the upper halves dirty, and LU and
+the general eigenvalues stayed within 6 per cent either way. The four
+builds printed the same results.

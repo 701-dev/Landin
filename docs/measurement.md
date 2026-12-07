@@ -358,11 +358,34 @@ each class's noise, before any tolerance is enforced.
 ## Reports
 
 The stage report says where a program's compile time goes among its
-sources. The stack report's format becomes `landin-stack-report-2`, in
+sources, and its `emission` row's steps where emission's goes among the
+optimization passes, their verification, the backend, the check of the
+assembly text and the toolchain (D4481). Which compiler build made a
+report matters: the debug compiler verifies after every pass and the
+release compiler once (D4480), and `compiler/ada/README.md`'s profiling
+recipe says which to measure. The stack report's format becomes `landin-stack-report-2`, in
 which each frame quantity has the build report's name: `frame_bytes` is
 what a routine's prologue reserves and `stack_bytes` its whole stack.
 Version 1's `frame_bytes` was the whole stack, so a consumer that reads it
 by name must ask for the version.
+
+## Measuring refine itself
+
+A change to `refine`'s own speed is measured in the build a user runs,
+the release compiler, built by
+`LANDIN_BUILD_MODE=release ./scripts/dev-build.sh --compiler-only`, and
+in refine's own instructions, which `perf stat -e instructions:u`
+counts around `refine compile` and which repeat to a tenth of a percent on a loaded host
+where processor time does not; a timing is a quiet host's. The debug
+compiler is the one the test lanes and the build-modes comparison pay
+for, eight to ten times the release compiler's instructions, and it
+verifies the IR after every pass where the release compiler verifies it
+once (D4480), so a figure names its build. A change meant to alter no
+output proves it with the emitted bytes of both compilers before and
+after, as `docs/process.md` shows under "Proving a change emits the same
+bytes". The stage report says which stage, and inside emission which
+step, to profile first; `compiler/ada/README.md`'s profiling recipe
+takes it to the routine.
 
 ## The library
 
@@ -406,7 +429,13 @@ a fresh copy pinned to one core and the two programs interleaved; R is
 chosen from Landin's own runs, grown until a run's difference from `OP 0`
 stands out of the setup's noise and then sized so that a run takes about
 0.3 s, and both sides run the same R (D4058); `--reps R` fixes R instead,
-so that a tree before a change and the tree after it are timed at one R. The references are msun's routines as
+so that a tree before a change and the tree after it are timed at one R.
+`--level LEVEL` builds the Landin programs at a CPU feature level rather
+than refine's baseline, and `--option NAME=VALUE` overrides a build option
+for them, `assembly_kernels=false` for the library's ordinary code without
+its interim assembly kernels (D4900); both are recorded in the run's
+`results.json` and named in its report, so a level's gain is measured as
+the baseline's is. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,

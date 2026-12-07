@@ -13,10 +13,9 @@ with Landin.Targets.Levels;
 package Landin.IR.Pipeline is
 
    --  Specialization, inlining, D4560's vector slots made whole, scalar
-   --  replacement with simplification,
-   --  if-conversion, loop-invariant hoisting, D4780's counted loops on
-   --  vector lanes, in-place parameter reads and
-   --  block layout, each verifying its output.  Report receives
+   --  replacement with simplification, if-conversion, loop-invariant
+   --  hoisting, D4780's counted loops on vector lanes, in-place parameter
+   --  reads and block layout, then Verify_Passes.  Report receives
    --  specialization's evidence.
    procedure Run_On_Verified
      (Into    : in out Unit;
@@ -33,5 +32,21 @@ package Landin.IR.Pipeline is
       Level   : Landin.Targets.Levels.Feature_Level;
       Options : Landin.Optimization.Options;
       Report  : in out Landin.Build_Reports.Report);
+
+   --  Run_On_Verified in two halves, so the driver's stage report can
+   --  say what each cost: the passes, which in a debug compiler verify
+   --  each one's output, and the verification a release compiler makes
+   --  once of what the passes left (D4480).  Verify_Passes must follow
+   --  Run_Passes before the unit is read again.
+   procedure Run_Passes
+     (Into    : in out Unit;
+      Facts   : Landin.Targets.Target_Facts;
+      Level   : Landin.Targets.Levels.Feature_Level;
+      Options : Landin.Optimization.Options;
+      Report  : in out Landin.Build_Reports.Report);
+
+   procedure Verify_Passes
+     (Into  : in out Unit;
+      Facts : Landin.Targets.Target_Facts);
 
 end Landin.IR.Pipeline;

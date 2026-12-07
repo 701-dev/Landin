@@ -1874,6 +1874,47 @@ package body Landin.Driver is
                   end if;
                end;
             end if;
+            --  A level's name, or the chip a level is named after, given
+            --  as a target: name the level and the targets it is one of.
+            declare
+               Holders : Unbounded.Unbounded_String;
+               Level   : Unbounded.Unbounded_String;
+               Count   : Natural := 0;
+            begin
+               for Index in 1 .. Landin.Targets.Selection.Described_Count loop
+                  declare
+                     Target : constant String :=
+                       Landin.Targets.Selection.Described_Name (Index);
+                     Facts  : constant Landin.Targets.Target_Facts :=
+                       Landin.Targets.Selection.Described_At (Index);
+                     Chip   : constant String := Target & "-" & Name;
+                     Found  : constant String :=
+                       (if Landin.Targets.Levels.Is_Level_Of (Facts, Name)
+                        then Name
+                        elsif Landin.Targets.Levels.Is_Level_Of (Facts, Chip)
+                        then Chip
+                        else "");
+                  begin
+                     if Found /= ""
+                       and then (Count = 0
+                                 or else Unbounded.To_String (Level) = Found)
+                     then
+                        Level := Unbounded.To_Unbounded_String (Found);
+                        Unbounded.Append
+                          (Holders, (if Count = 0 then "" else ", ") & Target);
+                        Count := Count + 1;
+                     end if;
+                  end;
+               end loop;
+               if Count > 0 then
+                  return "; " & Unbounded.To_String (Level)
+                    & " is a level, not a target: use --level="
+                    & Unbounded.To_String (Level)
+                    & (if Count = 1 then " with --target="
+                       else " with one of the targets ")
+                    & Unbounded.To_String (Holders);
+               end if;
+            end;
             --  A Cortex-M core the table lacks is near `cortex-m0` in
             --  spelling only: offering that target would read as if it
             --  covered the core, so the cores it does cover are named.
@@ -2779,8 +2820,21 @@ package body Landin.Driver is
            Unbounded.To_Unbounded_String ("the driver");
          Stage_Start : Landin.Platform.Resource_Sample;
 
+         --  The emission row's steps, which split it as the sources' rows
+         --  split syntax: the optimization passes, the verification of
+         --  what they left, the backend, the check of the assembly text
+         --  and the writing with the toolchain (D4481).  The step under
+         --  way is Emission_Step, begun at Emission_Started; each step ends
+         --  where the next begins, and the last where the emission row
+         --  ends, so the steps add up to the row.
+         Emission_Steps : Unbounded.Unbounded_String;
+         Emission_Step : Unbounded.Unbounded_String;
+         Emission_Started : Landin.Platform.Resource_Sample;
+
          procedure Stage_Began;
          procedure Stage_Ended (Name : String);
+         procedure End_Emission_Step (Now : Landin.Platform.Resource_Sample);
+         procedure Emission_Began (Step : String);
          procedure Watch_Parsing (Finished : Boolean);
          procedure Watch_Source
            (Id : Landin.Source.Source_Id;
@@ -2821,8 +2875,60 @@ package body Landin.Driver is
               (Stage_Rows,
                "    {""stage"":""" & Name & """,""processor_us"":"
                & Image (Spent)
-               & ",""peak_kib"":" & Image (Now.Peak_Resident_KiB) & "}");
+               & ",""peak_kib"":" & Image (Now.Peak_Resident_KiB));
+            if Name = "emission" then
+               End_Emission_Step (Now);
+               if Unbounded.Length (Emission_Steps) > 0 then
+                  Unbounded.Append
+                    (Stage_Rows,
+                     ",""steps"":[" & Unbounded.To_String (Emission_Steps)
+                     & "]");
+               end if;
+               Emission_Steps := Unbounded.Null_Unbounded_String;
+            end if;
+            Unbounded.Append (Stage_Rows, "}");
          end Stage_Ended;
+
+         procedure End_Emission_Step (Now : Landin.Platform.Resource_Sample)
+         is
+            Spent : constant Long_Long_Integer :=
+              Now.Processor_Microseconds
+              - Emission_Started.Processor_Microseconds;
+         begin
+            if Unbounded.Length (Emission_Step) = 0 then
+               return;
+            end if;
+            if Unbounded.Length (Emission_Steps) > 0 then
+               Unbounded.Append (Emission_Steps, ",");
+            end if;
+            Unbounded.Append
+              (Emission_Steps,
+               "{""step"":""" & Unbounded.To_String (Emission_Step)
+               & """,""processor_us"":"
+               & Ada.Strings.Fixed.Trim
+                   (Long_Long_Integer'Image (Spent), Ada.Strings.Both)
+               & "}");
+            Emission_Step := Unbounded.Null_Unbounded_String;
+         end End_Emission_Step;
+
+         procedure Emission_Began (Step : String) is
+            Now : Landin.Platform.Resource_Sample;
+         begin
+            if not Stage_Report_Seen or else Dry_Run then
+               return;
+            end if;
+            if Unbounded.Length (Emission_Step) = 0
+              and then Unbounded.Length (Emission_Steps) = 0
+            then
+               --  The first step begins where the emission row does.
+               Now := Stage_Start;
+            else
+               Now := Meter.Sample;
+               End_Emission_Step (Now);
+            end if;
+            Emission_Step := Unbounded.To_Unbounded_String (Step);
+            Emission_Started := Now;
+         end Emission_Began;
 
          procedure Watch_Parsing (Finished : Boolean) is
             Now : Landin.Platform.Resource_Sample;
@@ -5263,10 +5369,16 @@ package body Landin.Driver is
 
             Landin.Build_Reports.Clear (Evidence);
             --  Lowering already verified this unit with Facts. The checks
-            --  above only read it; each enabled pass verifies its output.
-            Landin.IR.Pipeline.Run_On_Verified
+            --  above only read it; a debug compiler verifies each pass's
+            --  output, a release compiler what the passes left (D4480).
+            Emission_Began ("optimization");
+            Landin.IR.Pipeline.Run_Passes
               (Landin.Stages.Code (Context).all, Facts,
                Landin.Stages.Level (Context), Optimization, Evidence);
+            Emission_Began ("verification");
+            Landin.IR.Pipeline.Verify_Passes
+              (Landin.Stages.Code (Context).all, Facts);
+            Emission_Began ("backend");
             if Stop_Requested then
                return;
             end if;
@@ -5632,6 +5744,7 @@ package body Landin.Driver is
                end if;
 
                if Emit = Emit_Executable then
+                  Emission_Began ("text check");
                   Check_Assembly_Text
                     (Unbounded.To_String (Emitted), Assembly_Path, 0,
                      Emitted => True);
@@ -5639,6 +5752,7 @@ package body Landin.Driver is
                      return;
                   end if;
                end if;
+               Emission_Began ("writing and toolchain");
                Write_Output
                  (Assembly_Path, Unbounded.To_String (Emitted), Written);
                if Written /= Landin.Platform.Write_Ok then

@@ -83,21 +83,27 @@ Every other routine gave the exact result for every input tried.
 
 Instructions a call executes on the Cortex-M0 reference at `speed/auto`,
 measured by programs that call each routine 200 times over a spread of
-inputs, against the same function in soft float through `core/math`:
+inputs in [-1, 1), the magnitude for square root and `log`, less the
+same program without the call, against the same function in soft float
+through `core/math`:
 
 | routine | q15 | q31 | f32 in software |
 |---|---|---|---|
-| multiply | 229 | 502 | 115 |
-| square root | 255 | 1,635 | 4,500 |
-| sine | 832 | 1,020 | 3,157 |
-| tangent | 955 | 1,206 | 4,264 |
-| `atan2` | 1,791 | 1,788 | 3,699 |
-| `exp` | 1,226 | 1,452 | 1,763 |
-| `log` | 3,123 | 3,273 | 2,488 |
+| multiply | 131 | 172 | 112 |
+| square root | 426 | 1,838 | 3,644 |
+| sine | 768 | 756 | 1,770 |
+| tangent | 805 | 1,015 | 4,635 |
+| `atan2` | 1,775 | 1,734 | 3,498 |
+| `exp` | 1,169 | 1,143 | 1,760 |
+| `log` | 2,415 | 2,899 | 2,457 |
 
-A fraction crosses every call as an aggregate, as D213 passes a distinct
-type, which is most of a multiply's cost; `log` divides 64-bit integers,
-which Cortex-M0 does in software. The timing workloads give the boards'
+A fraction crosses a call as its integer (D4840): `multiply_q15` is the
+same code as the routine written on `i16`, and the rest of a multiply's
+cost is the generic routine's evidence call. Before D4840 a fraction
+crossed every call as an aggregate, and a q15 multiply took 212. `log`
+divides 64-bit integers, which Cortex-M0 does in software.
+
+The timing workloads give the boards'
 cycles for the same work; on this reference at `speed/auto` the signal
 block takes 0.56 M instructions at q15, 0.83 M at q31 and 0.86 M in soft
 float, 64 `atan2`s 0.15 M at either width and 0.29 M in soft float, and

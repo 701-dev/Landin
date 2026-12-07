@@ -5,6 +5,7 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Landin.Backend.Arm64;
+with Landin.Backend.RiscV;
 with Landin.Backend.X86_64;
 with Landin.Backend.X86_64.Allocation;
 with Landin.Build_Reports;
@@ -119,6 +120,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Constant_Slots (Item : in out Landin.Testing.Context);
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
    procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
+   procedure High_Products (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective: the
    --  branches and choices left, and how many choices take two constants.
@@ -4036,6 +4038,142 @@ package body Landin.Tests.IR_Optimization_Suite is
          & "writes it: the loop has a vector copy");
    end Counted_Loop_Vectors;
 
+   --  D4820: the high word of a u64 product written as four products of
+   --  32-bit halves is one Multiply_High at size and speed on x86-64,
+   --  arm64 and RV64, its sums and products in any order, checked or
+   --  wrapping, and none of its steps left behind.  A near miss, the other
+   --  objective and the 32-bit targets keep the products.
+   procedure High_Products (Item : in out Landin.Testing.Context) is
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural;
+
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts,
+            (Opt.Default_Options with delta Optimize => Objective),
+            Evidence);
+         return Count (Landin.Stages.Code (Work).all, Op);
+      end Made;
+
+      --  RV64's assembly for Source at Objective.
+      function Selected (Source : String; Objective : Opt.Objective)
+        return String;
+
+      function Selected (Source : String; Objective : Opt.Objective)
+        return String
+      is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_RV64);
+         Evidence : Landin.Build_Reports.Report;
+         Assembly : Ada.Strings.Unbounded.Unbounded_String;
+         Options : constant Opt.Options :=
+           (Optimize => Objective, Specialize => Opt.Off);
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_RV64,
+            Options, Evidence);
+         Landin.Backend.RiscV.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all,
+            Landin.Stages.Target (Work), Options, Assembly, Evidence);
+         return Ada.Strings.Unbounded.To_String (Assembly);
+      end Selected;
+
+      HT : constant Character := Character'Val (9);
+      M : constant String := "0xffffffff";
+      --  core/bits' multiply_wide_u64.
+      Library : constant String :=
+        "public f: (x: u64, y: u64) -> (h: u64) = h = "
+        & "(x >> 32) * (y >> 32) + (((x >> 32) * (y & " & M & ") + "
+        & "(((x & " & M & ") * (y & " & M & ")) >> 32)) >> 32) + "
+        & "(((((x >> 32) * (y & " & M & ") + (((x & " & M & ") * (y & "
+        & M & ")) >> 32)) & " & M & ") + (x & " & M & ") * (y >> 32)) "
+        & ">> 32) end f";
+      --  The same terms the other way round, wrapping.
+      T : constant String :=
+        "((((x & " & M & ") *% (y & " & M & ")) >> 32) +% (y & " & M
+        & ") *% (x >> 32))";
+      W : constant String :=
+        "((y >> 32) *% (x & " & M & ") +% (" & T & " & " & M & "))";
+      Turned : constant String :=
+        "public f: (x: u64, y: u64) -> (h: u64) = h = (" & W
+        & " >> 32) +% ((" & T & " >> 32) +% (y >> 32) *% (x >> 32)) end f";
+      --  A mask one bit short is not a half.
+      Short : constant String :=
+        "public f: (x: u64, y: u64) -> (h: u64) = h = "
+        & "(x >> 32) * (y >> 32) + (((x >> 32) * (y & 0x7fffffff) + "
+        & "(((x & 0x7fffffff) * (y & 0x7fffffff)) >> 32)) >> 32) + "
+        & "(((((x >> 32) * (y & 0x7fffffff) + (((x & 0x7fffffff) * (y & "
+        & "0x7fffffff)) >> 32)) & 0x7fffffff) + (x & 0x7fffffff) * "
+        & "(y >> 32)) >> 32) end f";
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Where : constant String :=
+              " at " & Opt.Objective'Image (Objective);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Library, Objective,
+                           IR.Multiply_High), 1,
+               "the library's product is one high product" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Library, Objective,
+                           IR.Multiply), 0,
+               "and none of its products stays" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_Arm64, Turned, Objective,
+                           IR.Multiply_High), 1,
+               "its terms in another order and wrapping are one" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_Arm64, Turned, Objective,
+                           IR.Wrapping_Multiply), 0,
+               "with none of their products left" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_RV64, Library, Objective,
+                           IR.Multiply_High), 1,
+               "RV64 forms one" & Where);
+            declare
+               Text : constant String := Selected (Library, Objective);
+            begin
+               Landin.Testing.Check
+                 (Item, Ada.Strings.Fixed.Count (Text, HT & "mulhu ") = 1
+                        and then Ada.Strings.Fixed.Count (Text, HT & "mul ")
+                          = 0,
+                  "and selects one mulhu" & Where);
+            end;
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Short, Objective,
+                           IR.Multiply_High), 0,
+               "a mask one bit short forms none" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Cortex_M, Library, Objective,
+                           IR.Multiply_High), 0,
+               "Cortex-M keeps the products" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.RV32, Library, Objective,
+                           IR.Multiply_High), 0,
+               "and so does RV32" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Xtensa, Library, Objective,
+                           IR.Multiply_High), 0,
+               "and Xtensa" & Where);
+         end;
+      end loop;
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Library, Opt.None,
+                     IR.Multiply_High), 0, "none keeps the products");
+   end High_Products;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -4045,6 +4183,8 @@ package body Landin.Tests.IR_Optimization_Suite is
       Landin.Testing.Register
         (Into, "ir opt", "counted loops run on vector lanes",
          Counted_Loop_Vectors'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "high products", High_Products'Access);
       Landin.Testing.Register
         (Into, "ir opt", "memory events", Memory_Events'Access);
       Landin.Testing.Register

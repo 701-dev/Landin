@@ -1094,7 +1094,9 @@ injector as arguments, as providers.
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
   recursion above 16 limbs on hosted targets, where decimal text of 20
   limbs or more is written by halves over it (D2601, D4152, D4400); the
-  greatest common divisor is Lehmer's (D4151); the integers add powers,
+  greatest common divisor is Lehmer's (D4151), and a power modulo an odd
+  modulus of two limbs or more is taken in Montgomery's form over a
+  sliding window on hosted targets (D4860); the integers add powers,
   roots, the greatest common divisor, modular inverse and power, two's
   complement bit operations (D2599) and decimal and hex text. A mistake in the program, as a zero divisor is, stops it,
   and what a caller can foresee fails (D2597). A conversion to a float
@@ -1220,8 +1222,15 @@ buffer, as `core`'s is.
   (D2702). The reference BLAS's test programs, translated, hold every test
   ratio under their threshold of 16 at both widths on every hosted target
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
-  limits on Cortex-M0 and RV32. The `f64` product at n=1000 takes 8.2
-  times OpenBLAS's time on one core, without vector instructions (D2703).
+  limits on Cortex-M0 and RV32. The product's kernel runs eight steps at
+  a time as a straight-line assembly block, SSE2 at the x86-64 baseline
+  and AVX from `x86-64-v3`, with the ordinary loop's
+  arithmetic exactly, so the product's bits are the same on every target,
+  until refine's own vector code replaces it;
+  `--option=assembly_kernels=false` builds it from its ordinary Landin
+  loop alone, which every other target runs (D4900). The `f64` product at n=1000 takes 4.1 times OpenBLAS's
+  time on one x86-64 core at the baseline and 3.5 times at `x86-64-v3`,
+  and 3.6 times on an arm64 core (D2703, D4900).
   On the products stand LAPACK's linear equations and least squares,
   blocked over the matrix product (D3455, D3458): LU with partial
   pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and
@@ -1738,7 +1747,10 @@ over `core/text`, whose `utf8` they read and write.
   (D4740-D4745). One product written four times is made once (D2247,
   D2248). On x86-64 and arm64
   two shifts that rotate a value are one rotate instruction, and a proved
-  product by a power of two is a shift (D1624, D2251). SHA-256's majority
+  product by a power of two is a shift (D1624, D2251). On x86-64, arm64
+  and RV64 the high word of a `u64` product formed from four products of
+  32-bit halves, `bits.multiply_wide`'s, is the target's one high-multiply
+  instruction (D4820). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an
   instruction the source never computed, and rotations of one value
   joined by a bitwise operation turn one chain (D2447, D2448). A call

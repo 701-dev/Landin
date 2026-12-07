@@ -1,0 +1,115 @@
+--  The high word of a u64 product at its edges: zero and one, the
+--  largest word, words with one half clear or full, carries out of the
+--  middle sum, and two drawn pairs, each pair both ways round, against
+--  Python's integers.  core/bits' multiply_wide and the same four products
+--  of 32-bit halves written here with their terms the other way round and
+--  wrapping are one high product at size and speed on x86-64, arm64 and
+--  RV64 (D4820) and stay four products everywhere else.  The words are
+--  module variables, so nothing folds.  The program exits 42 when all
+--  agree, and otherwise 1 plus the first pair that did not.
+import core/bits
+
+mut left: [18]u64 = [
+    0x0000000000000000,
+    0x0000000000000000,
+    0x0000000000000001,
+    0xffffffffffffffff,
+    0xffffffffffffffff,
+    0x0000000100000000,
+    0x00000000ffffffff,
+    0x00000000ffffffff,
+    0x8000000000000000,
+    0x8000000000000000,
+    0xffffffff00000000,
+    0x00000000ffffffff,
+    0xffffffff00000001,
+    0x8000000080000000,
+    0x123456789abcdef1,
+    0x9e3779b97f4a7c15,
+    0xffffffffffffffff,
+    0x00000001ffffffff]
+
+mut right: [18]u64 = [
+    0x0000000000000000,
+    0xffffffffffffffff,
+    0xffffffffffffffff,
+    0xffffffffffffffff,
+    0x0000000000000002,
+    0x0000000100000000,
+    0x00000000ffffffff,
+    0x0000000100000001,
+    0x0000000000000002,
+    0x8000000000000000,
+    0xffffffff00000000,
+    0xffffffff00000000,
+    0xffffffff00000001,
+    0x8000000080000000,
+    0xfedcba9876543210,
+    0xbf58476d1ce4e5b9,
+    0x0000000100000000,
+    0x00000001ffffffff]
+
+mut high: [18]u64 = [
+    0x0000000000000000,
+    0x0000000000000000,
+    0x0000000000000000,
+    0xfffffffffffffffe,
+    0x0000000000000001,
+    0x0000000000000001,
+    0x0000000000000000,
+    0x0000000000000000,
+    0x0000000000000001,
+    0x4000000000000000,
+    0xfffffffe00000001,
+    0x00000000fffffffe,
+    0xfffffffe00000002,
+    0x4000000080000000,
+    0x121fa00ad77d7423,
+    0x7641f3080ff92329,
+    0x00000000ffffffff,
+    0x0000000000000003]
+
+mut low: [18]u64 = [
+    0x0000000000000000,
+    0x0000000000000000,
+    0xffffffffffffffff,
+    0x0000000000000001,
+    0xfffffffffffffffe,
+    0x0000000000000000,
+    0xfffffffe00000001,
+    0xffffffffffffffff,
+    0x0000000000000000,
+    0x0000000000000000,
+    0x0000000000000000,
+    0x0000000100000000,
+    0xfffffffe00000001,
+    0x4000000000000000,
+    0x224a4396cc6d0110,
+    0xd67411c46c86742d,
+    0xffffffff00000000,
+    0xfffffffc00000001]
+
+--  The four products as core/bits forms them, their terms turned.
+turned: (x: u64, y: u64) -> (h: u64) =
+    h = ((((y >> 32) *% (x & 0xffffffff))
+          +% (((((x & 0xffffffff) *% (y & 0xffffffff)) >> 32)
+               +% (y & 0xffffffff) *% (x >> 32)) & 0xffffffff)) >> 32)
+        +% ((((((x & 0xffffffff) *% (y & 0xffffffff)) >> 32)
+              +% (y & 0xffffffff) *% (x >> 32)) >> 32)
+            +% (y >> 32) *% (x >> 32))
+end turned
+
+--  Whether x times y has the high and low words given, by both forms.
+agrees: (x: u64, y: u64, h: u64, l: u64) -> (yes: bool) =
+    (high: product_high, low: product_low) := bits.multiply_wide(x, y)
+    yes = product_high == h and product_low == l and turned(x, y) == h
+end agrees
+
+public main: () -> (code: i32) =
+    for i in usize(0)..<lenof left do
+        code = i32(i) + 1
+        return when not agrees(left[i], right[i], high[i], low[i])
+        return when not agrees(right[i], left[i], high[i], low[i])
+    end for
+    code = 42
+end main
