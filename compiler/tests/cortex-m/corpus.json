@@ -7804,6 +7804,9 @@
     "runtime/vector-lanes-in-registers": {
       "mode": "execute"
     },
+    "runtime/vector-routines-each": {
+      "mode": "execute"
+    },
     "runtime/view-taken-again-through-inout": {
       "mode": "execute"
     },

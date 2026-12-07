@@ -2275,7 +2275,8 @@ package body Landin.Tests.Fixture_Execution_Suite is
             if Ready then
                Landin.Testing.Check
                  (Item, not Holds_Packed (Base & "-off.s"),
-                  Path & ": with library_kernels=false no vector kernel remains");
+                  Path & ": with library_kernels=false no vector kernel"
+                  & " remains");
             end if;
          end if;
          Build (Case_Item, Base & "-off", "exe", True, Ready);
