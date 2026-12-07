@@ -187,6 +187,95 @@ package body Landin.Tests.Debugging_Suite is
       end loop;
    end Defaults;
 
+   --  D4540 and D5020's finding: at speed `require` is copied into a copy
+   --  of `require_positive` and of `first`, so a scope of a copy holds only
+   --  the copy made inside it, which `require_positive`'s abstract
+   --  description has no block for.  Every abstract entry the assembly
+   --  refers to is one it defines, so the object assembles.
+   procedure Nested_Copies_Name_Defined_Scopes
+     (Item : in out Landin.Testing.Context);
+   procedure Nested_Copies_Name_Defined_Scopes
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "site: type = struct" & LF
+        & "    file_id: u32" & LF
+        & "    line: u32" & LF
+        & "    column: u32" & LF
+        & "end site" & LF
+        & "require: (holds: bool, caller where: site) -> none =" & LF
+        & "    if not holds then compiler.unreachable(where) end if" & LF
+        & "end require" & LF
+        & "require_positive: (value: i32, caller where: site) -> none ="
+        & LF
+        & "    require(value > 0, where: where)" & LF
+        & "end require_positive" & LF
+        & "first: (value: i32) -> (doubled: i32) =" & LF
+        & "    require(value < 100)" & LF
+        & "    doubled = value * 2" & LF
+        & "end first" & LF
+        & "second: (value: i32) -> (doubled: i32) =" & LF
+        & "    require_positive(value)" & LF
+        & "    doubled = first(value)" & LF
+        & "end second" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    require(true)" & LF
+        & "    code = second(3) - 6" & LF
+        & "    code = code + second(-1)" & LF
+        & "end main" & LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Args : Landin.Platform.Path_List := Request;
+      Result : Landin.Driver.Outcome;
+      Marker : constant String := "debug_abstract_";
+      Undefined : US.Unbounded_String;
+      Referred : Natural := 0;
+   begin
+      Host.Add_File ("main.ldn", Source);
+      Args.Append ("--optimize=speed");
+      Args.Append ("--debug=full");
+      Result := Landin.Driver.Execute (Args, Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 0, "the program emits");
+      declare
+         Text : constant String := Host.Written ("out.s");
+         At_Index : Natural := Ada.Strings.Fixed.Index (Text, Marker);
+      begin
+         while At_Index > 0 loop
+            declare
+               First : Positive := At_Index;
+               Last : Natural := At_Index + Marker'Length - 1;
+            begin
+               while First > Text'First
+                 and then Text (First - 1) in 'a' .. 'z' | 'A' .. 'Z' | '.'
+               loop
+                  First := First - 1;
+               end loop;
+               while Last < Text'Last
+                 and then Text (Last + 1) in 'a' .. 'z' | '0' .. '9' | '_'
+               loop
+                  Last := Last + 1;
+               end loop;
+               if Last < Text'Last and then Text (Last + 1) /= ':' then
+                  Referred := Referred + 1;
+                  if not Contains (Text, LF & Text (First .. Last) & ":")
+                  then
+                     US.Append (Undefined, " " & Text (First .. Last));
+                  end if;
+               end if;
+               At_Index := Ada.Strings.Fixed.Index
+                 (Text, Marker, Last + 1);
+            end;
+         end loop;
+      end;
+      Landin.Testing.Check
+        (Item, Referred > 0, "the copies refer to abstract entries");
+      Landin.Testing.Check
+        (Item, US.Length (Undefined) = 0,
+         "every abstract entry referred to is defined:"
+         & US.To_String (Undefined));
+   end Nested_Copies_Name_Defined_Scopes;
+
    procedure Source_Maps (Item : in out Landin.Testing.Context) is
       Host, Full_Host : Landin.Testing.Fakes.Fake_Filesystem;
       Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
@@ -1702,5 +1791,8 @@ package body Landin.Tests.Debugging_Suite is
       Landin.Testing.Register
         (Into, "debugging", "named result and destructuring leaf availability",
          Aliases'Access);
+      Landin.Testing.Register
+        (Into, "debugging", "nested copies name defined scopes",
+         Nested_Copies_Name_Defined_Scopes'Access);
    end Register;
 end Landin.Tests.Debugging_Suite;

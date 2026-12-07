@@ -1,6 +1,6 @@
 """LLDB's batch sessions over an ELF image, shared by FreeBSD and Linux.
 
-Two sessions, each a command file for `lldb --batch -s FILE IMAGE` and a
+Three sessions, each a command file for `lldb --batch -s FILE IMAGE` and a
 verdict over the transcript it prints.  No Python runs inside LLDB, so a
 debugger built without it runs them too, as FreeBSD's base LLDB is:
 
@@ -11,6 +11,10 @@ debugger built without it runs them too, as FreeBSD's base LLDB is:
 - the stack switch's session (D469), whose stops and verdict are
   switch_frames.py's; its command file needs the number of instructions
   in the switch routine, which the lane counts in the image.
+- the trap's session (D5020): a failed check runs to its trap, in the
+  default report's writer, and the backtrace there names the check's
+  source line in the frame above it, found from the return address its
+  call left before the record that names the line.
 
 compiler/tests/freebsd/check.py runs them in its VM, and
 compiler/tests/debugging/lldb_linux.py on this Linux host, so a change to
@@ -78,6 +82,35 @@ def check_source(text, lines, label):
             label + ": step-out failed to unwind to caller")
     require(re.search(r"exited with status = " + str(STATUS) + r"\b", text),
             label + ": final execution status missing")
+
+
+#  The trap session's program: a runtime fixture whose check fails, and
+#  the line its report names.
+TRAP_FIXTURE = ROOT / "compiler/tests/fixtures/runtime/computed-array-index-traps"
+TRAP_SOURCE = TRAP_FIXTURE / "main.ldn"
+
+
+def trap_site():
+    """The file and line the trap fixture's report names."""
+    meta = (TRAP_FIXTURE / "fixture.meta").read_text()
+    match = re.search(r"^trap_report: ([^:\n]+):(\d+):\d+: trap: ", meta, re.M)
+    require(match is not None, "the trap fixture names no trap_report")
+    return match.group(1), int(match.group(2))
+
+
+def trap_commands():
+    """LLDB's batch mode leaves its command file at a stop for a signal, so
+    a stop hook prints the backtrace where the process stops."""
+    return ["settings set target.disable-aslr false",
+            'target stop-hook add -o "thread backtrace"', "run"]
+
+
+def check_trap(text, label):
+    """Hold a trap session's backtrace to the check's source line."""
+    name, line = trap_site()
+    require(re.search(r"frame #[1-9]\d*: .* at (?:\S*/)?" + re.escape(name)
+                      + ":" + str(line) + r"\b", text),
+            label + ": no frame above the trap names %s:%d" % (name, line))
 
 
 def switch_commands(instructions, pdb=False):

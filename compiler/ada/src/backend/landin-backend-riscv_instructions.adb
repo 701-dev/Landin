@@ -120,6 +120,12 @@ package body Landin.Backend.RiscV_Instructions is
                return Reach;
             elsif Word (Word'Last) = ':' then
                return Most (Rest);
+            elsif Word (Word'First) = '#' then
+               return 0;
+            elsif Word = ".2byte" then
+               return 2;
+            elsif Word = ".4byte" then
+               return 4;
             elsif Word (Word'First) /= '.' then
                return (if Word = "li" then 32 else 8);
             elsif Word in ".loc" | ".file" | ".type" | ".size" | ".globl"

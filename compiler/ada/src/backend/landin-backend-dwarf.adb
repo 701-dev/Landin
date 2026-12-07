@@ -835,6 +835,22 @@ package body Landin.Backend.Dwarf is
          end loop;
       end Group_Scopes;
 
+      --  Whether Callee's abstract description holds a lexical block for
+      --  Scope.  It holds the scopes of the routine's own bindings; a scope
+      --  of a copy that holds only a copy made inside it (D4540) has none
+      --  there, and the copy describes it as a block of its own.
+      function Abstract_Defines
+        (Callee : Item_Id; Scope : Scope_Id) return Boolean;
+      function Abstract_Defines
+        (Callee : Item_Id; Scope : Scope_Id) return Boolean
+      is
+         Groups : Scope_Vectors.Vector;
+      begin
+         Group_Scopes (Callee, 0, Signature_Root (Callee), Groups, False);
+         return (for some Index in 2 .. Natural (Groups.Length) =>
+                   Groups.Element (Index).Scope = Scope);
+      end Abstract_Defines;
+
       procedure Routine
         (Item : Item_Id; Plan : Placement; Frame_Plan : Frame);
       procedure Routine
@@ -1352,7 +1368,10 @@ package body Landin.Backend.Dwarf is
                  & N (Site) & "_" & N (Natural (Group.Scope)));
          begin
             if not Is_Root then
-               if Site = 0 then
+               if Site = 0
+                 or else not Abstract_Defines
+                   (Origin_Item (Site), Group.Scope)
+               then
                   U (11);
                else
                   U (22);

@@ -54,17 +54,15 @@ package body Landin.Panics is
          when Unreachable => "unreachable",
          when Stack_Exhausted => "stack_exhausted");
 
-   function Report
-     (Of_Plan : Plan; Origin : Landin.Provenance.Origin;
-      Reason : Kind) return String
+   function Position
+     (Of_Plan : Plan; Origin : Landin.Provenance.Origin)
+      return Report_Position
    is
-      function Image (Value : Natural) return String is
-        (Ada.Strings.Fixed.Trim (Natural'Image (Value), Ada.Strings.Left));
    begin
       if not Landin.Provenance.Is_Known (Origin)
         or else Natural (Origin.Source) > Natural (Of_Plan.Sources.Length)
       then
-         return "trap: " & Kind_Name (Reason) & ASCII.LF;
+         return (others => <>);
       end if;
       declare
          Held : Source_Range renames
@@ -85,10 +83,25 @@ package body Landin.Panics is
                end if;
             end;
          end loop;
-         return US.To_String (Held.Name) & ":" & Image (Low) & ":"
-           & Image (Natural (Offset - Held.Lines (Low)) + 1)
-           & ": trap: " & Kind_Name (Reason) & ASCII.LF;
+         return (Known => True, Name => Held.Name, Line => Low,
+                 Column => Natural (Offset - Held.Lines (Low)) + 1);
       end;
+   end Position;
+
+   function Report
+     (Of_Plan : Plan; Origin : Landin.Provenance.Origin;
+      Reason : Kind) return String
+   is
+      function Image (Value : Natural) return String is
+        (Ada.Strings.Fixed.Trim (Natural'Image (Value), Ada.Strings.Left));
+      At_Site : constant Report_Position := Position (Of_Plan, Origin);
+   begin
+      if not At_Site.Known then
+         return "trap: " & Kind_Name (Reason) & ASCII.LF;
+      end if;
+      return US.To_String (At_Site.Name) & ":" & Image (At_Site.Line) & ":"
+        & Image (At_Site.Column) & ": trap: " & Kind_Name (Reason)
+        & ASCII.LF;
    end Report;
    function Code (Of_Plan : Plan; Reason : Kind) return Positive
      is (Of_Plan.Codes (Reason));

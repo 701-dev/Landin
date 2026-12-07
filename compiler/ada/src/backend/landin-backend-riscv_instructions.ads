@@ -41,8 +41,9 @@ package Landin.Backend.RiscV_Instructions is
        and then Scratch /= 0;
 
    --  Whether Text, one routine's emitted lines, assembles to fewer than
-   --  Reach bytes, each line counted at the most it can take: a label or
-   --  a directive that places nothing none, `.p2align N` 2**N, LI's
+   --  Reach bytes, each line counted at the most it can take: a label, a
+   --  comment or a directive that places nothing none, `.2byte` and
+   --  `.4byte` their two and four, `.p2align N` 2**N, LI's
    --  64-bit expansion 32 and any other instruction 8, a conditional
    --  branch the assembler lengthens with a JAL around it included.  A
    --  directive outside that list, which may place any number of bytes,

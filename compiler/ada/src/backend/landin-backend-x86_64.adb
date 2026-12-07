@@ -663,6 +663,18 @@ package body Landin.Backend.X86_64 is
          Put (Character'Val (9) & Selected);
       end Emit;
 
+      --  D5020: a datum within a body, which the body's machine evidence
+      --  keeps as it keeps an instruction.
+      procedure Emit_Datum (Text : String);
+
+      procedure Emit_Datum (Text : String) is
+      begin
+         if Capturing /= Landin.IR.No_Item then
+            Machine.Datum (Streams (Positive (Capturing)), Text);
+         end if;
+         Put (Character'Val (9) & Text);
+      end Emit_Datum;
+
       --  A by-value parameter this small moves at routine entry as plain
       --  moves rather than a string instruction, whose startup dominates
       --  a few words.  x86-64 needs no alignment for them.
@@ -941,14 +953,136 @@ package body Landin.Backend.X86_64 is
          return Pool_Label (Single, Pattern) & "(%rip)";
       end Pool_Operand;
 
-      --  D361's report lines, each a read-only datum, and the one routine
-      --  that writes a line to standard error and ends the process.
+      --  D361's report lines and D5020's records of them, the one table
+      --  of the strings they name, and the one routine that writes a line
+      --  to standard error and ends the process.
       Reports : Landin.Backend.Trap_Reports.Table;
       Reporter : constant String := Local_Prefix & "landin_trap_report";
-      function Report_Label (Index : Positive) return String
-        is (Local_Prefix & "landin_trap_line_"
+      Report_Table : constant String := Local_Prefix & "landin_trap_table";
+      function Report_Entry (Index : Natural) return String
+        is (Local_Prefix & "landin_trap_entry_"
             & Ada.Strings.Fixed.Trim
-                (Positive'Image (Index), Ada.Strings.Left));
+                (Natural'Image (Index), Ada.Strings.Left));
+
+      --  D5020: a failed check's call of the reporter, the record that
+      --  follows it, and the line it reports as a comment before them.
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind);
+
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind)
+      is
+         Site : constant Landin.Backend.Trap_Reports.Site :=
+           Reports.Site_Of (Panic.all, Origin, Reason);
+      begin
+         Put (Character'Val (9) & "# "
+              & Landin.Backend.Trap_Reports.Comment
+                  (Landin.Backend.Trap_Reports.Line (Site)));
+         Emit ("call " & Reporter);
+         Emit_Datum (".4byte " & Landin.Backend.Trap_Reports.Word (Site));
+         Emit_Datum (".2byte " & Landin.Backend.Trap_Reports.Half (Site));
+         Transferred := True;
+      end Emit_Report_Call;
+
+      --  D5020: the line the record at %rdi names, its address left in
+      --  %rdi and its length in %rsi; Buffer is where a line is formed,
+      --  Buffer_Bytes of stack, its last bytes the digits of a number as
+      --  they are formed from the least significant.  A record whose
+      --  column is zero names a line held whole in the table.
+      procedure Emit_Report_Line (Buffer : String);
+
+      procedure Emit_Report_Line (Buffer : String) is
+         Last : constant String := Trimmed (Natural'Image
+           (Landin.Backend.Trap_Reports.Buffer_Bytes));
+
+         procedure Copy (Index_Register, Name : String);
+         procedure Number (Name : String);
+
+         --  The table entry Index_Register names, appended at %r10.
+         procedure Copy (Index_Register, Name : String) is
+         begin
+            Emit ("movl (%r8," & Index_Register & ",4), %esi");
+            Emit ("addq %r8, %rsi");
+            Put (Reporter & "_" & Name & ":");
+            Emit ("movb (%rsi), %al");
+            Emit ("testb %al, %al");
+            Emit ("je " & Reporter & "_" & Name & "_done");
+            Emit ("movb %al, (%r10)");
+            Emit ("incq %rsi");
+            Emit ("incq %r10");
+            Emit ("jmp " & Reporter & "_" & Name);
+            Put (Reporter & "_" & Name & "_done:");
+         end Copy;
+
+         --  A colon and %eax in decimal, appended at %r10.
+         procedure Number (Name : String) is
+         begin
+            Emit ("movb $58, (%r10)");
+            Emit ("incq %r10");
+            Emit ("leaq " & Last & "(%r9), %rsi");
+            Emit ("movl $10, %ecx");
+            Put (Reporter & "_" & Name & ":");
+            Emit ("xorl %edx, %edx");
+            Emit ("divl %ecx");
+            Emit ("addb $48, %dl");
+            Emit ("decq %rsi");
+            Emit ("movb %dl, (%rsi)");
+            Emit ("testl %eax, %eax");
+            Emit ("jnz " & Reporter & "_" & Name);
+            Emit ("leaq " & Last & "(%r9), %r11");
+            Put (Reporter & "_" & Name & "_copy:");
+            Emit ("movb (%rsi), %al");
+            Emit ("movb %al, (%r10)");
+            Emit ("incq %r10");
+            Emit ("incq %rsi");
+            Emit ("cmpq %r11, %rsi");
+            Emit ("jb " & Reporter & "_" & Name & "_copy");
+         end Number;
+      begin
+         Emit ("leaq " & Report_Table & "(%rip), %r8");
+         Emit ("movl (%rdi), %eax");
+         Emit ("testl $" & Trimmed (Natural'Image
+           (Landin.Backend.Trap_Reports.Column_Limit - 1)) & ", %eax");
+         Emit ("jnz " & Reporter & "_formed");
+         --  A line held whole: its entry, and its length up to its NUL.
+         Emit ("shrl $12, %eax");
+         Emit ("movzwl 4(%rdi), %ecx");
+         Emit ("shlq $20, %rcx");
+         Emit ("orq %rcx, %rax");
+         Emit ("movl (%r8,%rax,4), %edi");
+         Emit ("addq %r8, %rdi");
+         Emit ("movq %rdi, %rsi");
+         Put (Reporter & "_measure:");
+         Emit ("cmpb $0, (%rsi)");
+         Emit ("je " & Reporter & "_measured");
+         Emit ("incq %rsi");
+         Emit ("jmp " & Reporter & "_measure");
+         Put (Reporter & "_measured:");
+         Emit ("subq %rdi, %rsi");
+         Emit ("jmp " & Reporter & "_line");
+         --  FILE:LINE:COLUMN and the kind's ending, formed in Buffer.
+         Put (Reporter & "_formed:");
+         Emit ("leaq " & Buffer & ", %r9");
+         Emit ("movq %r9, %r10");
+         Emit ("movzwl 4(%rdi), %ecx");
+         Emit ("andl $" & Trimmed (Natural'Image
+           (Landin.Backend.Trap_Reports.File_Limit - 1)) & ", %ecx");
+         Copy ("%rcx", "file");
+         Emit ("movl (%rdi), %eax");
+         Emit ("shrl $12, %eax");
+         Number ("row");
+         Emit ("movl (%rdi), %eax");
+         Emit ("andl $" & Trimmed (Natural'Image
+           (Landin.Backend.Trap_Reports.Column_Limit - 1)) & ", %eax");
+         Number ("column");
+         Emit ("movzwl 4(%rdi), %ecx");
+         Emit ("shrl $13, %ecx");
+         Copy ("%rcx", "kind");
+         Emit ("movq %r9, %rdi");
+         Emit ("movq %r10, %rsi");
+         Emit ("subq %r9, %rsi");
+         Put (Reporter & "_line:");
+      end Emit_Report_Line;
 
       Float_Decode_Used : array (Landin.Types.Float_Name) of Boolean :=
         [others => False];
@@ -3396,20 +3530,12 @@ package body Landin.Backend.X86_64 is
             elsif Panic /= null and then Landin.Panics.Reports_Default
               (Panic.all)
             then
-               --  D361: the line for this operation, and its length, to
-               --  the routine that writes it and ends the process.
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Origin, Reason);
-                  Index : constant Positive :=
-                    Reports.Index_Of (Line);
-               begin
-                  Emit ("leaq " & Report_Label (Index) & "(%rip), %rdi");
-                  Emit ("movl $" & Trimmed (Natural'Image (Line'Length))
-                        & ", %esi");
-                  Emit ("call " & Reporter);
-                  Calls_Panic := True;
-               end;
+               --  D361 and D5020: the reporter, which reads this
+               --  operation's line from the record after its call, writes
+               --  it and ends the process; it never returns here.
+               Emit_Report_Call (Origin, Reason);
+               Calls_Panic := True;
+               return;
             end if;
             Emit ("ud2");
          end Emit_Panic_At;
@@ -11428,22 +11554,15 @@ package body Landin.Backend.X86_64 is
                     (Panic.all, Landin.Panics.Unreachable))) & ", %edi");
                Emit ("xorl %esi, %esi");
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("ud2");
             elsif Panic /= null
               and then Landin.Panics.Reports_Default (Panic.all)
             then
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Landin.Provenance.No_Origin,
-                     Landin.Panics.Unreachable);
-                  Index : constant Positive := Reports.Index_Of (Line);
-               begin
-                  Emit ("leaq " & Report_Label (Index) & "(%rip), %rdi");
-                  Emit ("movl $" & Trimmed (Natural'Image (Line'Length))
-                        & ", %esi");
-                  Emit ("call " & Reporter);
-               end;
+               Emit_Report_Call
+                 (Landin.Provenance.No_Origin, Landin.Panics.Unreachable);
+            else
+               Emit ("ud2");
             end if;
-            Emit ("ud2");
             if CFI then
                Emit (".cfi_endproc");
             end if;
@@ -11740,13 +11859,20 @@ package body Landin.Backend.X86_64 is
          end;
       end if;
 
-      --  D361's writer: standard error is descriptor 2, and the line's
-      --  address and length arrive as a C call's first two arguments.
+      --  D361's writer, which D5020 calls from every failed check: the
+      --  record after the call says which line, and the writer forms it
+      --  in Buffer_Bytes of stack, below the stack pointer in x86-64's red
+      --  zone on Linux and below the aligned stack elsewhere, or finds it
+      --  whole in the table.  It keeps a frame record on every system.
+      --  Standard error is descriptor 2, and the line's address and length
+      --  go as a C call's first two arguments.
       --  Linux is asked by its system call, which a static image has;
       --  FreeBSD only through its C library, which every FreeBSD image
       --  links, so the stack is aligned for C first.  It does not return:
       --  the terminal instruction follows, as it follows every report.
-      if Reports.Count > 0 then
+      --  The return address stays where the call put it, so a debugger's
+      --  backtrace names the failed check.
+      if Reports.Used then
          Put (Character'Val (9)
               & Section (".text.landin_trap_report", """ax"",@progbits"));
          Put_Directive (Function_Type (Reporter));
@@ -11757,6 +11883,21 @@ package body Landin.Backend.X86_64 is
          if Landin.Targets.Capabilities.Hosted_System_Of (Facts)
            = Landin.Targets.Capabilities.Linux
          then
+            --  A frame record, as off Linux, so that a debugger that
+            --  unwinds by the frame pointer finds the failed check's frame
+            --  above this one rather than its caller's.
+            Emit ("pushq %rbp");
+            if CFI then
+               Emit (".cfi_def_cfa_offset 16");
+               Emit (".cfi_offset %rbp, -16");
+            end if;
+            Emit ("movq %rsp, %rbp");
+            if CFI then
+               Emit (".cfi_def_cfa_register %rbp");
+            end if;
+            Emit ("movq 8(%rbp), %rdi");
+            Emit_Report_Line ("-" & Trimmed (Natural'Image
+              (Landin.Backend.Trap_Reports.Buffer_Bytes)) & "(%rsp)");
             Emit ("movq %rsi, %rdx");
             Emit ("movq %rdi, %rsi");
             Emit ("movl $2, %edi");
@@ -11815,6 +11956,10 @@ package body Landin.Backend.X86_64 is
             else
                Emit ("andq $-16, %rsp");
             end if;
+            Emit ("subq $" & Trimmed (Natural'Image
+              (Landin.Backend.Trap_Reports.Buffer_Bytes)) & ", %rsp");
+            Emit ("movq 8(%rbp), %rdi");
+            Emit_Report_Line ("(%rsp)");
             if COFF then
                --  Windows: standard error is kernel32's handle -12, and
                --  WriteFile takes the handle, the bytes, their count,
@@ -11848,17 +11993,25 @@ package body Landin.Backend.X86_64 is
             Emit (".seh_endproc");
          end if;
          Put_Directive (Size_To_Here (Reporter));
-         --  Each line in a mergeable string section of its own, so the
-         --  link keeps only the lines a retained routine reaches.
-         for Index in 1 .. Reports.Count loop
-            Put (Character'Val (9) & Section
-                 (".rodata.str1.1.landin_trap_"
-                  & Trimmed (Positive'Image (Index)),
-                  """aMS"",@progbits,1"));
-            Put (Report_Label (Index) & ":");
-            Emit (".asciz " & Landin.Backend.Trap_Reports.Quoted
-              (Reports.Text (Index)));
+         --  D5020's table: each entry's offset from the table, zero for a
+         --  kind no site names, then the strings, and a final empty one.
+         Put (Character'Val (9) & Section
+              (".rodata.landin_trap_table", """a"",@progbits"));
+         Emit (".p2align 2");
+         Put (Report_Table & ":");
+         for Index in 0 .. Reports.Count - 1 loop
+            Emit (if Reports.Text (Index) = "" then ".4byte 0"
+                  else ".4byte " & Report_Entry (Index) & "-"
+                    & Report_Table);
          end loop;
+         for Index in 0 .. Reports.Count - 1 loop
+            if Reports.Text (Index) /= "" then
+               Put (Report_Entry (Index) & ":");
+               Emit (".asciz " & Landin.Backend.Trap_Reports.Quoted
+                 (Reports.Text (Index)));
+            end if;
+         end loop;
+         Emit (".byte 0");
          if Prepares and then Report_Stack_Bytes > 0 then
             Emit (Push_Section (".bss.landin_report_stack",
                                 """aw"",@nobits"));

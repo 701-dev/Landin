@@ -19,10 +19,13 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 import records  # noqa: E402
 
-#  A routine `f` calling `g` and naming a constant and a trap message;
-#  `h` is code `f` does not reach.  {n} numbers its local labels and
-#  sections, {line} the trap's line, {k} the constant: what refine's
-#  order of emission and the source's layout change.
+#  A routine `f` calling `g`, naming a constant and failing a check
+#  (D5020: the report line as a comment, the reporter's call and its
+#  record); `h` is code `f` does not reach.  {n} numbers its local labels
+#  and sections, {line} the trap's line, {file} its file's entry in the
+#  trap table, {other} a name some other routine's check adds to that
+#  table, {k} the constant: what refine's order of emission, the source's
+#  layout and the rest of the program change.
 PROGRAM = textwrap.dedent('''\
     \t.text
     \t.section .text.landin_routine_{n},"ax",@progbits
@@ -34,10 +37,10 @@ PROGRAM = textwrap.dedent('''\
     \tjb .L{n}_V3_trap_overflow
     \tret
     .L{n}_V3_trap_overflow:
-    \tleaq .Llandin_trap_line_{n}(%rip), %rdi
-    \tmovl ${length}, %esi
+    \t# core/math/x.ldn:{line}:9: trap: overflow
     \tcall .Llandin_trap_report
-    \tud2
+    \t.4byte {line}*4096+9
+    \t.2byte {file}+1*8192
     \t.size f, .-f
     \t.section .text.landin_routine_{m},"ax",@progbits
     \t.type g, @function
@@ -53,20 +56,26 @@ PROGRAM = textwrap.dedent('''\
     \t.size h, .-h
     \t.section .text.landin_routine_{r},"ax",@progbits
     .Llandin_trap_report:
+    \tleaq .Llandin_trap_table(%rip), %r8
     \tsyscall
     \t.section .rodata.cst8.landin_f64_{k},"aM",@progbits,8
     .Llandin_f64_{k}:
     \t.quad {k}
-    \t.section .rodata.str1.1.landin_trap_{n},"aMS",@progbits,1
-    .Llandin_trap_line_{n}:
-    \t.asciz "core/math/x.ldn:{line}:9: trap: overflow\\012"
+    \t.section .rodata.landin_trap_table,"a",@progbits
+    .Llandin_trap_table:
+    \t.4byte 0
+    \t.4byte .Llandin_trap_entry_1-.Llandin_trap_table
+    .Llandin_trap_entry_1:
+    \t.asciz ": trap: overflow\\012"
+    \t.asciz "core/math/x.ldn"
+    \t.asciz "{other}"
     ''')
 
 
-def program(n=7, line=42, k=4607182418800017408, hvalue=5):
-    message = 'core/math/x.ldn:%d:9: trap: overflow\n' % line
+def program(n=7, line=42, k=4607182418800017408, hvalue=5, file=5,
+            other='core/math/y.ldn'):
     return PROGRAM.format(n=n, m=n + 1, h=n + 2, r=n + 3, k=k, line=line,
-                          length=len(message), hvalue=hvalue)
+                          hvalue=hvalue, file=file, other=other)
 
 
 def digest(text, symbol='f'):
@@ -76,15 +85,19 @@ def digest(text, symbol='f'):
 class Digest(unittest.TestCase):
     def test_reaches_what_the_routine_names_and_no_more(self):
         body, count = records.closure(program(), 'f')
-        self.assertEqual(count, 5)
+        self.assertEqual(count, 4)
         self.assertIn('g:', body)
         self.assertIn('.quad 4607182418800017408', body)
         self.assertNotIn('h:', body)
+        self.assertNotIn('core/math/y.ldn', body, 'the trap table')
 
     def test_a_change_elsewhere_leaves_it(self):
         base = digest(program())
         self.assertEqual(digest(program(n=93)), base, 'emission order')
         self.assertEqual(digest(program(line=1042)), base, "the trap's position")
+        self.assertEqual(digest(program(file=9)), base, "its file's entry")
+        self.assertEqual(digest(program(other='core/z.ldn')), base,
+                         "another routine's check")
         self.assertEqual(digest(program(hvalue=6)), base, 'a routine it does not reach')
         self.assertNotEqual(digest(program(hvalue=6), 'h'), digest(program(), 'h'))
 

@@ -104,24 +104,32 @@ def require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
-#  D361: with no panic handler, a hosted image's failed checks each carry
-#  one report line, `FILE:LINE:COLUMN: trap: KIND`, as a NUL-terminated
-#  string, FILE named relative to its module's root.
+#  D361: with no panic handler, a hosted image's failed checks report a
+#  line, `FILE:LINE:COLUMN: trap: KIND`, FILE named relative to its
+#  module's root.  D5020 keeps the lines' parts in one table of
+#  NUL-terminated strings: the kinds' endings, `: trap: KIND` and a
+#  newline, first, then the files' names and any line held whole, closed
+#  by an empty string; a table whose checks name no kind holds whole
+#  lines alone.  A whole line has a file or `trap` before its kind.
+TRAP_REPORT_TABLE = re.compile(
+    rb"(?:: trap: [a-z_]+\n\x00)+(?:[^\x00]+\x00)*\x00")
 TRAP_REPORT_LINE = re.compile(
-    rb"[^\x00\n]*: trap: (?:out_of_range|overflow|bad_conversion|unreachable)"
-    rb"\n\x00")
+    rb"[^\x00\n]+: trap: (?:out_of_range|overflow|bad_conversion|unreachable"
+    rb"|stack_exhausted)\n\x00")
 
 
 def deployed_source_names(image: bytes, sources) -> list[str]:
     """What a stripped image still says about where its sources were.
 
     The one rule for GDB, LLDB and every Darwin lane: a stripped hosted
-    image names a source file only inside D361's report lines, and only by
-    its logical name, so the directory a source was read from appears
-    nowhere in it -- not in a report, and not outside one.  A source is a
-    path relative to the repository root or an absolute one.
+    image names a source file only inside D361's report text, D5020's
+    table of it, and only by its logical name, so the directory a source
+    was read from appears nowhere in it -- not in a report, and not
+    outside one.  A source is a path relative to the repository root or
+    an absolute one.
     """
-    outside = TRAP_REPORT_LINE.sub(b"", image)
+    #  Whole lines first: a line's end reads as a kind's ending.
+    outside = TRAP_REPORT_TABLE.sub(b"", TRAP_REPORT_LINE.sub(b"", image))
     problems = []
     for source in sources:
         path = Path(os.fsdecode(source))
@@ -1940,6 +1948,73 @@ def measure_switch(refine: Path, tools: dict[str, str], gdb: str,
     }
 
 
+#  D5020: a failed check calls the default report's writer and the record
+#  after the call names the check's line; the writer's own terminal
+#  instruction traps.  A backtrace there shows the writer, and above it
+#  the failed check's frame, found from the return address the call left,
+#  at the check's source line: the line the report names.
+TRAP_FIXTURE = ROOT / "compiler/tests/fixtures/runtime/computed-array-index-traps"
+
+
+def trap_report_site() -> tuple[str, int]:
+    """The file and line the trap fixture's report names."""
+    meta = (TRAP_FIXTURE / "fixture.meta").read_text()
+    match = re.search(r"^trap_report: ([^:\n]+):(\d+):\d+: trap: ", meta, re.M)
+    require(match is not None, "the trap fixture names no trap_report")
+    return match.group(1), int(match.group(2))
+
+
+def trap_frame(transcript: str, name: str, line: int) -> bool:
+    """Whether a backtrace frame above the innermost names NAME:LINE."""
+    return re.search(r"^#[1-9]\d* .* at (?:\S*/)?" + re.escape(name)
+                     + ":" + str(line) + r"$", transcript, re.M) is not None
+
+
+def measure_trap(refine: Path, tools: dict[str, str], gdb: str,
+                 retained: Path, scratch: Path,
+                 profile: tuple[str, str, str]) -> dict:
+    """GDB's backtrace from a failed check's trap, natively."""
+    key, optimize, specialize = profile
+    key = "trap-" + key
+    executable = scratch / f"debug-{key}"
+    toolchain = ([f"--toolchain={tools['gcc']}"]
+                 if tools.get("gcc") else [])
+    compiler_args = [str(refine), "compile", "--target=" + LANE["target"],
+                     "--debug=full",
+                     os.path.relpath(TRAP_FIXTURE / "main.ldn", ROOT),
+                     "--root=.", "--emit=exe", "-o", str(executable),
+                     f"--optimize={optimize}", f"--specialize={specialize}",
+                     *toolchain]
+    run(compiler_args, cwd=ROOT)
+    require(executable.is_file(), f"compiler did not create {executable.name}")
+    name, line = trap_report_site()
+    debugger_cwd = scratch / f"debugger-cwd-{key}"
+    debugger_cwd.mkdir()
+    script_path = retained / f"{key}.gdb"
+    transcript_path = retained / f"{key}.gdb.txt"
+
+    def script(start: list[str]) -> str:
+        lines = [*gdb_setup(), *start]
+        emit_section(lines, "trap-backtrace", ["bt"])
+        lines.append("kill")
+        return "\n".join(lines) + "\n"
+
+    with tempfile.TemporaryDirectory(prefix="landin-gdb-") as tmp:
+        transcript = run_gdb(gdb, executable, script_path, transcript_path,
+                             debugger_cwd, "native", None, Path(tmp), script)
+    shown = marker_section(transcript, "trap-backtrace")
+    require(trap_frame(shown, name, line),
+            f"{key}: no backtrace frame above the trap names {name}:{line};"
+            f" see {transcript_path}")
+    print(f"trap debugger: {LANE['target']}/{profile[0]} passed", flush=True)
+    return {
+        "profile": {"optimize": optimize, "specialize": specialize},
+        "compiler_request": compiler_args[1:],
+        "site": f"{name}:{line}",
+        "backtrace": shown,
+    }
+
+
 def measure_workloads(measurement: Callable[[str, tuple[str, str, str]], dict],
                       selected: str | None = None) -> dict[str, dict]:
     require(selected is None or selected in WORKLOADS, "unknown debugger workload")
@@ -2043,7 +2118,11 @@ def main() -> None:
                         refine, tools, gdb, runner, qemu, args.output,
                         scratch, profile)
             panic_evidence = None
+            trap_measurements = {}
             if args.workload is None and runner == "native":
+                for profile in WORKLOAD_PROFILES:
+                    trap_measurements[profile[0]] = measure_trap(
+                        refine, tools, gdb, args.output, scratch, profile)
                 import panic
                 panic_evidence = panic.measure(
                     refine, args.output / "panic", debugger=gdb,
@@ -2070,6 +2149,7 @@ def main() -> None:
         "measurements": measurements,
         "register_measurements": register_measurements,
         "panic": panic_evidence,
+        "trap_measurements": trap_measurements,
         "switch_measurements": switch_measurements,
         "parser_measurements": workloads.get("parser", {}),
         "container_measurements": workloads.get("containers", {}),

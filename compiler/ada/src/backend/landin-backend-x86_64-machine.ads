@@ -17,6 +17,10 @@ package Landin.Backend.X86_64.Machine is
    function Retained_Tokens (Of_Stream : Stream) return Natural;
    function Retained_Labels (Of_Stream : Stream) return Natural;
    procedure Instruction (Into : in out Stream; Text : String);
+   --  D5020: data a body holds between its instructions, a failed check's
+   --  record, which makes bodies differ as an instruction would but is no
+   --  instruction counted.
+   procedure Datum (Into : in out Stream; Text : String);
    procedure Define_Label (Into : in out Stream; Name : String);
    procedure Seal (Into : in out Stream);
    function Equivalent (Left, Right : Stream) return Boolean;

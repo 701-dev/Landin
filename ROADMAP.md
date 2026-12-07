@@ -2480,7 +2480,7 @@ the gates.
 
 ### R16.62 — A trap site in a few bytes
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Each check's failure path in a hosted image is about twenty bytes of
@@ -2501,6 +2501,31 @@ Exit evidence: every hosted size baseline's `.text` and `.rodata` below
 the base; the trap fixtures' messages and statuses unchanged on every
 hosted target; a GDB and an LLDB backtrace from a trap naming its source
 line; no other combination over its own.
+
+Done: a failed check in a hosted image calls the default report's writer
+and six bytes follow the call, LINE*4096+COLUMN and FILE+KIND*8192, FILE an
+entry of one table of kinds' endings and file names; the writer forms
+D361's line, byte for byte, in 128 bytes of its stack, and a site that does
+not fit the record keeps its whole line in the table (D5020). `measure.py
+size` over the seventeen hosted workloads at `size/auto`, against the
+base's baselines: `.text` and `.rodata` together 27.0% smaller on Linux
+x86-64, 26.2% on arm64, 24.4% on RV64, 26.7% on Windows x86-64 and 26.0% on
+Windows arm64, and no workload's `.text` or `.rodata` larger at any profile
+on any of them; every firmware configuration's sections are unchanged. The
+thirteen `trap_report:` runtime fixtures write their lines with the same
+statuses on Linux x86-64, arm64 and RV64 at three profiles, the GDB lane's
+new trap stage and the Linux LLDB lane's new trap session name the check's
+line in the frame above the writer, and FreeBSD's lane runs that session
+too. Two findings fixed: x86-64's Linux writer kept no frame record, so
+LLDB showed the failed check's caller in place of its frame (D361 said it
+kept one); and at `speed` with `--debug=full` a copied routine's scope
+that held only a copy made inside it named an abstract DWARF block nobody
+defined, so `runtime/caller-site-trap`'s assembly did not assemble on any
+target, now a plain lexical block (`debugging` case `nested copies name
+defined scopes`). `scripts/records.py` drops a record's position and does
+not follow the table, so a digest still ignores where a check is;
+`compiler/tests/records/math-f32-exhaustive.json` read stale at the base
+already and still does.
 
 ### R16.63 — A check the operands' ranges prove is removed
 

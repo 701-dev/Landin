@@ -259,6 +259,8 @@ package body Landin.Backend.RiscV is
       Index : Natural := Line'First;
    begin
       while Index <= Line'Last loop
+         --  A comment names no register.
+         exit when Line (Index) = '#';
          if (Index = Line'First
              or else not Word_Character (Line (Index - 1)))
            and then Line (Index) in 'x' | 's'
@@ -481,7 +483,7 @@ package body Landin.Backend.RiscV is
          return 0;
       end if;
       First := First + 1;
-      if Line (First) = '.' then
+      if Line (First) in '.' | '#' then
          return 0;
       end if;
       Space := Ada.Strings.Fixed.Index (Line (First .. Line'Last), " ");
@@ -3846,9 +3848,32 @@ package body Landin.Backend.RiscV is
       --  that writes a line to standard error and ends the process.
       Reports : Landin.Backend.Trap_Reports.Table;
       Reporter : constant String := Local_Prefix & "landin_trap_report";
-      function Report_Label (Index : Positive) return String
-        is (Local_Prefix & "landin_trap_line_"
-            & Trimmed (Positive'Image (Index)));
+      Report_Table : constant String := Local_Prefix & "landin_trap_table";
+      function Report_Entry (Index : Natural) return String
+        is (Local_Prefix & "landin_trap_entry_"
+            & Trimmed (Natural'Image (Index)));
+
+      --  D5020: a failed check's call of the reporter, the record that
+      --  follows it, and the line it reports as a comment before them.
+      --  The reporter never returns, so nothing follows the record.
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind);
+
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind)
+      is
+         Site : constant Landin.Backend.Trap_Reports.Site :=
+           Reports.Site_Of (Panic.all, Origin, Reason);
+      begin
+         Put (Character'Val (9) & "# "
+              & Landin.Backend.Trap_Reports.Comment
+                  (Landin.Backend.Trap_Reports.Line (Site)));
+         Emit ("call " & Reporter);
+         Put (Character'Val (9) & ".4byte "
+              & Landin.Backend.Trap_Reports.Word (Site));
+         Put (Character'Val (9) & ".2byte "
+              & Landin.Backend.Trap_Reports.Half (Site));
+      end Emit_Report_Call;
 
       --  D450: a program that prepares or switches a stack carries one
       --  switch routine and one start routine, emitted after its bodies;
@@ -9338,19 +9363,13 @@ package body Landin.Backend.RiscV is
                  (Panic.all, Edge.Reason)));
                Immediate ("x11", Pattern (Edge.Site));
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("unimp");
             else
-               --  D361: the line for this operation, and its length, to
-               --  the routine that writes it and ends the process.
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Edge.Origin, Edge.Reason);
-               begin
-                  Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-                  Immediate ("x11", Pattern (Line'Length));
-                  Emit ("call " & Reporter);
-               end;
+               --  D361 and D5020: the reporter reads this operation's line
+               --  from the record after its call, writes it and ends the
+               --  process.
+               Emit_Report_Call (Edge.Origin, Edge.Reason);
             end if;
-            Emit ("unimp");
          end loop;
          --  D471: a frame or an area that does not fit traps at the
          --  routine's own site, from the frame record: nothing below it
@@ -9364,7 +9383,7 @@ package body Landin.Backend.RiscV is
             Emit ("addi sp, x8, -16");
             if Panic = null or else not Landin.Panics.Calls_Out (Panic.all)
             then
-               null;
+               Emit ("unimp");
             elsif Landin.Panics.Handler (Panic.all) /= Landin.IR.No_Item
             then
                Immediate ("x10", Pattern (Landin.Panics.Code
@@ -9373,18 +9392,12 @@ package body Landin.Backend.RiscV is
                  (Panic.all, Landin.IR.Origin_Of (Of_Unit, Item),
                   Landin.Panics.Stack_Exhausted)));
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("unimp");
             else
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Landin.IR.Origin_Of (Of_Unit, Item),
-                     Landin.Panics.Stack_Exhausted);
-               begin
-                  Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-                  Immediate ("x11", Pattern (Line'Length));
-                  Emit ("call " & Reporter);
-               end;
+               Emit_Report_Call
+                 (Landin.IR.Origin_Of (Of_Unit, Item),
+                  Landin.Panics.Stack_Exhausted);
             end if;
-            Emit ("unimp");
          end if;
          Put (Hard_Trap & ":");
          Emit ("unimp");
@@ -11337,15 +11350,8 @@ package body Landin.Backend.RiscV is
          elsif Panic /= null
            and then Landin.Panics.Reports_Default (Panic.all)
          then
-            declare
-               Line : constant String := Landin.Panics.Report
-                 (Panic.all, Landin.Provenance.No_Origin,
-                  Landin.Panics.Unreachable);
-            begin
-               Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-               Immediate ("x11", Pattern (Line'Length));
-               Emit ("call " & Reporter);
-            end;
+            Emit_Report_Call
+              (Landin.Provenance.No_Origin, Landin.Panics.Unreachable);
          end if;
          Emit ("unimp");
          if Debug /= null then
@@ -11364,51 +11370,160 @@ package body Landin.Backend.RiscV is
          Emit (".zero " & Byte_Image (Word));
          Emit (".popsection");
       end if;
-      --  D361's writer: Linux's write system call to descriptor 2, with the
-      --  line's address and length as a call's first two arguments.  It
-      --  keeps a frame record, as every routine here does, and does not
-      --  return: the terminal instruction follows.
-      if Reports.Count > 0 then
+      --  D361's writer, which D5020 calls from every failed check: the
+      --  record after the call, at the return address, says which line,
+      --  and the writer forms it in Buffer_Bytes below its frame record,
+      --  or finds it whole in the table, and asks Linux's write system call
+      --  to put it on descriptor 2.  It keeps a frame record, as every
+      --  routine here does, so a debugger's backtrace names the failed
+      --  check, and does not return: the terminal instruction follows.
+      --  A record is only two-byte aligned, and read by half-words.  Its
+      --  branches are written as they are: they are all within it.
+      if Reports.Used then
          if Pairs then
             raise Compiler_Defect with "firmware writes no default report";
          end if;
-         Emit (".section .text.landin_trap_report,""ax"",@progbits");
-         Emit (".p2align 2");
-         Emit (".type " & Reporter & ", @function");
-         Put (Reporter & ":");
-         if Debug /= null then
-            Emit (".cfi_startproc");
-         end if;
-         Emit ("addi sp, sp, -16");
-         Emit ("sd x8, 0(sp)");
-         Emit ("sd ra, 8(sp)");
-         if Debug /= null then
-            Emit (".cfi_def_cfa_offset 16");
-            Emit (".cfi_offset x8, -16");
-            Emit (".cfi_offset x1, -8");
-         end if;
-         Emit ("addi x8, sp, 16");
-         if Debug /= null then
-            Emit (".cfi_def_cfa x8, 0");
-         end if;
-         Emit ("mv x12, x11");
-         Emit ("mv x11, x10");
-         Emit ("li x10, 2");
-         Emit ("li x17, 64");
-         Emit ("ecall");
-         Emit ("unimp");
-         if Debug /= null then
-            Emit (".cfi_endproc");
-         end if;
-         Platform_Directive (ELF_Spelling.Size_To_Here (Reporter));
-         for Index in 1 .. Reports.Count loop
-            Emit (".section .rodata.str1.1.landin_trap_"
-                  & Trimmed (Positive'Image (Index))
-                  & ",""aMS"",@progbits,1");
-            Put (Report_Label (Index) & ":");
-            Emit (".asciz " & Landin.Backend.Trap_Reports.Quoted
-              (Reports.Text (Index)));
-         end loop;
+         declare
+            HT : constant Character := Character'Val (9);
+            Last : constant String :=
+              Trimmed (Natural'Image (Trap_Reports.Buffer_Bytes));
+
+            --  The entry x12 names, appended at x29.
+            procedure Copy (Name : String);
+            procedure Copy (Name : String) is
+            begin
+               Put (HT & "slli x12, x12, 2");
+               Put (HT & "add x12, x13, x12");
+               Put (HT & "lwu x12, 0(x12)");
+               Put (HT & "add x12, x13, x12");
+               Put (Reporter & "_" & Name & ":");
+               Put (HT & "lbu x14, 0(x12)");
+               Put (HT & "beqz x14, " & Reporter & "_" & Name & "_done");
+               Put (HT & "sb x14, 0(x29)");
+               Put (HT & "addi x12, x12, 1");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "j " & Reporter & "_" & Name);
+               Put (Reporter & "_" & Name & "_done:");
+            end Copy;
+
+            --  A colon and x14 in decimal, appended at x29.
+            procedure Number (Name : String);
+            procedure Number (Name : String) is
+            begin
+               Put (HT & "li x5, 58");
+               Put (HT & "sb x5, 0(x29)");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "addi x6, x28, " & Last);
+               Put (HT & "li x7, 10");
+               Put (Reporter & "_" & Name & ":");
+               Put (HT & "remu x5, x14, x7");
+               Put (HT & "divu x14, x14, x7");
+               Put (HT & "addi x5, x5, 48");
+               Put (HT & "addi x6, x6, -1");
+               Put (HT & "sb x5, 0(x6)");
+               Put (HT & "bnez x14, " & Reporter & "_" & Name);
+               Put (HT & "addi x30, x28, " & Last);
+               Put (Reporter & "_" & Name & "_copy:");
+               Put (HT & "lbu x5, 0(x6)");
+               Put (HT & "sb x5, 0(x29)");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "addi x6, x6, 1");
+               Put (HT & "bltu x6, x30, " & Reporter & "_" & Name & "_copy");
+            end Number;
+         begin
+            Emit (".section .text.landin_trap_report,""ax"",@progbits");
+            Emit (".p2align 2");
+            Emit (".type " & Reporter & ", @function");
+            Put (Reporter & ":");
+            if Debug /= null then
+               Emit (".cfi_startproc");
+            end if;
+            Emit ("addi sp, sp, -16");
+            Emit ("sd x8, 0(sp)");
+            Emit ("sd ra, 8(sp)");
+            if Debug /= null then
+               Emit (".cfi_def_cfa_offset 16");
+               Emit (".cfi_offset x8, -16");
+               Emit (".cfi_offset x1, -8");
+            end if;
+            Emit ("addi x8, sp, 16");
+            if Debug /= null then
+               Emit (".cfi_def_cfa x8, 0");
+            end if;
+            Put (HT & "addi sp, sp, -" & Last);
+            Put (HT & "lla x13, " & Report_Table);
+            --  The word in x10, the half-word in x15.
+            Put (HT & "lhu x10, 0(ra)");
+            Put (HT & "lhu x11, 2(ra)");
+            Put (HT & "slli x11, x11, 16");
+            Put (HT & "or x10, x10, x11");
+            Put (HT & "lhu x15, 4(ra)");
+            Put (HT & "slli x11, x10, 52");
+            Put (HT & "bnez x11, " & Reporter & "_formed");
+            --  A line held whole: its entry, and its length up to its NUL.
+            Put (HT & "srli x10, x10, 12");
+            Put (HT & "slli x12, x15, 20");
+            Put (HT & "or x10, x10, x12");
+            Put (HT & "slli x10, x10, 2");
+            Put (HT & "add x10, x13, x10");
+            Put (HT & "lwu x12, 0(x10)");
+            Put (HT & "add x10, x13, x12");
+            Put (HT & "mv x11, x10");
+            Put (Reporter & "_measure:");
+            Put (HT & "lbu x12, 0(x11)");
+            Put (HT & "beqz x12, " & Reporter & "_measured");
+            Put (HT & "addi x11, x11, 1");
+            Put (HT & "j " & Reporter & "_measure");
+            Put (Reporter & "_measured:");
+            Put (HT & "sub x11, x11, x10");
+            Put (HT & "j " & Reporter & "_line");
+            --  FILE:LINE:COLUMN and the kind's ending, formed at sp.
+            Put (Reporter & "_formed:");
+            Put (HT & "mv x28, sp");
+            Put (HT & "mv x29, sp");
+            Put (HT & "slli x12, x15, 51");
+            Put (HT & "srli x12, x12, 51");
+            Copy ("file");
+            Put (HT & "srli x14, x10, 12");
+            Number ("row");
+            Put (HT & "slli x14, x10, 52");
+            Put (HT & "srli x14, x14, 52");
+            Number ("column");
+            Put (HT & "srli x12, x15, 13");
+            Copy ("kind");
+            Put (HT & "mv x10, x28");
+            Put (HT & "sub x11, x29, x28");
+            Put (Reporter & "_line:");
+            Emit ("mv x12, x11");
+            Emit ("mv x11, x10");
+            Emit ("li x10, 2");
+            Emit ("li x17, 64");
+            Emit ("ecall");
+            Emit ("unimp");
+            if Debug /= null then
+               Emit (".cfi_endproc");
+            end if;
+            Platform_Directive (ELF_Spelling.Size_To_Here (Reporter));
+            --  D5020's table: each entry's offset from the table, zero for
+            --  a kind no site names, then the strings, and a final empty
+            --  one.
+            Emit (".section .rodata.landin_trap_table,""a"",@progbits");
+            Emit (".p2align 2");
+            Put (Report_Table & ":");
+            for Index in 0 .. Reports.Count - 1 loop
+               Put (HT & (if Reports.Text (Index) = "" then ".4byte 0"
+                          else ".4byte " & Report_Entry (Index) & "-"
+                            & Report_Table));
+            end loop;
+            for Index in 0 .. Reports.Count - 1 loop
+               if Reports.Text (Index) /= "" then
+                  Put (Report_Entry (Index) & ":");
+                  Put (HT & ".asciz " & Landin.Backend.Trap_Reports.Quoted
+                    (Reports.Text (Index)));
+               end if;
+            end loop;
+            Put (HT & ".byte 0");
+         end;
       end if;
       --  Firmware's debugging is lines, as Cortex-M0's is (D660).
       if Debug /= null and then Pairs then

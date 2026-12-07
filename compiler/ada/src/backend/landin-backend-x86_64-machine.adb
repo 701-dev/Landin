@@ -179,9 +179,71 @@ package body Landin.Backend.X86_64.Machine is
       return "";
    end Base_Of;
 
-   procedure Instruction (Into : in out Stream; Text : String) is
+   --  Text's tokens as body evidence, when the stream records them.
+   procedure Record_Tokens (Into : in out Stream; Text : String);
+
+   procedure Record_Tokens (Into : in out Stream; Text : String) is
       Position : Natural := Text'First;
       First_Token : Boolean := True;
+   begin
+      if not Into.Recording then
+         return;
+      end if;
+      while Position <= Text'Last loop
+         if Text (Position) = ' ' then
+            Position := Position + 1;
+         else
+            declare
+               First : constant Natural := Position;
+               Kind : Token_Kind := Operand;
+            begin
+               if Text (Position) = '"' then
+                  Position := Position + 1;
+                  while Position <= Text'Last and then Text (Position) /= '"'
+                  loop
+                     Position := Position + 1;
+                  end loop;
+                  if Position > Text'Last then
+                     raise Landin.Compiler_Defect with
+                       "unterminated machine relocation spelling";
+                  end if;
+                  Position := Position + 1;
+               elsif Text (Position) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
+                   | '_' | '.' | '$' | '%'
+               then
+                  while Position <= Text'Last
+                    and then Text (Position) in 'a' .. 'z' | 'A' .. 'Z'
+                      | '0' .. '9' | '_' | '.' | '$' | '%'
+                  loop
+                     Position := Position + 1;
+                  end loop;
+               else
+                  Kind := Punctuation;
+                  Position := Position + 1;
+               end if;
+               if First_Token then
+                  Kind := Mnemonic;
+                  First_Token := False;
+               end if;
+               Add (Into, Kind, Text (First .. Position - 1));
+            end;
+         end if;
+      end loop;
+      --  An instruction boundary is evidence, including for prefix opcodes.
+      Add (Into, Punctuation, ";");
+   end Record_Tokens;
+
+   procedure Datum (Into : in out Stream; Text : String) is
+   begin
+      if Into.Sealed or else Text'Length = 0
+        or else Text (Text'First) /= '.'
+      then
+         raise Landin.Compiler_Defect with "invalid machine datum";
+      end if;
+      Record_Tokens (Into, Text);
+   end Datum;
+
+   procedure Instruction (Into : in out Stream; Text : String) is
       Space : constant Natural := Ada.Strings.Fixed.Index (Text, " ");
       Op : constant String :=
         (if Space = 0 then Text else Text (Text'First .. Space - 1));
@@ -307,51 +369,7 @@ package body Landin.Backend.X86_64.Machine is
             Into.Derived (Destination) := False;
          end if;
       end;
-      if not Into.Recording then
-         return;
-      end if;
-      while Position <= Text'Last loop
-         if Text (Position) = ' ' then
-            Position := Position + 1;
-         else
-            declare
-               First : constant Natural := Position;
-               Kind : Token_Kind := Operand;
-            begin
-               if Text (Position) = '"' then
-                  Position := Position + 1;
-                  while Position <= Text'Last and then Text (Position) /= '"'
-                  loop
-                     Position := Position + 1;
-                  end loop;
-                  if Position > Text'Last then
-                     raise Landin.Compiler_Defect with
-                       "unterminated machine relocation spelling";
-                  end if;
-                  Position := Position + 1;
-               elsif Text (Position) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
-                   | '_' | '.' | '$' | '%'
-               then
-                  while Position <= Text'Last
-                    and then Text (Position) in 'a' .. 'z' | 'A' .. 'Z'
-                      | '0' .. '9' | '_' | '.' | '$' | '%'
-                  loop
-                     Position := Position + 1;
-                  end loop;
-               else
-                  Kind := Punctuation;
-                  Position := Position + 1;
-               end if;
-               if First_Token then
-                  Kind := Mnemonic;
-                  First_Token := False;
-               end if;
-               Add (Into, Kind, Text (First .. Position - 1));
-            end;
-         end if;
-      end loop;
-      --  An instruction boundary is evidence, including for prefix opcodes.
-      Add (Into, Punctuation, ";");
+      Record_Tokens (Into, Text);
    end Instruction;
 
    procedure Define_Label (Into : in out Stream; Name : String) is
