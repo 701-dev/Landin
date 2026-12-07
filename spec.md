@@ -23708,6 +23708,8 @@ a conditional move`.
 
 ### D361 — A hosted trap with no handler says what and where before it ends
 
+**Partly superseded.** The line, its text, where it is written, the one write and the routine's frame record stand. How a failed check reaches the routine, its third paragraph's string a distinct line and the address and length a check passes, is superseded by D5020: a check now calls the routine with a record of its site after the call. What follows is history.
+
 **The tour said** at [1960] that a trap stops at its operation and that how
 the surrounding system reports it is not program behaviour, and D232 gave a
 program with no `panic_handler` the bare terminal instruction. On a hosted
@@ -23777,6 +23779,70 @@ runs on a stock Ubuntu, `compiler/tests/test_determinism.py`, whose
 equivalent closures spell each source path two ways, and the stripped-image
 check the GDB and LLDB sessions share, `deployed_source_names` in
 `compiler/tests/debugging/check.py`.
+
+### D5020 — A failed check's report is a call and a six-byte record
+
+**The tour said** nothing. D361 decided the line a hosted trap with no
+handler writes; how a check reaches the routine that writes it was D361's
+implementation. Each check loaded its line's address and length and called
+the routine, 19 bytes of code on x86-64 and 20 on arm64 and RV64, and each
+distinct line was a string of its own. In fannkuch-redux at `size` on
+x86-64, 335 such sites were 19% of `.text` and their 316 lines 94% of
+`.rodata`.
+
+**Chosen:** a failed check calls the routine, and six bytes follow the call:
+a 32-bit word, LINE × 4096 + COLUMN, and a 16-bit half-word, FILE + KIND ×
+8192. FILE is an entry of the image's one table of strings, which holds the
+kinds' endings, `: trap: KIND` and a newline, in its first five entries,
+each file's name once after them, and an empty string to close it. arm64
+keeps its instructions word-aligned, so its half-word is a word. The routine
+reads the record at its return address, forms
+`FILE:LINE:COLUMN: trap: KIND` in 128 bytes of the stack it runs on, and
+writes it with one call as before, so the line is D361's, byte for byte. A
+site whose line or column does not fit its field, whose file's name is
+longer than 72 bytes, or which has no source has its whole line in the table
+instead, with a record whose column is zero: the record's other bits name
+that entry, and the routine writes the line from the table. So every check
+has a record and nothing is refused. The routine never returns, so nothing
+follows the record. Its own terminal instruction is the trap, as before.
+
+Every hosted target takes the record: Linux, Darwin, FreeBSD and Windows on
+x86-64 and arm64, and Linux on RV64. Firmware keeps D232's instruction. The
+routine keeps a frame record on every system. Before this decision x86-64's
+Linux routine kept none, so an LLDB that unwinds by the frame pointer from a
+routine with no symbol named the failed check's caller where the check's own
+frame belonged. The call's return address lies inside the check's routine,
+on the check's line, so GDB's and LLDB's backtraces name the check's frame
+and line, an inlined copy's included. The panic map and a selected handler's
+`(kind, site)` are unchanged. The report's figure in the depth report grows
+by the 128 bytes, to 144 bytes on x86-64 Linux, arm64 and RV64 and 152 on
+x86-64 off Linux (D472, D474). Assembly written with `--keep-asm` keeps the
+line as a comment before each call, so the records can be read.
+
+Measured with `measure.py size` over the seventeen hosted workloads at
+`size/auto`, against the base's baselines: `.text` and `.rodata` together
+are 27.0% smaller on Linux x86-64, 26.2% on arm64, 24.4% on RV64, 26.7% on
+Windows x86-64 and 26.0% on Windows arm64. `.text` alone is 5.9%, 4.4%,
+6.1%, 5.8% and 4.3% smaller, and `.rodata` 78% to 83% smaller. No
+workload's `.text` or `.rodata` grew at any of the nine profiles on any of
+these targets.
+
+**The alternatives:** a 32-bit offset after the call to the line's own
+string, which the round's measurement took 7.7% of x86-64's `.text` with,
+since an offset is shorter than a record, but which keeps every line's
+string; a word after the call indexing a table of records, which costs
+more wherever the sites differ, as they nearly always do; passing D232's
+site and decoding it at run time, which needs every source's line table in
+the image (D361); and writing the line in pieces with no buffer, which two
+threads trapping at once interleave (D361).
+
+**Pinned by** the thirteen runtime fixtures with `trap_report:`, on every
+hosted target at every profile they run; the `driver` case `a trap names
+its site`; the GDB lane's trap stage in `compiler/tests/debugging/check.py`
+and the LLDB trap session `lldb_batch.trap_commands` that `lldb_linux.py`
+and FreeBSD's lane run; `scripts/tests/test_records.py`, whose digest drops
+a record's position; `deployed_source_names`, which reads the table as
+report text; and `measure.py size`'s baselines.
 
 ### D365 — `--emit=ir` writes the IR the backend receives
 
@@ -25686,7 +25752,8 @@ RV32 keeps RV64's 768 (D675), and a Cortex-M profile with a float unit adds
 72 bytes each for the extended exception frame and the larger switch frame
 (D620), 528 in all.
 
-The default report needs 8 to 24 bytes of that. What is left is sized from
+The default report needs 144 to 152 bytes of that, since D5020 forms its
+line on the stack it runs on; it needed 8 to 24 before. What is left is sized from
 the depth report's `trap` figure, which counts a handler's frame twice
 (D467), for the corpus's selected handlers that run on an overflowed
 stack, at every profile: those of `runtime/stack-exhausted-reaches-the-handler`
@@ -25754,11 +25821,11 @@ and the server decide it from the frames the backend would emit (D572),
 and a handler that fits at one profile may not at another. A program that
 prepares no stack is not refused, however large its handler: no fibre can
 exist there, and its handler runs on the stack the program started on. A
-program that selects no handler is never refused: D361's report takes 8 to
-24 bytes and Cortex-M0's trap instruction none beyond D461's exception
-frame, which the figure before the handler holds, so the default fits every
-margin with at least 464 bytes to spare on the hosted targets and 196 on
-Cortex-M0. Off Linux the default report calls the C library's `write`,
+program that selects no handler is never refused: D361's report takes 144
+to 152 bytes since D5020 and Cortex-M0's trap instruction none beyond D461's
+exception frame, which the figure before the handler holds, so the default
+fits every margin with at least 336 bytes to spare on the hosted targets and
+196 on Cortex-M0. Off Linux the default report calls the C library's `write`,
 whose stack the compiler does not know, on a stack of its own (D491), so
 the margin pays only its frame. The handlers of
 `runtime/stack-exhausted-reaches-the-handler` and

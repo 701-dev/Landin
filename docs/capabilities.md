@@ -1681,7 +1681,9 @@ over `core/text`, whose `utf8` they read and write.
   through a project-root override.
 - A failed check in a hosted program with no `panic_handler` writes its kind
   and source site to standard error before its terminal instruction;
-  firmware keeps the bare instruction.
+  firmware keeps the bare instruction. The check is a call followed by a
+  six-byte record of its site, and one table holds the kinds and file
+  names the line is formed from (D5020).
 
 ## The C boundary
 

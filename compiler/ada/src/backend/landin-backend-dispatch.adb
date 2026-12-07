@@ -1,3 +1,4 @@
+with Landin.Backend.Trap_Reports;
 with Landin.Backend.X86_64;
 with Landin.Backend.Arm64;
 with Landin.Backend.RiscV;
@@ -8,6 +9,7 @@ with Landin.Targets.Capabilities;
 
 package body Landin.Backend.Dispatch is
 
+   use type Landin.Targets.Byte_Count;
    use type Landin.Targets.Capabilities.Backend_Kind;
 
    function Frame_Limit (Facts : Landin.Targets.Target_Facts) return String is
@@ -106,6 +108,10 @@ package body Landin.Backend.Dispatch is
         Landin.Backend.Unchecked_Stack_Bytes (Facts);
       Before : constant Landin.Targets.Byte_Count :=
         Landin.Backend.Handler_Entry_Bytes (Facts, Float);
+      --  D5020: the reporter forms its line in this much of the stack it
+      --  runs on.
+      Reported_Line : constant Landin.Targets.Byte_Count :=
+        Landin.Backend.Trap_Reports.Buffer_Bytes;
       Switch : constant Landin.Targets.Byte_Count :=
         Landin.Targets.Byte_Count
           (48 + (if Float then Landin.Backend.VFP_Switch_Bytes else 0));
@@ -114,7 +120,7 @@ package body Landin.Backend.Dispatch is
          when Landin.Targets.Capabilities.X86_64_ELF =>
             return (Switch_Bytes => 64, Prepared_Bytes => 64,
                     Entry_Bytes => 0,
-                    Report_Bytes => (if Linux then 8 else 24),
+                    Report_Bytes => (if Linux then 16 else 24) + Reported_Line,
                     Report_Foreign => not Linux,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
@@ -123,26 +129,26 @@ package body Landin.Backend.Dispatch is
          --  return address, below which the entry is called.
          when Landin.Targets.Capabilities.X86_64_COFF =>
             return (Switch_Bytes => 88, Prepared_Bytes => 104,
-                    Entry_Bytes => 16, Report_Bytes => 24,
+                    Entry_Bytes => 16, Report_Bytes => 24 + Reported_Line,
                     Report_Foreign => True,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
          when Landin.Targets.Capabilities.Darwin_Arm64_Mach_O
            | Landin.Targets.Capabilities.Arm64_ELF =>
             return (Switch_Bytes => 176, Prepared_Bytes => 176,
-                    Entry_Bytes => 0, Report_Bytes => 16,
+                    Entry_Bytes => 0, Report_Bytes => 16 + Reported_Line,
                     Report_Foreign => not Linux,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
          when Landin.Targets.Capabilities.Arm64_COFF =>
             return (Switch_Bytes => 192, Prepared_Bytes => 208,
-                    Entry_Bytes => 16, Report_Bytes => 16,
+                    Entry_Bytes => 16, Report_Bytes => 16 + Reported_Line,
                     Report_Foreign => True,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);
          when Landin.Targets.Capabilities.RV64_ELF =>
             return (Switch_Bytes => 208, Prepared_Bytes => 208,
-                    Entry_Bytes => 0, Report_Bytes => 16,
+                    Entry_Bytes => 0, Report_Bytes => 16 + Reported_Line,
                     Report_Foreign => False,
                     Limit_Margin => Margin, Unchecked => Unchecked,
                     Handler_Entry => Before);

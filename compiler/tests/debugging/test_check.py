@@ -58,6 +58,46 @@ def transcript(lines: dict[str, int]) -> str:
     return "\n".join(sections) + "\n"
 
 
+class DeployedSourceNameTests(unittest.TestCase):
+    """D361 and D5020: a stripped image names a source only in its trap
+    report text, the table of kinds' endings and files' names."""
+
+    def test_the_trap_table_names_a_file_and_nothing_else_does(self) -> None:
+        table = (b"\x00\x00\x00\x00\x14\x00\x00\x00"
+                 b": trap: out_of_range\n\x00main.ldn\x00"
+                 b"helper.ldn:3:1: trap: unreachable\n\x00\x00")
+        image = b"\x7fELF code" + table + b"more data"
+        self.assertEqual(CHECK.deployed_source_names(
+            image, ["/nowhere/app/main.ldn", "/nowhere/app/helper.ldn"]), [])
+        self.assertEqual(CHECK.deployed_source_names(
+            image + b"main.ldn\x00",
+            ["/nowhere/app/main.ldn"]), ["'main.ldn' outside a trap report"])
+
+    def test_a_whole_line_alone_is_report_text(self) -> None:
+        image = b"code main.ldn:4:9: trap: stack_exhausted\n\x00\x00data"
+        self.assertEqual(CHECK.deployed_source_names(
+            image, ["/nowhere/app/main.ldn"]), [])
+
+
+class TrapBacktraceTests(unittest.TestCase):
+    """D5020: the failed check's frame above the report's writer."""
+
+    BT = ("#0  0x0000000000401a2c in ?? ()\n"
+          "#1  0x0000000000401103 in main () at compiler/tests/fixtures/"
+          "runtime/computed-array-index-traps/main.ldn:4\n")
+
+    def test_the_check_frame_names_the_line(self) -> None:
+        self.assertTrue(CHECK.trap_frame(self.BT, "main.ldn", 4))
+
+    def test_another_line_or_the_innermost_frame_does_not(self) -> None:
+        self.assertFalse(CHECK.trap_frame(self.BT, "main.ldn", 5))
+        self.assertFalse(CHECK.trap_frame(
+            "#0  0x401103 in main () at main.ldn:4\n", "main.ldn", 4))
+
+    def test_the_fixture_names_its_site(self) -> None:
+        self.assertEqual(CHECK.trap_report_site(), ("main.ldn", 4))
+
+
 class GenericSteppingTests(unittest.TestCase):
     def test_optimized_implicit_return_uses_closing_line(self):
         closing = CHECK.source_line(CHECK.MAIN_SOURCE, "end debug_generic")
@@ -985,6 +1025,25 @@ class LldbBatchTests(unittest.TestCase):
                 with self.assertRaisesRegex(BATCH.Mismatch, re.escape(said)):
                     BATCH.check_source(broken, self.lines, "debug")
 
+    TRAP_SESSION = (
+        "(lldb) run\n"
+        "main.ldn:4:9: trap: out_of_range\n"
+        "* thread #1, name = 'trap', stop reason = signal SIGILL: illegal operand\n"
+        "  * frame #0: 0x0000000000400e9b trap\n"
+        "    frame #1: 0x0000000000400204 trap`main [inlined] at(i=<unavailable>)"
+        " at main.ldn:4:9\n"
+        "    frame #2: 0x00000000004001ff trap`main at main.ldn:8:8\n")
+
+    def test_a_trap_session_names_the_check(self):
+        self.assertEqual(BATCH.trap_commands()[-1], "run")
+        self.assertEqual(BATCH.trap_site(), ("main.ldn", 4))
+        BATCH.check_trap(self.TRAP_SESSION, "trap")
+
+    def test_a_trap_session_that_skips_the_check_fails(self):
+        skipped = self.TRAP_SESSION.replace(" at main.ldn:4:9", "")
+        with self.assertRaisesRegex(BATCH.Mismatch, "main.ldn:4"):
+            BATCH.check_trap(skipped, "trap")
+
     def test_the_linux_runner_refuses_before_building(self):
         spec = importlib.util.spec_from_file_location(
             "lldb_linux", Path(__file__).with_name("lldb_linux.py"))
@@ -1010,7 +1069,8 @@ class LldbBatchTests(unittest.TestCase):
     def test_the_freebsd_lane_runs_these_sessions(self):
         lane = (CHECK.ROOT / "compiler/tests/freebsd/check.py").read_text()
         for use in ("lldb_batch.source_commands(", "lldb_batch.check_source(",
-                    "lldb_batch.switch_commands(", "lldb_batch.check_switch("):
+                    "lldb_batch.switch_commands(", "lldb_batch.check_switch(",
+                    "lldb_batch.trap_commands(", "lldb_batch.check_trap("):
             self.assertIn(use, lane)
 
 

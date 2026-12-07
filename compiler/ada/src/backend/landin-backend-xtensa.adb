@@ -19,7 +19,6 @@ with Landin.Backend.Placement;
 with Landin.Backend.RiscV_Instructions;
 with Landin.Backend.ELF;
 with Landin.Backend.Site_Counts;
-with Landin.Backend.Trap_Reports;
 with Landin.Backend.Work_Arrays;
 with Landin.Types;
 
@@ -1335,14 +1334,6 @@ package body Landin.Backend.Xtensa is
       end Unused_Local_Prefix;
 
       Local_Prefix : constant String := Unused_Local_Prefix;
-
-      --  D361's report lines, each a read-only string, and the one routine
-      --  that writes a line to standard error and ends the process.
-      Reports : Landin.Backend.Trap_Reports.Table;
-      Reporter : constant String := Local_Prefix & "landin_trap_report";
-      function Report_Label (Index : Positive) return String
-        is (Local_Prefix & "landin_trap_line_"
-            & Trimmed (Positive'Image (Index)));
 
       --  D450: a program that prepares or switches a stack carries one
       --  switch routine and one start routine, emitted after its bodies;
@@ -5503,16 +5494,7 @@ package body Landin.Backend.Xtensa is
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all))
                      & ", 2");
             else
-               --  D361: the line for this operation, and its length, to
-               --  the routine that writes it and ends the process.
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Edge.Origin, Edge.Reason);
-               begin
-                  Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-                  Immediate ("x11", Pattern (Line'Length));
-                  Emit ("call " & Reporter & ", 2");
-               end;
+               raise Compiler_Defect with "firmware writes no default report";
             end if;
             Emit ("unimp");
          end loop;
@@ -7308,52 +7290,6 @@ package body Landin.Backend.Xtensa is
          Put (Stack_Limit & ":");
          Emit (".zero 4");
          Emit (".popsection");
-      end if;
-      --  D361's writer: Linux's write system call to descriptor 2, with the
-      --  line's address and length as a call's first two arguments.  It
-      --  keeps a frame record, as every routine here does, and does not
-      --  return: the terminal instruction follows.
-      if Reports.Count > 0 then
-         if Pairs then
-            raise Compiler_Defect with "firmware writes no default report";
-         end if;
-         Emit (".section .text.landin_trap_report,""ax"",@progbits");
-         Emit (".p2align 2");
-         Emit (".type " & Reporter & ", @function");
-         Put (Reporter & ":");
-         if Debug /= null then
-            Emit (".cfi_startproc");
-         end if;
-         Emit ("addi sp, sp, -16");
-         Emit ("sd x8, 0(sp)");
-         Emit ("sd ra, 8(sp)");
-         if Debug /= null then
-            Emit (".cfi_def_cfa_offset 16");
-            Emit (".cfi_offset x8, -16");
-            Emit (".cfi_offset x1, -8");
-         end if;
-         Emit ("addi x8, sp, 16");
-         if Debug /= null then
-            Emit (".cfi_def_cfa x8, 0");
-         end if;
-         Emit ("mv x12, x11");
-         Emit ("mv x11, x10");
-         Emit ("li x10, 2");
-         Emit ("li x17, 64");
-         Emit ("ecall");
-         Emit ("unimp");
-         if Debug /= null then
-            Emit (".cfi_endproc");
-         end if;
-         Platform_Directive (ELF_Spelling.Size_To_Here (Reporter));
-         for Index in 1 .. Reports.Count loop
-            Emit (".section .rodata.str1.1.landin_trap_"
-                  & Trimmed (Positive'Image (Index))
-                  & ",""aMS"",@progbits,1");
-            Put (Report_Label (Index) & ":");
-            Emit (".asciz " & Landin.Backend.Trap_Reports.Quoted
-              (Reports.Text (Index)));
-         end loop;
       end if;
       --  Firmware's debugging is lines, as Cortex-M0's is (D660).
       if Debug /= null and then Pairs then

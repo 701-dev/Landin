@@ -661,10 +661,16 @@ package body Landin.Tests.Newcomer_Suite is
               (Item, Result.Status, Landin.Driver.Status_Success,
                Level & " emits: " & Report (Result));
             --  The library's file by its module path, wherever the
-            --  library is, at the indexing's own line and column.
+            --  library is, at the indexing's own line and column: D5020's
+            --  record after the reporter's call, the file's name and the
+            --  kind's ending in its table, and the line as a comment.
             Landin.Testing.Check
-              (Item, Contains (Text, ".asciz ""core/t/t.ldn:3:9: trap:"
-                               & " out_of_range\012""")
+              (Item, Contains (Text, ".asciz ""core/t/t.ldn""")
+                 and then Contains
+                   (Text, ".asciz "": trap: out_of_range\012""")
+                 and then Contains (Text, ".4byte 3*4096+9")
+                 and then Contains
+                   (Text, "# core/t/t.ldn:3:9: trap: out_of_range")
                  and then Contains (Text, "landin_trap_report"),
                Level & ": the report names the library file and its site");
          end;
@@ -690,8 +696,8 @@ package body Landin.Tests.Newcomer_Suite is
          Landin.Testing.Check
            (Item, Near.Status = Landin.Driver.Status_Success
               and then Far.Status = Landin.Driver.Status_Success
-              and then Contains
-                (Text, ".asciz ""main.ldn:4:9: trap: out_of_range\012""")
+              and then Contains (Text, ".asciz ""main.ldn""")
+              and then Contains (Text, ".4byte 4*4096+9")
               and then not Contains (Text, "app/main.ldn"),
             "the report names the entry file by its own name: "
             & Report (Near) & Report (Far));
