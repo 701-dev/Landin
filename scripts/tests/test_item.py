@@ -1639,7 +1639,7 @@ class PrePush(Promote):
         git(self.worktree, "commit", "-q", "-m", message)
 
     def selected(self, since):
-        return [command for _, command in item.prepush_checks(
+        return [check[1] for check in item.prepush_checks(
             str(self.worktree), since)]
 
     def test_the_whole_change_checks_run_when_the_checkout_has_them(self):
@@ -1658,6 +1658,31 @@ class PrePush(Promote):
                                           "--base=" + base])
         self.assertEqual(checks[-1], [item.DEV_TEST_COMMAND, "--base=" + base,
                                       "--uncovered"])
+
+    def test_a_reported_check_prints_its_finding_and_refuses_nothing(self):
+        finding = [sys.executable, "-c",
+                   "print('uncovered: a.txt'); raise SystemExit(1)"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            item.run_prepush(FIRST, str(self.worktree), [
+                ("the uncovered paths", finding, item.REPORTED),
+                ("a passing check", [sys.executable, "-c", "pass"])])
+        self.assertIn("reported, not refused (exit 1)", out.getvalue())
+        self.assertIn("uncovered: a.txt", out.getvalue())
+        #  Control: the same finding in a refusing check stops the push.
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(item.Refused) as refused:
+                item.run_prepush(FIRST, str(self.worktree), [
+                    ("the firmware limits", finding)])
+        self.assertIn("the pre-push check of the firmware limits failed",
+                      str(refused.exception))
+        #  The whole-change entries: the limits refuse, the paths report.
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change(item.FIRMWARE_LIMITS)
+        self.change(item.LOCAL_SELECTION, "parser.add('--uncovered')\n")
+        checks = item.base_checks(str(self.worktree), base)
+        self.assertEqual([list(check[2:]) for check in checks],
+                         [[], [item.REPORTED]])
 
     def test_a_new_library_module_selects_its_checks(self):
         base = git(self.worktree, "rev-parse", "HEAD")

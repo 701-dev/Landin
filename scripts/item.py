@@ -1892,6 +1892,8 @@ COMPILER_ROOTS = ("compiler/",) + LIBRARY_ROOTS
 #  The whole-change checks first-push-passes brings (base_checks).
 FIRMWARE_LIMITS = "scripts/firmware_limits.py"
 DEV_TEST = "scripts/dev-test.sh"
+#  A pre-push check whose finding is printed and refuses nothing.
+REPORTED = "reported"
 DEV_TEST_COMMAND = "./" + DEV_TEST
 LOCAL_SELECTION = "scripts/local_selection.py"
 FORMAT_CASE = "formatting/core and the examples are formatted"
@@ -1996,8 +1998,12 @@ def base_checks(worktree, since):
         except OSError:
             pass
     if "--uncovered" in test:
+        #  Reported, never refused: a host lane counts only once a run
+        #  declares it (`run_logged.py --lane`), so on a real batch the
+        #  list is nearly never empty.
         checks.append(("the changed paths no selected lane covers",
-                       [DEV_TEST_COMMAND, "--base=" + since, "--uncovered"]))
+                       [DEV_TEST_COMMAND, "--base=" + since, "--uncovered"],
+                       REPORTED))
     else:
         print("note: this checkout's dev-test.sh has no --uncovered: the"
               " paths no lane covers are not named before the push")
@@ -2059,10 +2065,11 @@ def repairs(text):
 
 def run_prepush(item, worktree, checks):
     """Run CHECKS in WORKTREE, each logged under the item's runs; the
-    first that fails as a refusal naming it."""
+    first that fails as a refusal naming it, unless it is REPORTED, whose
+    finding is printed and the push goes on."""
     logs = item_directory(item) / "runs" / "prepush"
     logs.mkdir(parents=True, exist_ok=True)
-    for number, (what, command) in enumerate(checks, 1):
+    for number, (what, command, *mode) in enumerate(checks, 1):
         log = logs / ("%d.log" % number)
         print("pre-push check: %s: %s" % (what, shlex.join(command)),
               flush=True)
@@ -2070,6 +2077,14 @@ def run_prepush(item, worktree, checks):
             result = subprocess.run(command, cwd=worktree, text=True,
                                     stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
+        if result.returncode != 0 and REPORTED in mode:
+            lines = log.read_text(encoding="utf-8",
+                                  errors="replace").splitlines()
+            print("  reported, not refused (exit %d)%s:\n%s" % (
+                result.returncode, "; the first 40 lines of %d, the rest in"
+                " %s" % (len(lines), log) if len(lines) > 40 else "",
+                "\n".join("    " + line for line in lines[:40])), flush=True)
+            continue
         if result.returncode != 0:
             text = log.read_text(encoding="utf-8", errors="replace")
             tail = text.splitlines()[-15:]
