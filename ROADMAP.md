@@ -8928,7 +8928,7 @@ counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R22.99 — `numeric/dense`'s product fused on every target alike
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
@@ -8963,6 +8963,55 @@ target's fused bits with one record, the scalar kernel's among them;
 `numeric/optimize`'s counts and `measure-library-linalg`'s output
 recorded again once, for every target; the firmware corpora within their
 flash and time limits; and no other workload over its own.
+
+Done: Q-885's option 3 and Q-905's option 3 carried out (D5174-D5177).
+`compiler.fused_multiply_add` takes three float arrays, which lowering
+makes one lanewise `Fused_Multiply_Add` where the level holds the array
+in a vector register, x86-64's `vfmadd231`/`213`/`132` and arm64's
+`fmla`, and a loop of the scalar operation elsewhere (D5174). `fma_each`
+is that builtin from `x86-64-v3`, on arm64, RV64 and a double-precision
+Cortex-M, an exact SSE2 emulation below `x86-64-v3` (Dekker's product,
+Knuth's sums and a correction of a sum lying halfway, with
+`fma_each_careful` for an element outside the emulation's bounds), and
+`fma` element by element elsewhere (D5175). Every step of the product is
+fused: the scalar kernel and the unpacked product by `math.fma`, the
+vector kernels on arrays, and at `x86-64-v3` the kernel keeps twelve sums,
+two arrays of rows by six columns, OpenBLAS's twelve-by-four needing
+sixteen registers where refine has fifteen; the item's text says two
+loads and a broadcast, which is this shape (D5177). Three defects found
+on the way are fixed: R22.97's kernels cut a short scratch's depth by
+their own slivers, so a small product sized by `product_scratch` had other
+bits at the baseline and `x86-64-v3` than the scalar kernel's; the depth
+is now cut by D2700's measure on every kernel, with the scalar kernel
+taking a product whose scratch holds no vector sliver (D5177); a routine
+copied at `speed` with whole-array arguments read in place left the
+caller's slot unmarked as a vector slot, and the verifier refused it; and
+the copy's alias for such a parameter pinned it to the frame (D5176). The
+x86-64 allocator lets a lanewise fused multiply-add compute in the sum's
+register whatever operand is there. Where the level has the instruction
+the kernels' steps are written as the builtin, since a copied `fma_each`
+leaves blocks whose result copies spill (`SR-3301`). The baseline's
+emulation costs about 350 instructions for two elements against ten
+unfused (`SR-3302`): the `f64` product at n=1000 took 25.6 to 38.1 s
+against 0.217 s, and Q-966's answer accepts it there, and `measure-time`
+failing on `library-linalg` at `x86-64-v1` and `-v2`. At `x86-64-v3` the
+product took 0.068 s against R22.97's 0.104 s on an EPYC 7302 core, and on
+arm64's Cortex-X925 0.066 s against 0.081 s; `dense-multiply-f64` and
+`-f32` 0.76 and 0.69 of their time at `x86-64-v3`, 0.84 and 0.84 on arm64.
+`runtime/math-fma-each` and `runtime/dense-multiply-fused` hold every
+element to `fma` and to the product's sums written out with `math.fma`,
+and their bits to one record, the same at the baseline, `x86-64-v3`, with
+`library_kernels` false and on arm64 and RV64; `measure-library-linalg`'s
+output and `optimize-differences`', `-equations`' and `-least-squares`'
+counts, ends and reaches are recorded again once, the same on every target
+measured, with compiler/tests/optimize/README.md's tables.
+`runtime/library-shared-dense` at none/off and `runtime/math-fma-each`
+exceed Cortex-M0's 32 KiB, since the product's software `fma` there links
+libgcc's soft double, and record it as image limits. Rows `SR-3050` and
+`SR-2746` gain what this item met; `SR-2145`, `SR-2290`, `SR-1895` and
+`SR-3290`, whose activations its paths matched, are not its subject.
+Usability: `dev-test.sh --record` records no runtime fixture's output
+(`SR-3303`).
 
 ### The library's continuous items
 
