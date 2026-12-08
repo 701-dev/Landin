@@ -44891,16 +44891,21 @@ anything else, the argument initializer among it: it keeps `argc`, `argv`
 and `envp` in four words of the entry's frame across the call, and the
 stack report counts six words for the entry at least. Checking holds a
 definition of the name to `extern(c) () -> none` with L0347's linkage
-report. `platform/libc` defines it on FreeBSD x86-64 above the baseline,
-as D284's check through platform/x86_64's reading (D2476), writing the line
-with C's `write` and ending with `_exit(127)`; refine links `platform/libc`
-into every FreeBSD program, as it links `platform/linux` into every static
-Linux executable, and a baseline program, which it defines nothing for,
-gains nothing. The arm64 and RV64 backends make the same call, so the name
+report. The submodule `platform/libc/entry` defines it on FreeBSD x86-64
+above the baseline, as D284's check through platform/x86_64's reading
+(D2476), writing the line and ending with status 127 by FreeBSD's own
+`write` and `exit` system calls; refine links it into every FreeBSD
+program, as it links `platform/linux` into every static Linux executable,
+and a baseline program, which it defines nothing for, gains nothing. It
+declares no C symbol, so no program's own declaration of one collides with
+it: linked first as all of `platform/libc`, it refused
+`positive/c-packed-records`, whose own `send` differs from libc's. The arm64 and RV64 backends make the same call, so the name
 means the same on every hosted target; no library defines it elsewhere.
 
-**The alternatives:** a constructor in `.init_array`, which a hosted
-program cannot place (L0347); `--wrap=main` at the link, which hides the
+**The alternatives:** all of `platform/libc` linked into every FreeBSD
+program, whose declarations then collide with a program's own (L0347); a
+constructor in `.init_array`, which a hosted program cannot place (L0347);
+`--wrap=main` at the link, which hides the
 entry's name from the program's own reading of its image; and the check in
 the argument initializer, which a program that imports nothing of
 `platform/posix` does not have.
@@ -44950,7 +44955,7 @@ whatever processor it emulates, so only a FreeBSD guest booted on QEMU's
 Nehalem under KVM showed it.
 
 **Chosen:** the x86-64 checks of `platform/linux`, `platform/windows` and
-`platform/libc` keep no text in a local and read none from module storage:
+`platform/libc/entry` keep no text in a local and read none from module storage:
 the missing feature is asked for again where it is written, and the
 baseline's level is part of the line's last literal. A routine C calls
 that never returns keeps none of Windows x64's callee-saved registers, so

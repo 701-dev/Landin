@@ -6328,14 +6328,16 @@ Every declaration is bodyless. So a program that names none of them
 needs no C library, and a static Linux program that names one is refused
 before it links.
 
-One routine has a body, FreeBSD x86-64's level check (D5155). FreeBSD's C
-runtime starts every FreeBSD program, and its loader reads no level note,
-so refine links this module into every FreeBSD program and its `main`
-calls `_landin_host_check_level` before anything else. Above the
-baseline, x86-64-v3 the default among them, a processor without a feature
-of the level writes the line a static Linux executable's entry writes to
-standard error, and the process ends with status 127. At the baseline the
-module defines nothing and the call is not made.
+Its submodule `platform/libc/entry` is FreeBSD x86-64's level check
+(D5155). FreeBSD's C runtime starts every FreeBSD program, and its loader
+reads no level note, so refine links the submodule into every FreeBSD
+program and its `main` calls `_landin_host_check_level` before anything
+else. Above the baseline, x86-64-v3 the default among them, a processor
+without a feature of the level writes the line a static Linux
+executable's entry writes to standard error, and the process ends with
+status 127. The submodule declares no C symbol, so a program's own C
+declarations never meet it; at the baseline it defines nothing and the
+call is not made.
 
 A program that declares one of these C functions itself must declare it
 with the same types. Otherwise the two declarations of one C symbol are

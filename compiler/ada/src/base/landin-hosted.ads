@@ -11,7 +11,7 @@
 --
 --  Before even that call, the entry calls the program's C-callable
 --  definition of the level check, when the program defines one, keeping
---  argc, argv and envp for the initializer: `platform/libc` defines it on
+--  argc, argv and envp for the initializer: `platform/libc/entry` defines it on
 --  FreeBSD x86-64 above the baseline, whose C runtime calls `main` with no
 --  entry of Landin's own to hold the processor to the level first (D5155).
 --  Checking holds it to `extern(c) () -> none`; nothing else here is a

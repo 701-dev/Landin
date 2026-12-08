@@ -261,7 +261,7 @@ arm64 and RV64 executables carry no note: a static build is held to its
 level by the entry, through AT_HWCAP and `riscv_hwprobe` (XTheadBa
 excepted), and a libc build is not held to it. A FreeBSD x86-64 program
 is started by FreeBSD's C runtime, whose loader reads no note, so refine's
-`main` calls `platform/libc`'s check before anything else (D5155). Every
+`main` calls `platform/libc/entry`'s check before anything else (D5155). Every
 entry's refusal ends with the build that runs on such a processor, `a
 build with --level=x86-64-v1 runs on it` (D5156). A Windows image carries no
 level mark (D2189), and `platform/windows`' entry holds it to its level the

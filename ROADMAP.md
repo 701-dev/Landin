@@ -3409,8 +3409,11 @@ build naming `x86-64-v3` is the build naming none, and one naming
 assembly compared). The default carries `-z x86-64-v3`; FreeBSD, whose C
 runtime calls `main` and whose loader reads no note, got the entry check
 it lacked: refine's `main` calls `_landin_host_check_level` first, which
-`platform/libc` defines above the baseline and refine links into every
-FreeBSD program (D5155), on all three hosted backends, held by L0347. Every
+`platform/libc/entry` defines above the baseline by FreeBSD's system calls
+and refine links into every FreeBSD program (D5155), on all three hosted
+backends, held by L0347; linked first as all of `platform/libc`, it
+refused `positive/c-packed-records`'s own `send`, which the manifest
+found. Every
 entry's refusal now ends `a build with --level=x86-64-v1 runs on it`
 (D5156). Findings fixed: the checks themselves faulted on a processor
 without AVX, a slice copy written as `vmovdqu` at `--optimize none` and a

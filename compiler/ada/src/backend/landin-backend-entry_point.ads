@@ -52,7 +52,7 @@ package Landin.Backend.Entry_Point is
    --  The program's C-callable definition of `Landin.Hosted`'s level
    --  check, which a hosted entry calls before anything else, argc, argv
    --  and envp kept for the initializer, or `Landin.IR.No_Item` when no
-   --  module defines one.  `platform/libc` defines it on FreeBSD x86-64
+   --  module defines one.  `platform/libc/entry` defines it on FreeBSD x86-64
    --  above the baseline (D5155).  Checking has already held the
    --  definition to `extern(c) () -> none`.
    function Level_Check
