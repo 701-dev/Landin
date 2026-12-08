@@ -49,6 +49,16 @@ package Landin.Backend.Entry_Point is
      (Of_Unit : Landin.IR.Unit;
       Names   : Landin.Source.Names.Table) return Landin.IR.Item_Id;
 
+   --  The program's C-callable definition of `Landin.Hosted`'s level
+   --  check, which a hosted entry calls before anything else, argc, argv
+   --  and envp kept for the initializer, or `Landin.IR.No_Item` when no
+   --  module defines one.  `platform/libc` defines it on FreeBSD x86-64
+   --  above the baseline (D5155).  Checking has already held the
+   --  definition to `extern(c) () -> none`.
+   function Level_Check
+     (Of_Unit : Landin.IR.Unit;
+      Names   : Landin.Source.Names.Table) return Landin.IR.Item_Id;
+
    --  The link names of the bodyless imports the program's reached code
    --  calls, takes the address of, or holds in data or evidence, that no
    --  routine or datum of the program defines.  A static Linux link has no

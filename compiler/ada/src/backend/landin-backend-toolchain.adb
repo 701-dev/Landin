@@ -11,10 +11,13 @@ package body Landin.Backend.Toolchain is
 
    package Levels renames Landin.Targets.Levels;
 
-   function Is_Default
+   --  Whether LEVEL is its family's oldest, which no note or option of
+   --  the tools needs to name.  It is the default but on x86-64, whose
+   --  default `x86-64-v3` carries its note as any higher level does.
+   function Is_Baseline
      (Level : Levels.Feature_Level; Facts : Landin.Targets.Target_Facts)
       return Boolean
-     is (Level = Levels.Default_Level (Facts));
+     is (Level = Levels.Baseline_Level (Facts));
 
    --  The GNU assembler's name for each x86-64 feature, which is not
    --  always the psABI's: `cx16`, `lahf_sahf`, `bmi`, and dotted SSE4.
@@ -52,7 +55,7 @@ package body Landin.Backend.Toolchain is
      (List : in out Landin.Platform.Path_List;
       Level : Levels.Feature_Level; Facts : Landin.Targets.Target_Facts) is
    begin
-      if Is_Default (Level, Facts) then
+      if Is_Baseline (Level, Facts) then
          List.Append ("-mcpu=cortex-m0");
       else
          List.Append ("-march=" & Levels.Name (Level));
@@ -910,7 +913,7 @@ package body Landin.Backend.Toolchain is
          Landin.Platform.Add (List, "-Wl,--gc-sections");
          Landin.Platform.Add
            (List, "-Wa,-march=" & X86_Assembler_Architecture (Level));
-         if not Is_Default (Level, Facts)
+         if not Is_Baseline (Level, Facts)
            and then Landin.Targets.Capabilities.Hosted_System_Of (Facts)
              = Landin.Targets.Capabilities.Linux
          then

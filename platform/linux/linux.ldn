@@ -1561,7 +1561,9 @@ fixed if compiler.os == linux then
                 write_all(x86_64.level())
                 write_all(", and the processor lacks ")
                 write_all(missing)
-                write_all("\n")
+                write_all("; a build with --level=")
+                write_all(baseline_level)
+                write_all(" runs on it\n")
                 exit_group(refused_status)
             end check_level
         else
@@ -1717,6 +1719,16 @@ fixed if compiler.os == linux then
     --  build of one program end alike on one machine.
     refused_status: i32 = 127
 
+    --  The family's baseline, which the refusal names as the build a
+    --  processor without the level runs (D5156).
+    fixed if compiler.arch == x86_64 then
+        baseline_level: []u8 = "x86-64-v1"
+    elsif compiler.arch == arm64 then
+        baseline_level: []u8 = "armv8-a"
+    else
+        baseline_level: []u8 = "rv64gc"
+    end if
+
     write_all: (text: []u8) -> none =
         mut sent: usize = 0
         while sent < lenof text do
@@ -1736,7 +1748,9 @@ fixed if compiler.os == linux then
         write_all(level())
         write_all(", and the processor lacks ")
         write_all(missing)
-        write_all("\n")
+        write_all("; a build with --level=")
+        write_all(baseline_level)
+        write_all(" runs on it\n")
         exit_group(refused_status)
     end hold_level
 

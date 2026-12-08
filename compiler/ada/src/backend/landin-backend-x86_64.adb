@@ -852,6 +852,10 @@ package body Landin.Backend.X86_64 is
         (if Hosted_Entry = Landin.IR.No_Item then Landin.IR.No_Item
          else Landin.Backend.Entry_Point.Argument_Initializer
            (Of_Unit, Names));
+      --  The library's level check the hosted entry calls first (D5155).
+      Level_Check : constant Landin.IR.Item_Id :=
+        (if Hosted_Entry = Landin.IR.No_Item then Landin.IR.No_Item
+         else Landin.Backend.Entry_Point.Level_Check (Of_Unit, Names));
       --  On the heap, as every table with an entry for each item is: in
       --  this frame they grow with the program until its stack is spent,
       --  which ends the build as the host exhausted.
@@ -9668,6 +9672,21 @@ package body Landin.Backend.X86_64 is
          --  body code can clobber argc, argv and envp in rdi, rsi and rdx.
          --  C-owned startup calls the same initializer explicitly; ordinary
          --  exports and callbacks never do.
+         --  D5155: the level check runs before anything the level could
+         --  have reached, the initializer among it.  argc, argv and envp
+         --  are kept on the frame across it; four words keep the stack as
+         --  aligned as the frame pointer's push left it.
+         if Item = Hosted_Entry and then Level_Check /= Landin.IR.No_Item then
+            Emit ("pushq %rdi");
+            Emit ("pushq %rsi");
+            Emit ("pushq %rdx");
+            Emit ("subq $8, %rsp");
+            Emit ("call " & Symbol (Level_Check));
+            Emit ("addq $8, %rsp");
+            Emit ("popq %rdx");
+            Emit ("popq %rsi");
+            Emit ("popq %rdi");
+         end if;
          if Item = Hosted_Entry and then Initializer /= Landin.IR.No_Item then
             Emit ("call " & Symbol (Initializer));
          end if;

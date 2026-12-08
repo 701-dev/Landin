@@ -2569,6 +2569,10 @@ package body Landin.Backend.Arm64 is
         (if Hosted_Entry = Landin.IR.No_Item then Landin.IR.No_Item
          else Landin.Backend.Entry_Point.Argument_Initializer
            (Of_Unit, Names));
+      --  The library's level check the hosted entry calls first (D5155).
+      Level_Check : constant Landin.IR.Item_Id :=
+        (if Hosted_Entry = Landin.IR.No_Item then Landin.IR.No_Item
+         else Landin.Backend.Entry_Point.Level_Check (Of_Unit, Names));
       --  On the heap, as every table with an entry for each item is: in
       --  this frame they grow with the program until its stack is spent,
       --  which ends the build as the host exhausted.
@@ -8310,6 +8314,15 @@ package body Landin.Backend.Arm64 is
          Open_Frame_Record (Symbol (Item));
          --  The library's initializer receives main's incoming argc, argv
          --  and envp in w0, x1 and x2 before the body can clobber them.
+         --  D5155: the level check runs first, w0, x1 and x2 kept on the
+         --  stack across it for the initializer.
+         if Item = Hosted_Entry and then Level_Check /= Landin.IR.No_Item then
+            Emit ("stp x0, x1, [sp, #-32]!");
+            Emit ("str x2, [sp, #16]");
+            Emit ("bl " & Symbol (Level_Check));
+            Emit ("ldr x2, [sp, #16]");
+            Emit ("ldp x0, x1, [sp], #32");
+         end if;
          if Item = Hosted_Entry and then Initializer /= Landin.IR.No_Item then
             Emit ("bl " & Symbol (Initializer));
          end if;
