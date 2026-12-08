@@ -32,8 +32,12 @@ runs_count: usize = 140
 
 --  Which runs a target makes: every one on a hosted target, and every
 --  fourth run from the first on the firmware lanes, whose emulators
---  give a fixture 20 seconds, as the dense-lapack fixtures stride.
-fixed if compiler.os == freestanding then
+--  give a fixture 20 seconds, as the dense-lapack fixtures stride; every
+--  seventh on Xtensa, whose `f64` and fused multiply-adds are software,
+--  seven being prime to the four methods of a problem.
+fixed if compiler.arch == xtensa then
+    stride: usize = 7
+elsif compiler.os == freestanding then
     stride: usize = 4
 else
     stride: usize = 1

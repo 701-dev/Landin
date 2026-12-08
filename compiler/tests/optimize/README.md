@@ -152,9 +152,11 @@ them. The Cortex-M7 lane makes every run but `optimize-differences`'s,
 of which it makes every fourth from the first within the session's 20
 seconds; the Xtensa lanes, whose processors compute `f64` in software,
 make every second run of `optimize-quasi-newton`, every third of
-`optimize-narrow`, every fourth of each `optimize-conjugate-*` and of
-`optimize-differences`, the fourteen of the `optimize-nelder-mead-*` recorded at
-1000 evaluations or fewer, and every run of the rest. The fixtures
+`optimize-narrow` and of `optimize-least-squares`, every fourth of each
+`optimize-conjugate-*`, every seventh of `optimize-differences`, the
+fourteen of the `optimize-nelder-mead-*` recorded at 1000 evaluations or
+fewer, and every run of the rest; their fused multiply-adds are software
+too. The fixtures
 past Cortex-M0's 32 KiB, all but `library-shared-optimize`, record their
 sizes there as image limits.
 

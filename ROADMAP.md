@@ -9004,7 +9004,9 @@ and their bits to one record, the same at the baseline, `x86-64-v3`, with
 `library_kernels` false and on arm64 and RV64; `measure-library-linalg`'s
 output and `optimize-differences`', `-equations`', `-least-squares`',
 `-narrow`'s and `-quasi-newton`'s counts, ends and reaches are recorded again once, the same on every target
-measured, with compiler/tests/optimize/README.md's tables.
+measured, with compiler/tests/optimize/README.md's tables;
+`optimize-differences` and `-least-squares` run every seventh and every
+third run on Xtensa, where the software `fma` took them past 20 seconds.
 `runtime/library-shared-dense` at none/off and `runtime/math-fma-each`
 exceed Cortex-M0's 32 KiB, since the product's software `fma` there links
 libgcc's soft double, and record it as image limits. Rows `SR-3050` and

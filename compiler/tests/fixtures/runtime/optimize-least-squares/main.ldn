@@ -29,8 +29,15 @@ end wide_fit
 
 runs_count: usize = 70
 
---  Every target makes every run.
-stride: usize = 1
+--  Which runs a target makes: every one, but every third from the first
+--  on Xtensa, whose `f64` and fused multiply-adds are software and whose
+--  emulator gives a fixture 20 seconds, three being prime to the two
+--  methods of a problem.
+fixed if compiler.arch == xtensa then
+    stride: usize = 3
+else
+    stride: usize = 1
+end if
 
 --  Each run's problem, method and derivatives: 0 given, 1 forward and 2
 --  central differences.  The methods are Gauss–Newton's and Levenberg
