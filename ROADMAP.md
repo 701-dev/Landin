@@ -3227,7 +3227,7 @@ the gates.
 
 ### R16.73 — A float's bits, a fused product, a square root and a wide shift in their instructions
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 The backend parts of `SR-2756` that R16.66 left, planned on the
@@ -3262,6 +3262,35 @@ and `i64` product decided from its partial products with no division, a
 runtime fixture trapping on each overflowing case, signed and unsigned,
 and the q31 sine's and fourier-q31's Cortex-M instruction counts with `*`
 and with `*%` before and after; no other combination over its own.
+
+Done: `compiler.fused_multiply_add` is the float unit's fused multiply-add
+where the target and level have it, refused elsewhere with L0700, and
+`core/math`'s `fma` uses it in place of its assembly blocks (D5140), so on
+the hosted targets `math.fma` is one `vfmadd231`, `fmadd` or `fmadd.d`
+copied into its caller; `math.sqrt` already was (D3195). On Cortex-M,
+whose firmware is never inlined, `vfma` and `vsqrt` stand inline in
+`fma_f64` and `sqrt_f64`. A float's bits read through its own address are
+`Bit_Cast` at `size` and `speed` on x86-64, arm64 and RV64, one `movq`,
+`fmov` or `fmv` with no address, check or store (D5141). RISC-V shifts by
+a constant count with immediates, one instruction on RV64 and one to four
+on RV32 (D5150), and Cortex-M decides a checked 64-bit product from its
+partial products with no division (D5153). `runtime/math-fma-edges-f64`
+and `runtime/math-fma-sqrt-edges` hold `fma` and `sqrt` to their bits at signed zeros,
+infinities, NaNs, single rounding, overflow and subnormals on every hosted
+target, at `x86-64-v3` too, and on Cortex-M0, M33 and M7 at every corpus
+profile; `runtime/constant-wide-shifts` shifts by every count 0 to 63;
+nine `runtime/checked-*-traps` fixtures trap one overflow class each,
+signed and unsigned, and `runtime/checked-wide-products-at-the-edges`
+holds products at the edges. On the arm64 workstation's Cortex-X925 cores at `speed`,
+`library-numbers` fell from 157.5 M cycles to 149.9 M (-4.8%) and 642.4 M
+instructions to 577.7 M (-10.1%), `n-body` unchanged; RV64's instructions
+fell 4.2% at `speed`, and RV32's `.text` 8.1% at `size`. Cortex-M's
+fourier-q31 at `none/off` fell from 5,384,891 instructions to 5,144,104
+on `armv6-m` (-4.5%) and 4,575,316 to 4,537,434 on `armv7-m`, `*%`
+5,177,676 to 5,094,732 and 4,522,866 to 4,512,882; at `size` and `speed`
+its checks are already proved away, so `*` and `*%` count alike, and the
+library's q31 sine has no 64-bit product. `SR-2756` keeps its library
+parts, open.
 
 ### The continuous items
 

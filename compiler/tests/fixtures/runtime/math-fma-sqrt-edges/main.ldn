@@ -1,18 +1,34 @@
---  core/math's fma and sqrt of f32 at the edges IEEE 754 defines, bit
---  for bit: signed zeros, infinities, NaNs, a product rounded once where
---  rounding it twice gives zero, a sum that stays finite where the
---  product alone overflows, and results below the normal range.  Each row holds the
---  operands' bits and the result's, and a result of all ones stands for
---  any NaN.  The float unit's instruction gives them where the target and
---  level have one (D3195, D5140), and the routines from the bits
---  elsewhere (D2551).  The bits are read through each float's address,
---  which size and speed select as one move between register banks on
---  x86-64, arm64 and RV64 (D5141).  The rows are module variables, so
---  nothing folds.  The program exits 42 when every row agrees, and
---  otherwise with the first row that did not: from 1 for fma and 41 for
---  sqrt.  math-fma-sqrt-edges-f64 holds the same rows at f64, apart so that
---  each fits Cortex-M0's flash at none.
+--  core/math's fma of f32 and sqrt of f64 and f32 at the edges IEEE 754
+--  defines, bit for bit: signed zeros, infinities, NaNs, a product
+--  rounded once where rounding it twice gives zero, a sum that stays
+--  finite where the product alone overflows, and results below the normal
+--  range.  Each row holds the operands' bits and the result's, and a
+--  result of all ones stands for any NaN.  The float unit's instruction
+--  gives them where the target and level have one (D3195, D5140), and the
+--  routines from the bits elsewhere (D2551).  The bits are read through
+--  each float's address, which size and speed select as one move between
+--  register banks on x86-64, arm64 and RV64 (D5141).  The rows are module
+--  variables, so nothing folds.  The program exits 42 when every row
+--  agrees, and otherwise with the first row that did not: from 1 for fma,
+--  41 for f64's sqrt and 61 for f32's.  math-fma-edges-f64 holds f64's
+--  fma, apart so that each fits a 32 KiB firmware image at none.
 import core/math
+
+bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end bits_64
+
+from_64: (bits: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr bits))
+    x = view.val
+end from_64
+
+agrees_64: (got: u64, wanted: u64) -> (yes: bool) =
+    yes = if wanted == 0xffffffffffffffff
+          then (got >> 52) & 0x7ff == 0x7ff and got << 12 <> 0
+          else got == wanted end if
+end agrees_64
 
 bits_32: (x: f32) -> (bits: u32) =
     view: ptr u32 = ptr(usize(addr x))
@@ -48,7 +64,18 @@ mut fma_32: [60]u32 = [
     0x1a000000, 0x1a800000, 0x00000000, 0x00000001,
     0x40000000, 0x40400000, 0x3f800000, 0x40e00000]
 
---  x and its square root.
+--  x and its square root, at f64 and at f32.
+mut sqrt_64: [20]u64 = [
+    0x8000000000000000, 0x8000000000000000,
+    0x0000000000000000, 0x0000000000000000,
+    0x7ff0000000000000, 0x7ff0000000000000,
+    0xfff0000000000000, 0xffffffffffffffff,
+    0xbff0000000000000, 0xffffffffffffffff,
+    0x7ff8000000000000, 0xffffffffffffffff,
+    0x4010000000000000, 0x4000000000000000,
+    0x4000000000000000, 0x3ff6a09e667f3bcd,
+    0x0000000000000001, 0x1e60000000000000,
+    0x7fefffffffffffff, 0x5fefffffffffffff]
 
 mut sqrt_32: [20]u32 = [
     0x80000000, 0x80000000,
@@ -75,10 +102,18 @@ public main: () -> (code: i32) =
         end if
     end for
     for row in first..<10 do
+        x := from_64(sqrt_64[2 * row])
+        if not agrees_64(bits_64(math.sqrt(item: f64, x: x)),
+                         sqrt_64[2 * row + 1]) then
+            code = i32(row) + 41
+            return
+        end if
+    end for
+    for row in first..<10 do
         x := from_32(sqrt_32[2 * row])
         if not agrees_32(bits_32(math.sqrt(item: f32, x: x)),
                          sqrt_32[2 * row + 1]) then
-            code = i32(row) + 41
+            code = i32(row) + 61
             return
         end if
     end for

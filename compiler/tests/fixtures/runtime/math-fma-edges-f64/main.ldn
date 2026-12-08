@@ -1,17 +1,17 @@
---  core/math's fma and sqrt of f64 at the edges IEEE 754 defines, bit
---  for bit: signed zeros, infinities, NaNs, a product rounded once where
---  rounding it twice gives zero, a sum that stays finite where the
---  product alone overflows, and results below the normal range.  Each row holds the
+--  core/math's fma of f64 at the edges IEEE 754 defines, bit for bit:
+--  signed zeros, infinities, NaNs, a product rounded once where rounding
+--  it twice gives zero, a sum that stays finite where the product alone
+--  overflows, and results below the normal range.  Each row holds the
 --  operands' bits and the result's, and a result of all ones stands for
 --  any NaN.  The float unit's instruction gives them where the target and
---  level have one (D3195, D5140), and the routines from the bits
---  elsewhere (D2551).  The bits are read through each float's address,
---  which size and speed select as one move between register banks on
---  x86-64, arm64 and RV64 (D5141).  The rows are module variables, so
---  nothing folds.  The program exits 42 when every row agrees, and
---  otherwise with the first row that did not: from 1 for fma and 41 for
---  sqrt.  math-fma-sqrt-edges-f32 holds the same rows at f32, apart so that
---  each fits Cortex-M0's flash at none.
+--  level have one (D5140), and the routine from the bits elsewhere
+--  (D2551).  The bits are read through each float's address, which size
+--  and speed select as one move between register banks on x86-64, arm64
+--  and RV64 (D5141).  The rows are module variables, so nothing folds.
+--  The program exits 42 when every row agrees, and otherwise with the
+--  first row that did not, from 1.  math-fma-sqrt-edges holds f32's fma
+--  and both widths' square roots, apart so that each fits a 32 KiB
+--  firmware image at none.
 import core/math
 
 bits_64: (x: f64) -> (bits: u64) =
@@ -48,19 +48,6 @@ mut fma_64: [60]u64 = [
     0x1e60000000000000, 0x1e60000000000000, 0x0000000000000000, 0x0000000000000001,
     0x4000000000000000, 0x4008000000000000, 0x3ff0000000000000, 0x401c000000000000]
 
---  x and its square root.
-mut sqrt_64: [20]u64 = [
-    0x8000000000000000, 0x8000000000000000,
-    0x0000000000000000, 0x0000000000000000,
-    0x7ff0000000000000, 0x7ff0000000000000,
-    0xfff0000000000000, 0xffffffffffffffff,
-    0xbff0000000000000, 0xffffffffffffffff,
-    0x7ff8000000000000, 0xffffffffffffffff,
-    0x4010000000000000, 0x4000000000000000,
-    0x4000000000000000, 0x3ff6a09e667f3bcd,
-    0x0000000000000001, 0x1e60000000000000,
-    0x7fefffffffffffff, 0x5fefffffffffffff]
-
 public main: () -> (code: i32) =
     first: usize = 0
     for row in first..<15 do
@@ -70,14 +57,6 @@ public main: () -> (code: i32) =
         if not agrees_64(bits_64(math.fma(item: f64, x: x, y: y, z: z)),
                          fma_64[4 * row + 3]) then
             code = i32(row) + 1
-            return
-        end if
-    end for
-    for row in first..<10 do
-        x := from_64(sqrt_64[2 * row])
-        if not agrees_64(bits_64(math.sqrt(item: f64, x: x)),
-                         sqrt_64[2 * row + 1]) then
-            code = i32(row) + 41
             return
         end if
     end for

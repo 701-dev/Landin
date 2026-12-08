@@ -5150,10 +5150,10 @@
     "runtime/math-fma-f64": {
       "mode": "execute"
     },
-    "runtime/math-fma-sqrt-edges-f32": {
+    "runtime/math-fma-sqrt-edges": {
       "mode": "execute"
     },
-    "runtime/math-fma-sqrt-edges-f64": {
+    "runtime/math-fma-edges-f64": {
       "mode": "execute"
     },
     "runtime/math-gamma": {

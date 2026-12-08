@@ -21429,8 +21429,8 @@ given one, as `f64(2.0)`, and an integer is converted.
 D3195 declined for the same reason; and the builtin on every target,
 which would put `core/math`'s 128-bit routine into the compiler.
 
-**Pinned by** `runtime/math-fma-sqrt-edges-f64` and
-`runtime/math-fma-sqrt-edges-f32` at every profile on every hosted target,
+**Pinned by** `runtime/math-fma-edges-f64` and
+`runtime/math-fma-sqrt-edges` at every profile on every hosted target,
 at `x86-64-v3` as well, and on Cortex-M0, M33 and M7;
 `runtime/math-fma-f64`, `runtime/math-fma-f32`;
 `negative/fused-multiply-add-below-x86-64-v3`; `x86 opt/fused products
@@ -29875,7 +29875,7 @@ width or of a signed integer, which no site of `core` reads.
 **Pinned by** `ir opt/bit casts`, which also holds a view read twice, a
 narrower read, `none` and Cortex-M to the load; `x86 opt/fused products
 and bits`; `arm64 selection/fused products and bits`; and
-`runtime/math-fma-sqrt-edges-f64` and `-f32`, which read every result's
+`runtime/math-fma-edges-f64` and `runtime/math-fma-sqrt-edges`, which read every result's
 bits so.
 
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
