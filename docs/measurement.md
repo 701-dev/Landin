@@ -444,7 +444,7 @@ stands out of the setup's noise and then sized so that a run takes about
 0.3 s, and both sides run the same R (D4058); `--reps R` fixes R instead,
 so that a tree before a change and the tree after it are timed at one R.
 `--level LEVEL` builds the Landin programs at a CPU feature level rather
-than refine's baseline, and `--option NAME=VALUE` overrides a build option
+than refine's default, and `--option NAME=VALUE` overrides a build option
 for them, `library_kernels=false` for the library's ordinary code without
 the forms it writes for the level (D4980); both are recorded in the run's
 `results.json` and named in its report, so a level's gain is measured as

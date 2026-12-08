@@ -4120,6 +4120,12 @@
         }
       }
     },
+    "runtime/freebsd-level-check": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/function-typed-module-binding-names-a-function": {
       "mode": "execute"
     },
@@ -5138,6 +5144,9 @@
     "runtime/math-floor": {
       "mode": "execute"
     },
+    "runtime/math-fma-edges-f64": {
+      "mode": "execute"
+    },
     "runtime/math-fma-f32": {
       "mode": "execute"
     },
@@ -5145,9 +5154,6 @@
       "mode": "execute"
     },
     "runtime/math-fma-sqrt-edges-f32": {
-      "mode": "execute"
-    },
-    "runtime/math-fma-edges-f64": {
       "mode": "execute"
     },
     "runtime/math-gamma": {

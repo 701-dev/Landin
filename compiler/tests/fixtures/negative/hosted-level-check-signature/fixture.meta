@@ -1,0 +1,9 @@
+class: negative
+summary: D5155 beside a hosted entry the level check takes nothing and returns nothing, because main calls it before it has anything to give; on FreeBSD x86-64 the name is platform/libc/entry's, which every program links, so it is held on Linux
+program: program.ldn
+codes: L0347
+constructs: 0780, 1610, 1650, 1975
+targets: linux-x86-64, linux-arm64
+args: ../tests/fixtures/negative/hosted-level-check-signature/program.ldn
+expect: expected.txt
+status: 1

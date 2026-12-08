@@ -62,7 +62,7 @@ def described_targets(text=None):
 TARGETS = described_targets()
 
 #  Each target's CPU feature levels (D255), as `Landin.Targets.Levels`
-#  spells them; the first is the default.  A lane runs only its own
+#  spells them; the first is the family's baseline.  A lane runs only its own
 #  family's, so a fixture naming an arm64 level is never built at it on
 #  RV64.  `fixture-meta.cases` holds both readers to the same selection.
 FAMILIES = {
@@ -83,6 +83,10 @@ FAMILY_OF = {
     "cortex-m0": "m-profile", "rv32": "rv32", "synthetic-32": "none",
     "xtensa": "xtensa",
 }
+#  The level a build assumes when it names none: each family's baseline,
+#  but x86-64's, which is x86-64-v3 (D5154).
+DEFAULT_LEVELS = {family: ("x86-64-v3" if family == "x86-64" else levels[0])
+                  for family, levels in FAMILIES.items() if levels}
 PRODUCT_LEVELS = frozenset(level for levels in FAMILIES.values()
                            for level in levels)
 

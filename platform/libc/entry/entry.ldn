@@ -1,0 +1,61 @@
+--  What refine's hosted entry calls before anything else on a system whose
+--  C runtime starts the program, where no entry of Landin's own can hold
+--  the processor to the executable's CPU feature level first (D5155):
+--  FreeBSD x86-64, whose loader reads no level note either.  Above the
+--  family's baseline, x86-64-v3 the default among them, a processor
+--  without a feature of the level gets the line a static Linux
+--  executable's entry writes (D284, D5156), and the process ends with
+--  status 127.  At the baseline, and on every other system, the module
+--  declares nothing.
+--
+--  refine links this module into every FreeBSD program, so it declares no
+--  C symbol a program might declare otherwise: it writes and exits by
+--  FreeBSD's own system calls, `write` (4) and `exit` (1).  It keeps no
+--  text in a local, whose copy through memory the level writes in a VEX
+--  form a processor without AVX does not have (D5157).
+
+import platform/x86_64
+
+fixed if compiler.os == freebsd then
+    fixed if compiler.arch == x86_64 then
+        --  Every level above the family's baseline has POPCNT (D255).
+        fixed if compiler.feature.popcnt then
+            --- Hold the processor to the executable's level, or say which
+            --- feature it lacks on standard error and end the process with
+            --- status 127.  refine's hosted entry calls it before anything
+            --- else; a program has no reason to.
+            public extern(c) link(symbol: "_landin_host_check_level") check_level:
+                () -> none =
+                return when lenof x86_64.missing_feature(
+                    x86_64.read_cpu_words()) == 0
+                refuse("landin: this executable needs ")
+                refuse(x86_64.level())
+                refuse(", and the processor lacks ")
+                refuse(x86_64.missing_feature(x86_64.read_cpu_words()))
+                refuse("; a build with --level=x86-64-v1 runs on it\n")
+                _ = assembler.block("syscall", inout n: i64 at rax = 1,
+                                    in p: i64 at rdi = 127,
+                                    out _ at rcx, out _ at r11)
+                compiler.unreachable()
+            end check_level
+
+            --  Write `text` to standard error, as far as it goes: FreeBSD's
+            --  `write` system call sets the carry flag and leaves the error
+            --  number in rax on a failure, which this reads as nothing
+            --  written.
+            refuse: (text: []u8) -> none =
+                mut sent: usize = 0
+                while sent < lenof text do
+                    put: i64 = assembler.block("syscall",
+                                               inout n: i64 at rax = 4,
+                                               in p: i64 at rdi = 2,
+                                               in q: i64 at rsi = i64(usize(addr text[0]) + sent),
+                                               in r: i64 at rdx = i64(lenof text - sent),
+                                               out _ at rcx, out _ at r11)
+                    return when put <= 0 or put > i64(lenof text - sent)
+                    sent += usize(put)
+                end while
+            end refuse
+        end if
+    end if
+end if

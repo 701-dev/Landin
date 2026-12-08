@@ -844,7 +844,7 @@ package body Landin.Tests.Optimization_Driver_Suite is
          "annotated IR emits: " & US.To_String (Result.Report));
       Landin.Testing.Check
         (Item, Has (Host.Written ("a.ir"),
-                   "request target=linux-x86-64 level=x86-64-v1"
+                   "request target=linux-x86-64 level=x86-64-v3"
                    & " optimize=none specialize=off" & ASCII.LF),
          "saved annotated IR identifies request settings");
       Landin.Testing.Check

@@ -620,7 +620,8 @@ class ParserTransportTests(unittest.TestCase):
             process.wait.return_value = 42
 
             def spawn(args, **_kwargs):
-                self.assertEqual(args, ["qemu", "-g", str(path / "gdb.sock"),
+                self.assertEqual(args, ["qemu", *CHECK.LANE["cpu"], "-g",
+                                        str(path / "gdb.sock"),
                                         "/parser", "/input"])
                 (path / "gdb.sock").touch()
                 return process

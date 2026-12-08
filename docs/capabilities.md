@@ -246,14 +246,18 @@ paragraph of `tour.md` or `spec.md`; `refine explain D542` prints either.
 ### CPU feature levels
 
 A build assumes a level of its target's family, selected with `--level=`,
-each defaulting to what the backend always emitted. A level the target's
-family does not have is refused with the levels it does have.
+each defaulting to what the backend always emitted, but x86-64's, which
+defaults to `x86-64-v3`: AVX2, 32-byte vectors and fused multiply-add.
+`--level=x86-64-v1` builds for any x86-64 processor, and a default build
+on a processor without the level is refused before `main` with a line
+naming that option. A level the target's family does not have is refused
+with the levels it does have.
 `refine targets` lists them, and [the target contracts](targets.md) say
 what each selects.
 
 | family | levels |
 | --- | --- |
-| x86-64 | `x86-64-v1` to `x86-64-v4` |
+| x86-64 | `x86-64-v3` default; `x86-64-v1` baseline, `x86-64-v2`, `x86-64-v4` |
 | arm64 | `armv8-a`, `armv8.1-a` |
 | M profile | `armv6-m`, `armv7-m`, `armv7e-m`, `armv8-m.main` |
 | RV64 | `rv64gc` baseline; `rv64gc_zba` and `rv64gc_xtheadba` add independent address-generation extensions, and `rv64gc_zba_xtheadba` selects both |

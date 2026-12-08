@@ -32,6 +32,12 @@ package body Landin.Tests.Driver_Suite is
      (Ada.Strings.Fixed.Index (Text, Needle) > 0);
 
    LF : constant Character := Character'Val (10);
+
+   --  What a link at x86-64's default level, x86-64-v3, ends with (D5154).
+   X86_Default_Link : constant String :=
+     "-Wa,-march=generic64+cx16+lahf_sahf+popcnt+sse3+ssse3+sse4.1"
+     & "+sse4.2+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe+xsave" & LF
+     & "-Wl,-z,x86-64-v3" & LF;
    HT : constant Character := Character'Val (9);
    CR : constant Character := Character'Val (13);
 
@@ -1712,8 +1718,8 @@ package body Landin.Tests.Driver_Suite is
       Twice : Landin.Platform.Path_List := Arguments_Of ("--level=x86-64-v2");
       Cortex : Landin.Platform.Path_List := Arguments_Of ("--level=armv7-m");
       Plain : constant String := Linked ("");
-      Named : constant String := Linked ("x86-64-v1");
-      Third : constant String := Linked ("x86-64-v3");
+      Named : constant String := Linked ("x86-64-v3");
+      Baseline : constant String := Linked ("x86-64-v1");
    begin
       Landin.Testing.Check_Equal
         (Item, Foreign.Status, Landin.Driver.Status_Reported,
@@ -1746,24 +1752,24 @@ package body Landin.Tests.Driver_Suite is
          Landin.Driver.Status_Success,
          "a level is read in the family the target selected");
 
+      --  D5154: x86-64's default is x86-64-v3, which carries its note
+      --  as any level above the baseline does.
       Landin.Testing.Check_Equal
         (Item, Plain, Named,
          "naming the default level is building without one");
       Landin.Testing.Check
-        (Item, Contains (Plain, " -Wa,-march=generic64 ")
-           and then not Contains (Plain, "-z,x86-64"),
-         "the baseline holds the assembler to itself and marks nothing");
-      Landin.Testing.Check
-        (Item, Contains (Plain, """level"":""x86-64-v1"""),
-         "the build report names the default level");
-      Landin.Testing.Check
         (Item, Contains
-           (Third, "-Wa,-march=generic64+cx16+lahf_sahf+popcnt+sse3+ssse3"
+           (Plain, "-Wa,-march=generic64+cx16+lahf_sahf+popcnt+sse3+ssse3"
               & "+sse4.1+sse4.2+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe"
               & "+xsave ")
-           and then Contains (Third, " -Wl,-z,x86-64-v3 ")
-           and then Contains (Third, """level"":""x86-64-v3"""),
-         "a selected level reaches the assembler, linker and report");
+           and then Contains (Plain, " -Wl,-z,x86-64-v3 ")
+           and then Contains (Plain, """level"":""x86-64-v3"""),
+         "the default level reaches the assembler, linker and report");
+      Landin.Testing.Check
+        (Item, Contains (Baseline, " -Wa,-march=generic64 ")
+           and then not Contains (Baseline, "-z,x86-64")
+           and then Contains (Baseline, """level"":""x86-64-v1"""),
+         "the baseline holds the assembler to itself and marks nothing");
    end A_Level_Is_Selected_Within_Its_Family;
 
    --  D660 and D671: rv32 is selected by name, reads its own levels and
@@ -3302,7 +3308,7 @@ package body Landin.Tests.Driver_Suite is
             Absolute_Output (Host, Tools.Call_At (1)) & ".s" & LF & "-o" & LF
             & Output_Path (Tools.Call_At (1)) & LF
             & "-Wl,--gc-sections" & LF
-            & "-Wa,-march=generic64" & LF,
+            & X86_Default_Link,
             "and is handed the assembly it wrote, the output asked for and"
             & " the level it assumes");
          Landin.Testing.Check
@@ -3358,7 +3364,7 @@ package body Landin.Tests.Driver_Suite is
             Absolute_Output (Host, Tools.Call_At (1)) & ".s" & LF & "-o" & LF
             & Output_Path (Tools.Call_At (1)) & LF & "-fuse-ld=mold" & LF
             & "-Wl,--gc-sections" & LF
-            & "-Wa,-march=generic64" & LF,
+            & X86_Default_Link,
             "and the linker rides through as one more argument");
          Landin.Testing.Check_Equal
            (Item, Landin.Platform.Joined (Tools.Call_At (1).Environment), "",
@@ -3456,7 +3462,7 @@ package body Landin.Tests.Driver_Suite is
                & "-o" & LF
                & Output_Path (Tools.Call_At (1)) & LF
                & "-Wl,--gc-sections" & LF
-               & "-Wa,-march=generic64" & LF,
+               & X86_Default_Link,
                "the driver links the assembly alone, entered at"
                & " _landin_start");
             --  D4680: and tells a Nix linker wrapper it needs no run path.

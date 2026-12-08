@@ -4498,7 +4498,10 @@ which links no C runtime, or on firmware. A
 library calls the C library only where this fact says it is there.
 
 **CPU features.** A build assumes a CPU feature level. You choose it with
-`--level=`, and it defaults to the oldest processor of the architecture.
+`--level=`, and it defaults to the oldest processor of the architecture,
+except on x86-64: there it defaults to `x86-64-v3`, the processors with
+AVX2 and fused multiply-add that Intel and AMD have sold since 2015, and
+`--level=x86-64-v1` builds for any x86-64 processor.
 `compiler.feature.NAME` asks about one feature, such as `bmi2` on x86-64,
 `lse` on arm64, `idiv` on the M profile or `xtheadba` on RV64. A feature
 of another architecture is simply false, so you need no `compiler.arch`

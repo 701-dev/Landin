@@ -2497,14 +2497,14 @@ package body Landin.Diagnostics.Explanations is
                "`compiler.fused_multiply_add(x, y, z)` is the float unit"
                & "'s fused multiply-add instruction (D5140), and this targ"
                & "et has none for operands of this width at the level comp"
-               & "iled for. x86-64 has it from `--level=x86-64-v3`; Cortex"
-               & "-M0, RV32 and Xtensa have none, and a Cortex-M float uni"
-               & "t without double precision has none for an `f64`. Call `"
-               & "math.fma` from `core/math` instead: it uses the instruct"
-               & "ion where there is one and computes the same correctly r"
-               & "ounded result where there is not. Otherwise, compile for"
-               & " a target and level whose float unit has the instruction"
-               & ".");
+               & "iled for. x86-64 has it from `x86-64-v3`, its default, a"
+               & "nd not at `--level=x86-64-v1` or `x86-64-v2`; Cortex-M0,"
+               & " RV32 and Xtensa have none, and a Cortex-M float unit wi"
+               & "thout double precision has none for an `f64`. Call `math"
+               & ".fma` from `core/math` instead: it uses the instruction "
+               & "where there is one and computes the same correctly round"
+               & "ed result where there is not. Otherwise, compile for a t"
+               & "arget and level whose float unit has the instruction.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3709,7 +3709,7 @@ package body Landin.Diagnostics.Explanations is
                & "end seven"
                & LF,
             when Catalogue.Fused_Multiply_Add_Unavailable =>
-               "-- refine: --target=linux-x86-64"
+               "-- refine: --target=linux-x86-64 --level=x86-64-v1"
                & LF
                & "fused: (x: f64, y: f64, z: f64) -> (result: f64) ="
                & LF

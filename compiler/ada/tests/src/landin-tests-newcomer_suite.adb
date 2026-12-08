@@ -13,6 +13,12 @@ package body Landin.Tests.Newcomer_Suite is
 
    LF : constant Character := Character'Val (10);
 
+   --  What a link at x86-64's default level, x86-64-v3, ends with (D5154).
+   X86_Default_Link : constant String :=
+     "-Wa,-march=generic64+cx16+lahf_sahf+popcnt+sse3+ssse3+sse4.1"
+     & "+sse4.2+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe+xsave" & LF
+     & "-Wl,-z,x86-64-v3" & LF;
+
    function Contains (Text : String; Needle : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Needle) > 0);
 
@@ -404,7 +410,7 @@ package body Landin.Tests.Newcomer_Suite is
                & "/virtual/compile/hand.s" & LF & "-o" & LF
                & Tools.Call_At (1).Arguments.Element (7) & LF
                & "-Wl,--gc-sections" & LF
-               & "-Wa,-march=generic64" & LF,
+               & X86_Default_Link,
                "with the link a compiled program's static link has");
          end if;
          Landin.Testing.Check
