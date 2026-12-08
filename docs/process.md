@@ -570,7 +570,8 @@ a whole `check.py` and `run_logged.py` record the tree each run tested.
 corpus's recorded image limits from images built at every profile on
 every Cortex-M, RV32 and Xtensa place, without running the corpus: a
 stale limit and an image past its map with no limit, which the gate's
-firmware lanes fail. Each script's `--help` says the rest.
+firmware lanes fail, and the `cortex-m-programs` job's programs and
+board ports. Its `--help` says how a container's run stands in.
 
 **Heavy jobs take a slot.** A build or test run (every script that takes the
 build lock in `mode` scope, the developer wrappers among them), a

@@ -3,6 +3,7 @@
 
     python3 scripts/firmware_limits.py --base=REV [--all | --case NAME ...]
         [--refine PATH] [--tools DIR] [--output DIR] [--jobs N] [--keep] [--no-run]
+        [--fresh]
 
 The firmware lanes of the gate (`cortex-m-corpus`, `cortex-m-rv32`, the
 Xtensa lanes) fail a program that no longer fits where its row in
@@ -22,6 +23,19 @@ running the programs, and judges each recorded limit against them:
     against the row's `lanes` entry of `"mode": "limit"`;
   - Xtensa's esp32 and esp32s3 at the gate's `sim` memory profile,
     against the row's `targets.xtensa` limit.
+
+The `cortex-m-programs` job links programs a change moves on the
+constrained reference's map too, where nothing records a limit: its
+`freestanding` lane each library module's smallest consumer (a
+`runtime/library-shared-*` fixture) and the `core/mem` fixtures, its
+`devices`, `driver` and `counterpart` lanes their consumers, and its board
+step, as the `board-bundles` lane does, every board port for that
+board's map.  A change to the compiler, the library, the firmware harness
+or those programs' sources builds each of them at every profile the lane
+uses (PROGRAM_LANES, `programs.json`), and the board ports when what
+they are built from changed; an image that does not build there is a
+finding.  The job's other lanes link fixed probes, C or assembly no
+member moves.
 
 It says, as findings, each image that does not fit where its row records
 no limit (the lane would fail it), and each recorded limit every image
@@ -49,9 +63,26 @@ compile past its time limit on a loaded host).  Each image whose build
 failed, with its logs, is kept under `--output`, a new directory under
 the system's temporary one by default, beside `verdicts.json`, every
 image's verdict; `--keep` keeps every image, over ten gigabytes for a
-compiler change, and `--case NAME --keep` one fixture's.  `--refine` defaults to $LANDIN_REFINE, else the debug build
-`./scripts/dev-build.sh` makes; `--tools` to $LANDIN_CORTEX_TOOLS, else
+compiler change, and `--case NAME --keep` one fixture's.  `--refine`
+defaults to $LANDIN_REFINE, else the debug build `./scripts/dev-build.sh`
+makes; `--tools` to $LANDIN_CORTEX_TOOLS, else
 environments/cortex-m/setup.py's default.
+
+A host without the locked tools takes a run made elsewhere on the same
+tree: with `--base`, before it builds anything, it looks for a finished
+`run_logged.py` run of this script whose result names this working tree,
+under the items' runs and `box-runs/`, and whose change covers this one
+(`--all`, or a merge base that is this one's or an ancestor of it), and
+answers with that run's findings and exit status.  On the second host's
+container that is
+
+    boxctl send
+    RUN=$(boxctl run NAME 3600 -- python3 scripts/firmware_limits.py --base=COMMIT)
+    boxctl wait "$RUN"; boxctl fetch "$RUN"
+
+with COMMIT the merge base this host's `--base` names, since the
+container's own `origin/main` may be older; `--fresh` judges here
+instead.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -301,6 +332,133 @@ class Judge:
         return any(r.get("verdict") not in (None, "executed") for r in results)
 
 
+#  The lanes of the `cortex-m-programs` job that link a program a change
+#  to the library, the compiler or their own sources moves, on the
+#  constrained reference's 32 KiB map, where no limit is recorded: each
+#  one fails a program its map no longer holds.  The rest of that job
+#  links fixed probes, C or hand-written assembly a member does not move
+#  (cpu, peripheral, abi, memory, packed, packed-native, firmware,
+#  descriptions, and evidence, which relinks the driver's images).
+PROGRAM_LANES = ("freestanding", "devices", "driver", "counterpart")
+#  What moves those lanes' programs beside EVERY_IMAGE: their own sources
+#  and the fixtures the freestanding lane builds.
+PROGRAM_SOURCES = ("devices/", "compiler/tests/fixtures/runtime/library-shared-",
+                   "compiler/tests/fixtures/runtime/core-mem-")
+#  The board ports' build, the `board-bundles` lane's and a step of the
+#  programs job, linked for each board's own map.
+BOARD_SOURCES = ("environments/boards/", "compiler/tests/board/")
+LINK_OVERFLOW = re.compile(r"region `?(\w+)'? overflowed by (\d+) bytes"
+                           r"|(\w+) over by (\d+)")
+
+
+def programs_due(paths):
+    """The first of PATHS that moves the programs lanes' images, or None."""
+    return next((path for path in paths
+                 if path.startswith(EVERY_IMAGE + PROGRAM_SOURCES)), None)
+
+
+def boards_due(paths):
+    return next((path for path in paths
+                 if path.startswith(EVERY_IMAGE + BOARD_SOURCES + ("devices/",))), None)
+
+
+def overflow_said(out):
+    """The overflow lines a failed build's logs say, or ""."""
+    said = []
+    for log in sorted(Path(out).glob("*.log")):
+        for line in log.read_text(errors="replace").splitlines():
+            if LINK_OVERFLOW.search(line) and line.strip() not in said:
+                said.append(line.strip())
+    return "; ".join(said[:3])
+
+
+class ProgramLanes:
+    """Builds the programs lanes' images with each lane's own build, and
+    neither runs nor compares them."""
+
+    def __init__(self, refine, tools, output, keep=False):
+        sys.path.insert(0, str(ROOT / "environments/cortex-m"))
+        import counterpart  # noqa: E402 - each lane's own build
+        import devices  # noqa: E402
+        import driver  # noqa: E402
+        import freestanding  # noqa: E402
+        import packed_native  # noqa: E402
+        import run as cortex_run  # noqa: E402
+        self.lanes = {"freestanding": freestanding, "devices": devices, "driver": driver,
+                      "counterpart": counterpart}
+        self.profiles = packed_native.PROFILES
+        self.cortex_run = cortex_run
+        self.refine, self.tools, self.output, self.keep = refine, tools, output, keep
+
+    def work(self):
+        """(lane, program, optimize, specialize) for every image the lanes link."""
+        freestanding, devices = self.lanes["freestanding"], self.lanes["devices"]
+        names = {"freestanding": sorted(freestanding.programs()),
+                 "devices": ["images", "peripheral"],
+                 "driver": ["app", "protocol", "layout"],
+                 "counterpart": ["counterpart"]}
+        del devices
+        return [(lane, name, optimize, specialize) for lane in PROGRAM_LANES
+                for optimize, specialize in self.profiles for name in names[lane]]
+
+    def one(self, item):
+        lane, name, optimize, specialize = item
+        out = self.output / "programs" / ("%s--%s--%s-%s" % (lane, name, optimize, specialize))
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        module = self.lanes[lane]
+        run = self.cortex_run.Run(out, self.tools)
+        try:
+            if lane == "freestanding":
+                module.build(run, self.refine, module.programs()[name], optimize, specialize)
+            elif lane == "devices":
+                program = (module.DEVICES / "consumers" / name / "main.ldn").read_text()
+                module.build(run, self.refine, program, optimize, specialize)
+            elif lane == "driver":
+                module.build(run, self.refine, name, optimize, specialize)
+            else:
+                module.build(run, self.refine, optimize, specialize)
+        except Exception as error:  # noqa: BLE001 - the lane fails it, whatever it is
+            overflow = overflow_said(out)
+            return item + ("over" if overflow else "error",
+                           "%s (in %s)" % (overflow or str(error).splitlines()[0][:300], out))
+        if not self.keep:
+            shutil.rmtree(out, ignore_errors=True)
+        return item + ("fits", "")
+
+    def boards(self):
+        """The board ports' build, as the programs job runs it: a finding
+        per failed board, or none."""
+        out = self.output / "boards"
+        env = dict(os.environ)
+        env["PATH"] = ":".join([str(self.tools / "gcc-arm-eabi/bin"),
+                                str(self.tools / "gcc-riscv64-elf/bin"),
+                                str(self.tools / "xtensa-esp-elf/bin"), env.get("PATH", "")])
+        said = subprocess.run([sys.executable, str(ROOT / "environments/boards/build.py"),
+                               "--refine", str(self.refine), "--mode=both",
+                               "--records=report", "--output", str(out)],
+                              cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
+        (self.output / "boards.log").write_text(said.stdout)
+        if said.returncode == 0:
+            return []
+        lines = [line.strip() for line in said.stdout.splitlines()
+                 if LINK_OVERFLOW.search(line) or "FAILED" in line or "failed" in line]
+        return ["the board ports' build (cortex-m-programs and board-bundles) failed (exit %d):"
+                " %s; log %s" % (said.returncode, "; ".join(lines[:4]) or "see the log",
+                                 self.output / "boards.log")]
+
+
+def judge_programs(verdicts):
+    """Findings from the programs lanes' VERDICTS: any image that did not
+    build, since those lanes record no limit."""
+    return ["%s %s/%s on cortex-m-programs' %s lane: %s, which the lane fails (%s)"
+            % (name, optimize, specialize, lane,
+               "does not fit the reference's map" if state == "over" else "does not build",
+               what)
+            for lane, name, optimize, specialize, state, what in verdicts if state != "fits"]
+
+
 def flash_used(result):
     """The FLASH bytes a fitting verdict's sizes name, 0 when it names none."""
     found = re.search(r"FLASH (\d+)/", result[4])
@@ -358,6 +516,47 @@ def judge(rows, verdicts):
     return findings, notes, candidates, unjudged
 
 
+def earlier_run(since, every, cwd=ROOT, more=()):
+    """The exit status of a finished run of this script on the same tree,
+    after printing what it said, or None.  A run counts when its
+    `run_logged.py` result names this working tree, it judged something
+    (exit 0 or 1), and its change covered this one: `--all`, or a merge
+    base that is this one's or an ancestor of it.  A run on the second
+    host's container counts once `boxctl fetch RUN` copied it under
+    `box-runs/`, which is how a host without the locked tools takes it."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import local_selection  # noqa: E402 - the runs and their trees
+    tree = local_selection.working_tree(cwd)
+    if tree is None:
+        return None
+    for record in reversed(local_selection.run_records(cwd, more)):
+        command = record.get("command") or []
+        if (record["tree"] != tree or record.get("exit_status") not in (0, 1)
+                or not any(str(word).endswith("firmware_limits.py") for word in command)):
+            continue
+        log = Path(record["where"]).parent / "command.log"
+        try:
+            text = log.read_text(errors="replace")
+        except OSError:
+            continue
+        found = re.search(r"\(merge base ([0-9a-f]{12})\)", text)
+        covers = "--all" in command or (found and subprocess.run(
+            ["git", "merge-base", "--is-ancestor", found.group(1), since], cwd=cwd,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0)
+        if every and "--all" not in command or not covers:
+            continue
+        print("firmware limits: taken from the run in %s on this same tree (%s), which"
+              " judged %s; `--fresh` judges again here" % (
+                  Path(record["where"]).parent, tree[:12],
+                  "every executing row" if "--all" in command
+                  else "the change since merge base %s" % found.group(1)))
+        for line in text.splitlines():
+            if line.startswith(("firmware limits:", "  ", "note:")):
+                print(line)
+        return record["exit_status"]
+    return None
+
+
 def default_refine():
     built = subprocess.run(["./scripts/dev-build.sh"], cwd=ROOT, text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -396,6 +595,9 @@ def main(argv=None):
     parser.add_argument("--keep", action="store_true",
                         help="keep every image's directory, not only those whose build"
                              " failed")
+    parser.add_argument("--fresh", action="store_true",
+                        help="judge here even when a run on the same tree, such as the"
+                             " container's fetched under box-runs/, already did")
     parser.add_argument("--no-run", action="store_true",
                         help="call a limit every image fits stale without running it")
     args = parser.parse_args(argv)
@@ -414,10 +616,16 @@ def main(argv=None):
             parser.error("no corpus row for %s" % ", ".join(unknown))
         chosen = {name: "named" for name in args.case}
         scope = "the fixtures named"
-    if not chosen:
-        print("firmware limits: %s reaches no fixture's image and no recorded limit;"
-              " nothing to judge" % scope)
+    moved = programs_due(paths) if args.base else None
+    boarded = boards_due(paths) if args.base else None
+    if not (chosen or moved or boarded):
+        print("firmware limits: %s reaches no fixture's image, no recorded limit and no"
+              " program of the firmware lanes; nothing to judge" % scope)
         return 0
+    if args.base and not args.fresh:
+        taken = earlier_run(since, args.all)
+        if taken is not None:
+            return taken
     sys.path.insert(0, str(ROOT / "environments/cortex-m"))
     import setup  # noqa: E402 - the lanes' tools
     try:
@@ -441,6 +649,23 @@ def main(argv=None):
              " and ".join(XTENSA_CHIPS), XTENSA_MEMORY, output), flush=True)
     for name in sorted(chosen):
         print("  %s: %s" % (name, chosen[name]))
+    program_findings = []
+    if moved:
+        lanes = ProgramLanes(refine, tools, output.resolve(), args.keep)
+        programs = lanes.work()
+        print("firmware limits: %s changed, so the %d images of cortex-m-programs' %s lanes,"
+              " at every profile, are built too" % (moved, len(programs),
+                                                    ", ".join(PROGRAM_LANES)), flush=True)
+        with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            program_verdicts = list(pool.map(lanes.one, programs))
+        (output / "programs.json").write_text(json.dumps(
+            [dict(zip(("lane", "program", "optimize", "specialize", "verdict", "what"), one))
+             for one in program_verdicts], indent=2) + "\n")
+        program_findings = judge_programs(program_verdicts)
+    if boarded:
+        print("firmware limits: %s changed, so the board ports are built for their maps"
+              % boarded, flush=True)
+        program_findings += ProgramLanes(refine, tools, output.resolve(), args.keep).boards()
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         verdicts = list(pool.map(judge_.one, work))
     #  A build that timed out among many is built again among few.
@@ -456,6 +681,7 @@ def main(argv=None):
         [dict(zip(("fixture", "place", "level", "optimize", "specialize", "verdict", "what"),
                   one)) for one in verdicts], indent=2) + "\n")
     findings, notes, candidates, unjudged = judge(judge_.rows, verdicts)
+    findings = program_findings + findings
     for name, place, _, said in candidates:
         if args.no_run:
             findings.append(said + " unless it overruns its stack at run time; run it there:"
@@ -490,7 +716,9 @@ def main(argv=None):
     if unjudged:
         return 2
     print("firmware limits: every recorded limit holds and every image fits where no"
-          " limit is recorded, on %d images" % len(work))
+          " limit is recorded, on %d images%s" % (
+              len(work), "" if not moved else ", and every program of the firmware lanes"
+              " builds"))
     return 0
 
 

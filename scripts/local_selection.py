@@ -593,6 +593,8 @@ def check_table(table, known_suites):
 #  Where dev-test.sh keeps a record of each run, under the clone's common
 #  git directory, so every worktree of the clone sees every other's.
 RUNS = "landin-runs"
+#  Where `boxctl fetch` copies a container's run, in the checkout.
+FETCHED = "box-runs"
 #  Records older than this are dropped when a new one is written.
 RUNS_KEPT_DAYS = 14
 #  dev-test.sh options that run no test: such a run records nothing.
@@ -623,7 +625,10 @@ def working_tree(cwd=ROOT):
         if Path(index).exists():
             shutil.copy2(index, copy)
         env = dict(os.environ, GIT_INDEX_FILE=str(copy))
-        if subprocess.run(["git", "add", "-A"], cwd=cwd, env=env,
+        #  What `boxctl fetch` copies under box-runs/ is a run's record,
+        #  never part of the tree it tested.
+        if subprocess.run(["git", "add", "-A", "--", ".", ":(exclude)" + FETCHED], cwd=cwd,
+                          env=env,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             return None
         return git_text(cwd, "write-tree", env=env)
@@ -691,7 +696,7 @@ def run_records(cwd=ROOT, more=()):
     if directory is not None:
         files += sorted(directory.glob("*.json"))
         files += sorted((directory.parent / "landin-items").glob("*/runs/**/result.json"))
-    files += sorted((Path(cwd) / "box-runs").glob("**/result.json"))
+    files += sorted((Path(cwd) / FETCHED).glob("**/result.json"))
     for one in more:
         one = Path(one)
         files += [one] if one.is_file() else sorted(one.glob("**/result.json"))
@@ -790,7 +795,8 @@ def firmware_limits_run(words):
 #  that judges image limits from built images (firmware_limits.py) stands
 #  for part of each firmware corpus lane: it runs no program.
 COVERING = {
-    "cortex-m-programs": lambda words: corpus_run(words, "programs"),
+    "cortex-m-programs": lambda words: corpus_run(words, "programs")
+    or firmware_limits_run(words),
     "cortex-m-corpus": lambda words: corpus_run(words, "corpus") or firmware_limits_run(words),
     "cortex-m-rv32": lambda words: corpus_run(words, "rv32") or firmware_limits_run(words),
     "xtensa-esp32": lambda words: xtensa_run(words, "esp32") or firmware_limits_run(words),
@@ -852,7 +858,8 @@ def wanted_of(parts):
 
 
 def coverage(table, chosen, records, tree, cwd=ROOT):
-    """[(lane, state, [record paths])] for every lane CHOSEN reaches:
+    """[(lane, state, [record paths], [runs that would stand for it but
+    failed or tested other inputs])] for every lane CHOSEN reaches:
     state "covered", "partly" or "uncovered", by the passed RECORDS whose
     tree has the same lane inputs as TREE."""
     sets = table.get("sets", {})
@@ -873,12 +880,19 @@ def coverage(table, chosen, records, tree, cwd=ROOT):
     for lane in dict.fromkeys(lanes):
         parts = chosen.parts.get(lane, {})
         wanted = wanted_of(parts)
-        ran, by, complete = set(), [], False
+        ran, by, complete, missed = set(), [], False, []
         for record in records:
-            if record.get("exit_status") != 0 or not same_inputs(record, lane):
-                continue
             said, parts_ran = run_covers(record, lane, parts)
             if not said:
+                continue
+            #  A run that would stand for the lane, but failed or tested
+            #  other inputs, is named, so the report says why it does not.
+            if record.get("exit_status") != 0:
+                missed.append("%s exited %s" % (record["where"], record.get("exit_status")))
+                continue
+            if not same_inputs(record, lane):
+                missed.append("%s tested tree %s, whose inputs for this lane differ"
+                              % (record["where"], record["tree"][:12]))
                 continue
             by.append(record["where"])
             if said == "complete" and parts_ran is None:
@@ -890,7 +904,7 @@ def coverage(table, chosen, records, tree, cwd=ROOT):
             state = "partly"
         else:
             state = "uncovered"
-        out.append((lane, state, by))
+        out.append((lane, state, by, missed))
     return out
 
 
@@ -898,7 +912,7 @@ def coverage_report(covered, base, since, paths, tree):
     lines = ["The change since %s (merge base %s, %d paths) reaches these lanes; passed"
              " local or container runs of a tree with the same inputs (working tree %s):"
              % (base, since[:12], len(paths), tree[:12])]
-    for lane, state, by in covered:
+    for lane, state, by, missed in covered:
         if state == "uncovered":
             lines.append("  %s: no local or container run covers it" % lane)
         else:
@@ -906,13 +920,32 @@ def coverage_report(covered, base, since, paths, tree):
                                               else "partly covered (FILTERED)",
                                               ", ".join(by[:3]) + (" and %d more" % (
                                                   len(by) - 3) if len(by) > 3 else "")))
-    left = [lane for lane, state, _ in covered if state != "covered"]
+        if state != "covered":
+            for one in missed[:2]:
+                lines.append("    not counted: " + one)
+    left = [lane for lane, state, _, _ in covered if state != "covered"]
     if left:
         lines.append("%d of %d lanes are not covered here; the gate is their first run: %s"
                      % (len(left), len(covered), ", ".join(left)))
+        lines.append(HOW_RUNS_COUNT)
     else:
         lines.append("every lane the change reaches is covered by a run of these inputs")
     return "\n".join(lines)
+
+
+#  What --uncovered says after a lane it could not count, since a run
+#  nobody declared looked the same as one never made.
+HOW_RUNS_COUNT = (
+    "How a run counts: it passed, and it started on a tree whose files this lane reads are"
+    " this working tree's.  ./scripts/dev-test.sh, scripts/script_tests.py and a whole"
+    " check.py record themselves here.  A run under scripts/run_logged.py counts from its"
+    " result.json: under this clone's items' runs, or the second host's container's once"
+    " `boxctl fetch RUN` copied it under box-runs/ (boxctl runs the committed HEAD, so commit"
+    " first); `--runs DIR` names any other directory.  It stands for a lane by its command"
+    " (the corpus, scaling.sh, emit_manifest.py modes, measure.py size, a --target=linux-rv64"
+    " test run, the lane's own selectors) or, for a lane no command here names, such as a"
+    " Mac's, the Windows guest's or a FreeBSD guest's, by being started as"
+    " `python3 scripts/run_logged.py --output DIR --lane LANE ... -- COMMAND`.")
 
 
 def main(argv=None):
@@ -974,7 +1007,7 @@ def main(argv=None):
             return 2
         covered = coverage(table, chosen, run_records(ROOT, args.runs), tree)
         print(coverage_report(covered, args.base, since, paths, tree), flush=True)
-        return 1 if any(state != "covered" for _, state, _ in covered) else 0
+        return 1 if any(state != "covered" for _, state, _, _ in covered) else 0
     print(report(chosen, args.base, since, paths), flush=True)
     if not args.run:
         return 0
