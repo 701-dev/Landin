@@ -52,7 +52,10 @@ fixture.  This then
    own layout holds;
 4. regenerates every file a fixture is read into, `check.py --generate`:
    the coverage, the matrices, the diagnostic catalogue's owners and the
-   tokens among them;
+   tokens among them; it regenerates the rest too, so on a branch that
+   changed the compiler's sources `citations.txt` is rewritten for its
+   source line, the digest of those sources (D1357), which the branch
+   owes in any case;
 5. says what is left that only a person can decide: a Linux x86-64
    runtime or ABI fixture that does not name `linux-arm64` needs a
    `not_yet_emitted: linux-arm64=CODE` entry while arm64 does not emit

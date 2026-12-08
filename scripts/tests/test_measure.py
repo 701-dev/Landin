@@ -97,7 +97,7 @@ class Images(unittest.TestCase):
 
 
 class Compare(unittest.TestCase):
-    def run_compare(self, measured, base, candidate):
+    def run_compare(self, measured, base, candidate, given="BASE"):
         with tempfile.TemporaryDirectory() as where:
             path = Path(where) / "size.json"
             path.write_text(json.dumps(measured))
@@ -107,7 +107,7 @@ class Compare(unittest.TestCase):
                     contextlib.redirect_stdout(output), \
                     contextlib.redirect_stderr(io.StringIO()):
                 status = measure.compare(mock.Mock(
-                    measurements=str(path), base="BASE", verbose=True, report=False))
+                    measurements=str(path), base=given, verbose=True, report=False))
         return status, output.getvalue()
 
     def figures(self, text, environment="env"):
@@ -117,6 +117,19 @@ class Compare(unittest.TestCase):
     def baseline(self, text, environment="env"):
         return {"environment": environment,
                 "entries": {"l/size-auto/w": {"sections": {".text": text}}}}
+
+    def test_a_default_base_is_named_first_with_how_it_was_chosen(self):
+        #  A comparison against a base nobody chose said which only on
+        #  its last line.
+        with mock.patch.object(measure, "default_base", lambda: "f00d"):
+            status, output = self.run_compare(
+                self.figures(10), self.baseline(10), self.baseline(10), given=None)
+        self.assertEqual(status, 0)
+        self.assertTrue(output.startswith("base: f00d, the merge base of HEAD and"
+                                          " this checkout's origin/main"), output)
+        self.assertIn("--base REV", output.splitlines()[0])
+        _, named = self.run_compare(self.figures(10), self.baseline(10), self.baseline(10))
+        self.assertFalse(named.startswith("base:"))
 
     def test_an_unchanged_image_passes(self):
         status, _ = self.run_compare(self.figures(10), self.baseline(10), self.baseline(10))

@@ -3410,7 +3410,8 @@ def main(argv=None):
     sub.add_argument("item")
     sub.add_argument("name")
     sub.add_argument("--limit", type=int, required=True,
-                     help="seconds after which the run is ended")
+                     help="seconds the command may run once it has a"
+                     " heavy-job slot; a wait for one is not counted")
     sub.add_argument("--cwd", metavar="DIR", help="the directory the command"
                      " runs in, such as a stream's worktree (the item's"
                      " worktree)")

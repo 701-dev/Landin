@@ -255,7 +255,9 @@ def _take(where, slots, command, say, give_up, ticket):
                    else "the file slots there" if (where / "slots").exists()
                    else "the default", describe(found),
                    "; %d waiting before this one, which take freed slots"
-                   " first" % len(ahead) if ahead else ""))
+                   " first" % len(ahead) if ahead else "")
+                + "; a command whose work runs on another machine needs no"
+                " slot: run_logged.py --light")
             shown = (found, len(ahead))
         if give_up is not None and give_up():
             return None

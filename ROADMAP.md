@@ -551,7 +551,7 @@ iteration, a loop's shape and the bounds check an indexed increment keeps,
 `size` giving up the hot loops' registers, and the allocators' treatment of
 a routine with an assembly block, which on x86-64 takes no caller-saved
 register and whole-routine spans and on arm64 no slot in a register. This
-takes on `SR-1268`'s SipHash round state and R551-12, whose atomic and barrier
+takes on `SR-1268`'s SipHash round state and `R551-12`, whose atomic and barrier
 lowering is taken or recorded with its measurement, and `SR-387`'s heap lock
 path, which with no thread started still makes two out-of-line calls an
 allocation and free.
@@ -576,7 +576,7 @@ binary-trees 0.92, and fasta 0.968 at speed-auto. Compiling the hosted set
 at speed takes no longer. What stays is filed with its measurement:
 `SR-1422` the nine registers x86-64 offers, `SR-1423` the assembly block's
 rule, `SR-1424` float constants made in each block, `SR-1425` a loop's two
-jumps, `SR-1426` the order D339 copies in, and R551-12 keeps the bounds
+jumps, `SR-1426` the order D339 copies in, and `R551-12` keeps the bounds
 check a loop's end does not name and the calls of `core/atomic`'s cells;
 `SR-1427`, `SR-1428` and `SR-1429` record what the work met, and `SR-1430` the
 STM32H753's binary-search, 9.7% slower at size where the RP2040 and
@@ -787,7 +787,7 @@ Depends on: R16.10
 What the Cortex-M, RISC-V and Xtensa items left: `SR-231`'s atom `match`
 re-testing its subject at every arm, `SR-869`'s short `u64` routines on
 armv6-m, `SR-1433`'s Xtensa frame still reserving the logical-word bank,
-`SR-1468`'s `slt` then `bnez` where one `blt` would do, R551-12's bounds
+`SR-1468`'s `slt` then `bnez` where one `blt` would do, `R551-12`'s bounds
 checks and `core/atomic`'s cell calls, and `SR-1578`'s lost backend case for
 a Cortex-M `Range_Check` with a bound at one edge; with the tools those
 items lacked, `SR-1505`'s command that builds one Cortex-M fixture at a
@@ -817,7 +817,7 @@ Xtensa's 0.55%. A refused recorded-writes allocation is allocated again
 over every emission's writes and the build report names any that keeps
 its homes (D2108, `SR-1507`), placing the twelve corpus routines that
 fell back on r6. A loop's end that is a length less one bounds its index
-(D2109): fasta on x86-64 executes 9.9% fewer instructions; R551-12 is
+(D2109): fasta on x86-64 executes 9.9% fewer instructions; `R551-12` is
 kept for `core/atomic`'s cell calls, which follow how D339 copies.
 `SR-1578`'s case returns built from IR, and `measure.py count` builds and
 counts a fixture at a chosen level, objective and description
@@ -922,7 +922,7 @@ same, every image's `.text` smaller and every output the same. What
 SHA-256 still spends against gcc is selection rather than checks: `SR-1704`
 files the index offsets x86-64 makes in registers rather than in the
 address's displacement and the four products of one `4 * t`. Q-204 is
-answered: SR-1650 stays open until it is solved. Firmware moved only on
+answered: `SR-1650` stays open until it is solved. Firmware moved only on
 the STM32H753 and the ESP32-C3 and C5; every board's records were made
 again on the rig, and all 432 board configurations' cycles stayed within
 tolerance. The candidate passed its
@@ -5697,7 +5697,7 @@ rank-k updates are unpacked loops, where the reductions lose most;
 SR-2494, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
 fails the site's check without saying why. Met again: SR-1979 and
-SR-2173; `SR-2292`'s activation measured.
+`SR-2173`; `SR-2292`'s activation measured.
 Landed in batch-9 on gate 46412540247 and boards 46412555779, the
 ESP32 and ESP32-S3 legs under `SR-2381`'s link script among them, with
 every board image matching its record; the batch's routed fix made the
@@ -8260,7 +8260,7 @@ and every k-d tree query against brute force exactly. They execute at
 every profile on the Cortex-M7 and both Xtensa lanes and are image
 limits on the 32 KiB maps; `library-shared-learn` executes on Cortex-M0.
 Rows SR-2644 and `SR-2645` record what outlives the item, and SR-1979,
-SR-2173 and SR-2503 were met again.
+`SR-2173` and SR-2503 were met again.
 Landed in batch-12 on gate 46647192282 and boards 46647204630, its first
 push, beside the register sweep of 2026-12-01 and R16.51's planning; the
 links check then refused a placeholder URL in Q-653, reworded in the batch.
