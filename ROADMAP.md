@@ -3452,7 +3452,12 @@ ran. Not emulated: a Windows processor without AVX2, which no lane has;
 its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
 x86-64 image in any lane. No register row settled or filed; the rows the
 activations matched (SR-1118, SR-1895, SR-2145, SR-2223, SR-2337, SR-3050,
-SR-3290) are about other parts of the files this changed.
+SR-3290) are about other parts of the files this changed. Gate
+48125858666 and boards 48125880567 passed on `9da3b6149`, the sizes it
+reported recorded from it; the gate before, 48109371172, found the
+script, debugging-lane, scaling and FreeBSD-host failures that commit
+fixed, the scaling one a visit of every address exposure for each
+routine, which made emission quadratic.
 
 ### The continuous items
 
