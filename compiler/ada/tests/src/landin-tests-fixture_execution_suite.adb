@@ -2187,8 +2187,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
    --  from its scalar kernel alone.  The level 3 BLAS test is built both
    --  ways at the lane's default level; on x86-64 and arm64 the default's
    --  assembly holds the vector kernel's packed products, SSE2's `mulpd`
-   --  or NEON's `fmul` of V registers, and the switched-off build's holds
-   --  none, which refine never selects for the scalar kernel, and the
+   --  in the baseline's exact fused multiply-add or NEON's `fmla` of V
+   --  registers (D5177), and the switched-off build's holds none, which
+   --  refine never selects for the scalar kernel, and the
    --  switched-off program passes its test.  Every other target holds no
    --  array in a vector register, so both builds are the scalar kernel,
    --  which the fixture itself runs.
@@ -2207,7 +2208,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Packed : constant String :=
         (case Arch is
             when Landin.Targets.X86_64 => ASCII.HT & "mulpd",
-            when Landin.Targets.Arm64 => ASCII.HT & "fmul v",
+            when Landin.Targets.Arm64 => ASCII.HT & "fmla v",
             when others => "");
 
       --  Build the fixture's program as KIND, with the switch off when
