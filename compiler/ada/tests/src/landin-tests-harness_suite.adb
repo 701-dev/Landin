@@ -533,10 +533,10 @@ package body Landin.Tests.Harness_Suite is
       Landin.Testing.Check
         (Item, Landin.Testing.Is_Registered
            (Complete, "fixture execution",
-            "the library's assembly kernels can be switched off")
+            "the library's kernels can be switched off")
          and then not Landin.Testing.Is_Registered
            (Host, "fixture execution",
-            "the library's assembly kernels can be switched off"),
+            "the library's kernels can be switched off"),
          "host scope excludes the switched-off library build");
       Landin.Testing.Check
         (Item, Landin.Testing.Is_Registered
