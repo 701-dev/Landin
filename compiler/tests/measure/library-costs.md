@@ -190,6 +190,51 @@ and the singular values' furthest. On arm64 the exact NEON block took
 `dense-multiply-f64` to 1.04 and `-f32` to 0.97 of the loop's time,
 which is why it is not kept.
 
+## `numeric/dense`'s product on vector arrays, 2026-12-07
+
+Every part was timed with the tree that holds the kernel blocks (D4900)
+and with the tree whose product keeps its sums in arrays of the level's
+vector registers (D4981), each with its own release compiler: on a rented
+CCX33 (EPYC Milan) at the baseline and, for `linalg`, at `x86-64-v3`, the
+two trees one after the other on the same core, and on the arm64
+workstation's Cortex-X925 at its default level, where the tree before
+kept the scalar loop. The runs are kept under
+`library-runs/2026-12-07-x86-64/` and `-arm64/`, `blocks-` and `loop-`
+for the tree before and `vectors-` for this one. Each operation's time
+with the vector kernel over its time before, and its multiple of the
+reference after:
+
+| operation | x86-64 baseline | x86-64 `x86-64-v3` | arm64 | × baseline | × `x86-64-v3` | × arm64 |
+|---|---:|---:|---:|---:|---:|---:|
+| `dense-multiply-f64` | 0.88 | 0.58 | 0.71 | 3.62 | 2.13 | 2.16 |
+| `dense-multiply-f32` | 0.69 | 0.38 | 0.39 | 4.69 | 2.63 | 2.25 |
+| `dense-lu-solve-f64` | 1.00 | 0.80 | 0.97 | 5.74 | 4.48 | 5.48 |
+| `dense-lu-solve-f32` | 0.86 | 0.69 | 0.76 | 8.11 | 6.86 | 6.11 |
+| `dense-cholesky-f64` | 0.93 | 0.68 | 0.91 | 5.25 | 3.24 | 4.41 |
+| `dense-qr-f64` | 0.94 | 0.82 | 0.92 | 3.76 | 3.04 | 4.48 |
+| `dense-least-squares-f64` | 1.01 | 0.90 | 0.97 | 3.20 | 2.72 | 3.49 |
+| `dense-symmetric-eigenvalues-f64` | 1.02 | 0.87 | 0.97 | 3.27 | 2.92 | 2.60 |
+| `dense-symmetric-eigen-f64` | 0.99 | 0.88 | 0.95 | 4.01 | 3.63 | 3.80 |
+| `dense-eigenvalues-f64` | 0.97 | 0.95 | 1.00 | 3.03 | 2.76 | 3.40 |
+| `dense-singular-values-f64` | 1.03 | 0.77 | 0.98 | 4.87 | 4.15 | 4.20 |
+| `filter-cascade-f64` | 1.03 | — | 0.75 | 1.34 | | 1.13 |
+
+The x86-64 baseline's two passes ran an hour apart, and the references,
+the same C programs, took 4.3 per cent longer in the second, this tree's:
+OpenBLAS's product 0.041 s against 0.039 s. Every operation that never
+reaches the kernel moved by that much, and the multiples above carry it.
+The operations at 0.97 to 1.03, and the slowest ten of the others, were
+timed again on the same core with the two trees alternating, three times
+each at one count of repetitions: `dense-lu-solve-f64` 0.96,
+`dense-least-squares-f64` 0.94, `dense-symmetric-eigenvalues-f64` 0.95,
+`dense-eigenvalues-f64` 0.95, `dense-singular-values-f64` 0.98,
+`filter-cascade-f64` 1.01 and `filter-fir-f64` 0.99 of their time before,
+and the ten others 0.98 to 1.03, among them `math-log-f64` at 1.02, whose
+instructions are the same in both trees, and `ode-rodas-f64` at 1.02,
+0.15 per cent more instructions. The arm64 runs, an hour apart too,
+moved the references by nothing; their operations that never reach the
+kernel moved by up to 5 per cent either way.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down. The

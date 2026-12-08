@@ -2657,6 +2657,27 @@ package body Landin.IR.Verifier is
                   then
                      return Address_Value_Disagrees;
                   end if;
+               elsif Lanes > 0
+                 and then Op_Of (Of_Unit, Item, Address) = Load
+                 and then Is_Address (Of_Unit, Item,
+                   Slot_Of (Of_Unit, Item, Address))
+               then
+                  --  A whole array of the lanes read or written through
+                  --  a checked address (Landin.IR.Vector_Slots).
+                  declare
+                     Whole : constant Field_Shape := Address_Shape
+                       (Of_Unit, Item, Slot_Of (Of_Unit, Item, Address));
+                  begin
+                     if Whole.Kind /= Array_Field_Shape
+                       or else Whole.Packing.Bits /= 0
+                       or else Whole.Length /= Element_Total (Lanes)
+                       or else not Same_Shape
+                         (Of_Unit, Shape,
+                          Array_Element_Shape (Of_Unit, Whole))
+                     then
+                        return Address_Value_Disagrees;
+                     end if;
+                  end;
                elsif Op_Of (Of_Unit, Item, Address) = Place_Address
                  or else (Op_Of (Of_Unit, Item, Address) = Load
                    and then Is_Address (Of_Unit, Item,

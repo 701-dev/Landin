@@ -1570,7 +1570,7 @@ its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
 instructions for 1,000,000 steps by `perf record`, and the call's
 set-up in `advance` a few more each pair, where the frame-routed float
-stores SR-1978 records are about 8%. D2551 left a builtin open for when a
+stores `SR-1978` records are about 8%. D2551 left a builtin open for when a
 measurement shows the block's cost. Scheduled by R16.45's close at the
 roadmap manager's request, as the largest measured cost among the open
 rows on the benchmark ports. Exit evidence: a square root in a hot loop
@@ -1738,7 +1738,7 @@ rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 Status: complete
 Depends on: R16.10
 
-SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
+`SR-1978`'s scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
 `products.ldn` stores each element it loads from the packed operands to
 its frame slot though nothing reads it there, and writes a product to a
 frame temporary and adds from it, about twelve needless stores and loads
@@ -8709,7 +8709,7 @@ timing too.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default, which its answer
@@ -8726,7 +8726,7 @@ fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
 where the scalar one takes 0.325 s. A shape's `row_block` must be a
 multiple of its `register_rows`, or the unchecked packing writes past its
 block and the product is silently wrong, as a 12-row shape with a block
-of 128 was; the item derives the one from the other. It takes SR-1978,
+of 128 was; the item derives the one from the other. It takes `SR-1978`,
 the vector instructions the product still lacks.
 
 Exit evidence: Q-766's routines with fixtures comparing them with their
@@ -8735,6 +8735,52 @@ plain bodies on every target, and a build option, as R22.96's
 plain bodies; `dense-multiply-f64` and `-f32` measured
 lower than R22.96's on both hosts at the default level and `x86-64-v3`;
 R22.96's blocks removed; and no other workload over its own.
+
+Done: Q-766 answered, its option 1 with a switch beside it, as D4980:
+`core/mem` gains `load_each`, `store_each` and `vector_bytes`, `core/math`
+`fma_each`, and `core/mem`'s `option library_kernels` replaces
+`assembly_kernels` as the library's one switch. `load_each` and
+`store_each` check the last index once and move the array through a view
+of the slice, which `Landin.IR.Vector_Slots` now turns into one vector
+access (D4982); against their loops, a load, an add and a store of
+`[4]f64` took 0.60 of the loops' time at x86-64's baseline, 0.28 at
+`x86-64-v3` and 0.89 on arm64, so both are kept. `fma_each` is its loop on
+every target: under Q-885's default no library kernel fuses, and its
+lanewise form, an IR operation nothing else reaches, was not built. The
+product (D4981) keeps its sums in eight arrays of the level's lanes, two
+of rows by four columns, reads the packed sliver of `a` as whole
+`[lanes]item` arrays through one checked view, adds each product rounded,
+so every result's bits are the scalar kernel's on every target and Q-885's
+default holds, and updates a whole block of `c` from the registers;
+R22.96's blocks are removed (D4900 superseded). The row-block defect the
+round met is fixed: a block of `a` is `row_block` rounded down to a whole
+number of the kernel's rows, `rows_block`. Two defects found on the way
+are fixed: at `x86-64-v3` refine wrote scalar SSE instructions beside YMM
+values, and a kernel loop's legacy `movsd` waited on a YMM register's
+whole value, 10.8 s against 0.18 s on a Zen 2 core, so every SSE form
+selection writes is now its VEX form at a level with AVX (D4983); and a
+broadcast was formed once a use, now numbered, with a 16- or 32-byte
+element's address scaled in its operand (D4984). On a CCX33 the `f64`
+product at n=1000 took 0.126 s at the baseline against the blocks' 0.158
+s, 0.063 s at `x86-64-v3` against 0.138 s, OpenBLAS 0.039 s; on the arm64
+workstation's Cortex-X925 0.080 s against the loop's 0.116 s, OpenBLAS
+0.033 s. `dense-multiply-f64` took 0.88, 0.58 and 0.71 of its time before,
+`-f32` 0.69, 0.38 and 0.39, LU, Cholesky and QR 0.86 to 1.00, 0.68 to 0.82
+and 0.76 to 0.97 (`compiler/tests/measure/library-costs.md`). Timed again
+with the two trees alternating on one core, the baseline's other dense
+operations took 0.94 to 0.98 of their time and every other operation 0.98
+to 1.03. `product_scratch` keeps D2700's measure, since fixtures and
+firmware size storage by it, and a vector kernel cuts its blocks from that
+room. With Q-885's option 2 or 3 the kernel would fuse through `fma_each`,
+which then needs its lanewise form, and could take OpenBLAS's 12 by 4
+shape at `x86-64-v3`, its twelve sums, three loads and a broadcast fitting
+AVX2's sixteen registers once no product is held apart, which R16's round
+measured at 1.15 times OpenBLAS's time; the product's recorded outputs and
+`numeric/optimize`'s counts would then be recorded again. `SR-1978` is
+settled: the product uses the level's vector instructions, measured with
+`scripts/dense_timing.py` against OpenBLAS; its fused half is R22.99's,
+planned on Q-885's answer, and Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
@@ -8803,6 +8849,43 @@ board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
 1db12ebd6; every other image matched its record. The gate's sizes and
 counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
+### R22.99 — `numeric/dense`'s product fused on every target alike
+
+Status: planned
+Depends on: R22.80
+
+Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
+for all targets alike". R22.97's product keeps its sums in arrays of the
+level's vector registers and adds each product rounded, the scalar
+kernel's bits everywhere; fused, each step is one rounding, so the
+product's bits change once and must then be the same on every target and
+level and with `library_kernels` false. The item adds a lanewise fused
+multiply-add to the IR, which `math.fma_each` lowers to where the level
+has the instruction (`vfmadd231pd` and `vfmadd231ps` from `x86-64-v3`,
+`fmla` on arm64), the scalar `fma` lane by lane elsewhere; writes the
+kernel's step as `fma_each` and the scalar kernel's as `math.fma`, so the
+switch keeps the bits; and takes OpenBLAS's 12 by 4 block at `x86-64-v3`,
+twelve sums, two loads and a broadcast in AVX2's sixteen registers once no
+product is held apart, which R16's round measured at 1.15 times
+OpenBLAS's time. Where there is no fused instruction the result must
+still be the fused one: at the x86-64 baseline an exact emulation in
+SSE2, Dekker's product and a correctly rounded sum two lanes at a time,
+and on the firmware targets `core/math`'s software `fma`. R22.97 measured
+`fma_each` through the software `fma` at 120 times the instructions of an
+unfused multiply-add on `[2]f64`. Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build, so the default has the fused
+instruction and the baseline, an explicit choice, pays the emulation;
+that change of default is a compiler, toolchain and gate change of its
+own, with every hosted x86-64 baseline record measured again, which the
+roadmap plans beside this item and which this item does not wait for.
+
+Exit evidence: `math.fma_each` and the product's fixtures comparing every
+target's fused bits with one record, the scalar kernel's among them;
+`dense-multiply-f64` and `-f32` measured lower than R22.97's at
+`x86-64-v3` and on arm64, and the baseline's emulated product measured;
+`numeric/optimize`'s counts and `measure-library-linalg`'s output
+recorded again once, for every target; the firmware corpora within their
+flash and time limits; and no other workload over its own.
 
 ### The library's continuous items
 
