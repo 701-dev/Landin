@@ -7633,7 +7633,8 @@ without stepping, and that loop leaves at the first element that does, as
 it would have. No trap moves: the copy's accesses were shown in bounds,
 its operations cannot trap, and the checks of the original loop are its
 own. A lane is as wide as the level's widest vector register: 16 bytes on
-x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`.
+x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`, but a
+search's, which is 16 bytes at every level (D5159).
 
 Measured with `perf stat`'s user instructions, base `4234d9e41` against
 this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
@@ -7683,6 +7684,33 @@ which Landin does not promise.
 
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
 `add_strided` reads its steps from parameters as `numeric/dense` does.
+
+### D5159 — A search's lanes are 16 bytes at every level
+
+**From** D4780 and D5154.
+
+**The discrepancy:** D4780's search leaves for the original loop at the
+first vector with a matching lane, and that loop reads the vector's
+elements again one by one up to the match. At `x86-64-v3` the vector is
+32 bytes, so a search that stops early, as most do, rescans up to 31
+elements where the baseline rescans 15: `core/text`'s `find_byte_from`
+over a log's short lines ran 44% more instructions and took 1.19 times
+the baseline's time once `x86-64-v3` became the default (D5154).
+
+**Chosen:** a loop D4780 copies whose copy leaves at a match runs on
+16-byte lanes at every level, in XMM registers at `x86-64-v3` in their VEX
+forms; a loop that runs to its end keeps the level's widest. The search
+then executes fewer instructions at the default than at the baseline.
+
+**The alternatives:** leaving the copy at the matching lane itself, its
+position the mask's lowest set bit, which needs a new IR operation and
+every backend's selection of it, and would serve both levels; and 32-byte
+lanes kept for searches over long input, which no measured search has.
+
+**Pinned by** `runtime/counted-loops-on-lanes`, which the x86-64 lanes run
+at the default and at `x86-64-v1`, and the library's timing of
+`text-find-byte` at both levels in
+`compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
 ### D4782 — x86-64 and arm64 select D4780's lanes
 

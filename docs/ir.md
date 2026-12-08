@@ -497,7 +497,9 @@ vectors end. The copy has a block for each block of the body, lane slots
 for the slots written with lane values, and a latch that steps the
 counter and each stepped slot by a vector. When it ends, or a search's
 lanes find a match, it jumps to the original head, and the original loop
-runs what remains. The copy's blocks and slots come after the routine's
+runs what remains. A vector is the level's widest register, but a
+search's is 16 bytes at every level, since the original loop reads the
+matching vector's elements again (D5159). The copy's blocks and slots come after the routine's
 own, so no identity the routine had changes; layout then places them.
 
 ```text

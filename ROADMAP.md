@@ -3318,7 +3318,7 @@ the boards' cycles in f8bf64fd2.
 
 ### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 The maintainer answered Q-905, on what the fused product may
@@ -3400,6 +3400,52 @@ workload's time and instructions at the default against the baseline's
 on the same tree, none slower beyond the runs' drift, or each fixed or
 stated; every record above recorded once; no other combination over
 its own.
+
+Done: a hosted x86-64 build on Linux, FreeBSD and Windows assumes
+`x86-64-v3` unless it names another level, and `x86-64-v1` is the
+family's baseline, `Landin.Targets.Levels.Baseline_Level` (D5154). A
+build naming `x86-64-v3` is the build naming none, and one naming
+`x86-64-v1` the build the default was, byte for byte (FreeBSD's
+assembly compared). The default carries `-z x86-64-v3`; FreeBSD, whose C
+runtime calls `main` and whose loader reads no note, got the entry check
+it lacked: refine's `main` calls `_landin_host_check_level` first, which
+`platform/libc` defines above the baseline and refine links into every
+FreeBSD program (D5155), on all three hosted backends, held by L0347. Every
+entry's refusal now ends `a build with --level=x86-64-v1 runs on it`
+(D5156). Findings fixed: the checks themselves faulted on a processor
+without AVX, a slice copy written as `vmovdqu` at `--optimize none` and a
+Windows entry saving XMM6 to XMM15 in VEX form before its check, which
+only a FreeBSD guest on QEMU's Nehalem under KVM showed, since QEMU's user
+emulation runs AVX whatever processor it emulates: the checks keep no text
+in a local and a C routine that never returns saves no callee register,
+and `scripts/level_refusal.py`, in the gate's first `rv64-qemu` shard,
+reads each system's assembly from its entry to its check at every
+objective and refuses any instruction above the baseline, beside running
+the static and libc builds under Nehalem (D5157); a thread-storage operand
+`%fs:x@tpoff` was taken for a register by D4983's VEX rewriting, so
+`runtime/thread-storage-*` did not assemble at `x86-64-v3`; and the
+x86-optimization suite's `Emitted` ignored its compilation's level.
+Timed on one Zen 2 core of the tree, both levels interleaved: `text-split`
+took 1.24 times the baseline's cycles at v3 from a `vzeroupper` before
+each call and return of a routine that wrote a YMM register, now made
+only at a boundary to code refine did not write (D5158), and
+`text-find-byte` 1.19 times, from a search loop rescanning a 32-byte
+vector, which now takes 16-byte lanes at every level (D5159); after both
+the median operation of the library's 123 is the baseline's, 17 are more
+than 10% faster, the dense and sparse solvers 11% to 46%, and none is
+slower beyond the runs' drift: `ode-rodas-f64` takes 4% more cycles for
+the same instructions, the VEX forms' placement, stated. The fixtures that
+named `x86-64-v3` name `x86-64-v1`, so every x86-64 lane runs them at the
+baseline beside the default; `end-to-end/feature-level-default-lacks-bmi2`
+became `feature-level-baseline-lacks-bmi2`; the debugging lane's QEMU
+takes `-cpu max`. The FreeBSD amd64 lane passed the level fixtures on the
+host's processor (24 of 24, local), and a default FreeBSD build on the
+Nehalem guest wrote D5156's line and ended with 127 while the baseline's
+ran. Not emulated: a Windows processor without AVX2, which no lane has;
+its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
+x86-64 image in any lane. No register row settled or filed; the rows the
+activations matched (SR-1118, SR-1895, SR-2145, SR-2223, SR-2337, SR-3050,
+SR-3290) are about other parts of the files this changed.
 
 ### The continuous items
 
