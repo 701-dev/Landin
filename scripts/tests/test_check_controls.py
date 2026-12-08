@@ -2722,12 +2722,21 @@ SCHEDULED_ROW, SCHEDULED = next(
 BUILT = SCHEDULED_ROW not in real_rows()
 
 
+#  Read once here, where the real tree is the one read: a control may
+#  point the checker at another tree before it asks.
+#  A BUILT row copies an open row that defines no other identity by a
+#  `Merged:` line, which the merged-row control takes away from its row.
+SCHEDULED_TEXT = (real_rows()[SCHEDULED_ROW] if not BUILT
+                  else next(text for text in real_rows().values()
+                            if "\nstatus: open\n" in text
+                            and "Merged:" not in text).replace(
+                      "\nstatus: open\n",
+                      "\nstatus: scheduled %s\n" % SCHEDULED, 1))
+
+
 def scheduled_text():
     """The scheduled row's text: the real row's, or the one BUILT."""
-    if not BUILT:
-        return real_rows()[SCHEDULED_ROW]
-    return real_rows()[OPEN_ROW].replace(
-        "\nstatus: open\n", "\nstatus: scheduled %s\n" % SCHEDULED, 1)
+    return SCHEDULED_TEXT
 
 
 def cite_scheduled(text):
@@ -3040,15 +3049,17 @@ class RoadmapStructure(unittest.TestCase):
         self.assertFalse(any(INVENTED in why for why in said))
 
     def test_a_deleted_row_is_no_longer_citable(self):
-        #  ROADMAP.md names a real row, so deleting its file leaves a
-        #  citation of a row the history alone keeps.  A row BUILT for the
-        #  scheduled tests has no history, so a cited real row is taken.
-        roadmap = real_roadmap()
-        cited = next(row for row in real_rows()
-                     if re.search(r"\b%s\b" % re.escape(row[:-len(".md")]),
-                                  roadmap))
-        said = register_faults(rows={cited: None})
-        name = cited[:-len(".md")]
+        #  ROADMAP.md is made to cite a real row in plain text, the form a
+        #  deleted row may not keep, so deleting its file leaves a citation
+        #  of a row the history alone keeps.  The citation is built rather
+        #  than found: which rows the roadmap happens to cite, and in which
+        #  form, changes with every sweep, and a row BUILT for the scheduled
+        #  tests has no history at all.
+        anchor = quote("ROADMAP.md", "Measured first, and then only where the"
+                       " measurement says.")
+        name = OPEN_ROW[:-len(".md")]
+        said = register_faults(once(anchor, anchor + " (%s)" % name),
+                               rows={OPEN_ROW: None})
         self.assertTrue(any("%s is cited and is no register row" % name in why
                             for why in said))
         #  The refusal says how such a row is named, which the item that
