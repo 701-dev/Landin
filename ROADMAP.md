@@ -3227,7 +3227,7 @@ the gates.
 
 ### R16.73 — A float's bits, a fused product, a square root and a wide shift in their instructions
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The backend parts of `SR-2756` that R16.66 left, planned on the
