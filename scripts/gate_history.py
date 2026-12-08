@@ -647,7 +647,9 @@ def main(argv):
     if argv[:1] == ["fetch"] and (len(argv) == 1 or len(argv) == 3 and argv[1] == "--since"):
         since = argv[2] if len(argv) == 3 else \
             (today_utc() - timedelta(weeks=10)).date().isoformat()
-        print("%d runs fetched" % fetch(gh_graphql, cache_dir(), since, gh_rest))
+        print("%d runs fetched into %s (set $LANDIN_GATE_HISTORY for another"
+              " cache)" % (fetch(gh_graphql, cache_dir(), since, gh_rest),
+                          cache_dir()))
         return 0
     if argv == ["causes"]:
         for row in causes(cached_runs(cache_dir()), seeded_signatures()):

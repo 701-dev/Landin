@@ -63,6 +63,33 @@ class LoggedCommands(unittest.TestCase):
         self.assertGreaterEqual(record["user_cpu_seconds"], 0)
         self.assertGreater(record["peak_child_rss_bytes"], 0)
 
+    def test_the_tree_and_lanes_it_ran_for_are_recorded(self):
+        #  `dev-test.sh --base=REV --uncovered` counts a run by its tree.
+        repo = self.output.parent / "repo"
+        repo.mkdir()
+        (repo / "a").write_text("a\n")
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--output", str(self.output), "--light",
+             "--lane", "darwin-host", "--lane", "darwin-host", "--", "true"],
+            cwd=repo, capture_output=True, text=True, timeout=HANG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.result()
+        self.assertEqual(record["lanes"], ["darwin-host"])
+        tree = subprocess.run(["git", "ls-tree", record["tree"]], cwd=repo,
+                              capture_output=True, text=True, check=True).stdout
+        self.assertIn("\ta", tree)
+        #  The control: outside a checkout it says no tree.
+        bare = self.output.parent / "bare"
+        bare.mkdir()
+        other = self.output.parent / "other"
+        subprocess.run([sys.executable, str(SCRIPT), "--output", str(other), "--light",
+                        "--", "true"], cwd=bare, capture_output=True, timeout=HANG,
+                       env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(bare.parent)))
+        record = json.loads((other / "result.json").read_text())
+        self.assertNotIn("tree", record)
+        self.assertNotIn("lanes", record)
+
     def test_failure_keeps_exit_status_and_bounded_tail(self):
         result = self.run_python(
             "print('first-marker'); print('x' * 50000); "

@@ -42,7 +42,11 @@ what a successor needs is never only in the conversation.
    beside another coordinates shared ground (register rows, item text, the
    controls that read the live roadmap) with that item's owner.
 2. **Work** only in the worktree. Choose exact `dev-test.sh` selectors in one
-   invocation; run anything longer than a few minutes as `item.py run ITEM
+   invocation, `dev-test.sh --base=origin/main` printing those the change
+   calls for; a change that moves firmware images, the compiler, the
+   library or a fixture with a corpus row, runs `python3
+   scripts/firmware_limits.py --base=origin/main`, which judges every
+   Cortex-M, RV32 and Xtensa place's image limits from built images; run anything longer than a few minutes as `item.py run ITEM
    NAME --limit SECONDS -- COMMAND`, which is `run_logged.py --detach` kept
    in the state, and wait with the `run_logged.py --wait DIR` it prints,
    in the background where the harness notifies on completion. Script controls: `python3
@@ -67,11 +71,20 @@ what a successor needs is never only in the conversation.
    names, cut from the batch's head, which the integrator fast-forwards
    the batch to; an item whose `batch add` refused a conflict merges the
    batch's branch into its own and resolves it there. An item that cannot
-   be fixed so is dropped and joins a later batch.
+   be fixed so is dropped and joins a later batch. A batch formed with
+   `batch form NAME --after BATCH` sits on BATCH's passed head and gates
+   while BATCH is in its boards or main's gate; its boards and promotion
+   wait until that head is on main.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates
-   alone: `item.py push NAME --boards --watch` refuses a stale
+   alone. Before the first push, on the merged tree: `python3
+   scripts/firmware_limits.py --base=origin/main`, `./scripts/dev-test.sh
+   --base=origin/main --run`, then `--uncovered`, which names the lanes no
+   local or container run of these inputs covered; run what can be run of
+   them, on the second host's container where there is one, since each is
+   a lane the first push otherwise hears from first.
+   `item.py push NAME --boards --watch` refuses a stale
    `citations.txt`, runs the pre-push checks the changed paths select
    (`--no-check` when a failure is not the change's), pushes, records the
    head's runs, follows the gate in two detached watches and dispatches
@@ -81,13 +94,21 @@ what a successor needs is never only in the conversation.
    `item.py boards NAME --watch` follows a boards run already on the head
    rather than dispatching another. A run that failed only in timing,
    every board leg passed, is not a boards failure: `item.py boards NAME
-   --rerun-failed --watch` re-runs only the failed jobs. After the gate
+   --rerun-failed --watch` re-runs only the failed jobs when it reads as
+   noise; a slowdown the maintainer accepts is recorded as an `Accepted
+   timing` table in the question answering it, in an explanatory commit,
+   and `promote` takes the run on it. After the gate
    and the boards pass, one commit declared `Gate: explanatory` names
-   them in every member's `Done:` paragraph; it reuses the gate.
+   them in every member's `Done:` paragraph; then `item.py record NAME`
+   commits the figures and cycles they reported and pushes all of it at
+   once, a push whose gate reuses the pass in minutes. It refuses before
+   pushing, with the gate's reason, when the gate would not reuse it.
 6. **Promote** with `item.py promote NAME` (`--dry-run` first if unsure).
    It refuses unless the head is the pushed head, main is its ancestor, a
    push gate on the head passed with every job passed or skipped, a
-   boards run passed on the same tree or before only explanatory commits,
+   boards run passed on the same tree or before only explanatory commits
+   (or failed only in `measure-time` pairs a new `Accepted timing` row
+   names),
    and every member is complete in the candidate. If main moved,
    `item.py merge-main NAME`, once: it takes the clone's promotion token,
    merges `origin/main`, and declares the merge `Gate: explanatory` when

@@ -354,4 +354,10 @@ def run_all(work, jobs, environment):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    #  The run is recorded with the tree it tested, which
+    #  `dev-test.sh --base=REV --uncovered` reads.
+    import local_selection
+    sys.exit(local_selection.recorded(
+        ["python3", "scripts/script_tests.py", *sys.argv[1:]],
+        lambda: main(sys.argv),
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
