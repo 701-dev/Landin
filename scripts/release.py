@@ -121,10 +121,17 @@ def required_jobs(cwd=None):
 
 
 def lanes_of(api, run, required):
-    """Why RUN did not run and pass every REQUIRED job itself, or None."""
-    jobs = gate_inputs.complete(gate_inputs.run_jobs(api, run["id"]))
+    """Why RUN did not run and pass every REQUIRED job itself, or None.
+    A job RUN kept across a fix push (D4318) counts by its result in the
+    run it was kept from, as the gate's reuse reads it."""
+    listing = gate_inputs.run_jobs(api, run["id"])
+    jobs = gate_inputs.complete(listing)
     if jobs is None:
         return "the job listing of run %s is incomplete" % run["id"]
+    if not gate_inputs.passed_every(jobs, required):
+        whole = gate_inputs.with_kept(api, run, listing)
+        if whole is not None:
+            jobs = whole["jobs"]
     for name in required:
         found = [job for job in jobs if job.get("name") == name]
         if len(found) != 1 or found[0].get("conclusion") != "success":

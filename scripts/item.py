@@ -140,6 +140,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -879,7 +880,9 @@ def failure_of(run_number):
 
 FAILURE_TEXT = {
     "timing": "timing only, every board leg passed: read the timing log,"
-              " and if it reads as noise `item.py boards %s --rerun-failed`",
+              " and if it reads as noise `item.py boards %s --rerun-failed`;"
+              " a slowdown the maintainer accepts is an Accepted timing"
+              " table in the answered question, which promote reads",
     "aggregate": "the aggregate alone, every job before it passed: its"
                  " verdict or the cycles comparison; read its log",
     "jobs": "board or other jobs failed: read their logs",
@@ -917,6 +920,215 @@ def unagreed(run_number):
     missing = [name for name in gate_module("gate_inputs").AGREEMENT
                if name not in passed]
     return ", ".join(missing) or None
+
+
+# ------------------------------------------- timing the maintainer accepted
+
+#  A slower timing pair the maintainer accepted, as a table in the answered
+#  question that decided it:
+#
+#      **Accepted timing:**
+#
+#      | target | workload | levels | objectives | at most |
+#      |---|---|---|---|---|
+#      | linux-x86-64 | library-linalg | x86-64-v1, x86-64-v2 | none | 1.25 |
+#
+#  Each row accepts the named `measure-time` pairs up to the ratio, once:
+#  for a candidate whose landing base does not hold the row yet.
+QUESTIONS = "roadmap/questions"
+ACCEPTED_LABEL = "**Accepted timing:**"
+ACCEPTED_HEADER = ("target", "workload", "levels", "objectives", "at most")
+MAINTAINER_ANSWER = re.compile(
+    r"^\*\*Answer \(\d{4}-\d\d-\d\d, the maintainer\):\*\* \S", re.M)
+#  The aggregate's step that fails when a job before it did; a failure of
+#  any other step, the boards' cycles among them, is no timing failure.
+VERDICT_STEP = "Every job succeeded"
+
+
+class Unreadable(Exception):
+    """An `Accepted timing` table not in its form; the text says where."""
+
+
+def accepted_in(name, text):
+    """{(target, workload, level, objective): (at most, question)} of one
+    question file's `Accepted timing` table; {} when it has none."""
+    lines = text.split("\n")
+    if ACCEPTED_LABEL not in [line.strip() for line in lines]:
+        return {}
+    question = name[:-len(".md")]
+    if not MAINTAINER_ANSWER.search(text):
+        raise Unreadable("%s has an Accepted timing table and no answer of"
+                         " the maintainer's: only an answer accepts" % name)
+    start = [line.strip() for line in lines].index(ACCEPTED_LABEL) + 1
+    while start < len(lines) and not lines[start].strip():
+        start += 1
+    table = []
+    for line in lines[start:]:
+        if not line.strip().startswith("|"):
+            break
+        table.append([cell.strip() for cell in line.strip().strip("|")
+                      .split("|")])
+    if len(table) < 3 or tuple(cell.lower() for cell in table[0]) \
+            != ACCEPTED_HEADER:
+        raise Unreadable("%s's Accepted timing is not a table headed | %s |"
+                         " with a row or more" % (name, " | ".join(
+                             ACCEPTED_HEADER)))
+    out = {}
+    for row in table[2:]:
+        if len(row) != len(ACCEPTED_HEADER):
+            raise Unreadable("%s: the Accepted timing row %r has %d cells,"
+                             " not %d" % (name, " | ".join(row), len(row),
+                                          len(ACCEPTED_HEADER)))
+        target, workload, levels, objectives, most = row
+        try:
+            most = float(most)
+        except ValueError:
+            most = 0.0
+        if most <= 1.0:
+            raise Unreadable("%s: the Accepted timing row for %s on %s says"
+                             " at most %r, not a ratio above 1" % (
+                                 name, workload, target, row[4]))
+        for level in re.split(r"\s*,\s*", levels):
+            for objective in re.split(r"\s*,\s*", objectives):
+                if not (target and workload and level and objective):
+                    raise Unreadable("%s: an Accepted timing row has an empty"
+                                     " cell" % name)
+                out[(target, workload, level, objective)] = (most, question)
+    return out
+
+
+def accepted_at(worktree, rev):
+    """Every Accepted timing row of REV's answered questions."""
+    out = {}
+    listed = git("ls-tree", "--name-only", "%s:%s" % (rev, QUESTIONS),
+                 cwd=worktree, check=False) or ""
+    for name in listed.split("\n"):
+        if not name.endswith(".md"):
+            continue
+        text = git("show", "%s:%s/%s" % (rev, QUESTIONS, name), cwd=worktree,
+                   check=False) or ""
+        out.update(accepted_in(name, text))
+    return out
+
+
+def accepted_new(worktree, commit, base):
+    """The rows COMMIT accepts that BASE does not hold: each counts once,
+    for the change that brings its slowdown, never for a later one."""
+    held = accepted_at(worktree, base) if base else {}
+    return {pair: row for pair, row in accepted_at(worktree, commit).items()
+            if held.get(pair) != row}
+
+
+def timing_jobs(run_number):
+    """RUN's jobs, each name's latest attempt, failed ones with steps."""
+    jobs, _ = gate_module("gate_watch").jobs_of(run_number)
+    return jobs
+
+
+def timing_figures(run_number, job_name):
+    """The time.json a `measure-time` job of RUN kept as its artifact."""
+    where = Path(tempfile.mkdtemp(prefix="accepted-timing-"))
+    try:
+        result = subprocess.run(["gh", "run", "download", str(run_number),
+                                 "--name", job_name, "--dir", str(where)],
+                                cwd=repository(), text=True,
+                                capture_output=True)
+        if result.returncode != 0:
+            raise Refused("its %s artifact could not be read: %s" % (
+                job_name, result.stderr.strip()))
+        return json.loads((where / "time.json").read_text(encoding="utf-8"))
+    finally:
+        shutil.rmtree(where, ignore_errors=True)
+
+
+def tolerance_at(worktree, commit, label):
+    """The wall tolerance COMMIT's noise study gives runner LABEL."""
+    text = git("show", "%s:compiler/tests/measure/noise/wall.json" % commit,
+               cwd=worktree, check=False)
+    try:
+        return json.loads(text or "")["tolerance"].get(label)
+    except (ValueError, KeyError, AttributeError):
+        return None
+
+
+def timing_accepted(state, commit, run_number):
+    """(accepted, problems) for boards run RUN_NUMBER, which failed in
+    timing: ACCEPTED lists each failed pair and the row that accepts it,
+    PROBLEMS why the run is still no promotion.  Every failed job must be a
+    `measure-time` one that ended in failure, the aggregate's only failed
+    step its verdict on the jobs, and every pair over the tolerance a pair
+    a new Accepted timing row names, at a ratio within it, and not a pair
+    whose base the runner moved."""
+    worktree = state["worktree"]
+    watch = gate_module("gate_watch")
+    jobs = timing_jobs(run_number)
+    if watch.failure_kind(jobs) != "timing":
+        return [], ["boards run %s did not fail in timing alone" % run_number]
+    problems, accepted = [], []
+    for job in jobs:
+        if job["name"] != VERDICT_JOB or job["conclusion"] == "success":
+            continue
+        steps = job.get("steps") or []
+        failed = [step.get("name", "") for step in steps
+                  if step.get("conclusion") in ("failure", "cancelled",
+                                                "timed_out")]
+        if not steps or any(not name.startswith(VERDICT_STEP)
+                            for name in failed):
+            problems.append("its aggregate failed in %s, not only in its"
+                            " verdict on the jobs: read its log" % (
+                                ", ".join(failed) or "steps GitHub did not"
+                                " list"))
+    try:
+        rows = accepted_new(worktree, commit, landing_base(
+            target_of(state), worktree))
+    except Unreadable as error:
+        return [], [str(error)]
+    for job in jobs:
+        if not job["name"].startswith(watch.TIMING_PREFIX) or \
+                job["conclusion"] == "success":
+            continue
+        if job["conclusion"] != "failure":
+            problems.append("%s ended %s, with no verdict to accept" % (
+                job["name"], job["conclusion"]))
+            continue
+        try:
+            result = timing_figures(run_number, job["name"])
+        except (Refused, OSError, ValueError) as error:
+            problems.append("%s: %s" % (job["name"], error))
+            continue
+        label = (result.get("runner") or {}).get("label")
+        tolerance = tolerance_at(worktree, commit, label)
+        if tolerance is None:
+            problems.append("%s: this tree's noise study gives its runner %s"
+                            " no tolerance to judge it by" % (job["name"],
+                                                              label))
+            continue
+        for target, figures in sorted(result.get("targets", {}).items()):
+            for name, figure in sorted(figures.items()):
+                if "ratio" not in figure or "placement" in figure or \
+                        figure["ratio"] <= 1 + tolerance:
+                    continue
+                level, profile, workload = name.split("/", 2)
+                objective = profile.split("-", 1)[0]
+                row = rows.get((target, workload, level, objective))
+                pair = "%s %s at ratio %s" % (target, name, figure["ratio"])
+                if figure.get("base_moved"):
+                    problems.append("%s: its base moved on the runner"
+                                    " (NOISE), which no row accepts:"
+                                    " `item.py boards %s --rerun-failed`"
+                                    % (pair, state["item"]))
+                elif row is None:
+                    problems.append("%s: no Accepted timing row new to this"
+                                    " candidate names it" % pair)
+                elif figure["ratio"] > row[0]:
+                    problems.append("%s: past the %s %s accepts" % (
+                        pair, row[0], row[1]))
+                else:
+                    accepted.append("%s, accepted by %s up to %s" % (
+                        pair, row[1], row[0]))
+    if not accepted and not problems:
+        problems.append("no pair past the tolerance in its timing figures")
+    return accepted, problems
 
 
 def gate(arguments):
@@ -1075,6 +1287,9 @@ def boards(arguments):
     if arguments.rerun_failed:
         return rerun_boards(arguments, state, commit)
     git("fetch", "-q", "origin", cwd=state["worktree"])
+    waiting = after_problem(state, state["worktree"])
+    if waiting:
+        raise Refused("no boards yet: " + waiting)
     target = target_of(state)
     if not arguments.unmerged and git(
             "merge-base", "--is-ancestor",
@@ -1674,6 +1889,11 @@ def register_problem(worktree, since=None):
 LIBRARY_ROOTS = ("core/", "hosted/", "platform/", "numeric/",
                  "strings/")
 COMPILER_ROOTS = ("compiler/",) + LIBRARY_ROOTS
+#  The whole-change checks first-push-passes brings (base_checks).
+FIRMWARE_LIMITS = "scripts/firmware_limits.py"
+DEV_TEST = "scripts/dev-test.sh"
+DEV_TEST_COMMAND = "./" + DEV_TEST
+LOCAL_SELECTION = "scripts/local_selection.py"
 FORMAT_CASE = "formatting/core and the examples are formatted"
 #  A fixture's sources are held to `refine fmt`'s layout; a push that
 #  added one, and later one that changed one, failed seven gate jobs on it.
@@ -1748,6 +1968,39 @@ def prepush_checks(worktree, since, roadmap_checked=False):
     if merged and not roadmap_checked:
         checks.append(("the whole check.py, after a merge",
                        [sys.executable, "check.py"]))
+    if since:
+        checks += base_checks(worktree, since)
+    return checks
+
+
+def base_checks(worktree, since):
+    """The checks that judge the whole change since SINCE: the firmware
+    limits every profile names, and the paths no lane of `dev-test.sh
+    --base` covers.  Each exits 0 with nothing to say, or prints a finding
+    and exits non-zero, which refuses the push as the others do.  A
+    checkout without the script or the option skips it with a note."""
+    checks = []
+    if (Path(worktree) / FIRMWARE_LIMITS).is_file():
+        checks.append(("the firmware limits the change moves, on every"
+                       " profile a limit names",
+                       [sys.executable, FIRMWARE_LIMITS, "--base=" + since]))
+    else:
+        print("note: no %s in this checkout: its limits are not judged"
+              " before the push" % FIRMWARE_LIMITS)
+    #  dev-test.sh hands --base to local_selection.py, which holds its
+    #  options.
+    test = ""
+    for name in (DEV_TEST, LOCAL_SELECTION):
+        try:
+            test += (Path(worktree) / name).read_text(encoding="utf-8")
+        except OSError:
+            pass
+    if "--uncovered" in test:
+        checks.append(("the changed paths no selected lane covers",
+                       [DEV_TEST_COMMAND, "--base=" + since, "--uncovered"]))
+    else:
+        print("note: this checkout's dev-test.sh has no --uncovered: the"
+              " paths no lane covers are not named before the push")
     return checks
 
 
@@ -2153,6 +2406,73 @@ def member_head(batch, name, worktree):
     return "branch", name, head, []
 
 
+def after_head(name, target, cwd):
+    """{name, head} of batch NAME's pushed head, on which the next batch
+    may form before NAME lands: its software gate passed and reported no
+    figure its baselines do not record, so what NAME still pushes before it
+    lands, its `Done:` paragraphs and its boards' cycles, is outside the
+    gate key and the next batch's `merge-main` reuses its pass."""
+    if not alive(name):
+        raise Refused("this clone runs no batch %s to form after" % name)
+    previous = load(name)
+    if not is_batch(previous):
+        raise Refused("%s is no batch" % name)
+    if target_of(previous) != target:
+        raise Refused("batch %s lands on %s, not %s" % (
+            name, target_of(previous), target))
+    if previous.get("promoted"):
+        raise Refused("batch %s is promoted already: form from %s" % (
+            name, target))
+    head = git("rev-parse", "-q", "--verify", "origin/" + previous["branch"],
+               cwd=cwd, check=False)
+    if not head:
+        raise Refused("batch %s has pushed nothing" % name)
+    record_gates(previous, head)
+    save(previous)
+    passed = [entry for entry in previous["gates"] if entry["commit"] == head
+              and entry["kind"] == "software"
+              and entry["conclusion"] == "success"]
+    if not passed:
+        raise Refused("batch %s's pushed head %s has no passed push gate:"
+                      " the next batch forms on a head whose gate passed"
+                      % (name, head[:12]))
+    if unrecorded_figures(passed[-1]["run"]):
+        raise Refused("run %s on batch %s's head %s reported figures no"
+                      " baseline records: recording them later changes the"
+                      " gate key and voids a gate formed on it; record them"
+                      " (`scripts/measure.py record --from-run %s`), push"
+                      " and form after that head" % (
+                          passed[-1]["run"], name, head[:12],
+                          passed[-1]["run"]))
+    return {"name": name, "head": head}
+
+
+def after_problem(state, worktree=None):
+    """Why a batch formed after another may not dispatch its boards or
+    land yet, or None: the earlier batch's head must be on the target.
+    Until then, the boards would time the earlier batch's change too,
+    since `measure.py` times against the target, and a promotion would
+    land the earlier batch's members with this one's."""
+    after = (state.get("batch") or {}).get("after")
+    if not after:
+        return None
+    worktree = worktree or place(state)
+    target = target_of(state)
+    if git("merge-base", "--is-ancestor", after["head"], landing_base(
+            target, worktree), cwd=worktree, check=False) is not None:
+        return None
+    previous = load(after["name"]) if alive(after["name"]) else {}
+    if previous.get("promoted") or not previous:
+        return ("batch %s, which this batch was formed after, landed"
+                " without its head %s: form this batch again from %s and"
+                " add its members" % (after["name"], after["head"][:12],
+                                      target))
+    return ("batch %s, which this batch was formed after, has not landed"
+            " its head %s on %s yet: wait for it, then `item.py merge-main"
+            " %s`, which reuses this gate when all it brings is explanatory"
+            % (after["name"], after["head"][:12], target, state["item"]))
+
+
 def batch_form(arguments):
     name = arguments.name
     if WORK_NAME.fullmatch(name) is None or ITEM_NAME.fullmatch(name):
@@ -2165,9 +2485,12 @@ def batch_form(arguments):
     if git("rev-parse", "-q", "--verify", landing, cwd=cwd,
            check=False) is None:
         raise Refused("there is no branch %s on GitHub to land on" % landing)
+    after = after_head(arguments.after, target, cwd) if arguments.after \
+        else None
     form = argparse.Namespace(
         item=name, work="a batch: one gate and boards for its members",
-        no_fetch=True, adopt=None, base=git("rev-parse", landing, cwd=cwd),
+        no_fetch=True, adopt=None, base=after["head"] if after else git(
+            "rev-parse", landing, cwd=cwd),
         branch=None, worktree=arguments.worktree, force=False,
         no_commit=True, no_reserve=True)
     start(form)
@@ -2176,9 +2499,16 @@ def batch_form(arguments):
     state["reserved"] = {}
     state["batch"] = {"integrator": arguments.integrator, "members": [],
                       "before": state["base"]}
+    if after:
+        state["batch"]["after"] = after
     save(state)
-    journal(name, "formed a batch landing on %s, integrator %s" % (
-        target, arguments.integrator))
+    journal(name, "formed a batch landing on %s, integrator %s%s" % (
+        target, arguments.integrator, ", after batch %s's %s" % (
+            after["name"], after["head"][:12]) if after else ""))
+    if after:
+        print("formed on batch %s's head %s: push and gate it now; its"
+              " boards and its promotion wait until that head is on %s"
+              % (after["name"], after["head"][:12], target))
     print("batch %s lands on %s; its integrator is %s; add its members"
           " with `item.py batch add %s MEMBER ...`" % (
               name, target, arguments.integrator, name))
@@ -2440,6 +2770,9 @@ def batch_text(batch):
     lines = ["batch %s: lands on %s, integrator %s, %s, branch %s" % (
         batch["item"], target_of(batch), entry.get("integrator"),
         batch["phase"], batch["branch"])]
+    if entry.get("after"):
+        lines.append("  formed after batch %s's %s" % (
+            entry["after"]["name"], entry["after"]["head"][:12]))
     for member in entry["members"]:
         lines.append("  %s %s %s%s" % (member["kind"], member["name"],
                                        member["head"][:12],
@@ -2685,7 +3018,10 @@ def push(arguments):
         print("the gate runs were not recorded: %s; `item.py gate %s`"
               " records them" % (error, item))
         status = 2
-    if arguments.boards:
+    waiting = after_problem(state, worktree) if arguments.boards else None
+    if waiting:
+        print("boards not dispatched: " + waiting)
+    elif arguments.boards:
         #  Beside the gate rather than after it: a hold then waits for the
         #  longer of the two, not their sum.
         arguments.unmerged = arguments.rerun_failed = False
@@ -2709,9 +3045,12 @@ def reuse_problems(state, head):
               and entry["conclusion"] == "success" and entry["commit"] != head
               and git("merge-base", "--is-ancestor", entry["commit"], head,
                       cwd=worktree, check=False) is not None]
-    if not passed or not explanatory_since(worktree, passed[-1]["commit"],
-                                           head):
+    if not passed:
         return []
+    if not explanatory_since(worktree, passed[-1]["commit"], head):
+        #  A commit recording the figures alone needs no declaration
+        #  (`gate_inputs.records_only`), so the gate may still reuse.
+        return reuse_refusal(state, head, passed[-1]["commit"])
     inputs = gate_module("gate_inputs")
     since = passed[-1]["commit"]
     changed = changed_paths(worktree, since)
@@ -2742,7 +3081,135 @@ def reuse_problems(state, head):
                 " with `%s` in the same push" % (
                     boards[-1]["run"], inputs.describe_moves(cycles),
                     EXPLANATORY))
+    if not problems:
+        problems += reuse_refusal(state, head, since)
     return problems
+
+
+def gate_reuse_rows(worktree, branch):
+    """`gate_inputs.would_reuse` of WORKTREE's HEAD pushed to BRANCH."""
+    with contextlib.chdir(worktree):
+        return gate_module("gate_inputs").would_reuse(branch)
+
+
+def reuse_refusal(state, head, since):
+    """Why HEAD's push gate will not reuse the pass of SINCE when HEAD
+    differs from SINCE only where an explanatory edit or a figures
+    recording may, asked of the gate's own deciders before the push
+    (`gate_inputs.would_reuse`): batch 23's Done push, every commit
+    declared, ran 58 minutes because the pass it followed had kept jobs.
+    Main's push and boards are said, not refused: a boards run still
+    going may yet pass."""
+    inputs = gate_module("gate_inputs")
+    worktree = state["worktree"]
+    if inputs.key(since, cwd=worktree, measured=True) != inputs.key(
+            head, cwd=worktree, measured=True):
+        return []
+    try:
+        rows = gate_reuse_rows(worktree, state["branch"])
+    except Exception as error:  # noqa: BLE001 -- the check could not ask
+        print("note: whether the gate on %s will reuse a pass was not"
+              " asked: %s: %s" % (head[:12], type(error).__name__, error))
+        return []
+    problems = []
+    for event, reuse, why in rows:
+        line = "%s of %s: %s, %s" % (event, head[:12],
+                                     "reuses" if reuse else "runs", why)
+        if not reuse and event == "%s's push" % state["branch"]:
+            problems.append("the gate will run every lane rather than reuse"
+                            " the pass on %s it follows: %s" % (since[:12], why))
+        else:
+            print("note: " + line)
+    return problems
+
+
+def record(arguments):
+    """Record the figures the passed gate and boards reported and no
+    baseline records, each in a commit declared explanatory, and push
+    them with what the worktree already commits, the Done paragraphs:
+    one push whose gate reuses the pass, or a refusal saying why it would
+    not, before anything is pushed."""
+    item = arguments.item
+    state = load(item)
+    refuse_riding(state, "push")
+    worktree = state["worktree"]
+    if git("status", "--porcelain", cwd=worktree):
+        raise Refused("the worktree has uncommitted changes: commit the Done"
+                      " paragraphs first")
+    head = git("rev-parse", "HEAD", cwd=worktree)
+
+    def passed(kind, run):
+        found = [entry for entry in state.get("gates", [])
+                 if entry["kind"] == kind and entry["conclusion"] == "success"
+                 and git("merge-base", "--is-ancestor", entry["commit"], head,
+                         cwd=worktree, check=False) is not None
+                 and (run is None or entry["run"] == run)]
+        return found[-1] if found else None
+
+    software = passed("software", arguments.gate)
+    if software is None:
+        raise Refused("no passed push gate on an ancestor of %s%s:"
+                      " `item.py gate %s` records the runs"
+                      % (head[:12], " is run %s" % arguments.gate
+                         if arguments.gate else "", item))
+    boards_entry = passed("boards", arguments.boards)
+    if arguments.boards and boards_entry is None:
+        raise Refused("boards run %s is no passed boards run of an ancestor"
+                      " of %s" % (arguments.boards, head[:12]))
+    inputs = gate_module("gate_inputs")
+    run = software["run"]
+    moved = unrecorded_figures(run)
+    if moved and not any(inputs.MEASURED_BASELINES.fullmatch(path)
+                         for path in changed_paths(worktree, software["commit"])):
+        subprocess.run([sys.executable, "scripts/measure.py", "record",
+                        "--from-run", str(run)], cwd=worktree, check=True)
+        if git("status", "--porcelain", cwd=worktree):
+            git("add", "compiler/tests/measure/baselines", cwd=worktree)
+            git("commit", "-q", "-m", "%s: sizes and instruction counts from"
+                " gate %s\n\n`scripts/measure.py record --from-run %s`, by"
+                " `item.py record`: %s.\n\n%s\n" % (
+                    item, run, run, inputs.describe_moves(moved), EXPLANATORY),
+                cwd=worktree)
+            journal(item, "recorded gate %s's figures" % run)
+    if boards_entry is not None:
+        cycles = {kind: targets for kind, targets in unrecorded_figures(
+            boards_entry["run"]).items() if kind == "cycles"}
+        if cycles and not any(path.endswith(".cycles.json") for path in
+                              changed_paths(worktree, boards_entry["commit"])):
+            import tempfile
+            where = tempfile.mkdtemp(prefix="item-cycles-")
+            subprocess.run(["gh", "run", "download", str(boards_entry["run"]),
+                            "--name", "measure-cycles", "--dir", where],
+                           cwd=worktree, check=True)
+            #  Only what no baseline records: a whole record rewrites every
+            #  configuration within tolerance to this run's figure too.
+            moves = os.path.join(where, inputs.MOVES)
+            keys = []
+            if os.path.exists(moves):
+                with open(moves, encoding="utf-8") as stream:
+                    found = json.load(stream)
+                keys = sorted(found.get("undeclared", []) + found.get("unrecorded", []))
+            if not keys:
+                shutil.rmtree(where, ignore_errors=True)
+                raise Refused("boards run %s reported cycles no baseline records,"
+                              " and its measure-cycles artifact names none"
+                              % boards_entry["run"])
+            subprocess.run([sys.executable, "environments/boards/timing.py",
+                            "record", os.path.join(where, "figures.json"),
+                            *("--key=" + key for key in keys)],
+                           cwd=worktree, check=True)
+            shutil.rmtree(where, ignore_errors=True)
+            if git("status", "--porcelain", cwd=worktree):
+                git("add", "compiler/tests/measure/baselines", cwd=worktree)
+                git("commit", "-q", "-m", "%s: boards' cycles from boards %s"
+                    "\n\n`environments/boards/timing.py record --key` of its"
+                    " measure-cycles figures no baseline recorded, by"
+                    " `item.py record`: %s.\n\n%s\n"
+                    % (item, boards_entry["run"], inputs.describe_moves(cycles),
+                       EXPLANATORY), cwd=worktree)
+                journal(item, "recorded boards %s's cycles" % boards_entry["run"])
+    arguments.boards = arguments.no_check = False
+    return push(arguments)
 
 
 def explanatory_since(worktree, older, newer):
@@ -2842,6 +3309,28 @@ def evidence(state, commit):
         git("merge-base", "--is-ancestor", entry["commit"], commit,
             cwd=worktree, check=False) is not None
         and explanatory_since(worktree, entry["commit"], commit))]
+    state.pop("accepted_timing", None)
+    timing_failed = [] if taken else [
+        entry for entry in state["gates"] if entry["kind"] == "boards"
+        and entry["conclusion"] == "failure" and entry.get("failed") == "timing"
+        and (entry["tree"] == tree or (
+            git("merge-base", "--is-ancestor", entry["commit"], commit,
+                cwd=worktree, check=False) is not None
+            and explanatory_since(worktree, entry["commit"], commit)))]
+    if timing_failed:
+        #  A boards run that failed only in timing the maintainer accepted,
+        #  pair by pair, stands in for a passed one.
+        newest = max(timing_failed, key=lambda entry: entry["run"])
+        accepted, refused = timing_accepted(state, commit, newest["run"])
+        if refused:
+            problems.append("boards run %s failed in timing that no answered"
+                            " question's Accepted timing table accepts"
+                            " whole:\n    %s" % (newest["run"],
+                                                 "\n    ".join(refused)))
+        else:
+            taken = [newest]
+            state["accepted_timing"] = {"run": newest["run"],
+                                        "pairs": accepted}
     problems += figures_problems(state, commit, software[-1]["run"] if software
                                  else None, taken[-1] if taken else None)
     if taken:
@@ -2857,8 +3346,9 @@ def evidence(state, commit):
             problems.append("boards run %s on this tree has not finished:"
                             " `item.py gate %s` refreshes it"
                             % (going[-1]["run"], state["item"]))
-        elif not (passed_boards == [] and explanatory_since(
-                worktree, state["base"], commit)):
+        elif not timing_failed and not (passed_boards == [] and
+                                        explanatory_since(
+                                            worktree, state["base"], commit)):
             problems.append("no passed boards dispatch on this tree, nor on"
                             " a commit after which every commit says `%s`:"
                             " `item.py boards %s`" % (EXPLANATORY,
@@ -2901,6 +3391,9 @@ def promote(arguments):
     lone = lone_problem(state, commit)
     if lone:
         raise Refused("not promoted: " + lone)
+    waiting = after_problem(state, worktree)
+    if waiting:
+        raise Refused("not promoted: " + waiting)
     record_gates(state, commit)
     for older in {entry["commit"] for entry in state["gates"]} - {commit}:
         record_gates(state, older)
@@ -2922,6 +3415,11 @@ def promote(arguments):
         others = []
     if problems:
         raise Refused("not promoted:\n  " + "\n  ".join(problems))
+    accepted_timing = state.pop("accepted_timing", None)
+    if accepted_timing:
+        print("boards run %s failed only in timing the maintainer accepted:\n"
+              "  %s" % (accepted_timing["run"],
+                        "\n  ".join(accepted_timing["pairs"])))
     if others:
         print("note: gates running now share the runners: %s" % ", ".join(
             "%s (%s)" % (o["databaseId"], o["headBranch"]) for o in others))
@@ -2955,6 +3453,9 @@ def promote(arguments):
         release(item, "landed on %s" % target, target)
     journal(item, "promoted %s to %s%s" % (
         commit[:12], target, "; the mirror is behind" if behind else ""))
+    if accepted_timing:
+        journal(item, "boards run %s taken with its accepted timing: %s" % (
+            accepted_timing["run"], "; ".join(accepted_timing["pairs"])))
     print("promoted %s to %s; follow its gate: python3 scripts/item.py gate"
           " %s --main --watch" % (commit[:12], target, item))
     return 0
@@ -3434,6 +3935,23 @@ def main(argv=None):
                      " reuse the pass it follows for unrecorded figures")
     sub.set_defaults(handler=push)
 
+    sub = commands.add_parser("record", help="after a passed gate and"
+                              " boards: commit the figures they reported and"
+                              " no baseline records, then push them with the"
+                              " committed Done paragraphs in one push whose"
+                              " gate reuses the pass, or refuse saying why it"
+                              " would not")
+    sub.add_argument("item")
+    sub.add_argument("--gate", type=int, metavar="RUN", help="the passed push"
+                     " gate whose figures are recorded; the newest on an"
+                     " ancestor by default")
+    sub.add_argument("--boards", type=int, metavar="RUN", help="the passed"
+                     " boards run whose cycles are recorded; the newest on an"
+                     " ancestor by default")
+    sub.add_argument("--watch", action="store_true", help="follow the gate"
+                     " as push --watch does")
+    sub.set_defaults(handler=record)
+
     sub = commands.add_parser("merge-main", help="take the promotion token,"
                               " merge origin/main, or the window's"
                               " integration branch for a window's item, and"
@@ -3465,6 +3983,11 @@ def main(argv=None):
                      " (the default) or a phase's window branch")
     sub.add_argument("--worktree", help="with form, its worktree"
                      " (Landin-NAME beside the clone's main checkout)")
+    sub.add_argument("--after", metavar="BATCH", help="with form, on BATCH's"
+                     " pushed head, whose push gate passed with its figures"
+                     " recorded, before BATCH lands: it may push and gate;"
+                     " its boards and promotion wait for BATCH's head on"
+                     " the target")
     sub.add_argument("--run", type=int, help="with route, the gate run"
                      " whose failed jobs to route")
     sub.set_defaults(handler=batch)

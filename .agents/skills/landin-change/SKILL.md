@@ -71,7 +71,10 @@ what a successor needs is never only in the conversation.
    names, cut from the batch's head, which the integrator fast-forwards
    the batch to; an item whose `batch add` refused a conflict merges the
    batch's branch into its own and resolves it there. An item that cannot
-   be fixed so is dropped and joins a later batch.
+   be fixed so is dropped and joins a later batch. A batch formed with
+   `batch form NAME --after BATCH` sits on BATCH's passed head and gates
+   while BATCH is in its boards or main's gate; its boards and promotion
+   wait until that head is on main.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates
@@ -91,13 +94,21 @@ what a successor needs is never only in the conversation.
    `item.py boards NAME --watch` follows a boards run already on the head
    rather than dispatching another. A run that failed only in timing,
    every board leg passed, is not a boards failure: `item.py boards NAME
-   --rerun-failed --watch` re-runs only the failed jobs. After the gate
+   --rerun-failed --watch` re-runs only the failed jobs when it reads as
+   noise; a slowdown the maintainer accepts is recorded as an `Accepted
+   timing` table in the question answering it, in an explanatory commit,
+   and `promote` takes the run on it. After the gate
    and the boards pass, one commit declared `Gate: explanatory` names
-   them in every member's `Done:` paragraph; it reuses the gate.
+   them in every member's `Done:` paragraph; then `item.py record NAME`
+   commits the figures and cycles they reported and pushes all of it at
+   once, a push whose gate reuses the pass in minutes. It refuses before
+   pushing, with the gate's reason, when the gate would not reuse it.
 6. **Promote** with `item.py promote NAME` (`--dry-run` first if unsure).
    It refuses unless the head is the pushed head, main is its ancestor, a
    push gate on the head passed with every job passed or skipped, a
-   boards run passed on the same tree or before only explanatory commits,
+   boards run passed on the same tree or before only explanatory commits
+   (or failed only in `measure-time` pairs a new `Accepted timing` row
+   names),
    and every member is complete in the candidate. If main moved,
    `item.py merge-main NAME`, once: it takes the clone's promotion token,
    merges `origin/main`, and declares the merge `Gate: explanatory` when

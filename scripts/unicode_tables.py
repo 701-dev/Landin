@@ -891,6 +891,13 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
                            "The primary composites each first scalar"
                            " begins, as pairs of the second\n--  and the"
                            " composite, Hangul's aside", Sparse(composed))
+    starters = [second for seconds in database.composites().values()
+                for second, _ in seconds if database.combining[second] == 0]
+    lines += ["", "--  The least second of a primary composite, Hangul's aside,"
+              " whose combining\n--  class is zero: a starter below it"
+              " composes with nothing before it."]
+    lines += ["composite_starter_least: u32 = 0x%x"
+              % min(starters, default=LIMIT)]
 
     lines += constants("grapheme", GRAPHEME,
                        "The grapheme cluster break classes, the low four"

@@ -3947,6 +3947,10 @@ composite_pool: [5051]u8 = [
     132, 164, 8, 240, 150, 181, 167, 240, 150, 181, 169, 8, 240, 150, 181, 167,
     240, 150, 181, 168, 8, 240, 150, 181, 167, 240, 150, 181, 170]
 
+--  The least second of a primary composite, Hangul's aside, whose combining
+--  class is zero: a starter below it composes with nothing before it.
+composite_starter_least: u32 = 0x9be
+
 --  The grapheme cluster break classes, the low four bits of `grapheme_code`.
 grapheme_other: u8 = 0
 grapheme_cr: u8 = 1

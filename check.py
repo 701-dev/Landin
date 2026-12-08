@@ -11356,8 +11356,11 @@ PROCESS_SECTION_BUDGETS = {
     #  branch's own item and retired items, and the queue its version;
     #  and again when promotion refused unrecorded figures (D2854); and
     #  again when `item.py batch` replaced the train and push and promote
-    #  learned to refuse an item that does not gate alone.
-    "Running an item": 8000,
+    #  learned to refuse an item that does not gate alone; and again when
+    #  push learned the whole-change checks and promote accepted timing.
+    #  And again when `item.py record` made the figures and the Done one
+    #  push.
+    "Running an item": 8500,
     "Closing an item": 6400,
     #  Raised when resume_tests.py continued a cut-off complete run and
     #  the checks learned to name a shell of another flake; and again when
@@ -11394,8 +11397,14 @@ PROCESS_SECTION_BUDGETS = {
     #  again when a release's flake-hash commit reused a pass (D4339), and
     #  when a fix push learned to keep the jobs it does not reach (D4318);
     #  and again when the noise checks retry inside their jobs and the
-    #  links check tells a host down from a broken link (D4395-D4397).
-    "The mechanical gate": 72000,
+    #  links check tells a host down from a broken link (D4395-D4397);
+    #  and again when promote took timing the maintainer accepted and a
+    #  batch could form after another before it landed.
+    #  And again when a pass with kept jobs counted for reuse, a figures
+    #  recording was known by what it changes and main's push took the
+    #  batch's boards over one, with room for gate-time-ci's lines, which
+    #  land beside them.
+    "The mechanical gate": 74800,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
