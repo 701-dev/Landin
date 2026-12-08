@@ -198,12 +198,11 @@ entry_of: (block: usize, masks: []u64, bases: []u16, pool: []u8,
     bit: u64 = u64(scalar & 63)
     return when (mask >> bit) & 1 == 0
     mut place: usize = usize(bases[block])
-    mut below: u64 = 0
-    while below < bit do
-        if (mask >> below) & 1 <> 0 then
-            place += 1 + usize(pool[place])
-        end if
-        inc below
+    --  The entries of the block's scalars below this one, a set bit each.
+    mut below: u64 = mask & ((u64(1) << bit) - 1)
+    while below <> 0 do
+        place += 1 + usize(pool[place])
+        below = below & (below - 1)
     end while
     at = place + 1
     count = usize(pool[place])

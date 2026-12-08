@@ -7,11 +7,13 @@
 --  full decomposition from a table, Hangul's by arithmetic.  A run of marks
 --  is put in canonical order as it is read, by walking the run once for
 --  each combining class it holds when it is not in order already, which
---  is stable and needs no room.  Composition walks each stretch that can
---  compose twice, once to find what its starter becomes and once to write
---  the marks that did not combine with it.  So every form takes time
---  linear in the text, but for a run of marks out of canonical order,
---  which takes time in its length times the classes it holds.
+--  is stable and needs no room.  The reader keeps the scalar it yields
+--  next decoded, with its class, so that each is looked up once.
+--  Composition walks a stretch once to find what its starter becomes, and
+--  a second time to write the marks that did not combine with it only
+--  when some did not.  So every form takes time linear in the text, but
+--  for a run of marks out of canonical order, which takes time in its
+--  length times the classes it holds.
 
 import core/mem
 import core/text
@@ -27,7 +29,10 @@ end place
 --  place of the scalar it yields next.  In a run of marks out of order,
 --  `run` and `ends` are the run's bounds and `pass` the class whose marks
 --  it is yielding; otherwise `pass` is zero, and `marks` says whether `at`
---  is inside a run already in order.
+--  is inside a run already in order.  Unless `at` is past the end,
+--  `value` is the scalar there and `class` its class, `count` how many
+--  parts its source scalar's decomposition has and `after` the byte after
+--  that source scalar, as `load` leaves them.
 reader: type = struct
     bytes: []u8
     parts: decomposition
@@ -36,6 +41,10 @@ reader: type = struct
     ends: place
     pass: u8
     marks: bool
+    value: u32
+    class: u8
+    count: usize
+    after: usize
 end reader
 
 --  Hangul's constants (Unicode's chapter 3.12).
@@ -124,42 +133,57 @@ done: (bytes: []u8, at: place) -> (yes: bool) =
     yes = at.source >= lenof bytes
 end done
 
---  The scalar of the decomposition at `at`, which is not past its end.
-scalar_at: (bytes: []u8, parts: decomposition, at: place) -> (value: u32) =
-    (scalar, _) := decoded(bytes, at.source)
-    (value: found) := parts(scalar, at.part)
-    value = found
-end scalar_at
-
---  The place after `at`.
-following: (bytes: []u8, parts: decomposition, at: place) -> (next: place) =
-    (scalar, after) := decoded(bytes, at.source)
-    (parts: count) := parts(scalar, at.part)
-    next = if at.part + 1 < count then
-               (source: at.source, part: at.part + 1)
-           else
-               (source: after, part: 0)
-           end if
-end following
-
 --  Whether two places are one.
 same: (left: place, right: place) -> (yes: bool) =
     yes = left.source == right.source and left.part == right.part
 end same
-
---  The class of the scalar at `at`, which is not past the end.
-class_at: (r: reader, at: place) -> (class: u8) =
-    class = combining_class(scalar_at(r.bytes, r.parts, at))
-end class_at
 
 --  A reader at the start of `bytes`' decomposition.
 reading: (bytes: []u8, parts: decomposition)
          -> (result: reader from bytes) =
     start: place = (source: 0, part: 0)
     result = (bytes: bytes, parts: parts, at: start, run: start,
-              ends: start, pass: 0, marks: false)
+              ends: start, pass: 0, marks: false, value: 0, class: 0,
+              count: 0, after: 0)
+    load(result)
     enter(result)
 end reading
+
+--  Read the scalar at `r.at` into the reader's `value`, `class`, `count`
+--  and `after`, unless `r.at` is past the end.  An ASCII byte is its own
+--  decomposition, a starter, in every form.
+load: (inout r: reader) -> none =
+    return when done(r.bytes, r.at)
+    lead: u8 = r.bytes[r.at.source]
+    if lead < 0x80 then
+        r.value = u32(lead)
+        r.class = 0
+        r.count = 1
+        r.after = r.at.source + 1
+        return
+    end if
+    (scalar, after) := decoded(r.bytes, r.at.source)
+    found := r.parts(scalar, r.at.part)
+    r.value = found.value
+    r.class = combining_class(found.value)
+    r.count = found.parts
+    r.after = after
+end load
+
+--  Move the reader's place to `to`.
+move: (inout r: reader, to: place) -> none =
+    r.at = to
+    load(r)
+end move
+
+--  The place after the reader's.
+step: (r: reader) -> (next: place) =
+    next = if r.at.part + 1 < r.count then
+               (source: r.at.source, part: r.at.part + 1)
+           else
+               (source: r.after, part: 0)
+           end if
+end step
 
 --  Whether the reader has yielded every scalar.
 finished: (r: reader) -> (yes: bool) =
@@ -168,7 +192,7 @@ end finished
 
 --  The scalar the reader yields next, which it has.
 current: (r: reader) -> (value: u32) =
-    value = scalar_at(r.bytes, r.parts, r.at)
+    value = r.value
 end current
 
 --  At `r.at`, which a starter or the start of the text comes before: a
@@ -179,13 +203,13 @@ enter: (inout r: reader) -> none =
     r.pass = 0
     r.marks = false
     return when done(r.bytes, r.at)
-    return when class_at(r, r.at) == 0
-    mut probe: place = r.at
+    return when r.class == 0
+    mut probe: reader = r
     mut ordered: bool = true
     mut last: u8 = 0
     mut least: u8 = 255
-    while not done(r.bytes, probe) do
-        class: u8 = class_at(r, probe)
+    while not finished(probe) do
+        class: u8 = probe.class
         break when class == 0
         if class < last then
             ordered = false
@@ -194,64 +218,59 @@ enter: (inout r: reader) -> none =
         if class < least then
             least = class
         end if
-        probe = following(r.bytes, r.parts, probe)
+        move(probe, step(probe))
     end while
     if ordered then
         r.marks = true
         return
     end if
     r.run = r.at
-    r.ends = probe
+    r.ends = probe.at
     r.pass = least
-    r.at = first_of(r, r.run, least)
+    seek(r, least)
 end enter
 
---  The first place at or after `start` in the run whose scalar has class
---  `class`, or the run's end.
-first_of: (r: reader, start: place, class: u8) -> (found: place) =
-    found = start
-    while not same(found, r.ends) do
-        return when class_at(r, found) == class
-        found = following(r.bytes, r.parts, found)
+--  Move the reader to the first place at or after its own in the run
+--  whose scalar has class `class`, or to the run's end.
+seek: (inout r: reader, class: u8) -> none =
+    while not same(r.at, r.ends) do
+        return when r.class == class
+        move(r, step(r))
     end while
-end first_of
+end seek
 
 --  Move the reader past the scalar it yields now.
 advance: (inout r: reader) -> none =
     if r.pass == 0 then
         within: bool = r.marks
-        r.at = following(r.bytes, r.parts, r.at)
-        if done(r.bytes, r.at) or class_at(r, r.at) == 0 then
+        move(r, step(r))
+        if done(r.bytes, r.at) or r.class == 0 then
             r.marks = false
         elsif not within then
             enter(r)
         end if
         return
     end if
-    next: place = first_of(r, following(r.bytes, r.parts, r.at),
-                           r.pass)
-    if not same(next, r.ends) then
-        r.at = next
-        return
-    end if
+    move(r, step(r))
+    seek(r, r.pass)
+    return when not same(r.at, r.ends)
     --  The pass is done: the next is the least class above it.
-    mut probe: place = r.run
+    move(r, r.run)
     mut least: u16 = 256
-    while not same(probe, r.ends) do
-        class: u8 = class_at(r, probe)
-        if class > r.pass and u16(class) < least then
-            least = u16(class)
+    while not same(r.at, r.ends) do
+        if r.class > r.pass and u16(r.class) < least then
+            least = u16(r.class)
         end if
-        probe = following(r.bytes, r.parts, probe)
+        move(r, step(r))
     end while
     if least == 256 then
-        r.at = r.ends
         r.pass = 0
         r.marks = false
         return
     end if
     r.pass = u8(least)
-    r.at = first_of(r, r.run, r.pass)
+    move(r, r.run)
+    seek(r, r.pass)
 end advance
 
 --  Append the decomposition `bytes`, read in canonical order.
@@ -305,16 +324,19 @@ end composite_of
 --  own class or more, and they have a primary composite.  It stops at the
 --  starter that does not combine, which begins the next stretch, or at the
 --  end; with `writing`, it appends each scalar left uncombined, and either
---  way it answers what the starter became.
+--  way it answers what the starter became and whether any scalar was left
+--  uncombined.  A starter below `composite_starter_least` is the second of
+--  no composite, so it is not looked up.
 stretch: (inout into: text.utf8_builder, inout r: reader, starter: u32,
-          writing: bool) -> (result: u32) ! mem.out_of_memory =
+          writing: bool) -> (result: u32, left: bool) ! mem.out_of_memory =
     result = starter
-    --  The class of the last scalar left uncombined, or none.
-    mut left: bool = false
+    --  The class of the last scalar left uncombined, if `left`.
+    left = false
     mut highest: u8 = 0
     while not finished(r) do
         scalar: u32 = current(r)
-        class: u8 = combining_class(scalar)
+        class: u8 = r.class
+        return when class == 0 and scalar < composite_starter_least
         if not left or (class <> 0 and highest < class) then
             made: u32 = composite_of(result, scalar)
             if made <> 0 then
@@ -338,7 +360,7 @@ compose: (inout into: text.utf8_builder, bytes: []u8, parts: decomposition)
          -> none ! mem.out_of_memory =
     mut r: reader = reading(bytes, parts)
     --  Marks before any starter combine with nothing.
-    while not finished(r) and combining_class(current(r)) <> 0 do
+    while not finished(r) and r.class <> 0 do
         try put(into, current(r))
         advance(r)
     end while
@@ -346,9 +368,14 @@ compose: (inout into: text.utf8_builder, bytes: []u8, parts: decomposition)
         starter: u32 = current(r)
         advance(r)
         mut ahead: reader = r
-        final: u32 = try stretch(into, ahead, starter, false)
+        (result: final, left: mixed) := try stretch(into, ahead, starter,
+                                                    false)
         try put(into, final)
-        _ = try stretch(into, r, starter, true)
+        if mixed then
+            _ = try stretch(into, r, starter, true)
+        else
+            r = ahead
+        end if
     end while
 end compose
 
