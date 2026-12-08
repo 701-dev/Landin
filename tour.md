@@ -4723,8 +4723,9 @@ Five of those calls:
   computes the root everywhere else.
 - `compiler.fused_multiply_add(x, y, z)` gives `x * y + z` of three
   `f32` or three `f64`, rounded once, in one instruction, on a target and
-  level whose float unit has it. Programs call `math.fma`, which does the
-  same everywhere.
+  level whose float unit has it; given three arrays of one of them, it
+  does that element by element. Programs call `math.fma` or
+  `math.fma_each`, which do the same everywhere.
 - `compiler.name(x)` gives the name of the declaration `x` names, as it
   is spelled. `compiler.summary(x)` gives the first paragraph of that
   declaration's doc comment ([0030]), or its name when it has none. Both

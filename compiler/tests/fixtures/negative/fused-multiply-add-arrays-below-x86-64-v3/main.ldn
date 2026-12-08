@@ -1,0 +1,7 @@
+--  An array of two f64 is one SSE2 register at the baseline x86-64
+--  level, which has no fused multiply-add: compiler.fused_multiply_add of
+--  three arrays is refused there, and math.fma_each computes it exactly
+--  instead (D5174, D5175).
+fused: (x: [2]f64, y: [2]f64, z: [2]f64) -> (result: [2]f64) =
+    result = compiler.fused_multiply_add(x, y, z)
+end fused

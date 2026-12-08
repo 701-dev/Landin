@@ -29209,11 +29209,18 @@ package body Landin.Stages.Checking is
                                       & " at this level, so it has no"
                                       & " compiler.fused_multiply_add for"
                                       & " one",
-                           Note    => "D5140: call math.fma from"
-                                      & " core/math, which gives x * y + z"
-                                      & " rounded once on every target and"
-                                      & " computes it where the float unit"
-                                      & " cannot",
+                           Note    =>
+                             (if Lanes
+                              then "D5174: call math.fma_each from"
+                                   & " core/math, which gives each"
+                                   & " element's x * y + z rounded once on"
+                                   & " every target and computes it where"
+                                   & " the float unit cannot"
+                              else "D5140: call math.fma from"
+                                   & " core/math, which gives x * y + z"
+                                   & " rounded once on every target and"
+                                   & " computes it where the float unit"
+                                   & " cannot"),
                            Into    => Found);
                         Landin.Checking.Refuse (Types.all, Of_Tree, Node);
                         return Kept (Ty.Ill_Typed);

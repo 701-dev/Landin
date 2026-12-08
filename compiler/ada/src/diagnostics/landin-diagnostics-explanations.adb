@@ -2495,16 +2495,17 @@ package body Landin.Diagnostics.Explanations is
                & "about the binding.",
             when Catalogue.Fused_Multiply_Add_Unavailable =>
                "`compiler.fused_multiply_add(x, y, z)` is the float unit"
-               & "'s fused multiply-add instruction (D5140), and this targ"
-               & "et has none for operands of this width at the level comp"
-               & "iled for. x86-64 has it from `--level=x86-64-v3`; Cortex"
-               & "-M0, RV32 and Xtensa have none, and a Cortex-M float uni"
-               & "t without double precision has none for an `f64`. Call `"
-               & "math.fma` from `core/math` instead: it uses the instruct"
-               & "ion where there is one and computes the same correctly r"
-               & "ounded result where there is not. Otherwise, compile for"
-               & " a target and level whose float unit has the instruction"
-               & ".");
+               & "'s fused multiply-add instruction (D5140), on three floa"
+               & "ts or element by element on three arrays (D5174), and th"
+               & "is target has none for operands of this width at the lev"
+               & "el compiled for. x86-64 has it from `--level=x86-64-v3`;"
+               & " Cortex-M0, RV32 and Xtensa have none, and a Cortex-M fl"
+               & "oat unit without double precision has none for an `f64`."
+               & " Call `math.fma` from `core/math` instead, or `math.fma_"
+               & "each` for arrays: it uses the instruction where there is"
+               & " one and computes the same correctly rounded result wher"
+               & "e there is not. Otherwise, compile for a target and leve"
+               & "l whose float unit has the instruction.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
