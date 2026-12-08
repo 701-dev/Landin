@@ -2605,6 +2605,13 @@ def register_faults(edit=None, rows=None, regenerate=True):
     is false, so that only the edit is judged.
     """
     from check_controls import tree
+    if BUILT:
+        rows = dict(rows or {})
+        later = rows.pop(SCHEDULED_ROW, lambda text: text)
+        if later is not None:
+            rows[SCHEDULED_ROW] = lambda _: later(scheduled_text())
+        edit = (lambda text, first=edit: (first or (lambda t: t))(
+            cite_scheduled(text)))
     with tree(copied=ROADMAP_INPUTS) as root:
         if edit:
             target = root / "ROADMAP.md"
@@ -2695,19 +2702,40 @@ def status_pointer():
 #  first row scheduled on a planned item, SCHEDULED that item, OPEN_ROW the
 #  file of the first row scheduled on nothing, MERGED an identity a row
 #  names after `Merged:`, and ELSEWHERE a planned item the pointer does not
-#  name.
+#  name.  When no row is scheduled on a planned item, as when the last
+#  such item took its rows, SCHEDULED_ROW is a row of an unused number,
+#  OPEN_ROW's text scheduled on PLANNED, and register_faults adds it to
+#  its copy of the tree with a citation in PLANNED's text (BUILT).
 POINTER, NAMED = status_pointer()
 UNSTARTED = [work for work, status
              in checker.roadmap_statuses(real_roadmap()).items()
              if status == "planned"]
 PLANNED = UNSTARTED[0]
-SCHEDULED_ROW, SCHEDULED = next(
-    (name, found.group(1)) for name, text in real_rows().items()
-    for found in [re.search(r"^status: scheduled (R\d+\.\d+)$", text, re.M)]
-    if found and found.group(1) in UNSTARTED
-    and checker.REGISTER_CITATION.fullmatch(name[:-len(".md")]))
 OPEN_ROW = next(name for name, text in real_rows().items()
                 if "\nstatus: open\n" in text)
+SCHEDULED_ROW, SCHEDULED = next(
+    ((name, found.group(1)) for name, text in real_rows().items()
+     for found in [re.search(r"^status: scheduled (R\d+\.\d+)$", text, re.M)]
+     if found and found.group(1) in UNSTARTED
+     and checker.REGISTER_CITATION.fullmatch(name[:-len(".md")])),
+    ("SR-%d.md" % 99998, PLANNED))
+BUILT = SCHEDULED_ROW not in real_rows()
+
+
+def scheduled_text():
+    """The scheduled row's text: the real row's, or the one BUILT."""
+    if not BUILT:
+        return real_rows()[SCHEDULED_ROW]
+    return real_rows()[OPEN_ROW].replace(
+        "\nstatus: open\n", "\nstatus: scheduled %s\n" % SCHEDULED, 1)
+
+
+def cite_scheduled(text):
+    """ROADMAP.md's text with SCHEDULED's text naming the BUILT row."""
+    heading = re.search(r"^### %s .*$" % re.escape(SCHEDULED), text, re.M)
+    depends = re.compile(r"^Depends on: .*$", re.M).search(text, heading.end())
+    return (text[:depends.end()] + "\n\nWaits for `%s`."
+            % SCHEDULED_ROW[:-len(".md")] + text[depends.end():])
 MERGED = next(found.group(1) for text in real_rows().values()
               for found in [re.search(r"Merged: (SR-\d+|R730-\d\d|R551-\d\d)",
                                       text)] if found)
@@ -3012,10 +3040,15 @@ class RoadmapStructure(unittest.TestCase):
         self.assertFalse(any(INVENTED in why for why in said))
 
     def test_a_deleted_row_is_no_longer_citable(self):
-        #  The scheduled row's item names it, so deleting the file leaves a
-        #  citation of a row the history alone keeps.
-        said = register_faults(rows={SCHEDULED_ROW: None})
-        name = SCHEDULED_ROW[:-len(".md")]
+        #  ROADMAP.md names a real row, so deleting its file leaves a
+        #  citation of a row the history alone keeps.  A row BUILT for the
+        #  scheduled tests has no history, so a cited real row is taken.
+        roadmap = real_roadmap()
+        cited = next(row for row in real_rows()
+                     if re.search(r"\b%s\b" % re.escape(row[:-len(".md")]),
+                                  roadmap))
+        said = register_faults(rows={cited: None})
+        name = cited[:-len(".md")]
         self.assertTrue(any("%s is cited and is no register row" % name in why
                             for why in said))
         #  The refusal says how such a row is named, which the item that
@@ -3090,7 +3123,7 @@ class RoadmapStructure(unittest.TestCase):
         row = real_rows()[OPEN_ROW]
         opened = [name for name, text in real_rows().items()
                   if "\nstatus: open\n" in text]
-        scheduled = real_rows()[SCHEDULED_ROW]
+        scheduled = scheduled_text()
         def holding(total, edit=None, waiting=0):
             change = {"SR-%d.md" % (99000 + n): (lambda _: row)
                       for n in range(max(total - len(opened), 0))}
