@@ -1287,6 +1287,9 @@ def boards(arguments):
     if arguments.rerun_failed:
         return rerun_boards(arguments, state, commit)
     git("fetch", "-q", "origin", cwd=state["worktree"])
+    waiting = after_problem(state, state["worktree"])
+    if waiting:
+        raise Refused("no boards yet: " + waiting)
     target = target_of(state)
     if not arguments.unmerged and git(
             "merge-base", "--is-ancestor",
@@ -2403,6 +2406,73 @@ def member_head(batch, name, worktree):
     return "branch", name, head, []
 
 
+def after_head(name, target, cwd):
+    """{name, head} of batch NAME's pushed head, on which the next batch
+    may form before NAME lands: its software gate passed and reported no
+    figure its baselines do not record, so what NAME still pushes before it
+    lands, its `Done:` paragraphs and its boards' cycles, is outside the
+    gate key and the next batch's `merge-main` reuses its pass."""
+    if not alive(name):
+        raise Refused("this clone runs no batch %s to form after" % name)
+    previous = load(name)
+    if not is_batch(previous):
+        raise Refused("%s is no batch" % name)
+    if target_of(previous) != target:
+        raise Refused("batch %s lands on %s, not %s" % (
+            name, target_of(previous), target))
+    if previous.get("promoted"):
+        raise Refused("batch %s is promoted already: form from %s" % (
+            name, target))
+    head = git("rev-parse", "-q", "--verify", "origin/" + previous["branch"],
+               cwd=cwd, check=False)
+    if not head:
+        raise Refused("batch %s has pushed nothing" % name)
+    record_gates(previous, head)
+    save(previous)
+    passed = [entry for entry in previous["gates"] if entry["commit"] == head
+              and entry["kind"] == "software"
+              and entry["conclusion"] == "success"]
+    if not passed:
+        raise Refused("batch %s's pushed head %s has no passed push gate:"
+                      " the next batch forms on a head whose gate passed"
+                      % (name, head[:12]))
+    if unrecorded_figures(passed[-1]["run"]):
+        raise Refused("run %s on batch %s's head %s reported figures no"
+                      " baseline records: recording them later changes the"
+                      " gate key and voids a gate formed on it; record them"
+                      " (`scripts/measure.py record --from-run %s`), push"
+                      " and form after that head" % (
+                          passed[-1]["run"], name, head[:12],
+                          passed[-1]["run"]))
+    return {"name": name, "head": head}
+
+
+def after_problem(state, worktree=None):
+    """Why a batch formed after another may not dispatch its boards or
+    land yet, or None: the earlier batch's head must be on the target.
+    Until then, the boards would time the earlier batch's change too,
+    since `measure.py` times against the target, and a promotion would
+    land the earlier batch's members with this one's."""
+    after = (state.get("batch") or {}).get("after")
+    if not after:
+        return None
+    worktree = worktree or place(state)
+    target = target_of(state)
+    if git("merge-base", "--is-ancestor", after["head"], landing_base(
+            target, worktree), cwd=worktree, check=False) is not None:
+        return None
+    previous = load(after["name"]) if alive(after["name"]) else {}
+    if previous.get("promoted") or not previous:
+        return ("batch %s, which this batch was formed after, landed"
+                " without its head %s: form this batch again from %s and"
+                " add its members" % (after["name"], after["head"][:12],
+                                      target))
+    return ("batch %s, which this batch was formed after, has not landed"
+            " its head %s on %s yet: wait for it, then `item.py merge-main"
+            " %s`, which reuses this gate when all it brings is explanatory"
+            % (after["name"], after["head"][:12], target, state["item"]))
+
+
 def batch_form(arguments):
     name = arguments.name
     if WORK_NAME.fullmatch(name) is None or ITEM_NAME.fullmatch(name):
@@ -2415,9 +2485,12 @@ def batch_form(arguments):
     if git("rev-parse", "-q", "--verify", landing, cwd=cwd,
            check=False) is None:
         raise Refused("there is no branch %s on GitHub to land on" % landing)
+    after = after_head(arguments.after, target, cwd) if arguments.after \
+        else None
     form = argparse.Namespace(
         item=name, work="a batch: one gate and boards for its members",
-        no_fetch=True, adopt=None, base=git("rev-parse", landing, cwd=cwd),
+        no_fetch=True, adopt=None, base=after["head"] if after else git(
+            "rev-parse", landing, cwd=cwd),
         branch=None, worktree=arguments.worktree, force=False,
         no_commit=True, no_reserve=True)
     start(form)
@@ -2426,9 +2499,16 @@ def batch_form(arguments):
     state["reserved"] = {}
     state["batch"] = {"integrator": arguments.integrator, "members": [],
                       "before": state["base"]}
+    if after:
+        state["batch"]["after"] = after
     save(state)
-    journal(name, "formed a batch landing on %s, integrator %s" % (
-        target, arguments.integrator))
+    journal(name, "formed a batch landing on %s, integrator %s%s" % (
+        target, arguments.integrator, ", after batch %s's %s" % (
+            after["name"], after["head"][:12]) if after else ""))
+    if after:
+        print("formed on batch %s's head %s: push and gate it now; its"
+              " boards and its promotion wait until that head is on %s"
+              % (after["name"], after["head"][:12], target))
     print("batch %s lands on %s; its integrator is %s; add its members"
           " with `item.py batch add %s MEMBER ...`" % (
               name, target, arguments.integrator, name))
@@ -2690,6 +2770,9 @@ def batch_text(batch):
     lines = ["batch %s: lands on %s, integrator %s, %s, branch %s" % (
         batch["item"], target_of(batch), entry.get("integrator"),
         batch["phase"], batch["branch"])]
+    if entry.get("after"):
+        lines.append("  formed after batch %s's %s" % (
+            entry["after"]["name"], entry["after"]["head"][:12]))
     for member in entry["members"]:
         lines.append("  %s %s %s%s" % (member["kind"], member["name"],
                                        member["head"][:12],
@@ -2935,7 +3018,10 @@ def push(arguments):
         print("the gate runs were not recorded: %s; `item.py gate %s`"
               " records them" % (error, item))
         status = 2
-    if arguments.boards:
+    waiting = after_problem(state, worktree) if arguments.boards else None
+    if waiting:
+        print("boards not dispatched: " + waiting)
+    elif arguments.boards:
         #  Beside the gate rather than after it: a hold then waits for the
         #  longer of the two, not their sum.
         arguments.unmerged = arguments.rerun_failed = False
@@ -3174,6 +3260,9 @@ def promote(arguments):
     lone = lone_problem(state, commit)
     if lone:
         raise Refused("not promoted: " + lone)
+    waiting = after_problem(state, worktree)
+    if waiting:
+        raise Refused("not promoted: " + waiting)
     record_gates(state, commit)
     for older in {entry["commit"] for entry in state["gates"]} - {commit}:
         record_gates(state, older)
@@ -3746,6 +3835,11 @@ def main(argv=None):
                      " (the default) or a phase's window branch")
     sub.add_argument("--worktree", help="with form, its worktree"
                      " (Landin-NAME beside the clone's main checkout)")
+    sub.add_argument("--after", metavar="BATCH", help="with form, on BATCH's"
+                     " pushed head, whose push gate passed with its figures"
+                     " recorded, before BATCH lands: it may push and gate;"
+                     " its boards and promotion wait for BATCH's head on"
+                     " the target")
     sub.add_argument("--run", type=int, help="with route, the gate run"
                      " whose failed jobs to route")
     sub.set_defaults(handler=batch)

@@ -67,7 +67,10 @@ what a successor needs is never only in the conversation.
    names, cut from the batch's head, which the integrator fast-forwards
    the batch to; an item whose `batch add` refused a conflict merges the
    batch's branch into its own and resolves it there. An item that cannot
-   be fixed so is dropped and joins a later batch.
+   be fixed so is dropped and joins a later batch. A batch formed with
+   `batch form NAME --after BATCH` sits on BATCH's passed head and gates
+   while BATCH is in its boards or main's gate; its boards and promotion
+   wait until that head is on main.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates

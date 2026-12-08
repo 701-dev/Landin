@@ -1954,6 +1954,74 @@ class Batch(Clone):
         self.assertEqual(status, 0, out)
         return Path(item.load(name)["worktree"])
 
+    def test_a_batch_formed_after_another_waits_for_it_to_land(self):
+        self.complete(FIRST, "compiler/first.ldn")
+        third = self.complete(THIRD, "third.txt")
+        first_batch = self.formed()
+        self.assertEqual(self.item("batch", "add", "batch-1", FIRST)[0], 0)
+        status, out = self.item("batch", "form", "batch-2", "--after",
+                                "batch-1")
+        self.assertEqual(status, 2, out)
+        self.assertIn("has pushed nothing", out)
+        git(first_batch, "push", "-q", "origin", "HEAD:refs/heads/batch-1")
+        head = git(first_batch, "rev-parse", "HEAD")
+        status, out = self.item("batch", "form", "batch-2", "--after",
+                                "batch-1")
+        self.assertEqual(status, 2, out)
+        self.assertIn("no passed push gate", out)
+        state = item.load("batch-1")
+        state["passes"] = True
+        item.save(state)
+        item.unrecorded_figures = lambda run: {"sizes": {"x86": 1}}
+        status, out = self.item("batch", "form", "batch-2", "--after",
+                                "batch-1")
+        self.assertEqual(status, 2, out)
+        self.assertIn("record them", out)
+        item.unrecorded_figures = lambda run: {}
+        status, out = self.item("batch", "form", "batch-2", "--after",
+                                "batch-1")
+        self.assertEqual(status, 0, out)
+        self.assertIn("formed on batch batch-1's head %s" % head[:12], out)
+        second = item.load("batch-2")
+        self.assertEqual(second["batch"]["after"],
+                         {"name": "batch-1", "head": head})
+        self.assertEqual(git(Path(second["worktree"]), "rev-parse", "HEAD"),
+                         head)
+        status, out = self.item("batch", "add", "batch-2", THIRD)
+        self.assertEqual(status, 0, out)
+        self.assertIn("formed after batch batch-1's %s" % head[:12], out)
+        #  Its route reads its own members against their own bases.
+        self.assertEqual(item.route(item.load("batch-2"), ["documents"]),
+                         [("documents", "documents", THIRD, "ROADMAP.md")])
+        self.assertIn("third.txt", item.change_of(
+            str(self.clone), "origin/main", third))
+        second = item.load("batch-2")
+        waiting = item.after_problem(second)
+        self.assertIn("has not landed its head %s" % head[:12], waiting)
+        git(Path(second["worktree"]), "push", "-q", "origin",
+            "HEAD:refs/heads/batch-2")
+        for command in (("boards", "batch-2"), ("promote", "batch-2")):
+            status, out = self.item(*command)
+            self.assertEqual(status, 2, (command, out))
+            self.assertIn("has not landed its head", out)
+        #  Landed unchanged: nothing waits.
+        git(first_batch, "push", "-q", "origin", "HEAD:refs/heads/main")
+        git(self.clone, "fetch", "-q", "origin")
+        self.assertIsNone(item.after_problem(item.load("batch-2")))
+        #  Landed without that head: formed again.
+        git(first_batch, "push", "-q", "-f", "origin",
+            item.load("batch-1")["base"] + ":refs/heads/main")
+        git(self.clone, "fetch", "-q", "origin")
+        state = item.load("batch-1")
+        state["promoted"] = state["base"]
+        item.save(state)
+        self.assertIn("form this batch again", item.after_problem(
+            item.load("batch-2")))
+        status, out = self.item("batch", "form", "batch-3", "--after",
+                                "batch-1")
+        self.assertEqual(status, 2, out)
+        self.assertIn("promoted already", out)
+
     def test_two_ungated_branches_route_drop_and_land_on_one_gate(self):
         first = self.complete(FIRST, "compiler/first.ldn")
         third = self.complete(THIRD, "third.txt")
