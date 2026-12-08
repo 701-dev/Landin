@@ -63,6 +63,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "compiler/tests"))
 import fixture_meta  # noqa: E402
 import lane_refine  # noqa: E402
+import refine_revision  # noqa: E402
 from benchmarks import fetched_file, host, identity, image_size, nix_paths  # noqa: E402
 from measure import median  # noqa: E402
 
@@ -231,6 +232,7 @@ def run_command(args) -> int:
     scratch.mkdir(exist_ok=True)
     results = {"schema": 1, "host": host(), "core": args.core,
                "refine": identity([str(args.refine), "--version"]),
+               "built_from": built_from(args.refine),
                "level": args.level or "default", "options": args.option,
                "runs": args.runs, "seconds": args.seconds, "parts": {}}
     differ = []
@@ -308,6 +310,25 @@ def microseconds(seconds: float) -> str:
     return f"{value:,.0f}" if value >= 100 else f"{value:.3g}"
 
 
+def built_from(refine) -> dict | None:
+    """The commit, dirtiness and source digest REFINE says it was built
+    from, so a run names the tree it timed; `--version` shows only a
+    shortened revision, or a digest outside a checkout."""
+    found = refine_revision.binary_identity(str(refine))
+    if found is None:
+        return None
+    revision, digest, dirty = found
+    return {"revision": revision, "source_digest": digest, "dirty": dirty}
+
+
+def origin(run: dict) -> str:
+    """The commit the run's refine was built from, when it was recorded."""
+    found = run.get("built_from")
+    if not found or found["revision"] in (None, "unknown"):
+        return ""
+    return f", built from {found['revision']}" + (" with edits" if found["dirty"] else "")
+
+
 def built(run: dict) -> str:
     """How the Landin side was built, when not at refine's baseline with the
     library's defaults; a run from before `--level` was the baseline's."""
@@ -343,7 +364,7 @@ def report(runs: list[dict]) -> str:
                      f" {'—' if reference is None else microseconds(reference['per_rep'])} |"
                      + "".join(f" {m} |" for m in multiples))
     hosts = "\n".join(f"- {r['host']['cpu']}, {r['host']['system']}, core {r['core']},"
-                      f" {r['runs']} runs a side; {r['refine']}{built(r)}" for r in runs)
+                      f" {r['runs']} runs a side; {r['refine']}{origin(r)}{built(r)}" for r in runs)
     return ("# The library's operations against their references\n\n"
             "Written by `scripts/library_costs.py report`. A multiple is Landin's"
             " time for one operation over the reference's, on one core.\n\n"
