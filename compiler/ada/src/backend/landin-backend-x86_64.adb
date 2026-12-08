@@ -4142,6 +4142,7 @@ package body Landin.Backend.X86_64 is
             end Deliver;
 
             procedure Broadcast;
+            procedure Fused;
             procedure Lanewise;
             procedure Extract;
             procedure Insert;
@@ -4201,6 +4202,82 @@ package body Landin.Backend.X86_64 is
                Deliver (Into);
             end Broadcast;
 
+            --  D5174: FMA3's x * y + z in each lane, rounded once, as
+            --  the scalar `vfmadd231` of D5140 rounds it; checking admits
+            --  it only from x86-64-v3, so the AVX forms are written.  The
+            --  form follows where the result is computed: `231` adds the
+            --  product to the addend put there first, `213` and `132`
+            --  multiply into a multiplicand already there.  Each reads one
+            --  operand from memory, and every other is a register: the
+            --  scratch where one is free, else a spare one kept on the
+            --  stack around the instruction, which the frame's addresses,
+            --  off %rbp, do not see.
+            procedure Fused is
+               Kind : constant String := (if Single then "ps " else "pd ");
+               X : constant String := Operand (Nth (1));
+               Y : constant String := Operand (Nth (2));
+               Z : constant String := Operand (Nth (3));
+               Into : constant String := Target;
+               Spare : constant String :=
+                 (if Wide then "%ymm1" else "%xmm1");
+               Other : constant String :=
+                 (if Wide then "%ymm2" else "%xmm2");
+            begin
+               if not Has_AVX2 then
+                  raise Landin.Compiler_Defect with
+                    "a lanewise fused multiply-add below x86-64-v3";
+               end if;
+               if Into /= Scratch and then (Into = X or else Into = Y) then
+                  declare
+                     --  The multiplicand already in the result's register,
+                     --  and the other one.
+                     There : constant String := Into;
+                     Other_Factor : constant String :=
+                       (if Into = X then Y else X);
+                  begin
+                     if In_Register (Other_Factor) then
+                        Emit ("vfmadd213" & Kind & Z & ", " & Other_Factor
+                              & ", " & There);
+                     elsif In_Register (Z) then
+                        Emit ("vfmadd132" & Kind & Other_Factor & ", " & Z
+                              & ", " & There);
+                     else
+                        Move (Z, Scratch);
+                        Emit ("vfmadd132" & Kind & Other_Factor & ", "
+                              & Scratch & ", " & There);
+                     end if;
+                  end;
+                  Deliver (Into);
+                  return;
+               end if;
+               --  The addend first, in the result's register or the
+               --  scratch, which holds neither multiplicand.
+               Move (Z, Into);
+               if In_Register (Y) then
+                  Emit ("vfmadd231" & Kind & X & ", " & Y & ", " & Into);
+               elsif In_Register (X) then
+                  Emit ("vfmadd231" & Kind & Y & ", " & X & ", " & Into);
+               elsif Into /= Scratch then
+                  Move (Y, Scratch);
+                  Emit ("vfmadd231" & Kind & X & ", " & Scratch & ", "
+                        & Into);
+               else
+                  declare
+                     Held : constant String :=
+                       (if Spare = Into then Other else Spare);
+                  begin
+                     Emit ("subq $32, %rsp");
+                     Emit ("vmovdqu " & Held & ", (%rsp)");
+                     Move (Y, Held);
+                     Emit ("vfmadd231" & Kind & X & ", " & Held & ", "
+                           & Into);
+                     Emit ("vmovdqu (%rsp), " & Held);
+                     Emit ("addq $32, %rsp");
+                  end;
+               end if;
+               Deliver (Into);
+            end Fused;
+
             procedure Lanewise is
                Lane_Op : constant Landin.IR.Opcode :=
                  Landin.IR.Lane_Op_Of (Of_Unit, Item, Value);
@@ -4241,7 +4318,10 @@ package body Landin.Backend.X86_64 is
                   then ""
                   else Operand (Nth (2)));
             begin
-               if Mnemonic'Length < 3 then
+               if Lane_Op = Landin.IR.Fused_Multiply_Add then
+                  Fused;
+                  return;
+               elsif Mnemonic'Length < 3 then
                   raise Landin.Compiler_Defect with
                     "a lanewise operation x86-64 has no instruction for";
                end if;

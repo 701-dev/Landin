@@ -29108,23 +29108,38 @@ package body Landin.Stages.Checking is
                      return Kept (Ty.Ill_Typed);
                   end if;
                   declare
+                     First : constant Syn.Node_Id :=
+                       Syn.Nth_Argument (Of_Tree, Node, 1);
                      Got : constant Ty.Type_Kind :=
-                       Synthesise
-                         (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1));
+                       Arithmetic_Operand (Of_Tree, First);
                      Board : constant Landin.Targets.Firmware.Profile :=
                        Landin.Configuration.Profile
                          (Configurations (Context).all);
+                     --  D5174: three arrays of one length and float
+                     --  element, element by element, each rounded once.
+                     Lanes : constant Boolean := Got = Ty.Fixed_Array;
+                     Element : constant Ty.Type_Kind :=
+                       (if Lanes and then Plain_Array (Of_Tree, First)
+                        then Landin.Checking.Array_Element
+                          (Types.all, Of_Tree, First)
+                        elsif Lanes then Ty.Ill_Typed
+                        else Got);
+                     Length : constant Landin.Checking.Element_Count :=
+                       (if Lanes then Landin.Checking.Array_Length
+                          (Types.all, Of_Tree, First)
+                        else 0);
                   begin
                      if Got = Ty.Ill_Typed then
                         return Kept (Ty.Ill_Typed);
-                     elsif Got not in Ty.Float_Name then
+                     elsif Element not in Ty.Float_Name then
                         Bad.Report
                           (Item    => Bad.Type_Mismatch,
                            Source  => Syn.Source_Of (Of_Tree),
                            Where   => Syn.Where
                              (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1)),
                            Message => "compiler.fused_multiply_add takes"
-                                      & " three f32 or three f64",
+                                      & " three f32 or three f64, or three"
+                                      & " arrays of one of them",
                            Note    => "D5140: convert an integer first, as"
                                       & " in f64(n)",
                            Related => Syn.Origin
@@ -29139,11 +29154,23 @@ package body Landin.Stages.Checking is
                            Other : constant Syn.Node_Id :=
                              Syn.Nth_Argument (Of_Tree, Node, Position);
                            Other_Got : constant Ty.Type_Kind :=
-                             Synthesise (Of_Tree, Other);
+                             Arithmetic_Operand (Of_Tree, Other);
                         begin
                            if Other_Got = Ty.Ill_Typed then
                               return Kept (Ty.Ill_Typed);
-                           elsif Other_Got /= Got then
+                           elsif Other_Got /= Got
+                             or else (Lanes
+                                      and then not
+                                        (Plain_Array (Of_Tree, Other)
+                                         and then Landin.Checking
+                                           .Array_Element
+                                             (Types.all, Of_Tree, Other)
+                                           = Element
+                                         and then Landin.Checking
+                                           .Array_Length
+                                             (Types.all, Of_Tree, Other)
+                                           = Length))
+                           then
                               Bad.Report
                                 (Item    => Bad.Type_Mismatch,
                                  Source  => Syn.Source_Of (Of_Tree),
@@ -29168,7 +29195,7 @@ package body Landin.Stages.Checking is
                      end loop;
                      if not Landin.Targets.Capabilities.Fused_Multiply_Add
                        (Facts, Level (Context), Board.Float,
-                        Ty.Storage_Size (Got, Facts))
+                        Ty.Storage_Size (Element, Facts))
                      then
                         Bad.Report
                           (Item    => Bad.Fused_Multiply_Add_Unavailable,
@@ -29177,7 +29204,7 @@ package body Landin.Stages.Checking is
                            Message => Landin.Targets.Name (Facts)
                                       & " has no fused multiply-add"
                                       & " instruction for an "
-                                      & (if Got = Ty.F32 then "f32"
+                                      & (if Element = Ty.F32 then "f32"
                                          else "f64")
                                       & " at this level, so it has no"
                                       & " compiler.fused_multiply_add for"
@@ -29190,6 +29217,10 @@ package body Landin.Stages.Checking is
                            Into    => Found);
                         Landin.Checking.Refuse (Types.all, Of_Tree, Node);
                         return Kept (Ty.Ill_Typed);
+                     end if;
+                     if Lanes then
+                        Landin.Checking.Note_Array
+                          (Types.all, Of_Tree, Node, Length, Element);
                      end if;
                      return Kept (Got);
                   end;
