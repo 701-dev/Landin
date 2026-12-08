@@ -1954,10 +1954,15 @@ package body Landin.IR.Inlining is
             end loop;
             --  A carrier's storage is not known to be initialized where the
             --  debugger stops, so a parameter read through one has no alias;
-            --  nor has one no source names, a made thunk's.
+            --  nor has one no source names, a made thunk's.  D5176: nor has
+            --  a vector parameter read in its caller's slot, which an alias
+            --  would keep in its frame cell for the debugger, where the
+            --  backend would otherwise hold it in a register.
             for S in 1 .. Body_Of.Slots.Count loop
                if In_Place.Element (S) /= No_Slot
                  and then not Through (Slot_Id (S))
+                 and then not Into.Slots.Element
+                   (Body_Of.Slots.First + S).Vector
                  and then Into.Slots.Element (Body_Of.Slots.First + S)
                    .Declaration /= No_Declaration
                then
