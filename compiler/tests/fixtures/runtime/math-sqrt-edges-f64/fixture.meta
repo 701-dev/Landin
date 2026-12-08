@@ -1,0 +1,9 @@
+class: runtime
+profiles: standard
+summary: core/math's sqrt of f64 bit for bit at the edges IEEE 754 defines, signed zeros, infinities, NaNs, negative operands, exact and rounded roots, the least subnormal and the largest float, through the float unit's instruction inline where the target has it and the routine elsewhere
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+levels: x86-64-v3
+constructs: 0170, 0290, 0470, 1560

@@ -9,9 +9,9 @@
 --  and speed select as one move between register banks on x86-64, arm64
 --  and RV64 (D5141).  The rows are module variables, so nothing folds.
 --  The program exits 42 when every row agrees, and otherwise with the
---  first row that did not, from 1.  math-fma-sqrt-edges holds f32's fma
---  and both widths' square roots, apart so that each fits a 32 KiB
---  firmware image at none.
+--  first row that did not, from 1.  math-sqrt-edges-f64 and
+--  math-fma-sqrt-edges-f32 hold the square roots and f32's, apart so that
+--  each fits a 32 KiB firmware image at none.
 import core/math
 
 bits_64: (x: f64) -> (bits: u64) =

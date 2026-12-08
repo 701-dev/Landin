@@ -3274,8 +3274,8 @@ whose firmware is never inlined, `vfma` and `vsqrt` stand inline in
 `fmov` or `fmv` with no address, check or store (D5141). RISC-V shifts by
 a constant count with immediates, one instruction on RV64 and one to four
 on RV32 (D5150), and Cortex-M decides a checked 64-bit product from its
-partial products with no division (D5153). `runtime/math-fma-edges-f64`
-and `runtime/math-fma-sqrt-edges` hold `fma` and `sqrt` to their bits at signed zeros,
+partial products with no division (D5153). `runtime/math-fma-edges-f64`,
+`runtime/math-sqrt-edges-f64` and `runtime/math-fma-sqrt-edges-f32` hold `fma` and `sqrt` to their bits at signed zeros,
 infinities, NaNs, single rounding, overflow and subnormals on every hosted
 target, at `x86-64-v3` too, and on Cortex-M0, M33 and M7 at every corpus
 profile; `runtime/constant-wide-shifts` shifts by every count 0 to 63;

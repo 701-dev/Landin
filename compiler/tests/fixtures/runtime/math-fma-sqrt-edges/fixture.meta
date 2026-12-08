@@ -1,9 +1,0 @@
-class: runtime
-profiles: standard
-summary: core/math's fma of f32 and sqrt of f64 and f32 bit for bit at the edges IEEE 754 defines, signed zeros, infinities, NaNs, a product rounded once, an overflowing product inside a finite sum and subnormal results, through the float unit's instructions inline where the target and level have them and the routines elsewhere
-program: main.ldn
-root: ../../../../..
-status: 42
-targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
-levels: x86-64-v3
-constructs: 0170, 0290, 0470, 1560
