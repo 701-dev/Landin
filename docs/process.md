@@ -136,13 +136,13 @@ puts the steps in order:
 | start | `item.py start ITEM [--adopt WORKTREE] [--base COMMIT]` | refuses a complete or retired item or one with an incomplete dependency; `--adopt` takes on an existing worktree, from its branch's head when that head adds the item's text; makes `../Landin-ITEM` and its branch from `origin/main`, or from the integration branch of the item's [breaking window](#a-breaking-window); reserves blocks of decision, row and question numbers no other running item of the clone holds, which `register_next.py` then gives out first; marks the item active, moves a pointer naming it, commits that as `Gate: explanatory`; writes the item's brief |
 | after a reopen | `item.py resume [ITEM]` | the worktree, every recorded run as running, finished or lost, the gate runs, the journal's last lines and the next step |
 | along the way | `item.py note ITEM TEXT`, `item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND` | a dated journal line; a detached `run_logged.py` run kept in the state, in the item's worktree or DIR |
-| batch | `item.py batch form NAME --integrator WHO [--target BRANCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
-| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
+| batch | `item.py batch form NAME --integrator WHO [--target BRANCH] [--after BATCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
+| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`; any change: the firmware limits and uncovered paths since then, where the checkout has those checks), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
 | figures and Done | `item.py record ITEM [--gate RUN] [--boards RUN]` | records what the passed gate and boards reported and pushes it with the Done commit ([how](#reusing-a-pass)) |
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
 | merging main | `item.py merge-main ITEM [--branch BRANCH] [--no-queue]` | a batch, or an item that gates alone, takes the [promotion token](#the-promotion-queue); an item a batch takes merges without it; either merges `origin/main`, or a window's item its integration branch, or `--branch`'s, without the token; naming any number of the item's reserved blocks the merged branch took; when every commit it brings says `Gate: explanatory` and the merged tree has the candidate's gate key, the merge says it too, so the gate reuses the candidate's pass and its boards still count; otherwise it names the commits and paths that make the tree new; exits 1 on a row the merge aged too far. Conflicts stop it with the token held. `--no-queue` is for a merge mid-work |
-| promotion | `item.py promote ITEM [--dry-run] [--partial] [--maintainer]` | refuses an item's own gate as its evidence unless it gates alone; pushes the head to main only as the [promotion rule](#physical-boards-and-promotion) allows: a passed push gate on it with its whole job listing and no figures it reported unrecorded, boards on its tree or before only explanatory commits, main its ancestor, the item, or each member, complete, the promotion token its own or free; writes a batch's members promoted with its runs; refuses an item, or a batch with a member, that says `Promotion: maintainer`, unless promoted with `--maintainer`; a window's batch lands on its integration branch instead, without boards |
+| promotion | `item.py promote ITEM [--dry-run] [--partial] [--maintainer]` | refuses an item's own gate as its evidence unless it gates alone; pushes the head to main only as the [promotion rule](#physical-boards-and-promotion) allows: a passed push gate on it with its whole job listing and no figures it reported unrecorded, boards on its tree or before only explanatory commits, passed or failed only in [timing the maintainer accepted](#a-timing-failure-is-not-a-boards-failure), main its ancestor, the item, or each member, complete, the promotion token its own or free; writes a batch's members promoted with its runs; refuses an item, or a batch with a member, that says `Promotion: maintainer`, unless promoted with `--maintainer`; a window's batch lands on its integration branch instead, without boards |
 | finish | `item.py finish ITEM` | once main's gate on the promoted commit passed, its verdict or the whole run, a window's item once it landed, or an item whose head reached its landing branch or main by hand: removes the worktree and the local and remote branch, gives up the promotion token, keeps the state under `landin-items/done/`; run from the item's own worktree it works from the clone's main checkout |
 | watching items | `item.py status`, `item.py stalled`, `item.py queue [--wait NAME [--why TEXT] \| --release NAME \| --take NAME --why TEXT] [--target BRANCH]` | every running item, its gate runs as GitHub gives them now, and the tokens' holders and lines; those nothing has moved for an hour, exit 1; each token's holder and line, waiting until ITEM holds it (exit 124 at `--timeout`, 270 seconds by default), giving up a token or place, or taking a token for work that is no item, such as a register sweep, until it is released, in line when held |
 | work that is no item | `item.py start NAME --work TEXT [--adopt WORKTREE]` | a lower-case NAME, never an item's identity, with its own worktree and branch, reserved numbers, brief, and an item's steps, a batch taking it unless it gates alone; no roadmap entry is read or marked, and `promote` needs no complete item |
@@ -1743,6 +1743,19 @@ on the maintainer's own word for that candidate, relayed verbatim by the
 session that runs the roadmap: a word for one candidate covers no other,
 and none covers a release or a version.
 
+The next batch may be formed before the current one lands, `batch form
+NAME --after BATCH`, on BATCH's pushed head once that head's push gate has
+passed with every figure it reported recorded: what BATCH pushes after
+that, its `Done:` paragraphs and its boards' cycles, is outside the gate
+key. The new batch pushes and gates meanwhile; `boards`, `push --boards`
+and `promote` hold off until BATCH's head is on the target, since its
+timing would time BATCH's change too and its promotion would land BATCH's
+members. If BATCH lands that head with explanatory commits after it,
+`merge-main` reuses the new batch's pass; if anything else, it gates
+again; if BATCH lands without that head, the new batch is formed again
+from the target. Whether batches are formed so is the maintainer's open
+question; until answered they form from the target.
+
 When the batch's gate fails, read its first failed job: an infrastructure
 failure is re-run, that job alone. Otherwise `item.py batch route BATCH
 --run RUN` names the member each failed job belongs to: the one whose
@@ -1778,7 +1791,27 @@ timing, not in the boards: `gate_watch.py`, the aggregate's summary and
 noise, `item.py boards ITEM --rerun-failed` (`gh run rerun RUN --failed`)
 runs only those jobs and the aggregate again as the run's next attempt,
 which judges each port by its latest attempt and keeps the passed legs'
-evidence, rather than a new dispatch. A run whose aggregate alone failed,
+evidence, rather than a new dispatch.
+
+A slowdown the maintainer accepts is written where the answer is: the
+answered question gets an `**Accepted timing:**` paragraph and a table,
+
+```text
+| target | workload | levels | objectives | at most |
+|---|---|---|---|---|
+| linux-x86-64 | library-linalg | x86-64-v1, x86-64-v2 | none | 1.25 |
+```
+
+one row per acceptance, `none` covering every `none-` profile; under
+`roadmap/`, it reuses the gate and boards in a `Gate: explanatory`
+commit. `item.py promote` then takes a boards run, on the tree or before
+only explanatory commits, whose legs and agreement passed, whose failed
+jobs all ended `failure` in `measure-time`, whose aggregate failed only its
+verdict on the jobs, and each of whose pairs past the tolerance, placement
+apart, a row names within its ratio. A row counts only while the landing
+base lacks it, once, for the change bringing the slowdown; a row in an
+unanswered question, and a `NOISE` pair, are refused. `main`'s push then
+runs its board legs, by identity where it can, and times nothing. A run whose aggregate alone failed,
 every job before it passed, failed its verdict or its cycles comparison; a
 re-run would judge the same figures again, so read its log instead.
 
