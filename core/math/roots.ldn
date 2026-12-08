@@ -3,11 +3,10 @@
 --  IEEE 754 makes the square root and the fused multiply-add exact
 --  operations, correctly rounded, so the float unit's instruction gives
 --  the same bits as the routines here.  Each is taken from the float unit
---  where the target has one, the square root as `compiler.square_root`
---  and the fused multiply-add in an assembly block, and computed from the
---  bits elsewhere: on Cortex-M0, RV32 and Xtensa, on a Cortex-M without
---  double precision for f64, and for the fused multiply-add on x86-64
---  below x86-64-v3.  cbrt and hypot are msun's s_cbrt.c, s_cbrtf.c,
+--  where the target has one, as `compiler.square_root` and
+--  `compiler.fused_multiply_add`, and computed from the bits elsewhere:
+--  on Cortex-M0, RV32 and Xtensa, on a Cortex-M without double precision
+--  for f64, and for the fused multiply-add on x86-64 below x86-64-v3.  cbrt and hypot are msun's s_cbrt.c, s_cbrtf.c,
 --  e_hypot.c and e_hypotf.c, under Sun's notice in math.ldn.
 
 --  The correctly rounded square root of a significand, digit by digit:
@@ -377,58 +376,21 @@ fma_soft_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
     end if
 end fma_soft_f32
 
-fixed if compiler.arch == x86_64 and compiler.feature.fma then
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64
+  or compiler.feature.fp_dp then
     fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =
-        result = assembler.block("vfmadd231sd {y}, {x}, {result}",
-                                 in x: f64 at float = x, in y: f64 at float = y,
-                                 inout result: f64 at float = z)
+        result = compiler.fused_multiply_add(x, y, z)
     end fma_f64
     fma_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
-        result = assembler.block("vfmadd231ss {y}, {x}, {result}",
-                                 in x: f32 at float = x, in y: f32 at float = y,
-                                 inout result: f32 at float = z)
-    end fma_f32
-elsif compiler.arch == arm64 then
-    fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =
-        result = assembler.block("fmadd {result}, {x}, {y}, {z}",
-                                 in x: f64 at float = x, in y: f64 at float = y,
-                                 in z: f64 at float = z, out result: f64 at float)
-    end fma_f64
-    fma_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
-        result = assembler.block("fmadd {result}, {x}, {y}, {z}",
-                                 in x: f32 at float = x, in y: f32 at float = y,
-                                 in z: f32 at float = z, out result: f32 at float)
-    end fma_f32
-elsif compiler.arch == rv64 then
-    fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =
-        result = assembler.block("fmadd.d {result}, {x}, {y}, {z}",
-                                 in x: f64 at float = x, in y: f64 at float = y,
-                                 in z: f64 at float = z, out result: f64 at float)
-    end fma_f64
-    fma_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
-        result = assembler.block("fmadd.s {result}, {x}, {y}, {z}",
-                                 in x: f32 at float = x, in y: f32 at float = y,
-                                 in z: f32 at float = z, out result: f32 at float)
-    end fma_f32
-elsif compiler.feature.fp_dp then
-    fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =
-        result = assembler.block("vfma.f64 {result}, {x}, {y}",
-                                 in x: f64 at float = x, in y: f64 at float = y,
-                                 inout result: f64 at float = z)
-    end fma_f64
-    fma_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
-        result = assembler.block("vfma.f32 {result}, {x}, {y}",
-                                 in x: f32 at float = x, in y: f32 at float = y,
-                                 inout result: f32 at float = z)
+        result = compiler.fused_multiply_add(x, y, z)
     end fma_f32
 elsif compiler.feature.fp then
     fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =
         result = fma_soft_f64(x, y, z)
     end fma_f64
     fma_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
-        result = assembler.block("vfma.f32 {result}, {x}, {y}",
-                                 in x: f32 at float = x, in y: f32 at float = y,
-                                 inout result: f32 at float = z)
+        result = compiler.fused_multiply_add(x, y, z)
     end fma_f32
 else
     fma_f64: (x: f64, y: f64, z: f64) -> (result: f64) =

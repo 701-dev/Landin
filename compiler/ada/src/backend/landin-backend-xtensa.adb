@@ -3738,6 +3738,14 @@ package body Landin.Backend.Xtensa is
                   --  checking refuses the builtin here.
                   raise Compiler_Defect
                     with "a square root on Xtensa, which has none";
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: checking refuses the builtin here too.
+                  raise Compiler_Defect
+                    with "a fused multiply-add on Xtensa, which has none";
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: Landin.IR.Bit_Casts forms none for Xtensa.
+                  raise Compiler_Defect
+                    with "a bit cast reached the Xtensa backend";
                when Landin.IR.Number =>
                   declare
                      Bits : constant Landin.Targets.Bit_Width :=
@@ -6028,7 +6036,8 @@ package body Landin.Backend.Xtensa is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

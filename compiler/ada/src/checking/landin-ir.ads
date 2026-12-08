@@ -223,6 +223,14 @@ package Landin.IR is
       --  canonical-bool rule and any required check.  [0470]'s
       --  pointer-address form also converts its integer address value here.
       Conversion,
+      --  D5141: the bits of a scalar read as another scalar of the same
+      --  width, a float as an unsigned integer or an unsigned integer as
+      --  a float, with no change to any bit.  Lowering never makes one;
+      --  Landin.IR.Bit_Casts forms it from `ptr(usize(addr x)).val` of a
+      --  whole scalar slot x, for a target whose backend selects it as one
+      --  register move (x86-64, arm64 and RV64), so no other backend
+      --  meets it.  It cannot trap.
+      Bit_Cast,
       --  A bounds check.  Its source and result types are
       --  identical, so this is not a conversion and cannot narrow: it
       --  passes the value through when the two folded bounds hold it and
@@ -408,6 +416,13 @@ package Landin.IR is
       Extract_Lane,
       Insert_Lane,
       Any_Lane,
+      --  D5140: `compiler.fused_multiply_add(x, y, z)`, IEEE 754's
+      --  x * y + z of three operands of one float type, rounded once,
+      --  given back in that type.  It cannot trap.  Checking admits it
+      --  only on a target whose float unit has the instruction at that
+      --  width and level, so every backend that meets one selects that
+      --  instruction.
+      Fused_Multiply_Add,
       --  D338's branchless selection: its first operand, a bool, chooses
       --  the second when true and the third when false, both computed
       --  already.  Lowering never makes one; Landin.IR.If_Conversion
@@ -4057,6 +4072,22 @@ package Landin.IR is
                   and then Holds (Into, Item, If_False)
                   and then Landin.Provenance.Is_Known (Site),
           Post => Emitted (Into, Item, Emit_Choose'Result, Choose);
+
+   --  D5140: x * y + z rounded once, of three values of one float type,
+   --  Result.  Only `compiler.fused_multiply_add` lowers to one.
+   function Emit_Fused_Multiply_Add
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      X, Y, Z : Value_Id;
+      Result : Landin.Types.Scalar_Name;
+      Site   : Landin.Provenance.Origin) return Value_Id
+     with Pre  => Is_Emitting (Into, Item)
+                  and then Holds (Into, Item, X)
+                  and then Holds (Into, Item, Y)
+                  and then Holds (Into, Item, Z)
+                  and then Landin.Provenance.Is_Known (Site),
+          Post => Emitted (Into, Item, Emit_Fused_Multiply_Add'Result,
+                           Fused_Multiply_Add);
 
    --  A call with no arguments yet.  [0410] evaluates arguments left to
    --  right, and every instruction that computes one is already above

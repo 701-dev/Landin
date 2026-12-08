@@ -155,3 +155,4 @@ L0696  Live     D1847: the language removed this form, and the refusal names the
 L0697  Live     D2175: an atom set names one member twice
 L0698  Live     D3195: compiler.square_root of a width the target's float unit has no square root for
 L0699  Live     D4218: compiler.name or compiler.summary of an operand that holds no atom and names no declaration
+L0700  Live     D5140: compiler.fused_multiply_add of a width the target's float unit has no fused multiply-add for at the level

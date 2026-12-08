@@ -4704,11 +4704,11 @@ without an import, which is why nobody else can use their bare names.
 
 | module | what it reaches |
 | --- | --- |
-| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)`; `compiler.name(x)` and `compiler.summary(x)` |
+| `compiler` | target, word size, byte order, build mode, CPU features; the atomic, volatile and register intrinsics; the two stack builtins under fibres ([1675]); `compiler.unreachable()`; `compiler.utf8_unvalidated(bytes)` and `compiler.utf16_unvalidated(units)`; `compiler.square_root(x)` and `compiler.fused_multiply_add(x, y, z)`; `compiler.name(x)` and `compiler.summary(x)` |
 | `assembler` | inline assembly |
 | `linker` | libraries, sections, entry |
 
-Four of those calls:
+Five of those calls:
 
 - `compiler.unreachable()` is a call that never returns. It stops the
   program as a failed check does ([1670]). Given a `caller` parameter of
@@ -4721,6 +4721,10 @@ Four of those calls:
   in one instruction, on a target whose float unit has that instruction.
   Programs call `math.sqrt` instead, which uses the instruction there and
   computes the root everywhere else.
+- `compiler.fused_multiply_add(x, y, z)` gives `x * y + z` of three
+  `f32` or three `f64`, rounded once, in one instruction, on a target and
+  level whose float unit has it. Programs call `math.fma`, which does the
+  same everywhere.
 - `compiler.name(x)` gives the name of the declaration `x` names, as it
   is spelled. `compiler.summary(x)` gives the first paragraph of that
   declaration's doc comment ([0030]), or its name when it has none. Both

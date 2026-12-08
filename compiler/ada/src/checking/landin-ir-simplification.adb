@@ -1,6 +1,7 @@
 with Ada.Containers.Generic_Array_Sort;
 with Ada.Containers.Vectors;
 with Interfaces;
+with Landin.IR.Bit_Casts;
 with Landin.IR.Control_Flow;
 with Landin.IR.Dominance;
 with Landin.IR.Effects;
@@ -1488,6 +1489,7 @@ package body Landin.IR.Simplification is
          --  element of it, whose bounds are its static shape's.
          function Numbered (Code : Instruction) return Boolean
            is (Code.Op in Unary_Kind | Binary_Kind | Conversion | Range_Check
+                 | Bit_Cast | Fused_Multiply_Add
                  | Storage_Address | Place_Address | Pointer_Address
                  | Slice_Address
                and then Code.Assembly_Run.Count = 0
@@ -4258,6 +4260,9 @@ package body Landin.IR.Simplification is
          end loop;
          Rewriting.Compact (Into, Keep);
       end;
+      --  D5141: a float's bits read through its address, once forwarding
+      --  has given the load through it the address itself.
+      Bit_Casts.Apply (Into, Facts, Objective);
       --  D2447: identities that make an instruction, on what the
       --  simplification left.
       Identities.Apply (Into, Facts);

@@ -8437,6 +8437,64 @@ package body Landin.Backend.RiscV is
                        & ", " & Source & ", rne");
                   end;
                   FP_Save;
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: F's and D's fused multiply-add, rounded once.
+                  --  An operand held in no float register is loaded into
+                  --  f16 or f17, or f15 when neither multiplicand is held:
+                  --  D1503 records the write, so nothing is held there.
+                  declare
+                     function Held_In_Float (Which : Positive) return Boolean
+                       is (Plan.Values (Positive (Operand (Which))).Register
+                             in Float_Register);
+                     X : constant String := FP_Operand (1, "16");
+                     Y : constant String := FP_Operand (2, "17");
+                     Z : constant String :=
+                       FP_Operand (3, (if Held_In_Float (1) then "16"
+                                       elsif Held_In_Float (2) then "17"
+                                       else "15"));
+                  begin
+                     FP_Emit ("fmadd." & FP (Kind (Value)) & " " & FP_Into
+                       & ", " & X & ", " & Y & ", " & Z & ", rne");
+                  end;
+                  FP_Save;
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: the same bits in the other bank, one fmv; a
+                  --  word read out of a float register is zero-extended,
+                  --  as every u32 in a general register is.
+                  declare
+                     Single : constant Boolean :=
+                       Size_Of_Value (Value) = Landin.Targets.Byte_4;
+                  begin
+                     if Kind (Value) in Landin.Types.Float_Name then
+                        declare
+                           Source : constant String :=
+                             Operand_In (Operand (1), "x5");
+                        begin
+                           FP_Emit ((if Single then "fmv.w.x " else "fmv.d.x ")
+                             & FP_Into & ", " & Source);
+                        end;
+                        FP_Save;
+                     else
+                        declare
+                           Source : constant String := FP_Operand (1, "16");
+                           Into : constant String := Result_In (Value);
+                        begin
+                           Emit ((if Single then "fmv.x.w " else "fmv.x.d ")
+                             & Into & ", " & Source);
+                           if Single then
+                              if Landin.Targets.Levels.Has
+                                (Level, Landin.Targets.Levels.Zba)
+                              then
+                                 Emit ("zext.w " & Into & ", " & Into);
+                              else
+                                 Emit ("slli " & Into & ", " & Into & ", 32");
+                                 Emit ("srli " & Into & ", " & Into & ", 32");
+                              end if;
+                           end if;
+                           Store_Value (Value, Into, Extended => True);
+                        end;
+                     end if;
+                  end;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
                   if Op = Landin.IR.Negation and then not Pairs
@@ -10160,7 +10218,8 @@ package body Landin.Backend.RiscV is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

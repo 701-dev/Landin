@@ -8,6 +8,7 @@ package body Landin.IR.Effects is
             | Bitwise_Or | Rotate_Left | Multiply_High | Equal_To
             | Not_Equal_To | Less_Than
             | Less_Or_Equal | Greater_Than | Greater_Or_Equal | Choose
+            | Bit_Cast | Fused_Multiply_Add
             | Broadcast | Lanewise | Extract_Lane | Insert_Lane | Any_Lane
             | Failure_Test
             | Function_Address | Code_Address | Evidence_Address =>

@@ -263,6 +263,8 @@ package body Landin.IR.Verifier is
             when Slice_Address => 4,
             when Empty_Slice_Base => 0,
             when Conversion | Pointer_Address | Code_Address => 1,
+            when Bit_Cast      => 1,
+            when Fused_Multiply_Add => 3,
             when Range_Check   => 1,
             when Memory_Access => 0,
             when Assembly      => 0,
@@ -6687,7 +6689,7 @@ package body Landin.IR.Verifier is
                               end;
 
                            when Slice_Address | Empty_Slice_Base | Conversion
-                              | Range_Check
+                              | Bit_Cast | Fused_Multiply_Add | Range_Check
                               | Pointer_Address | Load_Indirect
                               | Store_Indirect =>
                               null;
@@ -7943,6 +7945,57 @@ package body Landin.IR.Verifier is
                                             Value => V);
                                  end if;
                               end;
+
+                           when Bit_Cast =>
+                              --  D5141: a float's bits as the unsigned
+                              --  integer of its width, or the other way.
+                              declare
+                                 Result_Kind : constant
+                                   Landin.Types.Type_Kind :=
+                                     Result_Of (Of_Unit, Id, V);
+                                 Operand_Kind : constant
+                                   Landin.Types.Type_Kind :=
+                                     Result_Of
+                                       (Of_Unit, Id,
+                                        Nth_Operand
+                                          (Of_Unit, Id, V, 1));
+                              begin
+                                 if not
+                                   ((Result_Kind = Landin.Types.U64
+                                     and Operand_Kind = Landin.Types.F64)
+                                    or (Result_Kind = Landin.Types.F64
+                                        and Operand_Kind = Landin.Types.U64)
+                                    or (Result_Kind = Landin.Types.U32
+                                        and Operand_Kind = Landin.Types.F32)
+                                    or (Result_Kind = Landin.Types.F32
+                                        and Operand_Kind = Landin.Types.U32))
+                                 then
+                                    return (Kind => Result_Disagrees,
+                                            Item => Id, Block => Block,
+                                            Value => V);
+                                 end if;
+                              end;
+
+                           when Fused_Multiply_Add =>
+                              --  D5140: three floats of the result's type.
+                              if Result_Of (Of_Unit, Id, V)
+                                not in Landin.Types.Float_Name
+                              then
+                                 return (Kind => Result_Disagrees,
+                                         Item => Id, Block => Block,
+                                         Value => V);
+                              end if;
+                              for Position in 1 .. 3 loop
+                                 if Result_Of
+                                      (Of_Unit, Id,
+                                       Nth_Operand (Of_Unit, Id, V, Position))
+                                    /= Result_Of (Of_Unit, Id, V)
+                                 then
+                                    return (Kind => Operands_Disagree,
+                                            Item => Id, Block => Block,
+                                            Value => V);
+                                 end if;
+                              end loop;
 
                            when Range_Check =>
                               --  This neither widens nor narrows, so

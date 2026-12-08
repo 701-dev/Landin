@@ -211,6 +211,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Arithmetic_Shapes (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
+   procedure Fused_Products_And_Bits
+     (Item : in out Landin.Testing.Context);
    procedure Operands_In_Place (Item : in out Landin.Testing.Context);
    procedure Low_Float_Slots (Item : in out Landin.Testing.Context);
    procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context);
@@ -2162,6 +2164,70 @@ package body Landin.Tests.X86_Optimization_Suite is
       end loop;
    end High_Products;
 
+   --  D5140: at x86-64-v3 a fused multiply-add is one `vfmadd231` where
+   --  it is written, at every objective.  D5141: a float's bits read
+   --  through its address, and a word read as a float, are one move
+   --  between register banks at size and speed, with no address, check
+   --  or memory; none reads them through the address.
+   procedure Fused_Products_And_Bits
+     (Item : in out Landin.Testing.Context)
+   is
+      use type Opt.Objective;
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create
+          (Facts, Landin.Targets.Levels.Level_Named (Facts, "x86-64-v3"));
+      HT : constant Character := Character'Val (9);
+      Source : constant String :=
+        "public fused: (x: f64, y: f64, z: f64) -> (r: f64) = "
+        & "r = compiler.fused_multiply_add(x, y, z) end fused "
+        & "public single: (x: f32, y: f32, z: f32) -> (r: f32) = "
+        & "r = compiler.fused_multiply_add(x, y, z) end single "
+        & "public bits: (x: f64) -> (b: u64) = "
+        & "view: ptr u64 = ptr(usize(addr x)) b = view.val end bits "
+        & "public float: (b: u32) -> (x: f32) = "
+        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float";
+   begin
+      Lower (Item, Work, Source);
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Emitted (Work, (Objective, Opt.Off));
+            Fused : constant String := Routine (Text, "fused");
+            Single : constant String := Routine (Text, "single");
+            Bits : constant String := Routine (Text, "bits");
+            Float : constant String := Routine (Text, "float");
+         begin
+            Check_Assembly
+              (Item, Text,
+               Contains (Fused, HT & "vfmadd231sd ")
+               and then Contains (Single, HT & "vfmadd231ss ")
+               and then not Contains (Fused, HT & "call")
+               and then not Contains (Single, HT & "call"),
+               "the fused multiply-add is one instruction inline at "
+               & Opt.Objective'Image (Objective));
+            if Objective = Opt.None then
+               Check_Assembly
+                 (Item, Text,
+                  Contains (Bits, HT & "leaq ")
+                  and then Contains (Float, HT & "leaq "),
+                  "none reads the bits through the address");
+            else
+               Check_Assembly
+                 (Item, Text,
+                  Contains (Bits, HT & "movq %xmm")
+                  and then Contains (Float, HT & "movd %")
+                  and then not Contains (Bits, HT & "leaq ")
+                  and then not Contains (Float, HT & "leaq ")
+                  and then not Contains (Bits, "trap")
+                  and then not Contains (Float, "trap"),
+                  "the bits are one move between banks at "
+                  & Opt.Objective'Image (Objective));
+            end if;
+         end;
+      end loop;
+   end Fused_Products_And_Bits;
+
    --  D2156-D2158: size and speed read an element loaded for the next
    --  operation alone as that operation's memory operand, add two
    --  registers into a third with one `lea`, and compute a value stored
@@ -3272,6 +3338,9 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Into, "x86 opt", "shifts that rotate", Shifts_Rotate'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "high products", High_Products'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "fused products and bits",
+         Fused_Products_And_Bits'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "operands in place", Operands_In_Place'Access);
       Landin.Testing.Register

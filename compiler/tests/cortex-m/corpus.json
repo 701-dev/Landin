@@ -5117,6 +5117,12 @@
     "runtime/math-fma-f64": {
       "mode": "execute"
     },
+    "runtime/math-fma-sqrt-edges-f32": {
+      "mode": "execute"
+    },
+    "runtime/math-fma-sqrt-edges-f64": {
+      "mode": "execute"
+    },
     "runtime/math-gamma": {
       "mode": "execute",
       "profile_limit": "selected-image",

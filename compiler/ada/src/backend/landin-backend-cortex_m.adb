@@ -5742,6 +5742,30 @@ package body Landin.Backend.Cortex_M is
                         VFP_Value (True, Value, 0);
                      end if;
                   end;
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: VFPv4's and FPv5's vfma, which adds the
+                  --  product to its destination, rounded once.  The
+                  --  addend is put there first, in d0 or s0 when the
+                  --  result is held where a multiplicand is.  d0 to d2 are
+                  --  written around an operation, which D1771 records.
+                  declare
+                     X : constant String := VFP_Operand (Operand (1), 1);
+                     Y : constant String := VFP_Operand (Operand (2), 2);
+                     Held_Into : constant String := VFP_Result (Value, 0);
+                     Into : constant String :=
+                       (if Held_Into = X or else Held_Into = Y
+                        then Bank (Result, 0) else Held_Into);
+                     Z : constant String := VFP_Operand (Operand (3), 0);
+                  begin
+                     if Z /= Into then
+                        Emit ("vmov" & Suffix & " " & Into & ", " & Z);
+                     end if;
+                     Emit ("vfma" & Suffix & " " & Into & ", " & X & ", "
+                           & Y);
+                     if Value_VFP (Value) = 0 or else Into /= Held_Into then
+                        VFP_Value (True, Value, 0);
+                     end if;
+                  end;
                when Landin.IR.Negation | Landin.IR.Square_Root =>
                   if Result not in Landin.Types.Float_Name then
                      Handled := False;
@@ -6247,6 +6271,13 @@ package body Landin.Backend.Cortex_M is
                   --  Float_Instruction took that.
                   raise Compiler_Defect
                     with "a square root without the float unit's";
+               when Landin.IR.Fused_Multiply_Add =>
+                  raise Compiler_Defect
+                    with "a fused multiply-add without the float unit's";
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: Landin.IR.Bit_Casts forms none for Cortex-M.
+                  raise Compiler_Defect
+                    with "a bit cast reached the Cortex-M backend";
                when Landin.IR.Assembly =>
                   Assembly_Block (Value);
                when Landin.IR.Choose =>
@@ -9912,7 +9943,8 @@ package body Landin.Backend.Cortex_M is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

@@ -2492,7 +2492,19 @@ package body Landin.Diagnostics.Explanations is
                & " and then the answer is that atom's. A literal, arithmet"
                & "ic, or a call whose result is no atom names nothing. Wri"
                & "te the name of what you mean, or bind the value and ask "
-               & "about the binding.");
+               & "about the binding.",
+            when Catalogue.Fused_Multiply_Add_Unavailable =>
+               "`compiler.fused_multiply_add(x, y, z)` is the float unit"
+               & "'s fused multiply-add instruction (D5140), and this targ"
+               & "et has none for operands of this width at the level comp"
+               & "iled for. x86-64 has it from `--level=x86-64-v3`; Cortex"
+               & "-M0, RV32 and Xtensa have none, and a Cortex-M float uni"
+               & "t without double precision has none for an `f64`. Call `"
+               & "math.fma` from `core/math` instead: it uses the instruct"
+               & "ion where there is one and computes the same correctly r"
+               & "ounded result where there is not. Otherwise, compile for"
+               & " a target and level whose float unit has the instruction"
+               & ".");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3695,6 +3707,15 @@ package body Landin.Diagnostics.Explanations is
                & "    said = compiler.name(3 + 4)"
                & LF
                & "end seven"
+               & LF,
+            when Catalogue.Fused_Multiply_Add_Unavailable =>
+               "-- refine: --target=linux-x86-64"
+               & LF
+               & "fused: (x: f64, y: f64, z: f64) -> (result: f64) ="
+               & LF
+               & "    result = compiler.fused_multiply_add(x, y, z)"
+               & LF
+               & "end fused"
                & LF);
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4571,6 +4592,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Square_Root_Unavailable =>
                "",
             when Catalogue.Declaration_Text_Operand =>
+               "",
+            when Catalogue.Fused_Multiply_Add_Unavailable =>
                "");
 
 end Landin.Diagnostics.Explanations;

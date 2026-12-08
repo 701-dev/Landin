@@ -66,6 +66,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
+   procedure Fused_Products_And_Bits
+     (Item : in out Landin.Testing.Context);
    procedure Speed_Multiplies_Known_Divisors
      (Item : in out Landin.Testing.Context);
    procedure Comparisons_Branch_On_Flags
@@ -1584,6 +1586,53 @@ package body Landin.Tests.Arm64_Selection_Suite is
          "none keeps every product");
    end High_Products;
 
+   --  D5140: a fused multiply-add is one fmadd where it is written, at
+   --  every objective.  D5141: a float's bits read through its address,
+   --  and a word read as a float, are one fmov between register banks at
+   --  size and speed, with no address, check or load.
+   procedure Fused_Products_And_Bits
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public fused: (x: f64, y: f64, z: f64) -> (r: f64) = "
+        & "r = compiler.fused_multiply_add(x, y, z) end fused "
+        & "public single: (x: f32, y: f32, z: f32) -> (r: f32) = "
+        & "r = compiler.fused_multiply_add(x, y, z) end single "
+        & "public bits: (x: f64) -> (b: u64) = "
+        & "view: ptr u64 = ptr(usize(addr x)) b = view.val end bits "
+        & "public float: (b: u32) -> (x: f32) = "
+        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float";
+   begin
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Converted (Item, Source, Objective);
+            Fused : constant String := Routine (Text, "fused");
+            Single : constant String := Routine (Text, "single");
+            Bits : constant String := Routine (Text, "bits");
+            Float : constant String := Routine (Text, "float");
+         begin
+            Landin.Testing.Check
+              (Item, Contains (Fused, HT & "fmadd d")
+                     and then Contains (Single, HT & "fmadd s")
+                     and then not Contains (Fused, HT & "bl ")
+                     and then not Contains (Single, HT & "bl "),
+               "the fused multiply-add is one fmadd inline at "
+               & Opt.Objective'Image (Objective));
+            if Objective /= Opt.None then
+               Landin.Testing.Check
+                 (Item, Contains (Bits, HT & "fmov x")
+                        and then Contains (Float, HT & "fmov s")
+                        and then not Contains (Bits, HT & "ldr ")
+                        and then not Contains (Float, HT & "ldr ")
+                        and then not Contains (Bits, HT & "cmp ")
+                        and then not Contains (Float, HT & "cmp "),
+                  "the bits are one fmov between banks at "
+                  & Opt.Objective'Image (Objective) & ": " & Bits & Float);
+            end if;
+         end;
+      end loop;
+   end Fused_Products_And_Bits;
+
    procedure Choices_Select_Conditionally
      (Item : in out Landin.Testing.Context)
    is
@@ -1701,6 +1750,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
          Shifts_Rotate'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "high products", High_Products'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "fused products and bits",
+         Fused_Products_And_Bits'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "speed multiplies by known divisors",
          Speed_Multiplies_Known_Divisors'Access);

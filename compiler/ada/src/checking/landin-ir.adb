@@ -5550,6 +5550,27 @@ package body Landin.IR is
       return Append (Into, Item, Made);
    end Emit_Choose;
 
+   function Emit_Fused_Multiply_Add
+     (Into   : in out Unit;
+      Item   : Item_Id;
+      X, Y, Z : Value_Id;
+      Result : Landin.Types.Scalar_Name;
+      Site   : Landin.Provenance.Origin) return Value_Id
+   is
+      Made : Instruction :=
+        Instruction'(Op     => Fused_Multiply_Add,
+                     Result => Result,
+                     Site   => Site,
+                     others => <>);
+   begin
+      Made.First_Arg := Natural (Into.Operands.Length);
+      Made.Args := 3;
+      Into.Operands.Append (X);
+      Into.Operands.Append (Y);
+      Into.Operands.Append (Z);
+      return Append (Into, Item, Made);
+   end Emit_Fused_Multiply_Add;
+
    function Emit_Failure_Test
      (Into  : in out Unit;
       Item  : Item_Id;

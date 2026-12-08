@@ -6521,6 +6521,33 @@ package body Landin.Stages.Lowering is
             Lower_Declaration_Text (Of_Tree, Node, Scope, Destination);
             return IR.No_Value;
          end if;
+         --  D5140: one float operation, which a backend selects as its
+         --  unit's fused multiply-add instruction.  The operands are
+         --  evaluated left to right, as a call's arguments are.
+         if Landin.Configuration.Fused_Multiply_Add_Call
+           (Spellings.all, Of_Tree, Node)
+         then
+            declare
+               X : constant IR.Value_Id :=
+                 Lower_Expression
+                   (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1), Scope);
+               Y : constant IR.Value_Id :=
+                 (if Current = IR.No_Block then IR.No_Value
+                  else Lower_Expression
+                    (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 2), Scope));
+               Z : constant IR.Value_Id :=
+                 (if Current = IR.No_Block then IR.No_Value
+                  else Lower_Expression
+                    (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 3), Scope));
+            begin
+               if Current = IR.No_Block then
+                  return IR.No_Value;
+               end if;
+               return IR.Emit_Fused_Multiply_Add
+                        (Unit.all, Filling, X, Y, Z,
+                         Scalar_At (Of_Tree, Node), Site);
+            end;
+         end if;
          --  D3195: one float operation, which a backend selects as its
          --  unit's square root instruction.
          if Landin.Configuration.Square_Root_Call

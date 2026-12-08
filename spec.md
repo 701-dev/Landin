@@ -21400,6 +21400,43 @@ into the compiler.
 `negative/square-root-takes-one-float` and
 `negative/square-root-cortex-m0`.
 
+### D5140 — `compiler.fused_multiply_add` is the float unit's fused multiply-add
+
+**The tour said** at [1560] that an operation the compiler has to
+understand is built in, and D3195 took the square root that way when a
+measurement showed its assembly block's cost. D2551's fused multiply-add
+stayed a routine holding an `assembler.block`, which the inliner leaves a
+call and whose operands pass through memory: at `x86-64-v3` a
+`complex.multiply` by `fma` took 2,121 µs where Dekker's product inline
+took 1,720, so D4138 forms exact products with Dekker's on the hosted
+targets.
+
+**Chosen:** `compiler.fused_multiply_add(x, y, z)` takes three `f32` or
+three `f64` and gives IEEE 754's `x * y + z` in their type, rounded once.
+It cannot fail. It is admitted where the target's float unit has the
+instruction at that width and level: x86-64's `vfmadd231ss` and
+`vfmadd231sd` at `x86-64-v3` and above, arm64's `fmadd`, RISC-V's
+`fmadd.s` and `fmadd.d` at a level with F and D, and a Cortex-M unit's
+`vfma.f32`, and `vfma.f64` where it has double precision. Elsewhere it is
+L0700, which names `math.fma`. It lowers to one `Fused_Multiply_Add`
+operation of three operands, which every backend selects as that
+instruction and which optimization treats as any other pure float
+operation; `core/math`'s `fma` uses it in the arms of its `fixed if` the
+blocks stood in. Its operands are of one type as written: a literal is
+given one, as `f64(2.0)`, and an integer is converted.
+
+**The alternatives:** copying a routine with an assembly block, which
+D3195 declined for the same reason; and the builtin on every target,
+which would put `core/math`'s 128-bit routine into the compiler.
+
+**Pinned by** `runtime/math-fma-sqrt-edges-f64` and
+`runtime/math-fma-sqrt-edges-f32` at every profile on every hosted target,
+at `x86-64-v3` as well, and on Cortex-M0, M33 and M7;
+`runtime/math-fma-f64`, `runtime/math-fma-f32`;
+`negative/fused-multiply-add-below-x86-64-v3`; `x86 opt/fused products
+and bits`, `arm64 selection/fused products and bits` and `ir opt/bit
+casts`.
+
 ### D252 — A source has one layout, and the compiler lays it out
 
 **From** [1060], [1750] and [1780].
@@ -29799,6 +29836,47 @@ so it is left as written.
 **Pinned by** `runtime/high-product` at every profile on every hosted
 target and Cortex-M0, `ir opt/high products`, `x86 opt/high products`
 and `arm64 selection/high products`.
+
+### D5141 — A float's bits read through its own address are one move between register banks
+
+**The tour said** nothing; [0470] makes a pointer of an address and
+[0430] reads through it. `core` reads a float's bits, and makes a float of
+bits, as `view: ptr u64 = ptr(usize(addr x))` and `view.val`, at 27
+sites: a store of x to its frame home, the address, its null check, and
+a load, where x86-64 has `movq` and `movd`, arm64 `fmov` and RV64 `fmv`.
+R22.90 measured an `f32` cosine loop on arm64 5% faster with an `fmov`.
+
+**Chosen:** at `size` and `speed`, on x86-64, arm64 and RV64, once
+forwarding has given a load through an address slot the address itself, a
+`u64` or `u32` load through the address of a whole `f64` or `f32` slot, or
+an `f64` or `f32` load through that of a whole `u64` or `u32` slot,
+becomes `Bit_Cast` of a load of that slot, an operation lowering never
+makes. The address, the conversions and null check of [0470], the pointer,
+the address slot, and the stores of the checked address to declared
+bindings nothing reads, `view`, go with it, so no address of the slot is
+left and it may live in a register. It holds when the address and the
+load share a block with nothing between them that writes memory, writes
+the slot, or calls; the address slot is stored and loaded once; and the
+checked address goes nowhere else. x86-64 selects `movq` or `movd` between
+an XMM register and a general one, or a plain move where both are
+general or one is memory; arm64 `fmov`; RV64 `fmv.x.d`, `fmv.d.x`,
+`fmv.w.x`, and `fmv.x.w` with the word zero-extended. The debugger shows
+no `view` at those objectives, whose only value was an address the slot
+no longer has.
+
+**The alternatives:** a builtin, `compiler.bits(x)`, a language change
+for what the optimizer can recognise (D1624's reason, and D4820's);
+keeping `view`'s store, which keeps the address and with it the slot in
+memory; forming it on Cortex-M and the 32-bit targets, where a float
+without a float unit is already in general registers, and which would
+move every firmware image for nothing measured; and a load of another
+width or of a signed integer, which no site of `core` reads.
+
+**Pinned by** `ir opt/bit casts`, which also holds a view read twice, a
+narrower read, `none` and Cortex-M to the load; `x86 opt/fused products
+and bits`; `arm64 selection/fused products and bits`; and
+`runtime/math-fma-sqrt-edges-f64` and `-f32`, which read every result's
+bits so.
 
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
