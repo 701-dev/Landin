@@ -340,6 +340,8 @@ class Gated(unittest.TestCase):
                 return self.reused[int(found.group(1))]
             if path.startswith("check-runs/100/annotations"):
                 return self.notes
+            if path.startswith("compare/"):
+                return dict(status=getattr(self, "status", "ahead"))
             raise AssertionError(path)
         return api
 
@@ -400,6 +402,32 @@ class Gated(unittest.TestCase):
             with self.subTest(lanes=lanes, run=run):
                 self.reuse(lanes=lanes, **run)
                 self.assertIn("whose gate is complete", self.reason(self.runs()))
+
+    def test_a_reused_pass_with_a_kept_job_may_be_released(self):
+        """A pass that kept a job across a fix push (D4318) is complete
+        when the run it kept the job from ran it and passed it there."""
+        from unittest import mock
+        self.reuse(head_branch="batch", run_started_at="2026-12-08T10:00:00Z")
+        self.jobs[9][2]["conclusion"] = "skipped"
+        self.notes.append(dict(title="kept jobs", message=json.dumps(
+            {"jobs": {"compiler": 8}, "minutes": 3})))
+        self.jobs[8] = self.listing("success", gate="failure")
+        self.reused[8] = dict(id=8, event="push", head_branch="batch",
+                              head_sha="a" * 40, conclusion="failure",
+                              run_started_at="2026-12-08T08:00:00Z")
+        lanes = Path(self.temporary.name) / "gate-lanes.json"
+        lanes.write_text(json.dumps({"lanes": {"compiler": {
+            "jobs": ["compiler"], "job": "compiler", "inputs": []}}}))
+        with mock.patch.object(release.gate_inputs, "LANES", lanes):
+            self.assertIsNone(self.reason(self.runs()))
+            self.assertIn("its gate reused run 9", self.said)
+            #  The controls: failed where it was kept from, or that run
+            #  no ancestor.
+            self.jobs[8][2]["conclusion"] = "failure"
+            self.assertIn("whose gate is complete", self.reason(self.runs()))
+            self.jobs[8][2]["conclusion"] = "success"
+            self.status = "diverged"
+            self.assertIn("whose gate is complete", self.reason(self.runs()))
 
     def test_a_reuse_that_names_no_pass_is_refused(self):
         self.reuse()
