@@ -8964,6 +8964,155 @@ target's fused bits with one record, the scalar kernel's among them;
 recorded again once, for every target; the firmware corpora within their
 flash and time limits; and no other workload over its own.
 
+### R22.100 — The library's largest costs left against its references
+
+Status: planned
+Depends on: R22.80
+
+The maintainer asked on 2026-12-08 to bring the library closer to GMP,
+the BLAS and LAPACK, the other mathematics libraries it is measured
+against, ICU and the regular-expression engines, and asked why pidigits
+is still several times C's time. This item takes the six largest
+multiples that no other item holds. They are R22.80's measurements, on a
+CCX33's EPYC Milan core and the arm64 workstation's Cortex-X925, in that
+order, from the newest run that holds each: R22.97's runs of 2026-12-07
+and, for pidigits, `docs/benchmarks.md`'s of 2026-12-05. R22.91 holds
+Unicode normalization's first cost, R22.99 the dense product and R16.74
+the x86-64 default level; this item measures on top of them.
+
+- **`complex-multiply-f64`**, 31.9 and 28.6 times C's
+  `double complex *`. D4138's exact product errors are Dekker's, a dozen
+  float operations each, on every hosted target. Since then R16.73 has
+  made `math.fma` one instruction at `x86-64-v3` and on arm64. There the
+  item forms Kahan's parts by `fma`, as `SR-2756`'s completion asks, and
+  takes whatever the call and the range test still cost. The bits are
+  unchanged, since both ways give the exact error. Size S.
+- **`special-beta-lower-f64`**, 11.5 and 12.9 times GSL's
+  `gsl_sf_beta_inc`, and **`distribution-student-t-quantile-f64`**, 9.9
+  and 10.3. Since D4141 the quantile is mostly the incomplete beta. That
+  takes about 12 µs a call, 2.9 µs of it `log_beta`, and has never been
+  measured apart. The likely remedy for both is DiDonato and Morris's
+  BPSER and APSER for small `a`, which `SR-2289` names for the beta's
+  21-ulp error. Size M. The item meets `SR-2289` and records what it
+  does with that row's beta error.
+- **`regex-compile`**, 21.7 and 17.4 times RE2's constructor, and 15.4
+  and 12.5 times PCRE2's compile with its JIT. After D4148 the Thompson
+  program is the largest part of what is left, and it has not been
+  profiled. Size S to M.
+- **`fourier-forward-f32`**, 16.4 and 7.7 times FFTW's. On x86-64 it is
+  slower than the f64 transform, at 4.8. R22.80's list left it
+  unattributed, so the item measures it apart first. Where it pays, the
+  butterflies run on R22.97's vector arrays. They stay unfused, so the
+  bits stay the scalar form's (Q-885). Size M.
+- **pidigits 10,000** and **`big-divide`**. pidigits was 7.39 and 7.42
+  times C's over GMP on 2026-12-05, before R16.63's, R16.65's and R16.71's
+  limb loops landed; the 500-digit workload's RV64 instructions have
+  fallen 40% since. `big-divide` is 7.2 and 7.0 times `mpz_tdiv_qr`.
+  R22.23 found 56% of pidigits in Algorithm D's normalizing passes for a
+  quotient of a limb or two. R16's round of 2026-12-05 measured a
+  division without them at 34.9% fewer instructions, and no item took
+  it. pidigits' products by one limb also run over rows of thousands of
+  limbs. There a 64-bit word path above a length threshold, as D5100
+  gives `big.gcd`, pays; Q-935 found it did not on the 24 to 48 limbs of
+  Karatsuba's rows. Size M. The rest of GMP's distance, 32-bit limbs
+  against its 64, is an item after this one: Q-976's answer makes the
+  limbs as wide as the target's word.
+- **`unicode-nfc`** and **`-nfd`**, 53.5 and 20.3 times ICU's on x86-64,
+  and 12.2 and 5.1 on arm64 on R22.91's branch. The item takes what
+  R22.91 leaves: ICU's quick check copies a span that needs no change.
+  Size M.
+
+Every firmware image these modules reach stays within its limit and no
+larger than at the item's start. Cortex-M0 holds `strings/unicode`'s
+canonical forms at 31,013 of 32,768 bytes and has no room for a larger
+incomplete beta (`SR-2289`). A path that would grow a firmware image is
+therefore hosted only, selected by `fixed if` on the target; the word path
+is hosted only already. `regex.smallest()`'s image does not grow. A kernel
+the item adds follows Q-766's and Q-767's answers: library routines over
+D240's arrays or straight-line blocks, built from plain Landin when
+`library_kernels` is false. The targets below are Q-977's answer.
+
+Exit evidence: nine workloads, timed at the item's start on main and at its end:
+
+- **The workloads.** `complex-multiply-f64`, `special-beta-lower-f64`,
+  `distribution-student-t-quantile-f64`, `regex-compile`,
+  `fourier-forward-f32`, `big-divide`, pidigits 10,000, `unicode-nfc` and
+  `unicode-nfd`.
+- **How they are timed.** On one machine of each kind, by
+  `library_costs.py` and the Benchmarks Game script, at both x86-64
+  levels and on arm64, the runs kept under `library-runs/` and
+  `benchmarks-runs/`.
+- **The targets.** Each workload reaches its target or states the
+  measured reason it stays above it:
+  - complex multiply 4 times C's at `x86-64-v3` and on arm64, and 10 at
+    `x86-64-v1`;
+  - the beta and Student's t quantile 4 times GSL's;
+  - regex compile 8 times RE2's;
+  - the f32 transform at most the f64 one's multiple;
+  - pidigits 4 times C's, and `big-divide` 5 times GMP's;
+  - NFC 6 times ICU's, and NFD 3.
+- **Results unchanged.** Each against its oracle: MPC,
+  `scripts/big_oracle.py`, the Rust suite, Unicode's normalization test
+  and the direct transform.
+- **The rest.** `compiler/tests/measure/library-costs.md` ranked again,
+  the firmware images as above, and no other workload over its own.
+
+### R22.101 — `core/big`'s limbs as wide as the target's word
+
+Status: planned
+Depends on: R22.80
+
+Planned on Q-976's answer: `core/big`'s limbs become `u64` on the 64-bit
+targets and stay `u32` on the 32-bit ones. It is taken after R22.100,
+whose division and word path for long rows it builds on.
+
+Most of `core/big`'s remaining distance from GMP is the limb kernels
+`multiply_limb`, `add_multiply_limb` and `subtract_multiply_limb`. By
+R22.98's count they are 98% of `big-divide`'s time and 58% of
+`big-multiply`'s. Since R16.65 they take 10 and 22 instructions for each
+32-bit limb, where GMP's take about four for each 64-bit limb. A C model
+of the schoolbook product took 3.5 times fewer instructions with 64-bit
+limbs. Two ways around the width have failed:
+
+- Q-935 found that reading `u32` limbs as words loses about 80
+  instructions of set-up on each call over Karatsuba's 24- to 48-limb
+  rows.
+- Q-767's straight-line blocks gained only 14% to 18%.
+
+With limbs of the word's width the kernels need no set-up. They form each
+product's high word with R16.66's high product, and take the carries as
+D5100's `adc $0` and `cinc` do.
+
+`core/big/limbs` is public and takes `[]u32` today; `core/big` and
+`core/text`'s float conversions call it. The item gives it a limb type
+that the target fixes, and its routines take slices of that type. It
+then re-times the thresholds of Karatsuba's method, Toom-3,
+Burnikel-Ziegler's division and the decimal text, whose limb counts
+halve. D4152's firmware forms stay as they are. The item records the
+public form's change as a decision, with `docs/capabilities.md`'s entry.
+Size L.
+
+Exit evidence: measured at the item's start on main and at its end, on
+the CCX33 at both x86-64 levels and the arm64 workstation's Cortex-X925,
+by `library_costs.py` and the Benchmarks Game script, the runs kept under
+`library-runs/` and `benchmarks-runs/`:
+
+- **The workloads and their targets.** `big-multiply`, `big-divide` and
+  `big-power-modulo` within 3 times GMP's. `big-decimal` and `big-gcd`
+  lower than their baselines. pidigits 10,000 within 3 times C's over GMP.
+  A workload that misses its target records the measured cause, as Q-977's
+  answer asks.
+- **The kernels against GMP's.** Each of the three kernels' instructions
+  per 64-bit limb, counted on x86-64 and arm64 beside GMP's
+  `mpn_addmul_1`, `mpn_submul_1` and `mpn_mul_1` on the same host, and
+  recorded in `compiler/tests/measure/library-costs.md`.
+- **Results unchanged.** Results agree with `scripts/big_oracle.py` at
+  odd and even lengths on both sides of every re-timed threshold, and
+  `core/text`'s float text and parsing are unchanged.
+- **Firmware unchanged.** Every `core/big` and float-text fixture's image
+  on Cortex-M0, RV32 and Xtensa is the same size as at the item's start.
+- **The rest.** No other workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
