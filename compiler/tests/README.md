@@ -1283,7 +1283,13 @@ The firmware corpora run each runtime and ABI fixture on an emulated
 microcontroller, which gives one program less than a hosted lane does. A
 program has 20 seconds under the emulator, from the harness's paint of the
 stack to the program's return or trap, where a hosted outcome has two
-minutes. Its image must fit the map of the lane it runs on:
+minutes. On a slow runner a Cortex-M lane's 20 seconds grow: before its
+lanes, `run.py` times a fixed loop under the lanes' QEMU
+([`speed.py`](../../environments/cortex-m/speed.py)), and a loop slower
+than on an ordinary hosted runner grows every program's limit by the same
+factor, at most 2.5 times; an ordinary runner or a developer's host keeps
+20 (D5254). The job's log and summary name the factor as `Cortex-M runner
+speed:`. Its image must fit the map of the lane it runs on:
 
 | lane | machine at level | one program's run | code | data | of which stack |
 |---|---|---|---|---|---|
@@ -1306,6 +1312,8 @@ A fixture past a limit fails, and is told which:
 
 - a program still running at 20 seconds, "the program was still running
   after 20 s and had reached neither backend_done nor backend_fault_done",
+  or on a slow runner "after 30 s, its 20 s grown 1.5 times for this
+  runner's speed",
   with its last pc and caller, or on Xtensa "guest timed out: it ran 20
   seconds without stopping";
 - a step past its limit, "object-disassembly timed out: it reached its
@@ -1319,7 +1327,8 @@ A fixture past a limit fails, and is told which:
 
 A program near a limit is named before it fails (D4388). Every Cortex-M
 corpus run records each of its steps, and the program itself, with its time
-and limit in `times.json` beside the lane's `result.json`; the gate keeps
+and its limit, grown on a slow runner, in `times.json` beside the lane's
+`result.json`, and the runner's factor in `speed.json`; the gate keeps
 those files as `cortex-m-times-corpus` and `cortex-m-times-rv32` whether the
 lane passed or not. A step past half its limit is printed as `cortex corpus:
 past half a limit:` and listed in the job's summary. The Xtensa corpus

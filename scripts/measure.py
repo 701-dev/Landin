@@ -531,6 +531,7 @@ def measure_time(args) -> int:
             for workload in sets["hosted"]:
                 if workload["name"] not in args.skip:
                     work.append((level, profile, workload))
+    work = shard_of(work, args.shard)
 
     #  Each side builds the workload from its own checkout's fixture, with
     #  its own library: across a breaking window the base's library lacks
@@ -660,6 +661,8 @@ def measure_time(args) -> int:
     #  placement are told apart from a slower candidate.
     ratios = [f["ratio"] for f in figures.values() if "ratio" in f]
     deadline, counted = args.deadline, 0
+    #  The run's MAX_COUNTED is shared among its shards.
+    most_counted = -(-MAX_COUNTED // args.shard[1])
     for first_key, level, pair, workload, stdin, seconds in timed_pairs:
         figure = figures[first_key]
         if tolerance is None or figure["ratio"] <= 1 + tolerance:
@@ -668,8 +671,8 @@ def measure_time(args) -> int:
             target, first_key, figure, tolerance, median(ratios),
             lambda: timed(pair, workload, stdin, 3 * args.samples),
             deadline=deadline, estimate=seconds)
-        if figure["ratio"] > 1 + tolerance and counted >= MAX_COUNTED:
-            figure["uncounted"] = (f"{MAX_COUNTED} pairs were counted already;"
+        if figure["ratio"] > 1 + tolerance and counted >= most_counted:
+            figure["uncounted"] = (f"{most_counted} pairs were counted already;"
                                    " so many pairs over the tolerance are not placement")
         elif figure["ratio"] > 1 + tolerance:
             counted += 1
@@ -684,6 +687,7 @@ def measure_time(args) -> int:
         print(f"  {name}: prints another result than the base's, timed all the"
               " same; each side's runs agreed among themselves", flush=True)
     result = {"schema": 1, "class": "wall", "runner": runner_class(),
+              "shard": list(args.shard),
               "outputs": outputs["candidate"], "changed_outputs": changed,
               "targets": {target: dict(sorted(figures.items()))}}
     (out / "time.json").write_text(json.dumps(result, indent=1) + "\n")
@@ -692,6 +696,59 @@ def measure_time(args) -> int:
 
 
 FIGURE_FIELDS = ("candidate", "base", "ratio", "samples", "spread", "base_spread")
+
+#  A workload's seconds to time one pair where workloads.json gives no
+#  `pair_seconds`: the median of those it gives.
+DEFAULT_PAIR_SECONDS = 12.0
+
+
+def shard_argument(text: str) -> tuple[int, int]:
+    """K/N, the Kth of N shards, 1 <= K <= N."""
+    try:
+        index, count = (int(part) for part in text.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text}: a shard is K/N, such as 2/6") from None
+    if not 1 <= index <= count:
+        raise argparse.ArgumentTypeError(f"{text}: K must be 1 to N")
+    return index, count
+
+
+def shard_of(work: list, shard: tuple[int, int]) -> list:
+    """The configurations of WORK that shard K of N times.
+
+    A boards run's timing was its longest job, 85 to 155 minutes, once
+    the library's workloads joined it: on x86-64 an hour and three quarters
+    of it timing 342 pairs, 38 minutes building their 918 images.  So each
+    target's `measure-time` runs as N jobs, each this one's Kth.  The unit
+    dealt is a level's workload with every profile of it, so that a
+    profile's image the same as another's in the unit is still timed once;
+    no image of one level was the same as another level's in the runs
+    measured.  Units go heaviest first to the least loaded shard, weighed
+    by each workload's `pair_seconds` in workloads.json times its
+    configurations, so the shards end together; the dealing depends on
+    WORK alone, so every shard computes the same one.  Together the N
+    shards are every configuration once (D5255)."""
+    index, count = shard
+    if count == 1:
+        return work
+    units: dict[tuple[str, str], list] = {}
+    for item in work:
+        units.setdefault((item[0], item[2]["name"]), []).append(item)
+
+    def weight(unit):
+        return sum(item[2]["timing"].get("pair_seconds", DEFAULT_PAIR_SECONDS)
+                   for item in units[unit])
+
+    loads, owner = [0.0] * count, {}
+    for unit in sorted(units, key=lambda unit: (-weight(unit), unit)):
+        least = min(range(count), key=lambda at: (loads[at], at))
+        loads[least] += weight(unit)
+        owner[unit] = least + 1
+    chosen = [item for item in work if owner[(item[0], item[2]["name"])] == index]
+    print(f"shard {index} of {count}: {len(chosen)} of {len(work)} configurations,"
+          f" about {loads[index - 1] / 60:.0f} of {sum(loads) / 60:.0f} minutes"
+          " of timing on linux-x86-64", flush=True)
+    return chosen
 
 
 def pair_figure(samples: dict) -> dict:
@@ -1303,6 +1360,10 @@ def main(argv=None) -> int:
     wall.add_argument("--output", required=True)
     wall.add_argument("--samples", type=int, default=5)
     wall.add_argument("--skip", action="append", default=[])
+    wall.add_argument("--shard", type=shard_argument, default=(1, 1), metavar="K/N",
+                      help="time only the Kth of N shards of the configurations,"
+                      " as each of a target's measure-time jobs does; together the"
+                      " N shards are every configuration (default 1/1, all)")
     wall.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     wall.add_argument("--deadline", type=float, default=deadline_from(),
                       metavar="EPOCH",

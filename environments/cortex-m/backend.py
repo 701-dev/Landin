@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 
+import speed
 from run import FLAGS, CommandFailed, Run, gdb_listener, oracle, require, stop
 from setup import (ARM, DEFAULT, HERE, RISCV, installed_tools, inventory, locked, sha,
                    supported_host)
@@ -465,17 +466,17 @@ def session(run, port, expected, traps, before=(), profile=None, vfp=False):
 def watched_continue(run, guard=None):
     """The session's `continue` to the harness's result loops, which finds
     the guest parked in one by its PC, never by a breakpoint, and gives up
-    at SESSION_LIMIT so that a program still running says where it is
+    at session_limit() so that a program still running says where it is
     (parked.py, D4387).
 
     GDB has no deadline of its own for `continue`; `parked_continue`
-    interrupts the guest to look at it, and after SESSION_LIMIT the session
+    interrupts the guest to look at it, and after session_limit() the session
     finds the program stopped at neither loop with `late` set, and
     `still_running` reports the pc.  QEMU's mps2-an500 reads zero and
     ignores writes over unmapped space, so a stray fetch there executes
     zeros to the limit rather than faulting, and the pc is the only sign of
     where it went.  How long the program ran, from the stack's paint to its
-    stop, is written to RUN's `ran.json` beside SESSION_LIMIT (D4388).
+    stop, is written to RUN's `ran.json` beside that limit and the speed factor (D4388, D5254).
     GUARD, the stack guard's (address, bytes), is held to its paint at each
     look, so an overrun whose watchpoint hit a look's interrupt swallowed
     is still stopped.
@@ -485,11 +486,11 @@ def watched_continue(run, guard=None):
         f'sys.path.insert(0, {str(HERE)!r}) if {str(HERE)!r} not in sys.path else None',
         'from parked import parked_continue',
         'late, ran, looks = parked_continue(gdb, {int(gdb.parse_and_eval(name)) & ~1'
-        ' for name in ("&backend_done", "&backend_fault_done")}, %d, guard=%r)'
-        % (SESSION_LIMIT, guard),
+        ' for name in ("&backend_done", "&backend_fault_done")}, %r, guard=%r)'
+        % (session_limit(), guard),
         f'with open({str(run.out / "ran.json")!r}, "w") as f: json.dump({{"seconds":'
-        f' round(ran, 3), "limit_seconds": {SESSION_LIMIT}, "looks": looks,'
-        f' "late": late}}, f)',
+        f' round(ran, 3), "limit_seconds": {session_limit()!r}, "speed_factor":'
+        f' {speed.factor()!r}, "looks": looks, "late": late}}, f)',
         'end']
 
 
@@ -500,7 +501,7 @@ def still_running(caller):
     return [
         '    if late:',
         '        state = "interrupted at the session limit"',
-        f'        check(False, "the program was still running after {SESSION_LIMIT} s and had'
+        f'        check(False, "the program was still running after {limit_text()} and had'
         ' reached neither backend_done nor backend_fault_done: its last pc is %s, called from'
         f' %s, with sp %#x; a pc outside the image is a stray jump, which on a machine whose'
         f' unmapped space reads zero runs on without a fault" % (where(pc), where({caller}), sp))']
@@ -632,7 +633,7 @@ def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
             require(process.poll() is None, 'QEMU exited before connection')
             try:
                 text = run.debug('gdb-backend', elf, script,
-                                 timeout=SESSION_LIMIT + SESSION_GRACE)
+                                 timeout=session_limit() + SESSION_GRACE)
             except CommandFailed as error:
                 if error.ended.startswith('timed out'):
                     raise timed_out(error, process, time.monotonic() - tick) from None
@@ -650,8 +651,27 @@ def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
 #  and says where it was (`watched_continue`).  SESSION_GRACE more is what
 #  the whole session may take before it is killed unheard, the backstop
 #  for a debugger that does not answer.
+#  On a runner the lanes' speed loop found slower than an ordinary one,
+#  the limit grows by that factor, at most speed.MAX_FACTOR (D5254):
+#  `session_limit` is the limit a session holds a program to.
 SESSION_LIMIT = 20
 SESSION_GRACE = 10
+
+
+def session_limit():
+    """SESSION_LIMIT on this runner: grown by the speed factor run.py
+    measured (speed.py), SESSION_LIMIT itself where it measured none."""
+    return round(SESSION_LIMIT * speed.factor(), 1)
+
+
+def limit_text():
+    """The session limit as a failure names it, with the runner's factor
+    when the factor grew it."""
+    limit, grown = session_limit(), speed.factor()
+    if grown == 1:
+        return '%g s' % limit
+    return ('%g s, its %d s grown %g times for this runner\'s speed'
+            % (limit, SESSION_LIMIT, grown))
 
 
 def session_failure(error):
@@ -683,14 +703,14 @@ def timed_out(error, process, elapsed):
     if process.poll() is None:
         return RuntimeError(
             'the program ran for %.1f s under QEMU and reached neither backend_done nor '
-            'backend_fault_done within the debugger\'s %d-second session limit, and the '
+            'backend_fault_done within the debugger\'s session limit of %s, and the '
             'session did not answer its own interrupt: the fixture '
             'takes longer than a corpus program may; inspect %s'
-            % (elapsed, SESSION_LIMIT, error.log))
+            % (elapsed, limit_text(), error.log))
     return RuntimeError(
         'QEMU exited with status %s %.1f s after it started, before the program reached a '
-        'result loop, and the %d-second debugger session ran out waiting; inspect %s'
-        % (process.returncode, elapsed, SESSION_LIMIT, error.log))
+        'result loop, and the debugger session of %s ran out waiting; inspect %s'
+        % (process.returncode, elapsed, limit_text(), error.log))
 
 
 class ImageLimit(RuntimeError):

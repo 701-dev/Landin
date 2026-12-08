@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Failure controls for the embedded probe supervisor; no emulator needed."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -1120,7 +1121,7 @@ class ProbeFailures(unittest.TestCase):
         error = CommandFailed('gdb-backend', Path('/x/gdb-backend.log'), 'timed out')
         text = str(timed_out(error, Running(), 20.4))
         self.assertIn('ran for 20.4 s under QEMU', text)
-        self.assertIn('20-second session limit', text)
+        self.assertIn('session limit of 20 s', text)
         self.assertIn('the fixture takes longer', text)
         self.assertIn('/x/gdb-backend.log', text)
         self.assertIn('QEMU exited with status 1', str(timed_out(error, Exited(), 3.0)))
@@ -1134,8 +1135,8 @@ class ProbeFailures(unittest.TestCase):
             #  D4387: the result loops are found by the pc, not stopped at
             #  by breakpoints, and the program's run is written beside its limit.
             self.assertIn('from parked import parked_continue', watched)
-            self.assertIn('("&backend_done", "&backend_fault_done")}, %d, guard=None)'
-                          % SESSION_LIMIT, watched)
+            self.assertIn('("&backend_done", "&backend_fault_done")}, %r, guard=None)'
+                          % float(SESSION_LIMIT), watched)
             self.assertIn(str(Path(directory) / 'ran.json'), watched)
             self.assertNotIn('break', watched)
         said = '\n'.join(still_running('value("$ra")'))
@@ -1347,6 +1348,103 @@ class ProbeFailures(unittest.TestCase):
             self.assertEqual(times['runs'][1], {'run': 'runtime/b size/auto',
                                                 'status': 'failed',
                                                 'steps': [['program', 20.0, 20]]})
+
+    def test_a_slow_runner_grows_the_program_limit_and_says_so(self):
+        """D5254: the speed loop's factor grows every session's limit, never
+        below SESSION_LIMIT nor past MAX_FACTOR times it, and each failure
+        and ran.json name it; with no factor measured nothing changes."""
+        from unittest.mock import patch
+        import backend
+        import speed
+        self.assertEqual(speed.factor_of(0.5, reference=1.0), 1.0)
+        self.assertEqual(speed.factor_of(1.5, reference=1.0), 1.5)
+        self.assertEqual(speed.factor_of(9.0, reference=1.0), speed.MAX_FACTOR)
+        self.assertEqual(speed.factor({}), 1.0)
+        self.assertEqual(speed.factor({speed.ENVIRONMENT: 'nonsense'}), 1.0)
+        self.assertEqual(speed.factor({speed.ENVIRONMENT: '0.2'}), 1.0)
+        self.assertEqual(speed.factor({speed.ENVIRONMENT: '40'}), speed.MAX_FACTOR)
+        with patch.dict('os.environ', {speed.ENVIRONMENT: ''}):
+            self.assertEqual(backend.session_limit(), backend.SESSION_LIMIT)
+            self.assertEqual(backend.limit_text(), '%d s' % backend.SESSION_LIMIT)
+        with patch.dict('os.environ', {speed.ENVIRONMENT: '1.5'}):
+            self.assertEqual(backend.session_limit(), 30.0)
+            said = '\n'.join(backend.still_running('x'))
+            self.assertIn('still running after 30 s, its 20 s grown 1.5 times for this'
+                          " runner's speed", said)
+            with tempfile.TemporaryDirectory() as directory:
+                run = Run(Path(directory), Path(directory))
+                watched = '\n'.join(backend.watched_continue(run))
+                self.assertIn('}, 30.0, guard=None)', watched)
+                self.assertIn('"limit_seconds": 30.0, "speed_factor": 1.5', watched)
+        #  The description a job's summary carries names the loop's time,
+        #  the reference, the limit and the factor.
+        line = speed.describe({'seconds': 3.0, 'reference_seconds': 2.0, 'workers': 4,
+                               'factor': 1.5}, 20)
+        self.assertIn('3.00 s against an ordinary runner\'s 2.00 s, at 4 at once', line)
+        self.assertIn('a corpus program has 30 s (factor 1.5', line)
+
+    def test_a_failed_jobs_evidence_leaves_out_passed_programs(self):
+        """D5256: a failed job keeps each lane's records and its failed
+        programs, at most MAX_FAILED of them, never a passed program."""
+        import kept
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            evidence = root / 'evidence'
+
+            def program(lane, name, status):
+                where = evidence / lane / name
+                where.mkdir(parents=True)
+                (where / 'result.json').write_text(json.dumps(
+                    {'fixture': 'runtime/' + name, 'status': status}))
+                (where / 'backend.gdb').write_text('gdb')
+
+            program('mps2-an500', 'a--none-off', 'passed')
+            program('mps2-an500', 'b--none-off', 'failed')
+            program('mps2-an500', 'c--none-off', 'failed')
+            program('backend', 'd--size-off', 'passed')
+            (evidence / 'mps2-an500' / 'times.json').write_text('{}')
+            (evidence / 'result.json').write_text('{"status": "failed"}')
+            (evidence / 'probes').mkdir()
+            (evidence / 'probes' / 'cpu.log').write_text('log')
+            record = kept.keep(evidence, root / 'kept', max_failed=1)
+            names = sorted(p.relative_to(root / 'kept').as_posix()
+                           for p in (root / 'kept').rglob('*') if p.is_file())
+            self.assertEqual(names, ['kept.json', 'mps2-an500/b--none-off/backend.gdb',
+                                     'mps2-an500/b--none-off/result.json',
+                                     'mps2-an500/times.json', 'probes/cpu.log', 'result.json'])
+            self.assertEqual(record['passed_programs_left_out'], 2)
+            self.assertEqual(record['failed_programs_left_out'], ['mps2-an500/c--none-off'])
+        #  The gate uploads the bounded copy, never the whole tree.
+        gate = (HERE.parent.parent / '.github/workflows/gate.yml').read_text()
+        self.assertIn('python3 environments/cortex-m/kept.py "$RUNNER_TEMP/cortex-m-evidence"'
+                      ' "$RUNNER_TEMP/cortex-m-kept"', gate)
+        self.assertNotIn('path: ${{ runner.temp }}/cortex-m-evidence\n', gate)
+
+    def test_run_measures_the_runner_before_its_lanes(self):
+        """run.py times the loop before any lane, sets the factor every
+        session reads, and writes it beside the lanes' result."""
+        from unittest.mock import patch
+        import run as runner
+        import speed
+        measured = {'seconds': 2.2, 'samples': [2.2], 'workers': 4, 'reference_seconds': 2.0,
+                    'reference': 'test', 'factor': 1.1, 'max_factor': speed.MAX_FACTOR}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(speed, 'measure', return_value=measured) as measure, \
+                patch.dict('os.environ', {'LANDIN_CORTEX_JOBS': '4'}):
+            summary = Path(directory) / 'summary.md'
+            os.environ['GITHUB_STEP_SUMMARY'] = str(summary)
+            record = {}
+            runner.runner_speed(Path(directory), Path(directory), record)
+            self.assertEqual(measure.call_args[0][1], 4)
+            self.assertEqual(os.environ[speed.ENVIRONMENT], '1.1')
+            self.assertEqual(record['speed']['factor'], 1.1)
+            self.assertEqual(json.loads((Path(directory) / 'speed.json').read_text())['factor'],
+                             1.1)
+            self.assertIn('a corpus program has 22 s', summary.read_text())
+            del os.environ[speed.ENVIRONMENT]
+        source = (HERE / 'run.py').read_text()
+        self.assertLess(source.index('runner_speed(tools, out, record)'),
+                        source.index('run.execute(args.refine, lanes)'))
 
     def test_the_fixture_guide_states_each_firmware_lanes_limits(self):
         """compiler/tests/README.md's table of the firmware lanes' limits is

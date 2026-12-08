@@ -1123,12 +1123,19 @@ jobs:
   #  every image times all 228 distinct pairs rather than the few that
   #  moved: 86 minutes on a fast arm64 runner and about 155 on a slow one
   #  of the same class, which cancelled three attempts at 120 in batch 19.
+  #  Each target's configurations are timed in shards, `measure.py time
+  #  --shard`, which deals each level's workloads by their pair_seconds so
+  #  the shards end together and are every configuration once.  One job a
+  #  target took 85 to 155 minutes once the library's workloads joined it,
+  #  the longest job of every boards run; x86-64's six shards and arm64's
+  #  and macOS's four each time about twenty minutes of it.
+  #  scripts/gate_inputs.py's TIMING_SHARDS is this matrix (D5255).
   measure-time:
-    name: measure-time-${{ matrix.target }}
+    name: measure-time-${{ matrix.target }} (${{ matrix.shard }}/${{ matrix.shards }})
     needs: inputs
     if: needs.inputs.outputs.timing == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 180
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -1137,17 +1144,29 @@ jobs:
           #  instructions to tell code placement from a slower candidate
           #  (D4382).  The nix-packages cache holds it for x86_64-linux
           #  alone; macOS has no user emulation of its own programs.
-          - {target: linux-x86-64, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
-          - {target: linux-arm64, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
-          - {target: darwin-arm64, runner: macos-26, platform: aarch64-darwin, counter: none}
+          - {target: linux-x86-64, shard: 1, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-x86-64, shard: 2, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-x86-64, shard: 3, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-x86-64, shard: 4, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-x86-64, shard: 5, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-x86-64, shard: 6, shards: 6, runner: ubuntu-24.04, platform: x86_64-linux, counter: qemu-user}
+          - {target: linux-arm64, shard: 1, shards: 4, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: linux-arm64, shard: 2, shards: 4, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: linux-arm64, shard: 3, shards: 4, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: linux-arm64, shard: 4, shards: 4, runner: ubuntu-24.04-arm, platform: aarch64-linux, counter: none}
+          - {target: darwin-arm64, shard: 1, shards: 4, runner: macos-26, platform: aarch64-darwin, counter: none}
+          - {target: darwin-arm64, shard: 2, shards: 4, runner: macos-26, platform: aarch64-darwin, counter: none}
+          - {target: darwin-arm64, shard: 3, shards: 4, runner: macos-26, platform: aarch64-darwin, counter: none}
+          - {target: darwin-arm64, shard: 4, shards: 4, runner: macos-26, platform: aarch64-darwin, counter: none}
     env:
       LANDIN_RUNNER_LABEL: ${{ matrix.runner }}
     steps:
-      #  No retry of a timed pair may end past the job's 180 minutes
-      #  (D4380): measure.py stops retrying at 160, leaving the count of a
-      #  pair still over its tolerance and the uploads their time.
+      #  No retry of a timed pair may end past the job's 120 minutes
+      #  (D4380): measure.py stops retrying at 100, leaving the count of a
+      #  pair still over its tolerance and the uploads their time.  A shard
+      #  times in about twenty minutes what one job timed in up to 105.
       - name: The job's deadline
-        run: echo "LANDIN_MEASURE_DEADLINE=$(( $(date +%s) + 160 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "LANDIN_MEASURE_DEADLINE=$(( $(date +%s) + 100 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -1175,12 +1194,13 @@ jobs:
         run: >-
           python3 scripts/measure.py time --refine "$CANDIDATE_REFINE"
           --base-refine "$BASE_REFINE" --target ${{ matrix.target }}
+          --shard ${{ matrix.shard }}/${{ matrix.shards }}
           --output "$RUNNER_TEMP/measure-time"
       - name: Keep the figures
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: measure-time-${{ matrix.target }}
+          name: measure-time-${{ matrix.target }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/measure-time/time.json
           retention-days: 90
       #  The noise this job retried, its summary and its record (D4395).
@@ -1356,13 +1376,18 @@ jobs:
           retention-days: 90
 
       #  If a failed job produced Cortex-M output, upload its logs to help
-      #  explain what the emulator or debugger said.
+      #  explain what the emulator or debugger said: each lane's records and
+      #  its failed programs, not the passed programs' directories, whose
+      #  1.7 GB ran a failed corpus job past its hour (D5256).
+      - name: Bound the evidence of a failed lane
+        if: failure()
+        run: python3 environments/cortex-m/kept.py "$RUNNER_TEMP/cortex-m-evidence" "$RUNNER_TEMP/cortex-m-kept"
       - name: Keep the evidence of a failed lane
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cortex-m-evidence-${{ matrix.part }}
-          path: ${{ runner.temp }}/cortex-m-evidence
+          path: ${{ runner.temp }}/cortex-m-kept
           retention-days: 14
 
   # Both configured Xtensa cores execute the sole freestanding inventory.

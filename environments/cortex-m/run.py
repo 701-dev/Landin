@@ -566,6 +566,7 @@ def main():
     #  The scope first, as the last line gives it too.
     print('Cortex-M probes: ' + scope, flush=True)
     try:
+        runner_speed(tools, out, record)
         run.execute(args.refine, lanes)
         changed = changed_inputs(record['inputs'], probe_inputs(HERE))
         require(not changed, 'probe inputs changed while the lanes ran, so no lane verdict above '
@@ -586,6 +587,23 @@ def main():
                 'part ' + name for name in PARTS if name != args.part)) if args.part
         else '') + ': ' + str(out))
     return 0 if record['status'] == 'passed' else 1
+
+
+def runner_speed(tools, out, record):
+    """Time speed.py's loop at the lanes' worker count, and let every
+    session's program limit grow by the factor it gives (D5254): printed,
+    in OUTPUT/speed.json and RECORD, and in a gate job's summary."""
+    import speed
+    from backend import SESSION_LIMIT
+    measured = speed.measure(tools, workers())
+    os.environ[speed.ENVIRONMENT] = repr(measured['factor'])
+    record['speed'] = measured
+    (out / 'speed.json').write_text(json.dumps(measured, indent=1) + '\n')
+    line = speed.describe(measured, SESSION_LIMIT)
+    print('Cortex-M ' + line, flush=True)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            summary.write('\n## Cortex-M %s\n' % line)
 
 
 def changed_inputs(before, after):
