@@ -1679,16 +1679,26 @@ class PrePush(Promote):
                                  setattr(item, "push", saved[2])))
         passed = self.commit("work")
         self.state["gates"].append(self.gate(passed, "software"))
+        self.state["gates"].append(self.gate(passed, "boards"))
         item.save(self.state)
         self.commit("Done\n\n" + item.EXPLANATORY)
         ran = []
 
         def recorded(command, cwd=None, check=False, **_):
             ran.append(command[1:3] if command[0] == sys.executable else command[:3])
-            if command[0] == sys.executable:
-                target = Path(cwd) / "compiler/tests/measure/baselines/x86-64.size.json"
+            if command[0] == "gh":
+                where = Path(command[command.index("--dir") + 1])
+                (where / "figures.json").write_text("{}")
+                (where / "moves.json").write_text(json.dumps(
+                    {"class": "cycles", "undeclared": ["rp2040/a"],
+                     "unrecorded": ["rp2040/b"]}))
+            elif command[0] == sys.executable:
+                name = "x86-64.size" if "measure" in command[1] else "rp2040.cycles"
+                target = Path(cwd) / ("compiler/tests/measure/baselines/%s.json" % name)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("{}\n")
+                if "timing" in command[1]:
+                    ran.append(command[4:])
             return subprocess.CompletedProcess(command, 0)
         real = item.subprocess.run
         item.subprocess.run = lambda command, **kw: recorded(command, **kw) \
@@ -1696,15 +1706,21 @@ class PrePush(Promote):
         self.addCleanup(setattr, item.subprocess, "run", real)
         status, out = self.item("record", FIRST)
         self.assertEqual(status, 0, out)
-        self.assertEqual(ran, [["scripts/measure.py", "record"]])
+        #  The boards' cycles only by the keys no baseline records: a whole
+        #  record rewrites every configuration to the run's figure.
+        self.assertEqual(ran, [["scripts/measure.py", "record"],
+                               ["gh", "run", "download"],
+                               ["environments/boards/timing.py", "record"],
+                               ["--key=rp2040/a", "--key=rp2040/b"]])
         self.assertEqual(pushed, [(FIRST, False, False)])
-        message = git(self.worktree, "log", "-1", "--format=%B")
-        self.assertIn("sizes and instruction counts from gate 1", message)
-        self.assertIn("\n" + item.EXPLANATORY, message)
+        messages = git(self.worktree, "log", "-2", "--format=%B")
+        self.assertIn("sizes and instruction counts from gate 1", messages)
+        self.assertIn("boards' cycles from boards 2", messages)
+        self.assertEqual(messages.count("\n" + item.EXPLANATORY), 2)
         #  Recorded already: nothing recorded again, the push made alone.
         status, out = self.item("record", FIRST)
         self.assertEqual(status, 0, out)
-        self.assertEqual(len(ran), 1)
+        self.assertEqual(len(ran), 4)
         #  No passed gate: refused, nothing pushed.
         self.state = item.load(FIRST)
         self.state["gates"] = []

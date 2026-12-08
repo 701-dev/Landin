@@ -2845,15 +2845,30 @@ def record(arguments):
             subprocess.run(["gh", "run", "download", str(boards_entry["run"]),
                             "--name", "measure-cycles", "--dir", where],
                            cwd=worktree, check=True)
+            #  Only what no baseline records: a whole record rewrites every
+            #  configuration within tolerance to this run's figure too.
+            moves = os.path.join(where, inputs.MOVES)
+            keys = []
+            if os.path.exists(moves):
+                with open(moves, encoding="utf-8") as stream:
+                    found = json.load(stream)
+                keys = sorted(found.get("undeclared", []) + found.get("unrecorded", []))
+            if not keys:
+                shutil.rmtree(where, ignore_errors=True)
+                raise Refused("boards run %s reported cycles no baseline records,"
+                              " and its measure-cycles artifact names none"
+                              % boards_entry["run"])
             subprocess.run([sys.executable, "environments/boards/timing.py",
-                            "record", os.path.join(where, "figures.json")],
+                            "record", os.path.join(where, "figures.json"),
+                            *("--key=" + key for key in keys)],
                            cwd=worktree, check=True)
             shutil.rmtree(where, ignore_errors=True)
             if git("status", "--porcelain", cwd=worktree):
                 git("add", "compiler/tests/measure/baselines", cwd=worktree)
                 git("commit", "-q", "-m", "%s: boards' cycles from boards %s"
-                    "\n\n`environments/boards/timing.py record` of its"
-                    " measure-cycles figures, by `item.py record`: %s.\n\n%s\n"
+                    "\n\n`environments/boards/timing.py record --key` of its"
+                    " measure-cycles figures no baseline recorded, by"
+                    " `item.py record`: %s.\n\n%s\n"
                     % (item, boards_entry["run"], inputs.describe_moves(cycles),
                        EXPLANATORY), cwd=worktree)
                 journal(item, "recorded boards %s's cycles" % boards_entry["run"])
