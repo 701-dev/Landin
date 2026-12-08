@@ -9015,7 +9015,8 @@ the x86-64 default level; this item measures on top of them.
   limbs. There a 64-bit word path above a length threshold, as D5100
   gives `big.gcd`, pays; Q-935 found it did not on the 24 to 48 limbs of
   Karatsuba's rows. Size M. The rest of GMP's distance, 32-bit limbs
-  against its 64, waits for Q-976.
+  against its 64, is an item after this one: Q-976's answer makes the
+  limbs as wide as the target's word.
 - **`unicode-nfc`** and **`-nfd`**, 53.5 and 20.3 times ICU's on x86-64,
   and 12.2 and 5.1 on arm64 on R22.91's branch. The item takes what
   R22.91 leaves: ICU's quick check copies a span that needs no change.
@@ -9029,8 +9030,7 @@ therefore hosted only, selected by `fixed if` on the target; the word path
 is hosted only already. `regex.smallest()`'s image does not grow. A kernel
 the item adds follows Q-766's and Q-767's answers: library routines over
 D240's arrays or straight-line blocks, built from plain Landin when
-`library_kernels` is false. Q-977 asks whether the targets below are the
-right ones; until it is answered, the item keeps them.
+`library_kernels` is false. The targets below are Q-977's answer.
 
 Exit evidence: nine workloads, timed at the item's start on main and at its end:
 
