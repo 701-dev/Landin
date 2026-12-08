@@ -1753,8 +1753,8 @@ timing would time BATCH's change too and its promotion would land BATCH's
 members. If BATCH lands that head with explanatory commits after it,
 `merge-main` reuses the new batch's pass; if anything else, it gates
 again; if BATCH lands without that head, the new batch is formed again
-from the target. Whether batches are formed so is the maintainer's open
-question; until answered they form from the target.
+from the target. The maintainer chose to form batches so when the
+earlier batch's head qualifies.
 
 When the batch's gate fails, read its first failed job: an infrastructure
 failure is re-run, that job alone. Otherwise `item.py batch route BATCH
