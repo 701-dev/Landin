@@ -44106,8 +44106,8 @@ seconds, never less than 20 and at most 2.5 times. The same on `main`, a
 branch and a developer's host; no program is retried. The factor is
 printed, in the job's summary and in `speed.json`; each program's
 `ran.json` holds its time, its limit and the factor, and D4388's half
-names a program past half its grown limit. The maintainer's default
-until answered.
+names a program past half its grown limit. The maintainer chose this on
+2026-12-08.
 
 **The reason:** a program's time against an ordinary runner's limit is a
 property of the program; against a slow runner's, it is the runner's
