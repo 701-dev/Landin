@@ -3263,6 +3263,91 @@ runtime fixture trapping on each overflowing case, signed and unsigned,
 and the q31 sine's and fourier-q31's Cortex-M instruction counts with `*`
 and with `*%` before and after; no other combination over its own.
 
+### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
+
+Status: planned
+Depends on: R16.10
+
+The maintainer answered R22.97's question on what the fused product may
+cost where there is no fused multiply-add on 2026-12-07: a hosted x86-64
+build, on Linux, FreeBSD and Windows, gets `x86-64-v3` unless it names
+another level, so the default has AVX2's fused multiply-add and 32-byte
+vectors, and the baseline, `x86-64-v1`, is a level a build asks for with
+`--level=x86-64-v1` or the language server's `level` option. The item is
+planned on that answer, as R16.73 was on Q-865's, not on a measured gain.
+D255 made each family's default the level its backend emitted for before
+levels existed; x86-64 becomes the exception, written as a decision in
+`spec.md` with the baseline as its alternative, and every other family's
+default stays. It is taken after R22.97, whose VEX forms of every SSE
+instruction at the AVX levels keep a default build from mixing the two
+encodings; the item that fuses `numeric/dense`'s product on every target
+alike does so whatever the default is and does not wait for this one.
+
+What breaks: a default build no longer runs on a processor without the
+level, Intel's before Haswell (2013) and its Atom, Pentium and Celeron
+cores without AVX2, AMD's before Excavator (2015), and a virtual machine
+whose processor model hides AVX2, as QEMU's default `qemu64` does. No
+program's text changes and nothing refuses to compile. A libc-linked
+Linux executable carries `-z x86-64-v3` and glibc's loader refuses it; a
+static Linux executable and every Windows image check the processor
+before `main` and end with status 127 (D284, D2475); FreeBSD x86-64 has
+neither the loader note nor the check today, so its entry takes the same
+check, and no default build on the three dies on an illegal instruction
+without a word. The entry's line names `--level=x86-64-v1` as the build
+for such a processor. There is no window: like R24's moves it lands on
+main, and the capabilities, the target contracts, `refine targets`,
+`refine help`'s text for `--level`, the language server's reference and
+the tour, which says a level defaults to the oldest processor of the
+architecture, say the new default and how to ask for the baseline.
+
+The gate keeps the baseline executed. The x86-64 corpus runs at the
+default, now `x86-64-v3`, and one lane runs at `--level=x86-64-v1` at
+least every fixture whose code differs by level, the vector arrays,
+counted loops on lanes, variable shifts, `math.fma` and assembly at its
+level among them, so the baseline's exact emulation of the fused product
+stays run. Every place an x86-64 program runs must offer the level:
+GitHub's runners and the FreeBSD guests, booted with `-cpu host`, do,
+and Wine and the Windows VM take their host's; the debugging lane's
+QEMU transport runs `qemu-x86_64` with its default processor, which has
+no AVX2, and takes `-cpu max` as `scripts/measure_count.py` does; Windows
+on Arm's emulation of x86-64 is checked before a lane relies on it.
+
+Re-recorded once, at the new default: the size baselines of
+`linux-x86-64`, `freebsd-x86-64` and `windows-x86-64`, the x86-64
+instruction counts, the boards dispatch's x86-64 wall-time references,
+`docs/benchmarks.md`, the library's measured costs, the emitted
+manifest's and the determinism manifests' x86-64 digests, and the
+performance page; and the fixtures and cases that state the default:
+`end-to-end/feature-level-default-lacks-bmi2`, which becomes the
+baseline's, the driver's case that a build naming its family's default
+is the build naming none, which now carries the linker note, the
+x86-64 optimization suite's default forms, and the level checks, which
+now run at the default. A record measured at the baseline on purpose
+keeps it and says so. No board image changes, since no board is x86-64,
+and the toolchain's pins do not: only the arguments `refine` gives the
+pinned assembler and linker at the default do. Gated alone, as a batch
+of one, since the baseline lane and the jobs that name a level change
+`.github/`.
+
+The default must not be slower than the baseline it replaces. The
+library runs of 2026-12-06, timed at both levels for R22.96's blocks and
+not for this, have `sparse-cg-f64` at 1.9 and `sparse-gmres-f64` at 1.5
+times the baseline's time at `x86-64-v3`; the item times every recorded
+workload at both levels on its own tree before the default moves.
+
+Exit evidence: `x86-64-v3` the default of the three hosted x86-64
+targets, a build naming it the build naming none, byte for byte, and a
+build naming `x86-64-v1` the build the default was; the decision in
+`spec.md` and the documents above saying it; a default build on a
+processor without the level refused on Linux, libc-linked and static,
+on FreeBSD and on Windows, the entry's line naming the baseline's
+`--level`, pinned under an emulated processor without AVX2; the corpus
+at the default and the baseline's lane in the gate; every recorded
+workload's time and instructions at the default against the baseline's
+on the same tree, none slower beyond the runs' drift, or each fixed or
+stated; every record above recorded once; no other combination over
+its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
