@@ -315,13 +315,23 @@ package body Landin.Tests.X86_Optimization_Suite is
          raise Program_Error with "the source no longer lowers: "
            & Landin.Stages.Rendered_Report (Fresh);
       end if;
+      --  At the compilation's own level, which the passes and the
+      --  backend are each given.
       Landin.IR.Pipeline.Run_On_Verified
         (Landin.Stages.Code (Fresh).all, Landin.Stages.Target (Fresh),
-         Options, Evidence);
-      return X86.Text
-        (Landin.Stages.Code (Fresh).all, Landin.Stages.Meanings (Fresh).all,
-         Landin.Stages.Identities (Fresh).all, Landin.Stages.Target (Fresh),
-         Options);
+         Landin.Stages.Level (Fresh), Options, Evidence);
+      declare
+         Assembly : US.Unbounded_String;
+         Emitted_Report : Reports.Report;
+      begin
+         X86.Emit
+           (Landin.Stages.Code (Fresh).all,
+            Landin.Stages.Meanings (Fresh).all,
+            Landin.Stages.Identities (Fresh).all,
+            Landin.Stages.Target (Fresh), Options, Assembly, Emitted_Report,
+            Level => Landin.Stages.Level (Fresh));
+         return US.To_String (Assembly);
+      end;
    end Emitted;
 
    --  Lines that move a float between two XMM registers with a scalar
@@ -1338,8 +1348,12 @@ package body Landin.Tests.X86_Optimization_Suite is
       begin
          Check_Assembly
            (Item, Labelled ("x86-64-v1", Base) & Labelled ("x86-64-v2", Two),
-            Base = Emitted (Work) and then Two = Base,
+            Two = Base,
             "the baseline and x86-64-v2 select what was always selected");
+         Check_Assembly
+           (Item, Labelled ("x86-64-v3", Three),
+            Three = Emitted (Work),
+            "the default selects what x86-64-v3 selects (D5154)");
          Check_Assembly
            (Item, Base,
             Count (Base, "%cl, ") = 5

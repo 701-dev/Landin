@@ -89,7 +89,7 @@ end-to-end/example-firmware-serial | cortex-m0
 end-to-end/feature-level-armv6-m-lacks-idiv | cortex-m0
 end-to-end/feature-level-armv7-m-has-idiv | cortex-m0
 end-to-end/feature-level-armv8-1-a-has-lse | darwin-arm64
-end-to-end/feature-level-default-lacks-bmi2 | linux-x86-64
+end-to-end/feature-level-baseline-lacks-bmi2 | linux-x86-64
 end-to-end/feature-level-linux-arm64-armv8-1-a-has-lse | linux-arm64
 end-to-end/feature-level-linux-arm64-armv8-1-a-selects-lse | linux-arm64
 end-to-end/feature-level-linux-arm64-armv8-a-selects-without-lse | linux-arm64

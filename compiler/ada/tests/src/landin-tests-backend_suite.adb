@@ -791,10 +791,11 @@ package body Landin.Tests.Backend_Suite is
            (Item, Contains (Text, Guard),
             "a negative amount traps before the width is tested");
          Landin.Testing.Check
-           (Item, Contains (Text, HT & "sarl %cl, %eax"),
-            "a signed shift right is the arithmetic one");
+           (Item, Contains (Text, HT & "sarx %eax, "),
+            "a signed shift right is the arithmetic one, BMI2's at the"
+            & " default x86-64-v3");
          Landin.Testing.Check
-           (Item, not Contains (Text, HT & "shrl %cl, %eax"),
+           (Item, not Contains (Text, HT & "shrx %eax, "),
             "a signed shift right is not the logical one");
       end;
    end Signed_Shift_Right_Traps_A_Negative_Amount;
@@ -832,8 +833,9 @@ package body Landin.Tests.Backend_Suite is
            (Item, Contains (Text, Beyond),
             "isize takes its width from the target and zeroes beyond it");
          Landin.Testing.Check
-           (Item, Contains (Text, HT & "sarq %cl, %rax"),
-            "an amount below the width still keeps the sign");
+           (Item, Contains (Text, HT & "sarx %rax, "),
+            "an amount below the width still keeps the sign, by BMI2's"
+            & " shift at the default x86-64-v3");
       end;
    end A_Signed_Shift_Beyond_The_Width_Is_Zero;
 

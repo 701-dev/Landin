@@ -41,11 +41,13 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import noise  # noqa: E402
 #  The lane's target, which --target sets: windows-x86-64 or windows-arm64.
 TARGET = 'windows-x86-64'
-#  Each target's llvm-mingw driver, and the level a fixture's `levels:`
-#  names that the lane builds it at too, with the family's first.
+#  Each target's llvm-mingw driver, and its default level with the one
+#  other level a fixture's `levels:` names that the lane builds it at too:
+#  x86-64's baseline below its default x86-64-v3 (D5154), arm64's
+#  armv8.1-a above armv8-a.
 DRIVERS = {'windows-x86-64': 'x86_64-w64-mingw32-clang',
            'windows-arm64': 'aarch64-w64-mingw32-clang'}
-LEVELS = {'windows-x86-64': ('x86-64-v1', 'x86-64-v3'),
+LEVELS = {'windows-x86-64': ('x86-64-v3', 'x86-64-v1'),
           'windows-arm64': ('armv8-a', 'armv8.1-a')}
 PROFILES = [('none', 'off'), ('size', 'off'), ('size', 'auto'), ('speed', 'auto')]
 SPECIALIZED = [('none', 'all'), ('speed', 'all')]
@@ -142,9 +144,9 @@ def work_items(found, shard):
     work = []
     for base, meta in found:
         levels = [None]
-        base_level, named = LEVELS[TARGET]
+        default, named = LEVELS[TARGET]
         if named in meta.levels_for(TARGET):
-            levels += [base_level, named]
+            levels += [default, named]
         for level in levels:
             for optimize, specialize in PROFILES + (
                     SPECIALIZED if meta.get('profiles') == 'specialization' else []):

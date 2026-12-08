@@ -36,6 +36,12 @@ package body Landin.Tests.Toolchain_Suite is
 
    LF : constant Character := Character'Val (10);
 
+   --  What a link at x86-64's default level, x86-64-v3, ends with (D5154).
+   X86_Default_Link : constant String :=
+     "-Wa,-march=generic64+cx16+lahf_sahf+popcnt+sse3+ssse3+sse4.1"
+     & "+sse4.2+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe+xsave" & LF
+     & "-Wl,-z,x86-64-v3" & LF;
+
    procedure Lower
      (Work : in out Landin.Stages.Compilation;
       Text : String;
@@ -175,19 +181,20 @@ package body Landin.Tests.Toolchain_Suite is
    begin
       --  Joined terminates every element, so the expectation does too.
       Landin.Testing.Check_Equal
-        (Item, Natural (Plain.Length), 5, "five arguments and no more");
+        (Item, Natural (Plain.Length), 6,
+         "six arguments and no more, the level's note the sixth");
       Landin.Testing.Check_Equal
         (Item, Landin.Platform.Joined (Plain),
          "main.s" & LF & "-o" & LF & "main" & LF
-         & "-Wl,--gc-sections" & LF & "-Wa,-march=generic64" & LF,
+         & "-Wl,--gc-sections" & LF & X86_Default_Link,
          "the plain invocation collects unused sections at the level");
 
       Landin.Testing.Check_Equal
-        (Item, Natural (Molded.Length), 6, "the linker adds exactly one");
+        (Item, Natural (Molded.Length), 7, "the linker adds exactly one");
       Landin.Testing.Check_Equal
         (Item, Landin.Platform.Joined (Molded),
          "main.s" & LF & "-o" & LF & "main" & LF & "-fuse-ld=mold" & LF
-         & "-Wl,--gc-sections" & LF & "-Wa,-march=generic64" & LF,
+         & "-Wl,--gc-sections" & LF & X86_Default_Link,
          "a named linker becomes -fuse-ld= and nothing else moves");
    end A_Linker_Is_Passed_Through_The_Driver;
 
@@ -211,7 +218,7 @@ package body Landin.Tests.Toolchain_Suite is
            (Landin.Backend.Toolchain.Link_Arguments
               ("main.s", "main", "", Facts => Landin.Targets.Linux_X86_64,
                Static => True)),
-         Prefix & "-Wl,--gc-sections" & LF & "-Wa,-march=generic64" & LF,
+         Prefix & "-Wl,--gc-sections" & LF & X86_Default_Link,
          "x86-64 links statically and collects unused sections");
       Landin.Testing.Check_Equal
         (Item, Landin.Platform.Joined
@@ -603,14 +610,14 @@ package body Landin.Tests.Toolchain_Suite is
               Landin.Targets.Linux_X86_64);
       begin
          Landin.Testing.Check_Equal
-           (Item, Natural (Args.Length), 9,
+           (Item, Natural (Args.Length), 10,
             "file spelling adds no argument or response-file expansion");
          Landin.Testing.Check_Equal
            (Item, Landin.Platform.Joined (Args),
             Expected_Assembly & LF & "-lsupport" & LF
             & "-lsupport" & LF & "-o" & LF & Expected_Output & LF
             & "-fuse-ld=mold" & LF & "-Wl,--build-id=0xa1b2" & LF
-            & "-Wl,--gc-sections" & LF & "-Wa,-march=generic64" & LF,
+            & "-Wl,--gc-sections" & LF & X86_Default_Link,
             "literal paths preserve ordered libraries and driver options");
       end Check;
    begin
@@ -709,7 +716,7 @@ package body Landin.Tests.Toolchain_Suite is
          & "-Wl,-rpath,/work/vendor" & LF & "-Wl,-rpath,/work/game/lib" & LF
          & "main.s" & LF & "-lraylib" & LF & "-lm" & LF
          & "-o" & LF & "main" & LF
-         & "-Wl,--gc-sections" & LF & "-Wa,-march=generic64" & LF,
+         & "-Wl,--gc-sections" & LF & X86_Default_Link,
          "Linux names each directory, its runtime path, then each library");
       Landin.Testing.Check_Equal
         (Item, Landin.Platform.Joined
