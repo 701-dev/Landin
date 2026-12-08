@@ -3292,6 +3292,30 @@ its checks are already proved away, so `*` and `*%` count alike, and the
 library's q31 sine has no 64-bit product. `SR-2756` keeps its library
 parts, open.
 
+Landed in batch-23 with R16.73 and R22.97, the roadmap text of
+2026-12-08 and the register sweep of 2026-12-08, on gate 48008150162 and
+boards 48008163756 on c46c1524d, over main 6341c88bc. Its first gate,
+47983467127 on 7b920e0e1, failed in the harness suite alone, which still
+named the switch case by R22.97's old name, fixed in 784af0b3e; gate
+47990114924 on 77e420078 found seven corpus image limits R16.73's code had
+made stale on RV32 and Cortex-M0, removed in ec3b155c0, and gate
+48000392643 found complex-sqrt-f64 still over flash on the RV32 lanes,
+whose limits c46c1524d keeps; that gate's `cortex-m-corpus` passed the two
+M7 programs an earlier attempt timed out on a runner slower in every lane.
+Boards 47990125774 timed `library-linalg` on x86-64 up to twice as slow at
+`none` and 12% slower at `size`: R22.97's kernel snapshots its vector
+operands with `rep movsb` there, and ab61058ae copies whole 16- and
+32-byte array slots through `%xmm0` instead, which brought `size` within
+the tolerance and `none` to 1.16 to 1.21 times the base. The maintainer
+accepted that cost at `none` in Q-960, so boards 48008163756, every leg of
+which passed, failed only in those pairs and one pair its runner moved.
+Before the first push the batch's merge left no register row the check
+controls could take, fixed in ed8b09d52 and 7b920e0e1, and the rig
+re-recorded the thirteen moved board images, every board but esp32 and
+esp32s3, in 4d19e8b3b; arm64 timed on a Cortex-X925 core at 0.95 to 1.006
+of the base. The gate's sizes and counts are recorded in 2aef501f7 and
+the boards' cycles in f8bf64fd2.
+
 ### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
 
 Status: planned
@@ -8810,6 +8834,30 @@ settled: the product uses the level's vector instructions, measured with
 `scripts/dense_timing.py` against OpenBLAS; its fused half is R22.99's,
 planned on Q-885's answer, and Q-905's answer makes `x86-64-v3` the
 default level of a hosted x86-64 build.
+
+Landed in batch-23 with R16.73 and R22.97, the roadmap text of
+2026-12-08 and the register sweep of 2026-12-08, on gate 48008150162 and
+boards 48008163756 on c46c1524d, over main 6341c88bc. Its first gate,
+47983467127 on 7b920e0e1, failed in the harness suite alone, which still
+named the switch case by R22.97's old name, fixed in 784af0b3e; gate
+47990114924 on 77e420078 found seven corpus image limits R16.73's code had
+made stale on RV32 and Cortex-M0, removed in ec3b155c0, and gate
+48000392643 found complex-sqrt-f64 still over flash on the RV32 lanes,
+whose limits c46c1524d keeps; that gate's `cortex-m-corpus` passed the two
+M7 programs an earlier attempt timed out on a runner slower in every lane.
+Boards 47990125774 timed `library-linalg` on x86-64 up to twice as slow at
+`none` and 12% slower at `size`: R22.97's kernel snapshots its vector
+operands with `rep movsb` there, and ab61058ae copies whole 16- and
+32-byte array slots through `%xmm0` instead, which brought `size` within
+the tolerance and `none` to 1.16 to 1.21 times the base. The maintainer
+accepted that cost at `none` in Q-960, so boards 48008163756, every leg of
+which passed, failed only in those pairs and one pair its runner moved.
+Before the first push the batch's merge left no register row the check
+controls could take, fixed in ed8b09d52 and 7b920e0e1, and the rig
+re-recorded the thirteen moved board images, every board but esp32 and
+esp32s3, in 4d19e8b3b; arm64 timed on a Cortex-X925 core at 0.95 to 1.006
+of the base. The gate's sizes and counts are recorded in 2aef501f7 and
+the boards' cycles in f8bf64fd2.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
