@@ -1,0 +1,7 @@
+public main: () -> (code: i32) =
+    code = 0
+end main
+public extern(c) link(symbol: "_landin_host_check_level") check:
+    (count: i32) -> none =
+    _ = count
+end check

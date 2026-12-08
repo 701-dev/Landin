@@ -1,0 +1,20 @@
+import platform/libc/entry
+
+--  refine's `main` has already called the level check before this body
+--  runs (D5155); calling it again returns at once on a processor with the
+--  executable's level, which the FreeBSD lane's processor confirms.  At the
+--  baseline the module declares no check, and none runs.
+
+fixed if compiler.feature.popcnt then
+    held: () -> none =
+        entry.check_level()
+    end held
+else
+    held: () -> none =
+    end held
+end if
+
+public main: () -> (code: i32) =
+    held()
+    code = 42
+end main

@@ -1119,7 +1119,13 @@ package body Landin.IR.Loop_Vectors is
             if not Lane_Seen then
                return False;
             end if;
-            Made.Lanes := Width / Lane_Bytes (Made.Lane_Type);
+            --  D5159: a search leaves for the original loop at the vector
+            --  that matched, which then reads that vector's elements again
+            --  one by one, so a wider vector only lengthens that rescan of
+            --  a search that stops early; it takes 16 bytes at every level.
+            Made.Lanes :=
+              (if Made.Exits then Natural'Min (Width, 16) else Width)
+              / Lane_Bytes (Made.Lane_Type);
             if Made.Lanes < 2 then
                return False;
             end if;

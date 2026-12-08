@@ -121,3 +121,19 @@ kernel with fused multiply-adds there, written by hand, at 1.15 times
 OpenBLAS's time, which waits on whether
 the library may give results whose last bits differ from the scalar
 kernel's.
+
+On 8 December 2026, with every step fused (D5177) and twelve sums in
+registers at `x86-64-v3`: debug-built compilers of the tree before it and of
+this one, the median of seven runs each, on core 11 of an EPYC 7302
+shared with other work and on core 9 of the arm64 workstation's
+Cortex-X925:
+
+| host and level | D4981's kernel | the fused kernel | OpenBLAS |
+|---|---|---|---|
+| x86-64 `x86-64-v3` | 0.104 s | 0.068 s, 1.4 times | 0.048 s |
+| arm64 | 0.081 s | 0.066 s, 2.1 times | 0.032 s |
+| x86-64 baseline | 0.217 s | 25.6 to 38.1 s | 0.049 s |
+
+At the baseline every step is `fma_each`'s exact emulation in SSE2
+(D5175), which a lanewise comparison would shorten. The checksums agree, since the
+elements are small integers.

@@ -2,7 +2,7 @@ class: negative
 summary: D5140 x86-64 has no fused multiply-add instruction below x86-64-v3, so compiler.fused_multiply_add is refused at the baseline level, the refusal naming core/math's fma, which computes it on every target
 program: main.ldn
 root: ../../../../..
-args: --target=linux-x86-64
+args: --target=linux-x86-64 --level=x86-64-v1
 expect: expected.txt
 codes: L0700
 constructs: 1560

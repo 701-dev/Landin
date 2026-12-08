@@ -127,7 +127,7 @@ least value:
 | `optimize-equations`, of 14 | Newton | 12 | 12 |
 | | Powell's hybrid | 14 | 12 |
 | `optimize-differences` | L-BFGS, forward | 31 | 28 |
-| | L-BFGS, central | 31 | 28 |
+| | L-BFGS, central | 30 | 27 |
 | | Levenberg–Marquardt, forward | 35 | 33 |
 | | Levenberg–Marquardt, central | 35 | 33 |
 | `optimize-narrow`, at f32 | BFGS | 31 | 27 |
@@ -152,9 +152,11 @@ them. The Cortex-M7 lane makes every run but `optimize-differences`'s,
 of which it makes every fourth from the first within the session's 20
 seconds; the Xtensa lanes, whose processors compute `f64` in software,
 make every second run of `optimize-quasi-newton`, every third of
-`optimize-narrow`, every fourth of each `optimize-conjugate-*` and of
-`optimize-differences`, the fourteen of the `optimize-nelder-mead-*` recorded at
-1000 evaluations or fewer, and every run of the rest. The fixtures
+`optimize-narrow` and of `optimize-least-squares`, every fourth of each
+`optimize-conjugate-*`, every seventh of `optimize-differences`, the
+fourteen of the `optimize-nelder-mead-*` recorded at 1000 evaluations or
+fewer, and every run of the rest; their fused multiply-adds are software
+too. The fixtures
 past Cortex-M0's 32 KiB, all but `library-shared-optimize`, record their
 sizes there as image limits.
 
@@ -169,34 +171,34 @@ sizes there as image limits.
 | 5 | 19 | 18 |
 | 6 | 69 s | 191 s |
 | 7 | 34 | 37 |
-| 8 | 27 | 122 s |
+| 8 | 27 | 80 |
 | 9 | 9 | 9 |
-| 10 | 582 s | 378 s– |
-| 11 | 235 | 233 |
+| 10 | 582 s | 513 s– |
+| 11 | 235 | 242 |
 | 12 | 41 | 44 |
-| 13 | 74 | 102 |
-| 14 | 47 | 118 |
-| 15 | 41 | 108 |
-| 16 | 71 s | 140 s |
-| 17 | 176 s | 371 s |
-| 18 | 52† | 103 s† |
-| 19 | 147 s | 410 s |
-| 20 | 79 s | 203 s |
+| 13 | 74 | 97 |
+| 14 | 47 | 130 |
+| 15 | 41 | 194 s |
+| 16 | 71 s | 173 s |
+| 17 | 176 s | 324 s |
+| 18 | 52† | 55† |
+| 19 | 147 s | 459 s |
+| 20 | 79 s | 210 s |
 | 21 | 48 | 51 |
 | 22 | 74 | 106 |
 | 23 | 84 | 78 |
-| 24 | 481 s | 1290 s |
+| 24 | 481 s | 1095 s |
 | 25 | 2 | 20 |
-| 26 | 64 s† | 52† |
+| 26 | 64 s† | 185 s† |
 | 27 | 25 | 21 |
-| 28 | 36 | 143 |
+| 28 | 36 | 139 |
 | 29 | 11 | 10 |
 | 30 | 23 | 38 |
 | 31 | 105 s† | 23 |
 | 32 | 3 | 3 |
 | 33 | 3 | 3 |
 | 34 | 3 | 3 |
-| 35 | 40 | 39 |
+| 35 | 40 | 95 s |
 
 ### `optimize-conjugate-fletcher-reeves`, `-polak-ribiere` and `-hager-zhang`
 
@@ -293,21 +295,21 @@ One fixture for each range of problems, the rows of the table they run.
 | 3 | 96 | 74 |
 | 4 | 30 | 24 |
 | 5 | 10 | 13 |
-| 6 | 183 s– | 29 s |
+| 6 | 308 s– | 29 s |
 | 7 | 13 | 15 |
 | 8 | 7 | 9 |
 | 9 | 3 | 4 |
-| 10 | 22 s | 156 s |
+| 10 | 22 s | 155 s |
 | 11 | 3000 l– | 183 |
 | 12 | 7 | 7 |
 | 13 | 15 | 15 |
 | 14 | 130 | 53 |
 | 15 | 43 | 16 |
-| 16 | 2418 s | 410 s |
-| 17 | 25 s | 25 |
-| 18 | 434 s– | 45 |
-| 19 | 25 | 19 |
-| 20 | 13 | 14 |
+| 16 | 3000 l | 438 s |
+| 17 | 17 | 26 |
+| 18 | 444 s– | 45 |
+| 19 | 27 | 18 |
+| 20 | 12 | 15 |
 | 21 | 27 | 21 |
 | 22 | 15 | 15 |
 | 23 | 105 | 82 |
@@ -335,46 +337,46 @@ One fixture for each range of problems, the rows of the table they run.
 | 13 | 20 | 28 |
 | 21 | 27 | 36 |
 | 22 | 20 | 28 |
-| 26 | 15 | 464 s† |
+| 26 | 15 | 462 s† |
 | 27 | 16 | 12 |
 | 28 | 4 | 5 |
 | 29 | 4 | 5 |
 | 30 | 6 | 13 |
 | 31 | 7 | 23 |
-| 35 | 3000 l– | 329 s |
+| 35 | 3000 l– | 324 s |
 
 ### `optimize-differences`
 
 | problem | L-BFGS, forward | L-BFGS, central | LM, forward | LM, central |
 |---|---|---|---|---|
 | 1 | 138 | 220 | 51 | 83 |
-| 2 | 63† | 115† | 56† | 83† |
-| 3 | 177 s– | 720– | 214 | 356 |
-| 4 | 318 s– | 200 | 57 | 91 |
+| 2 | 63† | 105† | 56† | 83† |
+| 3 | 177 s– | 745– | 214 | 356 |
+| 4 | 330 s– | 200 | 57 | 91 |
 | 5 | 48 | 80 | 27 | 43 |
-| 6 | 429 s | 270 | 63 s | 97 s |
+| 6 | 408 s | 565 s | 66 s | 97 s |
 | 7 | 524 s | 231 | 47 | 80 |
 | 8 | 108 | 189 | 28 | 49 |
 | 9 | 32 | 56 | 12 | 21 |
-| 10 | 1856 s– | 2450 s– | 591 s | 1028 s |
+| 10 | 1664 s– | 3003 s– | 621 s | 1036 s |
 | 11 | 376– | 644– | 690 | 1200 |
 | 12 | 152 | 266 | 24 | 42 |
-| 13 | 520 | 387 | 55 | 99 |
-| 14 | 900 s | 1026 | 224 | 396 |
+| 13 | 640 | 387 | 55 | 99 |
+| 14 | 800 s | 1026 | 224 | 396 |
 | 15 | 230 | 405 | 42 | 74 |
-| 16 | 955 s | 1035 s | 1646 s | 3004 l |
-| 17 | 3000 l | 3003 l | 133 | 243 |
-| 18 | 336† | 650† | 239 | 423 |
-| 19 | 2376 | 3013 l– | 134 | 255 |
-| 20 | 889 | 1417 | 70 | 130 |
-| 21 | 3003 l | 1764 | 179 | 339 |
-| 22 | 2782 | 1825 | 143 | 275 |
-| 23 | 792 | 1512 | 665 | 1265 |
-| 24 | 1738 | 3003 l | 973 | 1853 |
+| 16 | 580 s | 783 s | 1958 s | 3005 l |
+| 17 | 2394 s | 3003 l | 133 | 243 |
+| 18 | 336† | 650† | 239 | 437 |
+| 19 | 2952 | 3013 l– | 134 | 255 |
+| 20 | 1260 | 1144 | 70 | 130 |
+| 21 | 1727 | 1596 | 179 | 339 |
+| 22 | 2535 | 2950 | 143 | 275 |
+| 23 | 803 | 1512 | 665 | 1265 |
+| 24 | 2222 | 3003 l– | 973 | 1853 |
 | 25 | 220 | 420 | 132 | 252 |
 | 26 | 352† | 672† | 169† | 319† |
 | 27 | 209 | 399 | 77 | 147 |
-| 28 | 858 | 1638 | 55 | 105 |
+| 28 | 1650 | 1638 | 55 | 105 |
 | 29 | 77 | 147 | 33 | 63 |
 | 30 | 286 | 546 | 55 | 105 |
 | 31 | 165 | 315 | 66 | 126 |
@@ -392,18 +394,18 @@ One fixture for each range of problems, the rows of the table they run.
 | 3 | 19 s– | 53 s– | 753 | 72 | 93 |
 | 4 | 36 | 38 s– | 45– | 21 |  |
 | 5 | 16 | 34 | 108 | 10 |  |
-| 6 | 74 s | 98 s | 66 | 19 s |  |
+| 6 | 74 s | 98 s | 66 | 18 s |  |
 | 7 | 31 | 127 | 256 | 13 | 35 |
 | 8 | 23 | 88 s | 291 | 6 |  |
 | 9 | 3 | 3 | 96 | 2 |  |
-| 10 | 8 s– | 83 s– | 2939 s– | 160 s– |  |
+| 10 | 8 s– | 83 s– | 2939 s– | 152 s– |  |
 | 11 | 2– | 2– | 637 | 5– |  |
 | 12 | 38 | 49 | 409 | 6 |  |
 | 13 | 35 | 187 | 429 | 8 | 13 |
 | 14 | 44 | 133 | 762 | 51 |  |
 | 15 | 35 | 138 | 323 | 8 |  |
-| 16 | 40 s | 92 s | 637 s | 278 s |  |
-| 17 | 51 s– | 340 s– | 342– | 29 s |  |
+| 16 | 40 s | 92 s | 637 s | 241 s |  |
+| 17 | 51 s– | 340 s– | 342– | 22 |  |
 | 18 | 46† | 412 s– | 3000 l | 34 |  |
 | 19 | 83 | 996 s– | 2695 | 11 |  |
 | 20 | 54 | 1954 s– | 907 | 9 |  |
@@ -412,7 +414,7 @@ One fixture for each range of problems, the rows of the table they run.
 | 23 | 19 | 27 | 3001 l | 31– |  |
 | 24 | 27 | 46 | 3000 l | 84 |  |
 | 25 | 2 | 2 | 1863 | 11 |  |
-| 26 | 28† | 67† | 784† | 16† | 119 s† |
+| 26 | 28† | 67† | 784† | 16† | 137 s† |
 | 27 | 20 | 33 | 1698 | 3– | 9 |
 | 28 | 30 | 317 | 984 | 3 | 3 |
 | 29 | 6 | 22 | 586 | 3 | 3 |
@@ -421,7 +423,7 @@ One fixture for each range of problems, the rows of the table they run.
 | 32 | 3 | 3 | 398 | 3 |  |
 | 33 | 10 s | 43 s | 259 | 11 s |  |
 | 34 | 4 s | 44 s | 273 | 8 |  |
-| 35 | 35 | 67 s | 627 | 26 | 218 s |
+| 35 | 35 | 67 s | 627 | 26 | 211 s |
 
 
 ## Linear programs

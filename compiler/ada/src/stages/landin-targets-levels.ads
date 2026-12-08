@@ -50,9 +50,17 @@ package Landin.Targets.Levels is
 
    type Feature_Level is private;
 
-   --  The level a build assumes when none is selected, which is the one
-   --  every backend emitted for before levels existed.
+   --  The level a build assumes when none is selected.  It is the family's
+   --  baseline, the one every backend emitted for before levels existed
+   --  (D255), but on x86-64, whose hosted builds get `x86-64-v3` and its
+   --  fused multiply-add unless they name another level (D5154).
    function Default_Level (Facts : Target_Facts) return Feature_Level;
+
+   --  The family's oldest level, which assumes nothing a processor of the
+   --  architecture may lack: `x86-64-v1`, `armv8-a`, `rv64gc` and each
+   --  microcontroller family's own.  A level above it is held to by the
+   --  loader's note or the entry's check.
+   function Baseline_Level (Facts : Target_Facts) return Feature_Level;
 
    --  Whether NAME is a level of the family FACTS describes.  A described
    --  target with only one level, which synthetic-32 is, has none to select.

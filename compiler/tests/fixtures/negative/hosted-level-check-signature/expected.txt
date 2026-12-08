@@ -1,0 +1,10 @@
+error[L0347]: the hosted entry calls `_landin_host_check_level` as `extern(c) () -> none`
+  --> ../tests/fixtures/negative/hosted-level-check-signature/program.ldn:4:31
+  |
+4 | public extern(c) link(symbol: "_landin_host_check_level") check:
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/hosted-level-check-signature/program.ldn:1:1
+  |
+1 | public main: () -> (code: i32) =
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the selected hosted entry
+  = note: D5155: the selected native main calls the program's level check before anything else, to hold the processor to the build's level

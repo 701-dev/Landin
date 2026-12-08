@@ -4498,7 +4498,10 @@ which links no C runtime, or on firmware. A
 library calls the C library only where this fact says it is there.
 
 **CPU features.** A build assumes a CPU feature level. You choose it with
-`--level=`, and it defaults to the oldest processor of the architecture.
+`--level=`, and it defaults to the oldest processor of the architecture,
+except on x86-64: there it defaults to `x86-64-v3`, the processors with
+AVX2 and fused multiply-add that Intel and AMD have sold since 2015, and
+`--level=x86-64-v1` builds for any x86-64 processor.
 `compiler.feature.NAME` asks about one feature, such as `bmi2` on x86-64,
 `lse` on arm64, `idiv` on the M profile or `xtheadba` on RV64. A feature
 of another architecture is simply false, so you need no `compiler.arch`
@@ -4723,8 +4726,9 @@ Five of those calls:
   computes the root everywhere else.
 - `compiler.fused_multiply_add(x, y, z)` gives `x * y + z` of three
   `f32` or three `f64`, rounded once, in one instruction, on a target and
-  level whose float unit has it. Programs call `math.fma`, which does the
-  same everywhere.
+  level whose float unit has it; given three arrays of one of them, it
+  does that element by element. Programs call `math.fma` or
+  `math.fma_each`, which do the same everywhere.
 - `compiler.name(x)` gives the name of the declaration `x` names, as it
   is spelled. `compiler.summary(x)` gives the first paragraph of that
   declaration's doc comment ([0030]), or its name when it has none. Both

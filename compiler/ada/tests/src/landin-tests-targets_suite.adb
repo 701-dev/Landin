@@ -487,8 +487,23 @@ package body Landin.Tests.Targets_Suite is
       end Holds;
    begin
       Landin.Testing.Check_Equal
-        (Item, L.Name (L.Default_Level (Linux_X86_64)), "x86-64-v1",
-         "x86-64 assumes the psABI baseline by default");
+        (Item, L.Name (L.Default_Level (Linux_X86_64)), "x86-64-v3",
+         "x86-64 assumes the psABI's x86-64-v3 by default (D5154)");
+      Landin.Testing.Check
+        (Item, L.Default_Level (FreeBSD_X86_64)
+                 = L.Default_Level (Linux_X86_64)
+           and then L.Default_Level (Windows_X86_64)
+                 = L.Default_Level (Linux_X86_64),
+         "every hosted x86-64 target assumes x86-64-v3 by default");
+      Landin.Testing.Check_Equal
+        (Item, L.Name (L.Baseline_Level (Linux_X86_64)), "x86-64-v1",
+         "x86-64's baseline is the psABI's");
+      Landin.Testing.Check
+        (Item, L.Baseline_Level (Darwin_Arm64) = L.Default_Level (Darwin_Arm64)
+           and then L.Baseline_Level (Cortex_M) = L.Default_Level (Cortex_M)
+           and then L.Baseline_Level (Linux_RV64)
+                      = L.Default_Level (Linux_RV64),
+         "every other family's default is its baseline");
       Landin.Testing.Check_Equal
         (Item, L.Name (L.Default_Level (Darwin_Arm64)), "armv8-a",
          "arm64 assumes Armv8.0-A by default");
@@ -629,7 +644,7 @@ package body Landin.Tests.Targets_Suite is
          "a level belongs to its own family alone");
       Landin.Testing.Check
         (Item,
-         At_Level (Linux_X86_64, "x86-64-v1")
+         At_Level (Linux_X86_64, "x86-64-v3")
            = L.Default_Level (Linux_X86_64)
          and then At_Level (Cortex_M, "armv6-m")
            = L.Default_Level (Cortex_M),

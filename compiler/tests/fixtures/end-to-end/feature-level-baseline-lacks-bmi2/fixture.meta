@@ -1,0 +1,8 @@
+class: end-to-end
+summary: D255's x86-64 baseline, x86-64-v1, which a build names with --level since x86-64-v3 became the default (D5154), has no BMI2
+program: main.ldn
+constructs: 1500, 1510
+targets: linux-x86-64
+expect: expected.txt
+args: --target=linux-x86-64 --level=x86-64-v1 ../tests/fixtures/end-to-end/feature-level-baseline-lacks-bmi2/main.ldn
+status: 1

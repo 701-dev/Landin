@@ -94,8 +94,10 @@ package body Landin.Commands.Catalogue is
            "Diagnostic format on standard error: human (default), short, json",
          when Target => "Select a target; default is this compiler's host",
          when Level =>
-           "CPU feature level whose instructions refine may select"
-           & " (x86-64-v3: AVX2, 32-byte vectors); default the baseline",
+           "CPU feature level whose instructions refine may select;"
+           & " default x86-64-v3 on x86-64 (AVX2, 32-byte vectors, fused"
+           & " multiply-add), x86-64-v1 for any x86-64 processor, and"
+           & " the baseline elsewhere",
          when Root => "Append an ordered module import root (repeatable)",
          when Library =>
            "Where " & Landin.Library_Roots.Listed

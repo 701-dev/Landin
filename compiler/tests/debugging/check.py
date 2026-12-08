@@ -84,13 +84,16 @@ DEBUG_SECTIONS = (".debug_info", ".debug_abbrev", ".debug_line",
 #  -- the scripts, the transcripts, DWARF, the build identity, the source
 #  map -- is the same on every ELF target, which is the point of running
 #  one lane on two: the second architecture checks the same promises.
+#  QEMU's default x86-64 processor, qemu64, lacks the AVX2 a default build
+#  is held to since x86-64-v3 became the default (D5154), so its transport
+#  emulates `max`, as scripts/measure_count.py does.
 LANES = {
     "x86_64": {"target": "linux-x86-64", "triplet": "x86_64-pc-linux-gnu",
                "qemu": "qemu-x86_64", "saved": "rbx",
-               "assembly": 0},
+               "assembly": 0, "cpu": ("-cpu", "max")},
     "aarch64": {"target": "linux-arm64", "triplet": "aarch64-linux-gnu",
                 "qemu": "qemu-aarch64", "saved": "x19",
-                "assembly": 1},
+                "assembly": 1, "cpu": ()},
 }
 LANE = LANES["x86_64"]
 
@@ -1348,7 +1351,7 @@ def guest_command(executable: Path, runner: str,
     if runner == "native":
         return [str(executable), *arguments]
     require(qemu is not None, f"qemu runner has no {LANE['qemu']} command")
-    return [qemu, str(executable), *arguments]
+    return [qemu, *LANE["cpu"], str(executable), *arguments]
 
 
 def run_gdb(gdb: str, executable: Path, script_path: Path,
@@ -1399,7 +1402,7 @@ def run_gdb(gdb: str, executable: Path, script_path: Path,
     require(qemu is not None, f"qemu runner has no {LANE['qemu']} command")
     socket_path = transport_dir / "gdb.sock"
     qemu_process = subprocess.Popen(
-        [qemu, "-g", str(socket_path), str(executable), *arguments],
+        [qemu, *LANE["cpu"], "-g", str(socket_path), str(executable), *arguments],
         cwd=debugger_cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, env={**os.environ, "LC_ALL": "C"})
     try:

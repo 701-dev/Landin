@@ -278,7 +278,8 @@ class Lane:
                 objects.append(obj)
                 peers.append({'source': name.strip(), 'source_sha256': sha(base / name.strip()),
                               'object_sha256': sha(obj)})
-            assembler = ['-fno-integrated-as', '-Wa,-march=generic64'] if self.args.arch == 'amd64' else ['-march=' + (level or 'armv8-a')]
+            assembler = (['-fno-integrated-as', '-Wa,-march=' + X86_ASSEMBLER[level or 'x86-64-v3']]
+                         if self.args.arch == 'amd64' else ['-march=' + (level or 'armv8-a')])
             # The link discards the private labels -Wa,-L kept, as refine's
             # own does (D475), and drops every section nothing retained
             # reaches, as refine's own does: an unreached library routine
@@ -449,7 +450,9 @@ class Lane:
             names = set(re.findall(r'(?m)^(?:public )?([a-zA-Z_][a-zA-Z_0-9]*):\s*\(',
                                    source.read_text()))
             listing = fixture_code(symbols, listing, names)
-            higher = result['level'] in ('x86-64-v3', 'armv8.1-a')
+            # x86-64's default is x86-64-v3 (D5154), arm64's armv8-a.
+            higher = (result['level'] or ('x86-64-v3' if self.args.arch == 'amd64'
+                                          else 'armv8-a')) in ('x86-64-v3', 'armv8.1-a')
             require(bool(re.search(present, listing)) == higher,
                     result['label'] + ': incorrect feature instruction selection')
             if self.args.arch == 'arm64':
@@ -847,6 +850,16 @@ def unknown_case(asked, known, kind):
             + ('; the ' + str(len(known)) + ' it holds: ' + ' '.join(known) if listed else ''))
 
 
+#  The GNU assembler's architecture for each x86-64 level the lane builds
+#  at, as refine's own link names it, for the fixtures whose C peers the
+#  lane links itself.
+X86_ASSEMBLER = {
+    'x86-64-v1': 'generic64',
+    'x86-64-v3': 'generic64+cx16+lahf_sahf+popcnt+sse3+ssse3+sse4.1+sse4.2'
+                 '+avx+avx2+bmi+bmi2+f16c+fma+lzcnt+movbe+xsave',
+}
+
+
 def work_items(args):
     candidates = select(args.arch, args.kind)
     if args.case:
@@ -861,10 +874,13 @@ def work_items(args):
     for base, meta in candidates:
         levels = [None]
         if args.kind == 'runtime':
-            default = 'x86-64-v1' if args.arch == 'amd64' else 'armv8-a'
-            higher = 'x86-64-v3' if args.arch == 'amd64' else 'armv8.1-a'
-            if higher in meta.levels_for(lane_target(args.arch)):
-                levels += [default, higher]
+            # The family's default named, and the one other level a fixture's
+            # `levels:` names to run it at too: x86-64's baseline below its
+            # default x86-64-v3 (D5154), arm64's armv8.1-a above armv8-a.
+            default = 'x86-64-v3' if args.arch == 'amd64' else 'armv8-a'
+            other = 'x86-64-v1' if args.arch == 'amd64' else 'armv8.1-a'
+            if other in meta.levels_for(lane_target(args.arch)):
+                levels += [default, other]
         for level in levels:
             for optimize, specialize in PROFILES + (SPECIALIZED if meta.get('profiles') == 'specialization' else []):
                 work.append((base, meta, optimize, specialize, level))

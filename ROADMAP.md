@@ -3318,7 +3318,7 @@ the boards' cycles in f8bf64fd2.
 
 ### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 The maintainer answered Q-905, on what the fused product may
@@ -3400,6 +3400,64 @@ workload's time and instructions at the default against the baseline's
 on the same tree, none slower beyond the runs' drift, or each fixed or
 stated; every record above recorded once; no other combination over
 its own.
+
+Done: a hosted x86-64 build on Linux, FreeBSD and Windows assumes
+`x86-64-v3` unless it names another level, and `x86-64-v1` is the
+family's baseline, `Landin.Targets.Levels.Baseline_Level` (D5154). A
+build naming `x86-64-v3` is the build naming none, and one naming
+`x86-64-v1` the build the default was, byte for byte (FreeBSD's
+assembly compared). The default carries `-z x86-64-v3`; FreeBSD, whose C
+runtime calls `main` and whose loader reads no note, got the entry check
+it lacked: refine's `main` calls `_landin_host_check_level` first, which
+`platform/libc/entry` defines above the baseline by FreeBSD's system calls
+and refine links into every FreeBSD program (D5155), on all three hosted
+backends, held by L0347; linked first as all of `platform/libc`, it
+refused `positive/c-packed-records`'s own `send`, which the manifest
+found. Every
+entry's refusal now ends `a build with --level=x86-64-v1 runs on it`
+(D5156). Findings fixed: the checks themselves faulted on a processor
+without AVX, a slice copy written as `vmovdqu` at `--optimize none` and a
+Windows entry saving XMM6 to XMM15 in VEX form before its check, which
+only a FreeBSD guest on QEMU's Nehalem under KVM showed, since QEMU's user
+emulation runs AVX whatever processor it emulates: the checks keep no text
+in a local and a C routine that never returns saves no callee register,
+and `scripts/level_refusal.py`, in the gate's first `rv64-qemu` shard,
+reads each system's assembly from its entry to its check at every
+objective and refuses any instruction above the baseline, beside running
+the static and libc builds under Nehalem (D5157); a thread-storage operand
+`%fs:x@tpoff` was taken for a register by D4983's VEX rewriting, so
+`runtime/thread-storage-*` did not assemble at `x86-64-v3`; and the
+x86-optimization suite's `Emitted` ignored its compilation's level.
+Timed on one Zen 2 core of the tree, both levels interleaved: `text-split`
+took 1.24 times the baseline's cycles at v3 from a `vzeroupper` before
+each call and return of a routine that wrote a YMM register, now made
+only at a boundary to code refine did not write (D5158), and
+`text-find-byte` 1.19 times, from a search loop rescanning a 32-byte
+vector, which now takes 16-byte lanes at every level (D5159); after both
+the median operation of the library's 123 is the baseline's, 17 are more
+than 10% faster, the dense and sparse solvers 11% to 46%, and none is
+slower beyond the runs' drift: `ode-rodas-f64` takes 4% more cycles for
+the same instructions, the VEX forms' placement, stated. On a rented
+CCX33 (EPYC Milan) the Benchmarks Game's ten took 0.99 of the baseline's
+time, geometric mean, and the library's median operation the baseline's;
+its two map operations over 1.5 times swing as much at a fixed level and
+run the same instructions at both (`library-costs.md`, 2026-12-08). The fixtures that
+named `x86-64-v3` name `x86-64-v1`, so every x86-64 lane runs them at the
+baseline beside the default; `end-to-end/feature-level-default-lacks-bmi2`
+became `feature-level-baseline-lacks-bmi2`; the debugging lane's QEMU
+takes `-cpu max`. The FreeBSD amd64 lane passed the level fixtures on the
+host's processor (28 of 28, local), and a default FreeBSD build on the
+Nehalem guest wrote D5156's line and ended with 127 while the baseline's
+ran. Not emulated: a Windows processor without AVX2, which no lane has;
+its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
+x86-64 image in any lane. No register row settled or filed; the rows the
+activations matched (SR-1118, SR-1895, SR-2145, SR-2223, SR-2337, SR-3050,
+SR-3290) are about other parts of the files this changed. Gate
+48125858666 and boards 48125880567 passed on `9da3b6149`, the sizes it
+reported recorded from it; the gate before, 48109371172, found the
+script, debugging-lane, scaling and FreeBSD-host failures that commit
+fixed, the scaling one a visit of every address exposure for each
+routine, which made emission quadratic.
 
 ### The continuous items
 
@@ -8957,7 +9015,7 @@ counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R22.99 — `numeric/dense`'s product fused on every target alike
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
@@ -8992,6 +9050,57 @@ target's fused bits with one record, the scalar kernel's among them;
 `numeric/optimize`'s counts and `measure-library-linalg`'s output
 recorded again once, for every target; the firmware corpora within their
 flash and time limits; and no other workload over its own.
+
+Done: Q-885's option 3 and Q-905's option 3 carried out (D5174-D5177).
+`compiler.fused_multiply_add` takes three float arrays, which lowering
+makes one lanewise `Fused_Multiply_Add` where the level holds the array
+in a vector register, x86-64's `vfmadd231`/`213`/`132` and arm64's
+`fmla`, and a loop of the scalar operation elsewhere (D5174). `fma_each`
+is that builtin from `x86-64-v3`, on arm64, RV64 and a double-precision
+Cortex-M, an exact SSE2 emulation below `x86-64-v3` (Dekker's product,
+Knuth's sums and a correction of a sum lying halfway, with
+`fma_each_careful` for an element outside the emulation's bounds), and
+`fma` element by element elsewhere (D5175). Every step of the product is
+fused: the scalar kernel and the unpacked product by `math.fma`, the
+vector kernels on arrays, and at `x86-64-v3` the kernel keeps twelve sums,
+two arrays of rows by six columns, OpenBLAS's twelve-by-four needing
+sixteen registers where refine has fifteen; the item's text says two
+loads and a broadcast, which is this shape (D5177). Three defects found
+on the way are fixed: R22.97's kernels cut a short scratch's depth by
+their own slivers, so a small product sized by `product_scratch` had other
+bits at the baseline and `x86-64-v3` than the scalar kernel's; the depth
+is now cut by D2700's measure on every kernel, with the scalar kernel
+taking a product whose scratch holds no vector sliver (D5177); a routine
+copied at `speed` with whole-array arguments read in place left the
+caller's slot unmarked as a vector slot, and the verifier refused it; and
+the copy's alias for such a parameter pinned it to the frame (D5176). The
+x86-64 allocator lets a lanewise fused multiply-add compute in the sum's
+register whatever operand is there. Where the level has the instruction
+the kernels' steps are written as the builtin, since a copied `fma_each`
+leaves blocks whose result copies spill (`SR-3301`). The baseline's
+emulation costs about 350 instructions for two elements against ten
+unfused (`SR-3302`): the `f64` product at n=1000 took 25.6 to 38.1 s
+against 0.217 s, and Q-966's answer accepts it there, and `measure-time`
+failing on `library-linalg` at `x86-64-v1` and `-v2`. At `x86-64-v3` the
+product took 0.068 s against R22.97's 0.104 s on an EPYC 7302 core, and on
+arm64's Cortex-X925 0.066 s against 0.081 s; `dense-multiply-f64` and
+`-f32` 0.76 and 0.69 of their time at `x86-64-v3`, 0.84 and 0.84 on arm64.
+`runtime/math-fma-each` and `runtime/dense-multiply-fused` hold every
+element to `fma` and to the product's sums written out with `math.fma`,
+and their bits to one record, the same at the baseline, `x86-64-v3`, with
+`library_kernels` false and on arm64 and RV64; `measure-library-linalg`'s
+output and `optimize-differences`', `-equations`', `-least-squares`',
+`-narrow`'s and `-quasi-newton`'s counts, ends and reaches are recorded again once, the same on every target
+measured, with compiler/tests/optimize/README.md's tables;
+`optimize-differences` and `-least-squares` run every seventh and every
+third run on Xtensa, where the software `fma` took them past 20 seconds.
+`runtime/library-shared-dense` at none/off and `runtime/math-fma-each`
+exceed Cortex-M0's 32 KiB, since the product's software `fma` there links
+libgcc's soft double, and record it as image limits. Rows `SR-3050` and
+`SR-2746` gain what this item met; `SR-2145`, `SR-2290`, `SR-1895` and
+`SR-3290`, whose activations its paths matched, are not its subject.
+Usability: `dev-test.sh --record` records no runtime fixture's output
+(`SR-3303`).
 
 ### R22.100 — The library's largest costs left against its references
 

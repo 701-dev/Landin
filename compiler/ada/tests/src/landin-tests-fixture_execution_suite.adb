@@ -2186,12 +2186,15 @@ package body Landin.Tests.Fixture_Execution_Suite is
    --  `--option=library_kernels=false` builds numeric/dense's product
    --  from its scalar kernel alone.  The level 3 BLAS test is built both
    --  ways at the lane's default level; on x86-64 and arm64 the default's
-   --  assembly holds the vector kernel's packed products, SSE2's `mulpd`
-   --  or NEON's `fmul` of V registers, and the switched-off build's holds
-   --  none, which refine never selects for the scalar kernel, and the
+   --  assembly holds the vector kernel's fused products, `vfmadd231pd` at
+   --  x86-64's default x86-64-v3 (D5154) or NEON's `fmla` of V registers
+   --  (D5177), and the switched-off build's holds none, which
+   --  refine never selects for the scalar kernel, and the
    --  switched-off program passes its test.  Every other target holds no
    --  array in a vector register, so both builds are the scalar kernel,
-   --  which the fixture itself runs.
+   --  which the fixture itself runs.  runtime/dense-multiply-fused is
+   --  built with the switch off too, and holds the scalar kernel's bits to
+   --  its one record.
    procedure Library_Kernels_Can_Be_Switched_Off
      (Item : in out Landin.Testing.Context);
 
@@ -2206,8 +2209,8 @@ package body Landin.Tests.Fixture_Execution_Suite is
         Landin.Targets.Architecture_Of (Lanes.Target);
       Packed : constant String :=
         (case Arch is
-            when Landin.Targets.X86_64 => ASCII.HT & "mulpd",
-            when Landin.Targets.Arm64 => ASCII.HT & "fmul v",
+            when Landin.Targets.X86_64 => ASCII.HT & "vfmadd231pd",
+            when Landin.Targets.Arm64 => ASCII.HT & "fmla v",
             when others => "");
 
       --  Build the fixture's program as KIND, with the switch off when
@@ -2294,6 +2297,48 @@ package body Landin.Tests.Fixture_Execution_Suite is
                     and then Ran.Exit_Code = Status (Case_Item),
             Path & " with library_kernels=false returns"
             & Integer'Image (Status (Case_Item)) & ASCII.LF
+            & Unbounded.To_String (Ran.Output));
+      end;
+      --  D5177: the scalar kernel's product has the vector kernels' bits,
+      --  the one record runtime/dense-multiply-fused holds every build to.
+      declare
+         Fused_Path : constant String := "runtime/dense-multiply-fused";
+         Fused : Catalogue;
+         Ready : Boolean;
+         Ran   : Landin.Platform.Tool_Result;
+         Built : constant String :=
+           Output_Directory & "library-kernels-fused-off";
+         Args  : Landin.Platform.Path_List;
+      begin
+         Discover (Fused, Fixture_Root, Host, Only => Fused_Path);
+         if Problem_Count (Fused) /= 0 or else Count (Fused) /= 1 then
+            Landin.Testing.Fail
+              (Item, Fused_Path & ": the fixture was not found");
+            return;
+         end if;
+         Args.Append ("compile");
+         Append_Module_Arguments (Nth (Fused, 1), Fixture_Root, Args);
+         Args.Append ("--option=library_kernels=false");
+         Args.Append ("-o");
+         Args.Append (Built);
+         if Lanes.Toolchain /= "" then
+            Args.Append ("--toolchain=" & Lanes.Toolchain);
+         end if;
+         Produce_Output
+           (Host, Runner, Refine_Path,
+            Fused_Path & " [exe, library_kernels=false]", Built,
+            Lane_Arguments (Args), Item, Ready);
+         if not Ready then
+            return;
+         end if;
+         Run_Program
+           (Runner, Built, Landin.Platform.No_Arguments, Ran,
+            Landin.Platform.Merged);
+         Landin.Testing.Check
+           (Item, Ran.Ended = Landin.Platform.Exited
+                    and then Ran.Exit_Code = Status (Nth (Fused, 1)),
+            Fused_Path & " with library_kernels=false returns"
+            & Integer'Image (Status (Nth (Fused, 1))) & ASCII.LF
             & Unbounded.To_String (Ran.Output));
       end;
    end Library_Kernels_Can_Be_Switched_Off;
@@ -3570,6 +3615,12 @@ package body Landin.Tests.Fixture_Execution_Suite is
    is
       At_Level : constant String :=
         (if Level = "" then "" else " at " & Level);
+      --  The level the build assumes: the one named, or the target's
+      --  default.
+      Needed : constant String :=
+        (if Level /= "" then Level
+         else Landin.Targets.Levels.Name
+           (Landin.Targets.Levels.Default_Level (Lanes.Target)));
       Label   : constant String := "runtime/" & Name (Case_Item)
         & " [" & Profile_Name (Profile) & At_Level & "]";
       Built   : constant String :=
@@ -3653,14 +3704,19 @@ package body Landin.Tests.Fixture_Execution_Suite is
             Check_Arm64_Level (Built, Label, Level /= "", Item);
          elsif Lanes.Target_Name = "linux-rv64" and then Level /= "" then
             Check_RV64_Level (Built, Label, Level, Item);
-         elsif Level /= ""
+         elsif Landin.Targets.Architecture_Of (Lanes.Target)
+                 = Landin.Targets.X86_64
            and then Landin.Targets.Capabilities.Hosted_System_Of
              (Lanes.Target) = Landin.Targets.Capabilities.Linux
+           and then Needed /= Landin.Targets.Levels.Name
+             (Landin.Targets.Levels.Baseline_Level (Lanes.Target))
          then
             --  Only a Linux link writes the level's note (refine passes
             --  -z LEVEL there alone); FreeBSD's loader reads none, and
             --  the emitted FreeBSD lane holds its linked images to the
-            --  level's instructions instead.
+            --  level's instructions instead.  The default, x86-64-v3
+            --  (D5154), is held to its note as a named level is; the
+            --  baseline has none.
             declare
                Note : Landin.Platform.Tool_Result;
                Args : Landin.Platform.Path_List;
@@ -3676,11 +3732,11 @@ package body Landin.Tests.Fixture_Execution_Suite is
                Landin.Testing.Check
                  (Item, Ada.Strings.Fixed.Index
                     (Unbounded.To_String (Note.Output),
-                     "x86 ISA needed: x86-64-baseline, " & Level) > 0
+                     "x86 ISA needed: x86-64-baseline, " & Needed) > 0
                   or else Ada.Strings.Fixed.Index
                     (Unbounded.To_String (Note.Output),
-                     "x86 ISA needed: " & Level & ASCII.LF) > 0,
-                  Label & ": the executable needs " & Level);
+                     "x86 ISA needed: " & Needed & ASCII.LF) > 0,
+                  Label & ": the executable needs " & Needed);
             end;
          end if;
          declare
@@ -3993,7 +4049,8 @@ package body Landin.Tests.Fixture_Execution_Suite is
    --  not have.  On the lane's own toolchain a block naming an instruction
    --  of a higher level -- BMI2's `shlx` on x86-64, LSE's `ldaddal` on arm64
    --  -- is refused by the assembler at every level below the one that adds
-   --  it, the default unnamed and named, and assembles at that level.  The
+   --  it, the default unnamed and named where the default is below it, and
+   --  assembles at that level.  The
    --  accepted build runs only where the lane's processor confirms the
    --  level; anywhere else its run is unverified.
    procedure An_Assembly_Block_Is_Held_To_Its_Level
@@ -4052,11 +4109,13 @@ package body Landin.Tests.Fixture_Execution_Suite is
       --  The levels below the one that adds the instruction: the default
       --  unnamed, then each named.  arm64 has one, so it is named once;
       --  RV64's baseline and its other extension both lack T-Head's.
-      Below_Count : constant Positive := (if Is_X86 or Is_RV64 then 3 else 2);
+      --  x86-64's default is x86-64-v3 itself (D5154), so its two below
+      --  are named alone.
+      Below_Count : constant Positive := (if Is_RV64 then 3 else 2);
 
       function Below (Each : Positive) return String
-        is (if Each = 1 then ""
-            elsif Is_X86 then (if Each = 2 then "x86-64-v1" else "x86-64-v2")
+        is (if Is_X86 then (if Each = 1 then "x86-64-v1" else "x86-64-v2")
+            elsif Each = 1 then ""
             elsif Is_RV64 then (if Each = 2 then "rv64gc" else "rv64gc_zba")
             else "armv8-a");
 
@@ -4153,7 +4212,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
          declare
             Below_Level : constant String := Below (Each);
             Label : constant String :=
-              Name & (if Each = 1 then " [at the default]"
+              Name & (if Below_Level = "" then " [at the default]"
                       else " [at an explicit " & Below_Level & "]");
             Built : constant String :=
               Output_Directory & File & "-below-" & Natural'Image (Each)(2);

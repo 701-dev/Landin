@@ -3299,7 +3299,8 @@ package Landin.IR is
      with Static_Predicate => Lane_Operation in
        Negation | Multiply | Divide | Wrapping_Multiply | Add | Subtract
        | Wrapping_Add | Wrapping_Subtract | Complement | Bitwise_And
-       | Bitwise_Xor | Bitwise_Or | Shift_Left | Shift_Right | Equal_To;
+       | Bitwise_Xor | Bitwise_Or | Shift_Left | Shift_Right | Equal_To
+       | Fused_Multiply_Add;
 
    function Truth_Of
      (Of_Unit : Unit; Item : Item_Id; Value : Value_Id) return Boolean
@@ -3432,11 +3433,15 @@ package Landin.IR is
       Op    : Lane_Operation;
       Left  : Value_Id;
       Right : Value_Id;
-      Site  : Landin.Provenance.Origin) return Value_Id
+      Site  : Landin.Provenance.Origin;
+      Third : Value_Id := No_Value) return Value_Id
      with Pre  => Is_Emitting (Into, Item)
                   and then Holds (Into, Item, Left)
                   and then (Right = No_Value
                             or else Holds (Into, Item, Right))
+                  and then (Third = No_Value
+                            or else (Right /= No_Value
+                                     and then Holds (Into, Item, Third)))
                   and then Landin.Provenance.Is_Known (Site),
           Post => Emitted (Into, Item, Emit_Lanewise'Result, Lanewise);
 

@@ -13065,6 +13065,10 @@ LIBRARY_ENTRY_POINTS = {
         "called by name from _landin_start's assembly, and calls main",
     "platform/windows._landin_start":
         "the process entry, which every Windows link names with -e",
+    "platform/libc/entry.check_level":
+        "Landin.Hosted's level check, which the hosted entry, C's main,"
+        " calls before anything else on FreeBSD x86-64 above the baseline"
+        " (D5155)",
     "platform/posix._landin_host_initialize_arguments":
         "Landin.Hosted's argument initializer, which the hosted entry, C's"
         " main, calls before the program's body",

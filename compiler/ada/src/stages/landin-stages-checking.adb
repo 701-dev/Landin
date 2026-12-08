@@ -29108,23 +29108,38 @@ package body Landin.Stages.Checking is
                      return Kept (Ty.Ill_Typed);
                   end if;
                   declare
+                     First : constant Syn.Node_Id :=
+                       Syn.Nth_Argument (Of_Tree, Node, 1);
                      Got : constant Ty.Type_Kind :=
-                       Synthesise
-                         (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1));
+                       Arithmetic_Operand (Of_Tree, First);
                      Board : constant Landin.Targets.Firmware.Profile :=
                        Landin.Configuration.Profile
                          (Configurations (Context).all);
+                     --  D5174: three arrays of one length and float
+                     --  element, element by element, each rounded once.
+                     Lanes : constant Boolean := Got = Ty.Fixed_Array;
+                     Element : constant Ty.Type_Kind :=
+                       (if Lanes and then Plain_Array (Of_Tree, First)
+                        then Landin.Checking.Array_Element
+                          (Types.all, Of_Tree, First)
+                        elsif Lanes then Ty.Ill_Typed
+                        else Got);
+                     Length : constant Landin.Checking.Element_Count :=
+                       (if Lanes then Landin.Checking.Array_Length
+                          (Types.all, Of_Tree, First)
+                        else 0);
                   begin
                      if Got = Ty.Ill_Typed then
                         return Kept (Ty.Ill_Typed);
-                     elsif Got not in Ty.Float_Name then
+                     elsif Element not in Ty.Float_Name then
                         Bad.Report
                           (Item    => Bad.Type_Mismatch,
                            Source  => Syn.Source_Of (Of_Tree),
                            Where   => Syn.Where
                              (Of_Tree, Syn.Nth_Argument (Of_Tree, Node, 1)),
                            Message => "compiler.fused_multiply_add takes"
-                                      & " three f32 or three f64",
+                                      & " three f32 or three f64, or three"
+                                      & " arrays of one of them",
                            Note    => "D5140: convert an integer first, as"
                                       & " in f64(n)",
                            Related => Syn.Origin
@@ -29139,11 +29154,23 @@ package body Landin.Stages.Checking is
                            Other : constant Syn.Node_Id :=
                              Syn.Nth_Argument (Of_Tree, Node, Position);
                            Other_Got : constant Ty.Type_Kind :=
-                             Synthesise (Of_Tree, Other);
+                             Arithmetic_Operand (Of_Tree, Other);
                         begin
                            if Other_Got = Ty.Ill_Typed then
                               return Kept (Ty.Ill_Typed);
-                           elsif Other_Got /= Got then
+                           elsif Other_Got /= Got
+                             or else (Lanes
+                                      and then not
+                                        (Plain_Array (Of_Tree, Other)
+                                         and then Landin.Checking
+                                           .Array_Element
+                                             (Types.all, Of_Tree, Other)
+                                           = Element
+                                         and then Landin.Checking
+                                           .Array_Length
+                                             (Types.all, Of_Tree, Other)
+                                           = Length))
+                           then
                               Bad.Report
                                 (Item    => Bad.Type_Mismatch,
                                  Source  => Syn.Source_Of (Of_Tree),
@@ -29168,7 +29195,7 @@ package body Landin.Stages.Checking is
                      end loop;
                      if not Landin.Targets.Capabilities.Fused_Multiply_Add
                        (Facts, Level (Context), Board.Float,
-                        Ty.Storage_Size (Got, Facts))
+                        Ty.Storage_Size (Element, Facts))
                      then
                         Bad.Report
                           (Item    => Bad.Fused_Multiply_Add_Unavailable,
@@ -29177,19 +29204,30 @@ package body Landin.Stages.Checking is
                            Message => Landin.Targets.Name (Facts)
                                       & " has no fused multiply-add"
                                       & " instruction for an "
-                                      & (if Got = Ty.F32 then "f32"
+                                      & (if Element = Ty.F32 then "f32"
                                          else "f64")
                                       & " at this level, so it has no"
                                       & " compiler.fused_multiply_add for"
                                       & " one",
-                           Note    => "D5140: call math.fma from"
-                                      & " core/math, which gives x * y + z"
-                                      & " rounded once on every target and"
-                                      & " computes it where the float unit"
-                                      & " cannot",
+                           Note    =>
+                             (if Lanes
+                              then "D5174: call math.fma_each from"
+                                   & " core/math, which gives each"
+                                   & " element's x * y + z rounded once on"
+                                   & " every target and computes it where"
+                                   & " the float unit cannot"
+                              else "D5140: call math.fma from"
+                                   & " core/math, which gives x * y + z"
+                                   & " rounded once on every target and"
+                                   & " computes it where the float unit"
+                                   & " cannot"),
                            Into    => Found);
                         Landin.Checking.Refuse (Types.all, Of_Tree, Node);
                         return Kept (Ty.Ill_Typed);
+                     end if;
+                     if Lanes then
+                        Landin.Checking.Note_Array
+                          (Types.all, Of_Tree, Node, Length, Element);
                      end if;
                      return Kept (Got);
                   end;
@@ -44127,6 +44165,28 @@ package body Landin.Stages.Checking is
                  and then Is_Table (3);
             end;
          end Initializer_Agrees;
+
+         --  `extern(c) () -> none`, fixed and infallible (D5155).
+         function Level_Check_Agrees (Id : Res.Declaration_Id) return Boolean;
+
+         function Level_Check_Agrees (Id : Res.Declaration_Id) return Boolean
+         is
+            Signature : constant Landin.Checking.Signature_Id :=
+              Landin.Checking.Signature_Of (Types.all, Id);
+         begin
+            return Res.Sort_Of (Meanings.all, Id) = Res.Module_Function
+              and then Landin.Checking.Holds (Types.all, Signature)
+              and then Landin.Checking.Signature_Uses_C_ABI
+                (Types.all, Signature)
+              and then not Landin.Checking.Signature_Is_Variadic
+                (Types.all, Signature)
+              and then Landin.Checking.Signature_Error_Form
+                (Types.all, Signature) = Landin.Checking.Infallible
+              and then Landin.Checking.Signature_Parameter_Count
+                (Types.all, Signature) = 0
+              and then Landin.Checking.Signature_Result_Count
+                (Types.all, Signature) = 0;
+         end Level_Check_Agrees;
       begin
          --  Existing signature/link errors own their diagnostics.  In
          --  particular an explicitly linked main may already have collided.
@@ -44214,6 +44274,47 @@ package body Landin.Stages.Checking is
                      Note => "[1650]/[1975]: the selected native main passes"
                              & " C's argc, argv and envp to the program's"
                              & " argument initializer before its body runs",
+                     Related => Syn.Origin
+                       (Main_Tree.all, Res.Node_Of (Meanings.all, Selected)),
+                     Because => "the selected hosted entry", Into => Found);
+               end;
+            end if;
+         end loop;
+
+         --  D5155: the entry calls the program's level check, when it
+         --  defines one, before anything else.
+         for Id in Res.Declaration_Id'(1)
+           .. Res.Declaration_Id (Res.Declaration_Count (Meanings.all))
+         loop
+            if Landin.Checking.Link_Symbol (Types.all, Id)
+                 /= Landin.Source.Names.No_Name
+              and then Spelled (Landin.Checking.Link_Symbol (Types.all, Id))
+                = Landin.Hosted.Level_Check
+              and then not Level_Check_Agrees (Id)
+            then
+               declare
+                  Of_Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Res.Source_Of (Meanings.all, Id));
+                  Node : constant Syn.Node_Id :=
+                    Res.Node_Of (Meanings.all, Id);
+                  Explicit : constant Landin.Source.Span :=
+                    Syn.Link_Symbol_Span (Of_Tree.all, Node);
+                  Main_Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Res.Source_Of (Meanings.all, Selected));
+               begin
+                  Bad.Report
+                    (Item => Bad.Linkage_Contract,
+                     Source => Syn.Source_Of (Of_Tree.all),
+                     Where => (if Explicit = Landin.Source.Empty_Span
+                               then Syn.Anchor (Of_Tree.all, Node)
+                               else Explicit),
+                     Message => "the hosted entry calls `"
+                                & Landin.Hosted.Level_Check
+                                & "` as `extern(c) () -> none`",
+                     Note => "D5155: the selected native main calls the"
+                             & " program's level check before anything"
+                             & " else, to hold the processor to the build's"
+                             & " level",
                      Related => Syn.Origin
                        (Main_Tree.all, Res.Node_Of (Meanings.all, Selected)),
                      Because => "the selected hosted entry", Into => Found);

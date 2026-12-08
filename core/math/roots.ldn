@@ -376,6 +376,121 @@ fma_soft_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
     end if
 end fma_soft_f32
 
+--  D5175: `fma` element by element without the fused instruction,
+--  computed exactly on whole arrays, which x86-64 below `x86-64-v3` holds
+--  in SSE2 registers.  Dekker's product splits `x * y` into `ph + pl`
+--  exactly, with Veltkamp's halves; Knuth's sum splits `z + ph` into
+--  `th + tl`, and `tl + pl` into `v + e`; and `r`, `th + v` rounded,
+--  differs from `x * y + z` rounded, `th + v + e`, only where `th + v`
+--  lies exactly halfway between two floats and `e` is not zero, since no
+--  float lies between `v` and `v + e` (Boldo and Melquiond, "Emulation of
+--  FMA and correctly rounded sums", IEEE Trans. Computers 57, 2008, who
+--  round `v` to odd instead).  There the sum is past the halfway point,
+--  and `r + 2 * w` the answer, when `e` has the sign of `r`'s rounding
+--  error `w`.  An exactly zero sum keeps `z + ph`'s sign.  The products
+--  are exact while neither half overflows and `x * y` is far enough above
+--  the subnormals that its low part is a float; an element outside those
+--  bounds, an infinity or a NaN takes `fma` instead.  Both rare cases go
+--  to `fma_each_careful`, a call, so the common one is short enough to be
+--  copied into a kernel.
+--  `fma_each_exact`'s constants for each width: Veltkamp's splitting
+--  factor, and the scales of its bounds.  An element is ordinary when
+--  `(x * factor)^2 + (y * factor)^2 + (z * sum)^2 + (x * y * sum)^2` is at
+--  most 1, which holds its factors below 2^995 and its addend and product
+--  below 2^1000 at f64, 2^110 and 2^120 at f32, and when `(x * y * tiny)^2`
+--  is at least `least` or a factor is zero, which holds a product of
+--  nonzero factors above 2^-960 at f64 and 2^-96 at f32.  Each is a module
+--  value of its width, which the other width's instance converts in an
+--  arm it never takes.
+exact_split_f64: f64 = 0x1.0p27 + 1.0
+exact_factor_f64: f64 = 0x1.0p-994
+exact_sum_f64: f64 = 0x1.0p-999
+exact_tiny_f64: f64 = 0x1.0p500
+exact_least_f64: f64 = 0x1.0p-920
+exact_split_f32: f32 = 0x1.0p12 + 1.0
+exact_factor_f32: f32 = 0x1.0p-109
+exact_sum_f32: f32 = 0x1.0p-119
+exact_tiny_f32: f32 = 0x1.0p60
+exact_least_f32: f32 = 0x1.0p-72
+
+fma_each_exact: (item: type is floating, fixed n: usize, x: [n]item,
+                 y: [n]item, z: [n]item) -> (result: [n]item) =
+    wide := sizeof item == 8
+    zero := item(0)
+    one := item(1)
+    split := if wide then item(exact_split_f64) else item(exact_split_f32) end if
+    factor := if wide then item(exact_factor_f64) else item(exact_factor_f32) end if
+    sum := if wide then item(exact_sum_f64) else item(exact_sum_f32) end if
+    tiny := if wide then item(exact_tiny_f64) else item(exact_tiny_f32) end if
+    least := if wide then item(exact_least_f64) else item(exact_least_f32) end if
+    cx := x * split
+    xh := cx - (cx - x)
+    xl := x - xh
+    cy := y * split
+    yh := cy - (cy - y)
+    yl := y - yh
+    ph := x * y
+    pl := xl * yl - (((ph - xh * yh) - xl * yh) - xh * yl)
+    th := z + ph
+    zb := th - z
+    tl := (z - (th - zb)) + (ph - zb)
+    v := tl + pl
+    vb := v - tl
+    e := (tl - (v - vb)) + (pl - vb)
+    r := th + v
+    rb := r - th
+    w := (th - (r - rb)) + (v - rb)
+    d := (r + (w + w)) - r
+    sx := x * factor
+    sy := y * factor
+    sz := z * sum
+    sp := ph * sum
+    bounds := sx * sx + sy * sy + (sz * sz + sp * sp)
+    tp := ph * tiny
+    small := tp * tp
+    result = r
+    mut ordinary := true
+    for i in 0..<n do
+        ordinary = ordinary and bounds[i] <= one
+                   and (small[i] >= least or x[i] == zero or y[i] == zero)
+                   and (e[i] == zero or d[i] <> w[i] + w[i])
+        if r[i] == zero then
+            result[i] = th[i]
+        end if
+    end for
+    if not ordinary then
+        result = fma_each_careful(item: item, n: n, x: x, y: y, z: z,
+                                  r: r, th: th, e: e, w: w, d: d,
+                                  bounds: bounds, small: small)
+    end if
+end fma_each_exact
+
+--  `fma_each_exact`'s elements again where one is outside its bounds or
+--  its sum `th + v` lies halfway: `fma` for an element outside them, and
+--  the halfway sum moved to the float past it when `e` says the sum is
+--  past it.
+fma_each_careful: (item: type is floating, fixed n: usize, x: [n]item,
+                   y: [n]item, z: [n]item, r: [n]item, th: [n]item,
+                   e: [n]item, w: [n]item, d: [n]item, bounds: [n]item,
+                   small: [n]item) -> (result: [n]item) =
+    wide := sizeof item == 8
+    zero := item(0)
+    one := item(1)
+    least := if wide then item(exact_least_f64) else item(exact_least_f32) end if
+    result = r
+    for i in 0..<n do
+        if not (bounds[i] <= one
+                and (small[i] >= least or x[i] == zero or y[i] == zero)) then
+            result[i] = item.fma(x[i], y[i], z[i])
+        elsif r[i] == zero then
+            result[i] = th[i]
+        elsif e[i] <> zero and d[i] == w[i] + w[i]
+          and (e[i] > zero) == (w[i] > zero) then
+            result[i] = r[i] + d[i]
+        end if
+    end for
+end fma_each_careful
+
 fixed if (compiler.arch == x86_64 and compiler.feature.fma)
   or compiler.arch == arm64 or compiler.arch == rv64
   or compiler.feature.fp_dp then
