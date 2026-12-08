@@ -13,7 +13,10 @@ with an oracle, named in compiler/tests/measure/workloads.json.
     measure.py compare DIR/size.json [--base REV]
         the measurements against the base commit's baselines, and the keys
         the candidate's own baseline files changed; exit 1 on a difference
-        the candidate did not declare
+        the candidate did not declare.  Without --base the base is HEAD's
+        merge base with this checkout's origin/main, HEAD^ when HEAD is
+        origin/main, and the first line says which: in a checkout whose
+        origin/main is not the main the candidate came from, name --base
     measure.py record DIR/size.json [--key KEY ...]
         write the measurements into the candidate's baseline files
     measure.py runners --refine R
@@ -1064,6 +1067,11 @@ def compare(args) -> int:
     kind = measured.get("class", "size")
     named = field(kind)
     base = args.base or default_base()
+    if not args.base:
+        print(f"base: {base}, "
+              + ("HEAD^, since HEAD is origin/main" if base == "HEAD^" else
+                 "the merge base of HEAD and this checkout's origin/main")
+              + "; --base REV names another")
     undeclared, declared, missing, moved = {}, {}, [], []
     for target, figures in measured["targets"].items():
         environment = measured.get("environments", {}).get(target)
@@ -1243,7 +1251,10 @@ def main(argv=None) -> int:
     against.add_argument("measurements",
                          help="a size.json or instructions.json, or the directory"
                               " `size` or `instructions` wrote it to")
-    against.add_argument("--base")
+    against.add_argument("--base", metavar="REV",
+                         help="the commit whose baselines the measurements are"
+                              " held to (default: HEAD's merge base with"
+                              " origin/main, or HEAD^ when HEAD is origin/main)")
     against.add_argument("--verbose", action="store_true",
                          help="each key's sections, not only its group's total")
     against.add_argument("--report", action="store_true",
