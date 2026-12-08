@@ -8928,7 +8928,7 @@ counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R22.99 — `numeric/dense`'s product fused on every target alike
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
