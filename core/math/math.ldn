@@ -393,6 +393,19 @@ public fma: (item: type is floating, x: item, y: item, z: item)
     result = item.fma(x, y, z)
 end fma
 
+--- `x * y + z` element by element, each element rounded once: element
+--- `i` is `fma(x[i], y[i], z[i])`, the same on every target and level.
+--- `x * y + z` on arrays instead rounds each product before its add
+--- ([0590]).  A scalar operand is an array of it, such as
+--- `scale: [4]f64 = [of a]`.
+public fma_each: (item: type is floating, fixed n: usize, x: [n]item,
+                  y: [n]item, z: [n]item) -> (result: [n]item) =
+    result = z
+    for i in 0..<n do
+        result[i] = item.fma(x[i], y[i], z[i])
+    end for
+end fma_each
+
 --- e to the power `x`.  Within 0.86 ulp at f64 and 0.92 at f32.  C's
 --- `exp`.
 public exp: (item: type is floating, x: item) -> (result: item) =

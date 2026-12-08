@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: the cases of the reference BLAS's level 3 test program, dblat3, for numeric/dense's product, symmetric product, triangular product and solve and symmetric rank-k and rank-2k updates at f64, stored by columns and by rows, with a product of 70 on hosted targets, every DMMCH test ratio below 16 and the storage the routines must not write unchanged, at the baseline and at x86-64-v3, so the product runs each of its interim kernel blocks (D4900)
+summary: the cases of the reference BLAS's level 3 test program, dblat3, for numeric/dense's product, symmetric product, triangular product and solve and symmetric rank-k and rank-2k updates at f64, stored by columns and by rows, with a product of 70 on hosted targets, every DMMCH test ratio below 16 and the storage the routines must not write unchanged, at the baseline and at x86-64-v3, so the product runs its vector kernel at both widths
 program: main.ldn
 root: ../../../../..
 status: 42

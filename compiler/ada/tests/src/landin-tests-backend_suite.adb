@@ -4737,9 +4737,11 @@ package body Landin.Tests.Backend_Suite is
       begin
          Landin.Testing.Check
            (Item, not Contains (Text, HT & "imulq $1, %rcx, %rcx")
-            and then Occurrences (Text, HT & "imulq $8, %rcx, %rcx") = 1
-            and then Occurrences (Text, HT & "imulq $16, %rcx, %rcx") = 1,
-            "unit stride is free and wider elements scale the lower bound");
+            and then not Contains (Text, HT & "shlq $0, %rcx")
+            and then Occurrences (Text, HT & "shlq $3, %rcx") = 1
+            and then Occurrences (Text, HT & "shlq $4, %rcx") = 1,
+            "unit stride is free and wider elements scale the lower bound,"
+            & " a power of two by a shift (D4984)");
          Landin.Testing.Check
            (Item, Occurrences (Text, HT & "ja .L") = 6
             and then Occurrences (Text, "_trap_range:") = 3

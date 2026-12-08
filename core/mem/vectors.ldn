@@ -1,0 +1,91 @@
+--  Arrays a vector register holds: how many bytes one holds at the
+--  level a program is built for, and an array's load from a slice and
+--  store into one.  Fixed arrays are Landin's vector type ([0590]): where
+--  the level holds an array in one vector register, refine keeps it
+--  there and gives its element-wise arithmetic as vector instructions,
+--  and these routines move it to and from a slice whole.
+
+--- Whether the library's kernels take the form written for the level's
+--- vector registers.  True by default; `--option=library_kernels=false`
+--- builds each from its ordinary Landin form, element by element, on
+--- every target and level: `load_each` and `store_each` as their loops
+--- and `numeric/dense`'s product as its scalar kernel.  The results are
+--- the same either way, to the bit.
+option library_kernels: bool = true
+
+fixed if compiler.arch == x86_64 and compiler.feature.avx2 then
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
+    public vector_bytes: usize = 32
+elsif compiler.arch == x86_64 or compiler.arch == arm64 then
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
+    public vector_bytes: usize = 16
+else
+    --- The bytes of an array one vector register holds at the level the
+    --- program is built for: 32 at `x86-64-v3` and above, 16 at x86-64's
+    --- baseline and on arm64, and 0 on every target where refine holds no
+    --- array in a vector register.  An `[n]item` of this size, or of 16
+    --- bytes at `x86-64-v3`, lives in one register.
+    public vector_bytes: usize = 0
+end if
+
+fixed if library_kernels then
+    --  The array read through a view of the slice at `at`, which refine
+    --  moves as one vector where the level holds an `[n]item`.
+    load_whole: (item: type, fixed n: usize, source: []item, at: usize)
+                -> (result: [n]item) =
+        --  One check of the last element's index covers every element.
+        last: usize = usize(addr source[at + (n - 1)])
+        view: ptr [n]item = ptr(last -% (n - 1) * sizeof item)
+        result = view.val
+    end load_whole
+
+    store_whole: (item: type, fixed n: usize, into: []mut item, at: usize,
+                  value: [n]item) -> none =
+        last: usize = usize(addr into[at + (n - 1)])
+        view: ptr mut [n]item = ptr(last -% (n - 1) * sizeof item)
+        view.val = value
+    end store_whole
+else
+    load_whole: (item: type, fixed n: usize, source: []item, at: usize)
+                -> (result: [n]item) =
+        part := source[at..<at + n]
+        result = zeroed
+        for i in 0..<n do
+            result[i] = part[i]
+        end for
+    end load_whole
+
+    store_whole: (item: type, fixed n: usize, into: []mut item, at: usize,
+                  value: [n]item) -> none =
+        part := into[at..<at + n]
+        for i in 0..<n do
+            part[i] = value[i]
+        end for
+    end store_whole
+end if
+
+--- The `n` elements of `source` from `at` as one array: element `i` is
+--- `source[at + i]`.  Where the level holds an `[n]item` in one vector
+--- register, refine reads the elements as one vector.  Stops the program
+--- when `source` has fewer than `at + n` elements.
+public load_each: (item: type, fixed n: usize, source: []item, at: usize)
+                  -> (result: [n]item) =
+    result = load_whole(item: item, n: n, source: source, at: at)
+end load_each
+
+--- Write `value`'s `n` elements into `into` from `at`: `into[at + i]`
+--- becomes element `i`.  Where the level holds an `[n]item` in one vector
+--- register, refine writes them as one vector.  Stops the program, with
+--- `into` unchanged, when `into` has fewer than `at + n` elements.
+public store_each: (item: type, fixed n: usize, into: []mut item, at: usize,
+                    value: [n]item) -> none =
+    store_whole(item: item, n: n, into: into, at: at, value: value)
+end store_each

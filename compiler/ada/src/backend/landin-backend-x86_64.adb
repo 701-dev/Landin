@@ -636,9 +636,115 @@ package body Landin.Backend.X86_64 is
          end if;
       end Emit_Naked_Text;
 
+      --  At a level with AVX, Instruction in its VEX form when it is one of
+      --  the older SSE forms selection writes for scalars and moves: a
+      --  legacy SSE instruction that writes an XMM register while some
+      --  YMM register's upper half is in use waits on that register's
+      --  whole value, which took a loop mixing a scalar load with YMM sums
+      --  about sixty times as long on a Zen 2 core.  A two-operand form
+      --  that merges into its destination keeps that destination as its
+      --  first source; a load or store, a move between whole registers, a
+      --  comparison and a conversion to an integer keep their operands.
+      --  Assembly-block text is never rewritten (Emit_Verbatim).
+      function VEX_Form (Instruction : String) return String;
+
+      function VEX_Form (Instruction : String) return String is
+         Space : Natural := 0;
+         Depth : Natural := 0;
+         Commas : Natural := 0;
+         Last_Comma : Natural := 0;
+      begin
+         for Index in Instruction'Range loop
+            if Instruction (Index) = ' ' then
+               Space := Index;
+               exit;
+            end if;
+         end loop;
+         if Space = 0
+           or else Instruction (Instruction'First) = 'v'
+           or else Ada.Strings.Fixed.Index (Instruction, "%xmm") = 0
+         then
+            return Instruction;
+         end if;
+         for Index in Space + 1 .. Instruction'Last loop
+            case Instruction (Index) is
+               when '(' => Depth := Depth + 1;
+               when ')' => Depth := Depth - 1;
+               when ',' =>
+                  if Depth = 0 then
+                     Commas := Commas + 1;
+                     Last_Comma := Index;
+                  end if;
+               when others => null;
+            end case;
+         end loop;
+         declare
+            Mnemonic : constant String :=
+              Instruction (Instruction'First .. Space - 1);
+            Operands : constant String :=
+              Instruction (Space + 1 .. Instruction'Last);
+            --  The destination, the last operand, and whether the source
+            --  before it is a register.
+            Destination : constant String :=
+              (if Last_Comma = 0 then ""
+               else Ada.Strings.Fixed.Trim
+                 (Instruction (Last_Comma + 1 .. Instruction'Last),
+                  Ada.Strings.Both));
+            --  The first operand names a register: no memory operand,
+            --  which begins with its displacement or its base.
+            Register_Source : constant Boolean :=
+              Last_Comma > 0 and then Space < Instruction'Last
+              and then Instruction (Space + 1) = '%';
+            Into_Register : constant Boolean :=
+              Destination'Length > 4
+              and then Destination
+                (Destination'First .. Destination'First + 3) = "%xmm";
+            function Is_One_Of (Names : String) return Boolean
+              is (Ada.Strings.Fixed.Index (Names, " " & Mnemonic & " ") > 0);
+            Merging : constant String :=
+              " addsd addss subsd subss mulsd mulss divsd divss"
+              & " minsd minss maxsd maxss sqrtsd sqrtss"
+              & " cvtss2sd cvtsd2ss cvtsi2sd cvtsi2sdl cvtsi2sdq"
+              & " cvtsi2ss cvtsi2ssl cvtsi2ssq roundsd roundss"
+              & " unpcklpd unpcklps unpckhpd unpckhps"
+              & " xorpd xorps andpd andps andnpd andnps orpd orps"
+              & " shufps shufpd insertps pxor pand pandn por"
+              & " pinsrw pinsrb pinsrd pinsrq ";
+            Plain : constant String :=
+              " movapd movaps movupd movups movdqa movdqu movq movd"
+              & " ucomisd ucomiss comisd comiss cvttsd2si cvttsd2siq"
+              & " cvttsd2sil cvtsd2si cvttss2si cvttss2siq cvttss2sil"
+              & " cvtss2si movmskpd movmskps pextrw pextrb pextrd pextrq ";
+         begin
+            if Commas = 0 then
+               return Instruction;
+            elsif Is_One_Of (Merging) and then Into_Register then
+               return "v" & Mnemonic & " " & Operands & ", " & Destination;
+            elsif Is_One_Of (" movsd movss movlpd movhpd ") then
+               --  Between two registers the low lanes merge into the
+               --  destination, as the arithmetic does; a load of the low
+               --  or high half keeps the other half too.
+               if Into_Register
+                 and then (Register_Source
+                           or else Mnemonic in "movlpd" | "movhpd")
+               then
+                  return "v" & Mnemonic & " " & Operands & ", "
+                    & Destination;
+               end if;
+               return "v" & Instruction;
+            elsif Is_One_Of (Plain) then
+               return "v" & Instruction;
+            end if;
+            return Instruction;
+         end;
+      end VEX_Form;
+
       procedure Emit (Instruction : String) is
-         Selected : constant String :=
+         Chosen : constant String :=
            (if Optimized then Machine.Selected (Instruction) else Instruction);
+         Selected : constant String :=
+           (if Has_AVX2 and then Chosen'Length > 0
+            then VEX_Form (Chosen) else Chosen);
       begin
          if Selected'Length = 0 then
             return;
@@ -6485,11 +6591,49 @@ package body Landin.Backend.X86_64 is
                            end;
                            return;
                         end if;
+                        --  A whole array of 16 or 32 bytes, a vector's: the
+                        --  index shifted in %rcx and scaled by 8 in the
+                        --  operand, so no sum is formed.
+                        if Optimized and then Stride in 16 | 32 then
+                           declare
+                              Base : constant String :=
+                                (if Allocation_Plan.Value
+                                      (Positive (Operand (1))).Kind
+                                    = Allocation.GP
+                                 then Value_Operand (Operand (1)) else "%rax");
+                           begin
+                              if Lower /= "%rcx" then
+                                 Emit ("movq " & Lower & ", %rcx");
+                              end if;
+                              Emit ((if Stride = 16 then "addq %rcx, %rcx"
+                                     else "shlq $2, %rcx"));
+                              if Base = "%rax" then
+                                 Emit ("movq " & Value_Operand (Operand (1))
+                                       & ", %rax");
+                              end if;
+                              Deliver_Address ("(" & Base & ",%rcx,8)");
+                           end;
+                           return;
+                        end if;
                         if Lower /= "%rcx" then
                            Emit ("movq " & Lower & ", %rcx");
                         end if;
                         if Stride > 1 then
-                           if Machine.Fits_Arithmetic_Immediate (Stride) then
+                           if Machine.Power_Of_Two
+                               (Trimmed (Landin.Targets.Byte_Count'Image
+                                  (Stride))) /= 0
+                           then
+                              --  A whole array's stride, 16 or 32 bytes
+                              --  for a vector, is a shift.
+                              Emit
+                                ("shlq $"
+                                 & Trimmed (Natural'Image
+                                   (Machine.Power_Of_Two
+                                      (Trimmed (Landin.Targets.Byte_Count'Image
+                                         (Stride)))))
+                                 & ", %rcx");
+                           elsif Machine.Fits_Arithmetic_Immediate (Stride)
+                           then
                               Emit
                                 ("imulq $"
                                  & Trimmed

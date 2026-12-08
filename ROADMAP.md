@@ -1570,7 +1570,7 @@ its caller. n-body's `advance` takes one for each of its pairs a step:
 at speed on x86-64 `sqrt_f64` is 22.4% of the program's 1.53 G
 instructions for 1,000,000 steps by `perf record`, and the call's
 set-up in `advance` a few more each pair, where the frame-routed float
-stores SR-1978 records are about 8%. D2551 left a builtin open for when a
+stores `SR-1978` records are about 8%. D2551 left a builtin open for when a
 measurement shows the block's cost. Scheduled by R16.45's close at the
 roadmap manager's request, as the largest measured cost among the open
 rows on the benchmark ports. Exit evidence: a square root in a hot loop
@@ -1738,7 +1738,7 @@ rv64gc's `speed-auto` mandelbrot 45.62M to 19.12M instructions.
 Status: complete
 Depends on: R16.10
 
-SR-1978's scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
+`SR-1978`'s scalar costs on x86-64 at speed: `core/dense`'s `kernel` in
 `products.ldn` stores each element it loads from the packed operands to
 its frame slot though nothing reads it there, and writes a product to a
 frame temporary and adds from it, about twelve needless stores and loads
@@ -3291,6 +3291,91 @@ on `armv6-m` (-4.5%) and 4,575,316 to 4,537,434 on `armv7-m`, `*%`
 its checks are already proved away, so `*` and `*%` count alike, and the
 library's q31 sine has no 64-bit product. `SR-2756` keeps its library
 parts, open.
+
+### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
+
+Status: planned
+Depends on: R16.10
+
+The maintainer answered R22.97's question on what the fused product may
+cost where there is no fused multiply-add on 2026-12-07: a hosted x86-64
+build, on Linux, FreeBSD and Windows, gets `x86-64-v3` unless it names
+another level, so the default has AVX2's fused multiply-add and 32-byte
+vectors, and the baseline, `x86-64-v1`, is a level a build asks for with
+`--level=x86-64-v1` or the language server's `level` option. The item is
+planned on that answer, as R16.73 was on Q-865's, not on a measured gain.
+D255 made each family's default the level its backend emitted for before
+levels existed; x86-64 becomes the exception, written as a decision in
+`spec.md` with the baseline as its alternative, and every other family's
+default stays. It is taken after R22.97, whose VEX forms of every SSE
+instruction at the AVX levels keep a default build from mixing the two
+encodings; the item that fuses `numeric/dense`'s product on every target
+alike does so whatever the default is and does not wait for this one.
+
+What breaks: a default build no longer runs on a processor without the
+level, Intel's before Haswell (2013) and its Atom, Pentium and Celeron
+cores without AVX2, AMD's before Excavator (2015), and a virtual machine
+whose processor model hides AVX2, as QEMU's default `qemu64` does. No
+program's text changes and nothing refuses to compile. A libc-linked
+Linux executable carries `-z x86-64-v3` and glibc's loader refuses it; a
+static Linux executable and every Windows image check the processor
+before `main` and end with status 127 (D284, D2475); FreeBSD x86-64 has
+neither the loader note nor the check today, so its entry takes the same
+check, and no default build on the three dies on an illegal instruction
+without a word. The entry's line names `--level=x86-64-v1` as the build
+for such a processor. There is no window: like R24's moves it lands on
+main, and the capabilities, the target contracts, `refine targets`,
+`refine help`'s text for `--level`, the language server's reference and
+the tour, which says a level defaults to the oldest processor of the
+architecture, say the new default and how to ask for the baseline.
+
+The gate keeps the baseline executed. The x86-64 corpus runs at the
+default, now `x86-64-v3`, and one lane runs at `--level=x86-64-v1` at
+least every fixture whose code differs by level, the vector arrays,
+counted loops on lanes, variable shifts, `math.fma` and assembly at its
+level among them, so the baseline's exact emulation of the fused product
+stays run. Every place an x86-64 program runs must offer the level:
+GitHub's runners and the FreeBSD guests, booted with `-cpu host`, do,
+and Wine and the Windows VM take their host's; the debugging lane's
+QEMU transport runs `qemu-x86_64` with its default processor, which has
+no AVX2, and takes `-cpu max` as `scripts/measure_count.py` does; Windows
+on Arm's emulation of x86-64 is checked before a lane relies on it.
+
+Re-recorded once, at the new default: the size baselines of
+`linux-x86-64`, `freebsd-x86-64` and `windows-x86-64`, the x86-64
+instruction counts, the boards dispatch's x86-64 wall-time references,
+`docs/benchmarks.md`, the library's measured costs, the emitted
+manifest's and the determinism manifests' x86-64 digests, and the
+performance page; and the fixtures and cases that state the default:
+`end-to-end/feature-level-default-lacks-bmi2`, which becomes the
+baseline's, the driver's case that a build naming its family's default
+is the build naming none, which now carries the linker note, the
+x86-64 optimization suite's default forms, and the level checks, which
+now run at the default. A record measured at the baseline on purpose
+keeps it and says so. No board image changes, since no board is x86-64,
+and the toolchain's pins do not: only the arguments `refine` gives the
+pinned assembler and linker at the default do. Gated alone, as a batch
+of one, since the baseline lane and the jobs that name a level change
+`.github/`.
+
+The default must not be slower than the baseline it replaces. The
+library runs of 2026-12-06, timed at both levels for R22.96's blocks and
+not for this, have `sparse-cg-f64` at 1.9 and `sparse-gmres-f64` at 1.5
+times the baseline's time at `x86-64-v3`; the item times every recorded
+workload at both levels on its own tree before the default moves.
+
+Exit evidence: `x86-64-v3` the default of the three hosted x86-64
+targets, a build naming it the build naming none, byte for byte, and a
+build naming `x86-64-v1` the build the default was; the decision in
+`spec.md` and the documents above saying it; a default build on a
+processor without the level refused on Linux, libc-linked and static,
+on FreeBSD and on Windows, the entry's line naming the baseline's
+`--level`, pinned under an emulated processor without AVX2; the corpus
+at the default and the baseline's lane in the gate; every recorded
+workload's time and instructions at the default against the baseline's
+on the same tree, none slower beyond the runs' drift, or each fixed or
+stated; every record above recorded once; no other combination over
+its own.
 
 ### The continuous items
 
@@ -8653,7 +8738,7 @@ timing too.
 
 ### R22.97 — `numeric/dense`'s product on vector arrays
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05 on Q-766's default, which its answer
@@ -8670,7 +8755,7 @@ fused multiply-add at `x86-64-v3` took 0.057 s against OpenBLAS's 0.049 s,
 where the scalar one takes 0.325 s. A shape's `row_block` must be a
 multiple of its `register_rows`, or the unchecked packing writes past its
 block and the product is silently wrong, as a 12-row shape with a block
-of 128 was; the item derives the one from the other. It takes SR-1978,
+of 128 was; the item derives the one from the other. It takes `SR-1978`,
 the vector instructions the product still lacks.
 
 Exit evidence: Q-766's routines with fixtures comparing them with their
@@ -8679,6 +8764,52 @@ plain bodies on every target, and a build option, as R22.96's
 plain bodies; `dense-multiply-f64` and `-f32` measured
 lower than R22.96's on both hosts at the default level and `x86-64-v3`;
 R22.96's blocks removed; and no other workload over its own.
+
+Done: Q-766 answered, its option 1 with a switch beside it, as D4980:
+`core/mem` gains `load_each`, `store_each` and `vector_bytes`, `core/math`
+`fma_each`, and `core/mem`'s `option library_kernels` replaces
+`assembly_kernels` as the library's one switch. `load_each` and
+`store_each` check the last index once and move the array through a view
+of the slice, which `Landin.IR.Vector_Slots` now turns into one vector
+access (D4982); against their loops, a load, an add and a store of
+`[4]f64` took 0.60 of the loops' time at x86-64's baseline, 0.28 at
+`x86-64-v3` and 0.89 on arm64, so both are kept. `fma_each` is its loop on
+every target: under Q-885's default no library kernel fuses, and its
+lanewise form, an IR operation nothing else reaches, was not built. The
+product (D4981) keeps its sums in eight arrays of the level's lanes, two
+of rows by four columns, reads the packed sliver of `a` as whole
+`[lanes]item` arrays through one checked view, adds each product rounded,
+so every result's bits are the scalar kernel's on every target and Q-885's
+default holds, and updates a whole block of `c` from the registers;
+R22.96's blocks are removed (D4900 superseded). The row-block defect the
+round met is fixed: a block of `a` is `row_block` rounded down to a whole
+number of the kernel's rows, `rows_block`. Two defects found on the way
+are fixed: at `x86-64-v3` refine wrote scalar SSE instructions beside YMM
+values, and a kernel loop's legacy `movsd` waited on a YMM register's
+whole value, 10.8 s against 0.18 s on a Zen 2 core, so every SSE form
+selection writes is now its VEX form at a level with AVX (D4983); and a
+broadcast was formed once a use, now numbered, with a 16- or 32-byte
+element's address scaled in its operand (D4984). On a CCX33 the `f64`
+product at n=1000 took 0.126 s at the baseline against the blocks' 0.158
+s, 0.063 s at `x86-64-v3` against 0.138 s, OpenBLAS 0.039 s; on the arm64
+workstation's Cortex-X925 0.080 s against the loop's 0.116 s, OpenBLAS
+0.033 s. `dense-multiply-f64` took 0.88, 0.58 and 0.71 of its time before,
+`-f32` 0.69, 0.38 and 0.39, LU, Cholesky and QR 0.86 to 1.00, 0.68 to 0.82
+and 0.76 to 0.97 (`compiler/tests/measure/library-costs.md`). Timed again
+with the two trees alternating on one core, the baseline's other dense
+operations took 0.94 to 0.98 of their time and every other operation 0.98
+to 1.03. `product_scratch` keeps D2700's measure, since fixtures and
+firmware size storage by it, and a vector kernel cuts its blocks from that
+room. With Q-885's option 2 or 3 the kernel would fuse through `fma_each`,
+which then needs its lanewise form, and could take OpenBLAS's 12 by 4
+shape at `x86-64-v3`, its twelve sums, three loads and a broadcast fitting
+AVX2's sixteen registers once no product is held apart, which R16's round
+measured at 1.15 times OpenBLAS's time; the product's recorded outputs and
+`numeric/optimize`'s counts would then be recorded again. `SR-1978` is
+settled: the product uses the level's vector instructions, measured with
+`scripts/dense_timing.py` against OpenBLAS; its fused half is R22.99's,
+planned on Q-885's answer, and Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
@@ -8747,6 +8878,43 @@ board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
 1db12ebd6; every other image matched its record. The gate's sizes and
 counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
+### R22.99 — `numeric/dense`'s product fused on every target alike
+
+Status: planned
+Depends on: R22.80
+
+Planned by R22.97 on Q-885's answer, "Exact now; fuse on vector arrays
+for all targets alike". R22.97's product keeps its sums in arrays of the
+level's vector registers and adds each product rounded, the scalar
+kernel's bits everywhere; fused, each step is one rounding, so the
+product's bits change once and must then be the same on every target and
+level and with `library_kernels` false. The item adds a lanewise fused
+multiply-add to the IR, which `math.fma_each` lowers to where the level
+has the instruction (`vfmadd231pd` and `vfmadd231ps` from `x86-64-v3`,
+`fmla` on arm64), the scalar `fma` lane by lane elsewhere; writes the
+kernel's step as `fma_each` and the scalar kernel's as `math.fma`, so the
+switch keeps the bits; and takes OpenBLAS's 12 by 4 block at `x86-64-v3`,
+twelve sums, two loads and a broadcast in AVX2's sixteen registers once no
+product is held apart, which R16's round measured at 1.15 times
+OpenBLAS's time. Where there is no fused instruction the result must
+still be the fused one: at the x86-64 baseline an exact emulation in
+SSE2, Dekker's product and a correctly rounded sum two lanes at a time,
+and on the firmware targets `core/math`'s software `fma`. R22.97 measured
+`fma_each` through the software `fma` at 120 times the instructions of an
+unfused multiply-add on `[2]f64`. Q-905's answer makes `x86-64-v3` the
+default level of a hosted x86-64 build, so the default has the fused
+instruction and the baseline, an explicit choice, pays the emulation;
+that change of default is a compiler, toolchain and gate change of its
+own, with every hosted x86-64 baseline record measured again, which the
+roadmap plans beside this item and which this item does not wait for.
+
+Exit evidence: `math.fma_each` and the product's fixtures comparing every
+target's fused bits with one record, the scalar kernel's among them;
+`dense-multiply-f64` and `-f32` measured lower than R22.97's at
+`x86-64-v3` and on arm64, and the baseline's emulated product measured;
+`numeric/optimize`'s counts and `measure-library-linalg`'s output
+recorded again once, for every target; the firmware corpora within their
+flash and time limits; and no other workload over its own.
 
 ### The library's continuous items
 
@@ -9514,6 +9682,37 @@ module of `core/*` importing a subject namespace, and none importing
 every other, each held by a check; every moved path rewritten by
 `refine fix`; and a failure worded from its atom's own declaration,
 whoever declared it.
+
+Claimed after R24.70, on main `6341c88bc`. R24 declared no window, so
+each item reached main in its batch, R24.40 and R24.50 each alone, after
+that tree's complete gate and boards dispatch, and main's gate passed
+after each: run 47210616348 on `b76eff45d` for R24.10 and R24.30,
+47525403322 on `c1b0f7fd9` for R24.20, 47616042634 on `5f260a1f6` for
+R24.40, 47746652214 on `e00331325` for R24.50, 47827613016 on
+`e570a64cb` for R24.60, and, for R24.70, batch-22's
+[gate](https://github.com/701-dev/Landin/actions/runs/47932822101) and
+[boards](https://github.com/701-dev/Landin/actions/runs/47932841416) on
+`94c9778aa`, whose pass the batch's
+[last push](https://github.com/701-dev/Landin/actions/runs/47953561158)
+on `6341c88bc` reused, and main's
+[gate](https://github.com/701-dev/Landin/actions/runs/47954442294) on
+that tree, which ran its document checks and determinism manifests and
+reused the rest. `Landin.Library_Roots` makes `numeric` and `strings` roots
+available everywhere, as `core` is (D4340, D4800), and `check.py` holds
+each of their modules to its probe fixture and its Cortex-M corpus row,
+which the gate's corpora ran. `check.py`'s `check_core_below_subjects`
+refuses a `core` module importing a subject namespace and
+`check_core_reaches_no_rest` an import cycle in `core` or a module
+reaching half of it (D5060); both pass on the tree. Every moved path is
+L0696 naming the new one with `refine fix`'s exact rewrite, pinned by
+`negative/numeric-modules-moved`, `negative/strings-modules-moved` and
+`negative/library-name-removed-limbs-readers`, and applied to the base's
+242 and 73 importing fixture directories. A failure is worded by
+`compiler.summary` from its atom's doc comment, a program's own and a
+third party's alike (D4280), pinned by `runtime/failure-words-own-atom`
+and `runtime/failure-words-every-phrase`. No R24 item's evidence cites a
+record under `compiler/tests/records/`, so D2874's condition does not
+apply.
 
 ## Successor families
 

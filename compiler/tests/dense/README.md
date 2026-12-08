@@ -53,9 +53,9 @@ python3 scripts/dense_timing.py \
 Run it inside `nix develop`, alone on its host. `--level=x86-64-v3`
 builds `timing.ldn` at that level, where refine holds 32-byte arrays in
 YMM registers (D4560); without it refine builds at its baseline.
-`--option=assembly_kernels=false` builds the product without its interim
-kernel blocks (D4900), so one run of each times the blocks against the
-ordinary Landin loop on one machine.
+`--option=library_kernels=false` builds the product with its scalar
+kernel (D4980), so one run of each times the kernel on vector arrays
+against the scalar one on one machine.
 
 On 5 December 2026, on vCPU 3 of a rented Hetzner CCX33 (AMD EPYC
 Milan, Debian 13) doing nothing else, with a release refine of `main` at
@@ -100,3 +100,24 @@ ends in `vzeroupper` and the `f32` one writes only VEX's 128-bit
 registers, so no routine returns with the upper halves dirty, and LU and
 the general eigenvalues stayed within 6 per cent either way. The four
 builds printed the same results.
+
+On 7 December 2026, with the kernel on vector arrays (D4981): on vCPU 3
+of a rented CCX33 (AMD EPYC Milan) doing nothing else, the tree with
+the straight-line blocks (D4900), which the kernel replaces, and the
+tree with the kernel measured in one session,
+and on core 9 of the arm64 workstation, a Cortex-X925, its load average
+under 1.5, release compilers and the median of nine runs each:
+
+| host and level | the blocks (D4900) | the vector kernel | `library_kernels=false` | OpenBLAS |
+|---|---|---|---|---|
+| x86-64 baseline | 0.158 s, 4.1 times | 0.126 s, 3.2 times | 0.204 s | 0.039 s |
+| x86-64 `x86-64-v3` | 0.138 s, 3.5 times | 0.063 s, 1.6 times | 0.207 s | 0.039 s |
+| arm64 | 0.116 s, the loop | 0.080 s, 2.4 times | 0.117 s | 0.033 s |
+
+Each sum is the scalar kernel's to the bit, so the checksums agree. The
+kernel at `x86-64-v3` multiplies and adds each product separately, as the
+scalar one does; the measurement round of 5 December put a 12 by 4
+kernel with fused multiply-adds there, written by hand, at 1.15 times
+OpenBLAS's time, which waits on whether
+the library may give results whose last bits differ from the scalar
+kernel's.

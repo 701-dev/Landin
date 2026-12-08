@@ -16,11 +16,11 @@ multiple of OpenBLAS's time.
                     [--option NAME=VALUE ...]
 
 --level builds timing.ldn at an x86-64 level, such as x86-64-v3, whose
-vector registers hold wider arrays (D4560) and where the product's kernel
-runs its AVX2 block (D4900); OpenBLAS chooses its own kernel at run time
-either way.  --option overrides a build option for timing.ldn, as refine's
-does: `assembly_kernels=false` times the product's ordinary Landin kernel
-without its interim blocks.  Both are recorded in results.json.
+vector registers hold wider arrays (D4560), so the product's kernel keeps
+32-byte arrays of sums; OpenBLAS chooses its own kernel at run time either
+way.  --option overrides a build option for timing.ldn, as refine's does:
+`library_kernels=false` times the product's scalar kernel.  Both are
+recorded in results.json.
 
 It writes DIR/results.json and prints the report.  Run it inside the
 pinned environment, whose assembler and linker refine uses, alone on its
