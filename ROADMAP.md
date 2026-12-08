@@ -9057,6 +9057,62 @@ Exit evidence: nine workloads, timed at the item's start on main and at its end:
 - **The rest.** `compiler/tests/measure/library-costs.md` ranked again,
   the firmware images as above, and no other workload over its own.
 
+### R22.101 — `core/big`'s limbs as wide as the target's word
+
+Status: planned
+Depends on: R22.80
+
+Planned on Q-976's answer: `core/big`'s limbs become `u64` on the 64-bit
+targets and stay `u32` on the 32-bit ones. It is taken after R22.100,
+whose division and word path for long rows it builds on.
+
+Most of `core/big`'s remaining distance from GMP is the limb kernels
+`multiply_limb`, `add_multiply_limb` and `subtract_multiply_limb`. By
+R22.98's count they are 98% of `big-divide`'s time and 58% of
+`big-multiply`'s. Since R16.65 they take 10 and 22 instructions for each
+32-bit limb, where GMP's take about four for each 64-bit limb. A C model
+of the schoolbook product took 3.5 times fewer instructions with 64-bit
+limbs. Two ways around the width have failed:
+
+- Q-935 found that reading `u32` limbs as words loses about 80
+  instructions of set-up on each call over Karatsuba's 24- to 48-limb
+  rows.
+- Q-767's straight-line blocks gained only 14% to 18%.
+
+With limbs of the word's width the kernels need no set-up. They form each
+product's high word with R16.66's high product, and take the carries as
+D5100's `adc $0` and `cinc` do.
+
+`core/big/limbs` is public and takes `[]u32` today; `core/big` and
+`core/text`'s float conversions call it. The item gives it a limb type
+that the target fixes, and its routines take slices of that type. It
+then re-times the thresholds of Karatsuba's method, Toom-3,
+Burnikel-Ziegler's division and the decimal text, whose limb counts
+halve. D4152's firmware forms stay as they are. The item records the
+public form's change as a decision, with `docs/capabilities.md`'s entry.
+Size L.
+
+Exit evidence: measured at the item's start on main and at its end, on
+the CCX33 at both x86-64 levels and the arm64 workstation's Cortex-X925,
+by `library_costs.py` and the Benchmarks Game script, the runs kept under
+`library-runs/` and `benchmarks-runs/`:
+
+- **The workloads and their targets.** `big-multiply`, `big-divide` and
+  `big-power-modulo` within 3 times GMP's. `big-decimal` and `big-gcd`
+  lower than their baselines. pidigits 10,000 within 3 times C's over GMP.
+  A workload that misses its target records the measured cause, as Q-977's
+  answer asks.
+- **The kernels against GMP's.** Each of the three kernels' instructions
+  per 64-bit limb, counted on x86-64 and arm64 beside GMP's
+  `mpn_addmul_1`, `mpn_submul_1` and `mpn_mul_1` on the same host, and
+  recorded in `compiler/tests/measure/library-costs.md`.
+- **Results unchanged.** Results agree with `scripts/big_oracle.py` at
+  odd and even lengths on both sides of every re-timed threshold, and
+  `core/text`'s float text and parsing are unchanged.
+- **Firmware unchanged.** Every `core/big` and float-text fixture's image
+  on Cortex-M0, RV32 and Xtensa is the same size as at the item's start.
+- **The rest.** No other workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
