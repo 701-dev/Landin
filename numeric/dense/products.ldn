@@ -228,7 +228,7 @@ end add_sums
 --  D5177: the vector kernel on arm64 and at x86-64's baseline.  Each step
 --  is `fma_each`; on arm64 it is written as the builtin it is there, so
 --  the loop stays one block whose sums the backend holds in registers,
---  which a copied call's blocks would keep in memory (SR-3301).
+--  which a copied call's blocks would keep in memory.
 fixed if compiler.arch == arm64 then
     --  The vector kernel: `alpha` times the product of the packed sliver of
     --  `a` at `at_a`, `2 * lanes` rows, and of `b` at `at_b`, four columns,
