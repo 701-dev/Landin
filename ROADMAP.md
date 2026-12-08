@@ -9002,8 +9002,8 @@ arm64's Cortex-X925 0.066 s against 0.081 s; `dense-multiply-f64` and
 element to `fma` and to the product's sums written out with `math.fma`,
 and their bits to one record, the same at the baseline, `x86-64-v3`, with
 `library_kernels` false and on arm64 and RV64; `measure-library-linalg`'s
-output and `optimize-differences`', `-equations`' and `-least-squares`'
-counts, ends and reaches are recorded again once, the same on every target
+output and `optimize-differences`', `-equations`', `-least-squares`',
+`-narrow`'s and `-quasi-newton`'s counts, ends and reaches are recorded again once, the same on every target
 measured, with compiler/tests/optimize/README.md's tables.
 `runtime/library-shared-dense` at none/off and `runtime/math-fma-each`
 exceed Cortex-M0's 32 KiB, since the product's software `fma` there links
