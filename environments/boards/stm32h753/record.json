@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "image_sha256": "33feaf35f128037b61e7949abc82c1d72a351e963d87ed0cd47c2d7e8d70df81",
+  "image_sha256": "053c8b3fc78672b3e1304003537e2514039c95b1965a6cd94eaaf762363fa245",
   "image_name": "board.elf",
   "image": {
     "copied_text": {
-      "end": 17176,
+      "end": 17152,
       "load": 134218640,
-      "sha256": "7382c5184b9af6d0be10f9b21a5caaa9827375610c3e59b08dbee408cbc5fb0c",
+      "sha256": "324ad46cf2099ec745b788582c42f6101de3eed53a0d945531eab80223ff4325",
       "start": 0
     },
     "float_unit": "passed",
@@ -121,16 +121,16 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 150,
+    "usart_entries": 140,
     "s0ndtr": 229,
     "s0cr": 1049617,
     "itcm": {
       "start": 0,
-      "bytes": 17176,
-      "sha256": "7382c5184b9af6d0be10f9b21a5caaa9827375610c3e59b08dbee408cbc5fb0c"
+      "bytes": 17152,
+      "sha256": "324ad46cf2099ec745b788582c42f6101de3eed53a0d945531eab80223ff4325"
     }
   },
-  "uart_sha256": "887185c837fa050827a7ce8e85cdb0c9a410c1eaf3d54fd947b89e3719e293ea",
+  "uart_sha256": "548726e112b7117eaead69c293e48cd015eac463f48efcb9532dfd48a583ec7a",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -142,49 +142,49 @@
       "elf_sha256": "413ac4b4224bcd5083b2bcd10dc429d34623bbfa9222eae4419ae4ae4fb8271d"
     }
   },
-  "seconds": 35.488,
+  "seconds": 35.868,
   "kernel_usb": {
-    "since": 1796541906.863782,
-    "until": 1796541942.3322299,
+    "since": 1796697946.351918,
+    "until": 1796697982.1996388,
     "lines": [
       {
-        "time": 1796541912.868753,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 87"
+        "time": 1796697952.264743,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 72"
       },
       {
-        "time": 1796541914.784682,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 110 using xhci_hcd"
+        "time": 1796697954.168684,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 89 using xhci_hcd"
       },
       {
-        "time": 1796541914.933289,
+        "time": 1796697954.319032,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1796541914.938798,
+        "time": 1796697954.323151,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1796541914.941285,
+        "time": 1796697954.325668,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       },
       {
-        "time": 1796541939.376931,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 110"
+        "time": 1796697979.236719,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 89"
       },
       {
-        "time": 1796541941.278235,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 111 using xhci_hcd"
+        "time": 1796697981.140667,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 90 using xhci_hcd"
       },
       {
-        "time": 1796541941.430252,
+        "time": 1796697981.290217,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1796541941.434609,
+        "time": 1796697981.294435,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1796541941.437631,
+        "time": 1796697981.297103,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       }
     ],
@@ -209,8 +209,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "0000408f",
-      "u": "00000096",
+      "m": "0000427c",
+      "u": "0000008c",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",
@@ -224,6 +224,7 @@
     "flash-readback",
     "hub-status",
     "power-cycle",
+    "hub-wait",
     "hub-wait",
     "swd-handled",
     "swd-recoveries",

@@ -1,8 +1,8 @@
 {
   "status": "passed",
-  "image_sha256": "9492bc7a208ca3854951ee7325639262f58b74899322198138c9c9810d2e36cf",
+  "image_sha256": "e416f23349b928bc6f0d07cb42a13383c91bc07ed0ca9a197f3d92d9ec61c6d5",
   "image_name": "board.elf.bin",
-  "elf_sha256": "0b4f586deb1e167093577a75280e8c63d55635d3e8274912b1df4b80ebc0c541",
+  "elf_sha256": "d7cf051c73adab9c97b9b70695d4dc8c9046e0434d5a9d4bde508367b00b561b",
   "image": {
     "chip": 5,
     "revisions": [
@@ -12,11 +12,11 @@
     "entry": "0x40380000",
     "segments": [
       "0x40380000+0x180",
-      "0x40380180+0x4244",
-      "0x403843c8+0x54"
+      "0x40380180+0x417c",
+      "0x40384300+0x54"
     ],
-    "checksum": "0xd6",
-    "sha256": "980669d11fbabea1ab2aa0f1776483938ecdd599ccf7130d5a6d0755b99d43ca"
+    "checksum": "0xa8",
+    "sha256": "c0ef40ee51733339f7b28b8d106f0f7982b339c5c2027115be5283e94d47f456"
   },
   "instructions": [],
   "flash": {
@@ -28,8 +28,8 @@
     "boot": "SPI_FAST_FLASH_BOOT",
     "loads": [
       "0x40380000+0x180",
-      "0x40380180+0x4244",
-      "0x403843c8+0x54"
+      "0x40380180+0x417c",
+      "0x40384300+0x54"
     ],
     "entry": "0x40380000"
   },
@@ -68,8 +68,8 @@
       "timer_interrupts_meanwhile": 100
     },
     "stream": {
-      "timer_events": 3514,
-      "receive_interrupts": 6630,
+      "timer_events": 4075,
+      "receive_interrupts": 6628,
       "echoed": 3014,
       "sent": 3614
     },
@@ -88,7 +88,7 @@
     "recoveries": 2,
     "dropped": 44,
     "overflows": 1,
-    "entries": 6632,
+    "entries": 6630,
     "boot_reason": 1,
     "byte_cell": 116,
     "half_cell": 29789,
@@ -96,9 +96,9 @@
   },
   "readback": [
     "0x40380000+0x180",
-    "0x40380180+0x4244"
+    "0x40380180+0x417c"
   ],
-  "uart_sha256": "070a4743501bac4320efe48f175fd3052d55018f5a7b04dbdd6093e0d56bf7ad",
+  "uart_sha256": "12f5718b96a1082d0ddc73226fe2acd6b91a1b87d1b670e6785087216ec24a7b",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -110,33 +110,33 @@
       "elf_sha256": "df0fb436190f9fd452a7f997fe8abc8bbaddf35c111eaaa8d5b87c4128eff27d"
     }
   },
-  "seconds": 27.33,
+  "seconds": 28.092,
   "kernel_usb": {
-    "since": 1796669202.3179688,
-    "until": 1796669229.6196115,
+    "since": 1796698018.596312,
+    "until": 1796698046.660991,
     "lines": [
       {
-        "time": 1796669206.572726,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 30"
+        "time": 1796698022.920715,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 74"
       },
       {
-        "time": 1796669209.472687,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 45 using xhci_hcd"
+        "time": 1796698025.91269,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 91 using xhci_hcd"
       },
       {
-        "time": 1796669209.588733,
+        "time": 1796698026.016692,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       },
       {
-        "time": 1796669225.512725,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 45"
+        "time": 1796698042.580728,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: USB disconnect, device number 91"
       },
       {
-        "time": 1796669228.464686,
-        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 46 using xhci_hcd"
+        "time": 1796698045.504688,
+        "text": "rigpi kernel: usb 1-1.2.3.4.2: new full-speed USB device number 92 using xhci_hcd"
       },
       {
-        "time": 1796669228.568763,
+        "time": 1796698045.620707,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.4.2:1.0: ttyACM4: USB ACM device"
       }
     ],
@@ -159,8 +159,8 @@
       "tag": "t",
       "h": "00000bc7",
       "c": "00000002",
-      "i": "000019e8",
-      "m": "00000de8",
+      "i": "000019e6",
+      "m": "00001013",
       "p": "80000001",
       "q": "80000002",
       "k": "00000064",
@@ -180,6 +180,7 @@
     "hub-wait",
     "hub-status",
     "power-on",
+    "hub-wait",
     "hub-wait",
     "jtag-trap-cause",
     "jtag-trap-pc",
