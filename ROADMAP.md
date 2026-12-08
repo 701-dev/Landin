@@ -8437,7 +8437,7 @@ boards' cycle figures from the boards, all fewer (8e39f3c01).
 
 ### R22.91 — Unicode normalization's cost
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Split off by R22.90, which took the head of R22.80's ranked list but for
