@@ -2709,9 +2709,12 @@ def reuse_problems(state, head):
               and entry["conclusion"] == "success" and entry["commit"] != head
               and git("merge-base", "--is-ancestor", entry["commit"], head,
                       cwd=worktree, check=False) is not None]
-    if not passed or not explanatory_since(worktree, passed[-1]["commit"],
-                                           head):
+    if not passed:
         return []
+    if not explanatory_since(worktree, passed[-1]["commit"], head):
+        #  A commit recording the figures alone needs no declaration
+        #  (`gate_inputs.records_only`), so the gate may still reuse.
+        return reuse_refusal(state, head, passed[-1]["commit"])
     inputs = gate_module("gate_inputs")
     since = passed[-1]["commit"]
     changed = changed_paths(worktree, since)
@@ -2742,7 +2745,120 @@ def reuse_problems(state, head):
                 " with `%s` in the same push" % (
                     boards[-1]["run"], inputs.describe_moves(cycles),
                     EXPLANATORY))
+    if not problems:
+        problems += reuse_refusal(state, head, since)
     return problems
+
+
+def gate_reuse_rows(worktree, branch):
+    """`gate_inputs.would_reuse` of WORKTREE's HEAD pushed to BRANCH."""
+    with contextlib.chdir(worktree):
+        return gate_module("gate_inputs").would_reuse(branch)
+
+
+def reuse_refusal(state, head, since):
+    """Why HEAD's push gate will not reuse the pass of SINCE when HEAD
+    differs from SINCE only where an explanatory edit or a figures
+    recording may, asked of the gate's own deciders before the push
+    (`gate_inputs.would_reuse`): batch 23's Done push, every commit
+    declared, ran 58 minutes because the pass it followed had kept jobs.
+    Main's push and boards are said, not refused: a boards run still
+    going may yet pass."""
+    inputs = gate_module("gate_inputs")
+    worktree = state["worktree"]
+    if inputs.key(since, cwd=worktree, measured=True) != inputs.key(
+            head, cwd=worktree, measured=True):
+        return []
+    try:
+        rows = gate_reuse_rows(worktree, state["branch"])
+    except Exception as error:  # noqa: BLE001 -- the check could not ask
+        print("note: whether the gate on %s will reuse a pass was not"
+              " asked: %s: %s" % (head[:12], type(error).__name__, error))
+        return []
+    problems = []
+    for event, reuse, why in rows:
+        line = "%s of %s: %s, %s" % (event, head[:12],
+                                     "reuses" if reuse else "runs", why)
+        if not reuse and event == "%s's push" % state["branch"]:
+            problems.append("the gate will run every lane rather than reuse"
+                            " the pass on %s it follows: %s" % (since[:12], why))
+        else:
+            print("note: " + line)
+    return problems
+
+
+def record(arguments):
+    """Record the figures the passed gate and boards reported and no
+    baseline records, each in a commit declared explanatory, and push
+    them with what the worktree already commits, the Done paragraphs:
+    one push whose gate reuses the pass, or a refusal saying why it would
+    not, before anything is pushed."""
+    item = arguments.item
+    state = load(item)
+    refuse_riding(state, "push")
+    worktree = state["worktree"]
+    if git("status", "--porcelain", cwd=worktree):
+        raise Refused("the worktree has uncommitted changes: commit the Done"
+                      " paragraphs first")
+    head = git("rev-parse", "HEAD", cwd=worktree)
+
+    def passed(kind, run):
+        found = [entry for entry in state.get("gates", [])
+                 if entry["kind"] == kind and entry["conclusion"] == "success"
+                 and git("merge-base", "--is-ancestor", entry["commit"], head,
+                         cwd=worktree, check=False) is not None
+                 and (run is None or entry["run"] == run)]
+        return found[-1] if found else None
+
+    software = passed("software", arguments.gate)
+    if software is None:
+        raise Refused("no passed push gate on an ancestor of %s%s:"
+                      " `item.py gate %s` records the runs"
+                      % (head[:12], " is run %s" % arguments.gate
+                         if arguments.gate else "", item))
+    boards_entry = passed("boards", arguments.boards)
+    if arguments.boards and boards_entry is None:
+        raise Refused("boards run %s is no passed boards run of an ancestor"
+                      " of %s" % (arguments.boards, head[:12]))
+    inputs = gate_module("gate_inputs")
+    run = software["run"]
+    moved = unrecorded_figures(run)
+    if moved and not any(inputs.MEASURED_BASELINES.fullmatch(path)
+                         for path in changed_paths(worktree, software["commit"])):
+        subprocess.run([sys.executable, "scripts/measure.py", "record",
+                        "--from-run", str(run)], cwd=worktree, check=True)
+        if git("status", "--porcelain", cwd=worktree):
+            git("add", "compiler/tests/measure/baselines", cwd=worktree)
+            git("commit", "-q", "-m", "%s: sizes and instruction counts from"
+                " gate %s\n\n`scripts/measure.py record --from-run %s`, by"
+                " `item.py record`: %s.\n\n%s\n" % (
+                    item, run, run, inputs.describe_moves(moved), EXPLANATORY),
+                cwd=worktree)
+            journal(item, "recorded gate %s's figures" % run)
+    if boards_entry is not None:
+        cycles = {kind: targets for kind, targets in unrecorded_figures(
+            boards_entry["run"]).items() if kind == "cycles"}
+        if cycles and not any(path.endswith(".cycles.json") for path in
+                              changed_paths(worktree, boards_entry["commit"])):
+            import tempfile
+            where = tempfile.mkdtemp(prefix="item-cycles-")
+            subprocess.run(["gh", "run", "download", str(boards_entry["run"]),
+                            "--name", "measure-cycles", "--dir", where],
+                           cwd=worktree, check=True)
+            subprocess.run([sys.executable, "environments/boards/timing.py",
+                            "record", os.path.join(where, "figures.json")],
+                           cwd=worktree, check=True)
+            shutil.rmtree(where, ignore_errors=True)
+            if git("status", "--porcelain", cwd=worktree):
+                git("add", "compiler/tests/measure/baselines", cwd=worktree)
+                git("commit", "-q", "-m", "%s: boards' cycles from boards %s"
+                    "\n\n`environments/boards/timing.py record` of its"
+                    " measure-cycles figures, by `item.py record`: %s.\n\n%s\n"
+                    % (item, boards_entry["run"], inputs.describe_moves(cycles),
+                       EXPLANATORY), cwd=worktree)
+                journal(item, "recorded boards %s's cycles" % boards_entry["run"])
+    arguments.boards = arguments.no_check = False
+    return push(arguments)
 
 
 def explanatory_since(worktree, older, newer):
@@ -3433,6 +3549,23 @@ def main(argv=None):
                      " refusal of an explanatory push whose gate cannot"
                      " reuse the pass it follows for unrecorded figures")
     sub.set_defaults(handler=push)
+
+    sub = commands.add_parser("record", help="after a passed gate and"
+                              " boards: commit the figures they reported and"
+                              " no baseline records, then push them with the"
+                              " committed Done paragraphs in one push whose"
+                              " gate reuses the pass, or refuse saying why it"
+                              " would not")
+    sub.add_argument("item")
+    sub.add_argument("--gate", type=int, metavar="RUN", help="the passed push"
+                     " gate whose figures are recorded; the newest on an"
+                     " ancestor by default")
+    sub.add_argument("--boards", type=int, metavar="RUN", help="the passed"
+                     " boards run whose cycles are recorded; the newest on an"
+                     " ancestor by default")
+    sub.add_argument("--watch", action="store_true", help="follow the gate"
+                     " as push --watch does")
+    sub.set_defaults(handler=record)
 
     sub = commands.add_parser("merge-main", help="take the promotion token,"
                               " merge origin/main, or the window's"

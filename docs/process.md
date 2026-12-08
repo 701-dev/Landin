@@ -138,6 +138,7 @@ puts the steps in order:
 | along the way | `item.py note ITEM TEXT`, `item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND` | a dated journal line; a detached `run_logged.py` run kept in the state, in the item's worktree or DIR |
 | batch | `item.py batch form NAME --integrator WHO [--target BRANCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
 | push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
+| figures and Done | `item.py record ITEM [--gate RUN] [--boards RUN]` | records what the passed gate and boards reported and pushes it with the Done commit ([how](#reusing-a-pass)) |
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
 | merging main | `item.py merge-main ITEM [--branch BRANCH] [--no-queue]` | a batch, or an item that gates alone, takes the [promotion token](#the-promotion-queue); an item a batch takes merges without it; either merges `origin/main`, or a window's item its integration branch, or `--branch`'s, without the token; naming any number of the item's reserved blocks the merged branch took; when every commit it brings says `Gate: explanatory` and the merged tree has the candidate's gate key, the merge says it too, so the gate reuses the candidate's pass and its boards still count; otherwise it names the commits and paths that make the tree new; exits 1 on a row the merge aged too far. Conflicts stop it with the token held. `--no-queue` is for a merge mid-work |
@@ -1328,7 +1329,11 @@ alone. Every event that runs the boards emits the three hosts' and runs
 `agree`: a batch's boards dispatch on the identical tree, so each phase
 gate's dispatch too; `main`'s push when it runs its own boards; and the
 daily schedule. Where no software lane runs, each leg builds its own debug
-compiler. The aggregate fails such an event whose `determinism` did not
+compiler. `main`'s push takes the batch's boards and their agreement
+over a tree that differs besides only in the size and instruction
+baselines, which no board leg, bundle or manifest reads, and from a
+dispatch that failed in its `measure-time` legs alone, which main does
+not run. The aggregate fails such an event whose `determinism` did not
 run every host (its output `hosts` is `all`), and a run's summary says
 which hosts emitted. `main`'s push and the schedule take a passed run's
 boards only when its manifests and `agree` ran and passed. `item.py
@@ -1407,7 +1412,9 @@ pass is reused by no other commit but an identical tree on a branch, which
 reports its moves again, and `item.py promote` refuses a head whose gate
 or boards reported moves its tree does not record. Main's push refuses the
 tree at once, in `inputs`, when the pass or the boards it would take
-reported figures no baseline there records.
+reported figures no baseline there records. A commit changing only size
+and instruction baselines needs no declaration where they are held to the
+run's figures.
 
 Jobs kept across a fix push (D4318): on a push to a branch other
 than `main`, `inputs` keeps a job that passed on an earlier push of the
@@ -1424,12 +1431,20 @@ says `Gate: complete` on a line of its own, as a phase gate's does, keep
 nothing. The run's summary names each kept job, its run and its
 job-minutes there, and a `kept jobs` annotation records them; the
 aggregate reads each run again and covers the job by its result. Such a
-gate is its batch's evidence as if every job had run on its tree.
+gate is its batch's evidence as if every job had run on its tree, and a
+complete pass for reuse and for `release.py gated`, each kept job read
+from the run it was kept from: an earlier push of the branch, an ancestor,
+under a week before, where every leg of the job passed.
 
-For a successful reuse, the `inputs` log names the source commit and links
-the full run being reused. Target and build jobs, including `determinism`,
-appear as skipped; `inputs`, `documents`, `scripts` and the final `gate`
-still succeed. The linked full run contains the target-test results.
+After a batch's gate and boards pass, commit the Done paragraphs; then
+`item.py record BATCH` commits the figures and cycles they reported, each
+declared, and pushes it all at once. A push that only explains or records
+after a passed gate is first asked of the gate's own deciders,
+`gate_inputs.would_reuse`; it is refused, with their reason, when the
+gate would run every lane.
+
+A reuse's `inputs` log links the run reused, which holds the target
+results; its own target, build and `determinism` jobs are skipped.
 
 ### Failure causes and the lane table
 

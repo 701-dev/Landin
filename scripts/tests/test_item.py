@@ -93,6 +93,12 @@ class Clone(unittest.TestCase):
         self.saved_slots = os.environ.get("LANDIN_HEAVY_JOBS_DIR")
         os.environ["LANDIN_HEAVY_JOBS_DIR"] = str(slots)
         self.addCleanup(self.restore_slots)
+        #  Nor do they ask GitHub whether a push's gate will reuse a pass
+        #  (`gate_inputs.would_reuse`): each says what the gate decides.
+        self.reuse_rows = []
+        saved_rows = item.gate_reuse_rows
+        item.gate_reuse_rows = lambda worktree, branch: self.reuse_rows
+        self.addCleanup(setattr, item, "gate_reuse_rows", saved_rows)
         #  A main run's verdict is read from GitHub's job listing, which
         #  these cases never ask for.
         self.saved_verdict = item.verdict_of
@@ -1620,6 +1626,93 @@ class PrePush(Promote):
         #  A commit that is not explanatory gates anew: nothing to reuse.
         head = self.commit("more work")
         self.assertEqual(item.reuse_problems(item.load(FIRST), head), [])
+
+    def test_an_explanatory_push_the_gate_would_not_reuse_is_refused(self):
+        """Batch 23's Done push followed a pass with kept jobs, which the
+        gate did not take, and ran 58 minutes.  A push that only explains
+        or records is asked of the gate's own deciders first."""
+        saved = item.runs_of, item.unrecorded_figures
+        item.runs_of = lambda commit: []
+        item.unrecorded_figures = lambda run: {}
+        self.addCleanup(lambda: (setattr(item, "runs_of", saved[0]),
+                                 setattr(item, "unrecorded_figures", saved[1])))
+        passed = self.commit("work")
+        self.state["gates"].append(self.gate(passed, "software"))
+        item.save(self.state)
+        self.change("README.md", "Done\n", message="Done\n\n" + item.EXPLANATORY)
+        done = git(self.worktree, "rev-parse", "HEAD")
+        branch = "%s's push" % self.state["branch"]
+        self.reuse_rows = [(branch, False, "run 1 kept jobs"),
+                           ("main's push", False, "the same"),
+                           ("main's boards", False, "no recent run passed the boards")]
+        problems = item.reuse_problems(item.load(FIRST), done)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("run 1 kept jobs", problems[0])
+        status, out = self.item("push", FIRST)
+        self.assertEqual(status, 2, out)
+        self.assertIn("rather than reuse the pass on %s" % passed[:12], out)
+        self.assertIn("nothing was pushed", out)
+        #  The branch's push reusing, main's predictions are notes alone.
+        self.reuse_rows[0] = (branch, True, "reusing run 1")
+        self.assertEqual(item.reuse_problems(item.load(FIRST), done), [])
+        #  A figures recording undeclared is still asked: the gate
+        #  recognises one by what it changes.
+        self.change("compiler/tests/measure/baselines/x86-64.size.json",
+                    message="sizes")
+        self.reuse_rows[0] = (branch, False, "not recorded")
+        head = git(self.worktree, "rev-parse", "HEAD")
+        self.assertTrue(item.reuse_problems(item.load(FIRST), head))
+        #  The control: a change the lanes read is not asked; it gates anew.
+        head = self.commit("more work")
+        self.assertEqual(item.reuse_problems(item.load(FIRST), head), [])
+
+    def test_record_commits_the_figures_declared_and_pushes_once(self):
+        saved = item.runs_of, item.unrecorded_figures, item.push
+        item.runs_of = lambda commit: []
+        moved = {1: {"size": {"x86-64": 1}}, 2: {"cycles": {"rp2040": 1}}}
+        item.unrecorded_figures = lambda run: moved.get(run, {})
+        pushed = []
+        item.push = lambda arguments: pushed.append(
+            (arguments.item, arguments.boards, arguments.no_check)) or 0
+        self.addCleanup(lambda: (setattr(item, "runs_of", saved[0]),
+                                 setattr(item, "unrecorded_figures", saved[1]),
+                                 setattr(item, "push", saved[2])))
+        passed = self.commit("work")
+        self.state["gates"].append(self.gate(passed, "software"))
+        item.save(self.state)
+        self.commit("Done\n\n" + item.EXPLANATORY)
+        ran = []
+
+        def recorded(command, cwd=None, check=False, **_):
+            ran.append(command[1:3] if command[0] == sys.executable else command[:3])
+            if command[0] == sys.executable:
+                target = Path(cwd) / "compiler/tests/measure/baselines/x86-64.size.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("{}\n")
+            return subprocess.CompletedProcess(command, 0)
+        real = item.subprocess.run
+        item.subprocess.run = lambda command, **kw: recorded(command, **kw) \
+            if command[0] in (sys.executable, "gh") else real(command, **kw)
+        self.addCleanup(setattr, item.subprocess, "run", real)
+        status, out = self.item("record", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(ran, [["scripts/measure.py", "record"]])
+        self.assertEqual(pushed, [(FIRST, False, False)])
+        message = git(self.worktree, "log", "-1", "--format=%B")
+        self.assertIn("sizes and instruction counts from gate 1", message)
+        self.assertIn("\n" + item.EXPLANATORY, message)
+        #  Recorded already: nothing recorded again, the push made alone.
+        status, out = self.item("record", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(len(ran), 1)
+        #  No passed gate: refused, nothing pushed.
+        self.state = item.load(FIRST)
+        self.state["gates"] = []
+        item.save(self.state)
+        status, out = self.item("record", FIRST)
+        self.assertEqual(status, 2, out)
+        self.assertIn("no passed push gate", out)
+        self.assertEqual(len(pushed), 2)
 
     def test_push_with_boards_dispatches_beside_the_gate(self):
         saved_runs, saved_boards = item.runs_of, item.boards

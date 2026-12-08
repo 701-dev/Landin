@@ -83,7 +83,10 @@ what a successor needs is never only in the conversation.
    every board leg passed, is not a boards failure: `item.py boards NAME
    --rerun-failed --watch` re-runs only the failed jobs. After the gate
    and the boards pass, one commit declared `Gate: explanatory` names
-   them in every member's `Done:` paragraph; it reuses the gate.
+   them in every member's `Done:` paragraph; then `item.py record NAME`
+   commits the figures and cycles they reported and pushes all of it at
+   once, a push whose gate reuses the pass in minutes. It refuses before
+   pushing, with the gate's reason, when the gate would not reuse it.
 6. **Promote** with `item.py promote NAME` (`--dry-run` first if unsure).
    It refuses unless the head is the pushed head, main is its ancestor, a
    push gate on the head passed with every job passed or skipped, a
