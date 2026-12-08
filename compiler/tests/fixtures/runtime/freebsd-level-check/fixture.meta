@@ -1,0 +1,9 @@
+class: runtime
+profiles: standard
+summary: D5155 a FreeBSD x86-64 program above the baseline is held to its level by platform/libc/entry's check, which refine's main calls first and which returns at once on a processor with the level
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 1500, 1510, 1630
+targets: freebsd-x86-64
+levels: x86-64-v1

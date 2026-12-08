@@ -20,8 +20,11 @@ fixed if compiler.os == freebsd then
     fixed if compiler.arch == x86_64 then
         --  Every level above the family's baseline has POPCNT (D255).
         fixed if compiler.feature.popcnt then
-            --  What the hosted entry calls first.
-            extern(c) link(symbol: "_landin_host_check_level")
+            --- Hold the processor to the executable's level, or say which
+            --- feature it lacks on standard error and end the process with
+            --- status 127.  refine's hosted entry calls it before anything
+            --- else; a program has no reason to.
+            public extern(c) link(symbol: "_landin_host_check_level")
             check_level: () -> none =
                 return when lenof x86_64.missing_feature(
                     x86_64.read_cpu_words()) == 0
@@ -44,11 +47,11 @@ fixed if compiler.os == freebsd then
                 mut sent: usize = 0
                 while sent < lenof text do
                     put: i64 = assembler.block("syscall",
-                        inout n: i64 at rax = 4,
-                        in p: i64 at rdi = 2,
-                        in q: i64 at rsi = i64(usize(addr text[0]) + sent),
-                        in r: i64 at rdx = i64(lenof text - sent),
-                        out _ at rcx, out _ at r11)
+                                               inout n: i64 at rax = 4,
+                                               in p: i64 at rdi = 2,
+                                               in q: i64 at rsi = i64(usize(addr text[0]) + sent),
+                                               in r: i64 at rdx = i64(lenof text - sent),
+                                               out _ at rcx, out _ at r11)
                     return when put <= 0 or put > i64(lenof text - sent)
                     sent += usize(put)
                 end while
