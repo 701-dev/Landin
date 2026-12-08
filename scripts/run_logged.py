@@ -47,7 +47,9 @@ from at once; nothing the harness ends reaches it, and `--wait` attaches to
 it from the old session or a new one.  Because nothing ends it by accident,
 it must be told when to give up: `--limit SECONDS` is required, the wrapper
 ends the command when it passes, as an interruption would, and
-`result.json` says `limit_reached`.  `--stop DIRECTORY` ends a run early,
+`result.json` says `limit_reached`.  The limit counts from when the command
+starts, so the time a run waits for a heavy-job slot (below) does not spend
+it; `result.json` keeps that wait as `slot_wait_seconds`.  `--stop DIRECTORY` ends a run early,
 the same way, its whole process group included, and returns once its
 result is written.
 
@@ -64,7 +66,8 @@ host's heavy-job slots, which every worktree of the host shares, and
 while every slot is taken its log says which jobs hold them
 (`host_slots.py`).  The command runs in that slot, so the build or suite
 it starts takes none of its own.  `--light` takes none, for a command
-that only waits, such as a gate watch.  A command that cannot be started,
+that only waits, such as a gate watch, or whose work runs on another
+machine.  A command that cannot be started,
 a program that is not there or a script whose `#!` interpreter is not,
 is refused before the run waits for a slot, with what is missing.
 
@@ -490,10 +493,12 @@ def main(argv=None):
                         help="with --output: run in a session of its own that outlives"
                              " the caller, and return at once; needs --limit")
     parser.add_argument("--limit", type=float, metavar="SECONDS",
-                        help="end the command after SECONDS; required with --detach")
+                        help="end the command SECONDS after it starts, a wait for a"
+                             " heavy-job slot not counted; required with --detach")
     parser.add_argument("--light", action="store_true",
                         help="with --output: take no heavy-job slot, for a command"
-                             " that only waits, such as a gate watch")
+                             " that only waits, such as a gate watch, or whose work"
+                             " runs on another machine")
     parser.add_argument("--grace", type=float, default=DEFAULT_GRACE, metavar="SECONDS",
                         help="with --output: seconds the command's process group has to"
                              " exit after the signal that ends the run, before it is"
@@ -596,8 +601,6 @@ def main(argv=None):
                 for number in (signal.SIGINT, signal.SIGTERM,
                                signal.SIGHUP, signal.SIGQUIT)}
     previous[signal.SIGALRM] = signal.signal(signal.SIGALRM, on_alarm)
-    if args.limit is not None:
-        signal.setitimer(signal.ITIMER_REAL, args.limit)
     # Written whole, as the result is: a waiter reading a file that is
     # still being written would see no run, or half of one.
     starting = output / "running.json.tmp"
@@ -623,6 +626,13 @@ def main(argv=None):
                         give_up=lambda: interrupted is not None)
                     if interrupted is not None:
                         raise InterruptedError
+                    result["slot_wait_seconds"] = round(
+                        time.monotonic() - started, 3)
+                #  The limit is the command's: a wait for a slot does not
+                #  spend it, so a run queued behind long jobs still gets
+                #  the time it was given.
+                if args.limit is not None:
+                    signal.setitimer(signal.ITIMER_REAL, args.limit)
 
                 child = subprocess.Popen(command, stdout=stream,
                                          stderr=subprocess.STDOUT,

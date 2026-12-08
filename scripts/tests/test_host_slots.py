@@ -159,6 +159,37 @@ read -r Finish
         off = self.start(two, LANDIN_HEAVY_JOBS="0")
         self.read_until(off, off.stdout, "ready")
 
+    def test_a_logged_runs_limit_counts_from_its_command_not_its_wait(self):
+        #  A run queued behind a long job kept its whole limit for the
+        #  wait and was ended at it just after it got a slot, or unstarted.
+        one, two = self.trees
+        first = self.start(one)
+        self.read_until(first, first.stdout, "ready")
+        output = self.base / "queued"
+        queued = self.start(two, [sys.executable, str(two / "scripts/run_logged.py"),
+                                  "--output", str(output), "--limit", "3", "--",
+                                  sys.executable, "-c",
+                                  "import time; time.sleep(1); print('ran')"])
+        log = output / "command.log"
+        deadline = time.monotonic() + HANG
+        while "run_logged.py --light" not in (log.read_text() if log.exists() else ""):
+            self.assertLess(time.monotonic(), deadline, "the queued run never waited")
+            if queued.poll() is not None:
+                self.fail("the queued run ended: %s" % queued.stderr.read())
+            time.sleep(0.1)
+        self.assertIn("waiting for one of", log.read_text())
+        #  Past the limit while it still waits.
+        time.sleep(4)
+        self.assertIsNone(queued.poll())
+        first.stdin.write("done\n")
+        first.stdin.flush()
+        self.assertEqual(first.wait(timeout=HANG), 0)
+        self.assertEqual(queued.wait(timeout=HANG), 0, queued.stderr.read())
+        result = json.loads((output / "result.json").read_text())
+        self.assertFalse(result["limit_reached"])
+        self.assertGreaterEqual(result["slot_wait_seconds"], 4)
+        self.assertIn("ran", (output / "command.log").read_text())
+
     def test_waiters_take_freed_slots_in_the_order_they_began_to_wait(self):
         one, two = self.trees
         first = self.start(one)
