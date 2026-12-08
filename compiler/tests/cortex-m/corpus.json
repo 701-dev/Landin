@@ -2040,10 +2040,25 @@
     "runtime/character-literal-codepoints": {
       "mode": "execute"
     },
+    "runtime/checked-i64-least-times-minus-one-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-carries-out-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-i64-product-of-a-wide-left-traps": {
       "mode": "execute"
     },
     "runtime/checked-i64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-of-two-high-words-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-past-the-largest-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-i64-product-past-the-least-traps": {
       "mode": "execute"
     },
     "runtime/checked-multiplication-traps": {
@@ -2094,10 +2109,22 @@
     "runtime/checked-subtraction-traps": {
       "mode": "execute"
     },
+    "runtime/checked-u64-product-carries-out-traps": {
+      "mode": "execute"
+    },
     "runtime/checked-u64-product-of-a-wide-left-traps": {
       "mode": "execute"
     },
     "runtime/checked-u64-product-of-a-wide-right-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-halves-carries-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-high-halves-traps": {
+      "mode": "execute"
+    },
+    "runtime/checked-u64-product-of-two-high-words-traps": {
       "mode": "execute"
     },
     "runtime/checked-unsigned-product-overflow-traps": {
@@ -2129,6 +2156,9 @@
         },
         "routine": "main"
       }
+    },
+    "runtime/checked-wide-products-at-the-edges": {
+      "mode": "execute"
     },
     "runtime/checked-wide-products-of-words": {
       "mode": "execute"

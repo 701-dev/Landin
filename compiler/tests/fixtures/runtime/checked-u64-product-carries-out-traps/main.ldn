@@ -1,0 +1,11 @@
+--  D5153: a checked u64 product of 2^32 + 2 and 2^32 - 1 overflows and traps:
+--  its cross product, 2^32 - 1, has no high word, but its sum with the high
+--  word of the low words' product, 1, carries out of 64 bits.  Both operands
+--  are module values, so the product is not folded.
+mut left: u64 = 4294967298
+mut right: u64 = 4294967295
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

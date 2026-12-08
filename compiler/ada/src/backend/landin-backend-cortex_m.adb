@@ -6685,6 +6685,9 @@ package body Landin.Backend.Cortex_M is
                      Checked : constant Boolean :=
                        Op = Landin.IR.Multiply and then not Unchecked;
                      Done : constant String := Fresh;
+                     --  D5153: a checked 64-bit product's partial-products
+                     --  path made the product itself at a Thumb-2 level.
+                     Made : Boolean := False;
                      --  An unsigned divisor that is a constant power of
                      --  two, 2 ** Power, is a shift: the quotient the bits
                      --  above Power, the remainder those below.  Zero
@@ -6832,86 +6835,189 @@ package body Landin.Backend.Cortex_M is
                                  end if;
                               end;
                            elsif Checked then
-                              --  D4600: first, two sign-extended words for
-                              --  a signed product, or two zero high words
-                              --  for an unsigned one, cannot overflow: such
-                              --  a product is at most 2^62 or below 2^64.
-                              --  A Thumb-2 level multiplies them in one
-                              --  instruction; armv6-m goes to its helper.
-                              if Signed then
-                                 Emit ("asrs r4, r0, #31");
-                                 Emit ("cmp r4, r1");
-                                 Branch ("ne", Done & "_slow");
-                                 Emit ("asrs r4, r2, #31");
-                                 Emit ("cmp r4, r3");
-                              else
-                                 Emit ("mov r4, r1");
-                                 Emit ("orrs r4, r3");
-                              end if;
-                              if Has_Long_Multiply then
-                                 Branch ("ne", Done & "_slow");
-                                 Emit ((if Signed then "smull" else "umull")
-                                       & " r0, r1, r0, r2");
-                                 Jump (Done & "_product");
-                              else
-                                 Branch ("eq", Done & "_multiply");
-                              end if;
-                              Put (Done & "_slow:");
-                              --  Compare magnitudes against floor(limit / rhs)
-                              --  before multiplying; the helper's quotient is
-                              --  an ordinary unsigned 64-bit AAPCS result.
-                              Emit ("mov r4, r2");
-                              Emit ("orrs r4, r3");
-                              Emit ("cmp r4, #0");
-                              Branch ("eq", Done & "_multiply");
-                              Emit ("push {r0, r1, r2, r3}");
-                              Sp_Depth := Sp_Depth + 16;
-                              Deepest_Below :=
-                                Landin.Targets.Byte_Count'Max
-                                  (Deepest_Below, Sp_Depth);
-                              if Signed then
-                                 Emit ("cmp r1, #0");
-                                 Branch ("ge", Done & "_left");
-                                 Emit ("movs r4, #0");
-                                 Emit ("rsbs r0, r0, #0");
-                                 Emit ("sbcs r4, r1");
-                                 Emit ("mov r1, r4");
-                                 Put (Done & "_left:");
-                                 Emit ("cmp r3, #0");
-                                 Branch ("ge", Done & "_right");
-                                 Emit ("movs r4, #0");
-                                 Emit ("rsbs r2, r2, #0");
-                                 Emit ("sbcs r4, r3");
-                                 Emit ("mov r3, r4");
-                                 Put (Done & "_right:");
-                              end if;
-                              Emit ("mov r4, r0");
-                              Emit ("mov r5, r1");
-                              Immediate ("r0", 16#FFFF_FFFF#);
-                              Immediate ("r1", (if Signed then 16#7FFF_FFFF#
-                                else 16#FFFF_FFFF#));
-                              if Signed then
-                                 Emit ("ldr r6, [sp, #4]");
-                                 Emit ("ldr r7, [sp, #12]");
-                                 Emit ("eors r6, r7");
-                                 Emit ("cmp r6, #0");
-                                 Branch ("ge", Done & "_limit");
-                                 Emit ("movs r0, #0");
-                                 Immediate ("r1", 16#8000_0000#);
-                                 Put (Done & "_limit:");
-                              end if;
-                              Emit ("bl __aeabi_uldivmod");
-                              Emit ("cmp r5, r1");
-                              Branch ("hi", Trap);
-                              Branch ("cc", Done & "_fits");
-                              Emit ("cmp r4, r0");
-                              Branch ("hi", Trap);
-                              Put (Done & "_fits:");
-                              Emit ("pop {r0, r1, r2, r3}");
-                              Sp_Depth := Sp_Depth - 16;
-                              Put (Done & "_multiply:");
+                              --  D5153: the overflow decided from the 32-bit
+                              --  partial products, as RV32 does (D672), with
+                              --  no division.  First D4600's test: two
+                              --  sign-extended words for a signed product,
+                              --  or two zero high words for an unsigned one,
+                              --  cannot overflow, at most 2^62 or below
+                              --  2^64.  Otherwise a signed product is its
+                              --  operands' magnitudes' unsigned product,
+                              --  held to 2^63 - 1, or 2^63 when negative,
+                              --  and given the sign; an unsigned product of
+                              --  aH:aL and bH:bL overflows when aH and bH
+                              --  are both nonzero, when the one cross
+                              --  product h * l left has a high word, or when
+                              --  its low word carries out of aL * bL's high
+                              --  word.  One trap serves every test.
+                              declare
+                                 Overflow : constant String := Trap;
+                                 Slow : constant String := Done & "_slow";
+                                 Fast : constant String :=
+                                   (if Has_Long_Multiply then Done & "_fast"
+                                    else Done & "_multiply");
+                                 --  A branch within the sequence.  Thumb-2
+                                 --  reaches 1 MiB.  At armv6-m the sequence
+                                 --  holds no literal and starts past any
+                                 --  pool due, so the longest, from the
+                                 --  test over the signed path to the
+                                 --  product, spans under 160 bytes of the
+                                 --  254 a conditional B reaches, and no
+                                 --  long form loads r7, which the halves
+                                 --  hold across one.
+                                 procedure Near (Condition, Target : String);
+                                 procedure Near (Condition, Target : String)
+                                 is
+                                 begin
+                                    Emit ("b" & Condition & " " & Target);
+                                 end Near;
+                                 procedure Magnitude
+                                   (Low_Word, High_Word : String);
+                                 procedure Magnitude
+                                   (Low_Word, High_Word : String) is
+                                 begin
+                                    --  (x xor m) - m, m the sign mask:
+                                    --  -2^63 becomes 2^63 unsigned.
+                                    Emit ("asrs r4, " & High_Word
+                                          & ", #31");
+                                    Emit ("eors " & Low_Word & ", r4");
+                                    Emit ("eors " & High_Word & ", r4");
+                                    Emit ("subs " & Low_Word & ", "
+                                          & Low_Word & ", r4");
+                                    Emit ("sbcs " & High_Word & ", r4");
+                                 end Magnitude;
+                                 --  The magnitude's limit by the result's
+                                 --  sign, whose word Sign holds, then the
+                                 --  sign: past 2^63 - 1 only 2^63 fits,
+                                 --  and only as a negative product.
+                                 procedure Signed_Result (Sign : String);
+                                 procedure Signed_Result (Sign : String) is
+                                 begin
+                                    Emit ("cmp r1, #0");
+                                    Near ("ge", Done & "_sign");
+                                    Emit ("cmp " & Sign & ", #0");
+                                    Branch ("ge", Overflow);
+                                    Emit ("lsls r4, r1, #1");
+                                    Emit ("orrs r4, r0");
+                                    Branch ("ne", Overflow);
+                                    Put (Done & "_sign:");
+                                    Emit ((if Thumb2 then "asr" else "asrs")
+                                          & " r4, " & Sign & ", #31");
+                                    Emit ("eors r0, r4");
+                                    Emit ("eors r1, r4");
+                                    Emit ("subs r0, r0, r4");
+                                    Emit ("sbcs r1, r4");
+                                 end Signed_Result;
+                              begin
+                                 if not Thumb2
+                                   and then Pool_Distance + 4 * 96 >= 512
+                                 then
+                                    Flush_Literals;
+                                 end if;
+                                 if Signed then
+                                    Emit ("asrs r4, r0, #31");
+                                    Emit ("cmp r4, r1");
+                                    Near ("ne", Slow);
+                                    Emit ("asrs r4, r2, #31");
+                                    Emit ("cmp r4, r3");
+                                 elsif Has_Long_Multiply then
+                                    Emit ("orrs r4, r1, r3");
+                                 else
+                                    Emit ("mov r4, r1");
+                                    Emit ("orrs r4, r3");
+                                 end if;
+                                 Near ("eq", Fast);
+                                 Put (Slow & ":");
+                                 if Has_Long_Multiply then
+                                    if Signed then
+                                       Emit ("eor r12, r1, r3");
+                                       Magnitude ("r0", "r1");
+                                       Magnitude ("r2", "r3");
+                                    end if;
+                                    --  aH * bH, zero only when either is;
+                                    --  then both cross products summed,
+                                    --  of which one is zero, so the sum
+                                    --  is exact.
+                                    Emit ("umull r6, r7, r1, r3");
+                                    Emit ("umull r4, r5, r1, r2");
+                                    Emit ("umlal r4, r5, r0, r3");
+                                    Emit ("orrs r5, r6");
+                                    Emit ("orrs r5, r7");
+                                    Branch ("ne", Overflow);
+                                    Emit ("umull r0, r1, r0, r2");
+                                    Emit ("adds r1, r4");
+                                    Branch ("cs", Overflow);
+                                    if Signed then
+                                       Signed_Result ("r12");
+                                    end if;
+                                    Near ("", Done & "_product");
+                                    Put (Fast & ":");
+                                    Emit ((if Signed then "smull"
+                                           else "umull")
+                                          & " r0, r1, r0, r2");
+                                    Put (Done & "_product:");
+                                    Made := True;
+                                 else
+                                    --  armv6-m multiplies 32 by 32 bits
+                                    --  into 32 only: the one cross product
+                                    --  h * l from 16-bit halves, below
+                                    --  2^32 when h1 * l1 is zero and the
+                                    --  middle sum h1 * l0 + h0 * l1, one
+                                    --  term of it zero, is below 2^16, and
+                                    --  its low word in r4, which the
+                                    --  helper keeps.  The helper's product
+                                    --  then carries out of the high word
+                                    --  just when that word ends below r4.
+                                    if Signed then
+                                       Emit ("movs r4, r1");
+                                       Emit ("eors r4, r3");
+                                       Emit ("mov r12, r4");
+                                       Magnitude ("r0", "r1");
+                                       Magnitude ("r2", "r3");
+                                    end if;
+                                    Emit ("movs r4, r1");
+                                    Emit ("movs r5, r2");
+                                    Emit ("cmp r3, #0");
+                                    Near ("eq", Done & "_cross");
+                                    Emit ("cmp r1, #0");
+                                    Branch ("ne", Overflow);
+                                    Emit ("movs r4, r3");
+                                    Emit ("movs r5, r0");
+                                    Put (Done & "_cross:");
+                                    Emit ("lsrs r6, r4, #16");
+                                    Emit ("lsrs r7, r5, #16");
+                                    Near ("eq", Done & "_halves");
+                                    Emit ("cmp r6, #0");
+                                    Branch ("ne", Overflow);
+                                    Put (Done & "_halves:");
+                                    Emit ("uxth r4, r4");
+                                    Emit ("uxth r5, r5");
+                                    Emit ("muls r6, r5, r6");
+                                    Emit ("muls r7, r4, r7");
+                                    Emit ("adds r6, r6, r7");
+                                    Emit ("lsrs r7, r6, #16");
+                                    Branch ("ne", Overflow);
+                                    Emit ("lsls r6, r6, #16");
+                                    Emit ("muls r4, r5, r4");
+                                    Emit ("adds r4, r4, r6");
+                                    Branch ("cs", Overflow);
+                                    if Signed then
+                                       Emit ("mov r5, r12");
+                                    end if;
+                                    Emit ("bl __aeabi_lmul");
+                                    Emit ("cmp r1, r4");
+                                    Branch ("cc", Overflow);
+                                    if Signed then
+                                       Signed_Result ("r5");
+                                    end if;
+                                    Near ("", Done & "_product");
+                                    Put (Fast & ":");
+                                 end if;
+                              end;
                            end if;
-                           if Has_Long_Multiply then
+                           if Made then
+                              null;
+                           elsif Has_Long_Multiply then
                               --  D605: the low 64 bits of r1:r0 times r3:r2
                               --  are the low halves' whole product, with
                               --  each cross product added to its high word.
@@ -6922,10 +7028,10 @@ package body Landin.Backend.Cortex_M is
                            else
                               Emit ("bl __aeabi_lmul");
                            end if;
-                           --  D4600's fast path joins here, past the
-                           --  product it made itself.
+                           --  D5153: armv6-m's partial-products path joins
+                           --  here, past the product it made itself.
                            if Wide and then Checked
-                             and then Has_Long_Multiply
+                             and then not Has_Long_Multiply
                              and then (Signed
                                        or else not (Deferred (Operand (2))
                                          or else Deferred (Operand (1))))

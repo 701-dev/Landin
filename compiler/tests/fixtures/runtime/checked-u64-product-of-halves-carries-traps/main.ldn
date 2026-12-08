@@ -1,0 +1,12 @@
+--  D5153: a checked u64 product of 0x1_FFFF_0000_0000 and 0xFFFF overflows
+--  and traps: its one cross product, 0x1_FFFF times 0xFFFF, has a middle sum
+--  within 16 bits whose sum with the low halves' product carries past a word,
+--  as armv6-m forms it.  Both operands are module values, so the product is
+--  not folded.
+mut left: u64 = 562945658454016
+mut right: u64 = 65535
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main
