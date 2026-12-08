@@ -7491,7 +7491,8 @@ not across a call, so a loop's sums need no frame cell. Selection writes
 the SSE2 forms below x86-64-v3, whose arithmetic reads memory only from a
 value's 16-byte-aligned home or the read-only sign masks, and the VEX
 forms throughout at x86-64-v3, where each call and return in a routine
-that wrote a YMM register first clears the upper halves (`vzeroupper`). A
+that wrote a YMM register first clears the upper halves (`vzeroupper`),
+since D5158 only a call to code refine did not write and a return to it. A
 16-byte array in an XMM register is described to the debugger as that
 register; DWARF and CodeView number no YMM register, so a 32-byte one is
 described nowhere while it is held there. Measured on the 4 by 2 kernel of
@@ -7740,11 +7741,45 @@ runs on.
 
 **The tour said** nothing. D4560 wrote vector operations in their VEX forms at `x86-64-v3` and cleared the upper halves before each call and return, so that other code's older SSE forms paid no transition; but a routine's own scalar loads, arithmetic and moves stayed SSE forms beside its YMM values. On a Zen 2 core a loop of the product's kernel whose scalar load was `movsd` beside YMM sums took 10.8 s where `vmovsd` took 0.18.
 
-**Chosen:** at a level with AVX, `x86-64-v3` and above, each SSE instruction selection emits for scalars, moves, conversions, comparisons and bitwise masks is written in its VEX form: a two-operand form that merges into its destination keeps that destination as its first source, `addsd S, D` as `vaddsd S, D, D`, and a load, a store, a move between whole registers, a comparison and a conversion to an integer keep their operands. The bits are the same; only the upper half of a YMM register that the destination names is cleared, where no value lives. An assembly block's text is never rewritten, and D4560's `vzeroupper` before each call and return stays for it.
+**Chosen:** at a level with AVX, `x86-64-v3` and above, each SSE instruction selection emits for scalars, moves, conversions, comparisons and bitwise masks is written in its VEX form: a two-operand form that merges into its destination keeps that destination as its first source, `addsd S, D` as `vaddsd S, D, D`, and a load, a store, a move between whole registers, a comparison and a conversion to an integer keep their operands. The bits are the same; only the upper half of a YMM register that the destination names is cleared, where no value lives. An assembly block's text is never rewritten, and D4560's `vzeroupper` before each call and return stays for it, since D5158 before a call to it alone.
 
 **The alternatives:** `vzeroupper` before each SSE instruction, which clears the YMM values a loop keeps; and selecting the VEX forms instruction by instruction in each emitter, the same rule written many times.
 
 **Pinned by** `x86 opt/vector copies, VEX forms and broadcasts` and the product's timing in `compiler/tests/dense/README.md`.
+
+### D5158 — The upper halves are cleared only at a boundary to code refine did not write
+
+**From** D4560, D4983 and D5154.
+
+**The discrepancy:** D4560 cleared the YMM registers' upper halves with
+`vzeroupper` before each call and each return of a routine that writes
+one, so that other code's SSE forms pay no transition. Since D4983 every
+instruction refine selects at a level with AVX is a VEX form, which pays
+none, so between two of refine's routines the clearing buys nothing, and
+on a Zen 2 core, which microcodes `vzeroupper`, it cost: `strings`'
+`part_from`, which writes a YMM register while it splits and calls
+`first_match` for each part, took 23% more cycles for the same
+instructions at `x86-64-v3` than at the baseline, and so `text-split` once
+`x86-64-v3` became the default (D5154).
+
+**Chosen:** a routine that has written a YMM register clears the upper
+halves before a call to anything but a routine refine emits a body for in
+the same image, a C import, an assembly routine or an indirect call; and
+before its return when code refine did not write may be its caller: when C
+calls it, when it is the hosted entry, or when its address is taken. A
+call to, and a return to, refine's own code clear nothing. `text-split`
+then takes the cycles it takes at the baseline.
+
+**The alternatives:** D4560's clearing at every call and return, which
+costs a Zen 2 core a microcoded instruction a call; clearing at none, which
+leaves C's SSE forms, and an assembly block's, to pay a transition on an
+Intel core; and clearing where a YMM value dies, which needs the liveness
+the backend does not keep past selection.
+
+**Pinned by** `x86 opt/arrays in vector registers`, whose routine that
+returns to refine's code clears nothing and whose call to C and return to
+C clear, and the library's timing of `text-split` at both levels in
+`compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
 ### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
 
