@@ -42,7 +42,11 @@ what a successor needs is never only in the conversation.
    beside another coordinates shared ground (register rows, item text, the
    controls that read the live roadmap) with that item's owner.
 2. **Work** only in the worktree. Choose exact `dev-test.sh` selectors in one
-   invocation; run anything longer than a few minutes as `item.py run ITEM
+   invocation, `dev-test.sh --base=origin/main` printing those the change
+   calls for; a change that moves firmware images, the compiler, the
+   library or a fixture with a corpus row, runs `python3
+   scripts/firmware_limits.py --base=origin/main`, which judges every
+   Cortex-M, RV32 and Xtensa place's image limits from built images; run anything longer than a few minutes as `item.py run ITEM
    NAME --limit SECONDS -- COMMAND`, which is `run_logged.py --detach` kept
    in the state, and wait with the `run_logged.py --wait DIR` it prints,
    in the background where the harness notifies on completion. Script controls: `python3
@@ -71,7 +75,13 @@ what a successor needs is never only in the conversation.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
 5. **Push and boards**, the batch's integrator, or an item that gates
-   alone: `item.py push NAME --boards --watch` refuses a stale
+   alone. Before the first push, on the merged tree: `python3
+   scripts/firmware_limits.py --base=origin/main`, `./scripts/dev-test.sh
+   --base=origin/main --run`, then `--uncovered`, which names the lanes no
+   local or container run of these inputs covered; run what can be run of
+   them, on the second host's container where there is one, since each is
+   a lane the first push otherwise hears from first.
+   `item.py push NAME --boards --watch` refuses a stale
    `citations.txt`, runs the pre-push checks the changed paths select
    (`--no-check` when a failure is not the change's), pushes, records the
    head's runs, follows the gate in two detached watches and dispatches

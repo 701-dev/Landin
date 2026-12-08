@@ -6,7 +6,9 @@
 set -eu
 
 #  --base=REV prints the local checks for the change since REV, from the
-#  gate's lane table, and with --run runs them (scripts/local_selection.py).
+#  gate's lane table and what the tests read, with --run runs them, and
+#  with --uncovered says which lanes no passed run of these inputs has
+#  covered (scripts/local_selection.py).
 case "${1:-}" in
     --base | --base=*)
         exec python3 "$(dirname -- "$0")/local_selection.py" "$@"
@@ -16,4 +18,15 @@ esac
 LANDIN_BUILD_INCREMENTAL=yes
 export LANDIN_BUILD_INCREMENTAL
 
-exec "$(dirname -- "$0")/test.sh" "$@"
+#  Each run is recorded with the tree it tested, its arguments and its
+#  status, which `--base=REV --uncovered` reads; a run that cannot be
+#  recorded still runs.
+here=$(dirname -- "$0")
+tree=$(python3 "$here/local_selection.py" --tree 2>/dev/null) || tree=
+status=0
+"$here/test.sh" "$@" || status=$?
+if [ -n "$tree" ]; then
+    python3 "$here/local_selection.py" --record-run="$tree" --status="$status" -- "$@" \
+        2>/dev/null || true
+fi
+exit "$status"

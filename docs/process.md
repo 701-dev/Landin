@@ -19,7 +19,7 @@ section that would pass its budget sends its detail to the script's
 | stage | command | what it says |
 |---|---|---|
 | starting a roadmap item | `python3 scripts/item.py start ITEM` from the clone's main checkout | the item's worktree and branch from `origin/main`, its reserved identities, its status made active and the brief; [running an item](#running-an-item) says the rest |
-| edit/test loop | `./scripts/dev-test.sh` with the affected exact `--suite`, `--case` and `--fixture` selectors in one invocation; `./scripts/dev-test.sh --base=origin/main` prints those the gate's lane table gives for the change, `--run` runs them | checksum-safe feedback; the transcript says `FILTERED` |
+| edit/test loop | `./scripts/dev-test.sh` with the affected exact `--suite`, `--case` and `--fixture` selectors in one invocation; `./scripts/dev-test.sh --base=origin/main` prints those the gate's lane table and what the tests read give for the change, `--run` runs them; `python3 scripts/firmware_limits.py --base=origin/main` judges the firmware image limits a change moves | checksum-safe feedback; the transcript says `FILTERED` |
 | Mac compiler host | `./scripts/dev-test.sh --host --target=linux-x86-64` | compiler checks only; every selected case passes, and no Linux workload is emitted or run |
 | another Linux architecture from this host | `./scripts/dev-test.sh --target=linux-arm64 --runner=qemu-aarch64` with the affected selectors, inside `nix develop` | a cross lane under QEMU: the emitted code's evidence, not the pinned toolchain's. The development shell has the cross driver under the name `refine` asks for; elsewhere `--toolchain=` names it, as [the lanes](../compiler/tests/README.md#lanes) say |
 | before committing an item complete | affected exact developer cases/suites and script controls, which `item.py push` runs again on the batch's merged tree as the [pre-push checks](#running-an-item) the changed paths select, a fixture's layout (11 s) and the recorded reports (4.5 min, or seconds a fixture) among them; `python3 check.py` after documentation changes; `./highlight/test.sh --integration` when the grammar, `highlight/tree-sitter/`, a positive, runtime or ABI fixture or `core/` changed | focused feedback; the complete matrix runs once in CI |
@@ -555,10 +555,21 @@ that reaches no local selector says so. `--run` runs what it printed, the
 `dev-test.sh` invocation first. A lane's entry is a list of rules, paths
 and what they call for, or `{"none": WHY}`; `check.py` refuses a lane
 without one and a suite the test program lacks
-(`python3 scripts/local_selection.py --help`). The selection is
-development feedback, `FILTERED`; the candidate's gate runs the complete
-suite and the other hosts' lanes, and a complete local suite is no step
-before a push.
+(`python3 scripts/local_selection.py --help`). The table's rules go by
+where a path is; the lane that runs the test program for a changed Ada
+source also takes each suite whose tests read it, by `with` or by
+holding a string the change removes, each named in a note with why.
+The selection is development feedback, `FILTERED`; the candidate's gate
+runs the complete suite and the other hosts' lanes, and a complete local
+suite is no step before a push. `--uncovered` names each lane the change
+reaches and whether passed local or container runs of the same inputs
+covered it, exiting 1 while one is not; `dev-test.sh`, `script_tests.py`,
+a whole `check.py` and `run_logged.py` record the tree each run tested.
+`python3 scripts/firmware_limits.py --base=REV` judges the firmware
+corpus's recorded image limits from images built at every profile on
+every Cortex-M, RV32 and Xtensa place, without running the corpus: a
+stale limit and an image past its map with no limit, which the gate's
+firmware lanes fail. Each script's `--help` says the rest.
 
 **Heavy jobs take a slot.** A build or test run (every script that takes the
 build lock in `mode` scope, the developer wrappers among them), a
@@ -1709,7 +1720,10 @@ item's. A conflict confined to the files `check.py --generate` writes is
 resolved by regenerating them; any other conflict, or a reserved number
 the batch took from it, leaves that member out: the integrator resolves no
 member's source: its agent merges the batch's branch into its own,
-resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members. A
+resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members.
+Before the first push the integrator runs `firmware_limits.py`
+and `dev-test.sh --base=origin/main --run`, then `--uncovered`, on the
+merged tree, and runs what it can of the lanes it names. A
 member leaves its branch alone while the batch is open; it does not push,
 merge, wait for the token or promote.
 
