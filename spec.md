@@ -29844,7 +29844,7 @@ and `arm64 selection/high products`.
 bits, as `view: ptr u64 = ptr(usize(addr x))` and `view.val`, at 27
 sites: a store of x to its frame home, the address, its null check, and
 a load, where x86-64 has `movq` and `movd`, arm64 `fmov` and RV64 `fmv`.
-R22.90 measured an `f32` cosine loop on arm64 5% faster with an `fmov`.
+An `f32` cosine loop on arm64 was measured 5% faster with an `fmov`.
 
 **Chosen:** at `size` and `speed`, on x86-64, arm64 and RV64, once
 forwarding has given a load through an address slot the address itself, a
