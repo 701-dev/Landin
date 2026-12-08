@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a u64 and an i64, negatives included, shifted left, logically right and arithmetically right by every constant count from 0 to 63, a few instructions on RV32 and one on RV64 at every level
+constructs: 0290, 0320
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
