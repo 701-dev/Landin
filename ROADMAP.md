@@ -9072,14 +9072,17 @@ Exit evidence: nine workloads, timed at the item's start on main and at its end:
   levels and on arm64, the runs kept under `library-runs/` and
   `benchmarks-runs/`.
 - **The targets.** Each workload reaches its target or states the
-  measured reason it stays above it:
-  - complex multiply 4 times C's at `x86-64-v3` and on arm64, and 10 at
-    `x86-64-v1`;
-  - the beta and Student's t quantile 4 times GSL's;
-  - regex compile 8 times RE2's;
-  - the f32 transform at most the f64 one's multiple;
-  - pidigits 4 times C's, and `big-divide` 5 times GMP's;
-  - NFC 6 times ICU's, and NFD 3.
+  measured reason it stays above it.
+
+| workload | target multiple of its reference |
+|---|---|
+| complex multiply | 4 times C's at `x86-64-v3` and on arm64, 10 at `x86-64-v1` |
+| the beta and Student's t quantile | 4 times GSL's |
+| regex compile | 8 times RE2's |
+| the f32 transform | at most the f64 transform's multiple |
+| pidigits; `big-divide` | 4 times C's; 5 times GMP's |
+| NFC; NFD | 6 times ICU's; 3 |
+
 - **Results unchanged.** Each against its oracle: MPC,
   `scripts/big_oracle.py`, the Rust suite, Unicode's normalization test
   and the direct transform.
