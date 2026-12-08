@@ -2480,7 +2480,7 @@ the gates.
 
 ### R16.62 — A trap site in a few bytes
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Each check's failure path in a hosted image is about twenty bytes of
@@ -2501,6 +2501,54 @@ Exit evidence: every hosted size baseline's `.text` and `.rodata` below
 the base; the trap fixtures' messages and statuses unchanged on every
 hosted target; a GDB and an LLDB backtrace from a trap naming its source
 line; no other combination over its own.
+
+Done: a failed check in a hosted image calls the default report's writer
+and six bytes follow the call, LINE*4096+COLUMN and FILE+KIND*8192, FILE an
+entry of one table of kinds' endings and file names; the writer forms
+D361's line, byte for byte, in 128 bytes of its stack, and a site that does
+not fit the record keeps its whole line in the table (D5020). `measure.py
+size` over the seventeen hosted workloads at `size/auto`, against the
+base's baselines: `.text` and `.rodata` together 27.0% smaller on Linux
+x86-64, 27.6% on arm64, 24.4% on RV64, 26.7% on Windows x86-64 and 27.6% on
+Windows arm64, and no workload's `.text` or `.rodata` larger at any profile
+on any of them; every firmware configuration's sections are unchanged. The
+thirteen `trap_report:` runtime fixtures write their lines with the same
+statuses on Linux x86-64, arm64 and RV64 at three profiles, the GDB lane's
+new trap stage and the Linux LLDB lane's new trap session name the check's
+line in the frame above the writer, and FreeBSD's lane runs that session
+too. Two findings fixed: x86-64's Linux writer kept no frame record, so
+LLDB showed the failed check's caller in place of its frame (D361 said it
+kept one); and at `speed` with `--debug=full` a copied routine's scope
+that held only a copy made inside it named an abstract DWARF block nobody
+defined, so `runtime/caller-site-trap`'s assembly did not assemble on any
+target, now a plain lexical block (`debugging` case `nested copies name
+defined scopes`). `scripts/records.py` drops a record's position and does
+not follow the table, so a digest still ignores where a check is;
+`compiler/tests/records/math-f32-exhaustive.json` read stale at the base
+already and still does.
+Batch 22's arm64 timing found a defect of the item's own: arm64's emitter
+read a check's comment and record lines as unknown, ending a branch-reach
+region at each, so every check after a routine's first report site took
+the long form, and fannkuch-redux, regex-redux, fibre, thread and
+library-methods ran 7% to 13% slower at `speed` (measure-time 47903256464);
+the lines are now sized, and the `driver` case `report sites are reached
+directly` holds it.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R16.63 — A check the operands' ranges prove is removed
 
@@ -2866,7 +2914,7 @@ the gates.
 
 ### R16.68 — RISC-V reaches an element from its address
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 fannkuch-redux's swap loop on RISC-V takes 33 instructions a round where
@@ -2877,6 +2925,44 @@ instructions. Taken after R16.54, whose copies sit in the same routine.
 
 Exit evidence: fannkuch-redux's RV64 instructions and the RV32 boards'
 cycles against the base; no other combination over its own.
+
+Done: at `size` and `speed` RISC-V forms an element's address once, and
+each access the temporaries carrying it reach reads or writes at offset
+zero from the register it is held in, the temporaries moving nothing
+(D5040, D2573's RISC-V form); a load is made in its result's register
+and not extended again, and an access, a store and an element's address
+read a held address, value, index or base where it is held (D5041,
+D2654's); a constant of at most 2047 that one unchecked addition or
+subtraction reads is its `addi` immediate (D5042). The swap loop falls
+from 33 RV64 instructions a round to 13, one bound's `li` more than the
+prototype's. At rv64gc `speed-auto` fannkuch-redux runs 1,666,963
+instructions, from 2,655,676 (-37.2%; the prototype rewrote the loop
+alone), n-body 17.0% fewer, reverse-complement 16.9%, spectral-norm
+12.8%, fasta 12.6% and the other twelve workloads 3.6% to 11.0% fewer;
+at `size-auto` 2.9% to 34.2%. All 408 RV64 counts at `size` and `speed`
+fell, every RV64 `.text` there 2.5% to 5.2% and every RV32 one 0.4% to
+10.3% (216); none rose, and `none` emits what it did. The three RV32
+boards' images move, rp2350_hazard3, esp32c3 and esp32c5 in both
+layouts, and every Arm and Xtensa image still matches its hardware
+record (`environments/boards/build.py --mode both`).
+`backend/RISC-V reaches an element from its address` holds the loop's
+text at `size` and `speed`.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
@@ -3138,6 +3224,44 @@ writes a YMM register cleared the upper halves only after its first
 32-byte instruction, so R16.71's vector copy returned with them dirty,
 fixed in ac4f1299f. Size and instruction baselines were recorded from
 the gates.
+
+### R16.73 — A float's bits, a fused product, a square root and a wide shift in their instructions
+
+Status: planned
+Depends on: R16.10
+
+The backend parts of `SR-2756` that R16.66 left, planned on the
+maintainer's answer to Q-865. A float's bits, read as
+`ptr(usize(addr x)).val` at 27 sites of `core`, are a store, a reload and
+a null check where x86-64 has `movd`, arm64 `fmov` and RV64 `fmv`;
+`math.fma` and `math.sqrt` reach the float unit through a routine holding
+an `assembler.block` (D2551), which the inliner leaves a call whose
+operands pass through memory; RISC-V shifts a 64-bit value by a constant
+count with the variable-count sequence, where D4149 gives Cortex-M one to
+four instructions; and Cortex-M still decides a checked 64-bit product
+whose operands are wider than a word by dividing the type's limit with
+`__aeabi_uldivmod`, where RV32 decides it from the high words of the
+32-bit partial products. Measured: R22.90's `f32` cosine loop on arm64
+took 5% fewer cycles with an `fmov` for its bit cast; a `complex.multiply`
+by `fma` at `x86-64-v3` took 2,121 µs where Dekker's product inline took
+1,720; and the checked product was 52% of `firmware-fourier-q31` on
+Cortex-M0 at `speed/auto` before R16.55 took the case of operands within
+a word, from 6,192,800 instructions to 2,565,755. The library's parts of
+the row, `bits.read_u32`, `f32` programs on Cortex-M0 without double soft
+float and `trig_f32` with the exact product, stay in `SR-2756` for an R22
+item.
+
+Exit evidence: a float's bits selected as a register move on x86-64,
+arm64 and RV64, and `math.fma` and `math.sqrt` emitted inline where the
+target and level have the instruction, each read from the image, with a
+runtime fixture of their edge cases, NaNs, infinities and signed zeros
+among them, on each hosted target and Cortex-M at every profile; RISC-V's
+constant 64-bit shifts on RV32 and RV64 in a few instructions, a runtime
+fixture shifting by every count from 0 to 63; Cortex-M's checked `u64`
+and `i64` product decided from its partial products with no division, a
+runtime fixture trapping on each overflowing case, signed and unsigned,
+and the q31 sine's and fourier-q31's Cortex-M instruction counts with `*`
+and with `*%` before and after; no other combination over its own.
 
 ### The continuous items
 
@@ -8575,8 +8699,7 @@ default level of a hosted x86-64 build.
 
 ### R22.98 — `core/big`'s limb kernels over 64-bit words
 
-Status: blocked
-Blocked because: R16.66, the high half of a product as one instruction, and R16.65, which keeps `core/big`'s limb loops out of the frame, are not complete.
+Status: complete
 Depends on: R22.80
 
 Planned by the round of 2026-12-05. Every `core/big` multiple but the
@@ -8606,6 +8729,40 @@ Exit evidence: `big-multiply`, `big-divide`, `big-power-modulo` and
 unchanged against `scripts/big_oracle.py` with records at odd lengths, the
 `core/big` fixtures fitting Cortex-M0 where R22.90 left them, and no other
 workload over its own.
+
+Done: on hosted x86-64 and arm64 Lehmer's steps in `big.gcd` read two
+limbs at a time as one 64-bit word and multiply it by the cofactor with
+the high product, the carries as `adc $0` and `cinc`; the limb kernels
+stay a limb at a time (D5100). Q-935 chose that split once the kernels
+were measured: on R16.65's and R22.92's base, word kernels in `limbs`
+made `big-multiply`, `big-divide` and `big-power-modulo` slower on
+x86-64, 77 M to 88 M, 63 M to 72 M and 218 M to 280 M cycles for 30
+operations, since their rows are 24 to 48 limbs and a word path's set-up
+outweighs its loop there; a hand-written `mul` and `adc` loop bounds what
+a backend could add at 3% to 6%. `big-gcd`: x86-64 3.04 M to 2.55 M
+instructions an operation and 25% fewer cycles (perf, a loaded
+host); arm64, timed on a Cortex-X925 core by `library_costs.py`'s
+protocol, 227 µs to 150 µs an operation, 34% less. Every other
+workload's instructions are unchanged, since nothing else calls the new
+routines. `runtime/big-integer-gcd` gains records of 13 to 17 limbs, odd
+and even, from `scripts/big_oracle.py`; on Cortex-M0, whose gcd is
+D4152's division, it is 17,632 bytes at `size/auto`, 100 more.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R22.99 — `numeric/dense`'s product fused on every target alike
 
@@ -8966,7 +9123,10 @@ declaration.
 The moves are breaking: an import path changes. There is no window. Each
 item lands on main with the rows that let `refine fix` rewrite a
 program's imports, as R19.40's aid did for R20's renames, and the old
-path is refused with the new one named.
+path is refused with the new one named. R24 keeps no breaking list of its
+own, as R20 kept `roadmap/inputs/breaking-list.md`: what an item breaks is
+its rows of the removed-name table (D2129's `Landin.Modules.Removed`) and
+its section of [`core/README.md`'s migration notes](core/README.md#migration-notes).
 
 ### R24.10 — A declaration's name and summary
 
@@ -9339,7 +9499,7 @@ timing too.
 
 ### R24.70 — No `core` module reaches the rest
 
-Status: planned
+Status: complete
 Depends on: R24.60
 
 The check the R24 gate asks for, as Q-913 answered it. `check.py`
@@ -9359,6 +9519,47 @@ reach past the bound in its control; the two readers in `core/big` with
 their fixtures and the Cortex-M and RV32 corpus rows that ran them; each
 old name L0696 with its exact fix, pinned by a negative fixture and
 applied to the repository's own callers.
+
+Done: `check.py`'s `check_core_reaches_no_rest` refuses an import cycle
+among `core`'s modules, a submodule a module of its own, at the import
+that closes it with the modules it runs through, and a module whose
+imports, every one followed, reach half of `core`'s modules or more, at
+the import that takes it to the bound, with the count (D5060). Its
+controls `CoreReachesNoRest` pass layered modules and refuse a cycle and
+a reach; on the base it named the one cycle at `core/text/decimal.ldn`'s
+import of `core/big/limbs`, and on the item's tree it passes, the largest
+reach still `core/io/fake`'s, 12 of the other 31 against a bound of 16.
+`limbs.read_decimal` and `limbs.read_hex`, with their private
+`hex_value`, moved unchanged into `core/big/text.ldn` as `big.read_decimal`
+and `big.read_hex`, beside the parsers that call them, and
+`core/big/limbs` imports no `core/text` (D5061); `limbs.decimal_limbs`
+and `limbs.hex_limbs` stay. Each old name is a row of D2129's table: a
+call is L0696 naming the new one, and `refine fix` writes it and imports
+`core/big`, pinned by `negative/library-name-removed-limbs-readers`. The
+repository's callers, `core/big`'s parsers and `runtime/big-limbs` by
+`scripts/big_oracle.py`, call the new names; that fixture ran on the
+hosted target and on the M0, M33, M7, esp32c3 and sifive-e corpus lanes,
+executing at every profile that fits and keeping its recorded none/off
+image limits, whose M0 figures in the corpus rows of `big-limbs` and
+`big-integer-text` moved by tens of bytes and are restated. The guide,
+`core/README.md`'s migration tables, the capabilities, L0696's
+explanation and the lowering record follow.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R24 gate
 

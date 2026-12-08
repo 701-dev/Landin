@@ -1,0 +1,10 @@
+class: negative
+summary: a call of limbs.read_decimal or limbs.read_hex, which moved up to core/big, is refused naming big.read_decimal or big.read_hex, and the fix imports core/big and writes the new name
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696, L0696
+fixed: main.fixed
+constructs: 1420, 1440
+targets: linux-x86-64
+expect: expected.txt

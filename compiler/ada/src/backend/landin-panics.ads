@@ -65,6 +65,23 @@ package Landin.Panics is
       Reason : Kind) return String
      with Pre => Reports_Default (Of_Plan);
 
+   --  Report's parts, for a backend that writes the line from them: the
+   --  kind as the line spells it, and the site's file, line and column,
+   --  Known False for a site with no source.
+   function Kind_Name (Reason : Kind) return String;
+
+   type Report_Position is record
+      Known : Boolean := False;
+      Name : Ada.Strings.Unbounded.Unbounded_String;
+      Line : Natural := 0;
+      Column : Natural := 0;
+   end record;
+
+   function Position
+     (Of_Plan : Plan; Origin : Landin.Provenance.Origin)
+      return Report_Position
+     with Pre => Reports_Default (Of_Plan);
+
 private
    package Offset_Vectors is new Ada.Containers.Vectors
      (Positive, Landin.Source.Byte_Offset, Landin.Source."=");

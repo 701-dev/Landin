@@ -2,8 +2,9 @@
 """Run the shared LLDB sessions against Linux images on this Linux host.
 
 The sessions are lldb_batch.py's, the ones FreeBSD's lane runs in its VM:
-the source session over compiler/tests/freebsd/debug.ldn and the stack
-switch's (D469), each at the four standard profiles.  Here they run
+the source session over compiler/tests/freebsd/debug.ldn, the stack
+switch's (D469) and a failed check's trap (D5020), each at the four
+standard profiles.  Here they run
 against Linux images of this host's own architecture, with the `lldb`
 `nix develop` puts on PATH, so a change to a session, to its verdict or
 to switch_frames.py's LLDB reader is run before the gate's FreeBSD and
@@ -68,6 +69,11 @@ def sessions(args, target):
         lldb_batch.require(not shadows, label + ": " + "; ".join(shadows))
         count = switch_frames.instruction_count(listing)
         built.append((label, "switch", lldb_batch.switch_commands(count), image, count))
+        label = "trap-%s-%s" % (optimize, specialize)
+        image = args.output / label
+        run([args.refine, 'compile', *flags, "--root=" + str(ROOT), lldb_batch.TRAP_SOURCE,
+             "-o", image], args.output / (label + "-build.log"))
+        built.append((label, "trap", lldb_batch.trap_commands(), image, None))
     return built
 
 
@@ -116,7 +122,8 @@ def main(argv=None):
         result = {"label": label, "kind": kind}
         try:
             completed = subprocess.run([args.lldb, "--batch", "-s", str(script), str(image)],
-                                       cwd=ROOT, capture_output=True, timeout=300)
+                                       cwd=ROOT, capture_output=True,
+                                       stdin=subprocess.DEVNULL, timeout=300)
             text = (completed.stdout + completed.stderr).decode(errors="replace")
             (args.output / (label + "-session.log")).write_text(text)
             lldb_batch.require(completed.returncode == 0,
@@ -124,6 +131,9 @@ def main(argv=None):
             if kind == "source":
                 lldb_batch.check_source(text, detail, label)
                 said = "source stops, frames, locals and unwinding"
+            elif kind == "trap":
+                lldb_batch.check_trap(text, label)
+                said = "the backtrace from a failed check's trap"
             else:
                 result["frames"] = lldb_batch.check_switch(text, label, target)
                 result["switch_instructions"] = detail

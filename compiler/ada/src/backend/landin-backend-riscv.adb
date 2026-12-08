@@ -259,6 +259,8 @@ package body Landin.Backend.RiscV is
       Index : Natural := Line'First;
    begin
       while Index <= Line'Last loop
+         --  A comment names no register.
+         exit when Line (Index) = '#';
          if (Index = Line'First
              or else not Word_Character (Line (Index - 1)))
            and then Line (Index) in 'x' | 's'
@@ -481,7 +483,7 @@ package body Landin.Backend.RiscV is
          return 0;
       end if;
       First := First + 1;
-      if Line (First) = '.' then
+      if Line (First) in '.' | '#' then
          return 0;
       end if;
       Space := Ada.Strings.Fixed.Index (Line (First .. Line'Last), " ");
@@ -566,6 +568,125 @@ package body Landin.Backend.RiscV is
       Held : Register_Mask := 0;
       Writes : Mask_Vectors.Vector;
    end record;
+
+   --  D4097: the field addresses a routine never forms.  An address
+   --  slot's address plus a constant offset, a Place_Address's or an
+   --  unindexed Storage_Address's, whose every use is an aligned
+   --  indirect access later in its block, directly or through the
+   --  temporaries carrying it (Landin.Backend.Reach_Of), while nothing
+   --  stores to the slot, is not formed: each access reads or writes at
+   --  the offset from the slot's register, or from its cell loaded into
+   --  x6, and the temporaries' stores and loads move nothing.  Reached
+   --  maps the address, its accesses and those stores and loads to the
+   --  address, and every other value to No_Value.  It reads the IR
+   --  alone, so the emission that records writes, the allocation over
+   --  them and the emission over its plan agree; each access reads the
+   --  slot, which its interval then reaches.
+   --  D5040: an element address, an indexed Storage_Address, whose
+   --  accesses and carrying temporaries Find_Base_Reaches marks with it:
+   --  the address is formed once, in its register or home, and each
+   --  access reads through that at offset zero.
+   function Indexed_Anchor
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id) return Boolean
+     is (Landin.IR."=" (Landin.IR.Op_Of (Of_Unit, Item, Value),
+                        Landin.IR.Storage_Address)
+         and then Landin.IR.Storage_Address_Has_Index
+           (Of_Unit, Item, Value));
+
+   type Value_Marks is array (Positive range <>) of Landin.IR.Value_Id;
+   package Mark_Buffers is new Landin.Backend.Work_Arrays
+     (Landin.IR.Value_Id, Value_Marks, Landin.IR.No_Value);
+
+   procedure Find_Base_Reaches
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Reached : out Value_Marks)
+     with Pre => Reached'First = 1
+       and then Reached'Last = Landin.IR.Value_Count (Of_Unit, Item);
+
+   --  D5042: at size and speed, a constant an addition or subtraction
+   --  that checks nothing reads as its only use, of no more than a
+   --  register's width, not negated and at most 2047, is made by that
+   --  operation's addi and has no location of its own.  Marks holds True
+   --  for each such constant.
+   type Addend_Marks is array (Positive range <>) of Boolean;
+   package Addend_Buffers is new Landin.Backend.Work_Arrays
+     (Boolean, Addend_Marks, False);
+
+   procedure Find_Addends
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Marks : out Addend_Marks)
+     with Pre => Marks'First = 1
+       and then Marks'Last = Landin.IR.Value_Count (Of_Unit, Item);
+
+   procedure Find_Addends
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Options : Landin.Optimization.Options;
+      Marks : out Addend_Marks)
+   is
+      package Use_Buffers is new Landin.Backend.Work_Arrays
+        (Natural, Use_Counts, 0);
+      Use_Data : Use_Buffers.Buffer (Landin.IR.Value_Count (Of_Unit, Item));
+      Reference_Data : Use_Buffers.Buffer
+        (Landin.IR.Slot_Count (Of_Unit, Item));
+      Uses : Use_Counts renames Use_Data.Data.all;
+      References : Use_Counts renames Reference_Data.Data.all;
+
+      function Small (Number : Landin.IR.Value_Id) return Boolean is
+        (Landin.IR.Op_Of (Of_Unit, Item, Number) = Landin.IR.Number
+         and then Landin.IR.Result_Of (Of_Unit, Item, Number)
+           in Landin.Types.Integer_Name
+         and then not Landin.IR.Validates_Atoms (Of_Unit, Item, Number)
+         and then not Landin.IR.Is_Negated (Of_Unit, Item, Number)
+         and then Landin.Types."<="
+           (Landin.IR.Number_Of (Of_Unit, Item, Number), 2047)
+         and then Uses (Positive (Number)) = 1);
+   begin
+      Marks := [others => False];
+      if Marks'Length = 0
+        or else Options.Optimize = Landin.Optimization.None
+      then
+         return;
+      end if;
+      Count_Uses (Of_Unit, Item, Uses, References);
+      for Index in Marks'Range loop
+         declare
+            Value : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Index);
+            Op : constant Landin.IR.Opcode :=
+              Landin.IR.Op_Of (Of_Unit, Item, Value);
+         begin
+            if Op in Landin.IR.Add | Landin.IR.Wrapping_Add
+                | Landin.IR.Subtract | Landin.IR.Wrapping_Subtract
+              and then (Op in Landin.IR.Wrapping_Add
+                          | Landin.IR.Wrapping_Subtract
+                        or else Landin.IR.Is_Unchecked (Of_Unit, Item, Value))
+              and then Landin.IR.Result_Of (Of_Unit, Item, Value)
+                in Landin.Types.Integer_Name
+              and then Landin.Targets.Bytes
+                (Size_Of (Landin.IR.Result_Of (Of_Unit, Item, Value), Facts))
+                  <= Natural (XLEN (Facts)) / 8
+            then
+               declare
+                  Left : constant Landin.IR.Value_Id :=
+                    Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1);
+                  Right : constant Landin.IR.Value_Id :=
+                    Landin.IR.Nth_Operand (Of_Unit, Item, Value, 2);
+               begin
+                  if Small (Right) then
+                     Marks (Positive (Right)) := True;
+                  elsif Op in Landin.IR.Add | Landin.IR.Wrapping_Add
+                    and then Small (Left)
+                  then
+                     Marks (Positive (Left)) := True;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+   end Find_Addends;
 
    function Allocate
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
@@ -681,6 +802,26 @@ package body Landin.Backend.RiscV is
                end if;
             end;
          end loop;
+         --  D5040: an element address's home holds it up to each access
+         --  reading through it.
+         declare
+            Reached_Data : Mark_Buffers.Buffer (Value_Count);
+            Reached : Value_Marks renames Reached_Data.Data.all;
+         begin
+            if Options.Optimize /= Landin.Optimization.None then
+               Find_Base_Reaches (Of_Unit, Item, Reached);
+            else
+               Reached := [others => Landin.IR.No_Value];
+            end if;
+            for Index in 1 .. Value_Count loop
+               if Landin.IR."/=" (Reached (Index), Landin.IR.No_Value)
+                 and then Indexed_Anchor (Of_Unit, Item, Reached (Index))
+               then
+                  Lasts (Positive (Reached (Index))) := Natural'Max
+                    (Lasts (Positive (Reached (Index))), Starts (Index));
+               end if;
+            end loop;
+         end;
          for Position in 1 .. Tick loop
             declare
                Index : constant Positive := Sequence (Position);
@@ -745,28 +886,6 @@ package body Landin.Backend.RiscV is
    --  routine whose scalar traffic pays for their saves.
    --  One placement over Use_Of, with the gaps Gaps gives its slots
    --  (D3535); an empty Gaps gives none.
-   --  D4097: the field addresses a routine never forms.  An address
-   --  slot's address plus a constant offset, a Place_Address's or an
-   --  unindexed Storage_Address's, whose every use is an aligned
-   --  indirect access later in its block, directly or through the
-   --  temporaries carrying it (Landin.Backend.Reach_Of), while nothing
-   --  stores to the slot, is not formed: each access reads or writes at
-   --  the offset from the slot's register, or from its cell loaded into
-   --  x6, and the temporaries' stores and loads move nothing.  Reached
-   --  maps the address, its accesses and those stores and loads to the
-   --  address, and every other value to No_Value.  It reads the IR
-   --  alone, so the emission that records writes, the allocation over
-   --  them and the emission over its plan agree; each access reads the
-   --  slot, which its interval then reaches.
-   type Value_Marks is array (Positive range <>) of Landin.IR.Value_Id;
-   package Mark_Buffers is new Landin.Backend.Work_Arrays
-     (Landin.IR.Value_Id, Value_Marks, Landin.IR.No_Value);
-
-   procedure Find_Base_Reaches
-     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
-      Reached : out Value_Marks)
-     with Pre => Reached'First = 1
-       and then Reached'Last = Landin.IR.Value_Count (Of_Unit, Item);
 
    procedure Find_Base_Reaches
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
@@ -796,17 +915,21 @@ package body Landin.Backend.RiscV is
                Op : constant Landin.IR.Opcode :=
                  Landin.IR.Op_Of (Of_Unit, Item, Value);
             begin
-               if (Op = Landin.IR.Place_Address
-                   or else (Op = Landin.IR.Storage_Address
-                            and then not Landin.IR.Storage_Address_Has_Index
-                              (Of_Unit, Item, Value)))
-                 and then Landin.IR.Destination_Of (Of_Unit, Item, Value).Kind
-                   = Landin.IR.Runtime_Address
+               if ((Op = Landin.IR.Place_Address
+                    or else (Op = Landin.IR.Storage_Address
+                             and then not Landin.IR.Storage_Address_Has_Index
+                               (Of_Unit, Item, Value)))
+                   and then Landin.IR.Destination_Of (Of_Unit, Item, Value)
+                     .Kind = Landin.IR.Runtime_Address)
+                 or else Indexed_Anchor (Of_Unit, Item, Value)
                then
                   declare
+                     Indexed : constant Boolean :=
+                       Indexed_Anchor (Of_Unit, Item, Value);
                      Base : constant Landin.IR.Slot_Id :=
-                       Landin.IR.Destination_Of (Of_Unit, Item, Value)
-                         .Address;
+                       (if Indexed then Landin.IR.No_Slot
+                        else Landin.IR.Destination_Of (Of_Unit, Item, Value)
+                          .Address);
                      Found : constant Address_Reach := Reach_Of
                        (Of_Unit, Item, Landin.IR.Block_Id (Block), Position,
                         Uses, References);
@@ -852,7 +975,11 @@ package body Landin.Backend.RiscV is
                         end;
                      end loop;
                      if Clear then
-                        Reached (Positive (Value)) := Value;
+                        --  D5040: an element address is formed; only what
+                        --  carries it and its accesses are marked.
+                        if not Indexed then
+                           Reached (Positive (Value)) := Value;
+                        end if;
                         for Index in 1 .. Found.Count loop
                            Reached (Positive (Found.Values (Index))) := Value;
                         end loop;
@@ -874,6 +1001,7 @@ package body Landin.Backend.RiscV is
      (if Landin.IR."=" (Reached (Positive (Value)), Landin.IR.No_Value)
         or else Landin.IR.Op_Of (Of_Unit, Item, Value)
           not in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
+        or else Indexed_Anchor (Of_Unit, Item, Reached (Positive (Value)))
       then Landin.IR.No_Slot
       else Landin.IR.Destination_Of
         (Of_Unit, Item, Reached (Positive (Value))).Address);
@@ -900,11 +1028,14 @@ package body Landin.Backend.RiscV is
       Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
       subtype Counts is Landin.Backend.Placement.Counts;
       package Count_Buffers renames Landin.Backend.Placement.Count_Buffers;
+      Addend_Data : Addend_Buffers.Buffer (Value_Count);
+      Addend : Addend_Marks renames Addend_Data.Data.all;
       Pairs : constant Boolean := XLEN (Facts) = 32;
       Speed : constant Boolean :=
         Options.Optimize = Landin.Optimization.Speed;
       Result : Allocation_Plan;
    begin
+      Find_Addends (Of_Unit, Item, Facts, Options, Addend);
       Result.Values := Location_Vectors.To_Vector
         (Value_Location'(others => <>),
          Ada.Containers.Count_Type (Value_Count));
@@ -1622,7 +1753,17 @@ package body Landin.Backend.RiscV is
                if Opening (Position) /= 0 then
                   Open_Span (Opening (Position), Position);
                end if;
-               if Kind in Landin.Types.Scalar_Name then
+               --  D5040 and D5042: a value the text never makes, a carrier
+               --  of an address not formed or a constant an addi makes,
+               --  has neither register nor home.
+               if Kind in Landin.Types.Scalar_Name
+                 and then not Addend (Index)
+                 and then
+                   (Landin.IR."=" (Reached (Index), Landin.IR.No_Value)
+                    or else Landin.IR.Op_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                      in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect)
+               then
                   declare
                      Place : Value_Location renames Result.Values (Index);
                      Last : constant Natural := Lasts (Index);
@@ -2050,7 +2191,16 @@ package body Landin.Backend.RiscV is
               (Of_Unit, Item, Reached, Landin.IR.Value_Id (Index));
             At_Position : constant Natural :=
               Use_Of.Starts.Data (Index);
+            Anchor : constant Landin.IR.Value_Id := Reached (Index);
          begin
+            --  D5040: an element address is live up to each access
+            --  reading through it.
+            if Landin.IR."/=" (Anchor, Landin.IR.No_Value)
+              and then Indexed_Anchor (Of_Unit, Item, Anchor)
+            then
+               Use_Of.Lasts.Data (Positive (Anchor)) := Natural'Max
+                 (Use_Of.Lasts.Data (Positive (Anchor)), At_Position);
+            end if;
             if Landin.IR."/=" (Base, Landin.IR.No_Slot) then
                declare
                   Span : Landin.IR.Liveness.Interval :=
@@ -3846,9 +3996,32 @@ package body Landin.Backend.RiscV is
       --  that writes a line to standard error and ends the process.
       Reports : Landin.Backend.Trap_Reports.Table;
       Reporter : constant String := Local_Prefix & "landin_trap_report";
-      function Report_Label (Index : Positive) return String
-        is (Local_Prefix & "landin_trap_line_"
-            & Trimmed (Positive'Image (Index)));
+      Report_Table : constant String := Local_Prefix & "landin_trap_table";
+      function Report_Entry (Index : Natural) return String
+        is (Local_Prefix & "landin_trap_entry_"
+            & Trimmed (Natural'Image (Index)));
+
+      --  D5020: a failed check's call of the reporter, the record that
+      --  follows it, and the line it reports as a comment before them.
+      --  The reporter never returns, so nothing follows the record.
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind);
+
+      procedure Emit_Report_Call
+        (Origin : Landin.Provenance.Origin; Reason : Landin.Panics.Kind)
+      is
+         Site : constant Landin.Backend.Trap_Reports.Site :=
+           Reports.Site_Of (Panic.all, Origin, Reason);
+      begin
+         Put (Character'Val (9) & "# "
+              & Landin.Backend.Trap_Reports.Comment
+                  (Landin.Backend.Trap_Reports.Line (Site)));
+         Emit ("call " & Reporter);
+         Put (Character'Val (9) & ".4byte "
+              & Landin.Backend.Trap_Reports.Word (Site));
+         Put (Character'Val (9) & ".2byte "
+              & Landin.Backend.Trap_Reports.Half (Site));
+      end Emit_Report_Call;
 
       --  D450: a program that prepares or switches a stack carries one
       --  switch routine and one start routine, emitted after its bodies;
@@ -4281,15 +4454,24 @@ package body Landin.Backend.RiscV is
          Base_Reach_Data : Mark_Buffers.Buffer
            (if Reaching then Landin.IR.Value_Count (Of_Unit, Item) else 0);
          Base_Reach : Value_Marks renames Base_Reach_Data.Data.all;
+         --  D5042: the constants an addi makes where it reads them.
+         Addend_Data : Addend_Buffers.Buffer
+           (if Reaching then Landin.IR.Value_Count (Of_Unit, Item) else 0);
+         Addend : Addend_Marks renames Addend_Data.Data.all;
 
-         --  Whether Value is a marked address or a carrier of one, which
-         --  is not emitted.
+         --  Whether Value is a marked address or a carrier of one, or a
+         --  constant an addi makes, which is not emitted.
          function Skipped (Value : Landin.IR.Value_Id) return Boolean is
            (Reaching
-            and then Landin.IR."/=" (Base_Reach (Positive (Value)),
-                                     Landin.IR.No_Value)
-            and then Landin.IR.Op_Of (Of_Unit, Item, Value)
-              not in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect);
+            and then ((Landin.IR."/=" (Base_Reach (Positive (Value)),
+                                       Landin.IR.No_Value)
+                       and then Landin.IR.Op_Of (Of_Unit, Item, Value)
+                         not in Landin.IR.Load_Indirect
+                           | Landin.IR.Store_Indirect)
+                      or else Addend (Positive (Value))));
+         function Immediate_Addend (Value : Landin.IR.Value_Id)
+           return Boolean
+           is (Reaching and then Addend (Positive (Value)));
 
          --  D2112: whether Value is a comparison the branch after it is
          --  the only reader of.
@@ -6414,7 +6596,21 @@ package body Landin.Backend.RiscV is
                and then Landin.IR."/=" (Base_Reach (Positive (Value)),
                                         Landin.IR.No_Value));
             procedure Reach_Through;
+            procedure Reach_Field;
             procedure Reach_Through is
+               Anchor : constant Landin.IR.Value_Id :=
+                 Base_Reach (Positive (Value));
+            begin
+               if Indexed_Anchor (Of_Unit, Item, Anchor) then
+                  --  D5040: the element address where it lives.
+                  Reach_Base := Unbounded.To_Unbounded_String
+                    (Operand_In (Anchor, "x6"));
+                  Reach_Offset := 0;
+                  return;
+               end if;
+               Reach_Field;
+            end Reach_Through;
+            procedure Reach_Field is
                Anchor : constant Landin.IR.Value_Id :=
                  Base_Reach (Positive (Value));
                Place : constant Landin.IR.Storage :=
@@ -6444,12 +6640,15 @@ package body Landin.Backend.RiscV is
                   Reach_Base := Unbounded.To_Unbounded_String ("x6");
                   Reach_Offset := 0;
                end if;
-            end Reach_Through;
+            end Reach_Field;
             procedure FP_Save;
+            --  The address of Storage's element Operand (1) indexes, in
+            --  Into: x6, or the register the address value is held in.
             procedure Index_Address
               (Storage : Landin.IR.Storage; Field : Natural;
                Which, Payload : Natural; Nested : Landin.IR.Path_Step_Array;
-               Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps);
+               Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps;
+               Into : String := "x6");
 
             --  D3696: an operand into float register f(Register), from
             --  wherever it is held or from its home.
@@ -6515,9 +6714,16 @@ package body Landin.Backend.RiscV is
                   Memory (False, Size_Of_Value (Value), Register_Name (Held),
                           Base, Offset);
                   Intended := False;
+               elsif Result_In (Value) /= "x5" then
+                  --  D5041: straight into the register the result is held
+                  --  in, which a load leaves zero-extended.
+                  Intended := True;
+                  Memory (False, Size_Of_Value (Value), Result_In (Value),
+                          Base, Offset);
+                  Intended := False;
                else
                   Memory (False, Size_Of_Value (Value), "x5", Base, Offset);
-                  Store_Value (Value);
+                  Store_Value (Value, Extended => True);
                end if;
             end Memory_Load;
 
@@ -6537,15 +6743,17 @@ package body Landin.Backend.RiscV is
                   Memory (True, Size_Of_Value (Stored), Register_Name (Held),
                           Base, Offset);
                else
-                  Load_Value (Stored);
-                  Memory (True, Size_Of_Value (Stored), "x5", Base, Offset);
+                  --  D5041: from the register the value is held in.
+                  Memory (True, Size_Of_Value (Stored),
+                          Operand_In (Stored, "x5"), Base, Offset);
                end if;
             end Memory_Store;
 
             procedure Index_Address
               (Storage : Landin.IR.Storage; Field : Natural;
                Which, Payload : Natural; Nested : Landin.IR.Path_Step_Array;
-               Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps)
+               Below : Landin.IR.Path_Step_Array := Landin.IR.No_Path_Steps;
+               Into : String := "x6")
             is
                Length : constant Landin.IR.Element_Total :=
                  Array_Length_Of (Storage, Field, Which, Payload, Nested);
@@ -6553,11 +6761,26 @@ package body Landin.Backend.RiscV is
                  Element_Bytes_Of (Storage, Field, Which, Payload, Nested);
                Scale : Landin.Targets.Byte_Count := Stride;
                Shift : Natural := 0;
+               Zba : constant Boolean :=
+                 Landin.Targets.Levels.Has (Level, Landin.Targets.Levels.Zba);
+               Xtheadba : constant Boolean := Landin.Targets.Levels.Has
+                 (Level, Landin.Targets.Levels.Xtheadba);
+               --  D5041: a held index is read where it is held.
+               Index : Unbounded.Unbounded_String :=
+                 Unbounded.To_Unbounded_String
+                   (Operand_In (Operand (1), "x29"));
+               Base : Unbounded.Unbounded_String :=
+                 Unbounded.To_Unbounded_String ("x6");
+               Held : constant Natural :=
+                 (if Landin.IR."=" (Storage.Kind, Landin.IR.Runtime_Address)
+                  then Plan.Slots (Positive (Storage.Address)).Register
+                  else 0);
+               function S (Text : Unbounded.Unbounded_String) return String
+                 renames Unbounded.To_String;
             begin
-               Load_Value (Operand (1), "x29");
                if not Unchecked then
                   Immediate ("x30", Pattern (Length));
-                  Compare ("x29", "x30");
+                  Compare (S (Index), "x30");
                   Branch ("hs", Trap);
                end if;
                while Scale > 1 and then Scale mod 2 = 0 loop
@@ -6566,21 +6789,40 @@ package body Landin.Backend.RiscV is
                end loop;
                if Scale /= 1 then
                   Immediate ("x30", Pattern (Stride));
-                  Emit ("mul x29, x29, x30");
+                  Emit ("mul x29, " & S (Index) & ", x30");
+                  Index := Unbounded.To_Unbounded_String ("x29");
                end if;
-               Storage_Address (Storage, Field, "x6", Which, Payload, Nested);
+               --  D5041: an address slot held in a register, with nothing
+               --  to add, is the base where it is held.
+               if Held /= 0 and then Held not in Float_Register
+                 and then Plan.Slots (Positive (Storage.Address)).High = 0
+                 and then Which = 0 and then Payload = 0
+                 and then Address_Offset (Storage, Field, Nested) = 0
+               then
+                  Base := Unbounded.To_Unbounded_String
+                    ("x" & Image (Held));
+               else
+                  Storage_Address
+                    (Storage, Field, "x6", Which, Payload, Nested);
+               end if;
+               if Scale = 1 and then Shift > 0
+                 and then not (Shift <= 3 and then (Zba or else Xtheadba))
+               then
+                  Emit ("slli x30, " & S (Index) & ", " & Image (Shift));
+                  Index := Unbounded.To_Unbounded_String ("x30");
+                  Shift := 0;
+               end if;
+               Intended := Into /= "x6";
                if Scale = 1 and then Shift > 0 then
                   Emit (RiscV_Instructions.Indexed_Address
-                    (6, 6, 29, 30, Shift, Width,
-                     Landin.Targets.Levels.Has
-                       (Level, Landin.Targets.Levels.Zba),
-                     Landin.Targets.Levels.Has (Level,
-                       Landin.Targets.Levels.Xtheadba)));
+                    (Reg (Into), Reg (S (Base)), Reg (S (Index)), 30, Shift,
+                     Width, Zba, Xtheadba));
                else
-                  Emit ("add x6, x6, x29");
+                  Emit ("add " & Into & ", " & S (Base) & ", " & S (Index));
                end if;
+               Intended := False;
                if Below'Length > 0 then
-                  Add_Offset ("x6", Path_Offset
+                  Add_Offset (Into, Path_Offset
                     (Element_Shape_Of (Storage, Field, Which, Payload, Nested),
                      Below));
                end if;
@@ -7448,8 +7690,9 @@ package body Landin.Backend.RiscV is
                        and then Landin.IR.Storage_Address_Has_Index
                          (Of_Unit, Item, Value)
                      then
-                        Index_Address (Storage, Field, 0, 0, Nested);
-                        Store_Value (Value, "x6");
+                        Index_Address (Storage, Field, 0, 0, Nested,
+                                       Into => Result_In (Value, "x6"));
+                        Store_Value (Value, Result_In (Value, "x6"));
                      else
                         Storage_Address (Storage, Field, "x5", Nested =>
                           Nested);
@@ -7510,6 +7753,13 @@ package body Landin.Backend.RiscV is
                         Intended := True;
                         Load_Value (Operand (1), Register_Name (Held));
                         Intended := False;
+                     elsif Held = 0 and then Source /= 0
+                       and then Plan.Values (Positive (Operand (1))).High = 0
+                     then
+                        --  D5041: into the slot's cell from the register
+                        --  the value is held in.
+                        Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value),
+                                    "x" & Image (Source));
                      elsif Held = 0 or else Source = 0 then
                         Load_Value (Operand (1));
                         Store_Slot (Landin.IR.Slot_Of (Of_Unit, Item, Value));
@@ -7768,12 +8018,14 @@ package body Landin.Backend.RiscV is
                        (Unbounded.To_String (Reach_Base), Reach_Offset);
                      return;
                   end if;
-                  Load_Value (Operand (1), "x6");
                   if Unaligned_Indirect then
+                     Load_Value (Operand (1), "x6");
                      Byte_Memory (False, Size_Of_Value (Value), "x5", "x6");
                      Store_Value (Value);
                   else
-                     Memory_Load ("x6");
+                     --  D5041: through the register the address is held
+                     --  in.
+                     Memory_Load (Operand_In (Operand (1), "x6"));
                   end if;
                when Landin.IR.Store_Indirect =>
                   if Reached then
@@ -7783,13 +8035,14 @@ package body Landin.Backend.RiscV is
                         Reach_Offset);
                      return;
                   end if;
-                  Load_Value (Operand (1), "x6");
                   if Unaligned_Indirect then
+                     Load_Value (Operand (1), "x6");
                      Load_Value (Operand (2));
                      Byte_Memory
                        (True, Size_Of_Value (Operand (2)), "x5", "x6");
                   else
-                     Memory_Store (Operand (2), "x6");
+                     Memory_Store
+                       (Operand (2), Operand_In (Operand (1), "x6"));
                   end if;
                when Landin.IR.Load_Datum | Landin.IR.Store_Datum =>
                   Datum_Address
@@ -8284,12 +8537,24 @@ package body Landin.Backend.RiscV is
                           | Landin.IR.Multiply | Landin.IR.Wrapping_Multiply
                           | Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
                           | Landin.IR.Bitwise_Xor | Landin.IR.Multiply_High;
+                        --  D5042: a constant an addi makes is read as
+                        --  its immediate; an addition's may be its left.
+                        Literal_Side : constant Natural :=
+                          (if Immediate_Addend (Operand (2)) then 2
+                           elsif Immediate_Addend (Operand (1)) then 1
+                           else 0);
                         Left : constant String :=
-                          (if In_Place
+                          (if Literal_Side = 1
+                           then Operand_In (Operand (2), "x5", Kind (Value))
+                           elsif In_Place
                            then Operand_In (Operand (1), "x5", Kind (Value))
                            else "x5");
                         Right : constant String :=
-                          (if In_Place
+                          (if Literal_Side /= 0
+                           then Trimmed (Landin.Types.Magnitude'Image
+                             (Landin.IR.Number_Of
+                                (Of_Unit, Item, Operand (Literal_Side))))
+                           elsif In_Place
                            then Operand_In (Operand (2), "x6", Kind (Value))
                            else "x6");
                         Into : constant String :=
@@ -8307,6 +8572,7 @@ package body Landin.Backend.RiscV is
                         case Op is
                            when Landin.IR.Add | Landin.IR.Wrapping_Add =>
                               Add_Sub (Into, Left, Right, Subtract => False,
+                                Literal => Literal_Side /= 0,
                                 Flags => Need);
                               if Checked then
                                  Branch ((if Signed then "vs" else "cs"),
@@ -8315,6 +8581,7 @@ package body Landin.Backend.RiscV is
                            when Landin.IR.Subtract |
                              Landin.IR.Wrapping_Subtract =>
                               Add_Sub (Into, Left, Right, Subtract => True,
+                                Literal => Literal_Side /= 0,
                                 Flags => Need);
                               if Checked then
                                  Branch ((if Signed then "vs" else "cc"),
@@ -9218,6 +9485,7 @@ package body Landin.Backend.RiscV is
          end if;
          if Reaching then
             Find_Base_Reaches (Of_Unit, Item, Base_Reach);
+            Find_Addends (Of_Unit, Item, Facts, Options, Addend);
          end if;
          for Index in 1 .. Landin.IR.Value_Count (Of_Unit, Item) loop
             for Which in 1 .. Landin.IR.Operand_Count
@@ -9338,19 +9606,13 @@ package body Landin.Backend.RiscV is
                  (Panic.all, Edge.Reason)));
                Immediate ("x11", Pattern (Edge.Site));
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("unimp");
             else
-               --  D361: the line for this operation, and its length, to
-               --  the routine that writes it and ends the process.
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Edge.Origin, Edge.Reason);
-               begin
-                  Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-                  Immediate ("x11", Pattern (Line'Length));
-                  Emit ("call " & Reporter);
-               end;
+               --  D361 and D5020: the reporter reads this operation's line
+               --  from the record after its call, writes it and ends the
+               --  process.
+               Emit_Report_Call (Edge.Origin, Edge.Reason);
             end if;
-            Emit ("unimp");
          end loop;
          --  D471: a frame or an area that does not fit traps at the
          --  routine's own site, from the frame record: nothing below it
@@ -9364,7 +9626,7 @@ package body Landin.Backend.RiscV is
             Emit ("addi sp, x8, -16");
             if Panic = null or else not Landin.Panics.Calls_Out (Panic.all)
             then
-               null;
+               Emit ("unimp");
             elsif Landin.Panics.Handler (Panic.all) /= Landin.IR.No_Item
             then
                Immediate ("x10", Pattern (Landin.Panics.Code
@@ -9373,18 +9635,12 @@ package body Landin.Backend.RiscV is
                  (Panic.all, Landin.IR.Origin_Of (Of_Unit, Item),
                   Landin.Panics.Stack_Exhausted)));
                Emit ("call " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("unimp");
             else
-               declare
-                  Line : constant String := Landin.Panics.Report
-                    (Panic.all, Landin.IR.Origin_Of (Of_Unit, Item),
-                     Landin.Panics.Stack_Exhausted);
-               begin
-                  Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-                  Immediate ("x11", Pattern (Line'Length));
-                  Emit ("call " & Reporter);
-               end;
+               Emit_Report_Call
+                 (Landin.IR.Origin_Of (Of_Unit, Item),
+                  Landin.Panics.Stack_Exhausted);
             end if;
-            Emit ("unimp");
          end if;
          Put (Hard_Trap & ":");
          Emit ("unimp");
@@ -11337,15 +11593,8 @@ package body Landin.Backend.RiscV is
          elsif Panic /= null
            and then Landin.Panics.Reports_Default (Panic.all)
          then
-            declare
-               Line : constant String := Landin.Panics.Report
-                 (Panic.all, Landin.Provenance.No_Origin,
-                  Landin.Panics.Unreachable);
-            begin
-               Emit ("lla x10, " & Report_Label (Reports.Index_Of (Line)));
-               Immediate ("x11", Pattern (Line'Length));
-               Emit ("call " & Reporter);
-            end;
+            Emit_Report_Call
+              (Landin.Provenance.No_Origin, Landin.Panics.Unreachable);
          end if;
          Emit ("unimp");
          if Debug /= null then
@@ -11364,51 +11613,160 @@ package body Landin.Backend.RiscV is
          Emit (".zero " & Byte_Image (Word));
          Emit (".popsection");
       end if;
-      --  D361's writer: Linux's write system call to descriptor 2, with the
-      --  line's address and length as a call's first two arguments.  It
-      --  keeps a frame record, as every routine here does, and does not
-      --  return: the terminal instruction follows.
-      if Reports.Count > 0 then
+      --  D361's writer, which D5020 calls from every failed check: the
+      --  record after the call, at the return address, says which line,
+      --  and the writer forms it in Buffer_Bytes below its frame record,
+      --  or finds it whole in the table, and asks Linux's write system call
+      --  to put it on descriptor 2.  It keeps a frame record, as every
+      --  routine here does, so a debugger's backtrace names the failed
+      --  check, and does not return: the terminal instruction follows.
+      --  A record is only two-byte aligned, and read by half-words.  Its
+      --  branches are written as they are: they are all within it.
+      if Reports.Used then
          if Pairs then
             raise Compiler_Defect with "firmware writes no default report";
          end if;
-         Emit (".section .text.landin_trap_report,""ax"",@progbits");
-         Emit (".p2align 2");
-         Emit (".type " & Reporter & ", @function");
-         Put (Reporter & ":");
-         if Debug /= null then
-            Emit (".cfi_startproc");
-         end if;
-         Emit ("addi sp, sp, -16");
-         Emit ("sd x8, 0(sp)");
-         Emit ("sd ra, 8(sp)");
-         if Debug /= null then
-            Emit (".cfi_def_cfa_offset 16");
-            Emit (".cfi_offset x8, -16");
-            Emit (".cfi_offset x1, -8");
-         end if;
-         Emit ("addi x8, sp, 16");
-         if Debug /= null then
-            Emit (".cfi_def_cfa x8, 0");
-         end if;
-         Emit ("mv x12, x11");
-         Emit ("mv x11, x10");
-         Emit ("li x10, 2");
-         Emit ("li x17, 64");
-         Emit ("ecall");
-         Emit ("unimp");
-         if Debug /= null then
-            Emit (".cfi_endproc");
-         end if;
-         Platform_Directive (ELF_Spelling.Size_To_Here (Reporter));
-         for Index in 1 .. Reports.Count loop
-            Emit (".section .rodata.str1.1.landin_trap_"
-                  & Trimmed (Positive'Image (Index))
-                  & ",""aMS"",@progbits,1");
-            Put (Report_Label (Index) & ":");
-            Emit (".asciz " & Landin.Backend.Trap_Reports.Quoted
-              (Reports.Text (Index)));
-         end loop;
+         declare
+            HT : constant Character := Character'Val (9);
+            Last : constant String :=
+              Trimmed (Natural'Image (Trap_Reports.Buffer_Bytes));
+
+            --  The entry x12 names, appended at x29.
+            procedure Copy (Name : String);
+            procedure Copy (Name : String) is
+            begin
+               Put (HT & "slli x12, x12, 2");
+               Put (HT & "add x12, x13, x12");
+               Put (HT & "lwu x12, 0(x12)");
+               Put (HT & "add x12, x13, x12");
+               Put (Reporter & "_" & Name & ":");
+               Put (HT & "lbu x14, 0(x12)");
+               Put (HT & "beqz x14, " & Reporter & "_" & Name & "_done");
+               Put (HT & "sb x14, 0(x29)");
+               Put (HT & "addi x12, x12, 1");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "j " & Reporter & "_" & Name);
+               Put (Reporter & "_" & Name & "_done:");
+            end Copy;
+
+            --  A colon and x14 in decimal, appended at x29.
+            procedure Number (Name : String);
+            procedure Number (Name : String) is
+            begin
+               Put (HT & "li x5, 58");
+               Put (HT & "sb x5, 0(x29)");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "addi x6, x28, " & Last);
+               Put (HT & "li x7, 10");
+               Put (Reporter & "_" & Name & ":");
+               Put (HT & "remu x5, x14, x7");
+               Put (HT & "divu x14, x14, x7");
+               Put (HT & "addi x5, x5, 48");
+               Put (HT & "addi x6, x6, -1");
+               Put (HT & "sb x5, 0(x6)");
+               Put (HT & "bnez x14, " & Reporter & "_" & Name);
+               Put (HT & "addi x30, x28, " & Last);
+               Put (Reporter & "_" & Name & "_copy:");
+               Put (HT & "lbu x5, 0(x6)");
+               Put (HT & "sb x5, 0(x29)");
+               Put (HT & "addi x29, x29, 1");
+               Put (HT & "addi x6, x6, 1");
+               Put (HT & "bltu x6, x30, " & Reporter & "_" & Name & "_copy");
+            end Number;
+         begin
+            Emit (".section .text.landin_trap_report,""ax"",@progbits");
+            Emit (".p2align 2");
+            Emit (".type " & Reporter & ", @function");
+            Put (Reporter & ":");
+            if Debug /= null then
+               Emit (".cfi_startproc");
+            end if;
+            Emit ("addi sp, sp, -16");
+            Emit ("sd x8, 0(sp)");
+            Emit ("sd ra, 8(sp)");
+            if Debug /= null then
+               Emit (".cfi_def_cfa_offset 16");
+               Emit (".cfi_offset x8, -16");
+               Emit (".cfi_offset x1, -8");
+            end if;
+            Emit ("addi x8, sp, 16");
+            if Debug /= null then
+               Emit (".cfi_def_cfa x8, 0");
+            end if;
+            Put (HT & "addi sp, sp, -" & Last);
+            Put (HT & "lla x13, " & Report_Table);
+            --  The word in x10, the half-word in x15.
+            Put (HT & "lhu x10, 0(ra)");
+            Put (HT & "lhu x11, 2(ra)");
+            Put (HT & "slli x11, x11, 16");
+            Put (HT & "or x10, x10, x11");
+            Put (HT & "lhu x15, 4(ra)");
+            Put (HT & "slli x11, x10, 52");
+            Put (HT & "bnez x11, " & Reporter & "_formed");
+            --  A line held whole: its entry, and its length up to its NUL.
+            Put (HT & "srli x10, x10, 12");
+            Put (HT & "slli x12, x15, 20");
+            Put (HT & "or x10, x10, x12");
+            Put (HT & "slli x10, x10, 2");
+            Put (HT & "add x10, x13, x10");
+            Put (HT & "lwu x12, 0(x10)");
+            Put (HT & "add x10, x13, x12");
+            Put (HT & "mv x11, x10");
+            Put (Reporter & "_measure:");
+            Put (HT & "lbu x12, 0(x11)");
+            Put (HT & "beqz x12, " & Reporter & "_measured");
+            Put (HT & "addi x11, x11, 1");
+            Put (HT & "j " & Reporter & "_measure");
+            Put (Reporter & "_measured:");
+            Put (HT & "sub x11, x11, x10");
+            Put (HT & "j " & Reporter & "_line");
+            --  FILE:LINE:COLUMN and the kind's ending, formed at sp.
+            Put (Reporter & "_formed:");
+            Put (HT & "mv x28, sp");
+            Put (HT & "mv x29, sp");
+            Put (HT & "slli x12, x15, 51");
+            Put (HT & "srli x12, x12, 51");
+            Copy ("file");
+            Put (HT & "srli x14, x10, 12");
+            Number ("row");
+            Put (HT & "slli x14, x10, 52");
+            Put (HT & "srli x14, x14, 52");
+            Number ("column");
+            Put (HT & "srli x12, x15, 13");
+            Copy ("kind");
+            Put (HT & "mv x10, x28");
+            Put (HT & "sub x11, x29, x28");
+            Put (Reporter & "_line:");
+            Emit ("mv x12, x11");
+            Emit ("mv x11, x10");
+            Emit ("li x10, 2");
+            Emit ("li x17, 64");
+            Emit ("ecall");
+            Emit ("unimp");
+            if Debug /= null then
+               Emit (".cfi_endproc");
+            end if;
+            Platform_Directive (ELF_Spelling.Size_To_Here (Reporter));
+            --  D5020's table: each entry's offset from the table, zero for
+            --  a kind no site names, then the strings, and a final empty
+            --  one.
+            Emit (".section .rodata.landin_trap_table,""a"",@progbits");
+            Emit (".p2align 2");
+            Put (Report_Table & ":");
+            for Index in 0 .. Reports.Count - 1 loop
+               Put (HT & (if Reports.Text (Index) = "" then ".4byte 0"
+                          else ".4byte " & Report_Entry (Index) & "-"
+                            & Report_Table));
+            end loop;
+            for Index in 0 .. Reports.Count - 1 loop
+               if Reports.Text (Index) /= "" then
+                  Put (Report_Entry (Index) & ":");
+                  Put (HT & ".asciz " & Landin.Backend.Trap_Reports.Quoted
+                    (Reports.Text (Index)));
+               end if;
+            end loop;
+            Put (HT & ".byte 0");
+         end;
       end if;
       --  Firmware's debugging is lines, as Cortex-M0's is (D660).
       if Debug /= null and then Pairs then

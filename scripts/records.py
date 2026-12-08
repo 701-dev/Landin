@@ -31,9 +31,12 @@ naming a label another section defines, in the order first reached, so
 a change to code the routine does not reach leaves its digest alone.
 Before hashing, the assembler's local names are renumbered in the order
 they first appear, the numbers refine gives sections are dropped, and a
-trap message's line and column are dropped, so that inserting a routine
-before it, or a line above it in its file, changes nothing; the
-instructions, the constants and what each trap reports remain.
+failed check's line and column are dropped, from the comment that names
+its report line and from the record after its call (D5020), as is the
+number of its file's entry in the image's one table of trap strings,
+which the digest does not follow; so inserting a routine before it, or a
+line above it in its file, changes nothing; the instructions, the
+constants and what each trap reports remain.
 """
 
 import argparse
@@ -65,12 +68,17 @@ STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 #  refine numbers the sections of routines, traps, data and evidence in
 #  the order it emits them; the number says nothing about the code.
 SECTION_NUMBER = re.compile(r'\b(landin_(?:routine|trap|datum|evidence))_\d+\b')
-#  A trap's message names its source position, `file.ldn:LINE:COLUMN:`,
-#  and the instructions that report it pass its length within the next
-#  few lines, which a position's digits change.
+#  A trap's report line names its source position, `file.ldn:LINE:COLUMN:`,
+#  in the comment before the reporter's call (D5020).
 TRAP_POSITION = re.compile(r'(\.ldn):\d+:\d+:')
-ASCIZ = re.compile(r'^\s*\.asciz\s+"((?:[^"\\]|\\.)*)"\s*$')
-LENGTH_WINDOW = 3
+#  The record after the call: LINE*4096+COLUMN, or an entry of the trap
+#  table times 4096 for a line held whole, then FILE+KIND*8192, FILE an
+#  entry of that table.  The numbers say where, not what the code does.
+TRAP_WORD = re.compile(r'^(\s*\.4byte\s+)\d+\*4096(?:\+\d+)?\s*$')
+TRAP_HALF = re.compile(r'^(\s*\.[24]byte\s+)\d+(\+\d+\*8192)\s*$')
+#  The table every report reads holds every file's name the program's
+#  checks name: a routine's digest does not follow it.
+TRAP_TABLE = re.compile(r'landin_trap_table$')
 
 
 class Failure(Exception):
@@ -114,29 +122,18 @@ def names_in(line):
 
 
 class Assembly:
-    """An assembly file parsed once: its preamble, its sections, the
-    section defining each label, and each trap message's length by its
-    label, for the closures of all the routines a record names."""
+    """An assembly file parsed once: its preamble, its sections and the
+    section defining each label, for the closures of all the routines a
+    record names."""
 
     def __init__(self, text):
         self.preamble, self.sections = chunks(text)
         self.defines = {}
-        self.lengths = {}
         for index, section in enumerate(self.sections):
-            labels = []
-            length = None
             for line in section:
                 match = LABEL.match(line)
                 if match:
-                    labels.append(match.group(1))
                     self.defines.setdefault(match.group(1), index)
-                elif length is None:
-                    message = ASCIZ.match(line)
-                    if message and TRAP_POSITION.search(message.group(1)):
-                        length = trap_length(message.group(1))
-            if length is not None:
-                for label in labels:
-                    self.lengths[label] = length
 
 
 def closure(text, symbol):
@@ -153,12 +150,13 @@ def closure(text, symbol):
     while at < len(order):
         for line in sections[order[at]]:
             for name in names_in(line):
+                if TRAP_TABLE.search(name):
+                    continue
                 index = defines.get(name)
                 if index is not None and index not in seen:
                     seen.add(index)
                     order.append(index)
         at += 1
-    lengths = parsed.lengths
     local = {}
 
     def rename(match):
@@ -171,26 +169,15 @@ def closure(text, symbol):
 
     def canonical(line):
         line = TRAP_POSITION.sub(r'\1:', line.rstrip())
+        line = TRAP_WORD.sub(r'\1<site>', line)
+        line = TRAP_HALF.sub(r'\1<file>\2', line)
         line = SECTION_NUMBER.sub(r'\1', line)
         return outside_strings(line, lambda part: NAME.sub(rename, part))
 
     def section_text(lines):
-        pending = []
         for line in lines:
-            if not line.strip():
-                continue
-            #  The window ends at the next label, where other code starts.
-            pending = [] if LABEL.match(line) else [
-                (n, left - 1) for n, left in pending if left > 0]
-            if not LABEL.match(line):
-                pending += [(lengths[name], LENGTH_WINDOW) for name in names_in(line)
-                            if name in lengths]
-            line = canonical(line)
-            for length, _ in pending:
-                line = outside_strings(
-                    line, lambda part, n=length: re.sub(
-                        r'(?<![\w.])([#$]?)%d\b' % n, r'\1<length>', part))
-            yield line
+            if line.strip():
+                yield canonical(line)
 
     out = list(section_text(preamble))
     for index in order:
@@ -208,11 +195,6 @@ def outside_strings(line, change):
         last = literal.end()
     pieces.append(change(line[last:]))
     return ''.join(pieces)
-
-
-def trap_length(message):
-    """The bytes of a trap message as an `.asciz` operand spells it."""
-    return len(message.encode('utf-8').decode('unicode_escape').encode('latin-1'))
 
 
 def digest(text, symbol):

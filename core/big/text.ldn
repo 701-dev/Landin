@@ -4,6 +4,7 @@
 
 import core/big/limbs
 import core/mem
+import core/panic
 import core/text
 
 --  Write the `-` of a negative value at the start of `digits` and say
@@ -61,6 +62,87 @@ signed_digits: (source: []u8) -> (digits: []u8 from source, negative: bool) =
     digits = if negative then source[1..<lenof source] else source end if
 end signed_digits
 
+--- Read nonempty ASCII decimal digits into `into`, the least significant
+--- limb first, and return how many limbs the number takes, high zeros
+--- left out: the limbs of `core/big/limbs`, which `parse_decimal` reads
+--- an integer's magnitude into.  `into` is at least
+--- `limbs.decimal_limbs(lenof digits)` limbs, and its limbs past the count
+--- hold nothing promised.  Refuses an empty slice, a sign and any byte but
+--- a digit with `text.invalid_number`, having written nothing it promises.
+public read_decimal: (into: []mut u32, digits: []u8)
+                     -> (count: usize) ! text.invalid_number =
+    panic.require(lenof into >= limbs.decimal_limbs(lenof digits))
+    fail text.invalid_number when lenof digits == 0
+    for byte in digits do
+        fail text.invalid_number when byte < u8('0') or byte > u8('9')
+    end for
+    count = 0
+    mut at: usize = 0
+    --  The first chunk is what is left over above whole nines.
+    mut take: usize = lenof digits % 9
+    if take == 0 then take = 9 end if
+    while at < lenof digits do
+        mut chunk: u32 = 0
+        mut scale: u32 = 1
+        for byte in digits[at..<at + take] do
+            chunk = chunk * 10 + u32(byte - u8('0'))
+            scale = scale * 10
+        end for
+        high: u32 = limbs.multiply_limb(into[0..<count], into[0..<count],
+                                        scale)
+        if high <> 0 then
+            into[count] = high
+            inc count
+        end if
+        carry: u32 = limbs.add_limb(into[0..<count], into[0..<count],
+                                    chunk)
+        if carry <> 0 then
+            into[count] = carry
+            inc count
+        end if
+        at = at + take
+        take = 9
+    end while
+end read_decimal
+
+--- Read nonempty ASCII hexadecimal digits, of either case, into `into`,
+--- as `read_decimal` reads decimal ones: `into` is at least
+--- `limbs.hex_limbs(lenof digits)` limbs, and anything but a hexadecimal
+--- digit is `text.invalid_number`.
+public read_hex: (into: []mut u32, digits: []u8)
+                 -> (count: usize) ! text.invalid_number =
+    panic.require(lenof into >= limbs.hex_limbs(lenof digits))
+    fail text.invalid_number when lenof digits == 0
+    for byte in digits do
+        fail text.invalid_number when hex_value(byte) > 15
+    end for
+    mut length: usize = 0
+    mut at: usize = lenof digits
+    while at > 0 do
+        start: usize = if at >= 8 then at - 8 else 0 end if
+        mut limb: u32 = 0
+        for byte in digits[start..<at] do
+            limb = (limb << 4) | hex_value(byte)
+        end for
+        into[length] = limb
+        inc length
+        at = start
+    end while
+    count = limbs.significant(into[0..<length])
+end read_hex
+
+--  A hexadecimal digit's value, or 16 for any other byte.
+hex_value: (byte: u8) -> (value: u32) =
+    value = 16
+    if byte >= u8('0') and byte <= u8('9') then
+        value = u32(byte - u8('0'))
+    elsif byte >= u8('a') and byte <= u8('f') then
+        value = u32(byte - u8('a')) + 10
+    elsif byte >= u8('A') and byte <= u8('F') then
+        value = u32(byte - u8('A')) + 10
+    end if
+end hex_value
+
 --- Make `into` the integer an optional `-` and nonempty ASCII decimal
 --- digits spell, of any length, leading zeros allowed: what
 --- `append_decimal` writes.  Anything else, a `+` or a space among it, is
@@ -72,7 +154,7 @@ public parse_decimal: (provider: type is mem.allocator, inout into: integer,
     mut fresh := new()
     undo release(fresh, memory)
     try reserve(fresh, memory, limbs.decimal_limbs(lenof digits))
-    count: usize = try limbs.read_decimal(fresh.limbs, digits)
+    count: usize = try read_decimal(fresh.limbs, digits)
     settle(fresh, count, negative)
     replace(into, memory, fresh)
 end parse_decimal
@@ -87,7 +169,7 @@ public parse_hex: (provider: type is mem.allocator, inout into: integer,
     mut fresh := new()
     undo release(fresh, memory)
     try reserve(fresh, memory, limbs.hex_limbs(lenof digits))
-    count: usize = try limbs.read_hex(fresh.limbs, digits)
+    count: usize = try read_hex(fresh.limbs, digits)
     settle(fresh, count, negative)
     replace(into, memory, fresh)
 end parse_hex

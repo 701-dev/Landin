@@ -765,6 +765,7 @@ negative/library-module-moved | linux-x86-64
 negative/library-module-prefix-names-its-import | linux-x86-64
 negative/library-name-removed-by-hand | linux-x86-64
 negative/library-name-removed-field | linux-x86-64
+negative/library-name-removed-limbs-readers | linux-x86-64
 negative/library-name-removed-moves | linux-x86-64
 negative/library-name-removed-renames | linux-x86-64
 negative/library-name-removed-reorders | linux-x86-64

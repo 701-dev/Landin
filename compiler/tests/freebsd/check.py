@@ -656,6 +656,19 @@ class Lane:
             (self.bundle / (label + '.lldb')).write_text('\n'.join(commands) + '\n')
             results.append({'label': label, 'switch_instructions': count,
                             'executable_sha256': sha(executable)})
+        #  The trap's session (D5020): a failed check's backtrace names its
+        #  line in the frame above the default report's writer.
+        for optimize, specialize in PROFILES:
+            label = 'trap-' + optimize + '-' + specialize
+            executable = self.bundle / label
+            self.command([self.args.refine.resolve(), 'compile', '--target=' + self.target,
+                          '--toolchain=' + str(self.driver), '--debug=full', '--emit=exe',
+                          '--optimize=' + optimize, '--specialize=' + specialize,
+                          '--root=' + str(ROOT), lldb_batch.TRAP_SOURCE, '-o', executable],
+                         label + '-build')
+            commands = lldb_batch.trap_commands()
+            (self.bundle / (label + '.lldb')).write_text('\n'.join(commands) + '\n')
+            results.append({'label': label, 'trap': True, 'executable_sha256': sha(executable)})
         #  The DAP session (D1523): `refine dap` on this host, with LLDB's
         #  adapter attached to lldb-server in the guest.  Its source table
         #  stays here, beside the image, where the adapter reads it.
@@ -687,6 +700,8 @@ class Lane:
                     self.dap_session(guest, result)
                 elif 'switch_instructions' in result:
                     self.switch_session(guest, result)
+                elif result.get('trap'):
+                    self.trap_session(guest, result)
                 else:
                     self.source_session(guest, result)
             except OUTCOME_ERRORS as error:
@@ -778,6 +793,20 @@ class Lane:
             guest.run('pkill -x lldb-server; rm -f ' + shlex.quote(str(executable)) + '; true',
                       timeout=60)
         print(self.target + ': the DAP session through refine dap passed', flush=True)
+        result['status'] = 'passed'
+
+    def trap_session(self, guest, result):
+        """The backtrace from a failed check's trap (D5020)."""
+        label = result['label']
+        completed = guest.run('cd ' + shlex.quote(str(self.source_root)) + '; lldb --batch -s '
+                              + shlex.quote(str(self.remote_bundle / (label + '.lldb'))) + ' '
+                              + shlex.quote(str(self.remote_bundle / label)) + ' </dev/null',
+                              timeout=300)
+        text = (completed.stdout + completed.stderr).decode(errors='replace')
+        (self.output / (label + '-session.log')).write_text(text)
+        require(completed.returncode == 0, label + ': LLDB failed\n' + text[-4000:])
+        lldb_batch.check_trap(text, label)
+        print(self.target + ': ' + label + ' the backtrace from a failed check passed', flush=True)
         result['status'] = 'passed'
 
     def source_session(self, guest, result):

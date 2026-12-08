@@ -10572,9 +10572,10 @@ package body Landin.Tests.Backend_Suite is
                         Name & ": all six accesses are made from " & Base);
                      declare
                         Copies : Boolean := False;
-                        --  From the move that gives Base the address on.
+                        --  From the instruction that gives Base the
+                        --  address on: D5041 forms it there.
                         Formed : constant Natural :=
-                          Index (Routine, HT & "mv " & Base & ", x6" & LF);
+                          Index (Routine, HT & "add " & Base & ", ");
                         At_Line : Natural :=
                           (if Formed = 0 then 0
                            else Ada.Strings.Fixed.Index
@@ -10611,6 +10612,144 @@ package body Landin.Tests.Backend_Suite is
          end;
       end;
    end RISCV_Address_Slots_Hold_Their_Register;
+
+   --  D5040, D5041 and D5042: a swap of two byte elements at size and
+   --  speed forms each element's address once, in the register its
+   --  accesses read it through, loads each byte into the register it is
+   --  kept in without extending it again, stores each from there, and
+   --  steps its indices by immediates: no copy, no shift and no
+   --  constant but the bound inside the loop.
+   procedure RISCV_Reaches_An_Element_From_Its_Address
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Reaches_An_Element_From_Its_Address
+     (Item : in out Landin.Testing.Context)
+   is
+      use type Landin.Optimization.Objective;
+      Source : constant String :=
+        "reverse_prefix: (inout values: [16]u8, count: usize) -> none ="
+        & LF
+        & "    mut left: usize = 0" & LF
+        & "    mut right: usize = count" & LF
+        & "    while left < right do" & LF
+        & "        saved: u8 = values[left]" & LF
+        & "        values[left] = values[right]" & LF
+        & "        values[right] = saved" & LF
+        & "        inc left" & LF
+        & "        dec right" & LF
+        & "    end while" & LF
+        & "end reverse_prefix" & LF
+        & "mut order: [16]u8 = zeroed" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    reverse_prefix(order, 3)" & LF
+        & "    reverse_prefix(order, 5)" & LF
+        & "    code = i32(order[0])" & LF
+        & "end main" & LF;
+   begin
+      for Objective in Landin.Optimization.Size .. Landin.Optimization.Speed
+      loop
+         declare
+            Facts : constant Landin.Targets.Target_Facts :=
+              Landin.Targets.Linux_RV64;
+            Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+            Ran : Natural;
+            Report : Landin.Build_Reports.Report;
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Name : constant String :=
+              "RV64 " & Landin.Optimization.Spelling (Objective);
+         begin
+            Lower (Work, Source, Ran);
+            Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+            if not Landin.Stages.Failed (Work) then
+               Landin.IR.Pipeline.Run_On_Verified
+                 (Landin.Stages.Code (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Report);
+               Landin.Backend.RiscV.Emit
+                 (Landin.Stages.Code (Work).all,
+                  Landin.Stages.Meanings (Work).all,
+                  Landin.Stages.Identities (Work).all, Facts,
+                  (Objective, Landin.Optimization.Off), Assembly, Report,
+                  Level => Landin.Targets.Levels.Default_Level (Facts));
+               declare
+                  Text : constant String :=
+                    Ada.Strings.Unbounded.To_String (Assembly);
+                  Starts : constant Natural :=
+                    Index (Text, LF & "reverse_prefix:");
+                  Head : constant Natural :=
+                    (if Starts = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, HT & "bgeu ", Starts));
+                  Foot : constant Natural :=
+                    (if Head = 0 then 0
+                     else Ada.Strings.Fixed.Index
+                       (Text, HT & "bltu ", Head));
+                  Loop_Text : constant String :=
+                    (if Foot = 0 then "" else Text (Head .. Foot));
+                  function Count (Pattern : String) return Natural is
+                    (Ada.Strings.Fixed.Count (Loop_Text, Pattern));
+               begin
+                  Landin.Testing.Check
+                    (Item, Loop_Text /= "", Name & ": the swap loop is found");
+                  Landin.Testing.Check_Equal
+                    (Item, Count (HT & "add "), 2,
+                     Name & ": each element's address is formed once");
+                  Landin.Testing.Check_Equal
+                    (Item, Count (HT & "lbu "), 2,
+                     Name & ": each byte is loaded once");
+                  --  At size the source variable keeps its home, and a
+                  --  step is copied into its slot (D2307 is speed's).
+                  if Objective = Landin.Optimization.Speed then
+                     Landin.Testing.Check_Equal
+                       (Item, Count (HT & "sb "), 2,
+                        Name & ": each byte is stored once");
+                     Landin.Testing.Check_Equal
+                       (Item, Count (HT & "mv "), 0,
+                        Name & ": nothing is copied");
+                  else
+                     Landin.Testing.Check_Equal
+                       (Item, Count (HT & "mv x5"), 0,
+                        Name & ": nothing passes through x5");
+                  end if;
+                  Landin.Testing.Check_Equal
+                    (Item, Count (HT & "slli ") + Count (HT & "srli "), 0,
+                     Name & ": no loaded byte is extended again");
+                  Landin.Testing.Check_Equal
+                    (Item, Count (HT & "li "), 1,
+                     Name & ": only the second bound is made");
+                  Landin.Testing.Check
+                    (Item, Count (", 1" & LF) = 1
+                       and then Count (", -1" & LF) = 1,
+                     Name & ": the indices step by immediates");
+                  --  Each access reads through the register its address
+                  --  was formed in.
+                  declare
+                     At_Line : Natural :=
+                       Ada.Strings.Fixed.Index (Loop_Text, HT & "add ");
+                  begin
+                     while At_Line /= 0 loop
+                        declare
+                           Comma : constant Natural :=
+                             Ada.Strings.Fixed.Index
+                               (Loop_Text, ",", At_Line);
+                           Base : constant String :=
+                             Loop_Text (At_Line + 5 .. Comma - 1);
+                        begin
+                           Landin.Testing.Check_Equal
+                             (Item,
+                              Ada.Strings.Fixed.Count
+                                (Loop_Text, "0(" & Base & ")"),
+                              2,
+                              Name & ": two accesses read through " & Base);
+                           At_Line := Ada.Strings.Fixed.Index
+                             (Loop_Text, HT & "add ", Comma);
+                        end;
+                     end loop;
+                  end;
+               end;
+            end if;
+         end;
+      end loop;
+   end RISCV_Reaches_An_Element_From_Its_Address;
 
    --  D2307: at speed RISC-V makes a value whose last use stores it
    --  into a slot held in a register in that register, so a loop's body
@@ -12683,6 +12822,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V address slots hold their register",
          RISCV_Address_Slots_Hold_Their_Register'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V reaches an element from its address",
+         RISCV_Reaches_An_Element_From_Its_Address'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V holds floats in float registers",
          RISCV_Holds_Floats_In_Float_Registers'Access);

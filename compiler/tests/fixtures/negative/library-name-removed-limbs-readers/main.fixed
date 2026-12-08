@@ -1,0 +1,22 @@
+--  D5061: `limbs.read_decimal` and `limbs.read_hex` moved up to
+--  `core/big`, so that `core/big/limbs` imports no `core/text`; each old
+--  name is refused naming its new one, and the fix imports `core/big`,
+--  which this file did not, and writes that name.
+import core/big/limbs
+import core/text
+import core/big
+
+mut number: [4]u32 = zeroed
+decimal: []u8 = "4294967296"
+hex: []u8 = "1f"
+
+public main: () -> (code: i32) =
+    code = 0
+    count: usize = big.read_decimal(number[0..<4], decimal)
+                   else (problem)
+        code = if problem == text.invalid_number then 1 else 2 end if
+        return
+    end
+    back: usize = (big.read_hex(number[0..<4], hex) else 3)
+    code = i32(count + back)
+end main

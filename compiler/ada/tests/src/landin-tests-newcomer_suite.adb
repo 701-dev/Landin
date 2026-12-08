@@ -634,6 +634,80 @@ package body Landin.Tests.Newcomer_Suite is
      & "    code = i32(at(4))" & LF
      & "end main" & LF;
 
+   --  D5020 on arm64: a failed check's comment and record separate no
+   --  branch-reach region, so each check branches to its report site
+   --  directly, never by an unconditional `b` round a skipped one.
+   procedure Report_Sites_Are_Reached_Directly
+     (Item : in out Landin.Testing.Context);
+
+   procedure Report_Sites_Are_Reached_Directly
+     (Item : in out Landin.Testing.Context)
+   is
+      HT : constant Character := Character'Val (9);
+      NL : constant Character := Character'Val (10);
+      Source : constant String :=
+        "mut words: [4]u32" & NL
+        & "mut more: [8]u32" & NL
+        & "pick: (i: usize, j: usize, k: usize) -> (r: u32) =" & NL
+        & "    r = words[i] + more[j] + words[k]" & NL
+        & "end pick" & NL
+        & "public main: () -> (code: i32) =" & NL
+        & "    code = i32(pick(1, 2, 3))" & NL
+        & "end main" & NL;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Result : Landin.Driver.Outcome;
+      Sites : Natural := 0;
+      Far : Unbounded.Unbounded_String;
+   begin
+      Host.Add_File ("main.ldn", Source);
+      Result := Run
+        (["--target=linux-arm64", "--link=libc", "--optimize=speed",
+          "main.ldn", "--emit=asm", "-o", "out.s"], Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, Landin.Driver.Status_Success,
+         "the program emits: " & Report (Result));
+      declare
+         Text : constant String := Host.Written ("out.s");
+         Call : constant String := HT & "bl .Llandin_trap_report" & NL;
+         At_Call : Natural := Ada.Strings.Fixed.Index (Text, Call);
+      begin
+         while At_Call > 0 loop
+            declare
+               --  The site's label: the last line before the call that
+               --  ends with a colon.
+               Last : Natural := At_Call - 1;
+               First : Natural;
+            begin
+               while Last > Text'First
+                 and then not (Text (Last) = ':'
+                               and then Text (Last + 1) = NL)
+               loop
+                  Last := Last - 1;
+               end loop;
+               First := Last;
+               while First > Text'First and then Text (First - 1) /= NL loop
+                  First := First - 1;
+               end loop;
+               Sites := Sites + 1;
+               if Contains
+                 (Text, HT & "b " & Text (First .. Last - 1) & NL)
+               then
+                  Unbounded.Append (Far, " " & Text (First .. Last - 1));
+               end if;
+            end;
+            At_Call := Ada.Strings.Fixed.Index
+              (Text, Call, At_Call + Call'Length);
+         end loop;
+      end;
+      Landin.Testing.Check
+        (Item, Sites >= 3, "every index has a report site");
+      Landin.Testing.Check
+        (Item, Unbounded.Length (Far) = 0,
+         "each check branches to its site directly:"
+         & Unbounded.To_String (Far));
+   end Report_Sites_Are_Reached_Directly;
+
    procedure A_Trap_Names_Its_Site (Item : in out Landin.Testing.Context);
 
    procedure A_Trap_Names_Its_Site (Item : in out Landin.Testing.Context) is
@@ -661,10 +735,16 @@ package body Landin.Tests.Newcomer_Suite is
               (Item, Result.Status, Landin.Driver.Status_Success,
                Level & " emits: " & Report (Result));
             --  The library's file by its module path, wherever the
-            --  library is, at the indexing's own line and column.
+            --  library is, at the indexing's own line and column: D5020's
+            --  record after the reporter's call, the file's name and the
+            --  kind's ending in its table, and the line as a comment.
             Landin.Testing.Check
-              (Item, Contains (Text, ".asciz ""core/t/t.ldn:3:9: trap:"
-                               & " out_of_range\012""")
+              (Item, Contains (Text, ".asciz ""core/t/t.ldn""")
+                 and then Contains
+                   (Text, ".asciz "": trap: out_of_range\012""")
+                 and then Contains (Text, ".4byte 3*4096+9")
+                 and then Contains
+                   (Text, "# core/t/t.ldn:3:9: trap: out_of_range")
                  and then Contains (Text, "landin_trap_report"),
                Level & ": the report names the library file and its site");
          end;
@@ -690,8 +770,8 @@ package body Landin.Tests.Newcomer_Suite is
          Landin.Testing.Check
            (Item, Near.Status = Landin.Driver.Status_Success
               and then Far.Status = Landin.Driver.Status_Success
-              and then Contains
-                (Text, ".asciz ""main.ldn:4:9: trap: out_of_range\012""")
+              and then Contains (Text, ".asciz ""main.ldn""")
+              and then Contains (Text, ".4byte 4*4096+9")
               and then not Contains (Text, "app/main.ldn"),
             "the report names the entry file by its own name: "
             & Report (Near) & Report (Far));
@@ -863,6 +943,9 @@ package body Landin.Tests.Newcomer_Suite is
       Landin.Testing.Register
         (Into, "driver", "a trap names its site",
          A_Trap_Names_Its_Site'Access);
+      Landin.Testing.Register
+        (Into, "driver", "report sites are reached directly",
+         Report_Sites_Are_Reached_Directly'Access);
       Landin.Testing.Register
         (Into, "driver", "a library found nowhere says where it looked",
          A_Library_Found_Nowhere_Says_Where_It_Looked'Access);

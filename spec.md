@@ -23752,6 +23752,8 @@ a conditional move`.
 
 ### D361 — A hosted trap with no handler says what and where before it ends
 
+**Partly superseded.** The line, its text, where it is written, the one write and the routine's frame record stand. How a failed check reaches the routine, its third paragraph's string a distinct line and the address and length a check passes, is superseded by D5020: a check now calls the routine with a record of its site after the call. What follows is history.
+
 **The tour said** at [1960] that a trap stops at its operation and that how
 the surrounding system reports it is not program behaviour, and D232 gave a
 program with no `panic_handler` the bare terminal instruction. On a hosted
@@ -23821,6 +23823,76 @@ runs on a stock Ubuntu, `compiler/tests/test_determinism.py`, whose
 equivalent closures spell each source path two ways, and the stripped-image
 check the GDB and LLDB sessions share, `deployed_source_names` in
 `compiler/tests/debugging/check.py`.
+
+### D5020 — A failed check's report is a call and a six-byte record
+
+**The tour said** nothing. D361 decided the line a hosted trap with no
+handler writes; how a check reaches the routine that writes it was D361's
+implementation. Each check loaded its line's address and length and called
+the routine, 19 bytes of code on x86-64 and 20 on arm64 and RV64, and each
+distinct line was a string of its own. In fannkuch-redux at `size` on
+x86-64, 335 such sites were 19% of `.text` and their 316 lines 94% of
+`.rodata`.
+
+**Chosen:** a failed check calls the routine, and six bytes follow the call:
+a 32-bit word, LINE × 4096 + COLUMN, and a 16-bit half-word,
+FILE + KIND × 8192. FILE is an entry of the image's one table of strings, which holds the
+kinds' endings, `: trap: KIND` and a newline, in its first five entries,
+each file's name once after them, and an empty string to close it. arm64
+keeps its instructions word-aligned, so its half-word is a word. The routine
+reads the record at its return address, forms
+`FILE:LINE:COLUMN: trap: KIND` in 128 bytes of the stack it runs on, and
+writes it with one call as before, so the line is D361's, byte for byte. A
+site whose line or column does not fit its field, whose file's name is
+longer than 72 bytes, or which has no source has its whole line in the table
+instead, with a record whose column is zero: the record's other bits name
+that entry, and the routine writes the line from the table. So every check
+has a record and nothing is refused. The routine never returns, so nothing
+follows the record. Its own terminal instruction is the trap, as before.
+
+Every hosted target takes the record: Linux, Darwin, FreeBSD and Windows on
+x86-64 and arm64, and Linux on RV64. Firmware keeps D232's instruction. The
+routine keeps a frame record on every system. Before this decision x86-64's
+Linux routine kept none, so an LLDB that unwinds by the frame pointer from a
+routine with no symbol named the failed check's caller where the check's own
+frame belonged. The call's return address lies inside the check's routine,
+on the check's line, so GDB's and LLDB's backtraces name the check's frame
+and line, an inlined copy's included. The panic map and a selected handler's
+`(kind, site)` are unchanged. The report's figure in the depth report grows
+by the 128 bytes, to 144 bytes on x86-64 Linux, arm64 and RV64 and 152 on
+x86-64 off Linux (D472, D474). Assembly written with `--keep-asm` keeps the
+line as a comment before each call, so the records can be read. On arm64 the
+comment and the record are known to the emitter's branch reach: a record's
+word is four bytes and a comment none, so a check's conditional branch
+still reaches its report site directly. The first emission counted each as
+an unknown line that ends a reach region, so every check after a routine's
+first report site branched round a `b`, and fannkuch-redux and regex-redux
+ran 7% to 13% slower at `speed` on the arm64 timing runner.
+
+Measured with `measure.py size` over the seventeen hosted workloads at
+`size/auto`, against the base's baselines: `.text` and `.rodata` together
+are 27.0% smaller on Linux x86-64, 27.6% on arm64, 24.4% on RV64, 26.7% on
+Windows x86-64 and 27.6% on Windows arm64. `.text` alone is 5.9%, 6.4%,
+6.1%, 5.8% and 6.5% smaller, and `.rodata` 78% to 83% smaller. No
+workload's `.text` or `.rodata` grew at any of the nine profiles on any of
+these targets.
+
+**The alternatives:** a 32-bit offset after the call to the line's own
+string, which the round's measurement took 7.7% of x86-64's `.text` with,
+since an offset is shorter than a record, but which keeps every line's
+string; a word after the call indexing a table of records, which costs
+more wherever the sites differ, as they nearly always do; passing D232's
+site and decoding it at run time, which needs every source's line table in
+the image (D361); and writing the line in pieces with no buffer, which two
+threads trapping at once interleave (D361).
+
+**Pinned by** the thirteen runtime fixtures with `trap_report:`, on every
+hosted target at every profile they run; the `driver` case `a trap names
+its site`; the GDB lane's trap stage in `compiler/tests/debugging/check.py`
+and the LLDB trap session `lldb_batch.trap_commands` that `lldb_linux.py`
+and FreeBSD's lane run; `scripts/tests/test_records.py`, whose digest drops
+a record's position; `deployed_source_names`, which reads the table as
+report text; and `measure.py size`'s baselines.
 
 ### D365 — `--emit=ir` writes the IR the backend receives
 
@@ -25730,7 +25802,8 @@ RV32 keeps RV64's 768 (D675), and a Cortex-M profile with a float unit adds
 72 bytes each for the extended exception frame and the larger switch frame
 (D620), 528 in all.
 
-The default report needs 8 to 24 bytes of that. What is left is sized from
+The default report needs 144 to 152 bytes of that, since D5020 forms its
+line on the stack it runs on; it needed 8 to 24 before. What is left is sized from
 the depth report's `trap` figure, which counts a handler's frame twice
 (D467), for the corpus's selected handlers that run on an overflowed
 stack, at every profile: those of `runtime/stack-exhausted-reaches-the-handler`
@@ -25798,11 +25871,11 @@ and the server decide it from the frames the backend would emit (D572),
 and a handler that fits at one profile may not at another. A program that
 prepares no stack is not refused, however large its handler: no fibre can
 exist there, and its handler runs on the stack the program started on. A
-program that selects no handler is never refused: D361's report takes 8 to
-24 bytes and Cortex-M0's trap instruction none beyond D461's exception
-frame, which the figure before the handler holds, so the default fits every
-margin with at least 464 bytes to spare on the hosted targets and 196 on
-Cortex-M0. Off Linux the default report calls the C library's `write`,
+program that selects no handler is never refused: D361's report takes 144
+to 152 bytes since D5020 and Cortex-M0's trap instruction none beyond D461's
+exception frame, which the figure before the handler holds, so the default
+fits every margin with at least 336 bytes to spare on the hosted targets and
+196 on Cortex-M0. Off Linux the default report calls the C library's `write`,
 whose stack the compiler does not know, on a stack of its own (D491), so
 the margin pays only its frame. The handlers of
 `runtime/stack-exhausted-reaches-the-handler` and
@@ -29311,6 +29384,88 @@ measured need.
 
 **Pinned by** the RV32 lanes' corpus, the RV64 fixtures under QEMU and
 `compiler/tests/measure/baselines/`.
+
+### D5040 — RISC-V reaches an element from its address
+
+**The tour said** nothing. D2573 let x86-64 and arm64 read an element
+through the memory operand its address would have been formed from.
+RISC-V has no register plus register address, so it formed
+`values[left]`'s address in x6, copied it into its value's register and
+into each compiler temporary carrying it, and copied it into x6 again
+before each access: fannkuch-redux's swap loop, `reverse_prefix` copied
+into `fannkuch`, spent 33 RV64 instructions a round where 12 do.
+
+**Chosen:** at size and speed, an element address of an array or a slice
+whose accesses `Landin.Backend.Reach_Of` finds as D2573 takes them, with
+no assembly block before the last of them, is formed once, and each
+access reads or writes at offset zero from the register the address is
+held in, or from x6 loaded from its home; the temporaries' stores and
+loads move nothing. Both placements, the homes every routine is first
+emitted with and the registers after them, keep the address live
+through its last access. A value the text never makes, such a carrier,
+one of D4097's or a constant D5042 folds, is given neither a register
+nor a home. Every bounds check stays where the address is formed.
+
+**The alternatives:** forming the address again at each access, an `add`
+where one load or store serves; and Zba's and XTheadBa's shifted
+additions, which form an address in one instruction but still form it
+at each access, and which the baseline `rv64gc` lacks.
+
+**Pinned by** `backend/RISC-V reaches an element from its address` at
+size and speed, and the RV64 and RV32 baselines under
+`compiler/tests/measure/baselines/`.
+
+### D5041 — RISC-V reads and writes a held value where it is held
+
+**The tour said** nothing. RISC-V selection loaded every result into x5
+and moved it to the register it is held in, extending a byte, halfword
+or word again with `slli` and `srli` although `lbu`, `lhu` and `lwu` had
+zero-extended it, the case D2654 removed on x86-64. An indirect access
+copied its held address into x6 and a store its held value into x5; an
+element's address copied a held index into x29 and an address slot's
+held base into x6 and was formed in x6 before it was moved to its
+register; and a value stored into a slot kept in its frame cell went
+through x5.
+
+**Chosen:** a load is made in the register its result is held in, which
+it leaves zero-extended, with nothing after it; one made in x5 is not
+extended again where it goes. An indirect access reads its address, and
+a store its value, in the registers they are held in. An element's
+address reads a held index, and an address slot held in a register with
+nothing to add, where they are held, and is formed in the register it is
+held in; a stride of two, four or eight still takes Zba's or XTheadBa's
+one instruction where the level has it. A value stored into a slot's
+frame cell is stored from the register it is held in. `none`, where
+nothing is held, emits what it did.
+
+**The alternatives:** tracking which registers hold zero-extended values
+across operations, which D2249 left until a measurement asked; every
+load already leaves its result zero-extended, which is all this needs.
+
+**Pinned by** `backend/RISC-V reaches an element from its address`,
+`backend/RISC-V address slots hold their register` and the baselines
+under `compiler/tests/measure/baselines/`.
+
+### D5042 — RISC-V adds a small constant as an immediate
+
+**The tour said** nothing. RISC-V made each constant in a register of
+its own where it was defined, so `inc left` was `li x10, 1` and `add`,
+and the constant held a register from its definition to the addition.
+
+**Chosen:** at size and speed, an integer constant, not negated and at
+most 2047, whose one use is an addition or subtraction no wider than a
+register that checks nothing, a wrapping one or one the checker proved,
+is that operation's `addi` immediate, negated for a subtraction; an
+addition takes it on either side. The constant is made nowhere else and
+holds no location.
+
+**The alternatives:** D1767's rule on Cortex-M, every constant made where
+an operation reads it, which would move every comparison and call on
+RISC-V for a gain no measurement has asked for; and the checked sums,
+whose carry and overflow tests read both operands in registers.
+
+**Pinned by** `backend/RISC-V reaches an element from its address` and
+the baselines under `compiler/tests/measure/baselines/`.
 
 ### D4460 — A copy or a clear moves by the alignment of the part it reaches
 
@@ -51027,6 +51182,30 @@ became `negative/library-words-removed`. The rest stands.
 
 **Pinned by** `negative/strings-modules-moved`, where an import of each of the four old paths and a submodule's is refused naming its new one and the fix writes each; `scripts/tests/test_library_roots.py`, which reads the fifth row; `check.py`'s check that no `core` module imports a subject namespace; and each generator's `--check` against its pinned input.
 
+### D5060 — No `core` module is in an import cycle or reaches half of `core`
+
+**From** D4238, D4280, and the maintainer's choice of 2026-12-07 between refusing cycles and the reach, the reach alone, or no check.
+
+**The discrepancy:** The R24 phase's rule is that everything may import a `core` module and no `core` module imports everything else, and its gate asks that a check hold it. Only D4340's check held anything: that no `core` module imports a subject namespace. `core/failure`, the hub D4280 removed, would have passed it, since it was in no cycle and imported no subject; its imports, followed, reached nearly the whole of `core`. Mutual imports are legal, so whether a cycle among `core` modules breaks the rule was a choice about the rule, and the one cycle, `core/text` with `core/big/limbs`, was its test.
+
+**Chosen:** `check.py` refuses an import cycle among the modules of `core`, a submodule such as `core/big/limbs` being a module of its own, at the import that closes it, naming the modules it runs through; and a `core` module whose imports, every one followed, reach half of `core`'s modules or more, at the import that takes its reach to that bound, naming the count. The reach counts the other modules a module's imports reach, and the bound is half of all of `core`'s, rounded up: with 32 modules, a module may reach 15 others, and the largest reach when the check was added was `core/io/fake`'s, 12. The one cycle is broken by D5061.
+
+**The alternatives:** refusing only the reach, leaving the cycle as legal mutual imports, which the maintainer declined as the bottom importing upwards that the phase set out to remove; and no check, reading the gate as met by D4280, which the gate's words do not allow.
+
+**Pinned by** `check.py`'s `check_core_reaches_no_rest` on the tree, and the controls `CoreReachesNoRest` in `scripts/tests/test_check_controls.py`, which pass layered modules and refuse a cycle and a reach of half of `core`, each named where it is written.
+
+### D5061 — The readers of digits into limbs are `core/big`'s
+
+**From** D5060, D2129 and D4239.
+
+**The discrepancy:** `core/text` imports `core/big/limbs` to read and write floats and decimals exactly, and `core/big/limbs` imported `core/text` for one thing: `limbs.read_decimal` and `limbs.read_hex` fail with `text.invalid_number`. That made the one cycle among `core` modules, which D5060 refuses.
+
+**Chosen:** the two readers move up into `core/big`, beside `big.parse_decimal` and `big.parse_hex`, which call them, as `big.read_decimal` and `big.read_hex`, unchanged: they read into limbs of `core/big/limbs` the caller supplies, allocate nothing and fail `text.invalid_number`. `limbs.decimal_limbs` and `limbs.hex_limbs`, the lengths they need, stay with the limbs, which import no `core/text`. Each old name is a row of D2129's table, so `limbs.read_decimal` is refused with L0696 naming `big.read_decimal`, and `refine fix` writes the new name and imports `core/big` where the file does not.
+
+**The alternatives:** a failure atom of `core/big/limbs`' own, which would give one failure two atoms for a caller to name; and moving the readers into `core/text`, which holds no limb arithmetic and would make the text module the one place a firmware program reads a big number from.
+
+**Pinned by** `negative/library-name-removed-limbs-readers`, where both old names are refused naming their new ones and the fix writes both; and `runtime/big-limbs`, which reads every number of its table back through `big.read_decimal` and `big.read_hex` and checks their refusals, on the hosted targets and the Cortex-M and RV32 corpus lanes.
+
 ### D1954 — A library routine's parameters come subject first, then capabilities, then inputs
 
 **The tour said** nothing; R13's conventions (D268-D271) fix parameter names but no order, and "subject first" appears only in D945.
@@ -51397,6 +51576,16 @@ stands.
 **The alternatives:** Jebelean's or Möller's condition on a double-limb window, which decides as many steps with one quotient a step but whose bounds are harder to state and check; a 32-bit window with i64 cofactors, which decides half as many bits a round; and the half-GCD now. All were declined.
 
 **Pinned by** `runtime/big-integer-gcd`, whose records of three to eight limbs with common factors of one to three, consecutive Fibonacci numbers and a value and its multiple each take several rounds, and which fails when the quotient test or the cofactors' signs are broken; and `runtime/big-rational`, whose lowest terms are the gcd's.
+
+### D5100 — Lehmer's steps take two limbs at a time on x86-64 and arm64, and the limb kernels stay limb by limb
+
+**The tour said** nothing; D2594 keeps a number in 32-bit limbs on every target, and D4151 applied Lehmer's steps to the whole numbers through `limbs.multiply_limb` and `limbs.subtract_multiply_limb`.
+
+**Chosen:** on hosted x86-64 and arm64, which read a 64-bit word at any address and keep its low half first, `big.gcd`'s Lehmer combination reads two limbs of each number at a time as one `u64` word and multiplies it by the cofactor with D4820's high product, so a step's two passes take one product a word where the limb kernels take two; each sum's carry is an increment on an unsigned comparison, which x86-64 makes `adc $0` (D4500) and arm64 `cinc`. An odd last limb is taken alone. The words are a view of the limbs, which stay `u32`, so the result is the same limbs on every target; RV64, where a word not at a multiple of eight is not certain to be read at a word's cost, and firmware, whose gcd is D4152's division, keep the limb kernels. `big-gcd` of two 8,192-bit numbers: x86-64 3.04 M to 2.55 M instructions an operation, cycles 25% lower on a loaded host; arm64, on a Cortex-X925 core, 227 µs to 150 µs an operation, 34% less, `big-multiply` unchanged at 537 and 539 µs. The limb kernels themselves stay a limb at a time: after D4700's values out of the frame and D4400's division, word kernels in `limbs` took `big-multiply`'s cycles on x86-64 from 77 M to 88 M for 30 operations, `big-divide`'s from 63 M to 72 M and `big-power-modulo`'s from 218 M to 280 M, since the rows Karatsuba's method and Montgomery's reduction leave are 24 to 48 limbs long, where a word path's set-up, about 80 instructions a call, costs more than its loop saves, and costs it even below a length at which the path is not taken. A word loop written by hand as GMP's, `mul` and `adc` at 13 instructions a word, bounds what a better backend could add there at 3% to 6%.
+
+**The alternatives:** word kernels in `limbs` for every caller, the measured loss above; closing the work with no word kernels, which leaves `big-gcd`'s gain; and backend work first, a cheaper set-up per call, one `mul` for both halves of a product and a sum's carry taken from the addition, bounded as above. All were declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose records of 13 to 17 limbs take the word passes at odd and even lengths on every hosted target, with its earlier records of three to eight, held to `scripts/big_oracle.py`'s Python integers.
 
 ### D4152 — On firmware `core/big` multiplies by schoolbook alone and finds a gcd by division
 
