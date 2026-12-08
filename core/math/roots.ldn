@@ -376,6 +376,63 @@ fma_soft_f32: (x: f32, y: f32, z: f32) -> (result: f32) =
     end if
 end fma_soft_f32
 
+--  D5175: `fma` element by element without the fused instruction,
+--  computed exactly on whole arrays, which x86-64 below `x86-64-v3` holds
+--  in SSE2 registers.  Dekker's product splits `x * y` into `ph + pl`
+--  exactly, with Veltkamp's halves; Knuth's sum splits `z + ph` into
+--  `th + tl`, and `tl + pl` into `v + e`; and `r`, `th + v` rounded,
+--  differs from `x * y + z` rounded, `th + v + e`, only where `th + v`
+--  lies exactly halfway between two floats and `e` is not zero, since no
+--  float lies between `v` and `v + e` (Boldo and Melquiond, "Emulation of
+--  FMA and correctly rounded sums", IEEE Trans. Computers 57, 2008, who
+--  round `v` to odd instead).  There the sum is past the halfway point,
+--  and `r + 2 * w` the answer, when `e` has the sign of `r`'s rounding
+--  error `w`.  An exactly zero sum keeps `z + ph`'s sign.  The products
+--  are exact while neither half overflows and `x * y` is far enough above
+--  the subnormals that its low part is a float; an element outside those
+--  bounds, an infinity or a NaN takes `fma` instead.
+fma_each_exact: (item: type is floating, fixed n: usize, x: [n]item,
+                 y: [n]item, z: [n]item) -> (result: [n]item) =
+    wide := sizeof item == 8
+    zero: item = item.from_f64(0.0)
+    split: item = item.from_f64(if wide then 0x1.0p27 + 1.0 else 0x1.0p12 + 1.0 end if)
+    factor_limit: item = item.from_f64(if wide then 0x1.0p995 else 0x1.0p110 end if)
+    sum_limit: item = item.from_f64(if wide then 0x1.0p1000 else 0x1.0p120 end if)
+    tiny: item = item.from_f64(if wide then 0x1.0p-960 else 0x1.0p-96 end if)
+    two: item = item.from_f64(2.0)
+    cx := x * split
+    xh := cx - (cx - x)
+    xl := x - xh
+    cy := y * split
+    yh := cy - (cy - y)
+    yl := y - yh
+    ph := x * y
+    pl := xl * yl - (((ph - xh * yh) - xl * yh) - xh * yl)
+    th := z + ph
+    zb := th - z
+    tl := (z - (th - zb)) + (ph - zb)
+    v := tl + pl
+    vb := v - tl
+    e := (tl - (v - vb)) + (pl - vb)
+    r := th + v
+    rb := r - th
+    w := (th - (r - rb)) + (v - rb)
+    d := (r + w * two) - r
+    result = r
+    for i in 0..<n do
+        p := ph[i]
+        if not (item.abs(x[i]) <= factor_limit and item.abs(y[i]) <= factor_limit
+                and item.abs(z[i]) <= sum_limit and item.abs(p) <= sum_limit
+                and (item.abs(p) >= tiny or x[i] == zero or y[i] == zero)) then
+            result[i] = item.fma(x[i], y[i], z[i])
+        elsif r[i] == zero then
+            result[i] = th[i]
+        elsif e[i] <> zero and d[i] == w[i] * two and (e[i] > zero) == (w[i] > zero) then
+            result[i] = r[i] + d[i]
+        end if
+    end for
+end fma_each_exact
+
 fixed if (compiler.arch == x86_64 and compiler.feature.fma)
   or compiler.arch == arm64 or compiler.arch == rv64
   or compiler.feature.fp_dp then

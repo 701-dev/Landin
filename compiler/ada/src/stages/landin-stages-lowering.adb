@@ -5958,11 +5958,6 @@ package body Landin.Stages.Lowering is
                    | Syn.Subtract | Syn.Multiply | Syn.Divide | Syn.Remainder
                    | Syn.Wrapping_Add | Syn.Wrapping_Subtract
                    | Syn.Wrapping_Multiply)
-           or else
-             (Type_At (Of_Tree, Node) = Ty.Fixed_Array
-              and then Syn.Kind (Of_Tree, Node) = Syn.Call
-              and then Landin.Configuration.Fused_Multiply_Add_Call
-                (Spellings.all, Of_Tree, Node))
          then
             declare
                Shape : constant IR.Field_Shape :=
@@ -6546,6 +6541,23 @@ package body Landin.Stages.Lowering is
          --  unit's fused multiply-add instruction.  The operands are
          --  evaluated left to right, as a call's arguments are.
          if Landin.Configuration.Fused_Multiply_Add_Call
+           (Spellings.all, Of_Tree, Node)
+           and then Type_At (Of_Tree, Node) = Ty.Fixed_Array
+         then
+            --  D5174: three arrays, written into the call's result area
+            --  element by element or as one lanewise operation.
+            if Destination = IR.No_Slot then
+               raise Landin.Compiler_Defect with
+                 "an array fused multiply-add reached lowering without"
+                 & " its result area";
+            end if;
+            Write_Shaped_Value
+              (Of_Tree, Node, Scope, Neutral_Value_Shape (Of_Tree, Node),
+               Stored_At
+                 ((Kind => IR.Frame_Slot, Slot => Destination),
+                  Destination_Field, Destination_Steps));
+            return IR.No_Value;
+         elsif Landin.Configuration.Fused_Multiply_Add_Call
            (Spellings.all, Of_Tree, Node)
          then
             declare

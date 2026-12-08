@@ -393,18 +393,55 @@ public fma: (item: type is floating, x: item, y: item, z: item)
     result = item.fma(x, y, z)
 end fma
 
---- `x * y + z` element by element, each element rounded once: element
---- `i` is `fma(x[i], y[i], z[i])`, the same on every target and level.
---- `x * y + z` on arrays instead rounds each product before its add
---- ([0590]).  A scalar operand is an array of it, such as
---- `scale: [4]f64 = [of a]`.
-public fma_each: (item: type is floating, fixed n: usize, x: [n]item,
-                  y: [n]item, z: [n]item) -> (result: [n]item) =
-    result = z
-    for i in 0..<n do
-        result[i] = item.fma(x[i], y[i], z[i])
-    end for
-end fma_each
+--  D5175: the float unit's fused multiply-add on the whole array where
+--  it has one at both widths, as `fma` takes it; at x86-64's levels below
+--  `x86-64-v3` an exact emulation in the SSE2 the array is held in
+--  (roots.ldn); elsewhere `fma` element by element.
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64
+  or compiler.feature.fp_dp then
+    --- `x * y + z` element by element, each element rounded once:
+    --- element `i` is `fma(x[i], y[i], z[i])`, the same on every target
+    --- and level.  One instruction for a whole array where the level
+    --- holds it in a vector register and has the fused multiply-add, from
+    --- `x86-64-v3` and on arm64, and computed exactly elsewhere.  `x * y +
+    --- z` on arrays instead rounds each product before its add ([0590]).
+    --- A scalar operand is an array of it, such as `scale: [4]f64 = [of
+    --- a]`.
+    public fma_each: (item: type is floating, fixed n: usize, x: [n]item,
+                      y: [n]item, z: [n]item) -> (result: [n]item) =
+        result = compiler.fused_multiply_add(x, y, z)
+    end fma_each
+elsif compiler.arch == x86_64 then
+    --- `x * y + z` element by element, each element rounded once:
+    --- element `i` is `fma(x[i], y[i], z[i])`, the same on every target
+    --- and level.  One instruction for a whole array where the level
+    --- holds it in a vector register and has the fused multiply-add, from
+    --- `x86-64-v3` and on arm64, and computed exactly elsewhere.  `x * y +
+    --- z` on arrays instead rounds each product before its add ([0590]).
+    --- A scalar operand is an array of it, such as `scale: [4]f64 = [of
+    --- a]`.
+    public fma_each: (item: type is floating, fixed n: usize, x: [n]item,
+                      y: [n]item, z: [n]item) -> (result: [n]item) =
+        result = fma_each_exact(item: item, n: n, x: x, y: y, z: z)
+    end fma_each
+else
+    --- `x * y + z` element by element, each element rounded once:
+    --- element `i` is `fma(x[i], y[i], z[i])`, the same on every target
+    --- and level.  One instruction for a whole array where the level
+    --- holds it in a vector register and has the fused multiply-add, from
+    --- `x86-64-v3` and on arm64, and computed exactly elsewhere.  `x * y +
+    --- z` on arrays instead rounds each product before its add ([0590]).
+    --- A scalar operand is an array of it, such as `scale: [4]f64 = [of
+    --- a]`.
+    public fma_each: (item: type is floating, fixed n: usize, x: [n]item,
+                      y: [n]item, z: [n]item) -> (result: [n]item) =
+        result = z
+        for i in 0..<n do
+            result[i] = item.fma(x[i], y[i], z[i])
+        end for
+    end fma_each
+end if
 
 --- e to the power `x`.  Within 0.86 ulp at f64 and 0.92 at f32.  C's
 --- `exp`.
