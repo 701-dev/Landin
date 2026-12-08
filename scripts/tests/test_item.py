@@ -1443,6 +1443,185 @@ class Verdict(Promote):
                                            "conclusion": "success"}))
 
 
+ACCEPTING = """# Q-0 — May it be slower?
+
+Asked by %s on 2026-01-01.
+
+Why.
+
+**Options:**
+
+1. yes
+2. no
+
+**Recommendation:** yes
+
+**Default until answered:** not promoted
+
+**What waits on the answer:** the batch
+
+**Answer (2026-01-02, the maintainer):** yes.
+
+**Accepted timing:**
+
+| target | workload | levels | objectives | at most |
+|---|---|---|---|---|
+| linux-x86-64 | linalg | x86-64-v1, x86-64-v2 | none | 1.25 |
+"""
+
+
+class AcceptedTiming(Promote):
+    """A boards run failed only in timing the maintainer accepted, pair by
+    pair in an answered question, stands in for a passed one."""
+
+    TOLERANCE = 0.10
+
+    def setUp(self):
+        super().setUp()
+        self.base = git(self.worktree, "rev-parse", "HEAD")
+        noise = self.worktree / "compiler/tests/measure/noise"
+        noise.mkdir(parents=True)
+        (noise / "wall.json").write_text(json.dumps(
+            {"tolerance": {"ubuntu-24.04": self.TOLERANCE}}))
+        self.accept(ACCEPTING % FIRST)
+
+    def accept(self, text):
+        questions = self.worktree / "roadmap/questions"
+        questions.mkdir(parents=True, exist_ok=True)
+        (questions / "Q-0.md").write_text(text)
+        git(self.worktree, "add", "-A")
+        git(self.worktree, "commit", "-q", "-m", "accepted")
+        self.head = git(self.worktree, "rev-parse", "HEAD")
+
+    def judge(self, figures, jobs=None, base=None):
+        """timing_accepted on boards run 9 whose x86-64 timing job kept
+        FIGURES, {name: figure}, the run's jobs JOBS."""
+        if jobs is None:
+            jobs = [
+                {"name": "board-bundles", "conclusion": "success"},
+                {"name": "board-rp2040", "conclusion": "success"},
+                {"name": "measure-time-linux-arm64", "conclusion": "success"},
+                {"name": "measure-time-linux-x86-64", "conclusion": "failure"},
+                {"name": "gate", "conclusion": "failure", "steps": [
+                    {"name": "Set up job", "conclusion": "success"},
+                    {"name": item.VERDICT_STEP + ", or was skipped",
+                     "conclusion": "failure"},
+                    {"name": "Every port's cycles", "conclusion": "success"}]}]
+        result = {"runner": {"label": "ubuntu-24.04"},
+                  "targets": {"linux-x86-64": figures}}
+        saved = item.timing_jobs, item.timing_figures, item.landing_base
+        item.timing_jobs = lambda run: jobs
+        item.timing_figures = lambda run, name: result
+        item.landing_base = lambda target, worktree: base or self.base
+        try:
+            return item.timing_accepted(self.state, self.head, 9)
+        finally:
+            item.timing_jobs, item.timing_figures, item.landing_base = saved
+
+    @staticmethod
+    def slower(ratio, **more):
+        return dict({"candidate": ratio, "base": 1.0, "ratio": ratio}, **more)
+
+    def test_the_named_pairs_within_their_ratio_are_accepted(self):
+        accepted, problems = self.judge({
+            "x86-64-v1/none-off/linalg": self.slower(1.2),
+            "x86-64-v2/none-all/linalg": self.slower(1.25),
+            "x86-64-v1/speed-off/linalg": self.slower(1.05),
+            "x86-64-v1/size-off/other": self.slower(
+                1.4, placement={"instructions": 5})})
+        self.assertEqual(problems, [])
+        self.assertEqual(len(accepted), 2, accepted)
+        self.assertIn("accepted by Q-0 up to 1.25", accepted[0])
+
+    def test_a_pair_no_row_names_or_past_its_ratio_is_refused(self):
+        _, problems = self.judge({
+            "x86-64-v3/none-off/linalg": self.slower(1.2),
+            "x86-64-v1/size-off/linalg": self.slower(1.2),
+            "x86-64-v1/none-off/linalg": self.slower(1.3)})
+        self.assertEqual(len(problems), 3, problems)
+        self.assertIn("x86-64-v3/none-off/linalg", problems[2])
+        self.assertIn("no Accepted timing row", problems[2])
+        self.assertIn("x86-64-v1/size-off/linalg", problems[1])
+        self.assertIn("past the 1.25 Q-0 accepts", problems[0])
+
+    def test_a_pair_whose_base_moved_is_re_run_not_accepted(self):
+        _, problems = self.judge({"x86-64-v1/none-off/linalg": self.slower(
+            1.2, base_moved="the base's image took longer")})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("NOISE", problems[0])
+        self.assertIn("--rerun-failed", problems[0])
+
+    def test_a_row_the_landing_base_holds_accepts_nothing_again(self):
+        #  The row counted for the change that brought it; a later
+        #  slowdown of the same pairs is a new question.
+        _, problems = self.judge({"x86-64-v1/none-off/linalg":
+                                  self.slower(1.2)}, base=self.head)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no Accepted timing row new to this", problems[0])
+
+    def test_a_table_without_the_maintainers_answer_accepts_nothing(self):
+        self.accept(ACCEPTING.replace("**Answer (2026-01-02, the"
+                                      " maintainer):** yes.\n\n", "") % FIRST)
+        _, problems = self.judge({"x86-64-v1/none-off/linalg":
+                                  self.slower(1.2)})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no answer of the maintainer's", problems[0])
+
+    def test_a_malformed_table_is_named(self):
+        for wrong, said in (("| 1.25 |", "| 1.0 |"),
+                            ("| target |", "| port |")):
+            text = (ACCEPTING % FIRST).replace(wrong, said)
+            with self.assertRaises(item.Unreadable):
+                item.accepted_in("Q-0.md", text)
+        self.assertEqual(item.accepted_in("Q-0.md", "# Q-0 — No?\n"), {})
+        self.assertEqual(sorted(item.accepted_in("Q-0.md", ACCEPTING % FIRST)),
+                         [("linux-x86-64", "linalg", "x86-64-v1", "none"),
+                          ("linux-x86-64", "linalg", "x86-64-v2", "none")])
+
+    def test_any_other_failure_is_refused(self):
+        figures = {"x86-64-v1/none-off/linalg": self.slower(1.2)}
+        _, control = self.judge(figures)
+        self.assertEqual(control, [])
+        jobs = [{"name": "board-bundles", "conclusion": "success"},
+                {"name": "measure-time-linux-x86-64", "conclusion": "failure"},
+                {"name": "gate", "conclusion": "failure", "steps": [
+                    {"name": item.VERDICT_STEP, "conclusion": "failure"},
+                    {"name": "Every port's cycles", "conclusion": "failure"}]}]
+        _, problems = self.judge(figures, jobs)
+        self.assertIn("not only in its verdict", problems[0])
+        jobs[1]["conclusion"] = "cancelled"
+        jobs[2]["steps"].pop()
+        _, problems = self.judge(figures, jobs)
+        self.assertIn("ended cancelled", problems[0])
+        jobs[1]["conclusion"] = "failure"
+        jobs[0]["conclusion"] = "failure"
+        _, problems = self.judge(figures, jobs)
+        self.assertIn("did not fail in timing alone", problems[0])
+
+    def test_evidence_takes_an_accepted_boards_run(self):
+        self.state["gates"].append(self.gate(self.head, "software"))
+        boards = self.gate(self.head, "boards")
+        boards.update(conclusion="failure", failed="timing")
+        self.state["gates"].append(boards)
+        saved = item.timing_accepted
+        verdicts = {}
+        item.timing_accepted = lambda state, commit, run: verdicts[run]
+        try:
+            verdicts[2] = (["a pair, accepted by Q-0 up to 1.25"], [])
+            self.assertEqual(self.problems(self.head), [])
+            self.assertEqual(self.state["accepted_timing"]["run"], 2)
+            verdicts[2] = ([], ["a pair: no Accepted timing row"])
+            problems = self.problems(self.head)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("boards run 2 failed in timing", problems[0])
+            self.assertNotIn("accepted_timing", self.state)
+            boards["failed"] = "jobs"
+            problems = self.problems(self.head)
+            self.assertIn("no passed boards dispatch", problems[0])
+        finally:
+            item.timing_accepted = saved
+
+
 class PrePush(Promote):
     """The cheap checks a push's paths select, run before it."""
 
@@ -1456,6 +1635,23 @@ class PrePush(Promote):
     def selected(self, since):
         return [command for _, command in item.prepush_checks(
             str(self.worktree), since)]
+
+    def test_the_whole_change_checks_run_when_the_checkout_has_them(self):
+        base = git(self.worktree, "rev-parse", "HEAD")
+        self.change("notes.txt")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(self.selected(base), [])
+        self.assertIn("no scripts/firmware_limits.py", out.getvalue())
+        self.assertIn("no --uncovered", out.getvalue())
+        self.assertEqual(self.selected(None), [])
+        self.change(item.FIRMWARE_LIMITS)
+        self.change(item.LOCAL_SELECTION, "parser.add('--uncovered')\n")
+        checks = self.selected(base)
+        self.assertEqual(checks[-2][1:], [item.FIRMWARE_LIMITS,
+                                          "--base=" + base])
+        self.assertEqual(checks[-1], [item.DEV_TEST_COMMAND, "--base=" + base,
+                                      "--uncovered"])
 
     def test_a_new_library_module_selects_its_checks(self):
         base = git(self.worktree, "rev-parse", "HEAD")
