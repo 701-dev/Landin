@@ -24,7 +24,7 @@
    "runs": 3
   },
   "armv8-m.main/none-all/fannkuch-redux": {
-   "cycles": 7966494,
+   "cycles": 7966522,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -34,7 +34,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/none-all/fourier-q15": {
-   "cycles": 4765857,
+   "cycles": 4765853,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -44,17 +44,17 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/none-all/fourier-q31": {
-   "cycles": 4883343,
+   "cycles": 4833693,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "b95eb3368be8b818ee3d580a65c0231295075d2d9af4a4e81ff8e5aebde2718d",
+   "image": "c0a4f7d6b29b84a2c46f2d60a3d3cd3837790186642efd9d2bf64cb2e835d7e9",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/none-all/fractional-angle-f32": {
-   "cycles": 228070,
+   "cycles": 228069,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -64,27 +64,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/none-all/fractional-angle-q15": {
-   "cycles": 306008,
+   "cycles": 306004,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "9108bcfb449ef7562e2cb0e086b171acdf06d58023671458b212ba665392d4b1",
+   "image": "5bed9c64c4a364e9c2af4979bf8472296c86846fbf54c1dbcc4356e277b832a9",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/none-all/fractional-angle-q31": {
-   "cycles": 306868,
+   "cycles": 306867,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "7ae243b926b93d78ba564fe248edda391ec689e6a4a90476ffd733de3376d960",
+   "image": "fe0bdddf39b8339669cd62ba761c3ebdb5f68f4f2588f6878e992dbf93a439af",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/none-all/fractional-f32": {
-   "cycles": 1140047,
+   "cycles": 1140048,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -94,7 +94,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/none-all/fractional-q15": {
-   "cycles": 1206543,
+   "cycles": 1206537,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -104,7 +104,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/none-all/fractional-q31": {
-   "cycles": 1617055,
+   "cycles": 1617056,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -114,7 +114,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/none-all/fractional-sine-q15": {
-   "cycles": 231436,
+   "cycles": 231434,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -124,7 +124,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/none-all/fractional-sine-q31": {
-   "cycles": 230216,
+   "cycles": 230224,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -134,7 +134,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/none-all/library-float": {
-   "cycles": 407798,
+   "cycles": 407800,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -144,7 +144,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/none-all/library-integer": {
-   "cycles": 930434,
+   "cycles": 930430,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -154,7 +154,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/none-all/mandelbrot": {
-   "cycles": 22472180,
+   "cycles": 22472151,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -164,7 +164,7 @@
    "checksum": "0x6b603ccc"
   },
   "armv8-m.main/none-all/merge-sort": {
-   "cycles": 10270,
+   "cycles": 10271,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -191,7 +191,7 @@
    "runs": 3
   },
   "armv8-m.main/none-auto/cmp-siphash-vectors": {
-   "cycles": 864888,
+   "cycles": 864889,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -200,7 +200,7 @@
    "runs": 3
   },
   "armv8-m.main/none-auto/fannkuch-redux": {
-   "cycles": 7966494,
+   "cycles": 7966522,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -210,7 +210,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/none-auto/fourier-q15": {
-   "cycles": 4765857,
+   "cycles": 4765853,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -220,17 +220,17 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/none-auto/fourier-q31": {
-   "cycles": 4883343,
+   "cycles": 4833693,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "b95eb3368be8b818ee3d580a65c0231295075d2d9af4a4e81ff8e5aebde2718d",
+   "image": "c0a4f7d6b29b84a2c46f2d60a3d3cd3837790186642efd9d2bf64cb2e835d7e9",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/none-auto/fractional-angle-f32": {
-   "cycles": 228070,
+   "cycles": 228069,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -240,27 +240,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/none-auto/fractional-angle-q15": {
-   "cycles": 306008,
+   "cycles": 306004,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "9108bcfb449ef7562e2cb0e086b171acdf06d58023671458b212ba665392d4b1",
+   "image": "5bed9c64c4a364e9c2af4979bf8472296c86846fbf54c1dbcc4356e277b832a9",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/none-auto/fractional-angle-q31": {
-   "cycles": 306868,
+   "cycles": 306867,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "7ae243b926b93d78ba564fe248edda391ec689e6a4a90476ffd733de3376d960",
+   "image": "fe0bdddf39b8339669cd62ba761c3ebdb5f68f4f2588f6878e992dbf93a439af",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/none-auto/fractional-f32": {
-   "cycles": 1140047,
+   "cycles": 1140048,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -270,7 +270,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/none-auto/fractional-q15": {
-   "cycles": 1206543,
+   "cycles": 1206537,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -280,7 +280,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/none-auto/fractional-q31": {
-   "cycles": 1617055,
+   "cycles": 1617056,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -290,7 +290,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/none-auto/fractional-sine-q15": {
-   "cycles": 231436,
+   "cycles": 231434,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -300,7 +300,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/none-auto/fractional-sine-q31": {
-   "cycles": 230216,
+   "cycles": 230224,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -310,7 +310,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/none-auto/library-float": {
-   "cycles": 407798,
+   "cycles": 407800,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -320,7 +320,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/none-auto/library-integer": {
-   "cycles": 933121,
+   "cycles": 933124,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -330,7 +330,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/none-auto/mandelbrot": {
-   "cycles": 22472180,
+   "cycles": 22472151,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -340,7 +340,7 @@
    "checksum": "0x6b603ccc"
   },
   "armv8-m.main/none-auto/merge-sort": {
-   "cycles": 10270,
+   "cycles": 10271,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -367,7 +367,7 @@
    "runs": 3
   },
   "armv8-m.main/none-off/cmp-siphash-vectors": {
-   "cycles": 864888,
+   "cycles": 864889,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -376,7 +376,7 @@
    "runs": 3
   },
   "armv8-m.main/none-off/fannkuch-redux": {
-   "cycles": 7966494,
+   "cycles": 7966522,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -386,7 +386,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/none-off/fourier-q15": {
-   "cycles": 4767692,
+   "cycles": 4767685,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -396,12 +396,12 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/none-off/fourier-q31": {
-   "cycles": 4884811,
+   "cycles": 4835232,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "eac73c648baa0d7e32a0cf537d352dfa2cf5d87a58a8e111ed98d3e0d12e5d03",
+   "image": "b4401bc99ee0b6a334acb3edfdae2cd0350dd786ab1f39881f7669a8186db435",
    "runs": 3,
    "checksum": "0xa5c3b909"
   },
@@ -416,27 +416,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/none-off/fractional-angle-q15": {
-   "cycles": 306258,
+   "cycles": 306256,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "b6fdd2c7a8f459229dcd3cdbc7545334818300f273a6ea2e789e9d36664d3b92",
+   "image": "2eb52e4f1487db7ee08c67dcfa50438930b0dd42716d5d739a4065d8f37c3d76",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/none-off/fractional-angle-q31": {
-   "cycles": 307125,
+   "cycles": 307122,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "7f83d9f62eb11d97f9eae05319f61b1ecec7a5a79d12e078a695255e9f82695a",
+   "image": "226e72b6ecf5aa21f80661fc2e77011fad5076f074487abc314d0dbfba2b7bb0",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/none-off/fractional-f32": {
-   "cycles": 1141329,
+   "cycles": 1141326,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -446,7 +446,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/none-off/fractional-q15": {
-   "cycles": 1207852,
+   "cycles": 1207849,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -456,7 +456,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/none-off/fractional-q31": {
-   "cycles": 1618320,
+   "cycles": 1618325,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -466,7 +466,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/none-off/fractional-sine-q15": {
-   "cycles": 231693,
+   "cycles": 231690,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -476,7 +476,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/none-off/fractional-sine-q31": {
-   "cycles": 230477,
+   "cycles": 230474,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -486,7 +486,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/none-off/library-float": {
-   "cycles": 408246,
+   "cycles": 408245,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -496,7 +496,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/none-off/library-integer": {
-   "cycles": 935986,
+   "cycles": 935994,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -506,7 +506,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/none-off/mandelbrot": {
-   "cycles": 22472180,
+   "cycles": 22472151,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -516,7 +516,7 @@
    "checksum": "0x6b603ccc"
   },
   "armv8-m.main/none-off/merge-sort": {
-   "cycles": 10270,
+   "cycles": 10271,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -543,7 +543,7 @@
    "runs": 3
   },
   "armv8-m.main/size-all/cmp-siphash-vectors": {
-   "cycles": 284769,
+   "cycles": 284772,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -552,7 +552,7 @@
    "runs": 3
   },
   "armv8-m.main/size-all/fannkuch-redux": {
-   "cycles": 2503004,
+   "cycles": 2502986,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -572,7 +572,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/size-all/fourier-q31": {
-   "cycles": 1684915,
+   "cycles": 1684922,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -582,7 +582,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/size-all/fractional-angle-f32": {
-   "cycles": 180401,
+   "cycles": 180402,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -592,27 +592,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/size-all/fractional-angle-q15": {
-   "cycles": 104605,
+   "cycles": 104606,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "49bcce6a45099998b5be18c5ebbf16ffff668632278662caffd988b416957d18",
+   "image": "bd9bc9ca34ad9c3580b1ea33d8802b161739e7da19e953979cf1b0e928960102",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/size-all/fractional-angle-q31": {
-   "cycles": 102589,
+   "cycles": 102587,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "bf31de6e71c08476d4ff84057a3788c860c906a5f4e68599ea29c8b4931b2787",
+   "image": "f0c2c04165edcdc775ab95941c93e9287fecdd1cbe3d2f7f077838a7fb478376",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/size-all/fractional-f32": {
-   "cycles": 528657,
+   "cycles": 528658,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -622,7 +622,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/size-all/fractional-q15": {
-   "cycles": 384739,
+   "cycles": 384743,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -632,7 +632,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/size-all/fractional-q31": {
-   "cycles": 501848,
+   "cycles": 501844,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -642,7 +642,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/size-all/fractional-sine-q15": {
-   "cycles": 67114,
+   "cycles": 67115,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -652,7 +652,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/size-all/fractional-sine-q31": {
-   "cycles": 65611,
+   "cycles": 65614,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -662,7 +662,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/size-all/library-float": {
-   "cycles": 215570,
+   "cycles": 215569,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -672,7 +672,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/size-all/library-integer": {
-   "cycles": 339901,
+   "cycles": 339900,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -682,7 +682,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/size-all/mandelbrot": {
-   "cycles": 19508593,
+   "cycles": 19508554,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -701,7 +701,7 @@
    "runs": 3
   },
   "armv8-m.main/size-all/sieve-of-eratosthenes": {
-   "cycles": 8067,
+   "cycles": 8068,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -719,7 +719,7 @@
    "runs": 3
   },
   "armv8-m.main/size-auto/cmp-siphash-vectors": {
-   "cycles": 284778,
+   "cycles": 284779,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -728,7 +728,7 @@
    "runs": 3
   },
   "armv8-m.main/size-auto/fannkuch-redux": {
-   "cycles": 2503004,
+   "cycles": 2502986,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -748,7 +748,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/size-auto/fourier-q31": {
-   "cycles": 1684915,
+   "cycles": 1684922,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -758,7 +758,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/size-auto/fractional-angle-f32": {
-   "cycles": 180401,
+   "cycles": 180402,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -768,27 +768,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/size-auto/fractional-angle-q15": {
-   "cycles": 104605,
+   "cycles": 104606,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "49bcce6a45099998b5be18c5ebbf16ffff668632278662caffd988b416957d18",
+   "image": "bd9bc9ca34ad9c3580b1ea33d8802b161739e7da19e953979cf1b0e928960102",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/size-auto/fractional-angle-q31": {
-   "cycles": 102589,
+   "cycles": 102587,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "bf31de6e71c08476d4ff84057a3788c860c906a5f4e68599ea29c8b4931b2787",
+   "image": "f0c2c04165edcdc775ab95941c93e9287fecdd1cbe3d2f7f077838a7fb478376",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/size-auto/fractional-f32": {
-   "cycles": 528657,
+   "cycles": 528658,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -798,7 +798,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/size-auto/fractional-q15": {
-   "cycles": 384739,
+   "cycles": 384743,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -808,7 +808,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/size-auto/fractional-q31": {
-   "cycles": 501848,
+   "cycles": 501844,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -818,7 +818,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/size-auto/fractional-sine-q15": {
-   "cycles": 67114,
+   "cycles": 67115,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -828,7 +828,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/size-auto/fractional-sine-q31": {
-   "cycles": 65611,
+   "cycles": 65614,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -838,7 +838,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/size-auto/library-float": {
-   "cycles": 215570,
+   "cycles": 215569,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -848,7 +848,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/size-auto/library-integer": {
-   "cycles": 341197,
+   "cycles": 341205,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -858,7 +858,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/size-auto/mandelbrot": {
-   "cycles": 19508593,
+   "cycles": 19508554,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -877,7 +877,7 @@
    "runs": 3
   },
   "armv8-m.main/size-auto/sieve-of-eratosthenes": {
-   "cycles": 8067,
+   "cycles": 8068,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -895,7 +895,7 @@
    "runs": 3
   },
   "armv8-m.main/size-off/cmp-siphash-vectors": {
-   "cycles": 284778,
+   "cycles": 284779,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -904,7 +904,7 @@
    "runs": 3
   },
   "armv8-m.main/size-off/fannkuch-redux": {
-   "cycles": 2503004,
+   "cycles": 2502986,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -924,7 +924,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/size-off/fourier-q31": {
-   "cycles": 1685949,
+   "cycles": 1685951,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -934,7 +934,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/size-off/fractional-angle-f32": {
-   "cycles": 180526,
+   "cycles": 180523,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -944,27 +944,27 @@
    "checksum": "0xfba6d045"
   },
   "armv8-m.main/size-off/fractional-angle-q15": {
-   "cycles": 104862,
+   "cycles": 104863,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "6fbfcf1c2072dd8f18d4b643db495cf4bf57abb066d02f3c30476b047ab685ec",
+   "image": "a3e7e2e5a699e034c2f070fb586cc16a9716588a8132426c167ccae4982e4a13",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/size-off/fractional-angle-q31": {
-   "cycles": 102714,
+   "cycles": 102716,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "7eb5927cfae9fd741f25c3cfaa454756cf4f635fc02ba3fb86c9e230990e2af4",
+   "image": "8078248d437272e7810b5d7996555dfcab4ceb0ef976981ae483f2ed7201a3f5",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/size-off/fractional-f32": {
-   "cycles": 529297,
+   "cycles": 529296,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -984,7 +984,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/size-off/fractional-q31": {
-   "cycles": 502751,
+   "cycles": 502748,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -994,7 +994,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/size-off/fractional-sine-q15": {
-   "cycles": 67243,
+   "cycles": 67241,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1004,7 +1004,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/size-off/fractional-sine-q31": {
-   "cycles": 65705,
+   "cycles": 65707,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1014,7 +1014,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/size-off/library-float": {
-   "cycles": 215797,
+   "cycles": 215795,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1024,7 +1024,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/size-off/library-integer": {
-   "cycles": 344069,
+   "cycles": 344074,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1034,7 +1034,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/size-off/mandelbrot": {
-   "cycles": 19508593,
+   "cycles": 19508554,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1053,7 +1053,7 @@
    "runs": 3
   },
   "armv8-m.main/size-off/sieve-of-eratosthenes": {
-   "cycles": 8067,
+   "cycles": 8068,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1071,7 +1071,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-all/cmp-siphash-vectors": {
-   "cycles": 274938,
+   "cycles": 274936,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1080,7 +1080,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-all/fannkuch-redux": {
-   "cycles": 2404786,
+   "cycles": 2404777,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1090,7 +1090,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/speed-all/fourier-q15": {
-   "cycles": 1712463,
+   "cycles": 1712461,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1100,7 +1100,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/speed-all/fourier-q31": {
-   "cycles": 1631354,
+   "cycles": 1631355,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1110,7 +1110,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/speed-all/fractional-angle-f32": {
-   "cycles": 178477,
+   "cycles": 178476,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1125,17 +1125,17 @@
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "575eca4dc0394edcbbe1d07dddccd6607d0a4a7d5b0cb213cd8289a8b9d33178",
+   "image": "6b5fba32a75f2a50f5049b608e6e50412b4722bc7caa3d78cbf4ea50224aa6f4",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/speed-all/fractional-angle-q31": {
-   "cycles": 104235,
+   "cycles": 104232,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8aec1d3a5465611b47130a10950211c0146c7ff4831320415611c90d1115c3d7",
+   "image": "00b8eb2fe7d109284719065c7d1fb27712568877c57f66c6c18543a4883cbe2a",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
@@ -1150,7 +1150,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/speed-all/fractional-q15": {
-   "cycles": 378468,
+   "cycles": 378472,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1160,7 +1160,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/speed-all/fractional-q31": {
-   "cycles": 500497,
+   "cycles": 500500,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1170,7 +1170,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/speed-all/fractional-sine-q15": {
-   "cycles": 68330,
+   "cycles": 68329,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1180,7 +1180,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/speed-all/fractional-sine-q31": {
-   "cycles": 66729,
+   "cycles": 66731,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1190,7 +1190,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/speed-all/library-float": {
-   "cycles": 213778,
+   "cycles": 213780,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1200,7 +1200,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/speed-all/library-integer": {
-   "cycles": 327868,
+   "cycles": 327870,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1210,7 +1210,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/speed-all/mandelbrot": {
-   "cycles": 19473997,
+   "cycles": 19474009,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1247,7 +1247,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-auto/cmp-siphash-vectors": {
-   "cycles": 274938,
+   "cycles": 274936,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1256,7 +1256,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-auto/fannkuch-redux": {
-   "cycles": 2404786,
+   "cycles": 2404777,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1266,7 +1266,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/speed-auto/fourier-q15": {
-   "cycles": 1712463,
+   "cycles": 1712461,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1276,7 +1276,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/speed-auto/fourier-q31": {
-   "cycles": 1631354,
+   "cycles": 1631355,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1286,7 +1286,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/speed-auto/fractional-angle-f32": {
-   "cycles": 178477,
+   "cycles": 178476,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1301,17 +1301,17 @@
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "575eca4dc0394edcbbe1d07dddccd6607d0a4a7d5b0cb213cd8289a8b9d33178",
+   "image": "6b5fba32a75f2a50f5049b608e6e50412b4722bc7caa3d78cbf4ea50224aa6f4",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/speed-auto/fractional-angle-q31": {
-   "cycles": 104235,
+   "cycles": 104232,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "8aec1d3a5465611b47130a10950211c0146c7ff4831320415611c90d1115c3d7",
+   "image": "00b8eb2fe7d109284719065c7d1fb27712568877c57f66c6c18543a4883cbe2a",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
@@ -1326,7 +1326,7 @@
    "checksum": "0x0c4b3be3"
   },
   "armv8-m.main/speed-auto/fractional-q15": {
-   "cycles": 378468,
+   "cycles": 378472,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1336,7 +1336,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/speed-auto/fractional-q31": {
-   "cycles": 500497,
+   "cycles": 500500,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1346,7 +1346,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/speed-auto/fractional-sine-q15": {
-   "cycles": 68330,
+   "cycles": 68329,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1356,7 +1356,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/speed-auto/fractional-sine-q31": {
-   "cycles": 66729,
+   "cycles": 66731,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1366,7 +1366,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/speed-auto/library-float": {
-   "cycles": 213778,
+   "cycles": 213780,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1376,7 +1376,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/speed-auto/library-integer": {
-   "cycles": 327868,
+   "cycles": 327870,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1386,7 +1386,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/speed-auto/mandelbrot": {
-   "cycles": 19473997,
+   "cycles": 19474009,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1423,7 +1423,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-off/cmp-siphash-vectors": {
-   "cycles": 274945,
+   "cycles": 274941,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1432,7 +1432,7 @@
    "runs": 3
   },
   "armv8-m.main/speed-off/fannkuch-redux": {
-   "cycles": 2404786,
+   "cycles": 2404777,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1442,7 +1442,7 @@
    "checksum": "0x05b0c76f"
   },
   "armv8-m.main/speed-off/fourier-q15": {
-   "cycles": 1713486,
+   "cycles": 1713482,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1452,7 +1452,7 @@
    "checksum": "0xfd485e7a"
   },
   "armv8-m.main/speed-off/fourier-q31": {
-   "cycles": 1632388,
+   "cycles": 1632386,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1462,7 +1462,7 @@
    "checksum": "0xa5c3b909"
   },
   "armv8-m.main/speed-off/fractional-angle-f32": {
-   "cycles": 178605,
+   "cycles": 178604,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1477,22 +1477,22 @@
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "bc869b8fb27e0a2f6747f00f8548986f5d45b1771d868f25d4497714feb4b7e5",
+   "image": "48233943179c2d4277c770af7c6d34012450caadec3ac52e23db42c2c1a38fe2",
    "runs": 3,
    "checksum": "0xbbb937af"
   },
   "armv8-m.main/speed-off/fractional-angle-q31": {
-   "cycles": 104294,
+   "cycles": 104296,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
    "placement": "text:sram,data:sram,stack:sram",
-   "image": "32f0c8cdc15d8e6e24d001f55b4918c804388a5e75c2dddde291bc99ba078a11",
+   "image": "d639cc7030201a2e7f9656aaaae5180568162bcbc9df2bb56e837e7e577bfafa",
    "runs": 3,
    "checksum": "0xdf105b93"
   },
   "armv8-m.main/speed-off/fractional-f32": {
-   "cycles": 524158,
+   "cycles": 524161,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1512,7 +1512,7 @@
    "checksum": "0x29a73930"
   },
   "armv8-m.main/speed-off/fractional-q31": {
-   "cycles": 501407,
+   "cycles": 501403,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1522,7 +1522,7 @@
    "checksum": "0x8723ed55"
   },
   "armv8-m.main/speed-off/fractional-sine-q15": {
-   "cycles": 68488,
+   "cycles": 68487,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1532,7 +1532,7 @@
    "checksum": "0x9dceeb28"
   },
   "armv8-m.main/speed-off/fractional-sine-q31": {
-   "cycles": 66856,
+   "cycles": 66857,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1542,7 +1542,7 @@
    "checksum": "0x9558faa5"
   },
   "armv8-m.main/speed-off/library-float": {
-   "cycles": 213999,
+   "cycles": 214000,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1552,7 +1552,7 @@
    "checksum": "0x76f46ebe"
   },
   "armv8-m.main/speed-off/library-integer": {
-   "cycles": 332537,
+   "cycles": 332538,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
@@ -1562,7 +1562,7 @@
    "checksum": "0x92e77f6b"
   },
   "armv8-m.main/speed-off/mandelbrot": {
-   "cycles": 19473997,
+   "cycles": 19474009,
    "unit": "cycles",
    "counter": "DWT_CYCCNT",
    "clock": "xosc-12000000hz",
