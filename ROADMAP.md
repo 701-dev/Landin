@@ -3318,7 +3318,7 @@ the boards' cycles in f8bf64fd2.
 
 ### R16.74 — `x86-64-v3` the default level of a hosted x86-64 build
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 The maintainer answered Q-905, on what the fused product may
