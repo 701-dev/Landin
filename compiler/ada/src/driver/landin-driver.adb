@@ -1637,11 +1637,16 @@ package body Landin.Driver is
          --  no such library keeps the loader's existing optional boundary.
          --  A Windows program starts at platform/windows' `_landin_start`
          --  in the same way, and links the kernel32 that module names.
+         --  FreeBSD's C runtime calls `main` itself, and platform/libc/entry
+         --  holds the level check its entry calls first (D5155).
          function Implicit_Module return String
            is (if Static_Link then "platform/linux"
                elsif Landin.Targets.Capabilities.Hosted_System_Of (Facts)
                  = Landin.Targets.Capabilities.Windows
                then "platform/windows"
+               elsif Landin.Targets.Capabilities.Hosted_System_Of (Facts)
+                 = Landin.Targets.Capabilities.FreeBSD
+               then "platform/libc/entry"
                else "");
 
          function Policy_Report return Landin.Diagnostics.Diagnostic_List;

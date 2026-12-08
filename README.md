@@ -544,6 +544,12 @@ Hosted targets:
 | FreeBSD x86-64 and arm64 | hosted executables, emitted on Linux, or on FreeBSD by `refine` built there | in FreeBSD VMs, with LLDB |
 | Windows x86-64 and arm64 | hosted executables, emitted on Linux | natively on Windows runners, with LLDB |
 
+An x86-64 build assumes `x86-64-v3` unless it names another level: AVX2
+and fused multiply-add, which Intel has had since Haswell (2013) and AMD
+since Excavator (2015). `--level=x86-64-v1` builds for any x86-64
+processor, and a default build on an older one stops before `main`,
+saying so.
+
 Firmware targets:
 
 | target | builds | on boards | runs in the gate |

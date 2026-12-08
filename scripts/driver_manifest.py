@@ -402,8 +402,9 @@ def emit(refine, root, work, out, targets=TARGETS):
 
 
 #  Default levels for manifest compilations without an explicit level.
-DEFAULT_LEVEL = {target: fixture_meta.FAMILIES[fixture_meta.FAMILY_OF[target]][0]
-                 for target in TARGETS}
+DEFAULT_LEVEL = {target: fixture_meta.DEFAULT_LEVELS[fixture_meta.FAMILY_OF[target]]
+                 for target in TARGETS
+                 if fixture_meta.FAMILY_OF[target] in fixture_meta.DEFAULT_LEVELS}
 
 #  What a change of space may move, per field; `layout` stands for them.
 MOVED_BY_LAYOUT = {"asm", "report"}

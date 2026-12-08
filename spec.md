@@ -7491,7 +7491,8 @@ not across a call, so a loop's sums need no frame cell. Selection writes
 the SSE2 forms below x86-64-v3, whose arithmetic reads memory only from a
 value's 16-byte-aligned home or the read-only sign masks, and the VEX
 forms throughout at x86-64-v3, where each call and return in a routine
-that wrote a YMM register first clears the upper halves (`vzeroupper`). A
+that wrote a YMM register first clears the upper halves (`vzeroupper`),
+since D5158 only a call to code refine did not write and a return to it. A
 16-byte array in an XMM register is described to the debugger as that
 register; DWARF and CodeView number no YMM register, so a 32-byte one is
 described nowhere while it is held there. Measured on the 4 by 2 kernel of
@@ -7632,7 +7633,8 @@ without stepping, and that loop leaves at the first element that does, as
 it would have. No trap moves: the copy's accesses were shown in bounds,
 its operations cannot trap, and the checks of the original loop are its
 own. A lane is as wide as the level's widest vector register: 16 bytes on
-x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`.
+x86-64 below `x86-64-v3` and on arm64, 32 bytes from `x86-64-v3`, but a
+search's, which is 16 bytes at every level (D5159).
 
 Measured with `perf stat`'s user instructions, base `4234d9e41` against
 this, pidigits of 4,000 digits, its output the same: 9,733.8 M to 6,741.1
@@ -7682,6 +7684,33 @@ which Landin does not promise.
 
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
 `add_strided` reads its steps from parameters as `numeric/dense` does.
+
+### D5159 — A search's lanes are 16 bytes at every level
+
+**From** D4780 and D5154.
+
+**The discrepancy:** D4780's search leaves for the original loop at the
+first vector with a matching lane, and that loop reads the vector's
+elements again one by one up to the match. At `x86-64-v3` the vector is
+32 bytes, so a search that stops early, as most do, rescans up to 31
+elements where the baseline rescans 15: `core/text`'s `find_byte_from`
+over a log's short lines ran 44% more instructions and took 1.19 times
+the baseline's time once `x86-64-v3` became the default (D5154).
+
+**Chosen:** a loop D4780 copies whose copy leaves at a match runs on
+16-byte lanes at every level, in XMM registers at `x86-64-v3` in their VEX
+forms; a loop that runs to its end keeps the level's widest. The search
+then executes fewer instructions at the default than at the baseline.
+
+**The alternatives:** leaving the copy at the matching lane itself, its
+position the mask's lowest set bit, which needs a new IR operation and
+every backend's selection of it, and would serve both levels; and 32-byte
+lanes kept for searches over long input, which no measured search has.
+
+**Pinned by** `runtime/counted-loops-on-lanes`, which the x86-64 lanes run
+at the default and at `x86-64-v1`, and the library's timing of
+`text-find-byte` at both levels in
+`compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
 ### D4782 — x86-64 and arm64 select D4780's lanes
 
@@ -7764,11 +7793,45 @@ runs on.
 
 **The tour said** nothing. D4560 wrote vector operations in their VEX forms at `x86-64-v3` and cleared the upper halves before each call and return, so that other code's older SSE forms paid no transition; but a routine's own scalar loads, arithmetic and moves stayed SSE forms beside its YMM values. On a Zen 2 core a loop of the product's kernel whose scalar load was `movsd` beside YMM sums took 10.8 s where `vmovsd` took 0.18.
 
-**Chosen:** at a level with AVX, `x86-64-v3` and above, each SSE instruction selection emits for scalars, moves, conversions, comparisons and bitwise masks is written in its VEX form: a two-operand form that merges into its destination keeps that destination as its first source, `addsd S, D` as `vaddsd S, D, D`, and a load, a store, a move between whole registers, a comparison and a conversion to an integer keep their operands. The bits are the same; only the upper half of a YMM register that the destination names is cleared, where no value lives. An assembly block's text is never rewritten, and D4560's `vzeroupper` before each call and return stays for it.
+**Chosen:** at a level with AVX, `x86-64-v3` and above, each SSE instruction selection emits for scalars, moves, conversions, comparisons and bitwise masks is written in its VEX form: a two-operand form that merges into its destination keeps that destination as its first source, `addsd S, D` as `vaddsd S, D, D`, and a load, a store, a move between whole registers, a comparison and a conversion to an integer keep their operands. The bits are the same; only the upper half of a YMM register that the destination names is cleared, where no value lives. An assembly block's text is never rewritten, and D4560's `vzeroupper` before each call and return stays for it, since D5158 before a call to it alone.
 
 **The alternatives:** `vzeroupper` before each SSE instruction, which clears the YMM values a loop keeps; and selecting the VEX forms instruction by instruction in each emitter, the same rule written many times.
 
 **Pinned by** `x86 opt/vector copies, VEX forms and broadcasts` and the product's timing in `compiler/tests/dense/README.md`.
+
+### D5158 — The upper halves are cleared only at a boundary to code refine did not write
+
+**From** D4560, D4983 and D5154.
+
+**The discrepancy:** D4560 cleared the YMM registers' upper halves with
+`vzeroupper` before each call and each return of a routine that writes
+one, so that other code's SSE forms pay no transition. Since D4983 every
+instruction refine selects at a level with AVX is a VEX form, which pays
+none, so between two of refine's routines the clearing buys nothing, and
+on a Zen 2 core, which microcodes `vzeroupper`, it cost: `strings`'
+`part_from`, which writes a YMM register while it splits and calls
+`first_match` for each part, took 23% more cycles for the same
+instructions at `x86-64-v3` than at the baseline, and so `text-split` once
+`x86-64-v3` became the default (D5154).
+
+**Chosen:** a routine that has written a YMM register clears the upper
+halves before a call to anything but a routine refine emits a body for in
+the same image, a C import, an assembly routine or an indirect call; and
+before its return when code refine did not write may be its caller: when C
+calls it, when it is the hosted entry, or when its address is taken. A
+call to, and a return to, refine's own code clear nothing. `text-split`
+then takes the cycles it takes at the baseline.
+
+**The alternatives:** D4560's clearing at every call and return, which
+costs a Zen 2 core a microcoded instruction a call; clearing at none, which
+leaves C's SSE forms, and an assembly block's, to pay a transition on an
+Intel core; and clearing where a YMM value dies, which needs the liveness
+the backend does not keep past selection.
+
+**Pinned by** `x86 opt/arrays in vector registers`, whose routine that
+returns to refine's code clears nothing and whose call to C and return to
+C clear, and the library's timing of `text-split` at both levels in
+`compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
 ### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
 
@@ -23076,9 +23139,9 @@ A level is a set of features; the levels and what each holds are:
 
 | family | level | features |
 |---|---|---|
-| x86-64 | `x86-64-v1`, the default | none |
+| x86-64 | `x86-64-v1`, the baseline | none |
 | | `x86-64-v2` | `cmpxchg16b`, `lahf`, `popcnt`, `sse3`, `ssse3`, `sse4_1`, `sse4_2` |
-| | `x86-64-v3` | those, and `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `lzcnt`, `movbe`, `xsave` |
+| | `x86-64-v3`, the default (D5154) | those, and `avx`, `avx2`, `bmi1`, `bmi2`, `f16c`, `fma`, `lzcnt`, `movbe`, `xsave` |
 | | `x86-64-v4` | those, and `avx512f`, `avx512bw`, `avx512cd`, `avx512dq`, `avx512vl` |
 | arm64 | `armv8-a`, the default | none |
 | | `armv8.1-a` | `lse`, `crc32`, `rdm` |
@@ -23107,7 +23170,9 @@ RV32's levels are D660's microcontroller ISA strings, `rv32imc` below
 Espressif configurations, whose instruction sets do not nest. Synthetic-32 describes no
 processor and has no level. Each
 default is the level every backend emitted for before levels existed, so a
-build that selects none is the build it was. `cortex_m0` names the M-profile
+build that selects none is the build it was, but x86-64's: since D5154 its
+default is `x86-64-v3`, and `x86-64-v1`, its baseline, is a level a build
+names. `cortex_m0` names the M-profile
 backend's family, not its core: a build at `armv7-m` is still `cortex-m0`'s
 description and ABI. Darwin's lowest processor, Apple's M1, has more than
 `armv8-a`; assuming less than a machine has is sound, so the default stays
@@ -23191,7 +23256,7 @@ Darwin build emits.
 within its family`, `positive/feature-level-selects-declarations`,
 `negative/feature-unknown-name`, `negative/feature-outside-configuration`,
 `negative/feature-compared-with-architecture`,
-`end-to-end/feature-level-default-lacks-bmi2`,
+`end-to-end/feature-level-baseline-lacks-bmi2`,
 `end-to-end/feature-level-x86-64-v3-has-bmi2`,
 `end-to-end/feature-level-armv8-1-a-has-lse`,
 `end-to-end/feature-level-linux-arm64-default-lacks-lse`,
@@ -23203,7 +23268,7 @@ within its family`, `positive/feature-level-selects-declarations`,
 `x86 opt/a level selects its shifts`, `fixtures/profiles are explicit`,
 `backend/a level selects its instructions`, `driver/the arm64 default is
 armv8-a`, `fixture execution/an assembly block is held to its level`,
-`runtime/variable-shifts-at-every-width`, which executes at `x86-64-v3` too,
+`runtime/variable-shifts-at-every-width`, which executes at `x86-64-v1` too,
 `runtime/r630-memory-scalars`, which the Linux arm64 and Darwin lanes
 execute at `armv8.1-a` too, `runtime/assembly-block-at-its-level`, which
 selects a BMI2 assembly block by `compiler.feature.bmi2` and runs at both
@@ -23221,6 +23286,58 @@ ran, the corpus finds no call of `__aeabi_lmul`, `__aeabi_idivmod` or
 `__aeabi_uidivmod`, and in each of these fixtures the instructions its row
 in `compiler/tests/cortex-m/corpus.json` says the level selects, and none
 of the default's.
+
+### D5154 — A hosted x86-64 build assumes x86-64-v3 unless it names another level
+
+**From** D255 and D5140.
+
+**The discrepancy:** D255 made each family's default the level its backend
+emitted for before levels existed, so a default x86-64 build assumed SSE2
+alone. That level has no fused multiply-add: D5140's
+`compiler.fused_multiply_add` is refused there, `core/math`'s `fma` is
+computed in software, and `numeric/dense`'s product, which the maintainer
+had fused on every target alike, would be emulated exactly in SSE2 at
+several times the cost of its unfused form. The default build was the slowest one refine
+could make for every processor sold since 2015.
+
+**Chosen:** the maintainer's decision of 2026-12-07: a build for `linux-x86-64`,
+`freebsd-x86-64` or `windows-x86-64` that names no level assumes
+`x86-64-v3`, so it has AVX2, its 32-byte vectors, BMI2's shifts and the fused
+multiply-add, and `x86-64-v1`, the family's baseline, is a level a build
+asks for with `--level=x86-64-v1` and the language server with its `level`
+option. A build naming `x86-64-v3` is the build naming none, byte for byte,
+and one naming `x86-64-v1` the build the default was. Every other family's
+default stays its baseline. The default carries what any level above the
+baseline carries: the assembler is held to it, a Linux executable linked
+with the C library carries `-z x86-64-v3`, which glibc's loader refuses on
+a processor without the level, and a static Linux executable, a FreeBSD
+program (D5155) and a Windows image (D2475) check the processor before
+`main` and end with status 127, the line naming the baseline's `--level`
+(D5156). No default build dies on an illegal instruction without a word.
+
+What it costs: a default build no longer starts on a processor without
+AVX2: Intel's before Haswell (2013) and its Atom, Pentium and Celeron cores
+without it, AMD's before Excavator (2015), and a virtual machine whose
+processor model hides AVX2, as QEMU's default `qemu64` does. No program's
+text changes and nothing refuses to compile. Timed on one Zen 2 core on the
+tree that made the change, no recorded workload is slower at the default
+than at the baseline beyond the runs' drift; the library's figures are in
+`compiler/tests/measure/library-runs/2026-12-08-x86-64`.
+
+**The alternatives:** the baseline as the default (D255's rule, and the
+option the question recommended), which keeps every old processor running a
+default build and makes the fused product slower there, the default's
+cost paid for bits only levels a user must ask for would gain;
+`x86-64-v2`, which has no fused multiply-add either; and `x86-64-v4`,
+which no hosted runner is promised and many current processors lack.
+
+**Pinned by** `targets/levels are stated per family`, `driver/a level is
+selected within its family`, `positive/feature-level-selects-declarations`,
+`end-to-end/feature-level-baseline-lacks-bmi2`,
+`end-to-end/feature-level-x86-64-v3-has-bmi2`, the fixtures whose `levels:`
+name `x86-64-v1`, which every x86-64 lane runs at the baseline beside the
+default, and `scripts/level_refusal.py`, which runs a default build under
+QEMU's Nehalem and finds it refused.
 
 ### D605 — A Thumb-2 level multiplies in hardware
 
@@ -44792,6 +44909,107 @@ crash rather than a refusal.
 
 **Pinned by** `runtime/linux-level-check` at the default level,
 `x86-64-v2`, `x86-64-v3` and `armv8.1-a`.
+
+### D5155 — A FreeBSD x86-64 program holds the processor to its level before main
+
+**From** D284, D2475, D2476 and D5154.
+
+**The discrepancy:** FreeBSD's C runtime starts every FreeBSD program and
+calls its `main`, and FreeBSD's loader reads no x86-64 ISA note, so a
+FreeBSD x86-64 program above the baseline had neither D284's entry check
+nor glibc's refusal: on a processor without its level it ran until the
+first instruction the processor lacked. Once x86-64-v3 is the default
+(D5154) that is every default FreeBSD build.
+
+**Chosen:** refine's hosted entry, C's `main`, calls the program's
+C-callable `_landin_host_check_level`, when the program defines one, before
+anything else, the argument initializer among it: it keeps `argc`, `argv`
+and `envp` in four words of the entry's frame across the call, and the
+stack report counts six words for the entry at least. Checking holds a
+definition of the name to `extern(c) () -> none` with L0347's linkage
+report. The submodule `platform/libc/entry` defines it on FreeBSD x86-64
+above the baseline, as D284's check through platform/x86_64's reading
+(D2476), writing the line and ending with status 127 by FreeBSD's own
+`write` and `exit` system calls; refine links it into every FreeBSD
+program, as it links `platform/linux` into every static Linux executable,
+and a baseline program, which it defines nothing for, gains nothing. It
+declares no C symbol, so no program's own declaration of one collides with
+it: linked first as all of `platform/libc`, it refused
+`positive/c-packed-records`, whose own `send` differs from libc's. The arm64 and RV64 backends make the same call, so the name
+means the same on every hosted target; no library defines it elsewhere.
+
+**The alternatives:** all of `platform/libc` linked into every FreeBSD
+program, whose declarations then collide with a program's own (L0347); a
+constructor in `.init_array`, which a hosted program cannot place (L0347);
+`--wrap=main` at the link, which hides the
+entry's name from the program's own reading of its image; and the check in
+the argument initializer, which a program that imports nothing of
+`platform/posix` does not have.
+
+**Pinned by** `backend/the hosted entry calls a defined level check`,
+`negative/hosted-level-check-signature`, and the
+FreeBSD lane's runtime fixtures, which run every default build through it.
+
+### D5156 — A refused processor is told the baseline's level
+
+**From** D284, D2475 and D5154.
+
+**The discrepancy:** D284's and D2475's line said which level the
+executable needs and which feature the processor lacks, which was enough
+when only a build that asked for a level could be refused. A default build
+can be refused now (D5154), and its user did not choose the level the line
+names.
+
+**Chosen:** the line every entry check writes ends with the build that
+runs on such a processor: `landin: this executable needs x86-64-v3, and
+the processor lacks avx; a build with --level=x86-64-v1 runs on it`, with
+`armv8-a` and `rv64gc` on arm64 and RV64. glibc's loader refuses a
+libc-linked Linux executable before any of its code runs, in its own
+words, `CPU ISA level is lower than required`, with the same status 127.
+
+**The alternatives:** the line as it was, which leaves a user of a default
+build to find the option; and naming the level below the executable's,
+which for `x86-64-v4` would name `x86-64-v3`, a level the processor may
+lack too.
+
+**Pinned by** `scripts/level_refusal.py`, whose static build is refused
+under QEMU's Nehalem with exactly that line, and `runtime/linux-level-check`
+and `runtime/windows-level-check`.
+
+### D5157 — Nothing an entry runs before its level check needs the level
+
+**From** D284, D2475, D4983, D5154 and D5155.
+
+**The discrepancy:** D284 said the check uses no instruction the level
+adds, and its text did not: at `x86-64-v3` a slice copied through memory
+is a 16-byte move, which D4983 writes in its VEX form, so the check kept
+the missing feature's name in a local and faulted at `--optimize none`
+while writing the line, after `lacks`, on a processor without AVX; and a
+Windows image's entry, a routine C calls, saved XMM6 to XMM15 with VEX
+moves before the check. QEMU's user emulation executes an AVX instruction
+whatever processor it emulates, so only a FreeBSD guest booted on QEMU's
+Nehalem under KVM showed it.
+
+**Chosen:** the x86-64 checks of `platform/linux`, `platform/windows` and
+`platform/libc/entry` keep no text in a local and read none from module storage:
+the missing feature is asked for again where it is written, and the
+baseline's level is part of the line's last literal. A routine C calls
+that never returns keeps none of Windows x64's callee-saved registers, so
+the process entry saves nothing before its check. `scripts/level_refusal.py`
+reads each system's assembly at every objective, from the entry to its
+check and through every routine called on the way or reached from the
+check, and refuses any instruction `x86-64-v1` lacks.
+
+**The alternatives:** emitting the routines the entry runs before its
+check at the family's baseline, which the level's choices in the IR
+passes and the emitter, made for the whole program, do not allow without
+a level per routine; writing the check in assembly for each system; and
+the check in a constructor, which a hosted program cannot place.
+
+**Pinned by** `scripts/level_refusal.py` in the gate's first `rv64-qemu`
+shard, `scripts/tests/test_level_refusal.py`, and a default and a
+baseline FreeBSD build run in a guest on QEMU's Nehalem under KVM, the
+first refused with D5156's line and status 127, the second run.
 
 ### D285 — Standard input is the process concept's third stream
 

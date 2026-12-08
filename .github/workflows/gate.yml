@@ -3475,6 +3475,17 @@ jobs:
             riscv64-linux-gnu-gcc -x c - -lm -o "$RUNNER_TEMP/links-libm"
           ls /proc/sys/fs/binfmt_misc 2>/dev/null || echo "no binfmt_misc"
 
+      #  D5154 and D5156: x86-64's default is x86-64-v3, so the same
+      #  emulator's Nehalem, which has no AVX, refuses a default build:
+      #  a static one with the entry's line naming --level=x86-64-v1, a
+      #  libc-linked one by glibc's loader, and the baseline's build runs.
+      - name: A default x86-64 build refused on a processor without its level
+        if: matrix.shard == 1
+        run: >-
+          python3 scripts/level_refusal.py
+          --refine "$PWD/compiler/ada/build/linux-amd64/release/bin/refine"
+          --output "$RUNNER_TEMP/level-refusal"
+
       #  A fixture that starts itself again by its own name, prototype 5's
       #  two-process server among them, runs under QEMU's user emulation
       #  only through a binfmt_misc handler, and the runner has none for

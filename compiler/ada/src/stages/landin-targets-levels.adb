@@ -67,6 +67,11 @@ package body Landin.Targets.Levels is
 
    function Default_Level (Facts : Target_Facts) return Feature_Level
      is ((Id => (case Architecture_Of (Facts) is
+                    when X86_64 => X86_64_V3,
+                    when others => Baseline_Level (Facts).Id)));
+
+   function Baseline_Level (Facts : Target_Facts) return Feature_Level
+     is ((Id => (case Architecture_Of (Facts) is
                     when X86_64 => X86_64_V1,
                     when Arm64 => Armv8_A,
                     when RV64 => RV64GC,
@@ -196,6 +201,7 @@ package body Landin.Targets.Levels is
 
    function Belongs_To
      (Level : Feature_Level; Facts : Target_Facts) return Boolean
-     is (Level = Default_Level (Facts) or else In_Family (Level.Id, Facts));
+     is (Level = Baseline_Level (Facts)
+         or else In_Family (Level.Id, Facts));
 
 end Landin.Targets.Levels;

@@ -4125,6 +4125,12 @@
         }
       }
     },
+    "runtime/freebsd-level-check": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/function-typed-module-binding-names-a-function": {
       "mode": "execute"
     },

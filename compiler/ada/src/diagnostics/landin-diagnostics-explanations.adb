@@ -2498,14 +2498,15 @@ package body Landin.Diagnostics.Explanations is
                & "'s fused multiply-add instruction (D5140), on three floa"
                & "ts or element by element on three arrays (D5174), and th"
                & "is target has none for operands of this width at the lev"
-               & "el compiled for. x86-64 has it from `--level=x86-64-v3`;"
-               & " Cortex-M0, RV32 and Xtensa have none, and a Cortex-M fl"
-               & "oat unit without double precision has none for an `f64`."
-               & " Call `math.fma` from `core/math` instead, or `math.fma_"
-               & "each` for arrays: it uses the instruction where there is"
-               & " one and computes the same correctly rounded result wher"
-               & "e there is not. Otherwise, compile for a target and leve"
-               & "l whose float unit has the instruction.");
+               & "el compiled for. x86-64 has it from `x86-64-v3`, its def"
+               & "ault, and not at `--level=x86-64-v1` or `x86-64-v2`; Cor"
+               & "tex-M0, RV32 and Xtensa have none, and a Cortex-M float "
+               & "unit without double precision has none for an `f64`. Cal"
+               & "l `math.fma` from `core/math` instead, or `math.fma_each"
+               & "` for arrays: it uses the instruction where there is one"
+               & " and computes the same correctly rounded result where th"
+               & "ere is not. Otherwise, compile for a target and level wh"
+               & "ose float unit has the instruction.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3710,7 +3711,7 @@ package body Landin.Diagnostics.Explanations is
                & "end seven"
                & LF,
             when Catalogue.Fused_Multiply_Add_Unavailable =>
-               "-- refine: --target=linux-x86-64"
+               "-- refine: --target=linux-x86-64 --level=x86-64-v1"
                & LF
                & "fused: (x: f64, y: f64, z: f64) -> (result: f64) ="
                & LF

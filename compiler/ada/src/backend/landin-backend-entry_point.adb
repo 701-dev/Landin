@@ -111,6 +111,43 @@ package body Landin.Backend.Entry_Point is
       return Landin.IR.No_Item;
    end Argument_Initializer;
 
+   function Level_Check
+     (Of_Unit : Landin.IR.Unit;
+      Names   : Landin.Source.Names.Table) return Landin.IR.Item_Id
+   is
+   begin
+      for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
+         declare
+            Item : constant Landin.IR.Item_Id := Landin.IR.Item_Id (Index);
+            Link : constant Landin.Source.Names.Name_Id :=
+              Landin.IR.Link_Symbol (Of_Unit, Item);
+            Signature : constant Landin.IR.Signature_Id :=
+              Landin.IR.Signature_Of (Of_Unit, Item);
+         begin
+            if Landin.IR.Kind_Of (Of_Unit, Item) = Landin.IR.Routine
+              and then not Landin.IR.Is_External (Of_Unit, Item)
+              and then Link /= Landin.Source.Names.No_Name
+              and then Landin.Source.Names.Spelling (Names, Link)
+                = Landin.Hosted.Level_Check
+            then
+               if Signature = Landin.IR.No_Signature
+                 or else not Landin.IR.Signature_Uses_C_ABI
+                   (Of_Unit, Signature)
+                 or else Landin.IR.Signature_Parameter_Count
+                   (Of_Unit, Signature) /= 0
+                 or else Landin.IR.Signature_Result_Count
+                   (Of_Unit, Signature) /= 0
+               then
+                  raise Compiler_Defect with
+                    "an unchecked hosted level check reached the backend";
+               end if;
+               return Item;
+            end if;
+         end;
+      end loop;
+      return Landin.IR.No_Item;
+   end Level_Check;
+
    procedure Unsatisfied_Imports
      (Of_Unit   : Landin.IR.Unit;
       Meanings  : Landin.Resolution.Table;
@@ -289,7 +326,8 @@ package body Landin.Backend.Entry_Point is
       Referrers.Clear;
       Reach_Name ("_landin_start");
       Reach_Name ("main");
-      Reach_Name ("_landin_host_initialize_arguments");
+      Reach_Name (Landin.Hosted.Argument_Initializer);
+      Reach_Name (Landin.Hosted.Level_Check);
       Reach_Name ("panic_handler");
       for Index in 1 .. Count loop
          declare

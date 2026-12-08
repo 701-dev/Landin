@@ -1,5 +1,7 @@
-fixed if compiler.feature.bmi2 or compiler.feature.lse then
+fixed if compiler.feature.lse then
     ignored: i32 = absent
+elsif compiler.feature.bmi2 <> (compiler.arch == x86_64) then
+    ignored_x: i32 = absent
 elsif compiler.feature.idiv and compiler.arch == cortex_m0 then
     ignored_m: i32 = missing
 else

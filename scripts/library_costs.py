@@ -29,7 +29,7 @@ compute different things by design.
     library_costs.py report DIR [DIR ...]
 
 `--level` builds the Landin programs at a CPU feature level, such as
-`x86-64-v3`, rather than refine's baseline, and `--option` overrides a
+`x86-64-v1`, rather than refine's default, and `--option` overrides a
 build option the library declares, `library_kernels=false` for the
 ordinary form of each kernel the library also writes for the level; the
 references are built as they always are.  Both are recorded in
@@ -309,8 +309,10 @@ def microseconds(seconds: float) -> str:
 
 
 def built(run: dict) -> str:
-    """How the Landin side was built, when not at refine's baseline with the
-    library's defaults; a run from before `--level` was the baseline's."""
+    """How the Landin side was built, when not at refine's default level with
+    the library's defaults.  A run from before `--level` was the baseline's,
+    and so was an x86-64 run at the default before 2026-12-08, when
+    x86-64-v3 became the default (D5154)."""
     words = []
     if run.get("level", "default") != "default":
         words.append(f"at {run['level']}")
@@ -375,7 +377,7 @@ def main(argv=None) -> int:
     one.add_argument("--reps", type=int, default=0,
                      help="run every operation at this R rather than calibrating one")
     one.add_argument("--level", help="the CPU feature level refine builds the Landin"
-                     " programs at (default its baseline)")
+                     " programs at (default refine's, x86-64-v3 on x86-64)")
     one.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",
                      help="a build option for the Landin programs, as refine's --option")
     one.add_argument("--cc", default="gcc")

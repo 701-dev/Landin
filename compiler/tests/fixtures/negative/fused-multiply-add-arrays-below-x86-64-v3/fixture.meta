@@ -1,8 +1,8 @@
 class: negative
-summary: D5174 compiler.fused_multiply_add of three [2]f64, an SSE2 register's array, is refused at the baseline x86-64 level, which has no fused multiply-add, the refusal naming core/math's fma_each, which computes it exactly on every target
+summary: D5174 compiler.fused_multiply_add of three [2]f64, an SSE2 register's array, is refused at x86-64-v1, which has no fused multiply-add, the refusal naming core/math's fma_each, which computes it exactly on every target
 program: main.ldn
 root: ../../../../..
-args: --target=linux-x86-64
+args: --target=linux-x86-64 --level=x86-64-v1
 expect: expected.txt
 codes: L0700
 constructs: 1560

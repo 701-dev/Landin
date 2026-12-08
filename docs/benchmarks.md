@@ -87,6 +87,33 @@ Peak resident memory in megabytes:
 | Node.js | 60 | 68 | 70 | 745 | 1,233 | 62 | 63 | 736 | 187 | 874 |
 | Python 3 | 12 | 12 | 13 | 134 | 268 | 12 | 13 | 490 | 12 | 433 |
 
+### x86-64 at `x86-64-v3`, the default since 8 December
+
+Since 8 December a hosted x86-64 build assumes `x86-64-v3` (D5154), so the
+x86-64 table was measured again that day, on another CCX33 of the
+same kind, with a release `refine` of the tree at `26e8f6218`:
+Landin at its new default and, beside it, at `--level=x86-64-v1`, the
+default the table above was measured at. The load average was 1.1 at the
+start and 1.9 at the end; every output was byte-identical to C's.
+
+| | fannkuch-redux 12 | mandelbrot 16000 | fasta 25,000,000 | reverse-complement | binary-trees 21 | n-body 50,000,000 | spectral-norm 5,500 | k-nucleotide | pidigits 10,000 | regex-redux | geometric mean |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Landin, `x86-64-v3` | 35.9 (0.98) | 16.1 (1.15) | 1.19 (1.23) | 0.477 (0.82) | 6.41 (0.51) | 2.84 (1.09) | 1.47 (1.96) | 14.6 (3.07) | 2.09 (5.64) | 4.34 (1.94) | 1.45 |
+| Landin, `x86-64-v1` | 35.9 (0.98) | 16.1 (1.15) | 1.23 (1.27) | 0.486 (0.84) | 6.36 (0.50) | 2.84 (1.09) | 1.45 (1.94) | 14.6 (3.07) | 2.27 (6.12) | 4.26 (1.91) | 1.47 |
+| C | 36.5 | 14.0 | 0.971 | 0.578 | 12.7 | 2.60 | 0.747 | 4.76 | 0.371 | 2.23 |  |
+| Ada | 29.0 (0.80) | 14.0 (0.99) | 2.87 (2.96) | 4.02 (6.95) | 10.5 (0.83) | 2.96 (1.14) | 1.43 (1.91) | 7.10 (1.49) | 0.371 (1.00) | 9.94 (4.45) | 1.69 |
+| Rust | 27.3 (0.75) | 2.34 (0.17) | 2.07 (2.14) | 0.482 (0.83) | 1.75 (0.14) | 1.99 (0.77) | 1.08 (1.45) | 2.94 (0.62) | 0.376 (1.01) | 0.823 (0.37) | 0.62 |
+| Go | 27.5 (0.75) | 8.70 (0.62) | 3.54 (3.65) | 0.414 (0.72) | 19.0 (1.50) | 2.68 (1.03) | 1.42 (1.90) | 22.8 (4.78) | 0.476 (1.28) | 24.4 (10.9) | 1.73 |
+| Node.js | 37.9 (1.04) | 16.4 (1.16) | 15.8 (16.3) | 3.12 (5.40) | 19.4 (1.53) | 3.02 (1.16) | 1.51 (2.02) | 60.4 (12.7) | 6.54 (17.6) | 3.19 (1.43) | 3.23 |
+| Python 3 | 599 (16.4) | 511 (36.4) | 27.2 (28.0) | 0.934 (1.61) | 60.1 (4.74) | 247 (95.1) | 183 (245) | 133 (27.9) | 3.12 (8.41) | 9.27 (4.15) | 17.64 |
+
+The default's programs take 0.99 times the baseline's time, geometric
+mean: pidigits 0.92 and fasta 0.97, the rest within 2 per cent either
+way. Each default image is about 4 KB larger, the entry's level check and
+its text. Against the table above, measured at `994044ea4`, k-nucleotide
+went from 8.29 to 3.07 times C's time and binary-trees from 0.72 to 0.51
+by the items between, at both levels alike.
+
 ### arm64
 
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten

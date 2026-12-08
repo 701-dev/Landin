@@ -89,7 +89,7 @@ end-to-end/example-firmware-serial | cortex-m0
 end-to-end/feature-level-armv6-m-lacks-idiv | cortex-m0
 end-to-end/feature-level-armv7-m-has-idiv | cortex-m0
 end-to-end/feature-level-armv8-1-a-has-lse | darwin-arm64
-end-to-end/feature-level-default-lacks-bmi2 | linux-x86-64
+end-to-end/feature-level-baseline-lacks-bmi2 | linux-x86-64
 end-to-end/feature-level-linux-arm64-armv8-1-a-has-lse | linux-arm64
 end-to-end/feature-level-linux-arm64-armv8-1-a-selects-lse | linux-arm64
 end-to-end/feature-level-linux-arm64-armv8-a-selects-without-lse | linux-arm64
@@ -670,6 +670,7 @@ negative/hosted-initializer-optional | linux-x86-64, linux-arm64, freebsd-x86-64
 negative/hosted-initializer-permission | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/hosted-initializer-referent | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/hosted-initializer-result | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
+negative/hosted-level-check-signature | linux-x86-64, linux-arm64
 negative/hosted-main-failure-has-no-error-set | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/hosted-system-is-no-world | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/hosted-system-runs-no-programs | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -2569,6 +2570,7 @@ runtime/fractional-roots | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-
 runtime/fractional-signal-q15 | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/fractional-signal-q31 | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
 runtime/fractional-trigonometric | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+runtime/freebsd-level-check | freebsd-x86-64
 runtime/function-typed-module-binding-names-a-function | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/function-valued-struct-fields | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 runtime/generic-any-construction-evidence | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

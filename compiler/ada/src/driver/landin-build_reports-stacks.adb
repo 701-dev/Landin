@@ -173,6 +173,8 @@ package body Landin.Build_Reports.Stacks is
       Handler : constant IR.Item_Id := Landin.Panics.Handler (Panic);
       Initializer : constant IR.Item_Id :=
         Landin.Backend.Entry_Point.Argument_Initializer (Unit, Names);
+      Level_Check : constant IR.Item_Id :=
+        Landin.Backend.Entry_Point.Level_Check (Unit, Names);
 
       type Byte_Array is array (1 .. Count) of Bytes;
       type Flag_Array is array (1 .. Count) of Boolean;
@@ -560,6 +562,15 @@ package body Landin.Build_Reports.Stacks is
       begin
          Frame (Positive (Id)) := Body_Of.Frame_Bytes;
          Own_Stack (Positive (Id)) := Body_Of.Stack_Bytes;
+         --  D5155: the hosted entry calls the level check under its frame
+         --  record and the four words keeping argc, argv and envp, before
+         --  its own frame is reserved: six words at least.
+         if Id = Hosted_Entry and then Level_Check /= IR.No_Item then
+            Own_Stack (Positive (Id)) := Bytes'Max
+              (Own_Stack (Positive (Id)),
+               Bytes (6 * Landin.Targets.Bytes
+                        (Landin.Targets.Pointer_Size (Facts))));
+         end if;
          Traps (Positive (Id)) := Body_Of.Calls_Panic;
          First_Edge (Positive (Id)) := Natural (Edges.Length) + 1;
          First_Own (Positive (Id)) := Natural (Openings.Length) + 1;
@@ -609,6 +620,11 @@ package body Landin.Build_Reports.Stacks is
          --  routine's whole stack bounds.
          if Id = Hosted_Entry and then Initializer /= IR.No_Item then
             Call (Id, Initializer, IR.Origin_Of (Unit, Id));
+         end if;
+         --  D5155: the level check before it, whose six words the entry's
+         --  own stack holds.
+         if Id = Hosted_Entry and then Level_Check /= IR.No_Item then
+            Call (Id, Level_Check, IR.Origin_Of (Unit, Id));
          end if;
          Last_Edge (Positive (Id)) := Natural (Edges.Length);
          Last_Own (Positive (Id)) := Natural (Openings.Length);

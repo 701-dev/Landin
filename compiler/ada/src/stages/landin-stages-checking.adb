@@ -44165,6 +44165,28 @@ package body Landin.Stages.Checking is
                  and then Is_Table (3);
             end;
          end Initializer_Agrees;
+
+         --  `extern(c) () -> none`, fixed and infallible (D5155).
+         function Level_Check_Agrees (Id : Res.Declaration_Id) return Boolean;
+
+         function Level_Check_Agrees (Id : Res.Declaration_Id) return Boolean
+         is
+            Signature : constant Landin.Checking.Signature_Id :=
+              Landin.Checking.Signature_Of (Types.all, Id);
+         begin
+            return Res.Sort_Of (Meanings.all, Id) = Res.Module_Function
+              and then Landin.Checking.Holds (Types.all, Signature)
+              and then Landin.Checking.Signature_Uses_C_ABI
+                (Types.all, Signature)
+              and then not Landin.Checking.Signature_Is_Variadic
+                (Types.all, Signature)
+              and then Landin.Checking.Signature_Error_Form
+                (Types.all, Signature) = Landin.Checking.Infallible
+              and then Landin.Checking.Signature_Parameter_Count
+                (Types.all, Signature) = 0
+              and then Landin.Checking.Signature_Result_Count
+                (Types.all, Signature) = 0;
+         end Level_Check_Agrees;
       begin
          --  Existing signature/link errors own their diagnostics.  In
          --  particular an explicitly linked main may already have collided.
@@ -44252,6 +44274,47 @@ package body Landin.Stages.Checking is
                      Note => "[1650]/[1975]: the selected native main passes"
                              & " C's argc, argv and envp to the program's"
                              & " argument initializer before its body runs",
+                     Related => Syn.Origin
+                       (Main_Tree.all, Res.Node_Of (Meanings.all, Selected)),
+                     Because => "the selected hosted entry", Into => Found);
+               end;
+            end if;
+         end loop;
+
+         --  D5155: the entry calls the program's level check, when it
+         --  defines one, before anything else.
+         for Id in Res.Declaration_Id'(1)
+           .. Res.Declaration_Id (Res.Declaration_Count (Meanings.all))
+         loop
+            if Landin.Checking.Link_Symbol (Types.all, Id)
+                 /= Landin.Source.Names.No_Name
+              and then Spelled (Landin.Checking.Link_Symbol (Types.all, Id))
+                = Landin.Hosted.Level_Check
+              and then not Level_Check_Agrees (Id)
+            then
+               declare
+                  Of_Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Res.Source_Of (Meanings.all, Id));
+                  Node : constant Syn.Node_Id :=
+                    Res.Node_Of (Meanings.all, Id);
+                  Explicit : constant Landin.Source.Span :=
+                    Syn.Link_Symbol_Span (Of_Tree.all, Node);
+                  Main_Tree : constant not null access constant Syn.Tree :=
+                    Tree_For (Res.Source_Of (Meanings.all, Selected));
+               begin
+                  Bad.Report
+                    (Item => Bad.Linkage_Contract,
+                     Source => Syn.Source_Of (Of_Tree.all),
+                     Where => (if Explicit = Landin.Source.Empty_Span
+                               then Syn.Anchor (Of_Tree.all, Node)
+                               else Explicit),
+                     Message => "the hosted entry calls `"
+                                & Landin.Hosted.Level_Check
+                                & "` as `extern(c) () -> none`",
+                     Note => "D5155: the selected native main calls the"
+                             & " program's level check before anything"
+                             & " else, to hold the processor to the build's"
+                             & " level",
                      Related => Syn.Origin
                        (Main_Tree.all, Res.Node_Of (Meanings.all, Selected)),
                      Because => "the selected hosted entry", Into => Found);

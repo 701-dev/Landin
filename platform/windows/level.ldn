@@ -48,15 +48,18 @@ fixed if compiler.os == windows then
             --  calls platform/x86_64 itself rather than this module's names
             --  for it: refine inlines only at `--optimize speed`, so a call
             --  through them would put three more routines in every image.
+            --  It keeps no text in a local and reads no text from module
+            --  storage: a slice copied through memory is a 16-byte move,
+            --  which the level writes in the VEX form a processor without
+            --  AVX does not have (D5157).
             check_level: () -> none =
-                missing: []u8 =
-                    x86_64.missing_feature(x86_64.read_cpu_words())
-                return when lenof missing == 0
+                return when lenof x86_64.missing_feature(
+                    x86_64.read_cpu_words()) == 0
                 tell("landin: this executable needs ")
                 tell(x86_64.level())
                 tell(", and the processor lacks ")
-                tell(missing)
-                tell("\n")
+                tell(x86_64.missing_feature(x86_64.read_cpu_words()))
+                tell("; a build with --level=x86-64-v1 runs on it\n")
                 exit_process(refused_status)
             end check_level
         else
@@ -151,6 +154,14 @@ fixed if compiler.os == windows then
     --  what a failed check and an unchecked image end with.
     refused_status: i32 = 127
 
+    --  The family's baseline, which the refusal names as the build a
+    --  processor without the level runs (D5156).
+    fixed if compiler.arch == x86_64 then
+        baseline_level: []u8 = "x86-64-v1"
+    else
+        baseline_level: []u8 = "armv8-a"
+    end if
+
     --  Write `text` to standard error, as far as the process has one.
     tell: (text: []u8) -> none =
         stream: handle = get_std_handle(std_error)
@@ -175,7 +186,9 @@ fixed if compiler.os == windows then
         tell(level())
         tell(", and the processor lacks ")
         tell(missing)
-        tell("\n")
+        tell("; a build with --level=")
+        tell(baseline_level)
+        tell(" runs on it\n")
         exit_process(refused_status)
     end hold_level
 end if
