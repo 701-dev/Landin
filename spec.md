@@ -31205,6 +31205,32 @@ and an `i64` left and right by 0, 1, 31, 32, 33 and 63 on every target
 and Cortex-M level, and `runtime/math-tangent`, which fits Cortex-M0's
 32 KiB again at `size/off`, `size/auto` and `speed/auto`.
 
+### D5150 — RISC-V shifts by a constant count with immediates
+
+**The tour said** that an amount at or past the width gives zero [0290].
+RISC-V shifted a 64-bit value by a constant count with its variable-count
+sequence: on RV64 at `speed`, `u32(x >> 32)` was `li 32`, a range test and
+`srl`, and on RV32 a `u64` or `i64` shift by a constant took the variable
+sequence, a branch and about 20 instructions, at every level, where D4149
+gives Cortex-M one to four.
+
+**Chosen:** RISC-V shifts by a constant count, not negated and at most
+2047, with immediates at every level. On RV64, and for any type no wider
+than a register, that is one `slli`, `srli` or `srai`, a move at a count of
+zero and zero at or past the width (D13), with no range test. On RV32 a
+64-bit pair takes one to four instructions as D4149 does on Cortex-M. At
+`size` and `speed` the count is never made in a register, as D5042's addend
+is not.
+
+**The alternatives:** keeping the variable-count sequence, whose range
+test D4744's proof does not remove for a constant, and which on RV32 costs
+a branch and about 20 instructions.
+
+**Pinned by** `runtime/constant-wide-shifts`, which shifts `u64` left and
+right and `i64` arithmetically right by every count from 0 to 63 on every
+hosted target, Cortex-M0, esp32c3 and sifive-e, and `backend/RISC-V
+constant shifts are immediates`.
+
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
 **The tour said** nothing. A branch on a truth value, and a comparison of
