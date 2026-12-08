@@ -24,8 +24,8 @@ fixed if compiler.os == freebsd then
             --- feature it lacks on standard error and end the process with
             --- status 127.  refine's hosted entry calls it before anything
             --- else; a program has no reason to.
-            public extern(c) link(symbol: "_landin_host_check_level")
-            check_level: () -> none =
+            public extern(c) link(symbol: "_landin_host_check_level") check_level:
+                () -> none =
                 return when lenof x86_64.missing_feature(
                     x86_64.read_cpu_words()) == 0
                 refuse("landin: this executable needs ")
