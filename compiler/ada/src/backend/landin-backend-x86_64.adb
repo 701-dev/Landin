@@ -436,6 +436,19 @@ package body Landin.Backend.X86_64 is
       --  is VEX forms alone; a call to any other symbol, a C import or an
       --  assembly routine, and an indirect call, clear the upper halves.
       Own_Bodies : Landin.Backend.Spelling_Counts;
+      --  D5158: each routine whose address is taken, visited once for the
+      --  whole unit, where one visit a routine would make emission grow
+      --  with the square of the program.
+      type Flag_Texts is array (Positive range <>) of Boolean;
+      package Flag_Buffers is new Landin.Backend.Work_Arrays
+        (Boolean, Flag_Texts, False);
+      Address_Exposed : Flag_Buffers.Buffer
+        (Positive'Max (1, Landin.IR.Item_Count (Of_Unit)));
+      procedure Note_Exposed (Item : Landin.IR.Item_Id);
+      procedure Note_Exposed (Item : Landin.IR.Item_Id) is
+      begin
+         Address_Exposed.Data (Positive (Item)) := True;
+      end Note_Exposed;
       --  Which of D4560's sign masks, f32 and f64, a negation read.
       Sign_Mask_Used : array (Boolean) of Boolean := [others => False];
       --  Synthetic widths remain a Linux assembly-text layout probe.
@@ -2062,7 +2075,7 @@ package body Landin.Backend.X86_64 is
       function Returns_Elsewhere (Item : Landin.IR.Item_Id) return Boolean
         is (Is_C_Item (Item) or else Item = Hosted_Entry
             or else Is_Exported_Item (Item) or else Is_Forced (Item)
-            or else Landin.IR.Has_Address_Exposure (Of_Unit, Item));
+            or else Address_Exposed.Data (Positive (Item)));
 
       function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean;
       function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean is
@@ -11515,6 +11528,7 @@ package body Landin.Backend.X86_64 is
       end if;
       Validate_Linkage;
       Allocate_Symbols;
+      Landin.IR.Visit_Address_Exposures (Of_Unit, Note_Exposed'Access);
       for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
          declare
             Item : constant Landin.IR.Item_Id := Landin.IR.Item_Id (Index);
