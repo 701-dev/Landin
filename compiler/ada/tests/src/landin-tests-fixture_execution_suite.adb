@@ -2192,7 +2192,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
    --  refine never selects for the scalar kernel, and the
    --  switched-off program passes its test.  Every other target holds no
    --  array in a vector register, so both builds are the scalar kernel,
-   --  which the fixture itself runs.
+   --  which the fixture itself runs.  runtime/dense-multiply-fused is
+   --  built with the switch off too, and holds the scalar kernel's bits to
+   --  its one record.
    procedure Library_Kernels_Can_Be_Switched_Off
      (Item : in out Landin.Testing.Context);
 
@@ -2295,6 +2297,48 @@ package body Landin.Tests.Fixture_Execution_Suite is
                     and then Ran.Exit_Code = Status (Case_Item),
             Path & " with library_kernels=false returns"
             & Integer'Image (Status (Case_Item)) & ASCII.LF
+            & Unbounded.To_String (Ran.Output));
+      end;
+      --  D5177: the scalar kernel's product has the vector kernels' bits,
+      --  the one record runtime/dense-multiply-fused holds every build to.
+      declare
+         Fused_Path : constant String := "runtime/dense-multiply-fused";
+         Fused : Catalogue;
+         Ready : Boolean;
+         Ran   : Landin.Platform.Tool_Result;
+         Built : constant String :=
+           Output_Directory & "library-kernels-fused-off";
+         Args  : Landin.Platform.Path_List;
+      begin
+         Discover (Fused, Fixture_Root, Host, Only => Fused_Path);
+         if Problem_Count (Fused) /= 0 or else Count (Fused) /= 1 then
+            Landin.Testing.Fail
+              (Item, Fused_Path & ": the fixture was not found");
+            return;
+         end if;
+         Args.Append ("compile");
+         Append_Module_Arguments (Nth (Fused, 1), Fixture_Root, Args);
+         Args.Append ("--option=library_kernels=false");
+         Args.Append ("-o");
+         Args.Append (Built);
+         if Lanes.Toolchain /= "" then
+            Args.Append ("--toolchain=" & Lanes.Toolchain);
+         end if;
+         Produce_Output
+           (Host, Runner, Refine_Path,
+            Fused_Path & " [exe, library_kernels=false]", Built,
+            Lane_Arguments (Args), Item, Ready);
+         if not Ready then
+            return;
+         end if;
+         Run_Program
+           (Runner, Built, Landin.Platform.No_Arguments, Ran,
+            Landin.Platform.Merged);
+         Landin.Testing.Check
+           (Item, Ran.Ended = Landin.Platform.Exited
+                    and then Ran.Exit_Code = Status (Nth (Fused, 1)),
+            Fused_Path & " with library_kernels=false returns"
+            & Integer'Image (Status (Nth (Fused, 1))) & ASCII.LF
             & Unbounded.To_String (Ran.Output));
       end;
    end Library_Kernels_Can_Be_Switched_Off;

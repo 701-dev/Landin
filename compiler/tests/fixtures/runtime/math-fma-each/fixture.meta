@@ -1,0 +1,9 @@
+class: runtime
+profiles: standard
+summary: core/math's fma_each element by element against fma, bit for bit, and its bits against one record (D5175), at two, three, four and eight elements of f64 and f32, on random elements, cancelling addends, sums halfway before the product's low part, signed zeros, infinities, NaNs, subnormals and the exact emulation's bounds, at the baseline, where it is emulated, and at x86-64-v3, where it is one instruction
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0540, 0590
+levels: x86-64-v3

@@ -3141,6 +3141,11 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the library page's example of the LU, Cholesky, LDLT and least-squares solves, with libgcc's soft double, is past the 32 KiB profile: 90,744 bytes of flash at size/auto, over by 57,976. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
+    "runtime/dense-multiply-fused": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "main holds the operands, results and scratch of the product's largest case, a 9 by 7 product over a depth of 260 with product_scratch's 5,120 elements, at f64 and f32, in its frame: 129,592 bytes, which the hosted lanes run and the firmware lanes record as a limit"
+    },
     "runtime/dense-pseudo-inverse-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
@@ -5138,6 +5143,12 @@
     "runtime/math-floor": {
       "mode": "execute"
     },
+    "runtime/math-fma-each": {
+      "mode": "execute"
+    },
+    "runtime/math-fma-edges-f64": {
+      "mode": "execute"
+    },
     "runtime/math-fma-f32": {
       "mode": "execute"
     },
@@ -5145,9 +5156,6 @@
       "mode": "execute"
     },
     "runtime/math-fma-sqrt-edges-f32": {
-      "mode": "execute"
-    },
-    "runtime/math-fma-edges-f64": {
       "mode": "execute"
     },
     "runtime/math-gamma": {

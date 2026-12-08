@@ -485,7 +485,7 @@ fma_each_careful: (item: type is floating, fixed n: usize, x: [n]item,
         elsif r[i] == zero then
             result[i] = th[i]
         elsif e[i] <> zero and d[i] == w[i] + w[i]
-              and (e[i] > zero) == (w[i] > zero) then
+          and (e[i] > zero) == (w[i] > zero) then
             result[i] = r[i] + d[i]
         end if
     end for

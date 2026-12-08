@@ -1,0 +1,190 @@
+import core/math
+
+--  math.fma_each against math.fma element by element, and its bits
+--  against one record for every target and level (D5175): arrays of two,
+--  three, four and eight elements at f64 and f32, which x86-64 below
+--  x86-64-v3 computes by its exact emulation, from x86-64-v3 and on arm64
+--  by the vector fused multiply-add, and elsewhere by `fma` itself; on
+--  random factors and addends, an addend cancelling the product, sums
+--  that land halfway between two floats before the product's low part is
+--  added, signed zeros, infinities, NaNs, subnormals and the emulation's
+--  bounds.
+
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+from64: (b: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr b))
+    x = view.val
+end from64
+
+--  xorshift64.
+advance: (s: u64) -> (r: u64) =
+    mut x := s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    r = x
+end advance
+
+--  An element's bits, every NaN as one, folded into an FNV-1a hash.
+fold: (hash: u64, x: f64) -> (next: u64) =
+    word := if x <> x then u64(0x7ff8000000000000) else bits64(x) end if
+    mut h := hash
+    for k in usize(0)..<8 do
+        h = (h ^ ((word >> u64(8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+    next = h
+end fold
+
+same: (x: f64, y: f64) -> (yes: bool) =
+    yes = bits64(x) == bits64(y) or (x <> x and y <> y)
+end same
+
+--  Element `i` of case `c`: the special values first, then factors
+--  drawn with exponents near one or spread wide.
+special: (c: usize, i: usize, which: usize) -> (x: f64) =
+    fifth: f64 = 0.2
+    table: [16]f64 = [0.0, -0.0, f64.infinity, -f64.infinity,
+                      0x1.0p-1074, -0x1.8p-1030, 0x1.0p996, -0x1.0p1001,
+                      5.0, fifth * 0x1.0p-53, 1.0, -5.0,
+                      0x1.0p-500, 0x1.0p-480, 3.0, 0x1.fffffffffffffp1023]
+    k := (c * 7 + i * 3 + which * 5) % 16
+    x = if k == 15 and which == 2 then 0.0 / 0.0 else table[k] end if
+end special
+
+drawn: (state: u64, wide: bool) -> (x: f64) =
+    power := if wide then i64((state >> 52) & 0x7ff) else i64(1023) - 8 + i64((state >> 52) & 15) end if
+    x = from64((state & 0x800fffffffffffff) | (u64(power) << 52))
+end drawn
+
+--  The elements of `x`, `y` and `z` for case `c` at `n` elements.
+fill: (fixed n: usize, c: usize, state: u64) -> (x: [n]f64, y: [n]f64,
+                                                 z: [n]f64, next: u64) =
+    mut s := state
+    x = zeroed
+    y = zeroed
+    z = zeroed
+    for i in 0..<n do
+        s = advance(s)
+        a := s
+        s = advance(s)
+        b := s
+        s = advance(s)
+        d := s
+        kind := (c + i) % 8
+        if kind == 0 then
+            x[i] = special(c, i, 0)
+            y[i] = special(c, i, 1)
+            z[i] = special(c, i, 2)
+        elsif kind == 1 then
+            --  Halfway before the low part: 5 × (0.2 × 2^-53) + 1.
+            fifth: f64 = 0.2
+            x[i] = if a & 1 == 0 then 5.0 else -5.0 end if
+            y[i] = fifth * 0x1.0p-53
+            z[i] = if a & 2 == 0 then 1.0 else -1.0 end if
+        elsif kind == 2 then
+            x[i] = drawn(a, false)
+            y[i] = drawn(b, false)
+            z[i] = -(x[i] * y[i])
+        else
+            x[i] = drawn(a, kind == 7)
+            y[i] = drawn(b, kind == 6)
+            z[i] = drawn(d, kind == 5)
+        end if
+    end for
+    next = s
+end fill
+
+check64: (fixed n: usize, rounds: usize, hash: u64, state: u64)
+         -> (ok: bool, mixed: u64, next: u64) =
+    mut h := hash
+    mut s := state
+    ok = true
+    for c in 0..<rounds do
+        made := fill(n: n, c: c, state: s)
+        s = made.next
+        r := math.fma_each(item: f64, n: n, x: made.x, y: made.y, z: made.z)
+        for i in 0..<n do
+            ok = ok and same(r[i], math.fma(made.x[i], made.y[i], made.z[i]))
+            h = fold(h, r[i])
+        end for
+    end for
+    mixed = h
+    next = s
+end check64
+
+--  An f64 as the nearest f32, past its range an infinity, as IEEE 754's
+--  conversion gives it where the language's stops the program.
+narrow: (x: f64) -> (r: f32) =
+    r = if x <> x then f32.infinity - f32.infinity
+        elsif x > 0x1.fffffefffffffp127 then f32.infinity
+        elsif x < -0x1.fffffefffffffp127 then -f32.infinity
+        else f32(x) end if
+end narrow
+
+check32: (fixed n: usize, rounds: usize, hash: u64, state: u64)
+         -> (ok: bool, mixed: u64, next: u64) =
+    mut h := hash
+    mut s := state
+    ok = true
+    for c in 0..<rounds do
+        made := fill(n: n, c: c, state: s)
+        s = made.next
+        mut x: [n]f32 = zeroed
+        mut y: [n]f32 = zeroed
+        mut z: [n]f32 = zeroed
+        for i in 0..<n do
+            --  The f64 elements narrowed, and the halfway case at f32's
+            --  precision.
+            x[i] = narrow(made.x[i])
+            y[i] = if (c + i) % 8 == 1 then f32(0.2) * f32(0x1.0p-24) else narrow(made.y[i]) end if
+            z[i] = narrow(made.z[i])
+        end for
+        r := math.fma_each(item: f32, n: n, x: x, y: y, z: z)
+        for i in 0..<n do
+            ok = ok and same(f64(r[i]), f64(math.fma(x[i], y[i], z[i])))
+            h = fold(h, f64(r[i]))
+        end for
+    end for
+    mixed = h
+    next = s
+end check32
+
+public main: () -> (code: i32) =
+    mut h: u64 = 0xcbf29ce484222325
+    s: u64 = 0x9e3779b97f4a7c15
+    code = 1
+    a := check64(n: 2, rounds: 120, hash: h, state: s)
+    return when not a.ok
+    code = 2
+    b := check64(n: 3, rounds: 40, hash: a.mixed, state: a.next)
+    return when not b.ok
+    code = 3
+    c := check64(n: 4, rounds: 60, hash: b.mixed, state: b.next)
+    return when not c.ok
+    code = 4
+    d := check64(n: 8, rounds: 20, hash: c.mixed, state: c.next)
+    return when not d.ok
+    code = 5
+    e := check32(n: 4, rounds: 120, hash: d.mixed, state: d.next)
+    return when not e.ok
+    code = 6
+    f := check32(n: 8, rounds: 60, hash: e.mixed, state: e.next)
+    return when not f.ok
+    code = 7
+    g := check32(n: 2, rounds: 40, hash: f.mixed, state: f.next)
+    return when not g.ok
+    h = g.mixed
+    code = 40
+    --  The record: every target and level computes these bits.
+    return when h <> 0xc6968c6bafa70af5
+    code = 42
+end main

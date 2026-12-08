@@ -1,0 +1,201 @@
+import core/math
+import numeric/dense
+
+--  numeric/dense's product, every element a sum in order of depth within
+--  each block of the depth, each product and its add rounded once (D5177),
+--  against that sum written out with math.fma, and the product's bits
+--  against one record for every target, level and kernel: shapes the
+--  kernels cover whole and at their edges, matrices stored by columns and
+--  by rows and transposed, a scratch of product_scratch's length, a short
+--  one and none, at f64 and at f32.
+
+--  splitmix64, and a value in (-1, 1) from it with a spread of exponents,
+--  so that a fused product and an unfused one differ in their last bits.
+step: (state: u64) -> (next: u64, value: u64) =
+    next = state +% 0x9e3779b97f4a7c15
+    mut z := next
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end step
+
+draw: (bits: u64) -> (x: f64) =
+    fraction := f64(bits >> 11) * 0x1.0p-53
+    scale := f64(u64(1) << ((bits >> 3) & 7))
+    x = (fraction * 2.0 - 1.0) / scale
+end draw
+
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+--  FNV-1a over the bits.
+mix: (hash: u64, word: u64) -> (next: u64) =
+    mut h := hash
+    for k in usize(0)..<8 do
+        h = (h ^ ((word >> u64(8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+    next = h
+end mix
+
+--  One product's case: C ← alpha·op(A)·op(B) + beta·C, m by n over depth
+--  k, with `room` elements of scratch (product_scratch's when `full`).
+shape: type = struct
+    m: usize
+    n: usize
+    k: usize
+    by_rows: bool
+    transpose_a: bool
+    full: bool
+    room: usize
+    alpha: f64
+    beta: f64
+end shape
+
+cases: [10]shape = [
+    (m: 8, n: 6, k: 33, by_rows: false, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 0.0),
+    (m: 16, n: 12, k: 40, by_rows: false, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 1.0),
+    (m: 13, n: 11, k: 17, by_rows: false, transpose_a: true, full: true, room: 0, alpha: -0.75, beta: 0.5),
+    (m: 4, n: 2, k: 20, by_rows: false, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 0.0),
+    (m: 3, n: 5, k: 9, by_rows: true, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 0.0),
+    (m: 9, n: 7, k: 260, by_rows: false, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 1.0),
+    (m: 10, n: 9, k: 30, by_rows: true, transpose_a: true, full: true, room: 0, alpha: 2.0, beta: -1.0),
+    (m: 12, n: 10, k: 50, by_rows: false, transpose_a: false, full: false, room: 120, alpha: 1.0, beta: 0.0),
+    (m: 7, n: 5, k: 21, by_rows: false, transpose_a: false, full: false, room: 0, alpha: 1.5, beta: 0.0),
+    (m: 1, n: 1, k: 1, by_rows: false, transpose_a: false, full: true, room: 0, alpha: 1.0, beta: 0.0)]
+
+--  The element (i, j) as the product computes it: beta·c first, then for
+--  each block of `block` steps of the depth the block's fused sum s, and
+--  c + alpha·s.
+expected: (item: type is math.floating, a: dense.matrix(item),
+           b: dense.matrix(item), c0: item, i: usize, j: usize, k: usize,
+           block: usize, alpha: item, beta: item) -> (c: item) =
+    c = if beta == item(0) then item(0) elsif beta == item(1) then c0
+        else c0 * beta end if
+    mut first: usize = 0
+    while first < k do
+        last := if k - first < block then k else first + block end if
+        mut s := item(0)
+        for p in first..<last do
+            s = math.fma(dense.element(a, i, p), dense.element(b, p, j), s)
+        end for
+        c = c + alpha * s
+        first = last
+    end while
+end expected
+
+lesser: (x: usize, y: usize) -> (r: usize) =
+    r = if x < y then x else y end if
+end lesser
+
+--  The depth block the product takes, by D2700's measure of six
+--  elements a step: 256, or what the scratch holds of it, or the whole
+--  depth unpacked when it holds less than one step.
+depth_block_of: (room: usize, k: usize) -> (block: usize) =
+    block = lesser(k, 256)
+    if room < block * 6 then
+        block = room / 6
+    end if
+    if block == 0 then
+        block = k
+    end if
+end depth_block_of
+
+run: (item: type is math.floating, s: shape, state: u64, hash: u64,
+      a_values: []mut item, b_values: []mut item, c_values: []mut item,
+      scratch: []mut item) -> (next: u64, mixed: u64, ok: bool) =
+    mut st := state
+    mut h := hash
+    ok = true
+    for i in 0..<s.m * s.k do
+        drawn := step(st)
+        st = drawn.next
+        a_values[i] = item.from_f64(draw(drawn.value))
+    end for
+    for i in 0..<s.k * s.n do
+        drawn := step(st)
+        st = drawn.next
+        b_values[i] = item.from_f64(draw(drawn.value))
+    end for
+    for i in 0..<s.m * s.n do
+        drawn := step(st)
+        st = drawn.next
+        c_values[i] = item.from_f64(draw(drawn.value))
+    end for
+    a := if s.transpose_a then dense.transposed(dense.columns_over(a_values[0..<s.m * s.k], s.k, s.m))
+         else dense.columns_over(a_values[0..<s.m * s.k], s.m, s.k) end if
+    b := if s.by_rows then dense.rows_over(b_values[0..<s.k * s.n], s.k, s.n)
+         else dense.columns_over(b_values[0..<s.k * s.n], s.k, s.n) end if
+    c := if s.by_rows then dense.rows_over(c_values[0..<s.m * s.n], s.m, s.n)
+         else dense.columns_over(c_values[0..<s.m * s.n], s.m, s.n) end if
+    mut before: [256]item = zeroed
+    for i in 0..<s.m do
+        for j in 0..<s.n do
+            before[i * s.n + j] = dense.element(c, i, j)
+        end for
+    end for
+    room := if s.full then dense.product_scratch(s.m, s.n, s.k) else s.room end if
+    alpha := item.from_f64(s.alpha)
+    beta := item.from_f64(s.beta)
+    dense.multiply(c, alpha, a, b, beta, scratch[0..<room])
+    block := depth_block_of(room, s.k)
+    for i in 0..<s.m do
+        for j in 0..<s.n do
+            got := dense.element(c, i, j)
+            want := expected(a, b, before[i * s.n + j], i, j, s.k, block,
+                             alpha, beta)
+            word := if sizeof item == 8 then bits64(math.to_f64(got))
+                    else u64(bits32(f32(math.to_f64(got)))) end if
+            other := if sizeof item == 8 then bits64(math.to_f64(want))
+                     else u64(bits32(f32(math.to_f64(want)))) end if
+            ok = ok and word == other
+            h = mix(h, word)
+        end for
+    end for
+    next = st
+    mixed = h
+end run
+
+public main: () -> (code: i32) =
+    mut a64: [2700]f64 = zeroed
+    mut b64: [1820]f64 = zeroed
+    mut c64: [256]f64 = zeroed
+    mut s64: [6000]f64 = zeroed
+    mut a32: [2700]f32 = zeroed
+    mut b32: [1820]f32 = zeroed
+    mut c32: [256]f32 = zeroed
+    mut s32: [6000]f32 = zeroed
+    mut state: u64 = 0x5eed
+    mut wide: u64 = 0xcbf29ce484222325
+    mut narrow: u64 = 0xcbf29ce484222325
+    code = 1
+    for t in usize(0)..<10 do
+        s := cases[t]
+        one := run(item: f64, s: s, state: state, hash: wide,
+                   a_values: a64[0..<2700], b_values: b64[0..<1820],
+                   c_values: c64[0..<256], scratch: s64[0..<6000])
+        state = one.next
+        wide = one.mixed
+        return when not one.ok
+        code += 1
+        other := run(item: f32, s: s, state: state, hash: narrow,
+                     a_values: a32[0..<2700], b_values: b32[0..<1820],
+                     c_values: c32[0..<256], scratch: s32[0..<6000])
+        state = other.next
+        narrow = other.mixed
+        return when not other.ok
+        code += 1
+    end for
+    --  The record: every target, level and kernel computes these bits.
+    code = 40
+    return when wide <> 0x709a58ca2690169d
+    code = 41
+    return when narrow <> 0x2853cbe88ba3c44a
+    code = 42
+end main

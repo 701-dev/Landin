@@ -54,16 +54,10 @@ end register_columns
 --  core's second-level cache, and `b`'s panel 2 MiB.  A block of `a` is
 --  a whole number of the kernel's slivers, since the last one is packed
 --  to the kernel's full height and would otherwise run into `b`'s panel:
---  `rows_block` is `row_block` rounded down to a multiple of the
---  kernel's rows.
+--  `row_block` is rounded down to a multiple of the kernel's rows.
 row_block: usize = 128
 depth_block: usize = 256
 column_block: usize = 1024
-
-rows_block: (item: type is math.floating) -> (rows: usize) =
-    step := register_rows(item: item)
-    rows = row_block / step * step
-end rows_block
 
 --  `n` rounded up to a multiple of `step`.
 round_up: (n: usize, step: usize) -> (result: usize) =
@@ -90,44 +84,55 @@ public product_scratch: (rows: usize, columns: usize, depth: usize)
     length = depth_size * (row_size + column_size)
 end product_scratch
 
---  The blocks one product cuts its scratch into: zero `depth` when the
---  scratch holds not even one sliver of each operand.
+--  The blocks one product cuts its scratch into, and the kernel's rows
+--  and columns, `tall` and `wide`: zero `depth` when the scratch holds
+--  not even one sliver of each operand.
 blocking: type = struct
     rows: usize
     depth: usize
     columns: usize
+    tall: usize
+    wide: usize
+    vector: bool
 end blocking
 
+--  D5177: the block of the depth is cut by D2700's measure, the scalar
+--  kernel's six elements a step, on every target and level, so that every
+--  element's sums are the same: a vector kernel's slivers are larger, and
+--  a product whose scratch holds fewer of a step's elements than they
+--  take runs the scalar kernel instead, on blocks as high as its rows.
 choose_blocking: (item: type is math.floating, room: usize, rows: usize,
                   columns: usize, depth: usize) -> (b: blocking) =
-    tall := register_rows(item: item)
-    wide := register_columns(item: item)
-    slivers := tall + wide
     mut depth_size := lesser(depth, depth_block)
-    if room < depth_size * slivers then
-        depth_size = room / slivers
+    if room < depth_size * 6 then
+        depth_size = room / 6
     end if
-    b = (rows: 0, depth: depth_size, columns: 0)
+    b = (rows: 0, depth: depth_size, columns: 0, tall: 4, wide: 2,
+         vector: false)
     if depth_size == 0 then
         return
     end if
     per_depth := room / depth_size
-    row_size := lesser(lesser(round_up(rows, tall), rows_block(item: item)),
+    vector := per_depth >= register_rows(item: item) + register_columns(item: item)
+    tall := if vector then register_rows(item: item) else 4 end if
+    wide := if vector then register_columns(item: item) else 2 end if
+    row_size := lesser(lesser(round_up(rows, tall), row_block / tall * tall),
                        (per_depth - wide) / tall * tall)
     column_size := lesser(lesser(round_up(columns, wide), column_block),
                           (per_depth - row_size) / wide * wide)
-    b = (rows: row_size, depth: depth_size, columns: column_size)
+    b = (rows: row_size, depth: depth_size, columns: column_size,
+         tall: tall, wide: wide, vector: vector)
 end choose_blocking
 
 --  Copy the block of `a` from (`row`, `first`), `rows` by `depth`, into
---  `into` in slivers `register_rows` high: sliver `s` holds, for each
---  column in turn, its `register_rows` elements, the rows past `a`'s end
---  as zeros.  `rows` is at most the scratch's block, a whole number of
---  slivers, so the last sliver's zeros stay inside it.
+--  `into` in slivers `tall` high: sliver `s` holds, for each column in
+--  turn, its `tall` elements, the rows past `a`'s end as zeros.  `rows`
+--  is at most the scratch's block, a whole number of slivers, so the last
+--  sliver's zeros stay inside it.
 pack_rows: (item: type is math.floating, into: []mut item, a: matrix(item),
-            row: usize, first: usize, rows: usize, depth: usize) -> none =
+            row: usize, first: usize, rows: usize, depth: usize,
+            tall: usize) -> none =
     zero: item = item(0)
-    tall := register_rows(item: item)
     mut to: usize = 0
     mut sliver: usize = 0
     while sliver < rows do
@@ -160,14 +165,13 @@ pack_rows: (item: type is math.floating, into: []mut item, a: matrix(item),
 end pack_rows
 
 --  Copy the panel of `b` from (`first`, `column`), `depth` by
---  `columns`, into `into` in slivers `register_columns` wide: sliver
---  `s` holds, for each row in turn, its `register_columns` elements, the
---  columns past `b`'s end as zeros.
+--  `columns`, into `into` in slivers `wide` wide: sliver `s` holds, for
+--  each row in turn, its `wide` elements, the columns past `b`'s end as
+--  zeros.
 pack_columns: (item: type is math.floating, into: []mut item, b: matrix(item),
-               first: usize, column: usize, depth: usize, columns: usize)
-              -> none =
+               first: usize, column: usize, depth: usize, columns: usize,
+               wide: usize) -> none =
     zero: item = item(0)
-    wide := register_columns(item: item)
     mut to: usize = 0
     mut sliver: usize = 0
     while sliver < columns do
@@ -741,10 +745,10 @@ public multiply: (item: type is math.floating, into: matrix(item),
     if alpha == item(0) or k == 0 then
         return
     end if
-    tall := register_rows(item: item)
-    wide := register_columns(item: item)
     blocks := choose_blocking(item: item, room: lenof scratch, rows: m,
                               columns: n, depth: k)
+    tall := blocks.tall
+    wide := blocks.wide
     if blocks.depth == 0 then
         multiply_unpacked(into, alpha, a, b)
         return
@@ -756,11 +760,12 @@ public multiply: (item: type is math.floating, into: matrix(item),
         mut pc: usize = 0
         while pc < k do
             kb := lesser(blocks.depth, k - pc)
-            pack_columns(scratch[b_base..<lenof scratch], b, pc, jc, kb, nb)
+            pack_columns(scratch[b_base..<lenof scratch], b, pc, jc, kb, nb,
+                         wide)
             mut ic: usize = 0
             while ic < m do
                 mb := lesser(blocks.rows, m - ic)
-                pack_rows(scratch, a, ic, pc, mb, kb)
+                pack_rows(scratch, a, ic, pc, mb, kb, tall)
                 mut jr: usize = 0
                 while jr < nb do
                     width := lesser(wide, nb - jr)
@@ -768,8 +773,14 @@ public multiply: (item: type is math.floating, into: matrix(item),
                     mut ir: usize = 0
                     while ir < mb do
                         height := lesser(tall, mb - ir)
-                        product_kernel(scratch, ir * kb, at_b, kb, alpha, into,
-                                       ic + ir, jc + jr, height, width)
+                        if blocks.vector then
+                            product_kernel(scratch, ir * kb, at_b, kb, alpha,
+                                           into, ic + ir, jc + jr, height,
+                                           width)
+                        else
+                            kernel(scratch, ir * kb, at_b, kb, alpha, into,
+                                   ic + ir, jc + jr, height, width)
+                        end if
                         ir += tall
                     end while
                     jr += wide
