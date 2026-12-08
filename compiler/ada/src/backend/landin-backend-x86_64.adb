@@ -2971,7 +2971,7 @@ package body Landin.Backend.X86_64 is
          --  Speed's own bound is Speed_Transfer.
          function Use_Scalar_Transfer
            (Bytes : Landin.Targets.Byte_Count) return Boolean
-           is (Bytes in 1 .. 6 or else Bytes = 8
+           is (Bytes in 1 .. 6 or else Bytes = 8 or else Bytes in 16 | 32
                or else Speed_Unrolled (Bytes));
 
          function Transfer_Chunk
@@ -2987,6 +2987,21 @@ package body Landin.Backend.X86_64 is
          procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
          begin
+            --  16 or 32 bytes at `none` and `size`, where the copy was a
+            --  `rep movsb`: through %xmm0, which no value is allocated, 16
+            --  bytes a move.  The string instruction's start-up cost more
+            --  than the copy and doubled D4981's kernel's time at `none`.
+            --  `speed` keeps its 8-byte moves, which a 16-byte load over
+            --  two fresh 8-byte stores, a slice's two words, would not be.
+            if Bytes in 16 | 32 and then not Speed_Unrolled (Bytes) then
+               while Offset < Bytes loop
+                  Emit ("movdqu " & Displacement (Offset, "%rsi")
+                        & ", %xmm0");
+                  Emit ("movdqu %xmm0, " & Displacement (Offset, "%rdi"));
+                  Offset := Offset + 16;
+               end loop;
+               return;
+            end if;
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
