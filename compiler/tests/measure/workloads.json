@@ -7,7 +7,8 @@
    "timing": {
     "args": [
      "10"
-    ]
+    ],
+    "pair_seconds": 8
    }
   },
   {
@@ -16,7 +17,8 @@
    "timing": {
     "args": [
      "2000"
-    ]
+    ],
+    "pair_seconds": 14
    }
   },
   {
@@ -25,14 +27,16 @@
    "timing": {
     "args": [
      "2500000"
-    ]
+    ],
+    "pair_seconds": 14
    }
   },
   {
    "name": "reverse-complement",
    "fixture": "runtime/benchmark-game-reverse-complement",
    "timing": {
-    "stdin_repeat": 6000
+    "stdin_repeat": 6000,
+    "pair_seconds": 9
    }
   },
   {
@@ -41,7 +45,8 @@
    "timing": {
     "args": [
      "15"
-    ]
+    ],
+    "pair_seconds": 6
    }
   },
   {
@@ -50,21 +55,24 @@
    "timing": {
     "args": [
      "500"
-    ]
+    ],
+    "pair_seconds": 1
    }
   },
   {
    "name": "regex-redux",
    "fixture": "runtime/benchmark-game-regex-redux",
    "timing": {
-    "stdin_repeat": 200
+    "stdin_repeat": 200,
+    "pair_seconds": 15
    }
   },
   {
    "name": "k-nucleotide",
    "fixture": "runtime/benchmark-game-k-nucleotide",
    "timing": {
-    "stdin_repeat": 300
+    "stdin_repeat": 300,
+    "pair_seconds": 40
    }
   },
   {
@@ -73,7 +81,8 @@
    "timing": {
     "args": [
      "1000000"
-    ]
+    ],
+    "pair_seconds": 7
    }
   },
   {
@@ -82,7 +91,8 @@
    "timing": {
     "args": [
      "1000"
-    ]
+    ],
+    "pair_seconds": 7
    }
   },
   {
@@ -91,7 +101,8 @@
    "timing": {
     "args": [
      "2000000"
-    ]
+    ],
+    "pair_seconds": 12
    }
   },
   {
@@ -100,7 +111,8 @@
    "timing": {
     "args": [
      "2000000"
-    ]
+    ],
+    "pair_seconds": 12
    }
   },
   {
@@ -110,7 +122,8 @@
     "args": [
      "all",
      "1"
-    ]
+    ],
+    "pair_seconds": 5
    }
   },
   {
@@ -120,7 +133,8 @@
     "args": [
      "all",
      "1"
-    ]
+    ],
+    "pair_seconds": 16
    }
   },
   {
@@ -130,7 +144,8 @@
     "args": [
      "all",
      "1"
-    ]
+    ],
+    "pair_seconds": 15
    }
   },
   {
@@ -140,7 +155,8 @@
     "args": [
      "all",
      "1"
-    ]
+    ],
+    "pair_seconds": 64
    }
   },
   {
@@ -150,7 +166,8 @@
     "args": [
      "all",
      "1"
-    ]
+    ],
+    "pair_seconds": 47
    }
   }
  ],

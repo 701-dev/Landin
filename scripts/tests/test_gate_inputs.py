@@ -828,6 +828,34 @@ class TimingReuse(unittest.TestCase):
         self.jobs[0] = dict(self.jobs[0], conclusion="skipped")
         self.assertFalse(self.decide())
 
+    def test_a_run_missing_one_shard_or_with_the_old_single_legs_times_again(self):
+        """Every shard of every target must have passed: a run whose one
+        shard was skipped, or one from before the shards with a leg a
+        target, timed no part of what the missing shards time."""
+        self.jobs[-1] = dict(self.jobs[-1], conclusion="skipped")
+        self.assertFalse(self.decide())
+        self.jobs[:] = [{"name": "measure-time-" + target, "conclusion": "success"}
+                        for target in gate_inputs.TIMING_SHARDS]
+        self.assertFalse(self.decide())
+
+    def test_the_timing_legs_are_gate_ymls_shards(self):
+        """TIMING_SHARDS is measure-time's matrix: each target's shards
+        1..N, each naming N, and the lane table lists those legs."""
+        text = (ROOT / ".github/workflows/gate.yml").read_text()
+        block = text[text.index("\n  measure-time:\n"):]
+        block = block[:block.index("\n    env:\n")]
+        found = {}
+        for target, shard, count in re.findall(
+                r"\{target: ([\w-]+), shard: (\d+), shards: (\d+),", block):
+            found.setdefault(target, []).append((int(shard), int(count)))
+        self.assertEqual(found, {target: [(shard, count) for shard in range(1, count + 1)]
+                                 for target, count in gate_inputs.TIMING_SHARDS.items()})
+        self.assertIn("name: measure-time-${{ matrix.target }} (${{ matrix.shard }}/${{ matrix.shards }})",
+                      block)
+        self.assertIn("--shard ${{ matrix.shard }}/${{ matrix.shards }}", text)
+        lanes = json.loads((ROOT / ".github/gate-lanes.json").read_text())["lanes"]
+        self.assertEqual(lanes["measure-time"]["jobs"], list(gate_inputs.TIMING_LEGS))
+
     def test_only_a_dispatch_takes_an_earlier_timing(self):
         for event_name in ("schedule", "push"):
             with self.subTest(event_name=event_name):

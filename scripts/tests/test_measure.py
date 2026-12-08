@@ -272,6 +272,54 @@ class Time(unittest.TestCase):
                                             "base": 0.2}}), 1)
 
 
+class Shards(unittest.TestCase):
+    """measure.py time --shard: N shards are every configuration once, a
+    level's workload whole in one, the heaviest dealt first so they end
+    together, and every shard deals alike."""
+    def work(self):
+        sets = measure.workloads()["hosted"]
+        return [(level, profile, workload) for level in ("v1", "v2", "v3")
+                for profile in measure.PROFILES for workload in sets]
+
+    def deal(self, work, shard):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            chosen = measure.shard_of(work, shard)
+        return chosen, said.getvalue()
+
+    def test_the_shards_are_every_configuration_once_and_end_together(self):
+        work = self.work()
+        for count in (1, 4, 6):
+            with self.subTest(count=count):
+                shards = [self.deal(work, (index, count))[0]
+                          for index in range(1, count + 1)]
+                together = [item for shard in shards for item in shard]
+                self.assertEqual(sorted(map(repr, together)), sorted(map(repr, work)))
+                units = [{(item[0], item[2]["name"]) for item in shard} for shard in shards]
+                for one in range(count):
+                    for other in range(one + 1, count):
+                        self.assertFalse(units[one] & units[other])
+                loads = [sum(item[2]["timing"]["pair_seconds"] for item in shard)
+                         for shard in shards]
+                self.assertLess(max(loads) - min(loads),
+                                max(item[2]["timing"]["pair_seconds"] for item in work)
+                                * len(measure.PROFILES))
+        #  The same work in another order deals alike.
+        self.assertEqual(sorted(map(repr, self.deal(list(reversed(work)), (2, 6))[0])),
+                         sorted(map(repr, self.deal(work, (2, 6))[0])))
+        self.assertIn("shard 2 of 6:", self.deal(work, (2, 6))[1])
+        self.assertEqual(self.deal(work, (1, 1)), (work, ""))
+
+    def test_every_hosted_workload_gives_its_pair_seconds(self):
+        for workload in measure.workloads()["hosted"]:
+            self.assertGreater(workload["timing"].get("pair_seconds", 0), 0, workload["name"])
+
+    def test_a_shard_is_k_of_n(self):
+        self.assertEqual(measure.shard_argument("2/6"), (2, 6))
+        for bad in ("0/6", "7/6", "2", "a/b"):
+            with self.subTest(bad=bad), self.assertRaises(measure.argparse.ArgumentTypeError):
+                measure.shard_argument(bad)
+
+
 class BaseCheckout(unittest.TestCase):
     def test_a_base_refine_builds_from_its_own_checkout(self):
         #  Across a breaking window the base's library cannot build the
@@ -301,7 +349,7 @@ class BaseCheckout(unittest.TestCase):
             (base / "compiler/tests/fixtures").mkdir(parents=True)
             args = mock.Mock(refine="refine", base_refine="base-refine",
                              base_checkout=base, target="linux-x86-64",
-                             output=directory, skip=[], samples=1, jobs=1,
+                             output=directory, skip=[], shard=(1, 1), samples=1, jobs=1,
                              deadline=None)
             given = {"linux-x86-64": {"x86-64-v1": []}}
             rows = {("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}
@@ -327,7 +375,7 @@ class BaseCheckout(unittest.TestCase):
         (base / "compiler/tests/fixtures/runtime/w").mkdir(parents=True)
         args = mock.Mock(refine="refine", base_refine="base-refine",
                          base_checkout=base, target="linux-x86-64",
-                         output=directory, skip=[], samples=2, jobs=1,
+                         output=directory, skip=[], shard=(1, 1), samples=2, jobs=1,
                          deadline=None)
         given = {"linux-x86-64": {"x86-64-v1": []}}
         rows = {("linux-x86-64", "x86-64-v1"): {"classes": ["wall"]}}
@@ -388,7 +436,7 @@ class BaseCheckout(unittest.TestCase):
             copied.write_text("")
             args = mock.Mock(refine="refine", base_refine=copied,
                              base_checkout=None, target="linux-x86-64",
-                             output=directory, skip=[])
+                             output=directory, skip=[], shard=(1, 1))
             with mock.patch.object(measure, "targets",
                                    lambda refine: {"linux-x86-64": {}}), \
                     mock.patch.object(measure, "runner_rows", lambda given: {}), \
@@ -624,7 +672,7 @@ class PairNoise(unittest.TestCase):
             (base / "compiler/tests/fixtures/runtime/w").mkdir(parents=True)
             args = mock.Mock(refine="refine", base_refine="base-refine",
                              base_checkout=base, target="linux-x86-64",
-                             output=directory, skip=[], samples=2, jobs=1,
+                             output=directory, skip=[], shard=(1, 1), samples=2, jobs=1,
                              deadline=None)
 
             def build(refine, target, level, profile, workload, out, toolchain,

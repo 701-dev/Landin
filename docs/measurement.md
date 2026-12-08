@@ -221,13 +221,25 @@ its time; the tolerances, in
 `instructions` class's study found no spread, so it is held exactly, as
 size is.
 
+Each target's configurations are timed in shards, `measure.py time
+--shard K/N`, one gate job each: six on x86-64, four on arm64 and macOS.
+A shard is a set of whole units, a level's workload at every profile, so
+a profile's image the same as another's is still timed once, and the
+units are dealt heaviest first by each workload's `pair_seconds` in
+`compiler/tests/measure/workloads.json`, the seconds one pair took to
+time on x86-64, so the shards end together; the N shards are every
+configuration once. A single job a target took up to 155 minutes once the
+library's workloads were timed, 105 of them timing and 38 building 918
+images; a new workload's `pair_seconds` is its time on the job's log,
+whose pairs print as they finish.
+
 That timing and re-timing are a pair's first attempt. Once every pair is
 timed, a pair still past its tolerance is handled in three steps:
 
 - **Retried** where the gate allows a retry (`scripts/noise.py`, off
   `main` and the schedule): timed again on a fresh interleave of three
   times the samples, at most twice, and judged on its last attempt. No
-  retry starts that would end past `--deadline`, which the job sets 160
+  retry starts that would end past `--deadline`, which the job sets 100
   minutes after its start in `LANDIN_MEASURE_DEADLINE`. `time.json` keeps
   the first attempt and each retry, and the job's summary names the pair
   with each ratio.
@@ -240,7 +252,8 @@ timed, a pair still past its tolerance is handled in three steps:
   arguments and input, under QEMU's user emulation as `measure.py count`
   counts them. The same count on both sides is `PLACEMENT`, the time moved
   by where the code lies, and fails nothing; differing counts are named
-  beside the failure. At most four pairs a run are counted. Only the
+  beside the failure. At most four pairs a run are counted, shared
+  among its shards and rounded up: one a shard of four or six. Only the
   `linux-x86-64` job installs the pinned `qemu-user`: the nix-packages
   cache has none for `aarch64-linux`, so `linux-arm64` reports such a pair
   uncounted, and macOS has no user emulation of its own programs, nor

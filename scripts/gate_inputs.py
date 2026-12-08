@@ -207,9 +207,12 @@ PHYSICAL = ("board-bundles", "board")
 #  schedule and on a dispatch, whatever its scope, and on no other event,
 #  unless the dispatch's key was timed on its branch already (D1649).
 TIMING = ("measure-time",)
-#  measure-time's legs by name, which a timed run must have passed.
-TIMING_LEGS = ("measure-time-linux-x86-64", "measure-time-linux-arm64",
-               "measure-time-darwin-arm64")
+#  measure-time's shards per target, gate.yml's matrix, and its legs by
+#  name, which a timed run must have passed: every shard of every target.
+TIMING_SHARDS = {"linux-x86-64": 6, "linux-arm64": 4, "darwin-arm64": 4}
+TIMING_LEGS = tuple("measure-time-%s (%d/%d)" % (target, shard, count)
+                    for target, count in TIMING_SHARDS.items()
+                    for shard in range(1, count + 1))
 #  Cross-host determinism (D4178): a push emits the Linux x86-64
 #  manifest alone, in these shards, and the event that runs the boards
 #  emits every host's and compares them in `agree`.  A boards pass is

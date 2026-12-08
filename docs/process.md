@@ -1138,7 +1138,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | `cortex-m` matrix | `ubuntu-24.04` | every Cortex-M and RV32 lane on the locked QEMU and GDB, at `LANDIN_CORTEX_JOBS=4`, as `run.py`'s three parts, which together are every lane once: the probes, firmware, device programs and debug evidence in `cortex-m-programs`, which also builds all eight board ports in boot and RAM layouts without hardware and keeps their build/drift evidence, the stack-switch consumer's capacity report (D470) and prototype 5's firmware counterpart's traces (D1035), and every firmware workload's instructions counted on each M-profile machine at all nine profiles and compared with the base commit's baselines (`docs/measurement.md`); the whole corpus on the M0, the M33 and the M7 in `cortex-m-corpus`; and the RV32 controls and corpora on Espressif's QEMU in `cortex-m-rv32`, 90 minutes to their 60 (D3998) |
 | `xtensa` matrix | `ubuntu-24.04` | three jobs a chip, `xtensa-esp32-1` to `-3` and `xtensa-esp32s3-1` to `-3`: the first of each runs bounded chip-machine window, scalar, floating, assembly and completion-oracle controls, independent vendor-C layout/carrier probes, strict configured-assembler and baseline compatibility controls, and each runs its `corpus.py --shard` third of the complete freestanding inventory, the three together every run once, on the pinned Espressif QEMU's `sim` machine with the exact selected CPU and explicitly virtual RAM; logs and per-fixture verdicts are retained |
 | `measure-size` | `ubuntu-24.04` | with the checked release compiler, inside the pinned environment: every measured workload at every level and all nine profiles for Linux x86-64, arm64 and RV64, Windows x86-64 and arm64 through the pinned llvm-mingw drivers, Cortex-M, RV32 and both Xtensa chips, each image's allocated sections compared with the base commit's baselines by `scripts/measure.py` (`docs/measurement.md`), a difference no baseline records reported and passed off `main` ([recorded from the run](#reusing-a-pass)), then every hosted workload's instructions counted under the pinned `qemu-riscv64` at every RV64 level and profile and compared the same way; the figures kept 30 days as `measure-size-linux`, which `measure.py record --from-run` reads; Darwin's are measured in `darwin-host-release-2` and FreeBSD's in `freebsd-amd64-size` and `freebsd-arm64-size`, which link with the lane's cross driver and boot no guest |
-| `measure-time` matrix | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` | on the daily schedule and a dispatch alone, whatever its scope (`gate_inputs.py scope`'s `timing`): each builds the candidate's debug compiler and its base's, then `measure.py time` runs every timed configuration's two images interleaved, fresh copies each run, and judges the ratio against the class's noise study; left out of a dispatch whose key a passed dispatch on the branch already timed (D1649) |
+| `measure-time` matrix | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26` | on the daily schedule and a dispatch alone, whatever its scope (`gate_inputs.py scope`'s `timing`): `TIMING_SHARDS` shards a target (D5255), each builds the candidate's debug compiler and its base's, then `measure.py time --shard K/N` runs its shard of the timed configurations' two images interleaved, fresh copies each run, and judges the ratio against the class's noise study; left out of a dispatch whose key a passed dispatch on the branch already timed (D1649) |
 | `scaling` | `ubuntu-24.04` | `scripts/scaling.sh`, failing when frontend time, emission time or peak memory grows more than 2.5 times per doubling, or when a compact static image's assembly, object or assembler memory outgrows its bound |
 | `darwin-debug-build` | `macos-26` | build the debug executables once for the `darwin-host` job and the Darwin determinism manifest |
 | `darwin-release-build` | `macos-26` | build the release executables over the object tree an earlier run left in the cache, with `ZERO_AR_DATE=1`, for the `darwin-host-release` and `darwin-parity` jobs |
@@ -1505,8 +1505,8 @@ that met it, at most twice and never past the job's limit (D4395):
 - `test_tool_cancellation.py`'s case in which `refine` ended before the
   control saw its handlers (D4396);
 - `measure-time`'s pair still past its tolerance once every pair is
-  timed, on a fresh interleave at three times the samples, never past 160
-  minutes into the job (D4380); a pair whose base side moved is reported
+  timed, on a fresh interleave at three times the samples, never past 100
+  minutes into its shard's job (D4380); a pair whose base side moved is reported
   as `NOISE` and still fails (D4381), and one whose two images execute the
   same instruction count, counted on `linux-x86-64` alone, is `PLACEMENT`
   and fails nothing (D4382);
@@ -1528,7 +1528,8 @@ its limit in the lane's `times.json`, uploaded as `cortex-m-times-PART` on
 every run, and name the steps past half their limit in the log and the job
 summary, as the Xtensa corpus does for each program's guest seconds
 (D4388). A corpus guest is found finished by its pc, not by a breakpoint,
-whose page QEMU runs an instruction at a time (D4387).
+whose page QEMU runs an instruction at a time (D4387). A program's 20 seconds grow with the runner's measured slowness
+(D5254); a failed job keeps its failed programs alone (D5256).
 
 A retry runs on branch and batch pushes and a dispatch off `main`:
 `gate.yml` sets `LANDIN_NOISE_RETRIES` to 2 there and to 0 on `main`'s
@@ -1606,7 +1607,7 @@ A dispatch of scope `boards`, and the schedule, run `inputs`, `documents`,
 schedule and every dispatch also time the boards: each leg runs its
 port's time steps, and the aggregate compares their figures with the base
 commit's baselines. A dispatch leaves the timing out when a successful
-dispatch on its branch under a week old, whose `measure-time` legs passed,
+dispatch on its branch under a week old, whose `measure-time` shards passed,
 was made on a commit with the same gate key over a base with the same key,
 the base `measure.py base` names (D1649); its summary names that run. Their
 run is named "gate: boards only", their summary says "boards only: no
@@ -1796,7 +1797,7 @@ every lane with no selection (D4258).
 
 #### A timing failure is not a boards failure
 
-A boards dispatch also runs the three `measure-time` jobs and each
+A boards dispatch also runs the `measure-time` shards and each
 leg's timing runs, unless its branch already timed its key (D1649), and the aggregate compares the boards' cycles with the
 base's baselines. A run whose board legs all passed and whose only failed
 jobs are `measure-time` ones, with the aggregate after them, failed in

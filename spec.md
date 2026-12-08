@@ -28296,6 +28296,44 @@ tolerance, which would pass a slower candidate too.
 `PairNoise.test_no_retry_past_the_jobs_deadline` and
 `PairNoise.test_the_whole_run_retries_a_noisy_pair_after_every_pair_is_timed`.
 
+### D5255 — A target's timing runs in shards
+
+**The tour said** nothing. Once the library's workloads were timed,
+`measure-time` took 85 to 155 minutes a target and was the longest job of
+nearly every boards run, which then took two hours even when the rig reused
+every leg: on x86-64 in boards run 47778297602, eleven minutes building the
+two compilers, 38 building 918 images and 105 timing 342 pairs,
+`library-text`, `library-data` and `k-nucleotide` more than half of it.
+
+**Chosen:** each target's configurations are timed in N shards, one job
+each, `measure.py time --shard K/N`: six for x86-64, four for arm64 and
+macOS, `gate_inputs.py`'s `TIMING_SHARDS`. A shard holds whole units, a
+level's workload at every profile, so images the same within a unit are
+still timed once, and the units are dealt heaviest first to the least
+loaded shard by each workload's `pair_seconds` in `workloads.json`. Every
+pair is still timed against the base's on the same runner, held to the
+class's tolerance, 10% on x86-64, retried, held to its own base and
+counted as D4380 to D4382 say; a run's four counted pairs are shared
+among its shards, rounded up to one a shard, and a dispatch takes an earlier timing (D1649) only from
+a run whose every shard passed. The job has 120 minutes, and no retry
+starts past 100.
+
+**The reason:** the timing is a sum over independent pairs, so its time
+divides across runners while each pair keeps its interleave on one; a
+shard times about twenty minutes, and the job after the compilers about
+half an hour.
+
+**The alternatives:** fewer samples or smaller inputs, which change what
+the noise study measured and so the tolerance; timing only the pairs whose
+images changed, which the job already does, and which a backend change,
+moving every image, defeats; and building the compilers once for all
+shards, which saves runner minutes but not the job's length.
+
+**Pinned by** `scripts/tests/test_measure.py`'s `Shards` cases and
+`scripts/tests/test_gate_inputs.py`'s
+`test_the_timing_legs_are_gate_ymls_shards` and
+`test_a_run_missing_one_shard_or_with_the_old_single_legs_times_again`.
+
 ### D4381 — A pair whose base moved is the runner's noise
 
 **The tour said** nothing. Batch 5's `k-nucleotide` pair failed at 1.220
@@ -44085,6 +44123,68 @@ which a new large fixture would not have.
 
 **Pinned by** `environments/cortex-m/test.py`'s check that
 `compiler/tests/README.md` states `DISASSEMBLY_LIMIT`.
+
+### D5254 — A Cortex-M program's 20 seconds grow with the runner's measured slowness, on `main` as on a branch
+
+**The tour said** nothing. On a slow hosted runner every program of a
+Cortex-M lane runs 1.35 to 2.4 times its usual time, and the `optimize-*`
+and `pde-grid` programs at `none/off` on the M7, 10.9 to 15.7 seconds on
+an ordinary runner, passed their 20: `cortex-m-corpus` failed so six times
+in 72 hours of 2026-12-05 to 12-08, three of them on `main`'s push, whose
+gate took 173 minutes in three attempts. No gate retried such a program,
+and a retry would run again on the same runner.
+
+**Chosen:** before its lanes, `run.py` times a fixed loop under the lanes'
+own QEMU, assembled by the pinned GCC and independent of refine, at the
+lanes' worker count (`environments/cortex-m/speed.py`), and a program's
+limit is 20 seconds times the loop's time over an ordinary runner's, 0.65
+seconds, never less than 20 and at most 2.5 times. The same on `main`, a
+branch and a developer's host; no program is retried. The factor is
+printed, in the job's summary and in `speed.json`; each program's
+`ran.json` holds its time, its limit and the factor, and D4388's half
+names a program past half its grown limit. The maintainer chose this on
+2026-12-08.
+
+**The reason:** a program's time against an ordinary runner's limit is a
+property of the program; against a slow runner's, it is the runner's
+neighbours that hour. The loop measures the runner, not the change, so on
+an ordinary runner nothing changes and a program that got slower still
+fails there; and with no retry, `main` keeps D4395's rule that its first
+failure fails.
+
+**The alternatives:** D4395's retry for the corpus, on `main` too, against
+the maintainer's answer there and mostly failing again on the same
+runner; and smaller inputs for the slow programs, which moves the margin
+to the next one.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_a_slow_runner_grows_the_program_limit_and_says_so` and
+`test_run_measures_the_runner_before_its_lanes`. The reference is probe
+run 48145831402's twelve hosted runners: 0.44 to 0.63 seconds on ten,
+0.78 and 0.96 on two.
+
+### D5256 — A failed Cortex-M job keeps its failed programs, not every program
+
+**The tour said** nothing. A failed `cortex-m` job uploaded its whole
+evidence tree, every program's directory: in 47990114924 460,427 files and
+more than 1.7 GB, whose upload ran from the lane's failure at minute 45 to
+the job's 60, where it was cancelled, so the failure read as a cancellation.
+
+**Chosen:** `environments/cortex-m/kept.py` copies the tree less every
+passed corpus program's directory, one whose `result.json` names a fixture
+and says it passed, keeping at most forty failed programs' directories and
+naming the rest in `kept.json`, and the job uploads that copy.
+
+**The reason:** what explains a failure is the failed programs and each
+lane's records; the passed programs' directories are what made the upload
+outlast the job.
+
+**The alternatives:** a longer job, which a slow runner's upload can still
+pass; and no evidence on failure, which loses the failed programs'
+sessions.
+
+**Pinned by** `environments/cortex-m/test.py`'s
+`test_a_failed_jobs_evidence_leaves_out_passed_programs`.
 
 ### D4389 — The fixture guide states each firmware lane's limits from the lanes' configuration
 
