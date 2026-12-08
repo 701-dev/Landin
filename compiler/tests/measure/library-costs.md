@@ -235,6 +235,34 @@ instructions are the same in both trees, and `ode-rodas-f64` at 1.02,
 moved the references by nothing; their operations that never reach the
 kernel moved by up to 5 per cent either way.
 
+## `x86-64-v3` the default, 2026-12-08
+
+Since 8 December a hosted x86-64 build assumes `x86-64-v3` (D5154). Every
+part was timed on a rented CCX33 (EPYC Milan), core 3, with a release
+compiler of the tree at `26e8f6218`, at its default and at
+`--level=x86-64-v1`, the level every x86-64 run above was the default's;
+the runs are kept under `library-runs/2026-12-08-x86-64/`, `default` and
+`x86-64-v1`. Of the 123 operations the median takes the baseline's time,
+18 are under 0.9 of it, the product, the factorizations, the solvers and
+`optimize-bfgs-f64` among them (`dense-multiply-f32` 0.54,
+`dense-cholesky-f64` 0.58, `dense-lu-solve-f64` 0.65, `sparse-gmres-f64`
+0.78), and five over 1.05: `map-lookup-u64` 1.64 and `map-remove-u64`
+1.56, `unicode-lower`, `sort-f64` and `big-divide` 1.07 or 1.08.
+`map-lookup-bytes` took 0.48.
+
+The map operations were timed again on a fresh CCX33, three rounds at
+each level alternating at one count of repetitions: the rounds overlap at
+both levels, `map-lookup-u64` 13.2 to 13.7 ms a lookup batch at the
+default and 11.9 to 16.9 at the baseline, and its instructions and
+`map-remove-u64`'s are the same at both levels to 0.1 per cent;
+`map-lookup-bytes` runs 1.7 per cent more at the default. On a Zen 2 core
+of the shared workstation, both levels alternating twice, the 123 took
+the same median, and only `text-split` (1.24) and `text-find-byte`
+(1.19) were slower beyond the runs' drift, by a `vzeroupper` at each call
+(D5158) and a search's 32-byte lanes (D5159), both fixed before these
+runs; `ode-rodas-f64` takes 4 per cent more cycles for the same
+instructions there.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down. The

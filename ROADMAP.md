@@ -3437,12 +3437,16 @@ vector, which now takes 16-byte lanes at every level (D5159); after both
 the median operation of the library's 123 is the baseline's, 17 are more
 than 10% faster, the dense and sparse solvers 11% to 46%, and none is
 slower beyond the runs' drift: `ode-rodas-f64` takes 4% more cycles for
-the same instructions, the VEX forms' placement, stated. The fixtures that
+the same instructions, the VEX forms' placement, stated. On a rented
+CCX33 (EPYC Milan) the Benchmarks Game's ten took 0.99 of the baseline's
+time, geometric mean, and the library's median operation the baseline's;
+its two map operations over 1.5 times swing as much at a fixed level and
+run the same instructions at both (`library-costs.md`, 2026-12-08). The fixtures that
 named `x86-64-v3` name `x86-64-v1`, so every x86-64 lane runs them at the
 baseline beside the default; `end-to-end/feature-level-default-lacks-bmi2`
 became `feature-level-baseline-lacks-bmi2`; the debugging lane's QEMU
 takes `-cpu max`. The FreeBSD amd64 lane passed the level fixtures on the
-host's processor (24 of 24, local), and a default FreeBSD build on the
+host's processor (28 of 28, local), and a default FreeBSD build on the
 Nehalem guest wrote D5156's line and ended with 127 while the baseline's
 ran. Not emulated: a Windows processor without AVX2, which no lane has;
 its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
