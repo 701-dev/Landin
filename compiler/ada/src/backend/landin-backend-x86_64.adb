@@ -2971,7 +2971,7 @@ package body Landin.Backend.X86_64 is
          --  Speed's own bound is Speed_Transfer.
          function Use_Scalar_Transfer
            (Bytes : Landin.Targets.Byte_Count) return Boolean
-           is (Bytes in 1 .. 6 or else Bytes = 8 or else Bytes in 16 | 32
+           is (Bytes in 1 .. 6 or else Bytes = 8
                or else Speed_Unrolled (Bytes));
 
          function Transfer_Chunk
@@ -2987,21 +2987,6 @@ package body Landin.Backend.X86_64 is
          procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
          begin
-            --  16 or 32 bytes at `none` and `size`, where the copy was a
-            --  `rep movsb`: through %xmm0, which no value is allocated, 16
-            --  bytes a move.  The string instruction's start-up cost more
-            --  than the copy and doubled D4981's kernel's time at `none`.
-            --  `speed` keeps its 8-byte moves, which a 16-byte load over
-            --  two fresh 8-byte stores, a slice's two words, would not be.
-            if Bytes in 16 | 32 and then not Speed_Unrolled (Bytes) then
-               while Offset < Bytes loop
-                  Emit ("movdqu " & Displacement (Offset, "%rsi")
-                        & ", %xmm0");
-                  Emit ("movdqu %xmm0, " & Displacement (Offset, "%rdi"));
-                  Offset := Offset + 16;
-               end loop;
-               return;
-            end if;
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
@@ -3018,6 +3003,24 @@ package body Landin.Backend.X86_64 is
                end;
             end loop;
          end Emit_Small_Copy;
+
+         --  D4984: a whole copy of a 16- or 32-byte array slot, a slice's
+         --  carrier or an array a vector register holds, at `none` and
+         --  `size`, where it would be a `rep movsb`: two moves through
+         --  %xmm0, which no value is allocated, for each 16 bytes.  The
+         --  string instruction's start-up cost more than the copy, and
+         --  [0590]'s snapshots of array operands are such copies.
+         procedure Emit_Vector_Copy (Bytes : Landin.Targets.Byte_Count);
+
+         procedure Emit_Vector_Copy (Bytes : Landin.Targets.Byte_Count) is
+            Offset : Landin.Targets.Byte_Count := 0;
+         begin
+            while Offset < Bytes loop
+               Emit ("movdqu " & Displacement (Offset, "%rsi") & ", %xmm0");
+               Emit ("movdqu %xmm0, " & Displacement (Offset, "%rdi"));
+               Offset := Offset + 16;
+            end loop;
+         end Emit_Vector_Copy;
 
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
@@ -7367,6 +7370,23 @@ package body Landin.Backend.X86_64 is
                            Nested => Source_Nested);
                         if Use_Scalar_Transfer (Bytes) then
                            Emit_Small_Copy (Bytes);
+                        elsif Bytes in 16 | 32
+                          and then Source_Field = 0
+                          and then Destination_Field = 0
+                          and then Source_Nested'Length = 0
+                          and then Destination_Nested'Length = 0
+                          and then
+                            ((Landin.IR."="
+                                (Source.Kind, Landin.IR.Frame_Slot)
+                              and then Landin.IR.Is_Array
+                                (Of_Unit, Item, Source.Slot))
+                             or else
+                             (Landin.IR."="
+                                (Destination.Kind, Landin.IR.Frame_Slot)
+                              and then Landin.IR.Is_Array
+                                (Of_Unit, Item, Destination.Slot)))
+                        then
+                           Emit_Vector_Copy (Bytes);
                         else
                            Emit
                              ("movabsq $"
