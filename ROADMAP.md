@@ -3268,7 +3268,7 @@ and with `*%` before and after; no other combination over its own.
 Status: planned
 Depends on: R16.10
 
-The maintainer answered R22.97's question on what the fused product may
+The maintainer answered Q-905, on what the fused product may
 cost where there is no fused multiply-add on 2026-12-07: a hosted x86-64
 build, on Linux, FreeBSD and Windows, gets `x86-64-v3` unless it names
 another level, so the default has AVX2's fused multiply-add and 32-byte
@@ -3280,8 +3280,8 @@ levels existed; x86-64 becomes the exception, written as a decision in
 `spec.md` with the baseline as its alternative, and every other family's
 default stays. It is taken after R22.97, whose VEX forms of every SSE
 instruction at the AVX levels keep a default build from mixing the two
-encodings; the item that fuses `numeric/dense`'s product on every target
-alike does so whatever the default is and does not wait for this one.
+encodings; R22.99, which fuses `numeric/dense`'s product on every target
+alike, does so whatever the default is and does not wait for this one.
 
 What breaks: a default build no longer runs on a processor without the
 level, Intel's before Haswell (2013) and its Atom, Pentium and Celeron
