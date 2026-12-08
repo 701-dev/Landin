@@ -1,0 +1,11 @@
+--  D5153: a checked i64 product of 2^62 and 2 is 2^63, one past the largest
+--  i64, and traps: the magnitudes' product fits 64 bits, and a positive
+--  product must stay below 2^63. Both operands are module values, so the
+--  product is not folded.
+mut left: i64 = 4611686018427387904
+mut right: i64 = 2
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

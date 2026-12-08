@@ -15,7 +15,7 @@
    "instructions": 5079849
   },
   "armv6-m/none-all/fourier-q31": {
-   "instructions": 5383733
+   "instructions": 5142946
   },
   "armv6-m/none-all/fractional-angle-f32": {
    "instructions": 322784
@@ -69,7 +69,7 @@
    "instructions": 5079849
   },
   "armv6-m/none-auto/fourier-q31": {
-   "instructions": 5383733
+   "instructions": 5142946
   },
   "armv6-m/none-auto/fractional-angle-f32": {
    "instructions": 322784
@@ -123,7 +123,7 @@
    "instructions": 5081007
   },
   "armv6-m/none-off/fourier-q31": {
-   "instructions": 5384891
+   "instructions": 5144104
   },
   "armv6-m/none-off/fractional-angle-f32": {
    "instructions": 322976
@@ -501,7 +501,7 @@
    "instructions": 4429866
   },
   "armv7-m/none-all/fourier-q31": {
-   "instructions": 4574158
+   "instructions": 4536276
   },
   "armv7-m/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -555,7 +555,7 @@
    "instructions": 4429866
   },
   "armv7-m/none-auto/fourier-q31": {
-   "instructions": 4574158
+   "instructions": 4536276
   },
   "armv7-m/none-auto/fractional-angle-f32": {
    "instructions": 203696
@@ -609,7 +609,7 @@
    "instructions": 4431024
   },
   "armv7-m/none-off/fourier-q31": {
-   "instructions": 4575316
+   "instructions": 4537434
   },
   "armv7-m/none-off/fractional-angle-f32": {
    "instructions": 203888
@@ -987,7 +987,7 @@
    "instructions": 4429918
   },
   "armv7e-m+fpv5-d16/none-all/fourier-q31": {
-   "instructions": 4575738
+   "instructions": 4536456
   },
   "armv7e-m+fpv5-d16/none-all/fractional-angle-f32": {
    "instructions": 130600
@@ -1041,7 +1041,7 @@
    "instructions": 4429918
   },
   "armv7e-m+fpv5-d16/none-auto/fourier-q31": {
-   "instructions": 4575738
+   "instructions": 4536456
   },
   "armv7e-m+fpv5-d16/none-auto/fractional-angle-f32": {
    "instructions": 130600
@@ -1095,7 +1095,7 @@
    "instructions": 4431076
   },
   "armv7e-m+fpv5-d16/none-off/fourier-q31": {
-   "instructions": 4576896
+   "instructions": 4537614
   },
   "armv7e-m+fpv5-d16/none-off/fractional-angle-f32": {
    "instructions": 130792
@@ -1473,7 +1473,7 @@
    "instructions": 4429866
   },
   "armv8-m.main/none-all/fourier-q31": {
-   "instructions": 4575028
+   "instructions": 4536404
   },
   "armv8-m.main/none-all/fractional-angle-f32": {
    "instructions": 203696
@@ -1527,7 +1527,7 @@
    "instructions": 4429866
   },
   "armv8-m.main/none-auto/fourier-q31": {
-   "instructions": 4575028
+   "instructions": 4536404
   },
   "armv8-m.main/none-auto/fractional-angle-f32": {
    "instructions": 203696
@@ -1581,7 +1581,7 @@
    "instructions": 4431024
   },
   "armv8-m.main/none-off/fourier-q31": {
-   "instructions": 4576186
+   "instructions": 4537562
   },
   "armv8-m.main/none-off/fractional-angle-f32": {
    "instructions": 203888

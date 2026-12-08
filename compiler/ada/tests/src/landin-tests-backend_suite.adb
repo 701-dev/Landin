@@ -8721,8 +8721,13 @@ package body Landin.Tests.Backend_Suite is
 
       Fast_Test : constant String :=
         "asrs r4, r2, #31" & LF & HT & "cmp r4, r3" & LF & HT;
-      Fast_Product : constant String :=
-        "smull r0, r1, r0, r2" & LF & HT & "b ";
+      Partial_Products : constant String :=
+        "umull r6, r7, r1, r3" & LF & HT & "umull r4, r5, r1, r2" & LF
+        & HT & "umlal r4, r5, r0, r3" & LF & HT & "orrs r5, r6" & LF
+        & HT & "orrs r5, r7" & LF;
+      Halves : constant String :=
+        "uxth r4, r4" & LF & HT & "uxth r5, r5" & LF
+        & HT & "muls r6, r5, r6" & LF & HT & "muls r7, r4, r7" & LF;
 
       procedure Check_Thumb_2 (Text, Level : String);
 
@@ -8732,9 +8737,8 @@ package body Landin.Tests.Backend_Suite is
            (Item, Occurrences (Text, "lmul") = 0
               and then Occurrences (Text, Checked_Signed) = 2
               and then Occurrences (Text, Checked_Unsigned) = 1
-              and then Occurrences (Text, Long_Product) = 2
-              and then Occurrences (Text, "bl __aeabi_uldivmod")
-                = Occurrences (Base_Products, "bl __aeabi_uldivmod")
+              and then Occurrences (Text, Long_Product) = 1
+              and then Occurrences (Text, "uldivmod") = 0
               and then Occurrences (Text, "udf")
                 = Occurrences (Base_Products, "udf"),
             Level & " checks a 32-bit product's high word, and multiplies"
@@ -8830,9 +8834,10 @@ package body Landin.Tests.Backend_Suite is
         (Item, Occurrences (Seven, "udf") = Occurrences (Base_M, "udf"),
          "every division guard is kept at both levels");
       --  D605: every Thumb-2 level multiplies in hardware, and Armv6-M
-      --  still asks the runtime for each product.
+      --  still asks the runtime for each product, the checked i64 one
+      --  on its partial-products path a second time (D5153).
       Landin.Testing.Check
-        (Item, Occurrences (Base_Products, "bl __aeabi_lmul") = 5
+        (Item, Occurrences (Base_Products, "bl __aeabi_lmul") = 6
            and then Occurrences (Base_Products, "mull") = 0
            and then Occurrences (Base_Products, "mla") = 0,
          "armv6-m multiplies through the runtime helper");
@@ -8840,16 +8845,23 @@ package body Landin.Tests.Backend_Suite is
       Check_Thumb_2 (Mainline_Products, "armv8-m.main");
       --  D4600: a checked i64 product first asks whether both operands
       --  are sign-extended words; at a Thumb-2 level SMULL then makes the
-      --  whole product, and only the other operands reach the division.
+      --  whole product.  D5153: the other operands' overflow is decided
+      --  from their partial products, UMULL and UMLAL at a Thumb-2 level
+      --  and 16-bit halves by MULS at armv6-m, with no division.
       Landin.Testing.Check
         (Item, Occurrences (Base_Products, Fast_Test) = 1
            and then Occurrences (Base_Products, "smull") = 0
-           and then Occurrences (Seven_Products, Fast_Test & "bne ") = 1
-           and then Occurrences (Seven_Products, Fast_Product) = 1
-           and then Occurrences (Mainline_Products, Fast_Test & "bne ") = 1
-           and then Occurrences (Mainline_Products, Fast_Product) = 1,
-         "a checked i64 product of two sign-extended words skips the"
-         & " division, by SMULL at a Thumb-2 level");
+           and then Occurrences (Base_Products, Halves) = 1
+           and then Occurrences (Base_Products, "uldivmod") = 0
+           and then Occurrences (Seven_Products, Fast_Test & "beq ") = 1
+           and then Occurrences (Seven_Products, "smull") = 3
+           and then Occurrences (Seven_Products, Partial_Products) = 1
+           and then Occurrences (Mainline_Products, Fast_Test & "beq ") = 1
+           and then Occurrences (Mainline_Products, "smull") = 3
+           and then Occurrences (Mainline_Products, Partial_Products) = 1,
+         "a checked i64 product of two sign-extended words is one SMULL"
+         & " at a Thumb-2 level, and any other decides its overflow from"
+         & " partial products with no division");
    end A_Level_Selects_Its_Instructions;
 
    --  D499: every native backend lowers an atomic by its ordering, by its

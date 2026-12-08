@@ -1,0 +1,156 @@
+--  D5153: Cortex-M decides a checked i64 or u64 product's overflow from
+--  its 32-bit partial products, and armv6-m the one cross product from
+--  16-bit halves.  Each check holds a product at an edge of those tests,
+--  or just inside it, to its exact value: the largest u64 and the largest
+--  and least i64 from operands past a word in either order, a cross
+--  product of 2^32 - 1 with and without the low words' product beside it,
+--  16-bit halves that just do not carry, and the least i64 as a negative
+--  magnitude of 2^63.  The checked-*-traps fixtures overflow each test one
+--  past these.  Every operand is a module value, so no product is folded.
+--  Each check that fails returns its own code.
+
+mut a0: u64 = 4294967297
+mut b0: u64 = 4294967295
+mut a1: u64 = 4294967295
+mut b1: u64 = 4294967297
+mut a2: u64 = 4294967297
+mut b2: u64 = 4294967294
+mut a3: u64 = 9223372036854775808
+mut b3: u64 = 1
+mut a4: u64 = 1
+mut b4: u64 = 9223372036854775808
+mut a5: u64 = 281479271677952
+mut b5: u64 = 65535
+mut a6: u64 = 281474976710656
+mut b6: u64 = 65535
+mut a7: u64 = 281470681743360
+mut b7: u64 = 65537
+mut a8: u64 = 4294967296
+mut b8: u64 = 4294967295
+mut a9: u64 = 18446744069414584320
+mut b9: u64 = 1
+mut a10: u64 = 0
+mut b10: u64 = 18446744073709551615
+mut a11: u64 = 18446744073709551615
+mut b11: u64 = 0
+mut a12: i64 = 7
+mut b12: i64 = 1317624576693539401
+mut a13: i64 = 1317624576693539401
+mut b13: i64 = -7
+mut a14: i64 = 2
+mut b14: i64 = -4611686018427387904
+mut a15: i64 = -4611686018427387904
+mut b15: i64 = 2
+mut a16: i64 = -2
+mut b16: i64 = 4611686018427387904
+mut a17: i64 = -9223372036854775807 - 1
+mut b17: i64 = 1
+mut a18: i64 = 1
+mut b18: i64 = -9223372036854775807 - 1
+mut a19: i64 = 9223372036854775807
+mut b19: i64 = -1
+mut a20: i64 = -1
+mut b20: i64 = 9223372036854775807
+mut a21: i64 = -3
+mut b21: i64 = 3074457345618258602
+mut a22: i64 = 3
+mut b22: i64 = 3074457345618258602
+mut a23: i64 = 2147483648
+mut b23: i64 = -4294967296
+mut a24: i64 = -2147483648
+mut b24: i64 = 4294967296
+mut a25: i64 = -4294967296
+mut b25: i64 = -1073741824
+mut a26: i64 = 4294967297
+mut b26: i64 = -2147483647
+mut a27: i64 = -9223372036854775807 - 1
+mut b27: i64 = 0
+
+public main: () -> (code: i32) =
+    code = 42
+    if a0 * b0 <> 18446744073709551615 then
+        --  the largest u64, its cross product 2^32 - 1 with no carry
+        code = 10
+    elsif a1 * b1 <> 18446744073709551615 then
+        --  the same, the wide operand on the right
+        code = 11
+    elsif a2 * b2 <> 18446744069414584318 then
+        --  just inside the largest
+        code = 12
+    elsif a3 * b3 <> 9223372036854775808 then
+        --  2^63 by one
+        code = 13
+    elsif a4 * b4 <> 9223372036854775808 then
+        --  one by 2^63
+        code = 14
+    elsif a5 * b5 <> 18446744069414584320 then
+        --  a cross product of 2^32 - 1 from halves that do not carry
+        code = 15
+    elsif a6 * b6 <> 18446462598732840960 then
+        --  an upper half of 1 times a lower half
+        code = 16
+    elsif a7 * b7 <> 18446744069414584320 then
+        --  a lower half times an upper half of 1
+        code = 17
+    elsif a8 * b8 <> 18446744069414584320 then
+        --  2^32 by the largest word
+        code = 18
+    elsif a9 * b9 <> 18446744069414584320 then
+        --  a wide operand by one
+        code = 19
+    elsif a10 * b10 <> 0 then
+        --  zero by the largest
+        code = 20
+    elsif a11 * b11 <> 0 then
+        --  the largest by zero
+        code = 21
+    elsif a12 * b12 <> 9223372036854775807 then
+        --  the largest i64
+        code = 22
+    elsif a13 * b13 <> -9223372036854775807 then
+        --  the negated largest
+        code = 23
+    elsif a14 * b14 <> -9223372036854775807 - 1 then
+        --  the least i64
+        code = 24
+    elsif a15 * b15 <> -9223372036854775807 - 1 then
+        --  the least, the wide operand on the left
+        code = 25
+    elsif a16 * b16 <> -9223372036854775807 - 1 then
+        --  the least from a negative word
+        code = 26
+    elsif a17 * b17 <> -9223372036854775807 - 1 then
+        --  the least by one
+        code = 27
+    elsif a18 * b18 <> -9223372036854775807 - 1 then
+        --  one by the least
+        code = 28
+    elsif a19 * b19 <> -9223372036854775807 then
+        --  the largest by minus one
+        code = 29
+    elsif a20 * b20 <> -9223372036854775807 then
+        --  minus one by the largest
+        code = 30
+    elsif a21 * b21 <> -9223372036854775806 then
+        --  just inside the least
+        code = 31
+    elsif a22 * b22 <> 9223372036854775806 then
+        --  just inside the largest
+        code = 32
+    elsif a23 * b23 <> -9223372036854775807 - 1 then
+        --  the least from operands past a word, its sign in the high word
+        code = 33
+    elsif a24 * b24 <> -9223372036854775807 - 1 then
+        --  the least from a word and an operand past it
+        code = 34
+    elsif a25 * b25 <> 4611686018427387904 then
+        --  two negative operands
+        code = 35
+    elsif a26 * b26 <> -9223372034707292159 then
+        --  a cross product with a low words' product
+        code = 36
+    elsif a27 * b27 <> 0 then
+        --  the least by zero
+        code = 37
+    end if
+end main
