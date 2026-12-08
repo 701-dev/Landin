@@ -32631,6 +32631,57 @@ four `runtime/checked-*-product-of-a-wide-*-traps`, each operand past a
 word on either side, signed and unsigned, executed at `armv6-m`,
 `armv7-m` and `armv8-m.main`, and `compiler/tests/measure/baselines/`.
 
+### D5153 — Cortex-M decides a checked 64-bit product from its partial products
+
+**The tour said** nothing. D605 held each checked `i64` or `u64` product on
+Cortex-M to the type's limit divided by the right operand, through
+`__aeabi_uldivmod`, before it multiplied, and D4600 took only operands
+within a word past that division.
+
+**Chosen:** after D4600's test, which now branches to the product placed
+after the rest, the overflow is decided from the 32-bit partial products,
+as RV32 does (D672), with no division. An unsigned aH:aL times bH:bL
+overflows when aH and bH are both nonzero, when the one cross product h·l
+left is 2^32 or more, or when its low word carries out of aL·bL's high
+word. A signed product multiplies its operands' magnitudes so, (x xor m) −
+m taking −2^63 to 2^63, holds the product to 2^63 − 1, or to 2^63 when the
+signs differ, and gives it the sign: `i64'First * -1` traps, `i64'First *
+1` and `-2^62 * 2` are `i64'First`. A Thumb-2 level forms the test with
+`umull` of the high words (zero only when one is), `umull` and `umlal` for
+the cross product and `umull` and `adds` for the low words, nine
+instructions unsigned and no call. `armv6-m`, whose `muls` keeps 32 bits,
+tests the cross product from 16-bit halves (h1·l1 zero, the middle sum
+below 2^16, no carry), keeps its low word in r4 across the one
+`__aeabi_lmul` the product calls anyway, and traps when the product's high
+word ends below it; that sequence holds no literal, so a pool due is
+flushed before it and its branches are short. One trap edge serves a
+product's tests. Of the 648 Cortex-M counts only `firmware-fourier-q31`'s
+twelve at `none` moved, all down: 5,384,891 to 5,144,104 on `armv6-m`
+(−4.5%) and 4,575,316 to 4,537,434 on `armv7-m` at `none/off`; at `size`
+and `speed` its twiddle products' checks are already proved away.
+
+**The alternatives:** the whole 64-bit product inline from 16-bit halves
+at `armv6-m` rather than the helper, about 20 instructions fewer on this
+path for about 40 bytes more a product where flash is the limit; the cross
+product through `__aeabi_lmul` as well, about 40 instructions where the
+halves take 14; for a signed product, the high 64 bits of the 128-bit
+product compared with the low word's sign, which needs all four partial
+products and their carries; and D4600's layout, the product after `bne`
+and a `b`, one instruction more each product within a word.
+
+**Pinned by** `backend/a level selects its instructions` (UMULL and UMLAL
+at the Thumb-2 levels, the halves at `armv6-m`, no `__aeabi_uldivmod`),
+the nine `runtime/checked-*-traps` fixtures added here, one each overflow
+class, with D4600's four, `runtime/checked-wide-products-at-the-edges`
+and `runtime/checked-wide-products-of-words`, executed at `armv6-m`,
+`armv7-m`, `armv8-m.main` and on the AN500/AN505, RV32 and Xtensa lanes,
+and `compiler/tests/measure/baselines/`.
+
+**It supersedes** D605's "after the same bound a checked one is held to
+first, which still asks `__aeabi_uldivmod` for it" and its first
+alternative; D4600's "Every other operand still reaches the zero test and
+the division" and its first alternative.
+
 ### D2122 — Cortex-M reads a value from the registers that still hold it
 
 **The tour said** nothing. With every eight-byte value in its home
