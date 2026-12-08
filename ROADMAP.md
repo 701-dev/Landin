@@ -2534,6 +2534,22 @@ library-methods ran 7% to 13% slower at `speed` (measure-time 47903256464);
 the lines are now sized, and the `driver` case `report sites are reached
 directly` holds it.
 
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
+
 ### R16.63 — A check the operands' ranges prove is removed
 
 Status: complete
@@ -2931,6 +2947,22 @@ layouts, and every Arm and Xtensa image still matches its hardware
 record (`environments/boards/build.py --mode both`).
 `backend/RISC-V reaches an element from its address` holds the loop's
 text at `size` and `speed`.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R16.69 — Xtensa places a routine whose scratch finds no register
 
@@ -8670,6 +8702,22 @@ routines. `runtime/big-integer-gcd` gains records of 13 to 17 limbs, odd
 and even, from `scripts/big_oracle.py`; on Cortex-M0, whose gcd is
 D4152's division, it is 17,632 bytes at `size/auto`, 100 more.
 
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
+
 
 ### The library's continuous items
 
@@ -9413,6 +9461,22 @@ image limits, whose M0 figures in the corpus rows of `big-limbs` and
 `big-integer-text` moved by tens of bytes and are restated. The guide,
 `core/README.md`'s migration tables, the capabilities, L0696's
 explanation and the lowering record follow.
+
+Landed in batch-22 with three other items, the roadmap text and the
+register sweep of 2026-12-07, on gate 47932822101 and boards 47932841416
+on 94c9778aa, over main e570a64cb. Its first gate, 47904318544 on
+3be7195b1, failed in R16.62's `stack report` tests alone, which still
+held the default report's old figure, fixed in 784dfc5ca; its
+`cortex-m-corpus` timed out two M7 programs on a runner slower in every
+lane, with images identical to batch 21's. Boards 47903256464 on that
+head passed every leg but timed `linux-arm64` 7% to 13% slower in five
+workloads, R16.62's far branch forms, fixed in 94c9778aa and timed back
+to the base on an arm64 core before the gate's figure. Before the first
+push, R16.62's D5020 began a line with a number and was rendered as a
+list, fixed in 0b9a9be4b, and the rig re-recorded R16.68's six moved
+board images, rp2350_hazard3, esp32c3 and esp32c5 in both layouts, in
+1db12ebd6; every other image matched its record. The gate's sizes and
+counts are recorded in 8450f98d9 and the boards' cycles in 6e2c439cb.
 
 ### R24 gate
 
