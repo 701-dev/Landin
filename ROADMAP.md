@@ -8437,7 +8437,7 @@ boards' cycle figures from the boards, all fewer (8e39f3c01).
 
 ### R22.91 — Unicode normalization's cost
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Split off by R22.90, which took the head of R22.80's ranked list but for
@@ -8448,6 +8448,35 @@ x86-64 and 54 on arm64, and `unicode-nfd` 22 and 17, about 0.36 s and
 Exit evidence: the two operations measured apart and then lower than
 their R22.80 baselines, their results unchanged against the normalization
 fixtures, and no other workload over its own.
+
+Done: measured apart, the cost was the reader's, not the emitted code's:
+it decoded a scalar and looked up its decomposition and combining class
+for every question asked of it, about eight times a scalar in NFC, whose
+stretches it also walked twice, and `entry_of` stepped through every bit
+of a block's mask below a scalar. The reader now keeps the scalar it
+yields next with its class, the run probes walk a copy of it, a stretch is
+walked again only when a mark was left uncombined, and a starter below
+the generated `composite_starter_least` is not looked up as a composite's
+second (D5194). On x86-64 the 1 MiB text took 3.35 G instructions to NFC
+and 1.28 G to NFD and takes 0.76 G and 0.42 G, every other operation of
+the text part within 0.01% of its count but case mapping's, 2% fewer, and
+on the development host, loaded, their times fell 76% and 75%; the
+rented CCX33 R22.80 timed on was held by another item. On the arm64
+workstation's Cortex-X925, R22.80's machine for arm64, `unicode-nfc` went
+from 197.5 to 45.6 ms, 49.4 to 12.2 times ICU (R22.80's baseline 53.9),
+and `unicode-nfd` from 72.2 to 22.8 ms, 15.5 to 5.1 times (17.2), each
+tree timed twice by one compiler, and no other operation of the text part
+took longer than 1% over its own; case mapping, which shares `entry_of`,
+is 1.6% faster. Every form's results are unchanged: the normalization and
+caseless conformance fixtures and `runtime/measure-library-text`'s
+checksums pass on Linux x86-64, arm64 and RV64 under QEMU, Windows x86-64
+with both linkers and macOS arm64. The two fixtures that normalize on
+firmware, `runtime/unicode-normalization-canonical` and
+`runtime/unicode-caseless-canonical`, are 38 to 388 bytes smaller at every
+Cortex-M0 and RV32 profile that fits, and 32 bytes larger on Cortex-M0 at
+none/off, which their limits already record. A run of ASCII copied whole
+was declined: 7% more off NFC for 1.3 KB of firmware image, past the
+32 KiB reference.
 
 ### R22.92 — `big`'s decimal text
 
