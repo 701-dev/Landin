@@ -36,6 +36,9 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lane_refine  # noqa: E402  -- the --refine every lane takes
+
 PROGRAM = """public main: () -> (code: i32) =
     code = 42
 end main
@@ -174,7 +177,7 @@ def agrees(expected: str, said: str) -> bool:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--refine", required=True, type=Path)
+    lane_refine.argument(parser, help="the refine to build the program with")
     parser.add_argument("--qemu", default="qemu-x86_64")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
@@ -184,7 +187,8 @@ def main(argv: list[str]) -> int:
     failures = []
     for name, (options, expected) in BUILDS.items():
         image = args.output / name
-        built = subprocess.run([str(args.refine), "compile", "--target=linux-x86-64",
+        built = subprocess.run([*lane_refine.command(args.refine, "compile"),
+                                "--target=linux-x86-64",
                                 *options, "-o", str(image), str(source)],
                                capture_output=True, text=True, timeout=300)
         if built.returncode != 0:
@@ -202,7 +206,8 @@ def main(argv: list[str]) -> int:
     for target, (entry, check, options) in ENTRIES.items():
         for objective in OBJECTIVES:
             listing = args.output / f"{target}-{objective}.s"
-            built = subprocess.run([str(args.refine), "compile", "--target=" + target,
+            built = subprocess.run([*lane_refine.command(args.refine, "compile"),
+                                    "--target=" + target,
                                     "--optimize=" + objective, *options, "--emit=asm",
                                     "-o", str(listing), str(source)],
                                    capture_output=True, text=True, timeout=300)
