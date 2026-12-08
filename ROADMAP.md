@@ -9571,6 +9571,37 @@ every other, each held by a check; every moved path rewritten by
 `refine fix`; and a failure worded from its atom's own declaration,
 whoever declared it.
 
+Claimed after R24.70, on main `6341c88bc`. R24 declared no window, so
+each item reached main in its batch, R24.40 and R24.50 each alone, after
+that tree's complete gate and boards dispatch, and main's gate passed
+after each: run 47210616348 on `b76eff45d` for R24.10 and R24.30,
+47525403322 on `c1b0f7fd9` for R24.20, 47616042634 on `5f260a1f6` for
+R24.40, 47746652214 on `e00331325` for R24.50, 47827613016 on
+`e570a64cb` for R24.60, and, for R24.70, batch-22's
+[gate](https://github.com/701-dev/Landin/actions/runs/47932822101) and
+[boards](https://github.com/701-dev/Landin/actions/runs/47932841416) on
+`94c9778aa`, whose pass the batch's
+[last push](https://github.com/701-dev/Landin/actions/runs/47953561158)
+on `6341c88bc` reused, and main's
+[gate](https://github.com/701-dev/Landin/actions/runs/47954442294) on
+that tree, which ran its document checks and determinism manifests and
+reused the rest. `Landin.Library_Roots` makes `numeric` and `strings` roots
+available everywhere, as `core` is (D4340, D4800), and `check.py` holds
+each of their modules to its probe fixture and its Cortex-M corpus row,
+which the gate's corpora ran. `check.py`'s `check_core_below_subjects`
+refuses a `core` module importing a subject namespace and
+`check_core_reaches_no_rest` an import cycle in `core` or a module
+reaching half of it (D5060); both pass on the tree. Every moved path is
+L0696 naming the new one with `refine fix`'s exact rewrite, pinned by
+`negative/numeric-modules-moved`, `negative/strings-modules-moved` and
+`negative/library-name-removed-limbs-readers`, and applied to the base's
+242 and 73 importing fixture directories. A failure is worded by
+`compiler.summary` from its atom's doc comment, a program's own and a
+third party's alike (D4280), pinned by `runtime/failure-words-own-atom`
+and `runtime/failure-words-every-phrase`. No R24 item's evidence cites a
+record under `compiler/tests/records/`, so D2874's condition does not
+apply.
+
 ## Successor families
 
 The first roadmap named six families as destinations for what it did not do,
