@@ -1,0 +1,6 @@
+error[L0700]: linux-x86-64 has no fused multiply-add instruction for an f64 at this level, so it has no compiler.fused_multiply_add for one
+  --> ../tests/fixtures/negative/fused-multiply-add-below-x86-64-v3/main.ldn:5:14
+  |
+5 |     result = compiler.fused_multiply_add(x, y, z)
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: D5140: call math.fma from core/math, which gives x * y + z rounded once on every target and computes it where the float unit cannot

@@ -1064,9 +1064,10 @@ module, and no `core` module is in an import cycle or reaches half of
   representation, the constants and each width's facts. It is written in Landin, from msun,
   so a result is the same on every target, Cortex-M0's soft float
   included; the square root and `fma` are the float unit's instructions
-  where there is one (D2551, D2552), the square root as
-  `compiler.square_root`, which a backend selects as one instruction and
-  which `speed` copies into a loop that calls `math.sqrt` (D3195-D3197).
+  where there is one (D2551, D2552), as `compiler.square_root` and
+  `compiler.fused_multiply_add`, each of which a backend selects as one
+  instruction and which `speed` copies into a loop that calls `math.sqrt`
+  or `math.fma` on a hosted target (D3195-D3197, D5140).
   The `f32` sine, cosine and tangent reduce their argument in integers
   and evaluate in `f32`, so an `f32` program links no double soft float
   through them (D4155). Each routine's error is stated and
@@ -1760,7 +1761,9 @@ over `core/text`, whose `utf8` they read and write.
   product by a power of two is a shift (D1624, D2251). On x86-64, arm64
   and RV64 the high word of a `u64` product formed from four products of
   32-bit halves, `bits.multiply_wide`'s, is the target's one high-multiply
-  instruction (D4820). SHA-256's majority
+  instruction (D4820), and a float's bits read through its own address,
+  `ptr(usize(addr x)).val` as `core/math` reads them, are one move between
+  the float and integer registers (D5141). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an
   instruction the source never computed, and rotations of one value
   joined by a bitwise operation turn one chain (D2447, D2448). A call

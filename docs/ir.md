@@ -810,6 +810,15 @@ never makes, which those backends select as `mul`, `umulh` and `mulhu`
 (D4820). No step of the four products can overflow, so their sums and
 products go once nothing else reads them, whatever their checks say; the
 32-bit targets keep the products, which is how they multiply.
+On the same three targets, once forwarding has given a load through an
+address slot the address itself, a load of a `u64` or `u32` through the
+address of a whole `f64` or `f32` slot, or of a float through that of an
+unsigned word, as `ptr(usize(addr x)).val` reads a float's bits, becomes
+`Bit_Cast` of a load of the slot (D5141). The address, its null check,
+the pointer and the declared binding nothing reads that held it go, so no
+address of the slot is left and it may live in a register; the backends
+select `movq` or `movd`, `fmov` and `fmv`. A view read twice, or written,
+keeps them.
 
 After those rewrites, one pass applies identities that may make an
 instruction the source never computed (D2447). `(x & y) ^ (x & z)` and

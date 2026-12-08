@@ -1,0 +1,10 @@
+--  D5153: a checked i64 product of -2^32 and 2^32, whose magnitudes' high
+--  words are both nonzero, overflows and traps.  Both operands are module
+--  values, so the product is not folded.
+mut left: i64 = -4294967296
+mut right: i64 = 4294967296
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

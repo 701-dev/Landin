@@ -1,0 +1,11 @@
+--  D5153: a checked i64 product of 3 and -3074457345618258603 is -2^63 - 1,
+--  one below the least i64, and traps: a negative product's magnitude may be
+--  2^63 and no more.  Both operands are module values, so the product is not
+--  folded.
+mut left: i64 = 3
+mut right: i64 = -3074457345618258603
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

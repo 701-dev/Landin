@@ -8723,8 +8723,13 @@ package body Landin.Tests.Backend_Suite is
 
       Fast_Test : constant String :=
         "asrs r4, r2, #31" & LF & HT & "cmp r4, r3" & LF & HT;
-      Fast_Product : constant String :=
-        "smull r0, r1, r0, r2" & LF & HT & "b ";
+      Partial_Products : constant String :=
+        "umull r6, r7, r1, r3" & LF & HT & "umull r4, r5, r1, r2" & LF
+        & HT & "umlal r4, r5, r0, r3" & LF & HT & "orrs r5, r6" & LF
+        & HT & "orrs r5, r7" & LF;
+      Halves : constant String :=
+        "uxth r4, r4" & LF & HT & "uxth r5, r5" & LF
+        & HT & "muls r6, r5, r6" & LF & HT & "muls r7, r4, r7" & LF;
 
       procedure Check_Thumb_2 (Text, Level : String);
 
@@ -8734,9 +8739,8 @@ package body Landin.Tests.Backend_Suite is
            (Item, Occurrences (Text, "lmul") = 0
               and then Occurrences (Text, Checked_Signed) = 2
               and then Occurrences (Text, Checked_Unsigned) = 1
-              and then Occurrences (Text, Long_Product) = 2
-              and then Occurrences (Text, "bl __aeabi_uldivmod")
-                = Occurrences (Base_Products, "bl __aeabi_uldivmod")
+              and then Occurrences (Text, Long_Product) = 1
+              and then Occurrences (Text, "uldivmod") = 0
               and then Occurrences (Text, "udf")
                 = Occurrences (Base_Products, "udf"),
             Level & " checks a 32-bit product's high word, and multiplies"
@@ -8832,9 +8836,10 @@ package body Landin.Tests.Backend_Suite is
         (Item, Occurrences (Seven, "udf") = Occurrences (Base_M, "udf"),
          "every division guard is kept at both levels");
       --  D605: every Thumb-2 level multiplies in hardware, and Armv6-M
-      --  still asks the runtime for each product.
+      --  still asks the runtime for each product, the checked i64 one
+      --  on its partial-products path a second time (D5153).
       Landin.Testing.Check
-        (Item, Occurrences (Base_Products, "bl __aeabi_lmul") = 5
+        (Item, Occurrences (Base_Products, "bl __aeabi_lmul") = 6
            and then Occurrences (Base_Products, "mull") = 0
            and then Occurrences (Base_Products, "mla") = 0,
          "armv6-m multiplies through the runtime helper");
@@ -8842,16 +8847,23 @@ package body Landin.Tests.Backend_Suite is
       Check_Thumb_2 (Mainline_Products, "armv8-m.main");
       --  D4600: a checked i64 product first asks whether both operands
       --  are sign-extended words; at a Thumb-2 level SMULL then makes the
-      --  whole product, and only the other operands reach the division.
+      --  whole product.  D5153: the other operands' overflow is decided
+      --  from their partial products, UMULL and UMLAL at a Thumb-2 level
+      --  and 16-bit halves by MULS at armv6-m, with no division.
       Landin.Testing.Check
         (Item, Occurrences (Base_Products, Fast_Test) = 1
            and then Occurrences (Base_Products, "smull") = 0
-           and then Occurrences (Seven_Products, Fast_Test & "bne ") = 1
-           and then Occurrences (Seven_Products, Fast_Product) = 1
-           and then Occurrences (Mainline_Products, Fast_Test & "bne ") = 1
-           and then Occurrences (Mainline_Products, Fast_Product) = 1,
-         "a checked i64 product of two sign-extended words skips the"
-         & " division, by SMULL at a Thumb-2 level");
+           and then Occurrences (Base_Products, Halves) = 1
+           and then Occurrences (Base_Products, "uldivmod") = 0
+           and then Occurrences (Seven_Products, Fast_Test & "beq ") = 1
+           and then Occurrences (Seven_Products, "smull") = 3
+           and then Occurrences (Seven_Products, Partial_Products) = 1
+           and then Occurrences (Mainline_Products, Fast_Test & "beq ") = 1
+           and then Occurrences (Mainline_Products, "smull") = 3
+           and then Occurrences (Mainline_Products, Partial_Products) = 1,
+         "a checked i64 product of two sign-extended words is one SMULL"
+         & " at a Thumb-2 level, and any other decides its overflow from"
+         & " partial products with no division");
    end A_Level_Selects_Its_Instructions;
 
    --  D499: every native backend lowers an atomic by its ordering, by its
@@ -10083,6 +10095,154 @@ package body Landin.Tests.Backend_Suite is
          end loop;
       end loop;
    end RISCV_Keeps_Values_In_Registers;
+
+   --  D5150: RISC-V shifts by a constant count with immediates at every
+   --  objective: one slli, srli or srai on RV64 with no test of the
+   --  count, and a 64-bit pair on RV32 in one to four instructions, the
+   --  words' crossing bits below 32 and one word moved from 32 on.
+   procedure RISCV_Constant_Shifts_Are_Immediates
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Constant_Shifts_Are_Immediates
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public left_one: (x: u64) -> (r: u64) = r = x << 1"
+        & " end left_one" & LF
+        & "public left_forty: (x: u64) -> (r: u64) = r = x << 40"
+        & " end left_forty" & LF
+        & "public right_half: (x: u64) -> (r: u32) = r = u32(x >> 32)"
+        & " end right_half" & LF
+        & "public signed_one: (x: i64) -> (r: i64) = r = x >> 1"
+        & " end signed_one" & LF
+        & "public signed_forty: (x: i64) -> (r: i64) = r = x >> 40"
+        & " end signed_forty" & LF;
+
+      function Routine (Text, Name : String) return String;
+      function Routine (Text, Name : String) return String is
+         First : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF & Name & ":" & LF);
+         Last : constant Natural :=
+           (if First = 0 then 0
+            else Ada.Strings.Fixed.Index
+              (Text, HT & ".size " & Name & ",", First));
+      begin
+         return (if Last = 0 then "" else Text (First .. Last));
+      end Routine;
+
+      --  Whether Text has a line Op ..., Count: an immediate shift.
+      function Shifts (Text, Op : String; Count : Natural) return Boolean;
+      function Shifts (Text, Op : String; Count : Natural) return Boolean
+      is
+         Start : Positive := Text'First;
+         Tail : constant String :=
+           ", " & Ada.Strings.Fixed.Trim
+             (Natural'Image (Count), Ada.Strings.Left);
+      begin
+         for Index in Text'Range loop
+            if Text (Index) = LF then
+               declare
+                  Line : constant String := Text (Start .. Index - 1);
+               begin
+                  if Line'Length > Op'Length + Tail'Length
+                    and then Line (Line'First .. Line'First + Op'Length)
+                      = HT & Op
+                    and then Line (Line'Last - Tail'Length + 1 .. Line'Last)
+                      = Tail
+                  then
+                     return True;
+                  end if;
+               end;
+               Start := Index + 1;
+            end if;
+         end loop;
+         return False;
+      end Shifts;
+
+      --  Whether Text shifts by a register or tests a count.
+      function Variable (Text : String) return Boolean is
+        (Ada.Strings.Fixed.Index (Text, HT & "sll ") /= 0
+         or else Ada.Strings.Fixed.Index (Text, HT & "srl ") /= 0
+         or else Ada.Strings.Fixed.Index (Text, HT & "sra ") /= 0
+         or else Ada.Strings.Fixed.Index (Text, HT & "bgeu ") /= 0
+         or else Ada.Strings.Fixed.Index (Text, HT & "bltu ") /= 0);
+
+      type Facts_List is array (1 .. 2) of Landin.Targets.Target_Facts;
+      Walked : constant Facts_List :=
+        [Landin.Targets.Linux_RV64, Landin.Targets.RV32];
+   begin
+      for Which in Walked'Range loop
+         for Objective in Landin.Optimization.Objective loop
+            declare
+               Facts : constant Landin.Targets.Target_Facts := Walked (Which);
+               Work : Landin.Stages.Compilation :=
+                 Landin.Stages.Create (Facts);
+               Ran : Natural;
+               Report : Landin.Build_Reports.Report;
+               Assembly : Ada.Strings.Unbounded.Unbounded_String;
+               Name : constant String := Landin.Targets.Name (Facts) & " "
+                 & Landin.Optimization.Spelling (Objective);
+               RV64 : constant Boolean := Which = 1;
+            begin
+               Lower (Work, Source, Ran);
+               Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+               if not Landin.Stages.Failed (Work) then
+                  Landin.Backend.RiscV.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all, Facts,
+                     (Objective, Landin.Optimization.Off), Assembly, Report,
+                     Level => Landin.Targets.Levels.Default_Level (Facts));
+                  declare
+                     Text : constant String :=
+                       Ada.Strings.Unbounded.To_String (Assembly);
+                     Left_One : constant String := Routine (Text, "left_one");
+                     Left_Forty : constant String :=
+                       Routine (Text, "left_forty");
+                     Right_Half : constant String :=
+                       Routine (Text, "right_half");
+                     Signed_One : constant String :=
+                       Routine (Text, "signed_one");
+                     Signed_Forty : constant String :=
+                       Routine (Text, "signed_forty");
+                  begin
+                     Landin.Testing.Check
+                       (Item, Left_One /= "" and then Left_Forty /= ""
+                          and then Right_Half /= "" and then Signed_One /= ""
+                          and then Signed_Forty /= ""
+                          and then not Variable (Left_One)
+                          and then not Variable (Left_Forty)
+                          and then not Variable (Right_Half)
+                          and then not Variable (Signed_One)
+                          and then not Variable (Signed_Forty),
+                        Name & ": no constant shift reads its count from a"
+                        & " register or tests it");
+                     if RV64 then
+                        Landin.Testing.Check
+                          (Item, Shifts (Left_One, "slli ", 1)
+                             and then Shifts (Left_Forty, "slli ", 40)
+                             and then Shifts (Right_Half, "srli ", 32)
+                             and then Shifts (Signed_One, "srai ", 1)
+                             and then Shifts (Signed_Forty, "srai ", 40),
+                           Name & ": each is one immediate shift");
+                     else
+                        Landin.Testing.Check
+                          (Item, Shifts (Left_One, "srli ", 31)
+                             and then Shifts (Left_One, "slli ", 1)
+                             and then Shifts (Left_Forty, "slli ", 8)
+                             and then Shifts (Signed_One, "slli ", 31)
+                             and then Shifts (Signed_One, "srli ", 1)
+                             and then Shifts (Signed_One, "srai ", 1)
+                             and then Shifts (Signed_Forty, "srai ", 8)
+                             and then Shifts (Signed_Forty, "srai ", 31),
+                           Name & ": each pair shifts by immediates");
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end RISCV_Constant_Shifts_Are_Immediates;
 
    --  D3535: at speed a RISC-V slot placed in a register over its
    --  interval gives it up across a loop that uses no part of the slot
@@ -12807,6 +12967,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V keeps values in registers",
          RISCV_Keeps_Values_In_Registers'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RISC-V constant shifts are immediates",
+         RISCV_Constant_Shifts_Are_Immediates'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V stores into slot registers",
          RISCV_Stores_Into_Slot_Registers'Access);

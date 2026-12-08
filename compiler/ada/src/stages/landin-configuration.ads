@@ -64,6 +64,13 @@ package Landin.Configuration is
      (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
       Node : Landin.Syntax.Node_Id) return Boolean;
 
+   --  Whether NODE calls `compiler.fused_multiply_add`, D5140's x * y + z
+   --  rounded once, the float unit's own instruction.  Its arguments and
+   --  the target's unit are the checker's to judge.
+   function Fused_Multiply_Add_Call
+     (Names : Landin.Source.Names.Table; Of_Tree : Landin.Syntax.Tree;
+      Node : Landin.Syntax.Node_Id) return Boolean;
+
    --  D4218's `compiler.name(x)` and `compiler.summary(x)`: the spelled
    --  name of a declaration and the first paragraph of its doc comment.
    --  What the operand may be is the checker's to judge.

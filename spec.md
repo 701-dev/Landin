@@ -21444,6 +21444,43 @@ into the compiler.
 `negative/square-root-takes-one-float` and
 `negative/square-root-cortex-m0`.
 
+### D5140 — `compiler.fused_multiply_add` is the float unit's fused multiply-add
+
+**The tour said** at [1560] that an operation the compiler has to
+understand is built in, and D3195 took the square root that way when a
+measurement showed its assembly block's cost. D2551's fused multiply-add
+stayed a routine holding an `assembler.block`, which the inliner leaves a
+call and whose operands pass through memory: at `x86-64-v3` a
+`complex.multiply` by `fma` took 2,121 µs where Dekker's product inline
+took 1,720, so D4138 forms exact products with Dekker's on the hosted
+targets.
+
+**Chosen:** `compiler.fused_multiply_add(x, y, z)` takes three `f32` or
+three `f64` and gives IEEE 754's `x * y + z` in their type, rounded once.
+It cannot fail. It is admitted where the target's float unit has the
+instruction at that width and level: x86-64's `vfmadd231ss` and
+`vfmadd231sd` at `x86-64-v3` and above, arm64's `fmadd`, RISC-V's
+`fmadd.s` and `fmadd.d` at a level with F and D, and a Cortex-M unit's
+`vfma.f32`, and `vfma.f64` where it has double precision. Elsewhere it is
+L0700, which names `math.fma`. It lowers to one `Fused_Multiply_Add`
+operation of three operands, which every backend selects as that
+instruction and which optimization treats as any other pure float
+operation; `core/math`'s `fma` uses it in the arms of its `fixed if` the
+blocks stood in. Its operands are of one type as written: a literal is
+given one, as `f64(2.0)`, and an integer is converted.
+
+**The alternatives:** copying a routine with an assembly block, which
+D3195 declined for the same reason; and the builtin on every target,
+which would put `core/math`'s 128-bit routine into the compiler.
+
+**Pinned by** `runtime/math-fma-edges-f64` and
+`runtime/math-fma-sqrt-edges-f32` at every profile on every hosted target,
+at `x86-64-v3` as well, and on Cortex-M0, M33 and M7;
+`runtime/math-fma-f64`, `runtime/math-fma-f32`;
+`negative/fused-multiply-add-below-x86-64-v3`; `x86 opt/fused products
+and bits`, `arm64 selection/fused products and bits` and `ir opt/bit
+casts`.
+
 ### D252 — A source has one layout, and the compiler lays it out
 
 **From** [1060], [1750] and [1780].
@@ -29844,6 +29881,48 @@ so it is left as written.
 target and Cortex-M0, `ir opt/high products`, `x86 opt/high products`
 and `arm64 selection/high products`.
 
+### D5141 — A float's bits read through its own address are one move between register banks
+
+**The tour said** nothing; [0470] makes a pointer of an address and
+[0430] reads through it. `core` reads a float's bits, and makes a float of
+bits, as `view: ptr u64 = ptr(usize(addr x))` and `view.val`, at 27
+sites: a store of x to its frame home, the address, its null check, and
+a load, where x86-64 has `movq` and `movd`, arm64 `fmov` and RV64 `fmv`.
+An `f32` cosine loop on arm64 was measured 5% faster with an `fmov`.
+
+**Chosen:** at `size` and `speed`, on x86-64, arm64 and RV64, once
+forwarding has given a load through an address slot the address itself, a
+`u64` or `u32` load through the address of a whole `f64` or `f32` slot, or
+an `f64` or `f32` load through that of a whole `u64` or `u32` slot,
+becomes `Bit_Cast` of a load of that slot, an operation lowering never
+makes. The address, the conversions and null check of [0470], the pointer,
+the address slot, and the stores of the checked address to declared
+bindings nothing reads, `view`, go with it, so no address of the slot is
+left and it may live in a register. It holds when the address and the
+load share a block with nothing between them that writes memory, writes
+the slot, or calls; the address slot is stored and loaded once; and the
+checked address goes nowhere else. x86-64 selects `movq` or `movd` between
+an XMM register and a general one, or a plain move where both are
+general or one is memory; arm64 `fmov`; RV64 `fmv.x.d`, `fmv.d.x`,
+`fmv.w.x`, and `fmv.x.w` with the word zero-extended. The debugger shows
+no `view` at those objectives, whose only value was an address the slot
+no longer has.
+
+**The alternatives:** a builtin, `compiler.bits(x)`, a language change
+for what the optimizer can recognise (D1624's reason, and D4820's);
+keeping `view`'s store, which keeps the address and with it the slot in
+memory; forming it on Cortex-M and the 32-bit targets, where a float
+without a float unit is already in general registers, and which would
+move every firmware image for nothing measured; and a load of another
+width or of a signed integer, which no site of `core` reads.
+
+**Pinned by** `ir opt/bit casts`, which also holds a view read twice, a
+narrower read, `none` and Cortex-M to the load; `x86 opt/fused products
+and bits`; `arm64 selection/fused products and bits`; and
+`runtime/math-fma-edges-f64`, `runtime/math-sqrt-edges-f64` and
+`runtime/math-fma-sqrt-edges-f32`, which read every result's
+bits so.
+
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
 **The tour said** nothing. x86-64 offered XMM8 to XMM15 at `speed` alone,
@@ -31170,6 +31249,32 @@ libgcc's `__aeabi_llsl`, which are a call where four instructions do.
 and an `i64` left and right by 0, 1, 31, 32, 33 and 63 on every target
 and Cortex-M level, and `runtime/math-tangent`, which fits Cortex-M0's
 32 KiB again at `size/off`, `size/auto` and `speed/auto`.
+
+### D5150 — RISC-V shifts by a constant count with immediates
+
+**The tour said** that an amount at or past the width gives zero [0290].
+RISC-V shifted a 64-bit value by a constant count with its variable-count
+sequence: on RV64 at `speed`, `u32(x >> 32)` was `li 32`, a range test and
+`srl`, and on RV32 a `u64` or `i64` shift by a constant took the variable
+sequence, a branch and about 20 instructions, at every level, where D4149
+gives Cortex-M one to four.
+
+**Chosen:** RISC-V shifts by a constant count, not negated and at most
+2047, with immediates at every level. On RV64, and for any type no wider
+than a register, that is one `slli`, `srli` or `srai`, a move at a count of
+zero and zero at or past the width (D13), with no range test. On RV32 a
+64-bit pair takes one to four instructions as D4149 does on Cortex-M. At
+`size` and `speed` the count is never made in a register, as D5042's addend
+is not.
+
+**The alternatives:** keeping the variable-count sequence, whose range
+test D4744's proof does not remove for a constant, and which on RV32 costs
+a branch and about 20 instructions.
+
+**Pinned by** `runtime/constant-wide-shifts`, which shifts `u64` left and
+right and `i64` arithmetically right by every count from 0 to 63 on every
+hosted target, Cortex-M0, esp32c3 and sifive-e, and `backend/RISC-V
+constant shifts are immediates`.
 
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
@@ -32570,6 +32675,57 @@ case and just past it with one overflowing to the panic handler, and the
 four `runtime/checked-*-product-of-a-wide-*-traps`, each operand past a
 word on either side, signed and unsigned, executed at `armv6-m`,
 `armv7-m` and `armv8-m.main`, and `compiler/tests/measure/baselines/`.
+
+### D5153 — Cortex-M decides a checked 64-bit product from its partial products
+
+**The tour said** nothing. D605 held each checked `i64` or `u64` product on
+Cortex-M to the type's limit divided by the right operand, through
+`__aeabi_uldivmod`, before it multiplied, and D4600 took only operands
+within a word past that division.
+
+**Chosen:** after D4600's test, which now branches to the product placed
+after the rest, the overflow is decided from the 32-bit partial products,
+as RV32 does (D672), with no division. An unsigned aH:aL times bH:bL
+overflows when aH and bH are both nonzero, when the one cross product h·l
+left is 2^32 or more, or when its low word carries out of aL·bL's high
+word. A signed product multiplies its operands' magnitudes so, (x xor m) −
+m taking −2^63 to 2^63, holds the product to 2^63 − 1, or to 2^63 when the
+signs differ, and gives it the sign: `i64'First * -1` traps, `i64'First *
+1` and `-2^62 * 2` are `i64'First`. A Thumb-2 level forms the test with
+`umull` of the high words (zero only when one is), `umull` and `umlal` for
+the cross product and `umull` and `adds` for the low words, nine
+instructions unsigned and no call. `armv6-m`, whose `muls` keeps 32 bits,
+tests the cross product from 16-bit halves (h1·l1 zero, the middle sum
+below 2^16, no carry), keeps its low word in r4 across the one
+`__aeabi_lmul` the product calls anyway, and traps when the product's high
+word ends below it; that sequence holds no literal, so a pool due is
+flushed before it and its branches are short. One trap edge serves a
+product's tests. Of the 648 Cortex-M counts only `firmware-fourier-q31`'s
+twelve at `none` moved, all down: 5,384,891 to 5,144,104 on `armv6-m`
+(−4.5%) and 4,575,316 to 4,537,434 on `armv7-m` at `none/off`; at `size`
+and `speed` its twiddle products' checks are already proved away.
+
+**The alternatives:** the whole 64-bit product inline from 16-bit halves
+at `armv6-m` rather than the helper, about 20 instructions fewer on this
+path for about 40 bytes more a product where flash is the limit; the cross
+product through `__aeabi_lmul` as well, about 40 instructions where the
+halves take 14; for a signed product, the high 64 bits of the 128-bit
+product compared with the low word's sign, which needs all four partial
+products and their carries; and D4600's layout, the product after `bne`
+and a `b`, one instruction more each product within a word.
+
+**Pinned by** `backend/a level selects its instructions` (UMULL and UMLAL
+at the Thumb-2 levels, the halves at `armv6-m`, no `__aeabi_uldivmod`),
+the nine `runtime/checked-*-traps` fixtures added here, one each overflow
+class, with D4600's four, `runtime/checked-wide-products-at-the-edges`
+and `runtime/checked-wide-products-of-words`, executed at `armv6-m`,
+`armv7-m`, `armv8-m.main` and on the AN500/AN505, RV32 and Xtensa lanes,
+and `compiler/tests/measure/baselines/`.
+
+**It supersedes** D605's "after the same bound a checked one is held to
+first, which still asks `__aeabi_uldivmod` for it" and its first
+alternative; D4600's "Every other operand still reaches the zero test and
+the division" and its first alternative.
 
 ### D2122 — Cortex-M reads a value from the registers that still hold it
 

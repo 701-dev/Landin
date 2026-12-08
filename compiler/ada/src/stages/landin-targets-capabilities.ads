@@ -53,6 +53,18 @@ package Landin.Targets.Capabilities is
       return Boolean
      with Pre => Landin.Targets.Levels.Belongs_To (Level, Facts);
 
+   --  D5140: whether `compiler.fused_multiply_add` of floats Width bytes
+   --  wide is one instruction of the target's float unit at Level: x86-64's
+   --  `vfmadd231ss` and `vfmadd231sd` at a level with FMA (x86-64-v3),
+   --  arm64's `fmadd`, RISC-V's `fmadd.s` and `fmadd.d` at a level with F
+   --  and D, and a Cortex-M unit's `vfma` at the precisions it has.  Where
+   --  Square_Root is False this is too.
+   function Fused_Multiply_Add
+     (Facts : Target_Facts; Level : Landin.Targets.Levels.Feature_Level;
+      Unit : Landin.Targets.Firmware.Float_Unit; Width : Scalar_Size)
+      return Boolean
+     with Pre => Landin.Targets.Levels.Belongs_To (Level, Facts);
+
    --  The critical section a program without an atomic access uses
    --  instead, as a refusal names it (D500, D690): the firmware platform
    --  module's, which masks the core's interrupts.  "" on a target with

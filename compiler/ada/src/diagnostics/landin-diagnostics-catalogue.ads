@@ -345,7 +345,10 @@ package Landin.Diagnostics.Catalogue is
       Square_Root_Unavailable,
       --  D4218: `compiler.name` or `compiler.summary` of an operand that
       --  holds no atom and names no declaration.
-      Declaration_Text_Operand);
+      Declaration_Text_Operand,
+      --  D5140: `compiler.fused_multiply_add` on a target and level whose
+      --  float unit has no fused multiply-add of the operands' width.
+      Fused_Multiply_Add_Unavailable);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1548,7 +1551,15 @@ package Landin.Diagnostics.Catalogue is
          Least => 0, Most => 0, Notes => 1, Route => False,
          Fixes => No_Fix, Shown_By => Negative_Fixture,
          Rule => +("D4218: compiler.name or compiler.summary of an operand"
-                   & " that holds no atom and names no declaration"))];
+                   & " that holds no atom and names no declaration")),
+      Fused_Multiply_Add_Unavailable =>
+        (Code => "L0700", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Negative_Fixture,
+         Rule => +("D5140: compiler.fused_multiply_add of a width the"
+                   & " target's float unit has no fused multiply-add for"
+                   & " at the level"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

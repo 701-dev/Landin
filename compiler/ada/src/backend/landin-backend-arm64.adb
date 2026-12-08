@@ -854,7 +854,7 @@ package body Landin.Backend.Arm64 is
               or else Landin.IR.Op_Of (Of_Unit, Item, Id)
                 not in Landin.IR.Add | Landin.IR.Subtract
                      | Landin.IR.Multiply | Landin.IR.Divide
-                     | Landin.IR.Square_Root
+                     | Landin.IR.Square_Root | Landin.IR.Fused_Multiply_Add
               or else Landin.IR.Result_Of (Of_Unit, Item, Id)
                 not in Landin.Types.Float_Name
             then
@@ -7370,6 +7370,48 @@ package body Landin.Backend.Arm64 is
                   --  D3195: the float unit's square root, IEEE 754's.
                   Emit ("fsqrt " & FP_Target & ", " & FP_Operand (1, "16"));
                   FP_Finish;
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: the float unit's x * y + z, rounded once.  An
+                  --  operand held in no float register is loaded into d16,
+                  --  d17 or d7, which only a call's transport writes.
+                  declare
+                     X : constant String := FP_Operand (1, "16");
+                     Y : constant String := FP_Operand (2, "17");
+                     Z : constant String := FP_Operand (3, "7");
+                  begin
+                     Emit ("fmadd " & FP_Target & ", " & X & ", " & Y
+                           & ", " & Z);
+                  end;
+                  FP_Finish;
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: the same bits in the other bank, one fmov.
+                  declare
+                     Single : constant Boolean :=
+                       Size_Of_Value (Value) = Landin.Targets.Byte_4;
+                     function Word (Register : String) return String
+                       is (if Single and then Register (Register'First) = 'x'
+                           then "w" & Register (Register'First + 1
+                                                .. Register'Last)
+                           else Register);
+                  begin
+                     if Kind (Value) in Landin.Types.Float_Name then
+                        declare
+                           Source : constant String :=
+                             Word (Read (Operand (1)));
+                        begin
+                           Emit ("fmov " & FP_Target & ", " & Source);
+                        end;
+                        FP_Finish;
+                     else
+                        declare
+                           Source : constant String := FP_Operand (1, "16");
+                           Into : constant String := Target (Value);
+                        begin
+                           Emit ("fmov " & Word (Into) & ", " & Source);
+                           Deliver (Value, Into, Extended => True);
+                        end;
+                     end if;
+                  end;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
                   if Optimized and then Negate then
@@ -9102,7 +9144,8 @@ package body Landin.Backend.Arm64 is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

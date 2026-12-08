@@ -121,6 +121,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
    procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
+   procedure Bit_Casts (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective: the
    --  branches and choices left, and how many choices take two constants.
@@ -4038,6 +4039,125 @@ package body Landin.Tests.IR_Optimization_Suite is
          & "writes it: the loop has a vector copy");
    end Counted_Loop_Vectors;
 
+   --  D5141: a float's bits read through its own address, and a word read
+   --  as a float, are one Bit_Cast at size and speed on x86-64, arm64 and
+   --  RV64, no address of the float's slot left; RV64 selects it as one
+   --  fmv.  A view read twice, a read of another width, none and the
+   --  32-bit targets keep the load through the address.
+   procedure Bit_Casts (Item : in out Landin.Testing.Context) is
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural;
+
+      function Made
+        (Facts : Landin.Targets.Target_Facts; Source : String;
+         Objective : Opt.Objective; Op : IR.Opcode) return Natural
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Facts,
+            (Opt.Default_Options with delta Optimize => Objective),
+            Evidence);
+         return Count (Landin.Stages.Code (Work).all, Op);
+      end Made;
+
+      function Selected (Source : String; Objective : Opt.Objective)
+        return String;
+
+      function Selected (Source : String; Objective : Opt.Objective)
+        return String
+      is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_RV64);
+         Evidence : Landin.Build_Reports.Report;
+         Assembly : Ada.Strings.Unbounded.Unbounded_String;
+         Options : constant Opt.Options :=
+           (Optimize => Objective, Specialize => Opt.Off);
+      begin
+         Lower (Item, Work, Source);
+         IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_RV64,
+            Options, Evidence);
+         Landin.Backend.RiscV.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all,
+            Landin.Stages.Target (Work), Options, Assembly, Evidence);
+         return Ada.Strings.Unbounded.To_String (Assembly);
+      end Selected;
+
+      HT : constant Character := Character'Val (9);
+      type Facts_List is array (1 .. 3) of Landin.Targets.Target_Facts;
+      Hosted : constant Facts_List :=
+        [Landin.Targets.Linux_X86_64, Landin.Targets.Linux_Arm64,
+         Landin.Targets.Linux_RV64];
+      Both : constant String :=
+        "public bits: (x: f64) -> (b: u64) = "
+        & "view: ptr u64 = ptr(usize(addr x)) b = view.val end bits "
+        & "public float: (b: u32) -> (x: f32) = "
+        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float";
+      Twice : constant String :=
+        "public bits: (x: f64) -> (b: u64) = "
+        & "view: ptr u64 = ptr(usize(addr x)) b = view.val +% view.val "
+        & "end bits";
+      Narrow : constant String :=
+        "public bits: (x: f64) -> (b: u32) = "
+        & "view: ptr u32 = ptr(usize(addr x)) b = view.val end bits";
+      Fused : constant String :=
+        "public fused: (x: f64, y: f64, z: f64) -> (r: f64) = "
+        & "r = compiler.fused_multiply_add(x, y, z) end fused";
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Where : constant String :=
+              " at " & Opt.Objective'Image (Objective);
+         begin
+            for Facts of Hosted loop
+               Landin.Testing.Check_Equal
+                 (Item, Made (Facts, Both, Objective, IR.Bit_Cast), 2,
+                  "each read is one bit cast on "
+                  & Landin.Targets.Name (Facts) & Where);
+               Landin.Testing.Check_Equal
+                 (Item, Made (Facts, Both, Objective, IR.Place_Address), 0,
+                  "and no address of either slot is left on "
+                  & Landin.Targets.Name (Facts) & Where);
+            end loop;
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Twice, Objective,
+                           IR.Bit_Cast), 0,
+               "a view read twice keeps its address" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Linux_X86_64, Narrow, Objective,
+                           IR.Bit_Cast), 0,
+               "a read of another width keeps its address" & Where);
+            Landin.Testing.Check_Equal
+              (Item, Made (Landin.Targets.Cortex_M, Both, Objective,
+                           IR.Bit_Cast), 0,
+               "Cortex-M keeps the load through the address" & Where);
+            declare
+               Text : constant String := Selected (Both, Objective);
+               Sum : constant String := Selected (Fused, Objective);
+            begin
+               Landin.Testing.Check
+                 (Item, Ada.Strings.Fixed.Index (Text, HT & "fmv.x.d ") > 0
+                        and then Ada.Strings.Fixed.Index
+                          (Text, HT & "fmv.w.x ") > 0
+                        and then Ada.Strings.Fixed.Index
+                          (Sum, HT & "fmadd.d ") > 0,
+                  "RV64 moves the bits with fmv and adds with fmadd.d"
+                  & Where);
+            end;
+         end;
+      end loop;
+      Landin.Testing.Check_Equal
+        (Item, Made (Landin.Targets.Linux_X86_64, Both, Opt.None,
+                     IR.Bit_Cast), 0,
+         "none keeps the load through the address");
+   end Bit_Casts;
+
    --  D4820: the high word of a u64 product written as four products of
    --  32-bit halves is one Multiply_High at size and speed on x86-64,
    --  arm64 and RV64, its sums and products in any order, checked or
@@ -4185,6 +4305,8 @@ package body Landin.Tests.IR_Optimization_Suite is
          Counted_Loop_Vectors'Access);
       Landin.Testing.Register
         (Into, "ir opt", "high products", High_Products'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "bit casts", Bit_Casts'Access);
       Landin.Testing.Register
         (Into, "ir opt", "memory events", Memory_Events'Access);
       Landin.Testing.Register

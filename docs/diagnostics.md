@@ -3457,3 +3457,21 @@ seven: () -> (said: utf8) =
     said = compiler.name(3 + 4)
 end seven
 ```
+
+### L0700
+
+`compiler.fused_multiply_add(x, y, z)` is the float unit's fused multiply-add
+instruction (D5140), and this target has none for operands of this width at
+the level compiled for. x86-64 has it from `--level=x86-64-v3`; Cortex-M0,
+RV32 and Xtensa have none, and a Cortex-M float unit without double precision
+has none for an `f64`. Call `math.fma` from `core/math` instead: it uses the
+instruction where there is one and computes the same correctly rounded result
+where there is not. Otherwise, compile for a target and level whose float unit
+has the instruction.
+
+```landin
+-- refine: --target=linux-x86-64
+fused: (x: f64, y: f64, z: f64) -> (result: f64) =
+    result = compiler.fused_multiply_add(x, y, z)
+end fused
+```

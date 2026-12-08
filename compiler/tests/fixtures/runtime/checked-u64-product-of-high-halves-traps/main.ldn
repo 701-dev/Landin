@@ -1,0 +1,11 @@
+--  D5153: a checked u64 product of 2^48 and 2^16 overflows and traps: its one
+--  cross product, 2^16 times 2^16, is 2^32, which armv6-m finds as two
+--  nonzero upper 16-bit halves.  Both operands are module values, so the
+--  product is not folded.
+mut left: u64 = 281474976710656
+mut right: u64 = 65536
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

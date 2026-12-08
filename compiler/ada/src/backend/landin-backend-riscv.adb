@@ -608,7 +608,9 @@ package body Landin.Backend.RiscV is
    --  that checks nothing reads as its only use, of no more than a
    --  register's width, not negated and at most 2047, is made by that
    --  operation's addi and has no location of its own.  Marks holds True
-   --  for each such constant.
+   --  for each such constant.  D5150: so is a shift's constant count
+   --  under the same limits, at any width, which the shift reads as its
+   --  immediate.
    type Addend_Marks is array (Positive range <>) of Boolean;
    package Addend_Buffers is new Landin.Backend.Work_Arrays
      (Boolean, Addend_Marks, False);
@@ -683,6 +685,13 @@ package body Landin.Backend.RiscV is
                      Marks (Positive (Left)) := True;
                   end if;
                end;
+            elsif Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+              and then Landin.IR.Result_Of (Of_Unit, Item, Value)
+                in Landin.Types.Integer_Name
+              and then Small (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 2))
+            then
+               Marks (Positive (Landin.IR.Nth_Operand
+                 (Of_Unit, Item, Value, 2))) := True;
             end if;
          end;
       end loop;
@@ -5203,6 +5212,18 @@ package body Landin.Backend.RiscV is
             return 0;
          end Constant_Power;
 
+         --  D5150: a shift's count when it is a constant, not negated and
+         --  at most 2047, which the shift reads as its immediate, else -1.
+         function Shift_Count (Value : Landin.IR.Value_Id) return Integer is
+           (if Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Number
+              and then Landin.IR.Result_Of (Of_Unit, Item, Value)
+                in Landin.Types.Integer_Name
+              and then not Landin.IR.Is_Negated (Of_Unit, Item, Value)
+              and then Landin.Types."<="
+                (Landin.IR.Number_Of (Of_Unit, Item, Value), 2047)
+            then Integer (Landin.IR.Number_Of (Of_Unit, Item, Value))
+            else -1);
+
          --  D1503: the register an operation reads a value from: the
          --  value's own when it is held, else Default after loading it
          --  there.  Extended as Scalar asks, which a held value, kept
@@ -6876,6 +6897,52 @@ package body Landin.Backend.RiscV is
                Put (Done & ":");
             end Shift_Pair;
 
+            --  D5150: x10:x11 shifted by the constant Count in place,
+            --  with x28 as scratch; at 64 or more every shift gives zero
+            --  (D13).
+            procedure Constant_Pair_Shift
+              (Count : Natural; Left : Boolean; Signed : Boolean);
+
+            procedure Constant_Pair_Shift
+              (Count : Natural; Left : Boolean; Signed : Boolean)
+            is
+               Right_Op : constant String :=
+                 (if Signed then "srai " else "srli ");
+            begin
+               if Count = 0 then
+                  null;
+               elsif Count >= 64 then
+                  Emit ("li x10, 0");
+                  Emit ("li x11, 0");
+               elsif Left then
+                  if Count < 32 then
+                     Emit ("srli x28, x10, " & Image (32 - Count));
+                     Emit ("slli x11, x11, " & Image (Count));
+                     Emit ("or x11, x11, x28");
+                     Emit ("slli x10, x10, " & Image (Count));
+                  else
+                     if Count = 32 then
+                        Emit ("mv x11, x10");
+                     else
+                        Emit ("slli x11, x10, " & Image (Count - 32));
+                     end if;
+                     Emit ("li x10, 0");
+                  end if;
+               elsif Count < 32 then
+                  Emit ("slli x28, x11, " & Image (32 - Count));
+                  Emit ("srli x10, x10, " & Image (Count));
+                  Emit ("or x10, x10, x28");
+                  Emit (Right_Op & "x11, x11, " & Image (Count));
+               else
+                  if Count = 32 then
+                     Emit ("mv x10, x11");
+                  else
+                     Emit (Right_Op & "x10, x11, " & Image (Count - 32));
+                  end if;
+                  Emit (if Signed then "srai x11, x11, 31" else "li x11, 0");
+               end if;
+            end Constant_Pair_Shift;
+
             --  At XLEN 32 a narrower packed member of an eight-byte value
             --  type has a zero high word, and one stored has none.
             procedure Clear_High (Which : Landin.IR.Value_Id);
@@ -7177,6 +7244,21 @@ package body Landin.Backend.RiscV is
                             | Landin.IR.Multiply;
                         Done : constant String := Fresh;
                      begin
+                        --  D5150: a constant count shifts the pair by
+                        --  immediates, one to four instructions, as D4149
+                        --  does on Cortex-M: from 32 on one word moves to
+                        --  the other, shifted, and below it each word
+                        --  shifts and takes the other's crossing bits.
+                        if Op in Landin.IR.Shift_Left | Landin.IR.Shift_Right
+                          and then Shift_Count (Operand (2)) >= 0
+                        then
+                           Load_Value (Operand (1), "x10");
+                           Constant_Pair_Shift
+                             (Shift_Count (Operand (2)),
+                              Op = Landin.IR.Shift_Left, Signed);
+                           Store_Value (Value, "x10");
+                           return;
+                        end if;
                         Load_Value (Operand (1), "x10");
                         Load_Value (Operand (2), "x12");
                         case Op is
@@ -8437,6 +8519,64 @@ package body Landin.Backend.RiscV is
                        & ", " & Source & ", rne");
                   end;
                   FP_Save;
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: F's and D's fused multiply-add, rounded once.
+                  --  An operand held in no float register is loaded into
+                  --  f16 or f17, or f15 when neither multiplicand is held:
+                  --  D1503 records the write, so nothing is held there.
+                  declare
+                     function Held_In_Float (Which : Positive) return Boolean
+                       is (Plan.Values (Positive (Operand (Which))).Register
+                             in Float_Register);
+                     X : constant String := FP_Operand (1, "16");
+                     Y : constant String := FP_Operand (2, "17");
+                     Z : constant String :=
+                       FP_Operand (3, (if Held_In_Float (1) then "16"
+                                       elsif Held_In_Float (2) then "17"
+                                       else "15"));
+                  begin
+                     FP_Emit ("fmadd." & FP (Kind (Value)) & " " & FP_Into
+                       & ", " & X & ", " & Y & ", " & Z & ", rne");
+                  end;
+                  FP_Save;
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: the same bits in the other bank, one fmv; a
+                  --  word read out of a float register is zero-extended,
+                  --  as every u32 in a general register is.
+                  declare
+                     Single : constant Boolean :=
+                       Size_Of_Value (Value) = Landin.Targets.Byte_4;
+                  begin
+                     if Kind (Value) in Landin.Types.Float_Name then
+                        declare
+                           Source : constant String :=
+                             Operand_In (Operand (1), "x5");
+                        begin
+                           FP_Emit ((if Single then "fmv.w.x " else "fmv.d.x ")
+                             & FP_Into & ", " & Source);
+                        end;
+                        FP_Save;
+                     else
+                        declare
+                           Source : constant String := FP_Operand (1, "16");
+                           Into : constant String := Result_In (Value);
+                        begin
+                           Emit ((if Single then "fmv.x.w " else "fmv.x.d ")
+                             & Into & ", " & Source);
+                           if Single then
+                              if Landin.Targets.Levels.Has
+                                (Level, Landin.Targets.Levels.Zba)
+                              then
+                                 Emit ("zext.w " & Into & ", " & Into);
+                              else
+                                 Emit ("slli " & Into & ", " & Into & ", 32");
+                                 Emit ("srli " & Into & ", " & Into & ", 32");
+                              end if;
+                           end if;
+                           Store_Value (Value, Into, Extended => True);
+                        end;
+                     end if;
+                  end;
                when Landin.IR.Negation | Landin.IR.Complement |
                  Landin.IR.Logical_Not =>
                   if Op = Landin.IR.Negation and then not Pairs
@@ -8531,16 +8671,26 @@ package body Landin.Backend.RiscV is
                         --  as they are and write their result last read
                         --  held operands in place and write a held result
                         --  directly.
+                        --  D5150: a shift by a constant count is one
+                        --  immediate shift, or none, and reads its count
+                        --  from the instruction; -1 when the count is not
+                        --  a constant.
+                        Count : constant Integer :=
+                          (if Op in Landin.IR.Shift_Left
+                             | Landin.IR.Shift_Right
+                           then Shift_Count (Operand (2)) else -1);
                         In_Place : constant Boolean := Op in
                           Landin.IR.Add | Landin.IR.Wrapping_Add
                           | Landin.IR.Subtract | Landin.IR.Wrapping_Subtract
                           | Landin.IR.Multiply | Landin.IR.Wrapping_Multiply
                           | Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
-                          | Landin.IR.Bitwise_Xor | Landin.IR.Multiply_High;
+                          | Landin.IR.Bitwise_Xor | Landin.IR.Multiply_High
+                          or else Count >= 0;
                         --  D5042: a constant an addi makes is read as
                         --  its immediate; an addition's may be its left.
                         Literal_Side : constant Natural :=
-                          (if Immediate_Addend (Operand (2)) then 2
+                          (if Count >= 0 then 0
+                           elsif Immediate_Addend (Operand (2)) then 2
                            elsif Immediate_Addend (Operand (1)) then 1
                            else 0);
                         Left : constant String :=
@@ -8554,6 +8704,7 @@ package body Landin.Backend.RiscV is
                            then Trimmed (Landin.Types.Magnitude'Image
                              (Landin.IR.Number_Of
                                 (Of_Unit, Item, Operand (Literal_Side))))
+                           elsif Count >= 0 then ""
                            elsif In_Place
                            then Operand_In (Operand (2), "x6", Kind (Value))
                            else "x6");
@@ -8656,27 +8807,46 @@ package body Landin.Backend.RiscV is
                               Emit ("xor " & Into & ", " & Left & ", "
                                     & Right);
                            when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
-                              --  D4744: an amount proved at least zero and
-                              --  below the width needs neither test.
-                              if not Landin.IR.Is_Within_Width
-                                (Of_Unit, Item, Value)
-                              then
-                                 if Signed then
-                                    Extract ("x18", "x6",
-                                             Natural (Width) - 1, 1);
-                                    Emit ("bnez x18, " & Trap);
+                              --  D5150: at or past the width every shift
+                              --  gives zero (D13).
+                              if Count >= Bits then
+                                 Emit ("li " & Into & ", 0");
+                              elsif Count = 0 then
+                                 if Into /= Left then
+                                    Emit ("mv " & Into & ", " & Left);
                                  end if;
-                                 Compare ("x6", Trimmed (Natural'Image
-                                   (Bits)), Literal => True);
-                                 Branch ("lo", Done & "_shift");
-                                 Emit ("li x5, 0");
-                                 Emit ("j " & Done);
-                                 Put (Done & "_shift:");
+                              elsif Count > 0 then
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "slli "
+                                        elsif Signed then "srai "
+                                        else "srli ")
+                                   & Into & ", " & Left & ", "
+                                   & Image (Count));
+                              else
+                                 --  D4744: an amount proved at least zero
+                                 --  and below the width needs neither test.
+                                 if not Landin.IR.Is_Within_Width
+                                   (Of_Unit, Item, Value)
+                                 then
+                                    if Signed then
+                                       Extract ("x18", "x6",
+                                                Natural (Width) - 1, 1);
+                                       Emit ("bnez x18, " & Trap);
+                                    end if;
+                                    Compare ("x6", Trimmed (Natural'Image
+                                      (Bits)), Literal => True);
+                                    Branch ("lo", Done & "_shift");
+                                    Emit ("li x5, 0");
+                                    Emit ("j " & Done);
+                                    Put (Done & "_shift:");
+                                 end if;
+                                 Emit ((if Op = Landin.IR.Shift_Left
+                                        then "sll "
+                                        elsif Signed then "sra "
+                                        else "srl ")
+                                   & "x5, x5, x6");
+                                 Put (Done & ":");
                               end if;
-                              Emit ((if Op = Landin.IR.Shift_Left then "sll "
-                                elsif Signed then "sra " else "srl ") &
-                                  "x5, x5, x6");
-                              Put (Done & ":");
                            when others => raise Compiler_Defect with
                              "invalid integer operation";
                         end case;
@@ -10160,7 +10330,8 @@ package body Landin.Backend.RiscV is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

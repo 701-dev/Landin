@@ -1,0 +1,64 @@
+--  core/math's fma of f64 at the edges IEEE 754 defines, bit for bit:
+--  signed zeros, infinities, NaNs, a product rounded once where rounding
+--  it twice gives zero, a sum that stays finite where the product alone
+--  overflows, and results below the normal range.  Each row holds the
+--  operands' bits and the result's, and a result of all ones stands for
+--  any NaN.  The float unit's instruction gives them where the target and
+--  level have one (D5140), and the routine from the bits elsewhere
+--  (D2551).  The bits are read through each float's address, which size
+--  and speed select as one move between register banks on x86-64, arm64
+--  and RV64 (D5141).  The rows are module variables, so nothing folds.
+--  The program exits 42 when every row agrees, and otherwise with the
+--  first row that did not, from 1.  math-sqrt-edges-f64 and
+--  math-fma-sqrt-edges-f32 hold the square roots and f32's, apart so that
+--  each fits a 32 KiB firmware image at none.
+import core/math
+
+bits_64: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end bits_64
+
+from_64: (bits: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr bits))
+    x = view.val
+end from_64
+
+agrees_64: (got: u64, wanted: u64) -> (yes: bool) =
+    yes = if wanted == 0xffffffffffffffff
+          then (got >> 52) & 0x7ff == 0x7ff and got << 12 <> 0
+          else got == wanted end if
+end agrees_64
+
+--  x, y, z and x * y + z rounded once.
+mut fma_64: [60]u64 = [
+    0x0000000000000000, 0x0000000000000000, 0x8000000000000000, 0x0000000000000000,
+    0x8000000000000000, 0x0000000000000000, 0x8000000000000000, 0x8000000000000000,
+    0x3ff0000000000000, 0x8000000000000000, 0x0000000000000000, 0x0000000000000000,
+    0x7ff0000000000000, 0x0000000000000000, 0x3ff0000000000000, 0xffffffffffffffff,
+    0x7ff0000000000000, 0x3ff0000000000000, 0xfff0000000000000, 0xffffffffffffffff,
+    0x7ff0000000000000, 0x4000000000000000, 0x3ff0000000000000, 0x7ff0000000000000,
+    0x3ff0000000000000, 0x3ff0000000000000, 0x7ff8000000000000, 0xffffffffffffffff,
+    0x7ff8000000000000, 0x3ff0000000000000, 0x3ff0000000000000, 0xffffffffffffffff,
+    0xfff0000000000000, 0x4000000000000000, 0x4014000000000000, 0xfff0000000000000,
+    0x3ff0000002000000, 0x3ff0000002000000, 0xbff0000004000000, 0x3c90000000000000,
+    0x7fefffffffffffff, 0x4000000000000000, 0xffefffffffffffff, 0x7fefffffffffffff,
+    0x1a70000000000000, 0x1a70000000000000, 0x0000000000000000, 0x0000000000000000,
+    0x9a70000000000000, 0x1a70000000000000, 0x0000000000000000, 0x8000000000000000,
+    0x1e60000000000000, 0x1e60000000000000, 0x0000000000000000, 0x0000000000000001,
+    0x4000000000000000, 0x4008000000000000, 0x3ff0000000000000, 0x401c000000000000]
+
+public main: () -> (code: i32) =
+    first: usize = 0
+    for row in first..<15 do
+        x := from_64(fma_64[4 * row])
+        y := from_64(fma_64[4 * row + 1])
+        z := from_64(fma_64[4 * row + 2])
+        if not agrees_64(bits_64(math.fma(item: f64, x: x, y: y, z: z)),
+                         fma_64[4 * row + 3]) then
+            code = i32(row) + 1
+            return
+        end if
+    end for
+    code = 42
+end main

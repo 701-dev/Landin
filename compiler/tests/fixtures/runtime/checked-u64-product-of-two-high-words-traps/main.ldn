@@ -1,0 +1,11 @@
+--  D5153: a checked u64 product of 2^32 and 2^32, whose operands' high words
+--  are both nonzero, overflows and traps; Cortex-M tests the high words' own
+--  product, which is zero only when one of them is.  Both operands are module
+--  values, so the product is not folded.
+mut left: u64 = 4294967296
+mut right: u64 = 4294967296
+
+public main: () -> (code: i32) =
+    _ = left * right
+    code = 42
+end main

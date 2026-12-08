@@ -7132,6 +7132,174 @@ package body Landin.Backend.X86_64 is
                      end if;
                   end;
 
+               when Landin.IR.Bit_Cast =>
+                  --  D5141: the same bits in the other bank.  `movd` and
+                  --  `movq` move them between an XMM register and a
+                  --  general one or memory; between a general register and
+                  --  memory, or two places of one bank, a plain move does.
+                  declare
+                     Held : constant Held_Size := Size_Of_Value (Value);
+                     Single : constant Boolean :=
+                       Held = Landin.Targets.Byte_4;
+                     Across : constant String :=
+                       (if Single then "movd " else "movq ");
+                     Source : constant String := Value_Operand (Operand (1));
+                     Into : constant String := Value_Operand (Value);
+                  begin
+                     if Source = Into then
+                        null;
+                     elsif Is_XMM (Source) and then Is_XMM (Into) then
+                        Emit (Float_Move (Single, Source, Into));
+                     elsif Is_XMM (Source) or else Is_XMM (Into) then
+                        if (Is_XMM (Source) and then Is_Register (Into))
+                          or else (Is_XMM (Into) and then Is_Register (Source))
+                        then
+                           Emit (Across & Source & ", " & Into);
+                        elsif Source (Source'First) = '$' then
+                           Emit (Move (Held, Source, Accumulator (Held)));
+                           Emit (Across & Accumulator (Held) & ", " & Into);
+                        else
+                           Emit (Float_Move (Single, Source, Into));
+                        end if;
+                     elsif Is_Register (Source) or else Is_Register (Into)
+                     then
+                        Emit (Move (Held, Source, Into));
+                     else
+                        Emit (Move (Held, Source, Accumulator (Held)));
+                        Emit (Move (Held, Accumulator (Held), Into));
+                     end if;
+                  end;
+
+               when Landin.IR.Fused_Multiply_Add =>
+                  --  D5140: FMA3's x * y + z, rounded once.  `vfmadd231`
+                  --  adds the product to the addend, put first in the
+                  --  result's XMM register or else in %xmm0; its
+                  --  multiplicand is an XMM register, its multiplier one or
+                  --  memory.  An operand in neither is put in a spare XMM
+                  --  register, kept on the stack around the instruction.
+                  declare
+                     Single : constant Boolean :=
+                       Landin.IR.Result_Of (Of_Unit, Item, Value)
+                         = Landin.Types.F32;
+                     Across : constant String :=
+                       (if Single then "movd " else "movq ");
+                     X : constant String := Value_Operand (Operand (1));
+                     Y : constant String := Value_Operand (Operand (2));
+                     Z : constant String := Value_Operand (Operand (3));
+                     Into : constant String := Value_Operand (Value);
+
+                     --  A general register: neither XMM nor memory.
+                     function General (Place : String) return Boolean
+                       is (Is_Register (Place) and then not Is_XMM (Place));
+
+                     procedure Bring (Place, Register : String);
+                     procedure Bring (Place, Register : String) is
+                     begin
+                        if Place = Register then
+                           null;
+                        elsif General (Place) then
+                           Emit (Across & Place & ", " & Register);
+                        elsif Place (Place'First) = '$' then
+                           Emit (Move ((if Single then Landin.Targets.Byte_4
+                                        else Landin.Targets.Byte_8),
+                                       Place,
+                                       Accumulator
+                                         ((if Single
+                                           then Landin.Targets.Byte_4
+                                           else Landin.Targets.Byte_8))));
+                           Emit (Across
+                                 & Accumulator
+                                     ((if Single then Landin.Targets.Byte_4
+                                       else Landin.Targets.Byte_8))
+                                 & ", " & Register);
+                        else
+                           Emit (Float_Move (Single, Place, Register));
+                        end if;
+                     end Bring;
+
+                     type Spare_List is array (1 .. 2) of
+                       String (1 .. 6);
+                     Candidates : constant array (1 .. 6) of
+                       String (1 .. 6) :=
+                       ["%xmm1 ", "%xmm2 ", "%xmm3 ", "%xmm4 ", "%xmm5 ",
+                        "%xmm6 "];
+                     Spares : Spare_List := [others => [others => ' ']];
+                     Taken : Natural := 0;
+
+                     function Trim (Name : String) return String
+                       is (Name (Name'First .. Name'First + 4));
+
+                     function Spare return String;
+                     function Spare return String is
+                     begin
+                        for Name of Candidates loop
+                           if Trim (Name) /= X and then Trim (Name) /= Y
+                             and then Trim (Name) /= Z
+                             and then Trim (Name) /= Into
+                             and then (Taken = 0
+                                       or else Spares (1) /= Name)
+                           then
+                              Taken := Taken + 1;
+                              Spares (Taken) := Name;
+                              Emit ("subq $16, %rsp");
+                              Emit ("movdqu " & Trim (Name) & ", (%rsp)");
+                              return Trim (Name);
+                           end if;
+                        end loop;
+                        raise Program_Error;
+                     end Spare;
+
+                     Multiplicand : constant String :=
+                       (if Is_XMM (X) then X elsif Is_XMM (Y) then Y
+                        else "");
+                     Multiplier_Place : constant String :=
+                       (if Is_XMM (X) then Y elsif Is_XMM (Y) then X
+                        else Y);
+                     Suffix_Text : constant String :=
+                       (if Single then "ss " else "sd ");
+                     --  The result's own XMM register, unless it holds a
+                     --  multiplicand, which the sum must not overwrite.
+                     Sum : constant String :=
+                       (if Is_XMM (Into) and then Into /= X
+                          and then Into /= Y
+                        then Into else "%xmm0");
+                  begin
+                     Bring (Z, Sum);
+                     declare
+                        A : constant String :=
+                          (if Multiplicand /= "" then Multiplicand
+                           else Spare);
+                     begin
+                        if Multiplicand = "" then
+                           Bring (X, A);
+                        end if;
+                        declare
+                           B : constant String :=
+                             (if General (Multiplier_Place)
+                                or else Multiplier_Place
+                                  (Multiplier_Place'First) = '$'
+                              then Spare else Multiplier_Place);
+                        begin
+                           if B /= Multiplier_Place then
+                              Bring (Multiplier_Place, B);
+                           end if;
+                           Emit ("vfmadd231" & Suffix_Text & B & ", " & A
+                                 & ", " & Sum);
+                        end;
+                     end;
+                     for Index in reverse 1 .. Taken loop
+                        Emit ("movdqu (%rsp), " & Trim (Spares (Index)));
+                        Emit ("addq $16, %rsp");
+                     end loop;
+                     if Sum = Into then
+                        null;
+                     elsif General (Into) then
+                        Emit (Across & Sum & ", " & Into);
+                     else
+                        Emit (Float_Move (Single, Sum, Into));
+                     end if;
+                  end;
+
                when Landin.IR.Complement =>
                   --  [0330]'s `~` gives its own type back, so every pattern
                   --  it can produce is one the type holds and no edge is
@@ -10382,7 +10550,8 @@ package body Landin.Backend.X86_64 is
                         | Landin.IR.Evidence_Parent
                         | Landin.IR.Evidence_Self | Landin.IR.Call
                         | Landin.IR.Memory_Access | Landin.IR.Assembly
-                        | Landin.IR.Square_Root
+                        | Landin.IR.Square_Root | Landin.IR.Bit_Cast
+                        | Landin.IR.Fused_Multiply_Add
                         | Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
                         | Landin.IR.Indirect_Call | Landin.IR.Storage_Address
                         | Landin.IR.Place_Address | Landin.IR.Slice_Address

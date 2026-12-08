@@ -153,3 +153,4 @@ L0696  Live     error   may-fix  true  nonempty    0..1 1     driver,stages,synt
 L0697  Live     warning may-fix  true  nonempty    1..1 1     stages                              negative/atom-named-twice-in-a-set,positive/parameterized-atom-union
 L0698  Live     error   no-fix   true  nonempty    0..0 1     stages                              negative/square-root-cortex-m0
 L0699  Live     error   no-fix   true  nonempty    0..0 1     stages                              negative/declaration-text-names-nothing
+L0700  Live     error   no-fix   true  nonempty    0..0 1     stages                              negative/fused-multiply-add-below-x86-64-v3

@@ -1,0 +1,6 @@
+--  FMA3 comes with x86-64-v3, so the baseline x86-64 level has no fused
+--  multiply-add instruction: compiler.fused_multiply_add is refused
+--  there, and math.fma computes the sum instead (D5140).
+fused: (x: f64, y: f64, z: f64) -> (result: f64) =
+    result = compiler.fused_multiply_add(x, y, z)
+end fused
