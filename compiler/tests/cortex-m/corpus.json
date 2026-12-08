@@ -2379,7 +2379,17 @@
       "mode": "execute"
     },
     "runtime/complex-sqrt-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33332 of this lane's 32 KiB, over by 564."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 35988 of this lane's 32 KiB, over by 3220."
+        }
+      }
     },
     "runtime/complex-tangent": {
       "mode": "execute",
