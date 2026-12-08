@@ -479,6 +479,17 @@ def stop(output, parser):
     return 0 if status == 128 + signal.SIGTERM else status
 
 
+def tested_tree():
+    """The git tree of the working directory's checkout as it stands, or
+    None outside one (local_selection.working_tree)."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import local_selection
+        return local_selection.working_tree(Path.cwd())
+    except Exception:  # noqa: BLE001 - the run matters, not its record
+        return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -506,6 +517,11 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=DEFAULT_WAIT,
                         help="seconds --wait blocks before exiting 124 (default %d,"
                              " under a subagent's five-minute prompt cache)" % DEFAULT_WAIT)
+    parser.add_argument("--lane", action="append", default=[], metavar="NAME",
+                        help="with --output: a lane of .github/gate-lanes.json the run"
+                             " stands for whole, such as darwin-host for a Mac's run,"
+                             " which `dev-test.sh --base=REV --uncovered` counts once it"
+                             " passed; repeat for more")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if (args.wait is not None or args.stop is not None) and (
@@ -552,6 +568,14 @@ def main(argv=None):
     result_path = output / "result.json"
     result = {"schema": 1, "command": command, "cwd": os.getcwd(),
               "started_at": timestamp(), "log": str(log)}
+    #  The tree the run started on, uncommitted files included, and the
+    #  lanes it says it stands for: `dev-test.sh --base=REV --uncovered`
+    #  counts a passed run for the lanes whose inputs that tree shares.
+    tree = tested_tree()
+    if tree:
+        result["tree"] = tree
+    if args.lane:
+        result["lanes"] = list(dict.fromkeys(args.lane))
     cgroup = own_cgroup() if args.detach else None
     if cgroup is not None and cgroup.name.startswith("landin-run-"):
         result["scope"] = cgroup.name

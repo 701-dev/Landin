@@ -3926,7 +3926,9 @@ def check_developer_loops(full_run):
         ),
         "scripts/dev-test.sh": (
             "LANDIN_BUILD_INCREMENTAL=yes",
-            'exec "$(dirname -- "$0")/test.sh" "$@"',
+            #  It runs test.sh rather than exec it, to record the run
+            #  (scripts/local_selection.py), and duplicates none of it.
+            '"$here/test.sh" "$@" || status=$?',
         ),
         "scripts/linux-loop.sh": (
             "set -- ./scripts/test.sh",
@@ -11340,8 +11342,9 @@ PROCESS_SECTION_BUDGETS = {
     "": 1000,
     #  Raised when the complete gate moved from the item to a batch, which
     #  the loop now says before its push; and again when dev-test.sh
-    #  learned --base, the gate's selection locally.
-    "The loop that runs now": 9800,
+    #  learned --base, the gate's selection locally; and again when the
+    #  edit loop learned firmware_limits.py, the image limits a change moves.
+    "The loop that runs now": 10000,
     #  Both raised when item.py learned breaking windows, the mirror's
     #  refusal and register_next.py's --delete and --decision, which an
     #  item's agent meets in these steps and nowhere else; and again when
@@ -11366,8 +11369,10 @@ PROCESS_SECTION_BUDGETS = {
     #  and again when the hooks for a reopened session joined the block
     #  agent_hook.py installs from, and long runs became detached runs;
     #  and again when the hooks became the checked-in .claude/settings.json
-    #  and the rule for a session's checkout joined them.
-    "Local agent feedback": 22300,
+    #  and the rule for a session's checkout joined them; and again when
+    #  --base read what the tests read, --uncovered the runs' trees and
+    #  firmware_limits.py the firmware limits from images.
+    "Local agent feedback": 23200,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
@@ -13930,5 +13935,21 @@ def main(argv):
     return 1 if total else 0
 
 
+def recorded_main(argv):
+    """main, a full run recorded with the tree it checked, which
+    `dev-test.sh --base=REV --uncovered` reads (scripts/local_selection.py)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "scripts", "local_selection.py")
+    if argv[1:] or not os.path.exists(path):
+        return main(argv)
+    spec = importlib.util.spec_from_file_location("local_selection", path)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:  # noqa: BLE001 - the check matters, not its record
+        return main(argv)
+    return module.recorded(["python3", "check.py"], lambda: main(argv), here)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(recorded_main(sys.argv))
