@@ -19,17 +19,18 @@ fixed if compiler.os == freebsd then
         --  Every level above the family's baseline has POPCNT (D255).
         fixed if compiler.feature.popcnt then
             --  What the hosted entry calls before anything else.  It
-            --  calls platform/x86_64 and C's `write` and `_exit` only, and
-            --  tests constant masks, so nothing it runs needs the level.
+            --  calls platform/x86_64 and C's `write` and `_exit` only,
+            --  tests constant masks and keeps no text in a local, whose
+            --  copy through memory the level writes in a VEX form, so
+            --  nothing it runs needs the level (D5157).
             extern(c) link(symbol: "_landin_host_check_level")
             check_level: () -> none =
-                missing: []u8 =
-                    x86_64.missing_feature(x86_64.read_cpu_words())
-                return when lenof missing == 0
+                return when lenof x86_64.missing_feature(
+                    x86_64.read_cpu_words()) == 0
                 refuse("landin: this executable needs ")
                 refuse(x86_64.level())
                 refuse(", and the processor lacks ")
-                refuse(missing)
+                refuse(x86_64.missing_feature(x86_64.read_cpu_words()))
                 refuse("; a build with --level=x86-64-v1 runs on it\n")
                 _exit(127)
             end check_level

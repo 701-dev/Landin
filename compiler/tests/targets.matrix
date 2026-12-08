@@ -669,6 +669,7 @@ negative/hosted-initializer-optional | linux-x86-64, linux-arm64, freebsd-x86-64
 negative/hosted-initializer-permission | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/hosted-initializer-referent | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/hosted-initializer-result | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
+negative/hosted-level-check-signature | linux-x86-64, linux-arm64, freebsd-x86-64, freebsd-arm64
 negative/hosted-main-failure-has-no-error-set | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/hosted-system-is-no-world | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/hosted-system-runs-no-programs | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

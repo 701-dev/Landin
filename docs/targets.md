@@ -226,9 +226,9 @@ program without one receives.
 
 | target | default | other levels | what a higher level selects | tool arguments and assembly directives |
 |---|---|---|---|---|
-| `linux-x86-64` | `x86-64-v1` | `x86-64-v2`, `x86-64-v3`, `x86-64-v4` | BMI2 `shlx`/`shrx`/`sarx` for a variable 32- or 64-bit shift from v3 | `-Wa,-march=generic64` with the level's extensions, at every level; `-Wl,-z,x86-64-vN` above the baseline |
+| `linux-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4` | from v3, the default: AVX2's 32-byte vectors, VEX forms, the fused multiply-add, and BMI2 `shlx`/`shrx`/`sarx` for a variable 32- or 64-bit shift | `-Wa,-march=generic64` with the level's extensions, at every level; `-Wl,-z,x86-64-vN` above the baseline, the default included |
 | `linux-arm64` | `armv8-a` | `armv8.1-a` | LSE `ldadd`/`swp`/`cas`, in the ordering's form, for atomic read-modify-write | `.arch armv8-a` or `.arch armv8.1-a` in the assembly, and `-Wa,-march=` with the level, at every level |
-| `freebsd-x86-64` | `x86-64-v1` | `x86-64-v2`, `x86-64-v3`, `x86-64-v4` | BMI2 shifts from v3 | GNU as with `-Wa,-march=generic64` plus the selected extensions; no loader level note |
+| `freebsd-x86-64` | `x86-64-v3` | `x86-64-v1`, the baseline, `x86-64-v2`, `x86-64-v4` | as `linux-x86-64` | GNU as with `-Wa,-march=generic64` plus the selected extensions; no loader level note, the entry's check instead (D5155) |
 | `freebsd-arm64` | `armv8-a` | `armv8.1-a` | LSE atomic read-modify-write | `.arch` and Clang `-march=` with the selected level |
 | `linux-rv64` | `rv64gc` | `rv64gc_zba`, `rv64gc_xtheadba`, `rv64gc_zba_xtheadba` | `sh1add`/`sh2add`/`sh3add` or `th.addsl` for indexed addresses | selected ISA string passed to GNU tools with LP64D |
 | `darwin-arm64` | `armv8-a` | `armv8.1-a` | LSE `ldadd`/`swp`/`cas`, in the ordering's form, for atomic read-modify-write | `.arch armv8-a` or `.arch armv8.1-a` in the assembly |
@@ -237,6 +237,8 @@ program without one receives.
 | `xtensa` | `xtensa-esp32` | `xtensa-esp32s3` | the other chip's configuration, not a superset: `compiler.feature.salt` and SALT/SALTU in assembly; generated code is the same at both | `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` with `-mabi=windowed`, and its assembler's `--abi-windowed`, `--auto-litpools`, `--longcalls` and chip configuration |
 | `synthetic-32` | none | none | nothing | none |
 
+x86-64's default is `x86-64-v3`, not its baseline (D5154), on Linux,
+FreeBSD and Windows alike; every other family's default is its baseline.
 The x86-64 assembler is held to the level at every level, the baseline's
 plain `-Wa,-march=generic64` included, so an `assembler.block` using a v3
 instruction is refused by the assembler unless the build assumes v3. All
@@ -257,7 +259,11 @@ note, which no loader reads, and `platform/linux`'s entry refuses it instead,
 before `main`, with status 127 and one line on standard error (D284). Linux
 arm64 and RV64 executables carry no note: a static build is held to its
 level by the entry, through AT_HWCAP and `riscv_hwprobe` (XTheadBa
-excepted), and a libc build is not held to it. A Windows image carries no
+excepted), and a libc build is not held to it. A FreeBSD x86-64 program
+is started by FreeBSD's C runtime, whose loader reads no note, so refine's
+`main` calls `platform/libc`'s check before anything else (D5155). Every
+entry's refusal ends with the build that runs on such a processor, `a
+build with --level=x86-64-v1 runs on it` (D5156). A Windows image carries no
 level mark (D2189), and `platform/windows`' entry holds it to its level the
 same way before it reads the command line: on x86-64 through
 `platform/x86_64`, the `cpuid` reading Linux's entry uses too, and on arm64

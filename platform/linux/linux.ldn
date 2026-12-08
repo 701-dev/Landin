@@ -1553,17 +1553,18 @@ fixed if compiler.os == linux then
             --  calls platform/x86_64 itself rather than this module's names
             --  for it: refine inlines only at `--optimize speed`, so a call
             --  through them would put three more routines in every image.
+            --  It keeps no text in a local and reads no text from module
+            --  storage: a slice copied through memory is a 16-byte move,
+            --  which the level writes in the VEX form a processor without
+            --  AVX does not have (D5157).
             check_level: () -> none =
-                missing: []u8 =
-                    x86_64.missing_feature(x86_64.read_cpu_words())
-                return when lenof missing == 0
+                return when lenof x86_64.missing_feature(
+                    x86_64.read_cpu_words()) == 0
                 write_all("landin: this executable needs ")
                 write_all(x86_64.level())
                 write_all(", and the processor lacks ")
-                write_all(missing)
-                write_all("; a build with --level=")
-                write_all(baseline_level)
-                write_all(" runs on it\n")
+                write_all(x86_64.missing_feature(x86_64.read_cpu_words()))
+                write_all("; a build with --level=x86-64-v1 runs on it\n")
                 exit_group(refused_status)
             end check_level
         else

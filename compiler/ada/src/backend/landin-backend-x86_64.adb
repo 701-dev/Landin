@@ -419,11 +419,23 @@ package body Landin.Backend.X86_64 is
       Has_AVX2 : constant Boolean :=
         Landin.Targets.Levels.Has (Level, Landin.Targets.Levels.Avx2);
       --  Whether the routine being emitted has written a YMM register's
-      --  upper half since its entry: each call and return then clears the
-      --  upper halves first, so code that uses the older SSE forms, the
-      --  routine's own or another's, pays no transition for them.  No YMM
-      --  value lives across a call, which saves no XMM register.
+      --  upper half since its entry: a call to code refine did not write,
+      --  and a return to it, then clears the upper halves first, so code
+      --  that uses the older SSE forms pays no transition for them.  No
+      --  YMM value lives across a call, which saves no XMM register.
       Upper_Written : Boolean := False;
+      --  D5158: whether the routine being emitted returns to code refine
+      --  did not write, C's or an assembly block's: a routine C calls,
+      --  the hosted entry, or one whose address is taken.  Every other
+      --  routine returns to refine's own code, which at a level with AVX
+      --  is VEX forms alone (D4983) and pays no transition, so its return
+      --  clears nothing.
+      Returns_To_Foreign : Boolean := True;
+      --  D5158: the symbols of the routines refine emits a body for here,
+      --  none of them naked: a call to one clears nothing, since its code
+      --  is VEX forms alone; a call to any other symbol, a C import or an
+      --  assembly routine, and an indirect call, clear the upper halves.
+      Own_Bodies : Landin.Backend.Spelling_Counts;
       --  Which of D4560's sign masks, f32 and f64, a negation read.
       Sign_Mask_Used : array (Boolean) of Boolean := [others => False];
       --  Synthetic widths remain a Linux assembly-text layout probe.
@@ -750,11 +762,15 @@ package body Landin.Backend.X86_64 is
             return;
          end if;
          if Upper_Written
-           and then (Selected = "ret"
+           and then ((Selected = "ret" and then Returns_To_Foreign)
                      or else (Selected'Length > 5
                               and then Selected
                                 (Selected'First .. Selected'First + 4)
-                                = "call "))
+                                = "call "
+                              and then Landin.Backend.Count
+                                (Own_Bodies,
+                                 Selected (Selected'First + 5
+                                           .. Selected'Last)) = 0))
          then
             Upper_Written := False;
             Emit ("vzeroupper");
@@ -892,6 +908,17 @@ package body Landin.Backend.X86_64 is
           (Landin.Targets.C_ABI_Of (Facts), Landin.Targets.Win64_LLP64);
       --  RDI and RSI, then XMM6 to XMM15, which a routine C calls keeps.
       Win64_Save_Bytes : constant Landin.Targets.Byte_Count := 176;
+
+      --  Whether ITEM, a routine C calls, keeps those registers for its
+      --  caller.  One that never returns has no caller to give them back
+      --  to, and keeps none: the process entry is one, and its saves of
+      --  XMM6 to XMM15 would run before its level check, in the VEX form
+      --  a processor without the level does not have (D5157).
+      function Keeps_Win64_Registers (Item : Landin.IR.Item_Id)
+        return Boolean
+        is (Win64 and then Is_C_Item (Item)
+            and then not Landin.IR.Signature_Never_Returns
+              (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item)));
 
       --  D2288: a COFF object carries CodeView, whose lines the
       --  assembler's `.cv_loc` records and whose frames Windows' unwind
@@ -2025,6 +2052,14 @@ package body Landin.Backend.X86_64 is
       --  before the first YMM instruction can still run after it, as a
       --  counted loop's vector copy, laid out after the loop it leads
       --  into, shows.
+      --  D5158: whether a return from ITEM can reach code refine did not
+      --  write: C calls it, it is the hosted entry C's runtime calls, or
+      --  its address is taken, which C or an assembly block may call.
+      function Returns_Elsewhere (Item : Landin.IR.Item_Id) return Boolean
+        is (Is_C_Item (Item) or else Item = Hosted_Entry
+            or else Is_Exported_Item (Item) or else Is_Forced (Item)
+            or else Landin.IR.Has_Address_Exposure (Of_Unit, Item));
+
       function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean;
       function Writes_Upper (Item : Landin.IR.Item_Id) return Boolean is
       begin
@@ -3601,7 +3636,7 @@ package body Landin.Backend.X86_64 is
                   end if;
                end if;
             end loop;
-            if Win64 and then Is_C_Item (Item) then
+            if Keeps_Win64_Registers (Item) then
                declare
                   Base : constant Landin.Targets.Byte_Count :=
                     Extent (Layout) + Win64_Save_Bytes;
@@ -9725,7 +9760,7 @@ package body Landin.Backend.X86_64 is
          --  Windows x64 preserves RDI, RSI and XMM6 to XMM15 across a
          --  call, which the native convention does not: a routine C calls
          --  keeps them below its frame, and its teardown puts them back.
-         if Win64 and then Is_C_Item (Item) then
+         if Keeps_Win64_Registers (Item) then
             Reserve_Stack (Win64_Save_Bytes, "win64_saves");
             Emit ("movq %rdi, 0(%rsp)");
             Emit ("movq %rsi, 8(%rsp)");
@@ -10087,7 +10122,7 @@ package body Landin.Backend.X86_64 is
             Counts.Spill_Count := Allocation_Plan.Spill_Homes;
             Counts.Stack_Bytes := 16 + Extent (Layout) + Deepest_Area;
             Counts.Calls_Panic := Calls_Panic;
-            if Win64 and then Is_C_Item (Item) then
+            if Keeps_Win64_Registers (Item) then
                Counts.Stack_Bytes := Counts.Stack_Bytes + Win64_Save_Bytes;
             end if;
          end;
@@ -11476,6 +11511,20 @@ package body Landin.Backend.X86_64 is
       end if;
       Validate_Linkage;
       Allocate_Symbols;
+      for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
+         declare
+            Item : constant Landin.IR.Item_Id := Landin.IR.Item_Id (Index);
+         begin
+            if Landin.IR.Kind_Of (Of_Unit, Item) = Landin.IR.Routine
+              and then not Landin.IR.Is_External (Of_Unit, Item)
+              and then Landin.IR.Signature_Machine
+                (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item))
+                  /= Landin.Machine.Naked_Routine
+            then
+               Landin.Backend.Add (Own_Bodies, Symbol (Item));
+            end if;
+         end;
+      end loop;
       if Optimized then
          for Index in Shareable'Range loop
             declare
@@ -11513,6 +11562,7 @@ package body Landin.Backend.X86_64 is
                      Layout : constant Frame := Allocation.Frame_For
                        (Of_Unit, Item, Facts, Plan, Options);
                   begin
+                     Returns_To_Foreign := Returns_Elsewhere (Item);
                      Upper_Written := Writes_Upper (Item);
                      Emit_Routine (Item, Plan, Layout);
                      Upper_Written := False;
@@ -11524,6 +11574,7 @@ package body Landin.Backend.X86_64 is
                     (Allocation.Frame_For
                        (Of_Unit, Item, Facts, Saved.Plans (Index).all,
                         Options));
+                  Returns_To_Foreign := Returns_Elsewhere (Item);
                   Upper_Written := Writes_Upper (Item);
                   Emit_Routine
                     (Item, Saved.Plans (Index).all, Saved.Frames (Index).all);

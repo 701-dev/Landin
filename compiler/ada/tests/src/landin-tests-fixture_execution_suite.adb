@@ -3570,6 +3570,12 @@ package body Landin.Tests.Fixture_Execution_Suite is
    is
       At_Level : constant String :=
         (if Level = "" then "" else " at " & Level);
+      --  The level the build assumes: the one named, or the target's
+      --  default.
+      Needed : constant String :=
+        (if Level /= "" then Level
+         else Landin.Targets.Levels.Name
+           (Landin.Targets.Levels.Default_Level (Lanes.Target)));
       Label   : constant String := "runtime/" & Name (Case_Item)
         & " [" & Profile_Name (Profile) & At_Level & "]";
       Built   : constant String :=
@@ -3653,14 +3659,19 @@ package body Landin.Tests.Fixture_Execution_Suite is
             Check_Arm64_Level (Built, Label, Level /= "", Item);
          elsif Lanes.Target_Name = "linux-rv64" and then Level /= "" then
             Check_RV64_Level (Built, Label, Level, Item);
-         elsif Level /= ""
+         elsif Landin.Targets.Architecture_Of (Lanes.Target)
+                 = Landin.Targets.X86_64
            and then Landin.Targets.Capabilities.Hosted_System_Of
              (Lanes.Target) = Landin.Targets.Capabilities.Linux
+           and then Needed /= Landin.Targets.Levels.Name
+             (Landin.Targets.Levels.Baseline_Level (Lanes.Target))
          then
             --  Only a Linux link writes the level's note (refine passes
             --  -z LEVEL there alone); FreeBSD's loader reads none, and
             --  the emitted FreeBSD lane holds its linked images to the
-            --  level's instructions instead.
+            --  level's instructions instead.  The default, x86-64-v3
+            --  (D5154), is held to its note as a named level is; the
+            --  baseline has none.
             declare
                Note : Landin.Platform.Tool_Result;
                Args : Landin.Platform.Path_List;
@@ -3676,11 +3687,11 @@ package body Landin.Tests.Fixture_Execution_Suite is
                Landin.Testing.Check
                  (Item, Ada.Strings.Fixed.Index
                     (Unbounded.To_String (Note.Output),
-                     "x86 ISA needed: x86-64-baseline, " & Level) > 0
+                     "x86 ISA needed: x86-64-baseline, " & Needed) > 0
                   or else Ada.Strings.Fixed.Index
                     (Unbounded.To_String (Note.Output),
-                     "x86 ISA needed: " & Level & ASCII.LF) > 0,
-                  Label & ": the executable needs " & Level);
+                     "x86 ISA needed: " & Needed & ASCII.LF) > 0,
+                  Label & ": the executable needs " & Needed);
             end;
          end if;
          declare

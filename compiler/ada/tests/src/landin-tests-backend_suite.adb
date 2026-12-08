@@ -7371,6 +7371,130 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end Hosted_Entry_Calls_A_Defined_Initializer;
 
+   --  D5155: when the program defines the level check, `main` calls it
+   --  first, after its frame record and before the argument initializer,
+   --  keeping argc, argv and envp on the stack across it, on every hosted
+   --  backend.  A program that defines none calls nothing.
+   procedure Hosted_Entry_Calls_A_Defined_Level_Check
+     (Item : in out Landin.Testing.Context);
+
+   procedure Hosted_Entry_Calls_A_Defined_Level_Check
+     (Item : in out Landin.Testing.Context)
+   is
+      Main : constant String :=
+        "public main: () -> (code: i32) = code = 0 end main" & LF;
+      Definition : constant String :=
+        "mut seen: i32" & LF
+        & "mut checked: i32" & LF
+        & "public extern(c) _landin_host_initialize_arguments:"
+        & " (count: i32, values: ptr ptr u8, environment: ptr ptr u8)"
+        & " -> none =" & LF
+        & "    _ = values" & LF
+        & "    _ = environment" & LF
+        & "    seen = count" & LF
+        & "end _landin_host_initialize_arguments" & LF
+        & "public extern(c) _landin_host_check_level: () -> none =" & LF
+        & "    checked = 1" & LF
+        & "end _landin_host_check_level" & LF;
+
+      function Text_For
+        (Source : String; Facts : Landin.Targets.Target_Facts)
+         return String;
+
+      function Text_For
+        (Source : String; Facts : Landin.Targets.Target_Facts)
+         return String
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Ran : Natural;
+      begin
+         Lower (Work, Source, Ran);
+         Landin.Testing.Check
+           (Item, Ran = 5 and then not Landin.Stages.Failed (Work),
+            "the hosted program lowers");
+         if Ran /= 5 or else Landin.Stages.Failed (Work) then
+            return "";
+         end if;
+         declare
+            Hosted : constant IR.Item_Id :=
+              Landin.Backend.Entry_Point.Hosted_Main
+                (Landin.Stages.Code (Work).all,
+                 Landin.Stages.Meanings (Work).all,
+                 Landin.Stages.Modules (Work).all,
+                 Landin.Stages.Identities (Work).all);
+            Assembly : Ada.Strings.Unbounded.Unbounded_String;
+            Report : Landin.Build_Reports.Report;
+         begin
+            Landin.Backend.Dispatch.Emit
+              (Landin.Stages.Code (Work).all,
+               Landin.Stages.Meanings (Work).all,
+               Landin.Stages.Identities (Work).all,
+               Facts, Landin.Targets.Levels.Default_Level (Facts),
+               Landin.Optimization.Reference_Options, Assembly, Report,
+               Hosted_Entry => Hosted);
+            return Ada.Strings.Unbounded.To_String (Assembly);
+         end;
+      end Text_For;
+
+      type Target_Case is record
+         Facts : Landin.Targets.Target_Facts;
+         Entry_Text : access constant String;
+      end record;
+
+      X86 : aliased constant String :=
+        "main:" & LF & HT & "pushq %rbp" & LF & HT & "movq %rsp, %rbp" & LF
+        & HT & "pushq %rdi" & LF & HT & "pushq %rsi" & LF
+        & HT & "pushq %rdx" & LF & HT & "subq $8, %rsp" & LF
+        & HT & "call _landin_host_check_level" & LF
+        & HT & "addq $8, %rsp" & LF & HT & "popq %rdx" & LF
+        & HT & "popq %rsi" & LF & HT & "popq %rdi" & LF
+        & HT & "call _landin_host_initialize_arguments" & LF;
+
+      function Arm64 (Prefix : String) return String
+        is (HT & "stp x29, x30, [sp, #-16]!" & LF & HT & "mov x29, sp" & LF
+            & HT & "stp x0, x1, [sp, #-32]!" & LF
+            & HT & "str x2, [sp, #16]" & LF
+            & HT & "bl " & Prefix & "_landin_host_check_level" & LF
+            & HT & "ldr x2, [sp, #16]" & LF
+            & HT & "ldp x0, x1, [sp], #32" & LF
+            & HT & "bl " & Prefix & "_landin_host_initialize_arguments" & LF);
+
+      ELF_Arm64 : aliased constant String := Arm64 ("");
+      Darwin_Arm64 : aliased constant String := Arm64 ("_");
+      RV64 : aliased constant String :=
+        HT & "addi x8, sp, 16" & LF
+        & HT & "addi sp, sp, -32" & LF
+        & HT & "sd a0, 0(sp)" & LF & HT & "sd a1, 8(sp)" & LF
+        & HT & "sd a2, 16(sp)" & LF
+        & HT & "call _landin_host_check_level" & LF
+        & HT & "ld a0, 0(sp)" & LF & HT & "ld a1, 8(sp)" & LF
+        & HT & "ld a2, 16(sp)" & LF
+        & HT & "addi sp, sp, 32" & LF
+        & HT & "call _landin_host_initialize_arguments" & LF;
+      Cases : constant array (Positive range <>) of Target_Case :=
+        [(Landin.Targets.Linux_X86_64, X86'Access),
+         (Landin.Targets.Linux_Arm64, ELF_Arm64'Access),
+         (Landin.Targets.Darwin_Arm64, Darwin_Arm64'Access),
+         (Landin.Targets.Linux_RV64, RV64'Access)];
+   begin
+      for Target of Cases loop
+         declare
+            Alone : constant String := Text_For (Main, Target.Facts);
+            Defined : constant String :=
+              Text_For (Definition & Main, Target.Facts);
+         begin
+            Landin.Testing.Check
+              (Item,
+               Alone /= "" and then not Contains (Alone, "check_level"),
+               "a program with no level check calls none");
+            Landin.Testing.Check
+              (Item, Contains (Defined, Target.Entry_Text.all),
+               "main calls the level check first, argc, argv and envp kept"
+               & " for the initializer");
+         end;
+      end loop;
+   end Hosted_Entry_Calls_A_Defined_Level_Check;
+
    procedure C_Classification_And_Assignment_Agree
      (Item : in out Landin.Testing.Context);
 
@@ -13068,6 +13192,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "the hosted entry calls a defined initializer",
          Hosted_Entry_Calls_A_Defined_Initializer'Access);
+      Landin.Testing.Register
+        (Into, "backend", "the hosted entry calls a defined level check",
+         Hosted_Entry_Calls_A_Defined_Level_Check'Access);
       Landin.Testing.Register
         (Into, "backend", "any dispatch uses a flattened real table",
          Any_Dispatch_Uses_A_Flattened_Real_Table'Access);

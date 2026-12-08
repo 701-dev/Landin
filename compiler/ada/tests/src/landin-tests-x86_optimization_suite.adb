@@ -1127,7 +1127,9 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  element-wise float and wrapping arithmetic one instruction a lane
    --  operation: 16-byte arrays in XMM registers at x86-64-v1 in the SSE2
    --  forms, and 32-byte ones in YMM registers at x86-64-v3 in the VEX
-   --  forms, each call and return then clearing the upper halves.  A
+   --  forms.  D5158: a call to code refine did not write, a C import's,
+   --  and a return to it, from a routine C calls, then clear the upper
+   --  halves; a return to refine's own code clears nothing.  A
    --  32-byte array below v3, and a checked integer operation at any
    --  level, keep D209's element loop.  The kernel's sums stay in their
    --  registers across its loop, at size and speed.
@@ -1150,9 +1152,21 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "        s = s + a[p]" & LF
         & "    end for" & LF
         & "    r = s[0] + s[1]" & LF
-        & "end sums" & LF;
+        & "end sums" & LF
+        & "extern(c) seen: (x: f64) -> none" & LF
+        & "public calls_out: (d: [4]f64) -> (r: f64) =" & LF
+        & "    k := d * d" & LF
+        & "    seen(k[0])" & LF
+        & "    r = k[1]" & LF
+        & "end calls_out" & LF
+        & "public extern(c) returns_to_c: (x: f64) -> (r: f64) =" & LF
+        & "    d: [4]f64 = [x, x, x, x]" & LF
+        & "    k := d * d" & LF
+        & "    r = k[1]" & LF
+        & "end returns_to_c" & LF;
       Facts : constant Landin.Targets.Target_Facts :=
         Landin.Targets.Linux_X86_64;
+      HT : constant Character := Character'Val (9);
 
       function At_Level
         (Name : String; Objective : Opt.Objective) return String;
@@ -1203,8 +1217,17 @@ package body Landin.Tests.X86_Optimization_Suite is
                Contains (Three_Lanes, "vmulpd %ymm")
                and then Contains (Three_Lanes, "vmulpd ")
                and then Contains (Three_Lanes, "vpaddb ")
-               and then Contains (Three_Lanes, "vzeroupper"),
-               "x86-64-v3 holds 32-byte arrays in YMM registers");
+               and then not Contains (Three_Lanes, "vzeroupper"),
+               "x86-64-v3 holds 32-byte arrays in YMM registers, and"
+               & " returns to refine's own code clearing nothing");
+            Check_Assembly
+              (Item, Routine (Three, "calls_out")
+                 & Routine (Three, "returns_to_c"),
+               Contains (Routine (Three, "calls_out"),
+                         "vzeroupper" & LF & HT & "call seen")
+               and then Contains (Routine (Three, "returns_to_c"),
+                                  "vzeroupper" & LF & HT & "ret"),
+               "a call to C and a return to C clear the upper halves");
             Check_Assembly
               (Item, Base_Lanes & Three_Lanes,
                not Contains (Base_Lanes, "paddd ")
@@ -2320,8 +2343,8 @@ package body Landin.Tests.X86_Optimization_Suite is
             else
                Check_Assembly
                  (Item, Text,
-                  Contains (Bits, HT & "movq %xmm")
-                  and then Contains (Float, HT & "movd %")
+                  Contains (Bits, HT & "vmovq %xmm")
+                  and then Contains (Float, HT & "vmovd %")
                   and then not Contains (Bits, HT & "leaq ")
                   and then not Contains (Float, HT & "leaq ")
                   and then not Contains (Bits, "trap")

@@ -6328,6 +6328,15 @@ Every declaration is bodyless. So a program that names none of them
 needs no C library, and a static Linux program that names one is refused
 before it links.
 
+One routine has a body, FreeBSD x86-64's level check (D5155). FreeBSD's C
+runtime starts every FreeBSD program, and its loader reads no level note,
+so refine links this module into every FreeBSD program and its `main`
+calls `_landin_host_check_level` before anything else. Above the
+baseline, x86-64-v3 the default among them, a processor without a feature
+of the level writes the line a static Linux executable's entry writes to
+standard error, and the process ends with status 127. At the baseline the
+module defines nothing and the call is not made.
+
 A program that declares one of these C functions itself must declare it
 with the same types. Otherwise the two declarations of one C symbol are
 refused with L0347.
@@ -6500,8 +6509,9 @@ level, as a loader holds an x86-64 executable to its ISA note:
 | RV64 | `riscv_hwprobe` |
 
 A processor without a feature of the level ends the process with status
-127 and one line on standard error naming the level and the missing
-feature. The baseline checks nothing. `level`, `read_cpu_words` and
+127 and one line on standard error naming the level, the missing feature
+and the baseline's `--level`, the build that runs on such a processor
+(D5156). The baseline checks nothing. `level`, `read_cpu_words` and
 `missing_feature` expose the check.
 
 ### Started by the C runtime
@@ -6682,9 +6692,9 @@ bytes and back.
 
 An image built above its family's baseline level checks the processor
 before anything else. One without a feature of the level writes
-`landin: this executable needs LEVEL, and the processor lacks FEATURE`
-to standard error and ends with status 127, as a static Linux executable
-does. On x86-64 the check reads `cpuid` through `platform/x86_64`. On
+`landin: this executable needs LEVEL, and the processor lacks FEATURE; a
+build with --level=BASELINE runs on it` to standard error and ends with
+status 127, as a static Linux executable does. On x86-64 the check reads `cpuid` through `platform/x86_64`. On
 arm64 `IsProcessorFeaturePresent` answers for LSE and CRC32; nothing
 Windows documents reports RDM, armv8.1-a's third feature, so it is not
 checked.

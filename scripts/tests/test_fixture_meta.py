@@ -132,8 +132,9 @@ class FixtureMetaTest(unittest.TestCase):
 
     def test_the_families_are_the_compilers(self):
         #  Landin.Targets.Levels' families, each its subtype's range of
-        #  Level_Id in order, the first its default, as the compiler
-        #  spells them; which family a target has is fixture-meta.cases'.
+        #  Level_Id in order, the first its baseline, as the compiler
+        #  spells them, and each default fixture_meta's; which family a
+        #  target has is fixture-meta.cases'.
         spec = (LEVELS.with_suffix(".ads")).read_text()
         body = (LEVELS.with_suffix(".adb")).read_text()
         ids = [one.strip() for one in re.search(
@@ -148,7 +149,15 @@ class FixtureMetaTest(unittest.TestCase):
         def function(name):
             #  A function's text, to the blank line after it.
             return body.split("function %s " % name, 1)[1].split("\n\n", 1)[0]
-        in_family, defaults = function("In_Family"), function("Default_Level")
+        in_family, defaults = function("In_Family"), function("Baseline_Level")
+        self.assertIn("when X86_64 => X86_64_V3,", function("Default_Level"))
+        self.assertEqual(fixture_meta.DEFAULT_LEVELS["x86-64"], "x86-64-v3")
+        self.assertEqual({family: level for family, level
+                          in fixture_meta.DEFAULT_LEVELS.items()
+                          if family != "x86-64"},
+                         {family: levels[0] for family, levels
+                          in fixture_meta.FAMILIES.items()
+                          if levels and family != "x86-64"})
         families = []
         for subtype in re.findall(r"Id in (\w+)", in_family):
             first, last = ranges[subtype]
