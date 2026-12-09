@@ -1586,6 +1586,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 | `scripts/tests/test_nix_route.py` | `Gate`: the `flake-compiler` leg runs `scripts/nix_route.py` (D1707); it holds the matrix's `compiler` part by that step's condition. |
 | `scripts/tests/test_gate_history.py` | `Lanes`: every job the aggregate needs is in exactly one lane of `.github/gate-lanes.json`, and no lane keeps a field of the retired selection. `Wiring`: the signatures' step `continue-on-error`, no step selects a gate, and `gate-rerun.yml` re-runs only a branch push's first attempt. |
 | `scripts/tests/test_noise.py` | `Wiring`: retries are off on `main` and the schedule, the aggregate counts every job's record, and every lane with a noise rate reports its retries. |
+| `scripts/tests/test_item.py` | a timing shard's job and artifact names. |
 | `scripts/tests/test_check_controls.py` | nothing of the jobs: `PinnedToolchain` copies the workflow, so that `check.py` can hold the scripts, editor-grammar and links jobs to taking their tools from the flake through `.github/actions/nix-tools`. |
 
 ### Physical boards and promotion
@@ -1825,9 +1826,8 @@ only explanatory commits, whose legs and agreement passed, whose failed
 jobs all ended `failure` in `measure-time`, whose aggregate failed only its
 verdict on the jobs, and each of whose pairs past the tolerance, placement
 apart, a row names within its ratio. A row counts only while the landing
-base lacks it, once, for the change bringing the slowdown; a row in an
-unanswered question, and a `NOISE` pair, are refused. `main`'s push then
-runs its board legs, by identity where it can, and times nothing. A run whose aggregate alone failed,
+base lacks it; a row in an unanswered question, and a `NOISE` pair, are
+refused; `main`'s push runs its legs, by identity where it can. A run whose aggregate alone failed,
 every job before it passed, failed its verdict or its cycles comparison; a
 re-run would judge the same figures again, so read its log instead.
 

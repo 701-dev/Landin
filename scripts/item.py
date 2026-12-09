@@ -1025,17 +1025,26 @@ def timing_jobs(run_number):
     return jobs
 
 
+def timing_artifact(job_name):
+    """The artifact a `measure-time` job keeps its time.json in: the job's
+    name, or for a shard, `measure-time-TARGET (K/N)`, the name with `-K`
+    (gate.yml's `measure-time-${{ matrix.target }}-${{ matrix.shard }}`)."""
+    shard = re.fullmatch(r"(\S+) \((\d+)/\d+\)", job_name)
+    return "%s-%s" % shard.groups() if shard else job_name
+
+
 def timing_figures(run_number, job_name):
     """The time.json a `measure-time` job of RUN kept as its artifact."""
     where = Path(tempfile.mkdtemp(prefix="accepted-timing-"))
     try:
         result = subprocess.run(["gh", "run", "download", str(run_number),
-                                 "--name", job_name, "--dir", str(where)],
+                                 "--name", timing_artifact(job_name),
+                                 "--dir", str(where)],
                                 cwd=repository(), text=True,
                                 capture_output=True)
         if result.returncode != 0:
-            raise Refused("its %s artifact could not be read: %s" % (
-                job_name, result.stderr.strip()))
+            raise Refused("its artifact %s could not be read: %s" % (
+                timing_artifact(job_name), result.stderr.strip()))
         return json.loads((where / "time.json").read_text(encoding="utf-8"))
     finally:
         shutil.rmtree(where, ignore_errors=True)

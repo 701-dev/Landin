@@ -1573,6 +1573,21 @@ class AcceptedTiming(Promote):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("no answer of the maintainer's", problems[0])
 
+    def test_a_shards_figures_are_its_artifacts(self):
+        #  gate.yml names a shard's job `measure-time-T (K/N)` and its
+        #  artifact `measure-time-T-K`; batch 24's promotion looked for
+        #  the job's name and found no artifact.
+        self.assertEqual(item.timing_artifact(
+            "measure-time-linux-x86-64 (3/6)"), "measure-time-linux-x86-64-3")
+        self.assertEqual(item.timing_artifact("measure-time-darwin-arm64"),
+                         "measure-time-darwin-arm64")
+        workflow = (Path(__file__).resolve().parents[2]
+                    / ".github/workflows/gate.yml").read_text()
+        self.assertIn("name: measure-time-${{ matrix.target }}"
+                      " (${{ matrix.shard }}/${{ matrix.shards }})", workflow)
+        self.assertIn("name: measure-time-${{ matrix.target }}"
+                      "-${{ matrix.shard }}\n", workflow)
+
     def test_a_malformed_table_is_named(self):
         for wrong, said in (("| 1.25 |", "| 1.0 |"),
                             ("| target |", "| port |")):
