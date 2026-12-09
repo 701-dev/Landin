@@ -119,7 +119,7 @@ UNCARRIED = {
         "ˢ": "ˢ, the exponent in spec.md's `2ˢ` of the matrix "
                   "exponential's scaling",
         "ᵀ": "ᵀ, a transpose in core/dense's and core/optimize's matrix "
-                  "notation in spec.md, ROADMAP.md and docs/capabilities.md",
+                  "notation in spec.md, ROADMAP.md and the capabilities inventory",
         "ᵢ": "ᵢ, a subscript i in spec.md's matrix and vector notation",
         "ẞ": "ẞ, the capital sharp s of examples.md's case mapping",
         "€": "€, the euro sign examples.md decodes from windows-1252",
