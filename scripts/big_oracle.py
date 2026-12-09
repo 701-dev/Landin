@@ -311,8 +311,27 @@ SHAPES = [(1, 1), (2, 1), (1, 3), (3, 3), (5, 2), (47, 47), (48, 48), (49, 48),
 QUOTIENTS = [(1, 1), (2, 1), (2, 2), (3, 2), (5, 3), (10, 3), (40, 20), (100, 50),
              (320, 160), (300, 151), (200, 1), (64, 63), (59, 30), (60, 30), (61, 31),
              (90, 30), (129, 64), (200, 100), (320, 40), (250, 125), (31, 16),
-             (32, 16), (33, 17), (47, 16)]
+             (32, 16), (33, 17), (47, 16), (300, 300), (161, 160), (17, 16),
+             (320, 15), (100, 2)]
+#  The quotients drawn again with the divisor's top limb cut to its low
+#  three bits, so that the division's shift is 29 to 31 bits: those that
+#  hosted targets divide without shifting (D5269), and the recursion's.
+SHIFTED = [(2, 2), (3, 2), (10, 3), (64, 63), (300, 300), (161, 160),
+           (17, 16), (320, 15), (100, 2), (40, 20), (320, 160)]
 DECIMALS = [19, 20, 21, 30, 41, 64, 100, 160]
+#  Numerators and divisors, limbs least significant first, at which
+#  Algorithm D adds the divisor back: integer_cases.
+ADD_BACK = [
+    ([0x3, 0x40000000, 0xffffffff], [0xfffffffe, 0x40000000, 0xffffffff]),
+    ([0x3, 0x80000000, 0x80000001], [0xffffffff, 0x0, 0x1]),
+    ([0x80000000, 0xfffffffe, 0x0, 0x2], [0x2, 0x3, 0x2]),
+    ([0xffffffff, 0x0, 0x2, 0x80000000], [0x2, 0x1, 0x40000000]),
+    ([0x40000000, 0x80000000, 0x1, 0x3, 0xfffffffe], [0xfffffffe, 0x2, 0x7fffffff]),
+    ([0x80000000, 0x7fffffff, 0x7fffffff, 0x2, 0x1, 0x1],
+     [0x40000000, 0xfffffffe, 0x40000000, 0x40000000]),
+    ([0x0, 0xffffffff, 0x40000000, 0x0, 0xffffffff, 0x80000000],
+     [0x3, 0x7fffffff, 0xffffffff, 0x80000000]),
+]
 
 
 def limb_room():
@@ -341,6 +360,13 @@ def seeded_cases():
             q, r = divmod(number(a), number(b))
             records.append([2, seed, la, lb, pattern] + split(digest(limbs(q, la - lb + 1)))
                            + split(digest(limbs(r, lb))))
+    for at, (la, lb) in enumerate(SHIFTED):
+        seed = 2600 + at
+        a, b = operands(seed, la, lb, 0)
+        b[-1] = (b[-1] & 7) | 1
+        q, r = divmod(number(a), number(b))
+        records.append([2, seed, la, lb, 4] + split(digest(limbs(q, la - lb + 1)))
+                       + split(digest(limbs(r, lb))))
     for at, la in enumerate(DECIMALS):
         for pattern in (0, 1, 2):
             seed = 3000 + at * 4 + pattern
@@ -707,6 +733,17 @@ def integer_cases(draw):
         if bits < 500:
             record(0x11f, base, exponent, modulus, r=pow(base, exponent, modulus))
             record(31, modulus * 3, exponent, modulus, r=0)
+    # Quotient limbs Algorithm D estimates one too large, so that the
+    # divisor is added back, found by a search over limbs near 0, 2^31 and
+    # 2^32: a quotient of one limb, two limbs whose top one is zero, and
+    # lower limbs of longer quotients, with a shift and without one, which
+    # hosted targets divide without shifting (D5269).
+    for u, v in ADD_BACK:
+        a, b = sum(x << (32 * i) for i, x in enumerate(u)), \
+            sum(x << (32 * i) for i, x in enumerate(v))
+        q, rest = truncating(a, b)
+        record(4, a, b, r=q, s=rest)
+        record(5, -a, b, r=-a // b, s=-a % b)
     return records
 
 
@@ -714,7 +751,11 @@ def integer_seeded():
     """Products, quotients and roots of large operands drawn in the
     program: an operation, a seed, two lengths, then the digests."""
     records = []
-    for at, (la, lb) in enumerate([(160, 151), (151, 160), (96, 50), (60, 60)]):
+    #  The last three are products by one limb over a long number, which
+    #  x86-64 and arm64 take a word at a time from 64 limbs, at an odd
+    #  length and an even one (D5270).
+    for at, (la, lb) in enumerate([(160, 151), (151, 160), (96, 50), (60, 60),
+                                   (64, 1), (1, 151), (65, 1)]):
         seed = 3000 + at
         a, b = operands(seed, la, lb, 0)
         value = number(a) * number(b)
@@ -997,11 +1038,12 @@ def limb_seeded_program(records, room):
 --  core/big/limbs's multiplication, division and decimal text against
 --  Python's integers, on operands core/random draws, which the generator
 --  draws alike: each record of `seeded` holds an operation, a seed, two
---  lengths and a pattern, operands of all one bits where it says so, and
---  the digests of the product, the quotient and remainder, or the digits
---  and their count Python gives.  The lengths sit on either side of the
---  Karatsuba and Toom-3 thresholds and of those of the recursive division
---  and the decimal text written by halves.
+--  lengths and a pattern, operands of all one bits where it says so, a
+--  divisor whose top limb is cut to its low three bits where it says so,
+--  and the digests of the product, the quotient and remainder, or the
+--  digits and their count Python gives.  The lengths sit on either side
+--  of the Karatsuba and Toom-3 thresholds and of those of the recursive
+--  division and the decimal text written by halves.
 --  The program exits 42 when every result agrees, and 1 otherwise.  It
 --  uses no allocator: its numbers live in the module's storage.
 import core/big/limbs
@@ -1055,6 +1097,9 @@ run_seeded: () -> (ok: bool) =
             end if
         else
             if right[lb - 1] == 0 then right[lb - 1] = 1 end if
+            if pattern & 4 == 4 then
+                right[lb - 1] = (right[lb - 1] & 7) | 1
+            end if
             count: usize = la - lb + 1
             limbs.divide(result[0..<count], result[count..<count + lb],
                          left[0..<la], right[0..<lb], room[0..<{room}])

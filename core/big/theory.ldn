@@ -241,21 +241,27 @@ else
             end unchecked
         end words_of
 
-        --  `limbs.multiply_limb` a word at a time.
+        --  `limbs.multiply_limb` a word at a time, an odd limb first (D5270).
         multiply_words: (into: []mut u32, value: []u32, factor: u32)
                         -> (high: u32) =
             panic.require(lenof into >= lenof value)
-            count: usize = lenof value / 2
             multiplier: u64 = u64(factor)
             mut carried: u64 = 0
+            mut first: usize = 0
+            if lenof value % 2 == 1 then
+                product: u64 = u64(value[0]) * multiplier
+                into[0] = u32(product & 0xffffffff)
+                carried = product >> 32
+                first = 1
+            end if
+            count: usize = lenof value / 2
             if count > 0 then
-                targets: []mut u64 = words_of(into, count)
-                sources: []u64 = words_of(value, count)
+                targets: []mut u64 = words_of(into[first..<lenof into], count)
+                sources: []u64 = words_of(value[first..<lenof value], count)
                 unchecked begin
-                    --  Every index is below `count`.  A word times a limb
-                    --  is below 2^96, so its high word and a carry below
-                    --  2^32 stay below 2^32 after a carry out of the low
-                    --  word.
+                    --  Every index is below `count`.  A word times a limb is
+                    --  below 2^96, so its high word and a carry below 2^32
+                    --  stay below 2^32 after a carry out of the low word.
                     for at in usize(0)..<count do
                         word: u64 = sources[at]
                         low: u64 = word *% multiplier
@@ -265,12 +271,6 @@ else
                         targets[at] = sum
                     end for
                 end unchecked
-            end if
-            last: usize = 2 * count
-            if last < lenof value then
-                product: u64 = u64(value[last]) * multiplier + carried
-                into[last] = u32(product & 0xffffffff)
-                carried = product >> 32
             end if
             high = u32(carried)
         end multiply_words
@@ -708,4 +708,52 @@ else
             try division_power(into, memory, base, exponent, modulus)
         end if
     end power_modulo
+
+    --  A product by one limb, `multiply_limb` over the long operand, a
+    --  word at a time from `words_from` limbs on x86-64 and arm64.
+    fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
+        --  The length from which `multiply_row` takes a word at a time:
+        --  the word loop was as quick as the limb kernel at 32 limbs on an
+        --  EPYC and a Cortex-X925, and 9 and 22 per cent quicker at 64.
+        words_from: usize = 64
+
+        --  `limbs.multiply_limb`, a word at a time over a value of
+        --  `words_from` limbs or more, as a product by one limb over a long
+        --  number is (D5270).
+        multiply_row: (into: []mut u32, value: []u32, factor: u32)
+                      -> (high: u32) =
+            if lenof value >= words_from then
+                high = multiply_words(into, value, factor)
+            else
+                high = limbs.multiply_limb(into, value, factor)
+            end if
+        end multiply_row
+    else
+        multiply_row: (into: []mut u32, value: []u32, factor: u32)
+                      -> (high: u32) =
+            high = limbs.multiply_limb(into, value, factor)
+        end multiply_row
+    end if
+
+    --  `into` = `left` times `right`, one of which is a single limb, in one
+    --  pass as big.ldn's firmware routine, a long value a word at a time
+    --  where the target has a word path (D5270).
+    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
+                       memory: provider, left: integer, right: integer)
+                      -> none ! mem.out_of_memory =
+        long_is_left: bool = right.length == 1
+        factor: u32 = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        count: usize = if long_is_left then left.length else right.length end if
+        negative: bool = left.negative <> right.negative
+        in_place: bool = if long_is_left then shares(into, left)
+                         else shares(into, right) end if
+        try reserve(into, memory, count + 1)
+        --  A resize keeps the limbs, so in place the long operand is `into`'s
+        --  own wherever its block now is.
+        long: []u32 = if in_place then into.limbs[0..<count]
+                      elsif long_is_left then magnitude(left)
+                      else magnitude(right) end if
+        into.limbs[count] = multiply_row(into.limbs[0..<count], long, factor)
+        settle(into, count + 1, negative)
+    end multiply_by_limb
 end if

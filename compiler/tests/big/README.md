@@ -58,10 +58,10 @@ there, and the `mps2-an500` lane, with 4 MiB, runs every profile.
 | fixture | what it checks | Cortex-M0 at `size/auto` |
 |---|---|---|
 | `big-limbs` | every routine of `core/big/limbs` but multiplication and division, results over an operand among them, decimal and hexadecimal text both ways, and text that is no number refused | 22,824 bytes; none/off over |
-| `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them | 16,404 bytes, every profile |
+| `big-limbs-products` | products, quotients and decimal text of drawn operands from 1 to 320 limbs, on each side of the Karatsuba, Toom-3, recursive division and decimal halving thresholds, operands of all one bits among them, and quotients whose divisor's top limb is cut to three bits, a shift of 29 to 31, with quotients of one and two limbs that hosted targets divide without shifting (D5269) | 17,100 bytes, every profile |
 | `big-integer` | sums, differences, comparison, sign, negation, absolute value | 17,108 bytes, every profile |
-| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs | 16,344 bytes, every profile |
-| `big-integer-quotients` | both divisions, and those of drawn operands | 23,836 bytes; none/off over |
+| `big-integer-products` | products, and products of drawn operands to 160 by 151 limbs, and by one limb at 64, 65 and 151, which x86-64 and arm64 take two limbs at a time (D5270) | 16,308 bytes, every profile |
+| `big-integer-quotients` | both divisions, those of drawn operands, and those at which Algorithm D adds the divisor back, with a shift and without one | 24,900 bytes; none/off over |
 | `big-integer-powers` | powers | 14,684 bytes, every profile |
 | `big-integer-roots` | integer roots, of negative values at odd degrees | 25,576 bytes; none/off over |
 | `big-integer-gcd` | the greatest common divisor, of numbers of three to seventeen limbs with common factors and of consecutive Fibonacci numbers among them, which take Lehmer's steps on the hosted targets, two limbs at a time on x86-64 and arm64 at odd and even lengths (D5100) | 17,632 bytes, every profile |

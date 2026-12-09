@@ -1111,7 +1111,10 @@ module, and no `core` module is in an import cycle or reaches half of
   Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
   recursion above 16 limbs on hosted targets, where decimal text of 20
-  limbs or more is written by halves over it (D2601, D4152, D4400); the
+  limbs or more is written by halves over it (D2601, D4152, D4400) and
+  Algorithm D shifts neither operand, a quotient of one limb taking one
+  pass (D5269); on x86-64 and arm64 a product by one limb over 64 limbs
+  or more takes two limbs at a time (D5270); the
   greatest common divisor is Lehmer's (D4151), and a power modulo an odd
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
