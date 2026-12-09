@@ -112,7 +112,8 @@ in for it (D1647): main's push takes the boards of a passed run of a
 board-scope event on the identical tree, or on a base the explanatory
 rule above accepts, or that differs besides only in the size and
 instruction baselines, which no board reads, under a week old, every board
-job run and passed.
+job run and passed, or its legs taken by identity from a run in which
+they ran and passed (`with_legs`).
 The daily schedule takes its boards and timing from a passed schedule run
 of the same commit under a week old, so an unmoved main is not run again
 until the week ends (D2775).  A dispatch's timing jobs are left out when a
@@ -130,6 +131,8 @@ when the event times the boards; the harness the legs run and the
 hardware records the strict build compared against, by their blobs; and
 the text of the board jobs.  The aggregate reads the taken run's leg
 evidence, and on a timed event compares its cycles, as it would its own.
+`board-bundles` names the run it took in a second annotation, `board
+legs`, which main's push follows to that run's legs.
 The schedule always runs its legs.
 """
 from datetime import datetime, timedelta, timezone
@@ -247,6 +250,8 @@ NAMES_THE_TREE = {"bundle.json": ("compiler_identity", "source_identity"),
                   "timing.json": ("compiler", "source_identity", "build_seconds")}
 IDENTITY_PARTS = ("images", "harness", "records", "workflow")
 IDENTITY_TITLE = "board identity"
+#  The annotation `board-bundles` writes naming the run whose legs it took.
+LEGS_TITLE = "board legs"
 #  The annotation the aggregate writes when a comparison reported a
 #  figure no baseline records (D2854), and the baselines a recording
 #  commit may change.
@@ -943,8 +948,9 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
     The run is one of this repository's, on a board-scope event, under a
     week old, successful, or a dispatch failed in its timing alone
     (`timing_alone`), with board-bundles and every leg run and passed
-    in a complete listing; a run that itself reused boards skipped them and
-    is never one.  Its commit is the identical tree (every file, mode and
+    in a complete listing, or its legs taken by identity (D2774) from a
+    run in which they did (`with_legs`); a run that itself reused boards
+    skipped them and is never one.  Its commit is the identical tree (every file, mode and
     path), or the software-reuse rule's explanatory base: the same key, an
     ancestor of the tip, every commit since it saying `Gate: explanatory`,
     or a release's flake-hash base (D4339): the same key less flake.nix's
@@ -999,10 +1005,16 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
             reasons.append("%s: run %s failed in more than its timing"
                            % (base[:12], run["id"]))
             continue
+        legs_from = None
         if not passed_jobs(listing, board_jobs()):
-            reasons.append("%s: run %s did not run and pass every board job"
-                           % (base[:12], run["id"]))
-            continue
+            #  A run that took its legs by identity (D2774) skipped them;
+            #  the run it took them from ran them.
+            followed, legs_from = with_legs(api, run, listing, workflow)
+            if followed is None or not passed_jobs(followed, board_jobs()):
+                reasons.append("%s: run %s did not run and pass every board job,"
+                               " nor took them: %s" % (base[:12], run["id"],
+                                                       legs_from))
+                continue
         #  The run that stands in for main's boards stands in for the
         #  three hosts' agreement too (D4178), so one that did not compare
         #  them is no such run.
@@ -1026,8 +1038,10 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
                     " commit records them, `environments/boards/timing.py record`"
                     " of its measure-cycles artifact"
                     % (run["html_url"], describe_moves(cycles), why))
-        return True, "reusing the boards of %s, which ran them on %s" % (
-            run["html_url"], base[:12]), run["html_url"]
+        return True, "reusing the boards of %s, which ran them on %s%s" % (
+            run["html_url"], base[:12],
+            ", its legs taken from %s" % legs_from["html_url"]
+            if legs_from else ""), run["html_url"]
     return False, "; ".join(reasons) or "no recent run passed the boards", ""
 
 
@@ -1154,15 +1168,110 @@ def identity_differences(ours, theirs):
     return differ
 
 
-def recorded_identity(api, job):
-    """The board identity JOB, a board-bundles job, wrote as an annotation."""
-    for note in api("check-runs/%d/annotations?per_page=50" % job["id"]):
-        if note.get("title") == IDENTITY_TITLE:
+def job_notes(api, run_id, job, pages=60):
+    """JOB's annotations, JOB a job of run RUN_ID's latest attempt.
+
+    A re-run of failed jobs carries a passed job into the new attempt
+    under a new id with its old start and no annotations: batch 24's
+    dispatch 48247901904 listed board-bundles in attempt 2 with none,
+    and its identity only on attempt 1's.  So when JOB has none and is
+    such a copy, the annotations of the attempt that ran it are read."""
+    notes = api("check-runs/%d/annotations?per_page=50" % job["id"])
+    if notes or job.get("run_attempt", 1) <= 1 or run_id is None:
+        return notes
+    for page in range(1, pages + 1):
+        batch = api("actions/runs/%d/jobs?filter=all&per_page=%d&page=%d"
+                    % (int(run_id), PAGE, page)).get("jobs", [])
+        for other in batch:
+            if other.get("name") == job["name"] and "id" in other \
+                    and other.get("run_attempt", 1) < job["run_attempt"] \
+                    and other.get("started_at") == job.get("started_at") \
+                    and other.get("conclusion") == job.get("conclusion"):
+                return api("check-runs/%d/annotations?per_page=50" % other["id"])
+        if not batch:
+            break
+    return notes
+
+
+def noted(notes, title):
+    """The JSON value of the annotation TITLE among NOTES, or None."""
+    for note in notes:
+        if note.get("title") == title:
             try:
                 return json.loads(note.get("message", ""))
             except ValueError:
                 return None
     return None
+
+
+def recorded_identity(api, job, run_id=None):
+    """The board identity JOB, a board-bundles job of run RUN_ID, wrote as
+    an annotation."""
+    return noted(job_notes(api, run_id, job), IDENTITY_TITLE)
+
+
+def board_scope_run(run):
+    """Whether RUN is of an event that runs the boards: a dispatch, the
+    schedule, or main's push."""
+    return run.get("event") in ("workflow_dispatch", "schedule") or (
+        run.get("event") == "push" and run.get("head_branch") == "main")
+
+
+def with_legs(api, run, listing, workflow):
+    """(LISTING with the board legs RUN took by identity (D2774) read from
+    the run it took them from, that run), or (None, why).
+
+    In RUN `board-bundles` passed and every board leg was skipped.  The
+    run its `board legs` annotation names, or, for a run from before that
+    annotation, any run the same conditions admit, is the one
+    `decide_legs` would have taken when `board-bundles` ran: a run of a
+    board-scope event that succeeded, started before that job and under
+    MAX_AGE before it, whose complete listing ran and passed board-bundles
+    and every leg, so it took none itself, and whose recorded identity has
+    every part of RUN's, its timing too when RUN timed.  Those legs then
+    stand in RUN's listing for the skipped ones, as `with_kept` follows a
+    kept job; RUN's aggregate held their evidence to that run already.
+    """
+    jobs = complete(listing)
+    if jobs is None:
+        return None, "its listing is incomplete"
+    bundles = [job for job in jobs if job["name"] == "board-bundles"]
+    legs = [job for job in jobs
+            if job["name"].startswith("board-") and job["name"] != "board-bundles"]
+    if len(bundles) != 1 or bundles[0].get("conclusion") != "success" or not legs \
+            or any(leg.get("conclusion") != "skipped" for leg in legs):
+        return None, "it did not take its legs"
+    notes = job_notes(api, run["id"], bundles[0])
+    ours = noted(notes, IDENTITY_TITLE)
+    if not isinstance(ours, dict) or "timing" not in ours:
+        return None, "it recorded no board identity"
+    decided = started({"run_started_at": bundles[0].get("started_at")
+                       or run["run_started_at"]})
+    named = noted(notes, LEGS_TITLE)
+    if named is not None:
+        try:
+            sources = [api("actions/runs/%d" % int(named["run"]))]
+        except (TypeError, ValueError, KeyError):
+            return None, "its board legs annotation is unreadable"
+    else:
+        sources = board_runs(api, workflow)
+    for source in sources:
+        if str(source.get("id")) == str(run["id"]) or not board_scope_run(source) \
+                or source.get("conclusion") != "success" \
+                or not timedelta(0) < decided - started(source) <= MAX_AGE:
+            continue
+        found = run_jobs(api, source["id"])
+        if not passed_jobs(found, board_jobs()):
+            continue
+        theirs = recorded_identity(
+            api, [job for job in found["jobs"] if job["name"] == "board-bundles"][0],
+            source["id"])
+        if theirs is None or identity_differences(ours, theirs):
+            continue
+        taken = [job for job in found["jobs"] if job["name"] in board_jobs()[1:]]
+        kept = [job for job in jobs if job not in legs]
+        return {"total_count": len(kept) + len(taken), "jobs": kept + taken}, source
+    return None, "no run it could have taken its legs from has its identity"
 
 
 def decide_legs(event_name, ref, own_run, identity, api, workflow, now):
@@ -1188,13 +1297,13 @@ def decide_legs(event_name, ref, own_run, identity, api, workflow, now):
         listing = run_jobs(api, run["id"])
         if run["conclusion"] == "failure" and not timing_alone(listing):
             reasons.append("%s: run %s failed in more than its timing"
-                           % (base[:12], run["id"]))
+                           % (run["head_sha"][:12], run["id"]))
             continue
         if not passed_jobs(listing, board_jobs()):
             reasons.append("run %s did not run and pass every board job" % run["id"])
             continue
         bundles = [job for job in listing["jobs"] if job["name"] == "board-bundles"]
-        theirs = recorded_identity(api, bundles[0])
+        theirs = recorded_identity(api, bundles[0], run["id"])
         if theirs is None:
             reasons.append("run %s recorded no board identity" % run["id"])
             continue
@@ -2301,6 +2410,9 @@ def main(argv):
             why = "could not ask GitHub, so the legs run (%s)" % error
         except Exception as error:  # noqa: BLE001 -- doubt runs them
             why = "%s: %s" % (type(error).__name__, error)
+        if reuse:
+            print("::notice title=%s::%s" % (LEGS_TITLE, json.dumps(
+                {"run": int(run_id)}, separators=(",", ":"))), file=sys.stderr)
         print("gate_inputs: legs: " + why, file=sys.stderr)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:

@@ -139,10 +139,12 @@ the pages without the other — `--mono` still names it, and the stack
 behind it is what a reader sees — and `render_html.py` says so once on
 stderr. `check.py` reports the family's coverage as not checked rather
 than failed, because a host that has not fetched the family is an
-ordinary host. What refuses is `.github/workflows/pages.yml`, whose fetch
-of the family is fatal rather than best-effort: a page published in a
-fallback face is the site quietly not being itself, which no word count
-can see.
+ordinary host. The gate's `documents` job fetches the family before
+`check.py`, so its coverage is checked on every candidate. The fetch in
+`.github/workflows/pages.yml` is fatal rather than best-effort too, but
+it refuses only the family's absence: a page published in a fallback
+face is the site quietly not being itself, which no word count can see,
+and the gate's coverage check is what keeps a character out of it.
 
 The family used to live in a private repository, `landin-fonts`, that a
 developer checked out beside this one and a builds.sr.ht task cloned with

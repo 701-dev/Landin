@@ -34415,6 +34415,43 @@ alone, which turns `main` red a day after the candidate that broke them.
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s `Identity`,
 `LegsReuse` and `LegsVerdict` cases.
 
+### D5277 — Main's push follows a dispatch's legs to the run they were taken from
+
+**The tour said** nothing. D1647 let `main`'s push take the boards of a
+passed board-scope run only when `board-bundles` and every leg ran and
+passed in it, and a dispatch that took its legs by identity (D2774) lists
+them skipped. So after batches 24 and 25, whose dispatches 48247901904 and
+48306985765 took their legs from 48090554211, `main`'s push gates
+48278116571 and 48328811438 refused both dispatches and ran their own
+board bundles, legs and every host's manifests, 71 and 84 minutes.
+
+**Chosen:** a board-scope run whose `board-bundles` passed and whose every
+leg was skipped stands for `main`'s boards with the legs of the run it took
+them from. `board-bundles` names that run in a second annotation, `board
+legs`; for a run without it, any run qualifies that `gate_inputs.py legs`
+would have taken: a successful run of a board-scope event, started before
+the dispatch's `board-bundles` and under a week before it, whose complete
+listing ran and passed `board-bundles` and every leg, and whose recorded
+identity has every part of the dispatch's, its timing part when the
+dispatch timed. Every other condition of D1647 still holds of the
+dispatch itself: its tree or declared base, its hosts' agreement, its
+cycles recorded. A job a re-run carried into a later attempt keeps no
+annotation of its own, so a run's annotations are read from the attempt
+that ran the job when the copy has none.
+
+**The reason:** the dispatch's aggregate already held the taken run's leg
+evidence to that run, port by port, and compared its cycles; the legs are
+evidence of the same bytes on the rig as D2774 defines it, so `main`
+running them again tests nothing new. Replayed on both batches' runs, the
+decision moves from running the boards to taking the dispatch's.
+
+**The alternatives:** reading the taken run from the job's log, which
+GitHub keeps as text, not as a record; and letting a run that itself took
+its legs be the source, a chain no identity check bounds.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s `BoardsLegsFollowed`
+cases.
+
 ### D2775 — The schedule runs the boards daily, and an unmoved main weekly
 
 **The tour said** nothing; D904 ran the boards weekly on `main`, and D1647

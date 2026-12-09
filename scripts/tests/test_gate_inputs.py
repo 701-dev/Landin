@@ -766,6 +766,161 @@ class BoardsReuse(unittest.TestCase):
         self.assertFalse(self.decide())
 
 
+class BoardsLegsFollowed(unittest.TestCase):
+    """D5277: main's push takes the boards of a dispatch that took its
+    legs by identity (D2774) from a run in which they ran and passed, read
+    from that run as `with_kept` reads a kept job, and from no wider a set
+    of runs than `decide_legs` would have taken them from."""
+
+    IDENTITY = {"format": 1, "images": "i", "timing": None, "harness": "h",
+                "records": "r", "workflow": "w"}
+    SOURCE = 9
+    BOARDS = gate_inputs.board_jobs()
+
+    def setUp(self):
+        BoardsReuse.setUp(self)
+        self.whole["HEAD"] = "w0"
+        decided = NOW - timedelta(hours=20)
+        self.bundles = {"name": "board-bundles", "conclusion": "success", "id": 50,
+                        "run_attempt": 1, "started_at": decided.isoformat()}
+        self.jobs = [self.bundles,
+                     {"name": "board-${{ matrix.port }}", "conclusion": "skipped",
+                      "id": 51}] + [{"name": name, "conclusion": "success"}
+                                    for name in gate_inputs.AGREEMENT]
+        self.ours = dict(self.IDENTITY)
+        self.theirs = dict(self.IDENTITY)
+        self.named = True
+        self.source = {"id": self.SOURCE, "head_sha": "s" * 40, "event": "schedule",
+                       "head_branch": "main", "conclusion": "success",
+                       "html_url": "https://example/run/9",
+                       "run_started_at": (decided - timedelta(days=1)).isoformat()}
+        self.source_jobs = [{"name": name, "conclusion": "success", "id": 90 + n}
+                            for n, name in enumerate(gate_inputs.board_jobs())]
+        self.others = {self.SOURCE: (self.source, self.source_jobs)}
+
+    def api(self, path):
+        if path.startswith("actions/workflows/"):
+            self.asked.append(path)
+            return {"workflow_runs": [self.run, self.source]}
+        if path.startswith("check-runs/"):
+            self.asked.append(path)
+            job = int(path.split("/")[1])
+            if job == 50:
+                notes = [{"title": "other", "message": "x"}]
+                if self.ours is not None:
+                    notes.append({"title": gate_inputs.IDENTITY_TITLE,
+                                  "message": json.dumps(self.ours)})
+                if self.named:
+                    notes.append({"title": gate_inputs.LEGS_TITLE,
+                                  "message": json.dumps({"run": self.SOURCE})})
+                return notes
+            if job == 90 and self.theirs is not None:
+                return [{"title": gate_inputs.IDENTITY_TITLE,
+                         "message": json.dumps(self.theirs)}]
+            return []
+        return Decide.api(self, path)
+
+    def decide(self):
+        return gate_inputs.decide_boards(
+            self.event_name, self.event, self.api, self.keys.get,
+            self.whole.get, self.checked_out, "gate.yml", NOW)
+
+    def test_the_run_its_annotation_names_gives_its_legs(self):
+        reuse, why, url = self.decide()
+        self.assertTrue(reuse, why)
+        self.assertEqual(url, "https://example/run/1")
+        self.assertIn("its legs taken from https://example/run/9", why)
+
+    def test_a_run_from_before_the_annotation_is_found_by_its_identity(self):
+        self.named = False
+        reuse, why, _ = self.decide()
+        self.assertTrue(reuse, why)
+        self.assertIn("https://example/run/9", why)
+
+    def test_a_dispatch_failed_in_its_timing_alone_still_follows(self):
+        """Batch 24's dispatch: timing failed, legs taken."""
+        self.run["conclusion"] = "failure"
+        self.jobs += [{"name": gate_inputs.TIMING_LEGS[0], "conclusion": "failure"},
+                      {"name": "gate", "conclusion": "failure", "steps": [
+                          {"name": gate_inputs.VERDICT_STEP, "conclusion": "failure"}]}]
+        self.assertTrue(self.decide()[0])
+
+    def test_the_identity_must_be_the_dispatch_s_part_for_part(self):
+        for named in (True, False):
+            for part in gate_inputs.IDENTITY_PARTS:
+                with self.subTest(named=named, part=part):
+                    self.named = named
+                    self.theirs = dict(self.IDENTITY, **{part: "other"})
+                    reuse, why, _ = self.decide()
+                    self.assertFalse(reuse)
+                    self.assertIn("nor took them", why)
+        self.theirs = None
+        self.assertFalse(self.decide()[0])
+        self.theirs, self.ours = dict(self.IDENTITY), None
+        self.assertIn("recorded no board identity", self.decide()[1])
+        #  A dispatch that timed takes only a run that timed the same images.
+        self.ours = dict(self.IDENTITY, timing="t")
+        self.assertFalse(self.decide()[0])
+        self.theirs["timing"] = "t"
+        self.assertTrue(self.decide()[0])
+
+    def test_the_source_ran_and_passed_every_leg_itself(self):
+        for index in range(len(self.source_jobs)):
+            with self.subTest(job=self.source_jobs[index]["name"]):
+                saved = list(self.source_jobs)
+                self.source_jobs[index] = dict(saved[index], conclusion="skipped")
+                self.others[self.SOURCE] = (self.source, self.source_jobs)
+                self.assertFalse(self.decide()[0])
+                self.source_jobs = saved
+                self.others[self.SOURCE] = (self.source, self.source_jobs)
+        self.assertTrue(self.decide()[0])
+
+    def test_a_failed_old_later_branch_or_own_source_is_none(self):
+        decided = NOW - timedelta(hours=20)
+        for change in ({"conclusion": "failure"},
+                       {"run_started_at": (decided - timedelta(days=8)).isoformat()},
+                       {"run_started_at": (decided + timedelta(minutes=1)).isoformat()},
+                       {"event": "push", "head_branch": "topic"},
+                       {"id": 1}):
+            for named in (True, False):
+                with self.subTest(change=change, named=named):
+                    self.named = named
+                    saved = dict(self.source)
+                    self.source.update(change)
+                    self.assertFalse(self.decide()[0])
+                    self.source.clear()
+                    self.source.update(saved)
+        self.assertTrue(self.decide()[0])
+
+    def test_the_dispatch_must_have_skipped_every_leg_and_built_its_bundles(self):
+        self.jobs[1]["conclusion"] = "failure"
+        self.assertFalse(self.decide()[0])
+        self.jobs[1]["conclusion"] = "skipped"
+        self.bundles["conclusion"] = "failure"
+        self.assertFalse(self.decide()[0])
+        self.bundles["conclusion"] = "success"
+        self.assertTrue(self.decide()[0])
+
+    def test_a_dispatch_s_hosts_must_still_agree(self):
+        self.jobs = [job for job in self.jobs if job["name"] != "determinism / agree"]
+        self.assertFalse(self.decide()[0])
+
+    def test_a_carried_over_bundles_job_is_read_from_the_attempt_that_ran_it(self):
+        """A re-run of failed jobs lists a passed job in its new attempt
+        under a new id, with its old start and no annotations (batch 24's
+        dispatch 48247901904)."""
+        copy = dict(self.bundles, id=52, run_attempt=2)
+        self.jobs = [copy] + self.jobs
+        self.total = len(self.jobs)
+        #  The listing keeps the latest attempt: the copy, with no notes.
+        reuse, why, _ = self.decide()
+        self.assertTrue(reuse, why)
+        self.assertIn("check-runs/52/annotations?per_page=50", self.asked)
+        #  Another start is another job, not the copy.
+        self.bundles["started_at"] = NOW.isoformat()
+        self.assertFalse(self.decide()[0])
+
+
 class TimingReuse(unittest.TestCase):
     """D1649: a dispatch whose key its branch timed already leaves timing out."""
     def setUp(self):

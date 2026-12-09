@@ -368,8 +368,8 @@ class Promote(Clone):
         self.state = item.load(FIRST)
         self.worktree = Path(self.state["worktree"])
 
-    def commit(self, message):
-        (self.worktree / "work.txt").write_text(message)
+    def commit(self, message, path="work.txt"):
+        (self.worktree / path).write_text(message)
         git(self.worktree, "add", "-A")
         git(self.worktree, "commit", "-q", "-m", message)
         return git(self.worktree, "rev-parse", "HEAD")
@@ -446,17 +446,30 @@ class Promote(Clone):
     def test_an_explanatory_close_keeps_the_earlier_boards(self):
         work = self.commit("work")
         self.state["gates"].append(self.gate(work, "boards"))
-        close = self.commit("Close\n\n" + item.EXPLANATORY)
+        close = self.commit("Close\n\n" + item.EXPLANATORY, "README.md")
         self.state["gates"].append(self.gate(close, "software"))
         self.assertEqual(self.problems(close), [])
         later = self.commit("more work")
         self.state["gates"].append(self.gate(later, "software"))
         self.assertEqual(len(self.problems(later)), 1)
 
+    def test_a_declaration_on_a_file_the_key_holds_keeps_no_boards(self):
+        #  Batch 24: 5deb22348 changed scripts/item.py and said `Gate:
+        #  explanatory`; promotion took the earlier boards while main's
+        #  push would not (D5277).  Both now read it as main's push does.
+        work = self.commit("work")
+        self.state["gates"].append(self.gate(work, "boards"))
+        declared = self.commit("Fix a script\n\n" + item.EXPLANATORY)
+        self.state["gates"].append(self.gate(declared, "software"))
+        problems = self.problems(declared)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("changes only what the gate key leaves out", problems[0])
+
     def test_a_mention_of_the_declaration_is_not_one(self):
         work = self.commit("work")
         self.state["gates"].append(self.gate(work, "boards"))
-        mention = self.commit("Say why `%s` is written" % item.EXPLANATORY)
+        mention = self.commit("Say why `%s` is written" % item.EXPLANATORY,
+                              "README.md")
         self.state["gates"].append(self.gate(mention, "software"))
         problems = self.problems(mention)
         self.assertEqual(len(problems), 1, problems)

@@ -10047,8 +10047,10 @@ def check_fonts(full_run):
     project's object storage to where the module finds it, through
     `LANDIN_FONTS` or in the cache directory.  A host that has not
     fetched it is an ordinary host, not a broken one: the family's
-    coverage is reported skipped rather than failed, and the publishing
-    workflow is what refuses to go without it.
+    coverage is reported skipped rather than failed.  The gate's
+    `documents` job fetches it before this check, so the coverage is
+    checked on every candidate; the publishing workflow refuses only its
+    absence.
 
     The code face's subsets were cut in the foundry's customiser, and a
     few characters the documents set in code are in no package of it.

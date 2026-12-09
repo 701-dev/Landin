@@ -181,10 +181,13 @@ jobs:
   #  Documents, grammar and the transcription tables.  Nothing to install
   #  and nothing to build, so this is the fastest verdict available.
   #
-  #  The licensed face is not fetched: check_fonts reports its coverage as
-  #  not checked rather than failing, and pages.yml refuses to publish
-  #  without it, so the coverage stays enforced where it matters and this
-  #  job stays independent of the object storage.
+  #  The licensed code face is fetched first, as pages.yml fetches it, so
+  #  check_fonts checks its coverage of every rendered document here.
+  #  Without it check_fonts reports that coverage as not checked, and
+  #  pages.yml would not stop the publish: it refuses only the family's
+  #  absence, not a character none of its subsets carries.  The fetch
+  #  needs no secret: one request of about a megabyte from the pinned
+  #  storage, held to assets/fonts/licensed.sha256.
   #
   #  The whole history, because the register's age rule reads each row's
   #  age from it and a shallow checkout leaves the rule unchecked.
@@ -194,6 +197,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Fetch the licensed code face
+        run: |
+          set -eu
+          dest="${RUNNER_TEMP}/licensed-fonts"
+          LANDIN_FONTS="$dest" python3 assets/fonts.py --fetch
+          echo "LANDIN_FONTS=$dest" >> "$GITHUB_ENV"
 
       - name: check.py
         run: python3 check.py
@@ -3052,15 +3062,24 @@ jobs:
           --prepared="$env:RUNNER_TEMP/windows-debug"
           --lldb="$env:RUNNER_TEMP/llvm-mingw/bin/lldb.exe"
           --output="$env:RUNNER_TEMP/windows-debugger/lldb"
+      #  No additional packages: the distribution this pinned action
+      #  installs, Ubuntu 24.04.5's WSL image, carries python3 already, and
+      #  asking for it made every run `apt-get update` against Ubuntu's
+      #  archive, which failed three runs of 2026-12-09 on one
+      #  security.ubuntu.com address serving indexes its InRelease did not
+      #  list ("Hash Sum mismatch", "Mirror sync in progress?").
       - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
           wsl-version: 1
-          additional-packages: python3
       - name: The refine dap session, from WSL
         shell: wsl-bash {0}
         run: |
           set -eu
+          command -v python3 >/dev/null || {
+            echo "the WSL distribution has no python3: setup-wsl's image changed" >&2
+            exit 1
+          }
           mkdir -p "$HOME/refine"
           tar -xzf "$RUNNER_TEMP/linux-release/linux-release.tar.gz" -C "$HOME/refine"
           python3 "$RUNNER_TEMP/windows-debug/lane/compiler/tests/windows/debug.py" \

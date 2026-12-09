@@ -3247,6 +3247,21 @@ def explanatory_since(worktree, older, newer):
     return all(declaration.search(body) for body in bodies)
 
 
+def boards_across(worktree, older, newer):
+    """Whether a boards run on OLDER stands for NEWER as `main`'s push
+    reads it (`gate_inputs.decide_boards`): OLDER an ancestor, every commit
+    since declared `Gate: explanatory`, and the two trees' gate key the
+    same but for the size and instruction baselines.  A declaration on a
+    commit that changes a file the key holds, a script or a fixture, keeps
+    no boards: main's push would run its own."""
+    if git("merge-base", "--is-ancestor", older, newer, cwd=worktree,
+           check=False) is None or not explanatory_since(worktree, older, newer):
+        return False
+    inputs = gate_module("gate_inputs")
+    return inputs.key(older, cwd=worktree, measured=True) == inputs.key(
+        newer, cwd=worktree, measured=True)
+
+
 def unrecorded_figures(run):
     """{class: {target: count}} of what RUN's aggregate recorded as figures
     no baseline records (D2854); {} when it recorded none."""
@@ -3329,18 +3344,14 @@ def evidence(state, commit):
                      and entry["conclusion"] == "success"]
     going = [entry for entry in state["gates"] if entry["kind"] == "boards"
              and entry["tree"] == tree and entry.get("status") != "completed"]
-    taken = [entry for entry in passed_boards if entry["tree"] == tree or (
-        git("merge-base", "--is-ancestor", entry["commit"], commit,
-            cwd=worktree, check=False) is not None
-        and explanatory_since(worktree, entry["commit"], commit))]
+    taken = [entry for entry in passed_boards if entry["tree"] == tree
+             or boards_across(worktree, entry["commit"], commit)]
     state.pop("accepted_timing", None)
     timing_failed = [] if taken else [
         entry for entry in state["gates"] if entry["kind"] == "boards"
         and entry["conclusion"] == "failure" and entry.get("failed") == "timing"
-        and (entry["tree"] == tree or (
-            git("merge-base", "--is-ancestor", entry["commit"], commit,
-                cwd=worktree, check=False) is not None
-            and explanatory_since(worktree, entry["commit"], commit)))]
+        and (entry["tree"] == tree
+             or boards_across(worktree, entry["commit"], commit))]
     if timing_failed:
         #  A boards run that failed only in timing the maintainer accepted,
         #  pair by pair, stands in for a passed one.
@@ -3374,9 +3385,11 @@ def evidence(state, commit):
                                         explanatory_since(
                                             worktree, state["base"], commit)):
             problems.append("no passed boards dispatch on this tree, nor on"
-                            " a commit after which every commit says `%s`:"
-                            " `item.py boards %s`" % (EXPLANATORY,
-                                                      state["item"]))
+                            " a commit after which every commit says `%s`"
+                            " and changes only what the gate key leaves out"
+                            " or the measured baselines, as main's push"
+                            " reads it: `item.py boards %s`"
+                            % (EXPLANATORY, state["item"]))
     return problems
 
 
