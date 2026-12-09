@@ -3951,7 +3951,9 @@ def check_developer_loops(full_run):
         ),
         "scripts/dev-test.sh": (
             "LANDIN_BUILD_INCREMENTAL=yes",
-            'exec "$(dirname -- "$0")/test.sh" "$@"',
+            #  It runs test.sh rather than exec it, to record the run
+            #  (scripts/local_selection.py), and duplicates none of it.
+            '"$here/test.sh" "$@" || status=$?',
         ),
         "scripts/linux-loop.sh": (
             "set -- ./scripts/test.sh",
@@ -11365,8 +11367,9 @@ PROCESS_SECTION_BUDGETS = {
     "": 1000,
     #  Raised when the complete gate moved from the item to a batch, which
     #  the loop now says before its push; and again when dev-test.sh
-    #  learned --base, the gate's selection locally.
-    "The loop that runs now": 9800,
+    #  learned --base, the gate's selection locally; and again when the
+    #  edit loop learned firmware_limits.py, the image limits a change moves.
+    "The loop that runs now": 10000,
     #  Both raised when item.py learned breaking windows, the mirror's
     #  refusal and register_next.py's --delete and --decision, which an
     #  item's agent meets in these steps and nowhere else; and again when
@@ -11378,8 +11381,11 @@ PROCESS_SECTION_BUDGETS = {
     #  branch's own item and retired items, and the queue its version;
     #  and again when promotion refused unrecorded figures (D2854); and
     #  again when `item.py batch` replaced the train and push and promote
-    #  learned to refuse an item that does not gate alone.
-    "Running an item": 8000,
+    #  learned to refuse an item that does not gate alone; and again when
+    #  push learned the whole-change checks and promote accepted timing.
+    #  And again when `item.py record` made the figures and the Done one
+    #  push.
+    "Running an item": 8500,
     "Closing an item": 6400,
     #  Raised when resume_tests.py continued a cut-off complete run and
     #  the checks learned to name a shell of another flake; and again when
@@ -11388,8 +11394,10 @@ PROCESS_SECTION_BUDGETS = {
     #  and again when the hooks for a reopened session joined the block
     #  agent_hook.py installs from, and long runs became detached runs;
     #  and again when the hooks became the checked-in .claude/settings.json
-    #  and the rule for a session's checkout joined them.
-    "Local agent feedback": 22300,
+    #  and the rule for a session's checkout joined them; and again when
+    #  --base read what the tests read, --uncovered the runs' trees and
+    #  firmware_limits.py the firmware limits from images.
+    "Local agent feedback": 23200,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
@@ -11414,8 +11422,14 @@ PROCESS_SECTION_BUDGETS = {
     #  again when a release's flake-hash commit reused a pass (D4339), and
     #  when a fix push learned to keep the jobs it does not reach (D4318);
     #  and again when the noise checks retry inside their jobs and the
-    #  links check tells a host down from a broken link (D4395-D4397).
-    "The mechanical gate": 72000,
+    #  links check tells a host down from a broken link (D4395-D4397);
+    #  and again when promote took timing the maintainer accepted and a
+    #  batch could form after another before it landed.
+    #  And again when a pass with kept jobs counted for reuse, a figures
+    #  recording was known by what it changes and main's push took the
+    #  batch's boards over one, with room for gate-time-ci's lines, which
+    #  land beside them.
+    "The mechanical gate": 74800,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
@@ -13951,5 +13965,21 @@ def main(argv):
     return 1 if total else 0
 
 
+def recorded_main(argv):
+    """main, a full run recorded with the tree it checked, which
+    `dev-test.sh --base=REV --uncovered` reads (scripts/local_selection.py)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "scripts", "local_selection.py")
+    if argv[1:] or not os.path.exists(path):
+        return main(argv)
+    spec = importlib.util.spec_from_file_location("local_selection", path)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except Exception:  # noqa: BLE001 - the check matters, not its record
+        return main(argv)
+    return module.recorded(["python3", "check.py"], lambda: main(argv), here)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(recorded_main(sys.argv))

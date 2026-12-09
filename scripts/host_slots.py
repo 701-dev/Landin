@@ -23,7 +23,8 @@ test that runs one job at a time anyway.
 
 A job that finds every slot taken waits, says so once on standard error
 with every holder's process, working directory and command, says so
-again when the holders change, and starts when a slot is freed.  The
+again when the holders change, and starts when a slot is freed, saying
+which slot it took and how many seconds it waited.  The
 waiters take freed slots in the order they began to wait: each holds a
 `flock` on a ticket `waiter-TIME-PID` in the directory while it waits,
 and takes a slot only when no ticket older than its own is held, so a
@@ -228,6 +229,7 @@ def hold(command=None, say=None, give_up=None):
 
 def _take(where, slots, command, say, give_up, ticket):
     shown = None
+    began = time.monotonic()
     while True:
         ahead = waiting_before(where, ticket[0]) if ticket else []
         for number in range(slots if not ahead else 0):
@@ -245,7 +247,8 @@ def _take(where, slots, command, say, give_up, ticket):
             os.environ[HELD] = str(os.getpid())
             atexit.register(_forget, where)
             if shown is not None:
-                say("landin: took heavy-job %s" % name)
+                say("landin: took heavy-job %s after waiting %d s"
+                    % (name, round(time.monotonic() - began)))
             return name
         found = holders(where)
         if (found, len(ahead)) != shown:

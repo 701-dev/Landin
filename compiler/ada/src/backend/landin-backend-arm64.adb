@@ -5164,6 +5164,7 @@ package body Landin.Backend.Arm64 is
             end Scalar_Bits;
 
             procedure Broadcast;
+            procedure Fused;
             procedure Lanewise;
             procedure Extract;
             procedure Insert;
@@ -5183,6 +5184,40 @@ package body Landin.Backend.Arm64 is
                end if;
                Deliver (Into);
             end Broadcast;
+
+            --  D5174: each lane's x * y + z rounded once, NEON's fmla,
+            --  which adds the product to the addend in its destination,
+            --  as the scalar fmadd of D5140 rounds it.  A multiplicand in
+            --  memory, or in the register the result takes over, is
+            --  read from v17 or v7, the second as D5140's third operand
+            --  is, which only a call's transport writes; the addend is
+            --  then put in the result's register, or in v16 for a result
+            --  that lives in memory.
+            procedure Fused is
+               Into : constant Natural := Target;
+               X : Natural := Operand (Nth (1), 17);
+               Y : Natural := Operand (Nth (2), 7);
+               Z : constant Landin.IR.Value_Id := Nth (3);
+            begin
+               if X = Into then
+                  Emit ("mov " & Whole (17, "16b") & ", "
+                        & Whole (Into, "16b"));
+                  X := 17;
+               end if;
+               if Y = Into then
+                  if Nth (2) = Nth (1) then
+                     Y := X;
+                  else
+                     Emit ("mov " & Whole (7, "16b") & ", "
+                           & Whole (Into, "16b"));
+                     Y := 7;
+                  end if;
+               end if;
+               Move (Value_Register (Z), Home (Z), Into, 0);
+               Emit ("fmla " & Whole (Into, Shape) & ", " & Whole (X, Shape)
+                     & ", " & Whole (Y, Shape));
+               Deliver (Into);
+            end Fused;
 
             procedure Lanewise is
                Lane_Op : constant Landin.IR.Opcode :=
@@ -5218,7 +5253,10 @@ package body Landin.Backend.Arm64 is
                     | Landin.IR.Bitwise_Xor | Landin.IR.Complement
                   then "16b" else Shape);
             begin
-               if Mnemonic = "" then
+               if Lane_Op = Landin.IR.Fused_Multiply_Add then
+                  Fused;
+                  return;
+               elsif Mnemonic = "" then
                   raise Landin.Compiler_Defect with
                     "a lanewise operation arm64 has no instruction for";
                end if;

@@ -71484,6 +71484,55 @@ file negative/function-variant-payload-signature-mismatch/program.ldn tokens 67
   233 238 wrong
   238 239 )
   239 240 )
+file negative/fused-multiply-add-arrays-below-x86-64-v3/main.ldn tokens 48
+  244 249 fused
+  249 250 :
+  251 252 (
+  252 253 x
+  253 254 :
+  255 256 [
+  256 257 2
+  257 258 ]
+  258 261 f64
+  261 262 ,
+  263 264 y
+  264 265 :
+  266 267 [
+  267 268 2
+  268 269 ]
+  269 272 f64
+  272 273 ,
+  274 275 z
+  275 276 :
+  277 278 [
+  278 279 2
+  279 280 ]
+  280 283 f64
+  283 284 )
+  285 287 ->
+  288 289 (
+  289 295 result
+  295 296 :
+  297 298 [
+  298 299 2
+  299 300 ]
+  300 303 f64
+  303 304 )
+  305 306 =
+  311 317 result
+  318 319 =
+  320 328 compiler
+  328 329 .
+  329 347 fused_multiply_add
+  347 348 (
+  348 349 x
+  349 350 ,
+  351 352 y
+  352 353 ,
+  354 355 z
+  355 356 )
+  357 360 end
+  361 366 fused
 file negative/fused-multiply-add-below-x86-64-v3/main.ldn tokens 36
   200 205 fused
   205 206 :

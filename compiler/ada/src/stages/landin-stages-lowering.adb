@@ -4644,7 +4644,10 @@ package body Landin.Stages.Lowering is
          Unary : constant Boolean := Syn.Kind (Of_Tree, Node) = Syn.Negation;
          Updating : constant Boolean :=
            Syn.Kind (Of_Tree, Node) = Syn.Assignment;
-         Count : constant Positive := (if Unary then 1 else 2);
+         --  D5174: `compiler.fused_multiply_add` of three arrays.
+         Fused : constant Boolean := Syn.Kind (Of_Tree, Node) = Syn.Call;
+         Count : constant Positive :=
+           (if Unary then 1 elsif Fused then 3 else 2);
          Child : constant IR.Field_Shape :=
            IR.Array_Element_Shape (Unit.all, Shape);
          Snapshots : array (1 .. Count) of IR.Slot_Id :=
@@ -4664,6 +4667,10 @@ package body Landin.Stages.Lowering is
            not Updating and then
              (if Unary then
                 Stable_Operand (Syn.Operand_Of (Of_Tree, Node))
+              elsif Fused then
+                (for all Position in 1 .. 3 =>
+                   Stable_Operand
+                     (Syn.Nth_Argument (Of_Tree, Node, Position)))
               else
                 Stable_Operand (Syn.Left_Of (Of_Tree, Node))
                 and then Stable_Operand (Syn.Right_Of (Of_Tree, Node)));
@@ -4676,12 +4683,13 @@ package body Landin.Stages.Lowering is
          Direct_Answer : Boolean := False;
          Operation : constant IR.Opcode :=
            (if Unary then IR.Negation
+            elsif Fused then IR.Fused_Multiply_Add
             elsif Updating then Update_Opcode
               (Syn.Assignment_Operation (Of_Tree, Node))
             else Opcode_For (Syn.Kind (Of_Tree, Node)));
          Vectorized : constant Boolean :=
            Vector_Shape (Shape)
-           and then Lane_Supported (Child.Element, Operation);
+           and then (Fused or else Lane_Supported (Child.Element, Operation));
 
          function Same_Root (Left, Right : IR.Storage) return Boolean is
            (Left.Kind = Right.Kind
@@ -4694,6 +4702,7 @@ package body Landin.Stages.Lowering is
             declare
                Operand : constant Syn.Node_Id :=
                  (if Unary then Syn.Operand_Of (Of_Tree, Node)
+                  elsif Fused then Syn.Nth_Argument (Of_Tree, Node, Position)
                   elsif Updating then
                     (if Position = 1 then Syn.Target_Of (Of_Tree, Node)
                      else Syn.Value_Of (Of_Tree, Node))
@@ -4785,7 +4794,8 @@ package body Landin.Stages.Lowering is
                   IR.Emit_Lanewise
                     (Unit.all, Filling, IR.Lane_Operation (Operation),
                      Vectors (1),
-                     (if Unary then IR.No_Value else Vectors (2)), Site),
+                     (if Unary then IR.No_Value else Vectors (2)), Site,
+                     Third => (if Fused then Vectors (3) else IR.No_Value)),
                   Site);
             end;
          elsif Shape.Length /= 0 then
@@ -4849,6 +4859,9 @@ package body Landin.Stages.Lowering is
                     (if Unary then IR.Emit_Unary
                        (Unit.all, Filling, IR.Negation,
                         Values (1), Child.Element, Site)
+                     elsif Fused then IR.Emit_Fused_Multiply_Add
+                       (Unit.all, Filling, Values (1), Values (2),
+                        Values (Count), Child.Element, Site)
                      else IR.Emit_Binary
                        (Unit.all, Filling,
                         (if Updating then Update_Opcode
@@ -4978,9 +4991,12 @@ package body Landin.Stages.Lowering is
                end;
             end;
          elsif Shape.Kind = IR.Array_Field_Shape
-           and then Kind in Syn.Negation | Syn.Add | Syn.Subtract
+           and then (Kind in Syn.Negation | Syn.Add | Syn.Subtract
              | Syn.Multiply | Syn.Divide | Syn.Remainder | Syn.Wrapping_Add
              | Syn.Wrapping_Subtract | Syn.Wrapping_Multiply
+             or else (Kind = Syn.Call
+                      and then Landin.Configuration.Fused_Multiply_Add_Call
+                        (Spellings.all, Of_Tree, Node)))
          then
             Write_Array_Arithmetic
               (Of_Tree, Node, Scope, Shape, Destination);
@@ -6525,6 +6541,23 @@ package body Landin.Stages.Lowering is
          --  unit's fused multiply-add instruction.  The operands are
          --  evaluated left to right, as a call's arguments are.
          if Landin.Configuration.Fused_Multiply_Add_Call
+           (Spellings.all, Of_Tree, Node)
+           and then Type_At (Of_Tree, Node) = Ty.Fixed_Array
+         then
+            --  D5174: three arrays, written into the call's result area
+            --  element by element or as one lanewise operation.
+            if Destination = IR.No_Slot then
+               raise Landin.Compiler_Defect with
+                 "an array fused multiply-add reached lowering without"
+                 & " its result area";
+            end if;
+            Write_Shaped_Value
+              (Of_Tree, Node, Scope, Neutral_Value_Shape (Of_Tree, Node),
+               Stored_At
+                 ((Kind => IR.Frame_Slot, Slot => Destination),
+                  Destination_Field, Destination_Steps));
+            return IR.No_Value;
+         elsif Landin.Configuration.Fused_Multiply_Add_Call
            (Spellings.all, Of_Tree, Node)
          then
             declare

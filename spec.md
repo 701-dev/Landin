@@ -7743,6 +7743,8 @@ runs on.
 
 ### D4980 — `core/mem` loads and stores an array whole, `core/math` fuses it element by element, and `library_kernels` turns the forms off
 
+**Partly superseded by D5175.** `fma_each` is fused on the whole array where the level has the instruction and emulated exactly below `x86-64-v3`, no longer its loop on every target; the rest stands.
+
 **From** the maintainer's answer of 2026-12-06 on what explicit vector code adds to D240's arrays: library routines over them and no new syntax, "with the same rule to have an option to turn it off" that he gave for the library's assembly kernels.
 
 **The tour said** at [0590] that fixed arrays are the vector type and that vector instructions are an optimisation; D4560 and D4720 hold an array of a vector register's size in one, but a kernel could read such an array from a slice only by writing out its elements, which lowering assembled lane by lane.
@@ -7755,6 +7757,18 @@ runs on.
 
 **Pinned by** `runtime/vector-routines-each`, which holds each routine to its loop bit for bit at sizes a vector register holds and others, from every offset, at the baseline and `x86-64-v3` on every hosted target and, at the profiles whose image fits, on Cortex-M0; and `fixture execution/the library's kernels can be switched off`.
 
+### D5175 — `fma_each` is fused on every target, by an exact emulation where the level has no fused instruction
+
+**From** the maintainer's answers of 2026-12-07 on a kernel's bits and on what the fused product may cost where the processor has no fused multiply-add: the same fused bits on every target, the baseline paying for an exact emulation "whatever that costs".
+
+**The tour said** nothing; D4980 wrote `fma_each` as its loop of `fma` on every target.
+
+**Chosen:** `core/math`'s `fma_each` is `compiler.fused_multiply_add` on the whole array where the float unit has the fused multiply-add at both widths: from `x86-64-v3`, on arm64 and RV64, and on a Cortex-M unit with double precision (D5174). At x86-64's levels below `x86-64-v3`, which hold the array in SSE2 registers and have no fused instruction, it is an exact emulation on whole arrays, `fma_each_exact`: Veltkamp's halves and Dekker's product give `x * y` as `ph + pl` exactly, Knuth's sums give `z + ph` as `th + tl` and `tl + pl` as `v + e`, and `r`, `th + v` rounded, is `x * y + z` rounded once unless `th + v` lies exactly halfway between two floats and `e` is not zero, since no float lies between `v` and `v + e`; there the answer is the float past the halfway point, `r + 2w` with `w` the rounding error of `r`, when `e` has the sign of `w`. An exactly zero sum takes `z + ph`'s sign. The products are exact while no half overflows and a product of nonzero factors lies above 2^-960 at `f64`, 2^-96 at `f32`; an element outside those bounds, an infinity or a NaN, or with a halfway sum, sends the array to `fma_each_careful`, which takes `fma` for each element outside them and corrects each halfway one. Every other target keeps the loop of `fma`, which is the float unit's instruction or `core/math`'s computed one (D2551). The result is `fma`'s, element by element, on every target and level.
+
+**The alternatives:** the loop of `fma` at the baseline, `core/math`'s 128-bit routine for each element, which was measured at 120 times an unfused multiply-add; rounding `v` to odd from its bits, as Boldo and Melquiond do, which arrays of floats cannot reach without lanewise comparisons and bit operations the source cannot write; the emulation in the backend, with SSE2's comparisons and masks, which would be shorter and waits on lanewise comparisons; and the bounds tested by comparisons of each element, which the first form did at 488 instructions for a `[2]f64` against 348 with the bounds folded into two lanewise sums of squares.
+
+**Pinned by** `runtime/math-fma-each`, which holds every element to `fma` and the bits of all of them to one record, at the baseline, `x86-64-v2` and `x86-64-v3` and on every other hosted target and Cortex-M0; and `runtime/vector-routines-each`.
+
 ### D4982 — A whole copy between a vector slot and an address is one vector access
 
 **The tour said** nothing. D4560's `Landin.IR.Vector_Slots` said a whole copy between two vector slots as one load and one store, but a whole array read through a pointer, `view.val` of a `ptr [4]f64`, or written through one, stayed D209's element copy through a frame cell, and an array element of a `[][4]f64` slice the same.
@@ -7764,6 +7778,16 @@ runs on.
 **The alternatives:** recognising `load_each` by name, which leaves every other whole copy through an address as it was; and a pass after lowering that pairs element copies into vectors, which must first prove what the copy already says.
 
 **Pinned by** `runtime/vector-routines-each` and `x86 opt/vector copies, VEX forms and broadcasts`.
+
+### D5176 — A copy reads a vector parameter in its caller's vector slot, with no alias for it
+
+**The tour said** nothing. D4701 and D3215 let a copy read an argument where its caller keeps it, and the copy's parameter then has a source alias naming the caller's slot.
+
+**Chosen:** a parameter the copied routine reads as a whole vector (D4560) is read in place only in a whole array slot of the caller's, never through an address, and that slot is then a vector slot of the caller's too, as the routine's own was: before this the copy's vector loads named a caller slot not marked as one, and the verifier refused `x * y + z` on `[4]f64` parameters of a routine copied at `speed` with literal arguments. Such a parameter has no source alias, since an alias of a whole array keeps the slot in its frame cell for the debugger, where the backend would otherwise hold it in a register: a debugger shows the copy's parameter as optimized out.
+
+**The alternatives:** describing the alias through the register the slot holds, which DWARF and CodeView could say and the backends' alias descriptions do not yet for arrays; and copying every vector argument, which moves a register through memory at every call.
+
+**Pinned by** `runtime/math-fma-each` and `runtime/dense-multiply-fused` at `speed`, whose copied `fma_each` reads its arrays in place, and `runtime/vector-routines-each`.
 
 ### D4983 — At a level with AVX every SSE instruction refine selects is its VEX form
 
@@ -21543,6 +21567,18 @@ at `x86-64-v3` as well, and on Cortex-M0, M33 and M7;
 `negative/fused-multiply-add-below-x86-64-v3`; `x86 opt/fused products
 and bits`, `arm64 selection/fused products and bits` and `ir opt/bit
 casts`.
+
+### D5174 — `compiler.fused_multiply_add` takes three arrays, a lanewise fused multiply-add
+
+**From** the maintainer's answer of 2026-12-07 on a kernel's bits, "Exact now; fuse on vector arrays for all targets alike", which this carries out.
+
+**The tour said** at [0590] that arithmetic on fixed arrays is element by element and that vector instructions are an optimisation; D5140 took the float unit's fused multiply-add as a builtin of three scalars, and D4980 left `fma_each` a loop because a lanewise form would need an IR operation nothing used.
+
+**Chosen:** `compiler.fused_multiply_add(x, y, z)` also takes three arrays of one length and one float element, `[n]f32` or `[n]f64`, plain as [0590]'s operands are, and gives the array whose element `i` is `x[i] * y[i] + z[i]` rounded once. It is admitted where the scalar is, for the element's width and the level (D5140), and refused with L0700 elsewhere, whose explanation names `math.fma_each`; its operands are whole arrays as [0590]'s operators take them, so a name of an array is no L0334. Lowering writes it as [0590]'s arithmetic is written: where the array fills a vector register of the level (D4560, D4720) it is one `Lanewise` of three operands whose lane operation is `Fused_Multiply_Add`, elsewhere a loop of the scalar operation. The verifier holds that lanewise operation to float lanes and three vectors of one shape. x86-64 selects `vfmadd231`, `vfmadd213` or `vfmadd132` in `ps` or `pd` form, as the result's register holds the addend, a multiplicand or neither, reading one operand from memory and borrowing a spare register around the instruction only when all three are in memory; arm64 selects `fmla`, the addend moved first into the result's register and a multiplicand that register holds copied to v17 or v7. On x86-64 a lanewise fused multiply-add stored into a sum's register may compute there whatever operand that register holds (D2157), so `s = fma(a, b, s)` on vector sums is one instruction.
+
+**The alternatives:** a builtin of its own name, `fused_multiply_add_each`, a second spelling of one operation; the fused operation formed by `Landin.IR.Loop_Vectors` from a loop of scalar ones, which no library kernel writes; the vector operation only for an array that fills a register, refused at other lengths, where the loop of the scalar operation gives the same elements; and an emulation selected by the backend below `x86-64-v3`, which `core/math` writes in Landin instead (D5175).
+
+**Pinned by** `runtime/math-fma-each`, at the baseline and `x86-64-v3` on every hosted target; `runtime/dense-multiply-fused`; and `runtime/vector-routines-each`.
 
 ### D252 — A source has one layout, and the compiler lays it out
 
@@ -52141,6 +52177,16 @@ stands.
 
 **Pinned by** `runtime/unicode-graphemes`, `runtime/unicode-sentences` and `runtime/unicode-normalization-canonical`, whose images fit Cortex-M0's 32 KiB profile only because of it, as the corpus's limits would otherwise record.
 
+### D5194 — The normalizer's reader keeps the scalar it yields next, and composes a stretch twice only when a mark was left
+
+**The tour said** nothing; D2617 has the reader hold its decomposition as a function value, and normalization.ldn's opening keeps it to no buffer and no allocator.
+
+**Chosen:** the reader keeps, beside its place, the scalar it yields next, that scalar's combining class, how many parts its source scalar's decomposition has and the byte after that source scalar, read once when it moves there, an ASCII byte without a table lookup; the probes that put a run of marks in canonical order walk a copy of the reader, so each scalar is decoded and looked up once a walk where it was decoded and looked up for every question asked of it. Composition walks a stretch a second time, to write the marks that did not combine with its starter, only when the first walk left one. A starter below `composite_starter_least`, the least combining-class-0 second of a table composite (U+09BE in Unicode 18.0), which `scripts/unicode_tables.py` writes beside the composition table, is the second of no composite and is not looked up as one; Hangul's are arithmetic. `entry_of` steps over only the set bits of a block's mask below a scalar's own. Each form's output and its time bound are what they were. On x86-64 the library-text workload's 1 MiB of mixed scripts took 3.35 G instructions to NFC and 1.28 G to NFD, and takes 0.76 G and 0.42 G; on a Cortex-X925 core `unicode-nfc` went from 197 ms to 46 ms, 49 to 12 times ICU's `normalizeUTF8`, and `unicode-nfd` from 72 ms to 23 ms, 15.5 to 5.1 times, no other operation of the text part slower. The two firmware fixtures that normalize, `runtime/unicode-normalization-canonical` and `runtime/unicode-caseless-canonical`, are smaller at every profile that fits Cortex-M0 and RV32.
+
+**The alternatives:** a run of ASCII bytes appended whole, which took NFC a further 7% lower but linked the builder's text append into every image that normalizes, about 1.3 KB on Cortex-M0, past the 32 KiB reference for `runtime/unicode-normalization-canonical`; each first scalar's composition pairs ordered by their second, so a lookup could stop early, 1.3% for a reordered table; and a segment decomposed into the caller's builder and reordered and composed there, as ICU does, which the builder's interface does not allow outside `core/text` and which a bounded buffer would cap at the stream-safe format's 30 marks. All were declined.
+
+**Pinned by** `runtime/unicode-normalization-canonical`, `-compatible` and `-sequences`, whose digests are those of Unicode's normalization test file, `runtime/unicode-text-contracts`'s long run of marks out of order, the caseless fixtures that read the same reader, and `runtime/measure-library-text`'s checksums of the two forms.
+
 ### D2618 — Segmentation steps from a boundary to the next, and its walks conform to `iter.iterable`
 
 **The tour said** at [1320] that `for` walks an `iter.iterable`; R20 left to this item the end-of-iteration form segmentation uses and whether it iterates through `iterable`, and D2030 makes the end of a walk `at_end`, never a failure.
@@ -52762,6 +52808,8 @@ The library declares one build option, `option assembly_kernels: bool = true`, i
 
 ### D4981 — `numeric/dense`'s product keeps its sums in arrays of the level's vector registers, and a row block is a whole number of the kernel's rows
 
+**Partly superseded by D5177.** Every step is fused, the kernel at `x86-64-v3` keeps two arrays of rows by six columns, and the depth is cut by D2700's measure on every kernel; the rest stands.
+
 **From** the maintainer's answers of 2026-12-06 on explicit vector code (D4980) and on assembly kernels in the library, whose interim blocks (D4900) leave once the ordinary form is measured near them.
 
 **The tour said** nothing; D2700 gave the product a 4 by 2 kernel of scalar sums, and D4900 ran it eight steps at a time in a straight-line block for each x86-64 level, its sums crossing each block through memory.
@@ -52775,6 +52823,22 @@ Measured on 7 December 2026 with release compilers, the median of nine runs: on 
 **The alternatives:** D4900's blocks kept beside the vector kernel, slower than it at both levels by the measurements above; the kernel reading its sliver by `load_each`, whose check and view cost about twelve instructions a load where the view's indexing in `unchecked` costs none; a 12 by 4 kernel at `x86-64-v3`, OpenBLAS's shape, whose twelve sums, three loads, a broadcast and a product need seventeen of AVX2's sixteen registers once nothing is fused; fused multiply-adds, which change the product's bits and wait on that question; and a shape per target written as separate kernels, where one routine over `fixed lanes` serves them all.
 
 **Pinned by** `runtime/dense-blas-level-3-f64` and `-f32`, at the baseline and `x86-64-v3`, which compare every product with the reference's; `fixture execution/the library's kernels can be switched off`; every `numeric/optimize` fixture and `measure-library-linalg`'s recorded output, unchanged; and `compiler/tests/dense/README.md`'s and `compiler/tests/measure/library-costs.md`'s timings.
+
+### D5177 — `numeric/dense`'s product is fused, six columns wide at `x86-64-v3`, and its depth is cut the same on every kernel
+
+**From** the maintainer's answers of 2026-12-07 on a kernel's bits and on the cost of fusing at the baseline, and of 2026-12-08 that `library-linalg` may stay slower at `none`.
+
+**The tour said** nothing; D4981 kept the product's sums exact, every product rounded before its add.
+
+**Chosen:** each step of every kernel is a fused multiply-add: the scalar kernel and the unpacked product add `math.fma(a, b, s)`, and the vector kernels `fma_each` of an array of `a`'s rows and a broadcast element of `b`, so every element of the product is, within each block of the depth, its row's and column's products fused into a sum in order of depth, then `c + alpha * sum`, the same bits on every target, at every level and with `library_kernels` false. At `x86-64-v3` the kernel keeps twelve sums, two arrays of rows by six columns, `[4]f64` or `[8]f32`, which with two arrays of `a` and a broadcast take fifteen of AVX2's sixteen registers, the last being refine's scratch: its loop is twelve `vfmadd231pd` over two loads and six broadcasts. OpenBLAS's shape, twelve rows by four columns, would need sixteen. On arm64 and at x86-64's baseline it keeps D4981's two by four. Where the level has the fused instruction the steps are written as the builtin `fma_each` is there, which keeps the loop one block; below `x86-64-v3` they call `fma_each`, its exact emulation (D5175). The sums are copied out of their registers straight after the loop, so no call lies in their span.
+
+The block of the depth is cut by D2700's measure, six elements a step, on every kernel: a scratch holding fewer of a step's elements than a vector kernel's slivers take runs the scalar kernel, on blocks as high as its rows. D4981's kernels cut it by their own slivers, so a small product with `product_scratch`'s length, four by two over a depth of 20 or nine by seven over 260, was summed in other blocks at the baseline and `x86-64-v3` than by the scalar kernel, and its bits differed; `runtime/dense-multiply-fused` found it.
+
+Measured on 8 December 2026 with debug-built compilers, D4981's tree against this one on one core each, the median of seven runs: on an EPYC 7302 core shared with other work, the `f64` product at n=1000 took 0.068 s at `x86-64-v3` against D4981's 0.104 s, OpenBLAS 0.048 s, and `library_costs.py`'s `dense-multiply-f64` and `-f32` took 0.76 and 0.69 of their time, LU, Cholesky and QR 0.97, 0.91 and 0.96; on the arm64 workstation's Cortex-X925 the product took 0.066 s against 0.081 s, OpenBLAS 0.032 s, and the five operations 0.84, 0.84, 0.95, 0.95 and 0.96. At x86-64's baseline, where every step is the emulation, the product took 25.6 to 38.1 s against 0.217 s, those operations 61 to 200 times their time, and `library-linalg all 1`, `measure-time`'s workload, 3.58 s against 0.32 s; the maintainer accepted that `measure-time` fails on it there.
+
+**The alternatives:** the kernels' steps written as `fma_each` on every target, which `Landin.IR.Inlining`'s copies leave several blocks whose result copies spill every step; twelve rows by four columns at `x86-64-v3`, which spills one sum; a larger arm64 block, which its fourteen free V registers would hold at two by five and which is not measured; and the depth cut by each kernel's slivers, which gives a target's own bits.
+
+**Pinned by** `runtime/dense-multiply-fused`, which compares every element with its sums written out with `math.fma` and the bits of all of them with one record, at the baseline and `x86-64-v3` and on every hosted target, and with `library_kernels` false (`fixture execution/the library's kernels can be switched off`); `runtime/dense-blas-level-3-f64` and `-f32`; `measure-library-linalg`'s recorded output, recorded again once and the same on every target; and the timings above.
 
 ### D3455 — The factorizations are `core/dense`'s, in place over the caller's views, and written from the mathematics
 

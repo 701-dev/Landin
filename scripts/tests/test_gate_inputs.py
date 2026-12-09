@@ -218,11 +218,31 @@ class Decide(unittest.TestCase):
             "base": {"repo": {"full_name": "701-dev/Landin"}}}}
         self.checked_out = (MERGE, [MAIN, HEAD])
         self.asked = []
+        #  What GitHub records of each commit's files (`records_only`), of
+        #  each job's annotations by its id, and of runs other than
+        #  self.run, by id: (run, jobs), as a kept job's run is.
+        self.files = {}
+        self.annotations = {}
+        self.others = {}
 
     def api(self, path):
         self.asked.append(path)
         if path.startswith("actions/workflows/"):
             return {"workflow_runs": [self.run]}
+        if path.startswith("commits/"):
+            return {"files": [{"filename": name, "status": "modified"}
+                              for name in self.files.get(path[len("commits/"):],
+                                                         ["README.md"])]}
+        if path.startswith("check-runs/"):
+            return self.annotations.get(int(path.split("/")[1]), [])
+        found = re.fullmatch(r"actions/runs/(\d+)", path)
+        if found:
+            return self.others[int(found[1])][0]
+        found = re.match(r"actions/runs/(\d+)/jobs", path)
+        if found and int(found[1]) in self.others:
+            jobs = self.others[int(found[1])][1]
+            return {"total_count": len(jobs), "jobs": jobs if path.endswith("page=1")
+                    else []}
         if path.startswith("actions/runs/"):
             #  Only every attempt's listing is read, a page at a time: the
             #  latest filter once answered three of a run's 47 jobs.
@@ -236,6 +256,9 @@ class Decide(unittest.TestCase):
             size = gate_inputs.PAGE
             return {"total_count": total,
                     "jobs": self.jobs[(page - 1) * size:page * size]}
+        for (older, newer), status in getattr(self, "ancestry", {}).items():
+            if path == "compare/%s...%s" % (older, newer):
+                return {"status": status, "total_commits": 0, "commits": []}
         for tip, messages in self.histories.items():
             if path == "compare/%s...%s" % (BASE, tip):
                 commits = [{"sha": "%040d" % n, "commit": {"message": m}}
@@ -480,7 +503,11 @@ class Decide(unittest.TestCase):
         #  when a decider keys one of them; GitHub is asked once per path.
         calls = []
 
+        here = {"ee^{commit}"}
+
         def run(command, **_):
+            if command[:3] == ["git", "cat-file", "-e"]:
+                return subprocess.CompletedProcess(command, 0 if command[3] in here else 1)
             calls.append(command)
             return subprocess.CompletedProcess(command, 0)
         with mock.patch.object(gate_inputs, "FETCHED", {"HEAD", "aa"}), \
@@ -492,6 +519,9 @@ class Decide(unittest.TestCase):
             self.assertEqual(gate_inputs.fetched_key("cc"), "kcc")
             self.assertEqual(len(calls), 1)
             gate_inputs.fetched_key("dd")
+            self.assertEqual(calls[-1][-1], "dd")
+            #  A commit the clone has is not fetched (`would_reuse`).
+            gate_inputs.fetched_key("ee")
             self.assertEqual(calls[-1][-1], "dd")
         asked = []
         with mock.patch.object(gate_inputs, "ANSWERS", {}), \
@@ -616,6 +646,38 @@ class BoardsReuse(unittest.TestCase):
         self.histories[HEAD] = [EXPLANATORY, "Undeclared"]
         self.assertFalse(self.decide())
 
+    def measured(self, *extra):
+        return gate_inputs.decide_boards(
+            self.event_name, self.event, self.api, self.keys.get,
+            self.whole.get, self.checked_out, "gate.yml", NOW, *extra)
+
+    def test_a_figures_recording_after_the_boards_takes_them(self):
+        """Main's push after a batch records its gate's sizes takes the
+        batch's boards and hosts' agreement: no board leg, bundle or
+        manifest reads the size and instruction baselines."""
+        self.keys["HEAD"] = "recorded"
+        same = {BASE: "m", "HEAD": "m"}
+        args = (gate_inputs.no_moves, None, None, same.get)
+        reuse, why, _ = self.measured(*args)
+        self.assertTrue(reuse, why)
+        #  The control: without the measured key it is another tree.
+        self.assertFalse(self.measured()[0])
+        #  Another difference still runs them.
+        self.assertFalse(self.measured(gate_inputs.no_moves, None, None,
+                                       {BASE: "m", "HEAD": "x"}.get)[0])
+        #  An undeclared commit is taken only when it changes the
+        #  baselines alone.
+        self.histories[HEAD] = [EXPLANATORY, "Record the figures"]
+        self.files["%040d" % 1] = ["compiler/tests/measure/baselines/x86-64.size.json"]
+        self.assertTrue(self.measured(*args)[0])
+        self.files["%040d" % 1] = ["compiler/ada/src/landin.adb"]
+        self.assertFalse(self.measured(*args)[0])
+        #  The rule is the recording's alone: an equal key needs the
+        #  declaration still.
+        self.keys["HEAD"] = "k"
+        self.files["%040d" % 1] = ["compiler/tests/measure/baselines/x86-64.size.json"]
+        self.assertFalse(self.measured(*args)[0])
+
     def test_another_tree_runs_them(self):
         self.keys["HEAD"] = "other"
         self.assertFalse(self.decide())
@@ -654,6 +716,49 @@ class BoardsReuse(unittest.TestCase):
         self.assertFalse(self.decide())
         self.run["run_started_at"] = (NOW - timedelta(days=1)).isoformat()
         self.run["conclusion"] = "failure"
+        self.assertFalse(self.decide())
+
+    def test_a_dispatch_failed_in_its_timing_alone_gives_its_boards(self):
+        """Main's push times nothing, so a batch's dispatch whose
+        only failures are measure-time legs and the aggregate's verdict on
+        them gives main the board legs and agreement it would show itself."""
+        self.whole["HEAD"] = "w0"
+        self.run["conclusion"] = "failure"
+        leg = gate_inputs.TIMING_LEGS[0]
+        verdict = {"name": "gate", "conclusion": "failure", "steps": [
+            {"name": "Every board leg's evidence", "conclusion": "success"},
+            {"name": gate_inputs.VERDICT_STEP + ", or was skipped", "conclusion": "failure"},
+            {"name": "Every port's cycles against the base", "conclusion": "success"}]}
+        self.jobs += [{"name": leg, "conclusion": "failure"}, verdict]
+        reuse, why, _ = gate_inputs.decide_boards(
+            self.event_name, self.event, self.api, self.keys.get,
+            self.whole.get, self.checked_out, "gate.yml", NOW)
+        self.assertTrue(reuse, why)
+        self.assertTrue(any("status=failure" in path for path in self.asked))
+        #  The controls: the cycles comparison failed too; a board leg or
+        #  another job failed; the aggregate's steps unknown; a timing leg
+        #  cancelled, not judged; a failed push of main.
+        verdict["steps"][2]["conclusion"] = "failure"
+        self.assertFalse(self.decide())
+        verdict["steps"][2]["conclusion"] = "success"
+        for name in (self.BOARDS[1], "determinism / agree"):
+            with self.subTest(failed=name):
+                self.jobs = [dict(found, conclusion="failure") if found["name"] == name
+                             else found for found in self.jobs]
+                self.assertFalse(self.decide())
+                self.jobs = [dict(found, conclusion="success") if found["name"] == name
+                             else found for found in self.jobs]
+        self.assertTrue(self.decide())
+        self.jobs.append({"name": "compiler-1", "conclusion": "failure"})
+        self.assertFalse(self.decide())
+        self.jobs.pop()
+        saved = verdict.pop("steps")
+        self.assertFalse(self.decide())
+        verdict["steps"] = saved
+        self.jobs[-2]["conclusion"] = "cancelled"
+        self.assertFalse(self.decide())
+        self.jobs[-2]["conclusion"] = "failure"
+        self.run.update(event="push", head_branch="main")
         self.assertFalse(self.decide())
 
     def test_a_branch_push_is_no_board_record(self):
@@ -1249,6 +1354,29 @@ class FiguresReuse(unittest.TestCase):
         self.keys["HEAD"] = "recorded"
         self.histories[HEAD] = ["Record the figures"]
         self.assertFalse(self.decide()[0])
+
+    def test_a_commit_recording_the_baselines_alone_needs_no_declaration(self):
+        """A commit that changes only size and instruction baselines is
+        recognised by what it changes, its bytes held to the run's figures."""
+        self.keys["HEAD"] = "recorded"
+        self.histories[HEAD] = ["Record the figures"]
+        sha = "%040d" % 0
+        self.files[sha] = ["compiler/tests/measure/baselines/x86-64.size.json",
+                           "compiler/tests/measure/baselines/rv64.instructions.json"]
+        reuse, why = self.decide()
+        self.assertTrue(reuse, why)
+        #  Not when the figures it records are not the run's.
+        self.answer = (True, False, "t a does not record the run's figure")
+        self.assertFalse(self.decide()[0])
+        self.answer = (True, True, "recorded")
+        #  Nor when it changes anything else, or more than GitHub lists.
+        for files in (self.files[sha] + ["README.md"],
+                      ["compiler/tests/measure/baselines/x86-64.cycles.json"],
+                      ["compiler/tests/measure/baselines/t%d.size.json" % n
+                       for n in range(gate_inputs.COMMIT_FILES)], []):
+            with self.subTest(files=files[:2]):
+                self.files[sha] = files
+                self.assertFalse(self.decide()[0])
 
     def test_a_tree_differing_in_more_than_the_baselines_is_no_recording(self):
         self.keys["HEAD"] = "other"
@@ -2954,6 +3082,171 @@ class KeptVerdict(unittest.TestCase):
         self.assertEqual(gate_inputs.confirm_kept({"cortex-m": 1}, units, api), [])
         self.assertTrue(gate_inputs.confirm_kept({"cortex-m": 2}, units, api))
         self.assertTrue(gate_inputs.confirm_kept({"documents": 1}, units, api))
+
+
+class KeptReuse(unittest.TestCase):
+    """A pass with kept jobs (D4318) is a full pass for reuse: each kept
+    job is read from the run it was kept from, which must be an earlier
+    push of the branch, an ancestor, under a week before, where it passed."""
+
+    api = Decide.api
+    SOURCE = "s" * 40
+
+    def setUp(self):
+        Decide.setUp(self)
+        self.run.update(head_branch="topic", id=1)
+        self.event_name = "push"
+        self.event = {"ref": "refs/heads/topic", "after": HEAD}
+        self.checked_out = (HEAD, [BASE])
+        self.histories = {HEAD: [EXPLANATORY]}
+        self.statuses = {HEAD: "ahead"}
+        self.jobs = [{"name": "inputs", "id": 50, "conclusion": "success"},
+                     {"name": "compiler", "conclusion": "skipped"},
+                     {"name": "darwin-host (debug)", "conclusion": "success"},
+                     {"name": "darwin-host (release)", "conclusion": "success"}]
+        self.note({"compiler": 2})
+        self.source = {"id": 2, "event": "push", "head_branch": "topic",
+                       "head_sha": self.SOURCE, "conclusion": "failure",
+                       "run_started_at": (NOW - timedelta(days=2)).isoformat()}
+        self.others[2] = (self.source, [{"name": "compiler", "conclusion": "success"},
+                                        {"name": "darwin-host (debug)",
+                                         "conclusion": "failure"}])
+        self.ancestry = {(self.SOURCE, BASE): "ahead"}
+        directory = tempfile.mkdtemp(prefix="kept-reuse-")
+        self.addCleanup(shutil.rmtree, directory)
+        lanes = Path(directory) / "gate-lanes.json"
+        lanes.write_text(json.dumps({"lanes": {
+            "compiler": {"jobs": ["compiler"], "job": "compiler", "inputs": []},
+            "darwin-host": {"jobs": ["darwin-host (debug)", "darwin-host (release)"],
+                            "job": "darwin-host", "inputs": []}}}))
+        patcher = mock.patch.object(gate_inputs, "LANES", lanes)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def note(self, jobs):
+        self.annotations[50] = [{"title": "reused pass", "message": "{}"},
+                                {"title": gate_inputs.KEPT_TITLE,
+                                 "message": json.dumps({"jobs": jobs, "minutes": 9})}]
+
+    def decide(self):
+        return gate_inputs.decide(self.event_name, self.event, self.api,
+                                  self.keys.get, self.checked_out, "gate.yml",
+                                  LANES, NOW)
+
+    def test_a_pass_with_a_kept_job_is_reused(self):
+        reuse, why = self.decide()
+        self.assertTrue(reuse, why)
+        #  Its source's other job failed there, which is why the fix push
+        #  ran it again: only the kept job is read from it.
+        self.assertIn("reusing", why)
+
+    def test_a_kept_matrix_job_listed_by_its_unexpanded_name_is_reused(self):
+        """GitHub lists a skipped matrix job once, under its unexpanded name,
+        so a kept matrix job's legs are absent: batch 24's gate 48194955891."""
+        self.jobs[2:] = [{"name": "darwin-host (${{ matrix.mode }})",
+                          "conclusion": "skipped"}]
+        self.jobs[1]["conclusion"] = "success"
+        self.note({"darwin-host": 2})
+        self.others[2][1][1]["conclusion"] = "success"
+        self.others[2][1].append({"name": "darwin-host (release)", "conclusion": "success"})
+        reuse, why = self.decide()
+        self.assertTrue(reuse, why)
+        #  The control: a leg it ran is no kept job.
+        self.jobs.append({"name": "darwin-host (release)", "conclusion": "success"})
+        self.assertFalse(self.decide()[0])
+
+    def test_a_skipped_job_the_note_does_not_name_is_no_pass(self):
+        self.note({})
+        self.assertFalse(self.decide()[0])
+        self.annotations[50] = []
+        self.assertFalse(self.decide()[0])
+        self.annotations[50] = [{"title": gate_inputs.KEPT_TITLE, "message": "{"}]
+        self.assertFalse(self.decide()[0])
+
+    def test_the_kept_job_must_have_passed_where_it_was_kept_from(self):
+        for conclusion in ("failure", "skipped", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                self.others[2][1][0]["conclusion"] = conclusion
+                self.assertFalse(self.decide()[0])
+
+    def test_the_run_kept_from_is_an_earlier_push_of_the_branch(self):
+        for field, value in (("event", "workflow_dispatch"), ("head_branch", "other"),
+                             ("id", 1),
+                             ("run_started_at", (NOW - timedelta(days=9)).isoformat()),
+                             ("run_started_at", (NOW + timedelta(hours=1)).isoformat())):
+            with self.subTest(field=field, value=value):
+                saved = self.source[field]
+                self.source[field] = value
+                self.assertFalse(self.decide()[0])
+                self.source[field] = saved
+        self.assertTrue(self.decide()[0])
+
+    def test_the_run_kept_from_is_an_ancestor(self):
+        self.ancestry[(self.SOURCE, BASE)] = "diverged"
+        self.assertFalse(self.decide()[0])
+
+    def test_a_job_that_is_never_kept_is_no_kept_job(self):
+        self.note({"compiler": 2, "documents": 2})
+        self.assertFalse(self.decide()[0])
+
+    def test_a_kept_job_that_ran_is_no_kept_job(self):
+        self.note({"compiler": 2, "darwin-host": 2})
+        self.jobs[1]["conclusion"] = "success"
+        #  Every job ran, so the run is full without the note.
+        self.assertTrue(self.decide()[0])
+        self.jobs[1]["conclusion"] = "skipped"
+        self.assertFalse(self.decide()[0])
+
+
+class LocalApi(unittest.TestCase):
+    """`would_reuse` asks the gate's deciders before a push: what GitHub
+    cannot know of an unpushed commit is read from the clone."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        git(self.root, "init", "-q")
+        self.shas = []
+        for path, message in (("a.txt", "base"),
+                              ("compiler/tests/measure/baselines/t.size.json", "sizes"),
+                              ("README.md", "Done\n\nGate: explanatory\n")):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(message)
+            git(self.root, "add", "-A")
+            git(self.root, "commit", "-q", "-m", message)
+            self.shas.append(git(self.root, "rev-parse", "HEAD"))
+        git(self.root, "checkout", "-q", "-b", "side", self.shas[0])
+        (self.root / "b.txt").write_text("b")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", "side")
+        self.side = git(self.root, "rev-parse", "HEAD")
+        git(self.root, "checkout", "-q", self.shas[-1])
+        self.asked = []
+
+    def remote(self, path):
+        self.asked.append(path)
+        return {"workflow_runs": [{"head_sha": sha} for sha in
+                                  (self.shas[0], self.side, "f" * 40)]}
+
+    def test_comparisons_and_files_are_the_clone_s(self):
+        cwd = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, cwd)
+        api = gate_inputs.local_api(self.remote)
+        compared = api("compare/%s...%s" % (self.shas[0], self.shas[-1]))
+        self.assertEqual(compared["status"], "ahead")
+        self.assertEqual([commit["sha"] for commit in compared["commits"]], self.shas[1:])
+        self.assertEqual(gate_inputs.undeclared(compared), [self.shas[1][:12]])
+        self.assertEqual(gate_inputs.undeclared(
+            compared, recognised=gate_inputs.records_only(api)), [])
+        self.assertEqual(api("compare/%s...%s" % (self.side, self.shas[-1]))["status"],
+                         "diverged")
+        self.assertEqual(api("commits/%s" % self.shas[2])["files"],
+                         [{"filename": "README.md", "status": "added"}])
+        #  Only runs on HEAD's ancestors are offered; GitHub is asked the rest.
+        runs = api("actions/workflows/gate.yml/runs?event=push")["workflow_runs"]
+        self.assertEqual([run["head_sha"] for run in runs], [self.shas[0]])
+        self.assertEqual(len(self.asked), 1)
 
 
 class KeptWorkflow(unittest.TestCase):

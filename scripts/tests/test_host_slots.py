@@ -113,8 +113,9 @@ read -r Finish
         first.stdin.write("done\n")
         first.stdin.flush()
         self.assertEqual(first.wait(timeout=HANG), 0)
-        self.assertIn("took heavy-job slot-0",
-                      self.read_until(second, second.stderr, "took heavy-job"))
+        self.assertRegex(
+            self.read_until(second, second.stderr, "took heavy-job"),
+            r"took heavy-job slot-0 after waiting \d+ s")
         self.read_until(second, second.stdout, "ready")
         second.stdin.write("done\n")
         second.stdin.flush()

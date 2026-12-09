@@ -1,9 +1,10 @@
 import numeric/dense
 
 --  A few routines whose results are exact, at f32, whose image fits
---  Cortex-M0's flash: a dot product and a sum of magnitudes, a
---  matrix-vector product through a transposed view, the packed matrix product with a short
---  scratch and with none, and a triangular solve.
+--  Cortex-M0's flash at size and speed: a dot product and a sum of
+--  magnitudes, a matrix-vector product through a transposed view, the
+--  packed matrix product with a short scratch and with none, and a
+--  triangular solve.
 exercise: () -> (ok: bool) =
     ok = false
     mut x_values: [3]f32 = [3.0, 0.0, 4.0]
