@@ -40,8 +40,9 @@ each target, by language construct and by library module.
   with the base system's `cc`, and on x86-64 binutils' `as`. The gate
   builds it in an amd64 guest and runs the whole test program there, the
   hosted corpus compiled, linked and run by that `refine` ([the host lane](../compiler/tests/freebsd/README.md#refine-on-freebsd));
-  arm64's is a named run of the same lane in a guest under KVM on an arm64
-  host, since GitHub's arm64 runners have no KVM.
+  arm64's is the same lane in a guest under KVM on the maintainer's arm64
+  host, run after every push to `main` and outside the gate, since
+  GitHub's arm64 runners have no KVM.
 - **Windows** builds COFF executables through llvm-mingw's
   `x86_64-w64-mingw32-clang`, Clang's assembler and LLD, which link
   kernel32, the system libraries `platform/windows`'s files name and no C
