@@ -2929,7 +2929,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_X86_64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
       #  D2473: each ABI fixture's C peer compiled and linked with its
       #  assembly by llvm-mingw's Clang, the C runtime's program, and run.
@@ -2981,7 +2982,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_X86_64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
       - name: Link with Microsoft's linker and execute the corpus
         shell: bash
@@ -3054,7 +3056,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_X86_64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
       - name: LLDB's sessions over the images and their PDBs
         run: >-
@@ -3256,7 +3259,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_AARCH64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
       #  D2473: each ABI fixture's C peer compiled and linked with its
       #  assembly by llvm-mingw's Clang, the C runtime's program, and run.
@@ -3306,7 +3310,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_AARCH64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
       - name: Link with Microsoft's arm64 linker and execute the corpus
         shell: bash
@@ -3379,7 +3384,8 @@ jobs:
             "$LANDIN_LLVM_MINGW_RELEASES/$LANDIN_LLVM_MINGW_VERSION/$name.zip"
           echo "$LANDIN_LLVM_MINGW_SHA256_UCRT_AARCH64_WINDOWS  $RUNNER_TEMP/$name.zip" |
             sha256sum -c -
-          unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP"
+          #  Python, not unzip: windows-2025-vs2026 20261207 has no unzip.
+          python -m zipfile -e "$RUNNER_TEMP/$name.zip" "$RUNNER_TEMP"
           mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/llvm-mingw"
           base="ubuntu-base-$LANDIN_WSL_UBUNTU_BASE_VERSION-base-arm64.tar.gz"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$base" \
