@@ -473,8 +473,11 @@ def with_kept(api, run, listing, table_units=None):
         unit = table_units.get(name)
         if unit is None or unit["always"] or name in NEVER_KEPT:
             return None
+        #  A kept matrix job is listed once, skipped, under its unexpanded
+        #  name (`compiler-${{ matrix.shard }}`), so its legs' own names are
+        #  absent; a leg of it listed must have been skipped.
         own = [job for job in jobs if job["name"] in unit["names"]]
-        if not own or any(job.get("conclusion") != "skipped" for job in own):
+        if any(job.get("conclusion") != "skipped" for job in own):
             return None
         try:
             source = api("actions/runs/%d" % int(source_id))

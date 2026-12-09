@@ -3137,6 +3137,21 @@ class KeptReuse(unittest.TestCase):
         #  ran it again: only the kept job is read from it.
         self.assertIn("reusing", why)
 
+    def test_a_kept_matrix_job_listed_by_its_unexpanded_name_is_reused(self):
+        """GitHub lists a skipped matrix job once, under its unexpanded name,
+        so a kept matrix job's legs are absent: batch 24's gate 48194955891."""
+        self.jobs[2:] = [{"name": "darwin-host (${{ matrix.mode }})",
+                          "conclusion": "skipped"}]
+        self.jobs[1]["conclusion"] = "success"
+        self.note({"darwin-host": 2})
+        self.others[2][1][1]["conclusion"] = "success"
+        self.others[2][1].append({"name": "darwin-host (release)", "conclusion": "success"})
+        reuse, why = self.decide()
+        self.assertTrue(reuse, why)
+        #  The control: a leg it ran is no kept job.
+        self.jobs.append({"name": "darwin-host (release)", "conclusion": "success"})
+        self.assertFalse(self.decide()[0])
+
     def test_a_skipped_job_the_note_does_not_name_is_no_pass(self):
         self.note({})
         self.assertFalse(self.decide()[0])
