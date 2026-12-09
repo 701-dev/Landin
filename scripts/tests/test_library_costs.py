@@ -104,6 +104,23 @@ class Report(unittest.TestCase):
         self.assertIn("Landin built at x86-64-v3 --option=library_kernels=false",
                       library_costs.report([run]))
 
+    def test_names_the_commit_refine_was_built_from(self):
+        run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 3, "runs": 5,
+               "refine": "refine dev (0123abcd, dirty)", "parts": {},
+               "built_from": {"revision": "0123abcd" * 5, "source_digest": "d",
+                              "dirty": True}}
+        self.assertIn("built from %s with edits" % ("0123abcd" * 5),
+                      library_costs.report([run]))
+        run["built_from"] = None
+        self.assertNotIn("built from", library_costs.report([run]))
+
+    def test_records_what_refine_says_it_was_built_from(self):
+        with mock.patch.object(library_costs.refine_revision, "binary_identity",
+                               return_value=("f" * 40, "e" * 64, False)):
+            self.assertEqual(library_costs.built_from("refine"),
+                             {"revision": "f" * 40, "source_digest": "e" * 64,
+                              "dirty": False})
+
     def test_builds_at_the_level_and_options_asked(self):
         seen = {}
 

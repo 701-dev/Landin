@@ -37,8 +37,12 @@ MODULES = tuple('core/'+name for name in
 #  strings/locale's is past it at none/off, where writing any number links
 #  the shortest float writer and the pattern reader unoptimized (D3256).
 #  numeric/pde's, the grid and conjugate gradients at f32, is past it at
-#  none/off alone, 44,948 bytes, as core/args's is (D3923).
-OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex'}
+#  none/off alone, 44,948 bytes, as core/args's is (D3923).  numeric/dense's
+#  is past it at none/off alone too, 39,224 bytes, since every step of its
+#  product is core/math's software fma there, which links libgcc's soft
+#  double (D5177).
+OUTSIZED = {'core/args', 'strings/locale', 'numeric/pde', 'strings/regex',
+            'numeric/dense'}
 
 
 def imports(program):

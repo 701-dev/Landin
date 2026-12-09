@@ -4417,7 +4417,8 @@ package body Landin.IR is
       Op    : Lane_Operation;
       Left  : Value_Id;
       Right : Value_Id;
-      Site  : Landin.Provenance.Origin) return Value_Id
+      Site  : Landin.Provenance.Origin;
+      Third : Value_Id := No_Value) return Value_Id
    is
       From : constant Instruction := Held (Into, Item, Left);
       Made : Instruction :=
@@ -4430,10 +4431,14 @@ package body Landin.IR is
                      others    => <>);
    begin
       Made.First_Arg := Natural (Into.Operands.Length);
-      Made.Args := (if Right = No_Value then 1 else 2);
+      Made.Args :=
+        (if Right = No_Value then 1 elsif Third = No_Value then 2 else 3);
       Into.Operands.Append (Left);
       if Right /= No_Value then
          Into.Operands.Append (Right);
+      end if;
+      if Third /= No_Value then
+         Into.Operands.Append (Third);
       end if;
       return Append (Into, Item, Made);
    end Emit_Lanewise;

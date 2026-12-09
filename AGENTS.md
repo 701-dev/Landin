@@ -65,7 +65,7 @@ python3 scripts/item.py resume ITEM
 
 Choose the exact suites, cases and fixtures for the change, combining the
 selectors in one invocation; `--base=REV` prints those the gate's lane
-table gives for the change since REV, and `--run` runs them. A filtered run is visibly `FILTERED` and is
+table and what the tests read give for the change since REV, and `--run` runs them. A filtered run is visibly `FILTERED` and is
 not complete-suite evidence. The [command reference](docs/process.md#command-reference)
 holds clean builds, generation, release/scaling, cross-target and Mac
 examples, site rendering and flake builds. Toolchain pins and the warning

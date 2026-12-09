@@ -1457,9 +1457,17 @@ package body Landin.Backend.X86_64.Allocation is
                end if;
                --  No operand but the left one is read from the register:
                --  selection computes into it after moving the left one in.
+               --  D5176: a lanewise fused multiply-add reads any of its
+               --  operands there, its addend the sum it adds to.
                for Which in 2 .. Landin.IR.Operand_Count
                  (Of_Unit, Item, Landin.IR.Value_Id (Value))
                loop
+                  exit when Landin.IR.Op_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Value))
+                      = Landin.IR.Lanewise
+                    and then Landin.IR.Lane_Op_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Value))
+                      = Landin.IR.Fused_Multiply_Add;
                   declare
                      Other : Location renames Result.Value
                        (Positive (Landin.IR.Nth_Operand

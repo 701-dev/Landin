@@ -404,6 +404,7 @@ package body Landin.IR.Verifier is
                    (if Lane in Landin.Types.Float_Name
                     then Lane_Op_Of (Of_Unit, Id, V)
                       in Add | Subtract | Multiply | Divide | Negation
+                       | Fused_Multiply_Add
                     else Lane_Op_Of (Of_Unit, Id, V)
                       in Wrapping_Add | Wrapping_Subtract
                        | Wrapping_Multiply | Bitwise_And | Bitwise_Xor
@@ -7573,7 +7574,10 @@ package body Landin.IR.Verifier is
                                  when Lanewise =>
                                     (if Lane_Op_Of (Of_Unit, Id, V)
                                           in Negation | Complement
-                                     then 1 else 2),
+                                     then 1
+                                     elsif Lane_Op_Of (Of_Unit, Id, V)
+                                       = Fused_Multiply_Add
+                                     then 3 else 2),
                                  when others => Wanted (Op));
                         begin
                            if Code.Args < Expect

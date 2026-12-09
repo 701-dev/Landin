@@ -112,7 +112,9 @@ mean: pidigits 0.92 and fasta 0.97, the rest within 2 per cent either
 way. Each default image is about 4 KB larger, the entry's level check and
 its text. Against the table above, measured at `994044ea4`, k-nucleotide
 went from 8.29 to 3.07 times C's time and binary-trees from 0.72 to 0.51
-by the items between, at both levels alike.
+by the items between, at both levels alike. The run is kept with
+[its report](../compiler/tests/measure/benchmarks-runs/2026-12-08-x86-64/report.md),
+its Landin labelled `default` and `baseline`.
 
 ### arm64
 

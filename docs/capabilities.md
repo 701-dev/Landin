@@ -285,7 +285,9 @@ what each selects.
   bytes in a NEON V register, never held across a call (D4720). Such an
   array read or written whole through an address, `core/mem`'s
   `load_each` and `store_each` among them, moves as one vector (D4980,
-  D4982). Every other target keeps the loop.
+  D4982), and `compiler.fused_multiply_add` of three such arrays, from
+  `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). Every
+  other target keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a
@@ -1071,7 +1073,9 @@ module, and no `core` module is in an import cycle or reaches half of
   where there is one (D2551, D2552), as `compiler.square_root` and
   `compiler.fused_multiply_add`, each of which a backend selects as one
   instruction and which `speed` copies into a loop that calls `math.sqrt`
-  or `math.fma` on a hosted target (D3195-D3197, D5140).
+  or `math.fma` on a hosted target (D3195-D3197, D5140). `fma_each`
+  fuses whole arrays, one vector instruction from `x86-64-v3` and on
+  arm64 and an exact emulation in SSE2 below `x86-64-v3` (D5174, D5175).
   The `f32` sine, cosine and tangent reduce their argument in integers
   and evaluate in `f32`, so an `f32` program links no double soft float
   through them (D4155). Each routine's error is stated and
@@ -1234,16 +1238,19 @@ buffer, as `core`'s is.
   (D2702). The reference BLAS's test programs, translated, hold every test
   ratio under their threshold of 16 at both widths on every hosted target
   and on the Cortex-M7 and Xtensa emulators; past 32 KiB, they are image
-  limits on Cortex-M0 and RV32. Where refine holds an array in a vector
-  register, the product's kernel keeps its sums in eight of them, two
-  arrays of rows by four columns, `[2]f64` and `[4]f32` at x86-64's
-  baseline and on arm64, `[4]f64` and `[8]f32` at `x86-64-v3`, each sum
-  added in the scalar kernel's order, so the product's bits are the same
-  on every target; every other target, and `--option=library_kernels=false`,
-  runs the scalar 4 by 2 kernel (D4980, D4981). The `f64` product at
-  n=1000 takes 3.2 times OpenBLAS's time on one x86-64 core at the
-  baseline, 1.6 times at `x86-64-v3`, and 2.4 times on an arm64 core
-  (D2703, D4981).
+  limits on Cortex-M0 and RV32. Every step of the product is a fused
+  multiply-add, and its depth is cut the same way by every kernel, so
+  the product's bits are the same on every target, at every level and
+  with the vector kernels off (D5177). Where refine holds an array in a
+  vector register, the kernel keeps its sums in them: twelve, two arrays
+  of rows by six columns of `[4]f64` or `[8]f32`, at `x86-64-v3`, and
+  eight, two by four of `[2]f64` or `[4]f32`, on arm64 and at x86-64's
+  baseline, where `fma_each` is emulated exactly and slowly; every other
+  target, and `--option=library_kernels=false`, runs the scalar 4 by 2
+  kernel (D4980, D4981, D5177). The `f64` product at n=1000 takes 2.1
+  times OpenBLAS's time on an arm64 core, 1.4 times on an x86-64 core at
+  `x86-64-v3`, and over a hundred times at x86-64's baseline (D2703,
+  D4981, D5177).
   On the products stand LAPACK's linear equations and least squares,
   blocked over the matrix product (D3455, D3458): LU with partial
   pivoting, Cholesky, the symmetric indefinite LDLᵀ with Bunch and

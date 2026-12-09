@@ -448,7 +448,10 @@ than refine's default, and `--option NAME=VALUE` overrides a build option
 for them, `library_kernels=false` for the library's ordinary code without
 the forms it writes for the level (D4980); both are recorded in the run's
 `results.json` and named in its report, so a level's gain is measured as
-the baseline's is. The references are msun's routines as
+the baseline's is. The run also records the commit, dirtiness and source
+digest the refine it timed was built from (`refine version --json`), and
+its report names the commit, since `--version`'s short revision is not one
+a reader can find. The references are msun's routines as
 openlibm packages them, GMP, OpenBLAS with its LAPACK, FFTW, RE2, PCRE2,
 ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,

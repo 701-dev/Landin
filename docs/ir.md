@@ -445,7 +445,9 @@ operand, a
 `Lanewise` applies one scalar operation to every lane, and a `Store`
 writes the whole answer back. Each of these carries its lane count and
 lane type. A lanewise operation is a float add, subtract, multiply, divide
-or negation, or a wrapping add, subtract or multiply of integers, a
+or negation, a float fused multiply-add of three operands, which
+`compiler.fused_multiply_add` of three arrays makes where the level has
+the instruction (D5174), or a wrapping add, subtract or multiply of integers, a
 multiply only of lanes the level multiplies
 (`Landin.Targets.Levels.Multiplies_Lanes`); a checked integer operation
 keeps D209's loop, and so does every array whose size fills no vector
@@ -695,6 +697,10 @@ the slot's own location, a register where allocation holds one (D4701,
 D4702). A load of a temporary that lowering filled from such a slot earlier
 in the block, with neither stored since, reads that slot instead (D4709):
 `sum += f(i)` keeps `sum` and `i` in temporaries across its call.
+A parameter the routine reads as a whole vector is read in place only in
+a whole array slot of the caller's, which the copy then reads as a vector
+slot too, and has no alias, which would keep the slot in its frame cell
+for the debugger (D5176).
 A routine that writes nothing but its own frame reads any storage its
 call was handed where it is, through an address slot: an `inout`
 parameter's storage, a field of it or of a frame slot, or what an

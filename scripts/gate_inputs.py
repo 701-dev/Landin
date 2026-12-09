@@ -43,8 +43,9 @@ An identical candidate tree may also reuse a recent full successful push
 run from a branch of this repository. This comparison includes ALL files,
 modes, workflow definitions and tool pins, without explanatory exclusions.
 A run that itself reused a pass skipped its lanes, so neither rule ever
-takes it as a full pass.  Manual dispatch always runs the lanes.  Anything
-uncertain runs every lane.
+takes it as a full pass.  A run that kept jobs across a fix push (D4318) is
+one when each kept job passed in the run it was kept from (`with_kept`).
+Manual dispatch always runs the lanes.  Anything uncertain runs every lane.
 
 A release's flake-hash commit moves flake.nix's `releaseVersion` and
 `releaseHashes` to the archives the release published, values no lane but
@@ -94,6 +95,8 @@ cannot ask has no pass to point at.
     legs WORKFLOW DIR               print legs-reuse, legs-run and legs-from:
                                     whether a passed run's legs stand in for
                                     this run's, by DIR's board identity
+    (`would_reuse`, from scripts/item.py: what the gate will decide for
+    this clone's HEAD, asked before it is pushed)
     verdict [--evidence DIR] [--always JOB ...]
                                     judge the `needs` context in $NEEDS
     moves DIR ...                   annotate the figures DIR's moves.json
@@ -107,7 +110,9 @@ skipped.  On a board-scope event a skipped, cancelled or failed board job
 fails the gate: missing physical evidence is not a pass.  One pass stands
 in for it (D1647): main's push takes the boards of a passed run of a
 board-scope event on the identical tree, or on a base the explanatory
-rule above accepts, under a week old, every board job run and passed.
+rule above accepts, or that differs besides only in the size and
+instruction baselines, which no board reads, under a week old, every board
+job run and passed.
 The daily schedule takes its boards and timing from a passed schedule run
 of the same commit under a week old, so an unmoved main is not run again
 until the week ends (D2775).  A dispatch's timing jobs are left out when a
@@ -389,7 +394,16 @@ def complete(listing):
     return jobs if listing.get("total_count") == len(jobs) else None
 
 
-def full_run(run, listing, required, now):
+def passed_every(jobs, required):
+    """Whether each of REQUIRED is in JOBS once, and passed."""
+    for name in required:
+        found = [job for job in jobs if job["name"] == name]
+        if len(found) != 1 or found[0].get("conclusion") != "success":
+            return False
+    return True
+
+
+def full_run(run, listing, required, now, api=None):
     """Whether RUN, with its job LISTING, ran every REQUIRED job and passed.
 
     RUN is a push to any branch of this repository, main or another.
@@ -397,18 +411,90 @@ def full_run(run, listing, required, now):
     that never ran is missing rather than covered by its sibling.  A
     listing shorter than its total is not read as complete.  A run that
     itself reused a pass skipped its lanes, so it is not one: a reuse
-    always points at a run that did the work.
+    always points at a run that did the work.  A run that kept jobs across
+    a fix push (D4318) is one when, read through API, each job it kept
+    passed in the run it was kept from (`with_kept`): its aggregate held
+    it to that run's result, and a batch takes it as its evidence.
     """
     if not recent_push(run, now) or run.get("conclusion") != "success":
         return False
     jobs = complete(listing)
     if jobs is None:
         return False
-    for name in required:
-        found = [job for job in jobs if job["name"] == name]
-        if len(found) != 1 or found[0].get("conclusion") != "success":
-            return False
-    return True
+    if passed_every(jobs, required):
+        return True
+    if api is None:
+        return False
+    whole = with_kept(api, run, listing)
+    return whole is not None and passed_every(whole["jobs"], required)
+
+
+def kept_note(api, listing):
+    """{job: run id} the `kept jobs` annotation of LISTING's `inputs` job
+    names, {} when it kept none, or None when the note cannot be read."""
+    for job in listing.get("jobs", []):
+        if job.get("name") != "inputs" or "id" not in job:
+            continue
+        for note in api("check-runs/%d/annotations?per_page=50" % job["id"]):
+            if note.get("title") != KEPT_TITLE:
+                continue
+            try:
+                found = json.loads(note.get("message", ""))["jobs"]
+            except (ValueError, KeyError, TypeError):
+                return None
+            return found if isinstance(found, dict) else None
+    return {}
+
+
+def started(run):
+    return datetime.fromisoformat(run["run_started_at"].replace("Z", "+00:00"))
+
+
+def with_kept(api, run, listing, table_units=None):
+    """LISTING with each job RUN kept (D4318) read from the run it was kept
+    from, or None when RUN kept none or one of them does not hold.
+
+    The `inputs` job's `kept jobs` annotation names each kept job and its
+    run.  That run must be a push to RUN's branch, an ancestor of RUN's
+    commit, started before RUN and under MAX_AGE before it; in RUN every
+    leg of the job is skipped, and in that run's complete listing it ran
+    and every leg passed.  Those legs then stand in RUN's listing for the
+    skipped ones.  That nothing the job's lanes read changed between the
+    two commits is the judgement RUN's own keep step made and its
+    aggregate passed; this reads only what GitHub recorded.
+    """
+    kept = kept_note(api, listing)
+    if not kept:
+        return None
+    if table_units is None:
+        table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
+    jobs = list(complete(listing) or [])
+    for name, source_id in sorted(kept.items()):
+        unit = table_units.get(name)
+        if unit is None or unit["always"] or name in NEVER_KEPT:
+            return None
+        #  A kept matrix job is listed once, skipped, under its unexpanded
+        #  name (`compiler-${{ matrix.shard }}`), so its legs' own names are
+        #  absent; a leg of it listed must have been skipped.
+        own = [job for job in jobs if job["name"] in unit["names"]]
+        if any(job.get("conclusion") != "skipped" for job in own):
+            return None
+        try:
+            source = api("actions/runs/%d" % int(source_id))
+        except (TypeError, ValueError):
+            return None
+        if source.get("event") != "push" or source.get("id") == run.get("id") \
+                or source.get("head_branch") != run.get("head_branch") \
+                or not timedelta(0) <= started(run) - started(source) <= MAX_AGE:
+            return None
+        compared = api("compare/%s...%s" % (source["head_sha"], run["head_sha"]))
+        if compared.get("status") not in ("ahead", "identical"):
+            return None
+        legs = ran_legs(unit, {"jobs": complete(run_jobs(api, source["id"])) or []})
+        if not legs or any(leg.get("conclusion") != "success" for leg in legs):
+            return None
+        jobs = [job for job in jobs if job["name"] not in unit["names"]] + legs
+    return {"total_count": len(jobs), "jobs": jobs}
 
 
 class Unrecorded(Exception):
@@ -450,7 +536,7 @@ def decide_candidate(event_name, event, api, key_of, checked_out,
         if key_of(run["head_sha"]) != here:
             continue
         listing = run_jobs(api, run["id"])
-        if full_run(run, listing, required, now):
+        if full_run(run, listing, required, now, api):
             moves = moves_of(run, listing)
             if moves and main_push(event_name, event):
                 raise Unrecorded(
@@ -466,12 +552,14 @@ def decide_candidate(event_name, event, api, key_of, checked_out,
     return False, "no recent full push run has the identical candidate tree", {}
 
 
-def undeclared(compared, declarations=(DECLARATION,)):
+def undeclared(compared, declarations=(DECLARATION,), recognised=None):
     """The commits in a comparison that do not declare, or why it is unusable.
 
     The base must be an ancestor of the tip: a base off the tip's history
     would carry changes the tip does not, which no listing here shows.
-    A commit declares when one of DECLARATIONS is a line of its message.
+    A commit declares when one of DECLARATIONS is a line of its message,
+    or, with RECOGNISED, when RECOGNISED(sha) finds it explanatory by what
+    it changes.
     """
     if compared.get("status") not in ("ahead", "identical"):
         return ["the base is not an ancestor (%s)" % compared.get("status")]
@@ -480,7 +568,30 @@ def undeclared(compared, declarations=(DECLARATION,)):
         return ["the comparison has more commits than it lists"]
     return [commit["sha"][:12] for commit in commits
             if not any(declared.search(commit["commit"]["message"])
-                       for declared in declarations)]
+                       for declared in declarations)
+            and not (recognised and recognised(commit["sha"]))]
+
+
+#  GitHub lists at most this many of a commit's files; a commit with as
+#  many may have more, so it is not read as changing only some.
+COMMIT_FILES = 300
+
+
+def records_only(api):
+    """RECOGNISED for `undeclared`: whether a commit changes nothing but
+    the size and instruction baselines, read from GitHub's record of it.
+
+    Such a commit is the figures recording `measure.py record --from-run`
+    makes, and needs no declaration where its baselines are held to a
+    run's figures entry by entry (`figures_record`) or are read by nothing
+    the reused evidence covers (the boards and the hosts' manifests): its
+    bytes are checked, which says more than a declaration."""
+    def recognised(sha):
+        files = api("commits/%s" % sha).get("files")
+        return bool(files) and len(files) < COMMIT_FILES and all(
+            MEASURED_BASELINES.fullmatch(found.get("filename", ""))
+            and found.get("status") in ("modified", "added") for found in files)
+    return recognised
 
 
 def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
@@ -509,7 +620,7 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
     reasons = []
     for run in runs.get("workflow_runs", []):
         listing = run_jobs(api, run["id"])
-        if not full_run(run, listing, required, now):
+        if not full_run(run, listing, required, now, api):
             continue
         base = run["head_sha"]
         moves = moves_of(run, listing)
@@ -521,8 +632,11 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
                 reasons.append("%s: more than the explanatory files differ"
                                % base[:12])
                 continue
+            #  The baselines are held to the run's figures below, so a
+            #  commit recording them alone needs no declaration.
             missing = [problem for tip in tips
-                       for problem in undeclared(api("compare/%s...%s" % (base, tip)))]
+                       for problem in undeclared(api("compare/%s...%s" % (base, tip)),
+                                                 recognised=records_only(api))]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
                 continue
@@ -572,7 +686,7 @@ def decide_release(event_name, event, api, release_key_of, checked_out,
         if release_key_of(base) != here:
             continue
         listing = run_jobs(api, run["id"])
-        if not full_run(run, listing, required, now):
+        if not full_run(run, listing, required, now, api):
             continue
         if moves_of(run, listing):
             reasons.append("%s: it reported figures no baseline records" % base[:12])
@@ -737,13 +851,48 @@ def recent_run(run, now):
 
 def board_runs(api, workflow):
     """This repository's successful runs of WORKFLOW on a board-scope
-    event, newest first: dispatches, main's pushes and the schedule."""
+    event, newest first: dispatches, main's pushes and the schedule; and
+    its failed dispatches, which `timing_alone` may still let stand."""
     runs = []
-    for query in ("event=workflow_dispatch", "event=push&branch=main",
-                  "event=schedule"):
-        runs += api("actions/workflows/%s/runs?%s&status=success&per_page=30"
+    for query in ("event=workflow_dispatch&status=success",
+                  "event=push&branch=main&status=success",
+                  "event=schedule&status=success",
+                  "event=workflow_dispatch&status=failure"):
+        runs += api("actions/workflows/%s/runs?%s&per_page=30"
                     % (workflow, query)).get("workflow_runs", [])
     return sorted(runs, key=lambda run: run["run_started_at"], reverse=True)
+
+
+#  The aggregate's step that fails when a job before it did.  A failure in
+#  any other of its steps, the boards' cycles comparison among them, is no
+#  timing failure.
+VERDICT_STEP = "Every job succeeded"
+
+
+def timing_alone(listing):
+    """Whether a failed run's LISTING failed in its timing alone: every job
+    that did not pass or skip is a `measure-time` leg, one at least, or the
+    aggregate, whose only failed step is its verdict on the jobs.  Main's
+    push times nothing, so such a run's board legs and hosts' agreement are
+    what main's own boards would show; whether its timing is
+    acceptable is promotion's question."""
+    jobs = complete(listing)
+    if jobs is None:
+        return False
+    failed = [job for job in jobs
+              if job.get("conclusion") not in ("success", "skipped")]
+    if not any(job["name"] in TIMING_LEGS for job in failed):
+        return False
+    for job in failed:
+        if job["name"] in TIMING_LEGS and job.get("conclusion") == "failure":
+            continue
+        if job["name"] != "gate":
+            return False
+        steps = [step.get("name", "") for step in job.get("steps") or []
+                 if step.get("conclusion") not in ("success", "skipped")]
+        if not steps or any(not name.startswith(VERDICT_STEP) for name in steps):
+            return False
+    return True
 
 
 def cycles_recorded(read, figures, moved):
@@ -787,12 +936,13 @@ def boards_recording(run):
 
 def decide_boards(event_name, event, api, key_of, candidate_key_of,
                   checked_out, workflow, now, moves_of=no_moves, recording=None,
-                  release_key_of=None):
+                  release_key_of=None, measured_key_of=None):
     """(reuse, reason, url): whether main's push may take its boards from
     a passed board run (D1647).
 
     The run is one of this repository's, on a board-scope event, under a
-    week old, successful, with board-bundles and every leg run and passed
+    week old, successful, or a dispatch failed in its timing alone
+    (`timing_alone`), with board-bundles and every leg run and passed
     in a complete listing; a run that itself reused boards skipped them and
     is never one.  Its commit is the identical tree (every file, mode and
     path), or the software-reuse rule's explanatory base: the same key, an
@@ -800,8 +950,14 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
     or a release's flake-hash base (D4339): the same key less flake.nix's
     release pins (RELEASE_KEY_OF), every commit since it saying
     `Gate: release hashes` or `Gate: explanatory`; no board reads those
-    pins.  In it the three hosts' determinism manifests ran and agreed
-    (D4178).
+    pins; or a base whose tree differs from this one also in the size and
+    instruction baselines (MEASURED_KEY_OF), which no board leg, bundle or
+    determinism manifest reads, every commit since it declared or
+    changing those baselines alone (`records_only`).  The software lanes'
+    reuse holds those baselines to the figures of the pass it takes
+    (D2854), so the batch's figures recording leaves main's push its
+    boards and the hosts' agreement rather than running both again.  In
+    the run the three hosts' determinism manifests ran and agreed (D4178).
     """
     if event_name != "push" or event.get("ref") != "refs/heads/main":
         return False, "only main's push takes a boards pass", ""
@@ -814,25 +970,35 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
         board_scope = run.get("event") in ("workflow_dispatch", "schedule") or (
             run.get("event") == "push" and run.get("head_branch") == "main")
         if not board_scope or not recent_run(run, now) \
-                or run.get("conclusion") != "success":
+                or run.get("conclusion") not in ("success", "failure") \
+                or run.get("conclusion") == "failure" \
+                and run.get("event") != "workflow_dispatch":
             continue
         base = run["head_sha"]
         if candidate_key_of(base) != whole:
+            recognised = None
             if key_of(base) == here:
                 declarations = (DECLARATION,)
             elif release_key_of is not None \
                     and release_key_of(base) == release_key_of("HEAD"):
                 declarations = (DECLARATION, RELEASE_DECLARATION)
+            elif measured_key_of is not None \
+                    and measured_key_of(base) == measured_key_of("HEAD"):
+                declarations, recognised = (DECLARATION,), records_only(api)
             else:
                 reasons.append("%s: the tree differs" % base[:12])
                 continue
             missing = [problem for tip in tips
                        for problem in undeclared(api("compare/%s...%s" % (base, tip)),
-                                                 declarations)]
+                                                 declarations, recognised)]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
                 continue
         listing = run_jobs(api, run["id"])
+        if run["conclusion"] == "failure" and not timing_alone(listing):
+            reasons.append("%s: run %s failed in more than its timing"
+                           % (base[:12], run["id"]))
+            continue
         if not passed_jobs(listing, board_jobs()):
             reasons.append("%s: run %s did not run and pass every board job"
                            % (base[:12], run["id"]))
@@ -1020,6 +1186,10 @@ def decide_legs(event_name, ref, own_run, identity, api, workflow, now):
                 or not recent_run(run, now) or run.get("conclusion") != "success":
             continue
         listing = run_jobs(api, run["id"])
+        if run["conclusion"] == "failure" and not timing_alone(listing):
+            reasons.append("%s: run %s failed in more than its timing"
+                           % (base[:12], run["id"]))
+            continue
         if not passed_jobs(listing, board_jobs()):
             reasons.append("run %s did not run and pass every board job" % run["id"])
             continue
@@ -1365,8 +1535,12 @@ def prefetch(revs):
 
 def fetched_key(rev, content_free=CONTENT_FREE, measured=False, release=False):
     if rev not in FETCHED:
-        subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
-                        "origin", rev], check=True)
+        #  A commit already here, as in a local clone asking before a
+        #  push (`would_reuse`), is not fetched again.
+        if subprocess.run(["git", "cat-file", "-e", rev + "^{commit}"],
+                          capture_output=True).returncode:
+            subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
+                            "origin", rev], check=True)
         FETCHED.add(rev)
     return key(rev, content_free=content_free, measured=measured, release=release)
 
@@ -1385,8 +1559,16 @@ def run_figures(run_id, patterns=("measure-size-*", "measure-instructions-*")):
     import tempfile
     where = Path(tempfile.mkdtemp(prefix="gate-figures-"))
     for pattern in patterns:
-        subprocess.run(["gh", "run", "download", str(run_id), "--pattern", pattern,
-                        "--dir", str(where)], check=True, capture_output=True)
+        #  A measuring job the run kept (D4318) left no artifact in it, so a
+        #  pattern may match nothing; `figures_record` then refuses a
+        #  changed baseline the run did not measure.  Any other failure
+        #  raises, and every lane runs.
+        got = subprocess.run(["gh", "run", "download", str(run_id), "--pattern",
+                              pattern, "--dir", str(where)], capture_output=True,
+                             text=True)
+        if got.returncode and "no artifact matches" not in got.stderr:
+            raise subprocess.CalledProcessError(got.returncode, got.args,
+                                                got.stdout, got.stderr)
     figures, moved = [], {}
     for path in sorted(where.rglob("*.json")):
         found = json.loads(path.read_text(encoding="utf-8"))
@@ -1416,8 +1598,114 @@ def fetched_release_key(rev):
     return fetched_key(rev, release=True)
 
 
+def fetched_measured_key(rev):
+    return fetched_key(rev, measured=True)
+
+
 def fetched_candidate_key(rev):
     return fetched_key(rev, content_free=())
+
+
+# --------------------------------------------- asked before a push
+
+def github_cli(path):
+    """GitHub's answer for PATH through `gh api`, in this clone's repository."""
+    if path not in ANSWERS:
+        got = subprocess.run(["gh", "api", "repos/{owner}/{repo}/" + path],
+                             capture_output=True, text=True)
+        if got.returncode:
+            raise Unanswered("GET %s: %s" % (path, (got.stderr.strip().splitlines()
+                                                    or ["no answer"])[-1]))
+        ANSWERS[path] = json.loads(got.stdout)
+    return ANSWERS[path]
+
+
+def ancestor(older, newer="HEAD"):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", older, newer],
+                          capture_output=True).returncode == 0
+
+
+def known(rev):
+    return subprocess.run(["git", "cat-file", "-e", rev + "^{commit}"],
+                          capture_output=True).returncode == 0
+
+
+def local_api(api):
+    """API, with what GitHub cannot answer of a commit not yet pushed read
+    from this clone instead: a comparison ending at it and a commit's
+    files.  A run listing keeps only the runs whose commits are this
+    clone's HEAD's ancestors, the only ones a reuse can take, so their
+    jobs are not read for nothing."""
+    def answer(path):
+        found = re.fullmatch(r"compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})", path)
+        if found:
+            older, newer = found.groups()
+            if older == newer:
+                return {"status": "identical", "total_commits": 0, "commits": []}
+            if not (known(older) and ancestor(older, newer)):
+                return {"status": "diverged", "total_commits": 0, "commits": []}
+            log = subprocess.run(["git", "log", "--format=%H%x00%B%x01", "--reverse",
+                                  "%s..%s" % (older, newer)], check=True,
+                                 capture_output=True, text=True).stdout
+            commits = [{"sha": sha, "commit": {"message": body}}
+                       for sha, body in (record.strip("\n").split("\0", 1)
+                                         for record in log.split("\x01")
+                                         if record.strip())]
+            return {"status": "ahead", "total_commits": len(commits),
+                    "commits": commits}
+        found = re.fullmatch(r"commits/([0-9a-f]{40})", path)
+        if found and known(found[1]):
+            rows = subprocess.run(["git", "diff-tree", "--no-commit-id", "-r",
+                                   "--no-renames", "--name-status", found[1]],
+                                  check=True, capture_output=True,
+                                  text=True).stdout.splitlines()
+            status = {"M": "modified", "A": "added", "D": "removed"}
+            return {"files": [{"filename": row.split("\t", 1)[1],
+                               "status": status.get(row[:1], row[:1])}
+                              for row in rows if "\t" in row]}
+        got = api(path)
+        if path.startswith("actions/workflows/") and "/runs?" in path:
+            got = dict(got, workflow_runs=[
+                run for run in got.get("workflow_runs", [])
+                if known(run["head_sha"]) and ancestor(run["head_sha"])])
+        return got
+    return answer
+
+
+def would_reuse(branch, workflow="gate.yml", api=github_cli, now=None):
+    """What the gate will decide for this clone's HEAD, asked before it is
+    pushed: [(event, reuse, why)] for BRANCH's push of it, main's push of
+    it, and main's boards.  The deciders are the gate's own, read through
+    `local_api`; GitHub's runs are what they are now."""
+    now = now or datetime.now(timezone.utc)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], check=True,
+                          capture_output=True, text=True).stdout.strip()
+    checked_out = (head, checkout()[1])
+    required = reuse_jobs(Path(".github/workflows", workflow).read_text(encoding="utf-8"))
+    asked = local_api(api)
+    moves_of = lambda run, listing: reported_moves(asked, listing)  # noqa: E731
+    out = []
+    for ref in dict.fromkeys((branch, "main")):
+        event = {"ref": "refs/heads/" + ref, "after": head}
+        try:
+            reuse, why, _ = decide_candidate("push", event, asked, fetched_candidate_key,
+                                             checked_out, workflow, required, now,
+                                             moves_of)
+            if not reuse:
+                reuse, why = decide("push", event, asked, fetched_key, checked_out,
+                                    workflow, required, now, moves_of, recording)
+        except Unrecorded as error:
+            reuse, why = False, str(error)
+        out.append(("%s's push" % ref, reuse, why))
+    try:
+        reuse, why, _ = decide_boards(
+            "push", {"ref": "refs/heads/main", "after": head}, asked, fetched_key,
+            fetched_candidate_key, checked_out, workflow, now, moves_of,
+            boards_recording, fetched_release_key, fetched_measured_key)
+    except Unrecorded as error:
+        reuse, why = False, str(error)
+    out.append(("main's boards", reuse, why))
+    return out
 
 
 def scope(event_name, ref, repository_id, event):
@@ -1935,7 +2223,8 @@ def main(argv):
                     name, event, github, fetched_key, fetched_candidate_key,
                     checkout(), argv[1], now,
                     lambda run, listing: reported_moves(github, listing),
-                    boards_recording, fetched_release_key)),
+                    boards_recording, fetched_release_key,
+                    fetched_measured_key)),
                 ("timing", found["timing_reusable"], schedule_unmoved
                  if name == "schedule" else lambda: decide_timing(
                     name, os.environ.get("GITHUB_REF_NAME", ""), checkout()[0],

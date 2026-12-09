@@ -218,7 +218,9 @@ end folded_place
 --  The inner reader over `bytes` in state `state`.
 rebuilt: (bytes: []u8, state: inner_state) -> (r: reader from bytes) =
     r = (bytes: bytes, parts: canonical_part, at: state.at, run: state.run,
-         ends: state.ends, pass: state.pass, marks: state.marks)
+         ends: state.ends, pass: state.pass, marks: state.marks, value: 0,
+         class: 0, count: 0, after: 0)
+    load(r)
 end rebuilt
 
 --  The state of the inner reader `r`.
@@ -322,7 +324,8 @@ folded_enter: (bytes: []u8, inout r: folded_reader) -> none =
     r.at = folded_first_of(bytes, r, r.run, least)
 end folded_enter
 
---  As `first_of` does for `reader`.
+--  The first place at or after `start` in the run whose scalar has class
+--  `class`, or the run's end, as `seek` finds it for `reader`.
 folded_first_of: (bytes: []u8, r: folded_reader, start: folded_place,
                   class: u8) -> (found: folded_place) =
     found = start

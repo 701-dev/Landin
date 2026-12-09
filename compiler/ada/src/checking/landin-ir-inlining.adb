@@ -1312,7 +1312,33 @@ package body Landin.IR.Inlining is
          --  (D4542): nothing the copy does can write what it reads.
          function Read_There (Call : Value_Id; A : Positive)
             return Slot_Id;
+         function Read_Anywhere (Call : Value_Id; A : Positive)
+            return Slot_Id;
+
+         --  D5176: a parameter D4560's vector operations read whole is
+         --  read in place only in a whole array slot of the caller's,
+         --  which the copy then reads as a vector slot too; through an
+         --  address it is copied, as a vector is never read through one.
          function Read_There (Call : Value_Id; A : Positive)
+            return Slot_Id
+         is
+            Code : constant Instruction := Code_At (Caller, Call);
+            Parameter : constant Slot_Id := Into.Parameters.Element
+              (Held (Code.Named).Parameters.First + A);
+            There : constant Slot_Id := Read_Anywhere (Call, A);
+         begin
+            if There /= No_Slot
+              and then Slot_Record_Of (Code.Named, Parameter).Vector
+              and then (Slot_Record_Of (Caller, There).Addressed
+                        or else not Slot_Record_Of (Caller, There)
+                          .Array_Shape)
+            then
+               return No_Slot;
+            end if;
+            return There;
+         end Read_There;
+
+         function Read_Anywhere (Call : Value_Id; A : Positive)
             return Slot_Id
          is
             Code : constant Instruction := Code_At (Caller, Call);
@@ -1390,7 +1416,7 @@ package body Landin.IR.Inlining is
                   else Producer.Slot);
             end if;
             return No_Slot;
-         end Read_There;
+         end Read_Anywhere;
 
          --  D4542: a by-value struct the routine only reads, when the
          --  routine writes nothing but its own frame and the call was handed
@@ -1870,6 +1896,20 @@ package body Landin.IR.Inlining is
                     (Positive (Into.Parameters.Element
                        (Body_Of.Parameters.First + A)),
                      Read_There (Call, A));
+                  if Slot_Record_Of
+                       (Callee,
+                        Into.Parameters.Element
+                          (Body_Of.Parameters.First + A)).Vector
+                  then
+                     declare
+                        Where : constant Positive :=
+                          Now.Slots.First + Positive (Read_There (Call, A));
+                        Marked : Slot_Record := New_Slots.Element (Where);
+                     begin
+                        Marked.Vector := True;
+                        New_Slots.Replace_Element (Where, Marked);
+                     end;
+                  end if;
                elsif Field_There (Call, A) then
                   Fields.Replace_Element
                     (Positive (Into.Parameters.Element
@@ -1914,10 +1954,15 @@ package body Landin.IR.Inlining is
             end loop;
             --  A carrier's storage is not known to be initialized where the
             --  debugger stops, so a parameter read through one has no alias;
-            --  nor has one no source names, a made thunk's.
+            --  nor has one no source names, a made thunk's.  D5176: nor has
+            --  a vector parameter read in its caller's slot, which an alias
+            --  would keep in its frame cell for the debugger, where the
+            --  backend would otherwise hold it in a register.
             for S in 1 .. Body_Of.Slots.Count loop
                if In_Place.Element (S) /= No_Slot
                  and then not Through (Slot_Id (S))
+                 and then not Into.Slots.Element
+                   (Body_Of.Slots.First + S).Vector
                  and then Into.Slots.Element (Body_Of.Slots.First + S)
                    .Declaration /= No_Declaration
                then
