@@ -24,9 +24,9 @@ The `@font-face` rules are not written here either.  Each family keeps
 its source's own stylesheet, which is what states the weight axis and
 the unicode ranges; this file reads those, rewrites the `src` urls to the
 files beside the pages, and adds `font-display` to a face that came
-without one.  Transcribing thirty unicode ranges into Python would be
-thirty chances to mistype one, and the subsetting is the reason a reader
-of an English page fetches one subset of a family instead of all of it.
+without one.  Transcribing thirty-six unicode ranges into Python
+would be thirty-six chances to mistype one, and the subsetting is the
+reason a reader of an English page fetches one subset of a family instead of all of it.
 
 A stylesheet is read, not trusted.  What it says ends up inside a
 `<style>` element on every page, and the licensed one is fetched at
@@ -47,6 +47,9 @@ maintainer has read, when the foundry's package is replaced.
     python3 fonts.py --fetch BASE DEST
                                 fetch the licensed family from BASE into
                                 the new directory DEST, and verify it
+    python3 fonts.py --fetch BASE DEST --unpinned
+                                the same, checking a replacement package
+                                for form only, so it can be read and pinned
     python3 fonts.py --pin      record the licensed family's digests
 
 Standard library only, like everything else the site build reads.
@@ -69,7 +72,7 @@ VENDOR = HERE / "fonts"
 #  Where the licensed family comes from: the maintainer's object storage,
 #  which holds the one licensed copy the project uses (D1336).  It answers
 #  anyone who has the address, as the pages that serve the faces do.
-LICENSED_SOURCE = "https://fsn1.your-objectstorage.com/landin/fonts"
+LICENSED_SOURCE = "https://fsn1.your-objectstorage.com/landin/fonts-3.001"
 
 #  Where a licensed family is looked for: the variable first, then the
 #  cache directory a bare `--fetch` fills.  pages.yml names a directory
@@ -100,6 +103,33 @@ FAMILIES = (
          fallback=('ui-monospace', 'SFMono-Regular', '"SF Mono"', 'Menlo',
                    'Consolas', '"Liberation Mono"', 'monospace')),
 )
+
+#  The characters a document sets in a family that the family has no
+#  glyph for, each with where it is set and why it stays.  A page sets
+#  each in the stack behind the family, and `check.py` accepts these and
+#  no others: a character that drifts outside the subsets still fails the
+#  check, and one listed here that a subset carries, or that no document
+#  holds any more, fails it too.  MonoLisa 3.001 has none of these in any
+#  of its blocks (its customiser's "All glyphs" package carries none of
+#  them), so no wider package would carry them; they are what the code
+#  face leaves to `ui-monospace` and the rest of its stack.
+UNCARRIED = {
+    "MonoLisaCode": {
+        "\u01c5": "\u01c5, the titlecase digraph examples.md's case "
+                  "mapping prints",
+        "\u01c6": "\u01c6, the lowercase digraph examples.md's case "
+                  "mapping takes",
+        "\u02e2": "\u02e2, the exponent in spec.md's `2\u02e2` of the "
+                  "matrix exponential's scaling",
+        "\u1d40": "\u1d40, a transpose in core/dense's and core/optimize's "
+                  "matrix notation in spec.md, ROADMAP.md and the "
+                  "capabilities inventory",
+        "\u1d62": "\u1d62, a subscript i in spec.md's matrix and vector "
+                  "notation",
+        "\u2c7c": "\u2c7c, a subscript j in spec.md's matrix and vector "
+                  "notation",
+    },
+}
 
 FACE = re.compile(r"@font-face\s*\{(.*?)\}", re.S)
 #  A `/*! ... */` block is the license header a foundry asks to be kept.
@@ -160,7 +190,7 @@ class Face:
         """The `@font-face` rule, on one line, pointing at `prefix`.
 
         One line per face because the block is inlined into every page:
-        as the sources write it, thirty faces are kilobytes a page, for
+        as the sources write it, thirty-six faces are kilobytes a page, for
         whitespace.
         """
         parts = [f"src:url({prefix}{self.name}) format(\"woff2\")"]
@@ -215,19 +245,31 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+#  Set only while `--fetch BASE DEST --unpinned` reads a replacement
+#  package, which by its nature is not the one `licensed.sha256` pins.
+_UNPINNED = False
+
+
 def _hold_to_pins(spec, paths) -> None:
     """Refuse a licensed file that is not the one pinned."""
-    pinned = pins()
+    pinned = None if _UNPINNED else pins()
     if pinned is None or not spec["licensed"]:
         return
     root = licensed_root()
+    #  A copy a fetch made is most often an older package the pins have
+    #  moved on from, which a fetch replaces; say so rather than leave the
+    #  reader to find the command.
+    hint = ""
+    if (root / FETCHED).is_file():
+        hint = (f"; {root} holds an earlier fetch, and python3 "
+                "assets/fonts.py --fetch replaces it with the pinned copy")
     for path in paths:
         relative = path.relative_to(root).as_posix()
         if relative not in pinned:
-            raise ValueError(f"{relative} is not pinned in {PINS.name}")
+            raise ValueError(f"{relative} is not pinned in {PINS.name}{hint}")
         if _digest(path) != pinned[relative]:
             raise ValueError(
-                f"{relative} is not the file {PINS.name} pins")
+                f"{relative} is not the file {PINS.name} pins{hint}")
 
 
 def _read(spec) -> tuple[str, list[Face]]:
@@ -385,11 +427,12 @@ def uncovered(text: str, role: str | None = None) -> set[str]:
     for it renders those characters in a fallback face, or in the last
     resort font, and nothing about the build says so.  This is how the
     build says so.  A family this host does not have covers nothing and
-    is not consulted; `missing()` is what reports that.
+    is not consulted; `missing()` is what reports that.  A character
+    `UNCARRIED` declares for a family is not counted against it.
     """
     spans = {}
     for spec in _present(role):
-        spans[spec["role"]] = [
+        spans[spec["family"]] = [
             pair for face in _read(spec)[1] for pair in face.ranges]
 
     found = set()
@@ -397,7 +440,9 @@ def uncovered(text: str, role: str | None = None) -> set[str]:
         if char in "\n\r\t":
             continue
         point = ord(char)
-        for pairs in spans.values():
+        for family, pairs in spans.items():
+            if char in UNCARRIED.get(family, {}):
+                continue
             if not any(low <= point <= high for low, high in pairs):
                 found.add(char)
                 break
@@ -468,7 +513,8 @@ def _fetch_into(base: str, into: Path) -> None:
             os.environ[LICENSED_VAR] = saved
 
 
-def fetch(base: str, dest: Path, replace: bool = False) -> int:
+def fetch(base: str, dest: Path, replace: bool = False,
+          unpinned: bool = False) -> int:
     """Fetch the licensed families from `base` into `dest`.
 
     The stylesheet is the list of faces, so a subset added at the source
@@ -481,7 +527,12 @@ def fetch(base: str, dest: Path, replace: bool = False) -> int:
     name only once it has been read, so a fetch that fails leaves nothing
     a render would find.  `dest` must not exist unless `replace` is asked
     for, and then only as a directory an earlier fetch made.
+
+    `unpinned` reads what arrived for its form only: it is how a
+    replacement package is brought down to be read and then pinned, since
+    the pins in the checkout are still the old package's.
     """
+    global _UNPINNED
     base = base.rstrip("/")
     if dest.exists() and not replace:
         print(f"fonts: {dest} exists; --fetch BASE DEST wants a new directory")
@@ -499,6 +550,7 @@ def fetch(base: str, dest: Path, replace: bool = False) -> int:
         print(f"fonts: the licensed family was not fetched: {error}")
         return 1
     try:
+        _UNPINNED = unpinned
         _fetch_into(base, staging)
         (staging / FETCHED).write_text(base + "\n", encoding="utf-8")
         if dest.exists():
@@ -515,7 +567,13 @@ def fetch(base: str, dest: Path, replace: bool = False) -> int:
         shutil.rmtree(staging, ignore_errors=True)
         print(f"fonts: the licensed family was not fetched: {error}")
         return 1
-    if pins() is None:
+    finally:
+        _UNPINNED = False
+    if unpinned:
+        print(f"fonts: {dest} was checked for form only; once it has been "
+              f"read, LANDIN_FONTS={dest} python3 assets/fonts.py --pin "
+              "pins it")
+    elif pins() is None:
         #  GitHub Actions shows this line on the run's summary.
         print(f"::warning::the licensed face is not pinned: {PINS.name} "
               "does not exist, so its files are checked for form only. "
@@ -531,6 +589,8 @@ def main(argv) -> int:
         return fetch(LICENSED_SOURCE, licensed_root(), replace=True)
     if argv[:1] == ["--fetch"] and len(argv) == 3:
         return fetch(argv[1], Path(argv[2]))
+    if argv[:1] == ["--fetch"] and len(argv) == 4 and argv[3] == "--unpinned":
+        return fetch(argv[1], Path(argv[2]), unpinned=True)
     if argv and argv != ["--require"]:
         print(__doc__)
         return 2

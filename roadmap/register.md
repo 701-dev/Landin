@@ -201,3 +201,4 @@ Answered:
 - [Q-986 — May a firmware corpus program's 20 seconds grow with the runner's measured slowness, on `main` as on a branch?](questions/Q-986.md)
 - [Q-991 — Which slower timing pairs may `item.py promote` accept on your answer, and how?](questions/Q-991.md)
 - [Q-992 — May the next batch's software gate run while the current batch is in boards or in main's gate?](questions/Q-992.md)
+- [Q-1016 — Should the code face carry the nine characters it now leaves to its fallback stack?](questions/Q-1016.md)

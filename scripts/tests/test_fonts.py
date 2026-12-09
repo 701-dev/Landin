@@ -174,6 +174,43 @@ class Licensed(unittest.TestCase):
         self.assertEqual(status, 1, said)
         self.assertIn("is not the file licensed.sha256 pins", said)
 
+    def test_an_unpinned_fetch_brings_a_replacement_down_to_be_pinned(self):
+        self.family()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fonts.main(["--pin"]), 0)
+        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"the new package")
+        os.environ[fonts.LICENSED_VAR] = str(self.root / "nowhere")
+        dest = self.root / "fetched"
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            status = fonts.main(["--fetch", self.source.as_uri(), str(dest),
+                                 "--unpinned"])
+        self.assertEqual(status, 0, said.getvalue())
+        self.assertIn("checked for form only", said.getvalue())
+        # Its form is still held: a face outside woff2/ is refused.
+        self.family(url="../served.py")
+        with contextlib.redirect_stdout(io.StringIO()) as refused:
+            status = fonts.main(["--fetch", self.source.as_uri(),
+                                 str(self.root / "again"), "--unpinned"])
+        self.assertEqual(status, 1)
+        self.assertIn("which is not woff2/FILE.woff2", refused.getvalue())
+        # And the pins hold again for the next fetch.
+        self.family()
+        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"the new package")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            status = fonts.main(["--fetch", self.source.as_uri(),
+                                 str(self.root / "pinned")])
+        said = said.getvalue()
+        self.assertEqual(status, 1, said)
+        self.assertIn("is not the file licensed.sha256 pins", said)
+        # Pinning from what the unpinned fetch brought makes it the pinned copy.
+        os.environ[fonts.LICENSED_VAR] = str(dest)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(fonts.main(["--pin"]), 0)
+        self.assertEqual(fonts.pins()["monolisa/woff2/0-MonoLisa.woff2"],
+                         hashlib.sha256(b"the new package").hexdigest())
+
     def bare_fetch(self):
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
