@@ -1,6 +1,6 @@
 --  What strings/unicode's text routines promise beyond each scalar's mapping:
 --  the final sigma by its context, title case word by word, Hangul
---  composed by arithmetic, a long run of marks out of canonical order put
+--  composed by arithmetic, long runs of marks out of canonical order put
 --  in order, and every routine writing whole or not at all into a builder
 --  that is full.
 import core/mem
@@ -99,6 +99,42 @@ public main: () -> (code: i32) =
         inc acutes
     end while
     return when not check(nfc, text.utf8_used(long), text.utf8_used(sorted))
+    --  Forty marks, more than a hosted target's segment holds (D5274),
+    --  out of order after a base and with none before them: the dot below
+    --  still composes with the base, and the circumflex then does too.
+    mut run_storage: [96]u8 = zeroed
+    mut run: text.utf8_builder = text.utf8_over(run_storage)
+    mut bare_storage: [96]u8 = zeroed
+    mut bare: text.utf8_builder = text.utf8_over(bare_storage)
+    mut ordered_storage: [96]u8 = zeroed
+    mut ordered: text.utf8_builder = text.utf8_over(ordered_storage)
+    mut composed_storage: [96]u8 = zeroed
+    mut composed: text.utf8_builder = text.utf8_over(composed_storage)
+    text.utf8_append_text(run, "a") else begin return end
+    text.utf8_append_text(ordered, "a") else begin return end
+    text.utf8_append_scalar(composed, 0x1ead) else begin return end
+    pairs: [2]u32 = [0x302, 0x323]
+    for pair in usize(0)..<20 do
+        for mark in pairs do
+            text.utf8_append_scalar(run, mark) else begin return end
+            text.utf8_append_scalar(bare, mark) else begin return end
+        end for
+        text.utf8_append_scalar(ordered, 0x323) else begin return end
+        continue when pair == 0
+        text.utf8_append_scalar(composed, 0x323) else begin return end
+    end for
+    for pair in usize(0)..<20 do
+        text.utf8_append_scalar(ordered, 0x302) else begin return end
+        continue when pair == 0
+        text.utf8_append_scalar(composed, 0x302) else begin return end
+    end for
+    return when not check(nfd, text.utf8_used(run), text.utf8_used(ordered))
+    return when not check(nfc, text.utf8_used(run), text.utf8_used(composed))
+    held: []u8 = text.utf8_bytes(ordered)
+    unmarked: utf8 = text.from_bytes(held[1..<lenof held])
+        else begin return end
+    return when not check(nfd, text.utf8_used(bare), unmarked)
+    return when not check(nfc, text.utf8_used(bare), unmarked)
     return when not check(nfd, "\u{e1}\u{316}", "a\u{316}\u{301}")
     return when not check(nfc, "\u{e1}\u{316}", "\u{e1}\u{316}")
     return when not check(nfkc, "ﬁ\u{2075}", "fi5")
