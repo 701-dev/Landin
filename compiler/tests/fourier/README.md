@@ -16,9 +16,11 @@ firmware lanes included (D3824).
 | `fourier-convolution` | `convolve` and `correlate`, direct and by transform, at both widths, for seven pairs of lengths through plans of the shortest length and of the next power of two |
 | `fourier-fraction-q15`, `-q31` | `forward_fraction` and `inverse_fraction` for every power of two from 1 to 256, and a constant near one |
 | `library-shared-fourier` | a small consumer at f32 and in Q15 with none of `core/math`'s functions |
+| `fourier-vector-passes` | the bits of `forward` and `inverse` at every length from 1 to 72 and at 96 to 4096, and of `forward_real` and `inverse_real` at 1 to 40, 64, 256 and 1024, at both widths, of splitmix64 data and of signed zeros, against one record the scalar passes made, at both x86-64 levels, on every target and with `library_kernels` false (D5266) |
 
 The data are pseudo-random, from one linear congruential generator, with
-parts in [-1, 1), or [-0.7, 0.7) for the fixed-point transform.
+parts in [-1, 1), or [-0.7, 0.7) for the fixed-point transform;
+`fourier-vector-passes` draws its own from splitmix64.
 
 ## The error grows with log n
 
