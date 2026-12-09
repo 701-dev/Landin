@@ -456,6 +456,7 @@ A growable contiguous list with explicit allocation and rollback on failed growt
 |---|---|
 | `vec.new` | Start an empty list; nothing is allocated. |
 | `vec.reserve`, `vec.push` | Grow the list, through the provider's handle. |
+| `vec.push_copies` | Append many copies of one value, making the room for all of them at once. |
 | `vec.get`, `vec.last`, `vec.pop` | Copy an item out; what it refers to is what the list held, not a view of the list. |
 | `vec.at` | Lend a writable pointer to an item. |
 | `vec.used` | Lend the initialized slice. |

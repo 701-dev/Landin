@@ -60,6 +60,27 @@ public push: (item: type, provider: type is mem.allocator,
     _ = admitted
 end push
 
+--- Append `count` copies of `added`, taking the room for all of them at
+--- once as `reserve` does: what `count` pushes would leave, without
+--- growing the list a push at a time.  Reports `mem.out_of_memory`
+--- without appending anything when the room cannot be had.  Successful
+--- growth may invalidate views into the previous allocation.
+public push_copies: (item: type, provider: type is mem.allocator,
+                     inout value: list(item), memory: provider, count: usize,
+                     escaping into value added: item)
+                    -> none ! mem.out_of_memory =
+    held: usize = length(value)
+    maximum: usize = 0 -% 1
+    fail mem.out_of_memory when count > maximum - held
+    try reserve(value, memory, held + count)
+    mem.admit_copies(value.values, added, count) else (problem)
+        --  The room was reserved: a refusal would be an internal defect,
+        --  reported as `push` reports one.
+        _ = problem
+        fail mem.out_of_memory
+    end
+end push_copies
+
 --- Copy the indexed item, preserving origins of references it contains.
 --- Reports `mem.out_of_bounds` outside the initialized prefix.
 public get: (item: type, value: list(item), index: usize)

@@ -208,16 +208,8 @@ public compile_with: (provider: type is mem.allocator, memory: provider,
     --  `smallest` links none of them.
     engines: engine_set = settings.engines
     if settings.engine <> pike_vm then
-        try engines.size_dfa(erased, result.forward_dfa, result.forward,
-                             settings.cache_size / 2, false)
-        --  The reversed program only finds where a match the forward DFA
-        --  found begins.
-        if result.forward_dfa.usable then
-            try compile_program(result.backward, erased, tree, true,
-                                settings.size_limit)
-            try engines.size_dfa(erased, result.backward_dfa, result.backward,
-                                 settings.cache_size / 2, true)
-        end if
+        try engines.size_dfa(erased, result, tree, settings.cache_size / 2,
+                             settings.size_limit)
     end if
     if settings.engine == automatic or settings.engine == literal_prefilter
     then
@@ -717,9 +709,9 @@ end found_span
 --  (D2676).  The routines that build an engine take the allocator erased,
 --  as a function value cannot be generic.
 engine_set: type = struct
-    size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
-               code: program, budget: usize, longest: bool)
-              -> none ! mem.out_of_memory
+    size_dfa: (memory: any mem.allocator, inout expression: regex_value,
+               tree: hir, budget: usize, limit: usize)
+              -> none ! build_failure
     one_pass: (memory: any mem.allocator, inout table: one_pass,
                code: program, classes: []u8, stride: usize,
                slot_count: usize, budget: usize)
@@ -752,10 +744,22 @@ no_engines: () -> (engines: engine_set) =
                reverse: no_reverse, pass: no_pass, literal: no_literal)
 end no_engines
 
-erased_size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
-                  code: program, budget: usize, longest: bool)
-                 -> none ! mem.out_of_memory =
-    try size_dfa_cache(cache, memory, code, budget, longest)
+--  Size the lazy DFA's caches, each within `budget` bytes: the forward
+--  one, and when it is usable the backward one, whose reversed program
+--  only finds where a match the forward DFA found begins, and so is
+--  compiled only then.
+erased_size_dfa: (memory: any mem.allocator, inout expression: regex_value,
+                  tree: hir, budget: usize, limit: usize)
+                 -> none ! build_failure =
+    forward: dfa_layout = try plan_dfa(expression.forward, budget)
+    mut backward: dfa_layout = forward
+    if forward.usable then
+        try compile_program(expression.backward, memory, tree, true, limit)
+        backward = try plan_dfa(expression.backward, budget)
+    end if
+    try size_dfa_caches(expression.forward_dfa, expression.backward_dfa,
+                        memory, expression.forward, expression.backward,
+                        forward, backward, forward.usable)
 end erased_size_dfa
 
 erased_one_pass: (memory: any mem.allocator, inout table: one_pass,
@@ -773,13 +777,14 @@ end erased_literals
 
 --  The stand-ins `smallest` holds: no engine is built, and a search that
 --  asks for one gives up to the Pike VM.
-no_size_dfa: (memory: any mem.allocator, inout cache: dfa_cache,
-              code: program, budget: usize, longest: bool)
-             -> none ! mem.out_of_memory =
+no_size_dfa: (memory: any mem.allocator, inout expression: regex_value,
+              tree: hir, budget: usize, limit: usize)
+             -> none ! build_failure =
     _ = memory
-    _ = code
+    _ = tree
     _ = budget
-    cache.longest = longest
+    _ = limit
+    expression.forward_dfa.longest = false
 end no_size_dfa
 
 no_one_pass: (memory: any mem.allocator, inout table: one_pass,

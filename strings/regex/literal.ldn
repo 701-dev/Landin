@@ -145,10 +145,11 @@ cross: (provider: type is mem.allocator, inout set: literal_set,
     end for
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
+    try reserve_literals(next, memory, count)
     for index in usize(0)..<count do
         try copy_extended(next, memory, set, index, bytes)
     end for
-    try take_literals(set, memory, next)
+    take_literals(set, memory, next)
     more = true
 end cross
 
@@ -163,18 +164,29 @@ copy_extended: (provider: type is mem.allocator, inout target: literal_set,
     try vec.push(target.ends, memory, u32(vec.length(target.bytes)))
 end copy_extended
 
+--  Make room in `target` for `count` more literals, each at most the
+--  longest a set keeps, so that building it takes a block of each kind
+--  once rather than growing a byte at a time (D5265).
+reserve_literals: (provider: type is mem.allocator,
+                   inout target: literal_set, memory: provider, count: usize)
+                  -> none ! mem.out_of_memory =
+    try vec.reserve(target.bytes, memory,
+                    vec.length(target.bytes) + count * literal_length_limit)
+    try vec.reserve(target.ends, memory, vec.length(target.ends) + count)
+end reserve_literals
+
 --  Make `set` hold `next`'s literals, keeping its `exact`.
 take_literals: (provider: type is mem.allocator, inout set: literal_set,
-                memory: provider, next: literal_set)
-               -> none ! mem.out_of_memory =
-    vec.clear(set.bytes)
-    vec.clear(set.ends)
-    for byte in vec.used(next.bytes) do
-        try vec.push(set.bytes, memory, byte)
-    end for
-    for ending in vec.used(next.ends) do
-        try vec.push(set.ends, memory, ending)
-    end for
+                memory: provider, escaping inout next: literal_set)
+               -> none =
+    --  The lists change hands rather than being copied (D5265); `next` is
+    --  left empty, for its release to free nothing.
+    vec.release(set.bytes, memory)
+    vec.release(set.ends, memory)
+    set.bytes = next.bytes
+    set.ends = next.ends
+    next.bytes = vec.new(item: u8)
+    next.ends = vec.new(item: u32)
 end take_literals
 
 --  Extend every literal by each scalar of a small class.
@@ -204,6 +216,7 @@ cross_class: (provider: type is mem.allocator, inout set: literal_set,
     end for
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
+    try reserve_literals(next, memory, scalars * literal_count(set))
     for index in usize(0)..<literal_count(set) do
         for at in first..<first + usize(node.count) do
             mut scalar: u32 = ranges[at].low
@@ -217,7 +230,7 @@ cross_class: (provider: type is mem.allocator, inout set: literal_set,
             end while
         end for
     end for
-    try take_literals(set, memory, next)
+    take_literals(set, memory, next)
     more = true
 end cross_class
 
@@ -233,6 +246,13 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     mut all_exact: bool = true
     mut at: u32 = node.child
     while at <> nothing do
+        --  Every branch adds a literal at least, or an empty one, so a
+        --  set already full cannot take another: the answer is the one
+        --  the branch would give, without working it out.
+        if literal_count(branches) >= literal_limit then
+            set.exact = false
+            return
+        end if
         mut branch: literal_set = new_literal_set()
         defer release_literal_set(branch, memory)
         try reset_literals(branch, memory)
@@ -259,6 +279,8 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
     end if
     mut next: literal_set = new_literal_set()
     defer release_literal_set(next, memory)
+    try reserve_literals(next, memory,
+                         literal_count(branches) * literal_count(set))
     for index in usize(0)..<literal_count(set) do
         for branch in usize(0)..<literal_count(branches) do
             piece: []u8 = literal_at(branches, branch)
@@ -270,7 +292,7 @@ cross_alternate: (provider: type is mem.allocator, inout set: literal_set,
             try copy_extended(next, memory, set, index, piece)
         end for
     end for
-    try take_literals(set, memory, next)
+    take_literals(set, memory, next)
     if not all_exact then set.exact = false end if
     more = all_exact
 end cross_alternate
