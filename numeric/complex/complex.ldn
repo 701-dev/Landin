@@ -95,18 +95,30 @@ end project
 --  leaves its sign.
 --
 --  A product's exact error is the same value however it is formed, so
---  the bits are the same on every target.  On the 64-bit architectures,
---  whose float unit does both widths, it is Dekker's product of halves
---  split by Veltkamp's constant, 2^27 + 1 at f64 and 2^12 + 1 at f32: a
---  dozen of the unit's operations inline, cheaper than `math.fma`, which
---  is software on x86-64's default level and a call on the others.  On
+--  the bits are the same on every target.  Where the float unit has the
+--  fused multiply-add at both widths, from `x86-64-v3` and on arm64 and
+--  RV64, it is that one instruction, `fma(a, b, -h)`.  On x86-64 below
+--  `x86-64-v3` it is Dekker's product of halves split by Veltkamp's
+--  constant, 2^27 + 1 at f64 and 2^12 + 1 at f32: a dozen of the unit's
+--  operations inline, cheaper than `math.fma`'s software there.  On
 --  firmware it is `math.fma`, a single-precision unit's instruction or
 --  the software routine, shorter there than a dozen software operations,
 --  called from a copy of the routine so that no wrapper takes flash.
-fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                         -> (result: item) =
+        h := a * b
+        k := c * d
+        s := h - k
+        v := s - h
+        u := (k + v) - (h - (s - v)) - compiler.fused_multiply_add(a, b, -h)
+        result = s - u - compiler.fused_multiply_add(c, d, -k)
+    end ordinary_difference
+elsif compiler.arch == x86_64 then
     product_error: (item: type is math.floating, a: item, b: item, h: item)
                    -> (error: item) =
-        split: item = if sizeof item == 8 then item(134217729) else item(4097) end if
+        split: item = if sizeof item == 8 then item(134217729.0) else item(4097.0) end if
         ta := split * a
         a_high := ta - (ta - a)
         a_low := a - a_high
@@ -137,14 +149,6 @@ else
     end ordinary_difference
 end if
 
---  Whether `v` is zero, the one number equal to its negation, or of
---  magnitude within [2^-q, 2^q], so that its square lies within [low,
---  high].
-ordinary: (item: type is math.floating, v: item, low: item, high: item) -> (yes: bool) =
-    square := v * v
-    yes = (square <= high and square >= low) or v == -v
-end ordinary
-
 --  Whether each of `a`, `b`, `c` and `d` is zero or of magnitude within
 --  [2^-q, 2^q], q 248 at f64 and 31 at f32, under a quarter of the
 --  exponent range, where neither a product of two such, nor its error,
@@ -156,19 +160,65 @@ end ordinary
 --  from constants an f32 holds, and with no division, so that a program
 --  that only multiplies links none: the smallest code on firmware, where
 --  the optimizer drops the other width's branch.
-all_ordinary: (item: type is math.floating, a: item, b: item, c: item, d: item)
-              -> (yes: bool) =
-    mut high: item = item(0x1.0p62)
-    mut low: item = item(0x1.0p-62)
-    if sizeof item == 8 then
-        high = item(0x1.0p124) * item(0x1.0p124)
-        high = high * high
-        low = item(0x1.0p-124) * item(0x1.0p-124)
-        low = low * low
-    end if
-    yes = ordinary(a, low, high) and ordinary(b, low, high) and ordinary(c, low, high)
-          and ordinary(d, low, high)
-end all_ordinary
+--
+--  On the 64-bit architectures the same operands are told apart by their
+--  bits, with no float comparison or branch: a part's bits without its
+--  sign, read as an unsigned integer, order magnitudes as the magnitudes
+--  order, so the part is zero or within [2^-q, 2^q] exactly when they are
+--  zero or within the bounds' bits.  Each part's test is the sign of a
+--  wrapping difference, and one test of the four signs together decides.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  A word whose top bit is set exactly where `v` is neither zero nor
+    --  within [2^-q, 2^q], for `low` and `high` the bits of 2^-q and 2^q:
+    --  `v`'s bits without its sign, below 2^63, are `bits`, and each
+    --  wrapping difference of two numbers below 2^63 is negative exactly
+    --  where the second is the larger, and `0 -% bits` exactly where
+    --  `bits` is not zero.
+    outside: (item: type is math.floating, v: item, low: u64, high: u64) -> (sign: u64) =
+        mut bits: u64 = 0
+        if sizeof item == 8 then
+            view: ptr u64 = ptr(usize(addr v))
+            bits = view.val & 0x7fffffffffffffff
+        else
+            view: ptr u32 = ptr(usize(addr v))
+            bits = u64(view.val & 0x7fffffff)
+        end if
+        sign = (high -% bits) | ((bits -% low) & (u64(0) -% bits))
+    end outside
+
+    all_ordinary: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                  -> (yes: bool) =
+        --  The bits of 2^q and 2^-q: exponents 1023 ± 248 at f64, 127 ±
+        --  31 at f32.
+        high: u64 = if sizeof item == 8 then 0x4f70000000000000 else 0x4f000000 end if
+        low: u64 = if sizeof item == 8 then 0x3070000000000000 else 0x30000000 end if
+        signs := outside(a, low, high) | outside(b, low, high) | outside(c, low, high)
+                 | outside(d, low, high)
+        yes = signs >> 63 == 0
+    end all_ordinary
+else
+    --  Whether `v` is zero, the one number equal to its negation, or of
+    --  magnitude within [2^-q, 2^q], so that its square lies within [low,
+    --  high].
+    ordinary: (item: type is math.floating, v: item, low: item, high: item) -> (yes: bool) =
+        square := v * v
+        yes = (square <= high and square >= low) or v == -v
+    end ordinary
+
+    all_ordinary: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                  -> (yes: bool) =
+        mut high: item = item(0x1.0p62)
+        mut low: item = item(0x1.0p-62)
+        if sizeof item == 8 then
+            high = item(0x1.0p124) * item(0x1.0p124)
+            high = high * high
+            low = item(0x1.0p-124) * item(0x1.0p-124)
+            low = low * low
+        end if
+        yes = ordinary(a, low, high) and ordinary(b, low, high) and ordinary(c, low, high)
+              and ordinary(d, low, high)
+    end all_ordinary
+end if
 
 --  p·q + r·s for finite p, q, r and s, as `value · 2^power`, with neither
 --  overflow nor underflow on the way, whatever the operands' magnitudes,
@@ -221,142 +271,312 @@ product_sum: (item: type is math.floating, p: item, q: item, r: item, s: item)
     end if
 end product_sum
 
---- `z · w`, each part within 1.0 ulp at both widths: each part is summed
---- from its two products' rounded values and their exact errors, so a
---- part that cancels keeps its accuracy.  Where every part of `z` and `w`
---- is zero or within 2^±248 at f64 and 2^±31 at f32, which a comparison
---- of each part's square finds, nothing is scaled; a finite
---- operand beyond that is scaled first, so no product overflows or
---- underflows on the way.  An infinite operand gives an infinite product
---- where IEEE's arithmetic would give NaN, as Annex G's multiplication
---- does: `(∞ + NaN·i) · (1 + 1·i)` is an infinity.
-public multiply: (item: type is math.floating, z: number(item), w: number(item))
-                 -> (result: number(item)) =
-    mut a := z.real
-    mut b := z.imaginary
-    mut c := w.real
-    mut d := w.imaginary
-    if all_ordinary(a, b, c, d) then
-        result = (real: ordinary_difference(a, c, b, d),
-                  imaginary: ordinary_difference(a, d, -b, c))
-        return
-    end if
-    if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d) then
-        (value: real, power: real_power) := product_sum(a, c, -b, d)
-        (value: imaginary, power: imaginary_power) := product_sum(a, d, b, c)
-        result = (real: math.scale(real, real_power),
-                  imaginary: math.scale(imaginary, imaginary_power))
-        return
-    end if
-    mut x := a * c - b * d
-    mut y := a * d + b * c
-    if math.is_nan(x) and math.is_nan(y) then
-        --  Annex G's recovery: an infinite operand is taken as a unit of
-        --  its direction, a NaN part beside it as a zero of its sign, and
-        --  the product of the directions scaled to infinity.  The
-        --  annex's sample also turns NaNs into zeros where a product
-        --  overflowed; its rule for `*` does not ask that, nor does MPC.
-        zero: item = item(0)
-        one: item = item(1)
-        mut again := false
-        if math.is_infinite(a) or math.is_infinite(b) then
-            a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
-            b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
-            if math.is_nan(c) then c = math.copy_sign(zero, c) end if
-            if math.is_nan(d) then d = math.copy_sign(zero, d) end if
-            again = true
+--  On the 64-bit architectures `multiply` and `divide` keep only their
+--  common case, the range test and the two parts, so that the inliner
+--  copies the test into them, and hand the rest to `multiply_beyond` and
+--  `divide_beyond`.  Firmware copies nothing, so there the routine and
+--  call they would add only take flash: each is one routine.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    --- `z · w`, each part within 1.0 ulp at both widths: each part is summed
+    --- from its two products' rounded values and their exact errors, so a
+    --- part that cancels keeps its accuracy.  Where every part of `z` and `w`
+    --- is zero or within 2^±248 at f64 and 2^±31 at f32, which a comparison
+    --- of each part's square finds, nothing is scaled; a finite
+    --- operand beyond that is scaled first, so no product overflows or
+    --- underflows on the way.  An infinite operand gives an infinite product
+    --- where IEEE's arithmetic would give NaN, as Annex G's multiplication
+    --- does: `(∞ + NaN·i) · (1 + 1·i)` is an infinity.
+    public multiply: (item: type is math.floating, z: number(item), w: number(item))
+                     -> (result: number(item)) =
+        a := z.real
+        b := z.imaginary
+        c := w.real
+        d := w.imaginary
+        if all_ordinary(a, b, c, d) then
+            result = (real: ordinary_difference(a, c, b, d),
+                      imaginary: ordinary_difference(a, d, -b, c))
+        else
+            result = multiply_beyond(a, b, c, d)
         end if
-        if math.is_infinite(c) or math.is_infinite(d) then
-            c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
-            d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
-            if math.is_nan(a) then a = math.copy_sign(zero, a) end if
-            if math.is_nan(b) then b = math.copy_sign(zero, b) end if
-            again = true
-        end if
-        if again then
-            huge := infinity(item: item, sign: one)
-            x = huge * (a * c - b * d)
-            y = huge * (a * d + b * c)
-        end if
-    end if
-    result = (real: x, imaginary: y)
-end multiply
+    end multiply
 
---- `z / w`, each part within 3.21 ulp at f64 and 3.32 at f32: `z ·
---- conj(w) / |w|²`, its numerator's parts summed as `multiply` sums them,
---- over operands scaled by powers of 2 where any part lies outside
---- `multiply`'s range, so that nothing overflows or underflows on the
---- way.  As Annex G's division does, an infinity over a finite number is
---- an infinity, a finite number over an infinity a zero, and a nonzero
---- number over zero an infinity in its direction.
-public divide: (item: type is math.floating, z: number(item), w: number(item))
-               -> (result: number(item)) =
-    mut a := z.real
-    mut b := z.imaginary
-    mut c := w.real
-    mut d := w.imaginary
-    zero: item = item(0)
-    one: item = item(1)
-    mut x := zero
-    mut y := zero
-    if all_ordinary(a, b, c, d) then
-        --  Nonzero exactly where `w` is, as no square of a part here
-        --  underflows.
-        denominator := c * c + d * d
-        if denominator <> zero then
-            result = (real: ordinary_difference(a, c, -b, d) / denominator,
-                      imaginary: ordinary_difference(b, c, a, d) / denominator)
+    --  `multiply` where a part lies beyond `all_ordinary`'s range: scaled
+    --  where every part is finite, and Annex G's recovery otherwise; a
+    --  routine of its own, so that the common case is short enough to copy
+    --  into its caller.
+    multiply_beyond: (item: type is math.floating, real: item, imaginary: item,
+                      other_real: item, other_imaginary: item) -> (result: number(item)) =
+        mut a := real
+        mut b := imaginary
+        mut c := other_real
+        mut d := other_imaginary
+        if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d) then
+            (value: real, power: real_power) := product_sum(a, c, -b, d)
+            (value: imaginary, power: imaginary_power) := product_sum(a, d, b, c)
+            result = (real: math.scale(real, real_power),
+                      imaginary: math.scale(imaginary, imaginary_power))
             return
         end if
-    end if
-    if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d)
-      and (c <> zero or d <> zero) then
-        --  |w|² from w scaled by 2^-e to a larger part in [1, 2), and each
-        --  part of z · conj(w) as `product_sum` gives it.
-        e := exponent(math.max(math.abs(c), math.abs(d)))
-        s := math.scale(c, -e)
-        t := math.scale(d, -e)
-        denominator := s * s + t * t
-        (value: real, power: real_power) := product_sum(a, c, b, d)
-        (value: imaginary, power: imaginary_power) := product_sum(b, c, -a, d)
-        result = (real: math.scale(real / denominator, real_power - 2 * e),
-                  imaginary: math.scale(imaginary / denominator, imaginary_power - 2 * e))
-        return
-    end if
-    huge := infinity(item: item, sign: one)
-    if (math.is_infinite(a) or math.is_infinite(b)) and math.is_finite(c) and math.is_finite(d)
-      and (c <> zero or d <> zero) then
-        --  An infinity over a finite number: Annex G's recovery, taken
-        --  whatever IEEE's arithmetic would give, as MPC takes it.
-        a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
-        b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
-        result = (real: huge * (a * c + b * d), imaginary: huge * (b * c - a * d))
-        return
-    end if
-    --  IEEE's arithmetic on what is left, then Annex G's recovery.
-    m := math.max(math.abs(c), math.abs(d))
-    mut shift: i32 = 0
-    if math.is_finite(m) and m <> zero then
-        shift = exponent(m)
-        c = math.scale(c, -shift)
-        d = math.scale(d, -shift)
-    end if
-    denominator := c * c + d * d
-    x = math.scale((a * c + b * d) / denominator, -shift)
-    y = math.scale((b * c - a * d) / denominator, -shift)
-    if math.is_nan(x) and math.is_nan(y) then
-        if denominator == zero and (not math.is_nan(a) or not math.is_nan(b)) then
-            x = math.copy_sign(huge, c) * a
-            y = math.copy_sign(huge, c) * b
-        elsif math.is_infinite(m) and math.is_finite(a) and math.is_finite(b) then
-            c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
-            d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
-            x = zero * (a * c + b * d)
-            y = zero * (b * c - a * d)
+        mut x := a * c - b * d
+        mut y := a * d + b * c
+        if math.is_nan(x) and math.is_nan(y) then
+            --  Annex G's recovery: an infinite operand is taken as a unit of
+            --  its direction, a NaN part beside it as a zero of its sign, and
+            --  the product of the directions scaled to infinity.  The
+            --  annex's sample also turns NaNs into zeros where a product
+            --  overflowed; its rule for `*` does not ask that, nor does MPC.
+            zero: item = item(0)
+            one: item = item(1)
+            mut again := false
+            if math.is_infinite(a) or math.is_infinite(b) then
+                a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
+                b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
+                if math.is_nan(c) then c = math.copy_sign(zero, c) end if
+                if math.is_nan(d) then d = math.copy_sign(zero, d) end if
+                again = true
+            end if
+            if math.is_infinite(c) or math.is_infinite(d) then
+                c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
+                d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
+                if math.is_nan(a) then a = math.copy_sign(zero, a) end if
+                if math.is_nan(b) then b = math.copy_sign(zero, b) end if
+                again = true
+            end if
+            if again then
+                huge := infinity(item: item, sign: one)
+                x = huge * (a * c - b * d)
+                y = huge * (a * d + b * c)
+            end if
         end if
-    end if
-    result = (real: x, imaginary: y)
-end divide
+        result = (real: x, imaginary: y)
+    end multiply_beyond
+
+    --- `z / w`, each part within 3.21 ulp at f64 and 3.32 at f32: `z ·
+    --- conj(w) / |w|²`, its numerator's parts summed as `multiply` sums them,
+    --- over operands scaled by powers of 2 where any part lies outside
+    --- `multiply`'s range, so that nothing overflows or underflows on the
+    --- way.  As Annex G's division does, an infinity over a finite number is
+    --- an infinity, a finite number over an infinity a zero, and a nonzero
+    --- number over zero an infinity in its direction.
+    public divide: (item: type is math.floating, z: number(item), w: number(item))
+                   -> (result: number(item)) =
+        a := z.real
+        b := z.imaginary
+        c := w.real
+        d := w.imaginary
+        if all_ordinary(a, b, c, d) then
+            --  Nonzero exactly where `w` is, as no square of a part here
+            --  underflows.
+            denominator := c * c + d * d
+            if denominator <> item(0) then
+                result = (real: ordinary_difference(a, c, -b, d) / denominator,
+                          imaginary: ordinary_difference(b, c, a, d) / denominator)
+                return
+            end if
+        end if
+        result = divide_beyond(a, b, c, d)
+    end divide
+
+    --  `divide` where a part lies beyond `all_ordinary`'s range or `w` is
+    --  zero: scaled where every part is finite and `w` is not zero, and
+    --  Annex G's treatment otherwise; a routine of its own, as
+    --  `multiply_beyond` is.
+    divide_beyond: (item: type is math.floating, real: item, imaginary: item,
+                    other_real: item, other_imaginary: item) -> (result: number(item)) =
+        mut a := real
+        mut b := imaginary
+        mut c := other_real
+        mut d := other_imaginary
+        zero: item = item(0)
+        one: item = item(1)
+        mut x := zero
+        mut y := zero
+        if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d)
+          and (c <> zero or d <> zero) then
+            --  |w|² from w scaled by 2^-e to a larger part in [1, 2), and each
+            --  part of z · conj(w) as `product_sum` gives it.
+            e := exponent(math.max(math.abs(c), math.abs(d)))
+            s := math.scale(c, -e)
+            t := math.scale(d, -e)
+            denominator := s * s + t * t
+            (value: real, power: real_power) := product_sum(a, c, b, d)
+            (value: imaginary, power: imaginary_power) := product_sum(b, c, -a, d)
+            result = (real: math.scale(real / denominator, real_power - 2 * e),
+                      imaginary: math.scale(imaginary / denominator, imaginary_power - 2 * e))
+            return
+        end if
+        huge := infinity(item: item, sign: one)
+        if (math.is_infinite(a) or math.is_infinite(b)) and math.is_finite(c) and math.is_finite(d)
+          and (c <> zero or d <> zero) then
+            --  An infinity over a finite number: Annex G's recovery, taken
+            --  whatever IEEE's arithmetic would give, as MPC takes it.
+            a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
+            b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
+            result = (real: huge * (a * c + b * d), imaginary: huge * (b * c - a * d))
+            return
+        end if
+        --  IEEE's arithmetic on what is left, then Annex G's recovery.
+        m := math.max(math.abs(c), math.abs(d))
+        mut shift: i32 = 0
+        if math.is_finite(m) and m <> zero then
+            shift = exponent(m)
+            c = math.scale(c, -shift)
+            d = math.scale(d, -shift)
+        end if
+        denominator := c * c + d * d
+        x = math.scale((a * c + b * d) / denominator, -shift)
+        y = math.scale((b * c - a * d) / denominator, -shift)
+        if math.is_nan(x) and math.is_nan(y) then
+            if denominator == zero and (not math.is_nan(a) or not math.is_nan(b)) then
+                x = math.copy_sign(huge, c) * a
+                y = math.copy_sign(huge, c) * b
+            elsif math.is_infinite(m) and math.is_finite(a) and math.is_finite(b) then
+                c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
+                d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
+                x = zero * (a * c + b * d)
+                y = zero * (b * c - a * d)
+            end if
+        end if
+        result = (real: x, imaginary: y)
+    end divide_beyond
+else
+    --- `z · w`, each part within 1.0 ulp at both widths: each part is summed
+    --- from its two products' rounded values and their exact errors, so a
+    --- part that cancels keeps its accuracy.  Where every part of `z` and `w`
+    --- is zero or within 2^±248 at f64 and 2^±31 at f32, which a comparison
+    --- of each part's square finds, nothing is scaled; a finite
+    --- operand beyond that is scaled first, so no product overflows or
+    --- underflows on the way.  An infinite operand gives an infinite product
+    --- where IEEE's arithmetic would give NaN, as Annex G's multiplication
+    --- does: `(∞ + NaN·i) · (1 + 1·i)` is an infinity.
+    public multiply: (item: type is math.floating, z: number(item), w: number(item))
+                     -> (result: number(item)) =
+        mut a := z.real
+        mut b := z.imaginary
+        mut c := w.real
+        mut d := w.imaginary
+        if all_ordinary(a, b, c, d) then
+            result = (real: ordinary_difference(a, c, b, d),
+                      imaginary: ordinary_difference(a, d, -b, c))
+            return
+        end if
+        if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d) then
+            (value: real, power: real_power) := product_sum(a, c, -b, d)
+            (value: imaginary, power: imaginary_power) := product_sum(a, d, b, c)
+            result = (real: math.scale(real, real_power),
+                      imaginary: math.scale(imaginary, imaginary_power))
+            return
+        end if
+        mut x := a * c - b * d
+        mut y := a * d + b * c
+        if math.is_nan(x) and math.is_nan(y) then
+            --  Annex G's recovery: an infinite operand is taken as a unit of
+            --  its direction, a NaN part beside it as a zero of its sign, and
+            --  the product of the directions scaled to infinity.  The
+            --  annex's sample also turns NaNs into zeros where a product
+            --  overflowed; its rule for `*` does not ask that, nor does MPC.
+            zero: item = item(0)
+            one: item = item(1)
+            mut again := false
+            if math.is_infinite(a) or math.is_infinite(b) then
+                a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
+                b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
+                if math.is_nan(c) then c = math.copy_sign(zero, c) end if
+                if math.is_nan(d) then d = math.copy_sign(zero, d) end if
+                again = true
+            end if
+            if math.is_infinite(c) or math.is_infinite(d) then
+                c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
+                d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
+                if math.is_nan(a) then a = math.copy_sign(zero, a) end if
+                if math.is_nan(b) then b = math.copy_sign(zero, b) end if
+                again = true
+            end if
+            if again then
+                huge := infinity(item: item, sign: one)
+                x = huge * (a * c - b * d)
+                y = huge * (a * d + b * c)
+            end if
+        end if
+        result = (real: x, imaginary: y)
+    end multiply
+
+    --- `z / w`, each part within 3.21 ulp at f64 and 3.32 at f32: `z ·
+    --- conj(w) / |w|²`, its numerator's parts summed as `multiply` sums them,
+    --- over operands scaled by powers of 2 where any part lies outside
+    --- `multiply`'s range, so that nothing overflows or underflows on the
+    --- way.  As Annex G's division does, an infinity over a finite number is
+    --- an infinity, a finite number over an infinity a zero, and a nonzero
+    --- number over zero an infinity in its direction.
+    public divide: (item: type is math.floating, z: number(item), w: number(item))
+                   -> (result: number(item)) =
+        mut a := z.real
+        mut b := z.imaginary
+        mut c := w.real
+        mut d := w.imaginary
+        zero: item = item(0)
+        one: item = item(1)
+        mut x := zero
+        mut y := zero
+        if all_ordinary(a, b, c, d) then
+            --  Nonzero exactly where `w` is, as no square of a part here
+            --  underflows.
+            denominator := c * c + d * d
+            if denominator <> zero then
+                result = (real: ordinary_difference(a, c, -b, d) / denominator,
+                          imaginary: ordinary_difference(b, c, a, d) / denominator)
+                return
+            end if
+        end if
+        if math.is_finite(a) and math.is_finite(b) and math.is_finite(c) and math.is_finite(d)
+          and (c <> zero or d <> zero) then
+            --  |w|² from w scaled by 2^-e to a larger part in [1, 2), and each
+            --  part of z · conj(w) as `product_sum` gives it.
+            e := exponent(math.max(math.abs(c), math.abs(d)))
+            s := math.scale(c, -e)
+            t := math.scale(d, -e)
+            denominator := s * s + t * t
+            (value: real, power: real_power) := product_sum(a, c, b, d)
+            (value: imaginary, power: imaginary_power) := product_sum(b, c, -a, d)
+            result = (real: math.scale(real / denominator, real_power - 2 * e),
+                      imaginary: math.scale(imaginary / denominator, imaginary_power - 2 * e))
+            return
+        end if
+        huge := infinity(item: item, sign: one)
+        if (math.is_infinite(a) or math.is_infinite(b)) and math.is_finite(c) and math.is_finite(d)
+          and (c <> zero or d <> zero) then
+            --  An infinity over a finite number: Annex G's recovery, taken
+            --  whatever IEEE's arithmetic would give, as MPC takes it.
+            a = math.copy_sign(if math.is_infinite(a) then one else zero end if, a)
+            b = math.copy_sign(if math.is_infinite(b) then one else zero end if, b)
+            result = (real: huge * (a * c + b * d), imaginary: huge * (b * c - a * d))
+            return
+        end if
+        --  IEEE's arithmetic on what is left, then Annex G's recovery.
+        m := math.max(math.abs(c), math.abs(d))
+        mut shift: i32 = 0
+        if math.is_finite(m) and m <> zero then
+            shift = exponent(m)
+            c = math.scale(c, -shift)
+            d = math.scale(d, -shift)
+        end if
+        denominator := c * c + d * d
+        x = math.scale((a * c + b * d) / denominator, -shift)
+        y = math.scale((b * c - a * d) / denominator, -shift)
+        if math.is_nan(x) and math.is_nan(y) then
+            if denominator == zero and (not math.is_nan(a) or not math.is_nan(b)) then
+                x = math.copy_sign(huge, c) * a
+                y = math.copy_sign(huge, c) * b
+            elsif math.is_infinite(m) and math.is_finite(a) and math.is_finite(b) then
+                c = math.copy_sign(if math.is_infinite(c) then one else zero end if, c)
+                d = math.copy_sign(if math.is_infinite(d) then one else zero end if, d)
+                x = zero * (a * c + b * d)
+                y = zero * (b * c - a * d)
+            end if
+        end if
+        result = (real: x, imaginary: y)
+    end divide
+end if
 
 --- The magnitude |z| without overflow or underflow on the way: `math.
 --- hypot` of the parts, within 0.91 ulp at f64 and 1.08 at f32.  An

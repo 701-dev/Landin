@@ -2315,7 +2315,11 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "public bits: (x: f64) -> (b: u64) = "
         & "view: ptr u64 = ptr(usize(addr x)) b = view.val end bits "
         & "public float: (b: u32) -> (x: f32) = "
-        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float";
+        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float "
+        & "public wide_error: (a: f64, b: f64) -> (e: f64) = h := a * b "
+        & "e = compiler.fused_multiply_add(a, b, -h) end wide_error "
+        & "public narrow_error: (a: f32, b: f32) -> (e: f32) = h := a * b "
+        & "e = compiler.fused_multiply_add(a, b, -h) end narrow_error";
    begin
       Lower (Item, Work, Source);
       for Objective in Opt.Objective loop
@@ -2325,6 +2329,9 @@ package body Landin.Tests.X86_Optimization_Suite is
             Single : constant String := Routine (Text, "single");
             Bits : constant String := Routine (Text, "bits");
             Float : constant String := Routine (Text, "float");
+            Wide_Error : constant String := Routine (Text, "wide_error");
+            Narrow_Error : constant String :=
+              Routine (Text, "narrow_error");
          begin
             Check_Assembly
               (Item, Text,
@@ -2350,6 +2357,18 @@ package body Landin.Tests.X86_Optimization_Suite is
                   and then not Contains (Bits, "trap")
                   and then not Contains (Float, "trap"),
                   "the bits are one move between banks at "
+                  & Opt.Objective'Image (Objective));
+               --  D5259: a float negation flips the sign bit in its XMM
+               --  register, with no trip through a general one.
+               Check_Assembly
+                 (Item, Text,
+                  Contains
+                    (Wide_Error, HT & "vxorpd .Llandin_vector_sign_f64")
+                  and then Contains
+                    (Narrow_Error, HT & "vxorps .Llandin_vector_sign_f32")
+                  and then not Contains (Wide_Error, "btcq")
+                  and then not Contains (Narrow_Error, "$2147483648"),
+                  "a float negation is one exclusive or in its register at "
                   & Opt.Objective'Image (Objective));
             end if;
          end;

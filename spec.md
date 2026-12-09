@@ -30114,6 +30114,16 @@ and bits`; `arm64 selection/fused products and bits`; and
 `runtime/math-fma-sqrt-edges-f32`, which read every result's
 bits so.
 
+### D5259 — x86-64 negates a float in its XMM register
+
+**The tour said** nothing; [1890] gives unary minus its operand's type. x86-64 negated a float through `%rax`: a move to the general register, `btcq $63` or `xorl $2147483648` on its sign bit, and a move back, so the allocator kept every float negation's operand and result in the frame. `complex.multiply` stored and reloaded each product for the negation its fused error takes, `fma(a, b, -h)`.
+
+**Chosen:** at `size` and `speed` a float negation's result may have an XMM register, and its operand is read there; where the result has one, the negation is `xorpd` or `xorps` of D4560's sign mask into it, the operand moved there first when it lies elsewhere. A result in memory or a general register keeps the general register's form. Either flips the sign bit alone, NaN's payload kept.
+
+**The alternatives:** `vfmsub231sd` for a negated addend of a fused multiply-add, which would save the exclusive or there but no other negation; and a mask made in `%xmm0` by `pcmpeqd` and a shift, two instructions where the mask's load is one.
+
+**Pinned by** `x86 opt/fused products and bits`, whose negated addends are one exclusive or at `size` and `speed`, and D5257's fixtures.
+
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
 **The tour said** nothing. x86-64 offered XMM8 to XMM15 at `speed` alone,
@@ -53374,6 +53384,8 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 ### D4138 — `core/complex`'s `multiply` tests its operands' range once and forms each part in Kahan's form from exact product errors, without an fma call
 
+**Partly superseded.** Its form of each part stands, and the operands its one test accepts. Where the float unit has the fused multiply-add, the exact errors are that instruction's (D5257), and on the 64-bit targets the test reads the operands' bits (D5258); what follows is history.
+
 **The tour said** nothing; D2636 stated `multiply` within 1.0 unit in each part, and the library's measurement (D4057) put it at 723 times C's `double complex *` on x86-64 and 102 on arm64, from four `math.fma` calls a product, software on x86-64's default level, and a range check of each operand through `math.scale` and `greatest_exponent`.
 
 **Chosen:** one test of the four parts, each zero or with its square within [2^-496, 2^496] at f64 and [2^-62, 2^62] at f32, bounds formed from constants an f32 holds, chooses the common case; Annex G's recovery and the scaled path of D2636 lie beyond it. Each part `a·b - c·d` is Kahan's, `(a·b - k) - m` with the first difference fused, for the rounded products h and k and their exact errors l and m, but the fused difference is formed without an fma: h - k is rounded to s and its own error found exactly by Knuth's sum, and that error and l are added to s. Where the part may cancel, h and k have one sign within a factor of 2, h - k is exact and the value is Kahan's own; elsewhere the added terms lie far below s's last place. An exact error is Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, where `math.fma` is software or an out-of-line call and the dozen operations of the float unit inline are cheaper, and `math.fma` on firmware; both give the same value, so a result has the same bits on every target, as D2634 promises, and a build at x86-64-v3 prints the same as one at the default level. The scaled path sums its significands the same way, the smaller term's scaling stopped at 2^-(2p + 2) for precision p, below which only its sign moves the sum's rounding, so that its products' errors are exact too. A million random inputs per width give 0.9995 units at f64 and at f32.
@@ -53391,6 +53403,26 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 **The alternatives:** Smith's quotient, `(a + b·r)/(c + d·r)` with `r = d/c`, and Baudin and Smith's scaled form of it, which round `r` before a sum that can cancel and so have no bound in units of a part that cancels; C's `__divdc3` is a form of Smith's. Each would save two multiplications, which are cheap beside the exact errors that keep each part's bound.
 
 **Pinned by** `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bound stays 4 units, `runtime/measure-library-numbers`, and compiler/tests/math/README.md's measurements.
+
+### D5257 — `core/complex`'s exact product errors are the fused multiply-add's where the float unit has it
+
+**The tour said** nothing; D4138 formed each exact product error by Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, since `math.fma` was then software at x86-64's default level and a call elsewhere. D5140 made `compiler.fused_multiply_add` the float unit's instruction at `x86-64-v3`, on arm64 and RV64, and `x86-64-v3` is now the default level; the library's measurement put `complex-multiply-f64` at 31.9 times C's `double complex *` on x86-64 and 28.6 on arm64.
+
+**Chosen:** where the float unit has the fused multiply-add at both widths, from `x86-64-v3` and on arm64 and RV64, each exact error is `compiler.fused_multiply_add(a, b, -h)`, one instruction. x86-64 below `x86-64-v3` keeps Dekker's product, its splitting constant written as a float literal so that no integer is converted at each call, and firmware keeps `math.fma`. An exact error is one value however it is formed, so every result keeps its bits on every target and level. On the 64-bit targets `multiply` and `divide` keep only their common case, the range test and the two parts, and hand the rest to `multiply_beyond` and `divide_beyond`, so that the inliner copies the test into them; firmware, which copies nothing, keeps one routine each, as before; at `x86-64-v3` the measuring program's loop of products fell from 240 instructions a product to 179 and of quotients from 308 to 197, and at `x86-64-v1` from 318 to 276 and 473 to 290, with D5258 and D5259.
+
+**The alternatives:** Kahan's own form, `fma(a, b, -k) - m`, one product and two operations fewer a part, which rounds `a·b - k` once where D4138's form sums its parts, and so need not give the bits every other target keeps; `math.fma`, which reaches the same instruction through one more routine and its weight; the fused instruction at `x86-64-v1`, which that level lacks; and the split on every target, which grew each firmware image reaching `multiply` or `divide` by 48 to 292 bytes and put `runtime/complex-divide-f32` at `none/off` 132 bytes past Cortex-M0's 32 KiB.
+
+**Pinned by** `runtime/complex-multiply-f64`, `runtime/complex-multiply-f32`, `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bounds against MPC stay 1 and 4 units, and `runtime/measure-library-numbers`, whose results are unchanged. Two million random products and quotients at each width, a third of them nearly cancelling, and every combination of four parts from eighteen values at and beside the range test's bounds, the zeros, a subnormal, the infinities and a NaN, gave the same bits at `x86-64-v1` and `x86-64-v3` before and after.
+
+### D5258 — `core/complex`'s range test reads its operands' bits on the 64-bit targets
+
+**The tour said** nothing; D4138's one test squared each part, compared the square with bounds multiplied out at each call, and found a zero as the one number equal to its negation: at `x86-64-v3` a dozen comparisons, each a flag set, stored and tested, and the bounds formed through the stack.
+
+**Chosen:** on x86-64, arm64 and RV64 a part's bits without its sign, read as an unsigned integer below 2^63, order as the magnitudes order, so the part is zero or within [2^-q, 2^q] exactly when those bits are zero or within the bounds' bits: q is 248 at f64 and 31 at f32, as before. `outside` gives a word whose top bit is set exactly where its part lies outside, `(high -% bits) | ((bits -% low) & (0 -% bits))`, since a wrapping difference of two numbers below 2^63 is negative exactly where the second is larger and `0 -% bits` exactly where the bits are not zero, and one test of the four words or'd together decides. The test accepts exactly the operands the squares accepted, since a square rounds past its bound exactly when its operand lies outside, with no float comparison, branch or formed constant. Firmware keeps the squares, so its images do not change.
+
+**The alternatives:** the largest and smallest key of the four by selections, which the inliner left a call at its weight; constants written as float literals for the squares, which left the comparisons; and a sum of the squares tested once, which accepts fewer operands and so sends some to the scaled path, whose bits may differ.
+
+**Pinned by** D5257's fixtures and measurement, whose combinations put parts at, just inside and just outside each bound at both widths.
 
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
