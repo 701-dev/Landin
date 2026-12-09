@@ -7239,16 +7239,41 @@ package body Landin.Backend.X86_64 is
                      Held : constant Held_Size := Size_Of_Value (Value);
                   begin
                      if Kind in Landin.Types.Float_Name then
-                        Emit ("mov" & Suffix (Held) & " "
-                              & Value_Operand (Operand (1)) & ", "
-                              & Accumulator (Held));
-                        Emit
-                          ((if Kind = Landin.Types.F32
-                            then "xorl $2147483648, %eax"
-                            else "btcq $63, %rax"));
-                        Emit ("mov" & Suffix (Held) & " "
-                              & Accumulator (Held) & ", "
-                              & Value_Operand (Value));
+                        declare
+                           Single : constant Boolean :=
+                             Kind = Landin.Types.F32;
+                           Source : constant String :=
+                             Value_Operand (Operand (1));
+                           Into : constant String := Value_Operand (Value);
+                        begin
+                           if Is_XMM (Into)
+                             and then Source (Source'First) /= '$'
+                             and then (Is_XMM (Source)
+                                       or else not Is_Register (Source))
+                           then
+                              --  D5257: the sign bit flipped where the
+                              --  value lives, by an exclusive or with the
+                              --  sign mask D4560's vector negation reads.
+                              Sign_Mask_Used (Single) := True;
+                              if Source /= Into then
+                                 Emit (Float_Move (Single, Source, Into));
+                              end if;
+                              Emit ((if Single then "xorps " else "xorpd ")
+                                    & Sign_Mask_Label (Single) & "(%rip), "
+                                    & Into);
+                              return;
+                           end if;
+                           Emit ((if Is_XMM (Source)
+                                  then (if Single then "movd " else "movq ")
+                                  else "mov" & Suffix (Held) & " ")
+                                 & Source & ", " & Accumulator (Held));
+                           Emit
+                             ((if Single
+                               then "xorl $2147483648, %eax"
+                               else "btcq $63, %rax"));
+                           Emit ("mov" & Suffix (Held) & " "
+                                 & Accumulator (Held) & ", " & Into);
+                        end;
                         return;
                      end if;
 
