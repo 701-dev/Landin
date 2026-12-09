@@ -52689,6 +52689,36 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 **Pinned by** `runtime/regex-engines-agree`, whose small caches are cleared mid-search, and `runtime/regex-linear-time`, which holds each search's work linear, and both firmware fixtures, which search from an arena with no allocator.
 
+### D5263 — A pattern's two lazy DFA caches are one block, their classes on its first page
+
+**The tour said** nothing; D4148 has `compile` reserve each cache's table, states, list pool, hash, working sets and stack, each list a block of its own.
+
+**Chosen:** `compile` works out both caches' sizes first, the backward program compiled only when the forward cache is usable, as before, and takes one block for both. The forward cache holds the block and gives it back; the backward cache is a part of it. The two caches' byte classes, the only part `compile` writes, come first, so that the block's other pages stay untouched until a search uses them. Each list is still a storage over its part of the block, at the size D4148 reserved, so the memory a pattern holds and what a search does are what they were. Measured with `perf` over the library measurement's `regex-compile`, a hosted heap made every one of a cache's ten lists past its largest class a mapping of its own, mapped, faulted on and unmapped each time a pattern was compiled, and the kernel's share of the workload was half its time; one block a pattern leaves one mapping where there were five or six, and one or two page faults where there were six.
+
+**The alternatives:** one block a cache, which still maps twice a pattern and faults on both; keeping a hosted heap's freed mappings for the next large block, as glibc's allocator does, which is `hosted/heap`'s choice and would help every program that allocates large blocks repeatedly, not this module's; and laying the caches out at the first search, which D2677 and D4148 decline because a search has no allocator.
+
+**Pinned by** `runtime/regex-engines-agree`, whose small caches are cleared mid-search, `runtime/regex-linear-time` and the Rust suite of `runtime/regex-rust-suite`, which run both caches, and the firmware fixtures, which compile from an arena.
+
+### D5264 — `(?s:.)*?`'s class is compiled from a table of its sequences, and the trie's node cache is an array
+
+**The tour said** nothing; every pattern's forward program begins with `(?s:.)*?` for the unanchored search, and `compile_program` built its class from the range of every scalar, as any class is built.
+
+**Chosen:** the class of every scalar but the surrogates is the same nine UTF-8 sequences in every pattern, so `compile_any` reads them from a table and asks the trie's node cache for the same nodes, with the same edges, in the order `compile_trie` asks, from each sequence's last byte back. The program is therefore the one the general path builds, node for node, a collision in the cache included. The cache is a fixed array of 64 slots in the builder, each a node's instruction and one or zero for none, rather than a list allocated and filled with 64 pushes for each program, and `emit` takes the builder's size limit rather than the builder. Measured with Callgrind, the prefix's class was 30,000 instructions of every compile, a fifth of `[0-9]+`'s.
+
+**The alternatives:** copying a fragment built once, which would share nodes differently where the cache collides and change `program_size`; keeping the fragment between patterns, which needs storage no compile owns; and dropping the prefix for the unanchored search, which the lazy DFA's leftmost-first search relies on.
+
+**Pinned by** `runtime/regex-rust-suite` and `runtime/regex-engines-agree`, whose matches go through the prefix, and `runtime/regex-linear-time`, whose work bound reads `program_size`.
+
+### D5265 — `compile` takes its working lists in few steps, and the Pike VM's lists are laid out by its first search
+
+**The tour said** nothing; D2677 has `compile` allocate everything a search uses, and a list grew only a `push` at a time.
+
+**Chosen:** `core/mem` gains `admit_copies`, which appends a number of copies of a value to a storage in one pass, and `core/vec` gains `push_copies`, which makes the room for them first; the one-pass table and the lists `compile` sizes take their blank slots through them. The literal extractor reserves each set it builds before filling it, and a set built from another takes its lists over rather than copying them. An alternation whose set of branch literals is already full stops before working out the next branch, whose literals could only overflow it or be empty, either of which gives the answer it gives now. The one-pass table grows by half again when a state needs a row, rather than by the row. The Pike VM's thread lists and stack are reserved by `compile`, as D4148 reserves the lazy DFA's, and laid out by the first search the Pike VM makes, so that a pattern whose searches the other engines answer never fills them; the capture slots other engines write stay filled at `compile`. A search still allocates nothing. A `push` cost about a hundred and fifty instructions, so filling a list a slot at a time was about a quarter of a compile.
+
+**The alternatives:** each module writing its own loop of `admit`, about half a `push`'s cost and every module's code; a list of bytes viewed as other items, which the language does not let a list's storage be; and building the one-pass table at its first search, which D4148 declined because its size is known only by building it.
+
+**Pinned by** `runtime/core-mem-initialized-prefix`, which appends copies past and up to a storage's spare slots and to a list, `runtime/regex-prefilter-watch`, whose prefilter is the literal set, `runtime/regex-api`, which searches with each engine and the Pike VM alone, and `runtime/library-shared-regex`, whose `smallest()` pattern is searched by the Pike VM from an arena.
+
 ### D2694 — `core/dense` is a vector and a matrix view over the caller's storage, generic over `math.floating`
 
 **The tour said** nothing about linear algebra; the roadmap asks for a vector or matrix as a view over caller storage, with rows, columns and strides in either order and transposed and sub-matrix views without copying, its elements real, with room left for complex ones.

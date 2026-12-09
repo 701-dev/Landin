@@ -83,6 +83,9 @@ dfa_cache: type = struct
     clears: usize
     unanchored_seed: u32
     work: u64
+    --  The one block every list above is a part of, and its extent.
+    block: usize
+    extent: usize
 end dfa_cache
 
 new_work_set: () -> (result: work_set) =
@@ -99,35 +102,50 @@ new_dfa_cache: () -> (result: dfa_cache) =
               hash: mem.empty_storage(item: u32), state_count: 0,
               pool_used: 0, resolved: new_work_set(),
               stepped: new_work_set(), stack: mem.empty_storage(item: u32),
-              starts: zeroed, clears: 0, unanchored_seed: nothing, work: 0)
+              starts: zeroed, clears: 0, unanchored_seed: nothing, work: 0,
+              block: 0, extent: 0)
 end new_dfa_cache
 
 release_dfa_cache: (provider: type is mem.allocator, inout cache: dfa_cache,
                     memory: provider) -> none =
-    mem.release_storage(cache.classes, memory)
-    mem.release_storage(cache.table, memory)
-    mem.release_storage(cache.states, memory)
-    mem.release_storage(cache.pool, memory)
-    mem.release_storage(cache.hash, memory)
-    mem.release_storage(cache.resolved.dense, memory)
-    mem.release_storage(cache.resolved.sparse, memory)
-    mem.release_storage(cache.stepped.dense, memory)
-    mem.release_storage(cache.stepped.sparse, memory)
-    mem.release_storage(cache.stack, memory)
+    --  The lists are views of the one block: forget them, then free it.
+    cache.classes = mem.empty_storage(item: u8)
+    cache.table = mem.empty_storage(item: u32)
+    cache.states = mem.empty_storage(item: dfa_state)
+    cache.pool = mem.empty_storage(item: u32)
+    cache.hash = mem.empty_storage(item: u32)
+    cache.resolved = new_work_set()
+    cache.stepped = new_work_set()
+    cache.stack = mem.empty_storage(item: u32)
+    if cache.extent > 0 then
+        block: ptr mut u8 = ptr(cache.block)
+        provider.free(memory, block, cache.extent)
+    end if
+    cache.block = 0
+    cache.extent = 0
     cache.usable = false
     cache.ready = false
 end release_dfa_cache
 
---  Size the cache for `code` within about `budget` bytes, and work out
---  its byte classes.  A budget too small for a useful cache leaves it
---  unusable, and the Pike VM answers every search.  The storage is
---  reserved here and laid out by the first search that uses it.
-size_dfa_cache: (provider: type is mem.allocator, inout cache: dfa_cache,
-                 memory: provider, code: program, budget: usize,
-                 longest: bool) -> none ! mem.out_of_memory =
-    cache.longest = longest
-    cache.unanchored_seed = if longest then nothing else code.unanchored end if
-    states: usize = vec.length(code.insts)
+--  The sizes of a cache's parts, worked out from its program and budget
+--  before its storage is taken: `extent` bytes in all.  A budget too
+--  small for a useful cache leaves it unusable, holding the classes
+--  alone, which the one-pass DFA reads.
+dfa_layout: type = struct
+    classes: [256]u8
+    stride: usize
+    usable: bool
+    limit: usize
+    table: usize
+    pool: usize
+    slots: usize
+    listing: usize
+    stacked: usize
+    extent: usize
+end dfa_layout
+
+--  `code`'s byte classes: the class of each byte, and how many there are.
+dfa_classes: (code: program, inout classes: [256]u8) -> (stride: usize) =
     mut marks: [257]bool = zeroed
     marks[0] = true
     for item in vec.used(code.insts) do
@@ -149,28 +167,30 @@ size_dfa_cache: (provider: type is mem.allocator, inout cache: dfa_cache,
         marks[13] = true
         marks[14] = true
     end if
-    unicode_words: bool = code.looks >> u32(look_word_unicode) <> 0
     if code.looks >> u32(look_word_ascii) <> 0 then
         for bound in word_bounds do marks[usize(bound)] = true end for
     end if
-    if unicode_words then marks[0x80] = true end if
+    if code.looks >> u32(look_word_unicode) <> 0 then marks[0x80] = true end if
     mut class: u8 = 0
-    mut classes: [256]u8 = zeroed
     for byte in usize(0)..<256 do
         if byte > 0 and marks[byte] then inc class end if
         classes[byte] = class
     end for
-    try mem.reserve_storage(cache.classes, memory, 256)
-    try mem.admit_copy(cache.classes, classes[0..<256])
-    cache.stride = usize(class) + 1
-    cache.quit_from = 256
-    if unicode_words then
-        cache.quit_from = usize(classes[0x80])
-    end if
+    stride = usize(class) + 1
+end dfa_classes
+
+--  The layout of a cache for `code` within about `budget` bytes.
+plan_dfa: (code: program, budget: usize)
+          -> (layout: dfa_layout) ! mem.out_of_memory =
+    layout = (classes: zeroed, stride: 0, usable: false, limit: 0, table: 0,
+              pool: 0, slots: 0, listing: 0, stacked: 0, extent: 256)
+    stride: usize = dfa_classes(code, layout.classes)
+    layout.stride = stride
+    states: usize = vec.length(code.insts)
     listed: usize = if states < 64 then states else 64 end if
-    per_state: usize = cache.stride * 4 + 20 + 4 * listed
+    per_state: usize = stride * 4 + 20 + 4 * listed
     mut limit: usize = budget / per_state
-    return when limit < 8
+    usable: bool = limit >= 8
     --  A program of n instructions seldom needs more than a few states
     --  per instruction; the budget bounds a larger one.
     if limit > 16 * states + 64 then limit = 16 * states + 64 end if
@@ -178,36 +198,114 @@ size_dfa_cache: (provider: type is mem.allocator, inout cache: dfa_cache,
     if pool_size < 2 * states + 8 then pool_size = 2 * states + 8 end if
     mut slots: usize = 16
     while slots < 2 * limit do slots = slots * 2 end while
-    try mem.reserve_storage(cache.table, memory, limit * cache.stride)
-    try mem.reserve_storage(cache.states, memory, limit)
-    try mem.reserve_storage(cache.pool, memory, pool_size)
-    try mem.reserve_storage(cache.hash, memory, slots)
-    try mem.reserve_storage(cache.resolved.dense, memory, states)
-    try mem.reserve_storage(cache.resolved.sparse, memory, states)
-    try mem.reserve_storage(cache.stepped.dense, memory, states)
-    try mem.reserve_storage(cache.stepped.sparse, memory, states)
-    try mem.reserve_storage(cache.stack, memory, 2 * states + 2)
-    cache.usable = true
+    if usable then
+        layout.usable = true
+        layout.limit = limit
+        layout.table = limit * stride
+        layout.pool = pool_size
+        layout.slots = slots
+        layout.listing = states
+        layout.stacked = 2 * states + 2
+    end if
+    words: usize = layout.table + layout.pool + layout.slots
+                   + 4 * layout.listing + layout.stacked
+    state_bytes: usize = try mem.storage_extent(item: dfa_state,
+                                                slots: layout.limit)
+    word_bytes: usize = try mem.storage_extent(item: u32, slots: words)
+    fail mem.out_of_memory when word_bytes > (0 -% 1) - state_bytes - 256
+    layout.extent = 256 + state_bytes + word_bytes
+end plan_dfa
+
+--  Lay out a cache planned as `layout`: its 256 classes at `classes_at`,
+--  and the rest, `layout.extent` less those, from `start`, aligned for
+--  its parts: the states and then the lists of `u32`, each part's start a
+--  multiple of four bytes.  The classes go first in the block, beside
+--  what an allocator writes before it, so that a mapping's untouched
+--  pages stay untouched until a search uses them.  Each list is a storage
+--  the first search to use the DFA lays out, as `prepare_dfa` says.
+lay_dfa: (inout cache: dfa_cache, code: program, layout: dfa_layout,
+          classes_at: usize, start: usize, longest: bool) -> none =
+    cache.longest = longest
+    cache.unanchored_seed = if longest then nothing else code.unanchored end if
+    cache.stride = layout.stride
+    cache.quit_from = 256
+    if code.looks >> u32(look_word_unicode) <> 0 then
+        cache.quit_from = usize(layout.classes[0x80])
+    end if
+    cache.classes = mem.storage_over(item: u8, base: ptr(classes_at),
+                                     slots: 256)
+    mem.admit_copy(cache.classes, layout.classes[0..<256]) else none
+    mut at: usize = start
+    cache.states = mem.storage_over(item: dfa_state, base: ptr(at),
+                                    slots: layout.limit)
+    at = at + layout.limit * sizeof dfa_state
+    cache.table = mem.storage_over(item: u32, base: ptr(at), slots: layout.table)
+    at = at + layout.table * 4
+    cache.pool = mem.storage_over(item: u32, base: ptr(at), slots: layout.pool)
+    at = at + layout.pool * 4
+    cache.hash = mem.storage_over(item: u32, base: ptr(at), slots: layout.slots)
+    at = at + layout.slots * 4
+    cache.resolved.dense = mem.storage_over(item: u32, base: ptr(at),
+                                            slots: layout.listing)
+    at = at + layout.listing * 4
+    cache.resolved.sparse = mem.storage_over(item: u32, base: ptr(at),
+                                             slots: layout.listing)
+    at = at + layout.listing * 4
+    cache.stepped.dense = mem.storage_over(item: u32, base: ptr(at),
+                                           slots: layout.listing)
+    at = at + layout.listing * 4
+    cache.stepped.sparse = mem.storage_over(item: u32, base: ptr(at),
+                                            slots: layout.listing)
+    at = at + layout.listing * 4
+    cache.stack = mem.storage_over(item: u32, base: ptr(at),
+                                   slots: layout.stacked)
+    cache.usable = layout.usable
     cache.ready = false
-end size_dfa_cache
+end lay_dfa
 
---  Append `value` to `store` until it is full: what it reserved is there.
-admit_all: (inout store: mem.storage(u32), value: u32) -> none =
-    while mem.length(store) < mem.capacity(store) do
-        _ = mem.admit(store, value) else 0
-    end while
-end admit_all
+--  Size the forward cache for `forward`, and when it is usable the
+--  backward one for `backward`, within about `budget` bytes each, and
+--  take one block for both (D5263): a hosted heap maps every block past
+--  its largest class whole, so a block is a mapping, a page fault and an
+--  unmapping each time a pattern is compiled.  The forward cache holds
+--  the block and gives it back; the backward cache is a part of it.
+size_dfa_caches: (provider: type is mem.allocator,
+                  inout forward_cache: dfa_cache,
+                  inout backward_cache: dfa_cache, memory: provider,
+                  forward: program, backward: program,
+                  forward_layout: dfa_layout, backward_layout: dfa_layout,
+                  both: bool) -> none ! mem.out_of_memory =
+    mut extent: usize = forward_layout.extent
+    if both then
+        fail mem.out_of_memory when backward_layout.extent > (0 -% 1) - extent
+        extent = extent + backward_layout.extent
+    end if
+    alignment: usize = if alignof dfa_state > alignof u32 then alignof dfa_state
+                       else alignof u32 end if
+    block: ptr mut u8 = try provider.alloc(memory, extent, alignment)
+    forward_cache.block = usize(block)
+    forward_cache.extent = extent
+    --  Both caches' classes come first, on the page the allocator writes
+    --  beside, and then the rest of each.
+    first: usize = usize(block)
+    classes_end: usize = if both then first + 512 else first + 256 end if
+    lay_dfa(forward_cache, forward, forward_layout, first, classes_end, false)
+    if both then
+        lay_dfa(backward_cache, backward, backward_layout, first + 256,
+                first + 256 + forward_layout.extent, true)
+    end if
+end size_dfa_caches
 
---  Lay out a cache `size_dfa_cache` reserved, on the first search that
+--  Lay out a cache `size_dfa_caches` reserved, on the first search that
 --  uses it: the hash's slots, the working sets and the stack at their
 --  sizes, and the dead state.
 prepare_dfa: (inout cache: dfa_cache) -> none =
-    admit_all(cache.hash, unknown_state)
-    admit_all(cache.resolved.dense, 0)
-    admit_all(cache.resolved.sparse, 0)
-    admit_all(cache.stepped.dense, 0)
-    admit_all(cache.stepped.sparse, 0)
-    admit_all(cache.stack, 0)
+    admit_full(cache.hash, unknown_state)
+    admit_full(cache.resolved.dense, 0)
+    admit_full(cache.resolved.sparse, 0)
+    admit_full(cache.stepped.dense, 0)
+    admit_full(cache.stepped.sparse, 0)
+    admit_full(cache.stack, 0)
     cache.ready = true
     clear_dfa(cache)
 end prepare_dfa

@@ -1,4 +1,5 @@
 import core/mem
+import core/vec
 import hosted/heap
 
 absent: atom
@@ -10,9 +11,70 @@ is_absent: (value: allocation) -> (empty: bool) =
     end match
 end is_absent
 
+--  `mem.admit_copies` appends as many admits would, refuses a count past
+--  the spare slots whole, and takes a count of zero as nothing to do;
+--  `vec.push_copies` makes the room first.
+copies: (allocator: heap.heap) -> (ok: bool) =
+    ok = false
+    four: usize = 4
+    base: ptr mut u8 = mem.allocate(allocator, four * sizeof u32, alignof u32)
+        else (problem)
+        _ = problem
+        return
+    end
+    mut store := mem.storage_over(item: u32, base: base, slots: four)
+    mem.admit_copies(store, u32(5), 0) else (problem)
+        _ = problem
+        return
+    end
+    none_added: bool = mem.length(store) == 0
+    mem.admit_copies(store, u32(7), 3) else (problem)
+        _ = problem
+        return
+    end
+    mut too_many: bool = false
+    mem.admit_copies(store, u32(9), 2) else (problem)
+        too_many = problem == mem.out_of_memory
+    end
+    mem.admit_copies(store, u32(9), 1) else (problem)
+        _ = problem
+        return
+    end
+    filled: bool = begin
+        view := mem.used(store)
+        lenof view == 4 and view[0] == 7 and view[1] == 7 and view[2] == 7
+          and view[3] == 9
+    end
+    _ = mem.withdraw(store) else 0
+    _ = mem.withdraw(store) else 0
+    _ = mem.withdraw(store) else 0
+    _ = mem.withdraw(store) else 0
+    block: ptr mut u8 = mem.detach(store) else (problem)
+        _ = problem
+        return
+    end
+    mem.release(allocator, block, four * sizeof u32)
+    mut list := vec.new(item: u16)
+    defer vec.release(list, allocator)
+    vec.push(list, allocator, u16(1)) else (problem)
+        _ = problem
+        return
+    end
+    vec.push_copies(list, allocator, 5, u16(3)) else (problem)
+        _ = problem
+        return
+    end
+    pushed: bool = begin
+        view := vec.used(list)
+        lenof view == 6 and view[0] == 1 and view[1] == 3 and view[5] == 3
+    end
+    ok = none_added and too_many and filled and pushed
+end copies
+
 public main: () -> (code: i32) =
     code = 1
     allocator := heap.new()
+    return when not copies(allocator)
     two: usize = 2
     zero: usize = 0
     one: usize = 1
