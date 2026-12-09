@@ -46,7 +46,8 @@ what a successor needs is never only in the conversation.
    calls for; a change that moves firmware images, the compiler, the
    library or a fixture with a corpus row, runs `python3
    scripts/firmware_limits.py --base=origin/main`, which judges every
-   Cortex-M, RV32 and Xtensa place's image limits from built images; run anything longer than a few minutes as `item.py run ITEM
+   Cortex-M, RV32 and Xtensa place's image limits and the programs lanes'
+   and board ports' images from built images; run anything longer than a few minutes as `item.py run ITEM
    NAME --limit SECONDS -- COMMAND`, which is `run_logged.py --detach` kept
    in the state, and wait with the `run_logged.py --wait DIR` it prints,
    in the background where the harness notifies on completion. Script controls: `python3
@@ -83,7 +84,11 @@ what a successor needs is never only in the conversation.
    --base=origin/main --run`, then `--uncovered`, which names the lanes no
    local or container run of these inputs covered; run what can be run of
    them, on the second host's container where there is one, since each is
-   a lane the first push otherwise hears from first.
+   a lane the first push otherwise hears from first. Without the locked
+   tools here, run `firmware_limits.py --base=MERGE-BASE` on the container
+   and `boxctl fetch` it: `item.py push`'s pre-push step then takes that
+   run for the same tree; a container run counts for `--uncovered` the
+   same way, fetched under `box-runs/`.
    `item.py push NAME --boards --watch` refuses a stale
    `citations.txt`, runs the pre-push checks the changed paths select
    (`--no-check` when a failure is not the change's), pushes, records the

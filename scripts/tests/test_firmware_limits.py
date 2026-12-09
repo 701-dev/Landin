@@ -3,6 +3,8 @@
 judgement of recorded limits from each place's image verdicts.  The images
 themselves are the lanes' own build, which their corpus runs hold; these
 cases need no embedded tools."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -124,6 +126,113 @@ class Judgement(unittest.TestCase):
         _, notes, _, _ = firmware_limits.judge(ROWS, [
             verdict("runtime/reference-limit", "xtensa-esp32", "fits")])
         self.assertEqual(notes, [])
+
+
+class ProgramsLanes(unittest.TestCase):
+    """Batch 24's first push failed cortex-m-programs: the freestanding
+    lane's `library-shared-dense` at none/off was 6464 bytes past the
+    reference's flash, which no corpus row limits, and this judged only
+    the corpus.  Its replay is the change's evidence; these hold the rule."""
+
+    def test_a_library_or_compiler_change_reaches_the_programs_lanes(self):
+        for path in ("numeric/dense/dense.ldn", "compiler/ada/src/backend/x.adb",
+                     "compiler/tests/fixtures/runtime/library-shared-dense/main.ldn",
+                     "devices/consumers/images/main.ldn", "environments/cortex-m/freestanding.py"):
+            self.assertEqual(firmware_limits.programs_due(["README.md", path]), path)
+        #  The control: a document or another fixture moves none of them.
+        self.assertIsNone(firmware_limits.programs_due(
+            ["README.md", "compiler/tests/fixtures/runtime/word-count/main.ldn"]))
+        self.assertEqual(firmware_limits.boards_due(["environments/boards/build.py"]),
+                         "environments/boards/build.py")
+        self.assertIsNone(firmware_limits.boards_due(["docs/process.md"]))
+
+    def test_every_image_that_did_not_build_is_a_finding(self):
+        findings = firmware_limits.judge_programs([
+            ("freestanding", "library-shared-dense", "none", "off", "over",
+             "region `FLASH' overflowed by 6464 bytes"),
+            ("freestanding", "library-shared-dense", "size", "off", "fits", ""),
+            ("driver", "app", "none", "off", "error", "compile failed")])
+        self.assertEqual(len(findings), 2)
+        self.assertIn("library-shared-dense none/off on cortex-m-programs' freestanding lane:"
+                      " does not fit the reference's map", findings[0])
+        self.assertIn("6464", findings[0])
+        self.assertIn("does not build", findings[1])
+
+    def test_an_overflow_is_read_from_the_build_logs(self):
+        with tempfile.TemporaryDirectory(prefix="landin-overflow-") as name:
+            (Path(name) / "compile.log").write_text(
+                "ld: core.elf section `.text' will not fit in region `FLASH'\n"
+                "ld: region `FLASH' overflowed by 6464 bytes\n")
+            self.assertIn("overflowed by 6464", firmware_limits.overflow_said(name))
+            (Path(name) / "compile.log").write_text("error[L0001]: something else\n")
+            self.assertEqual(firmware_limits.overflow_said(name), "")
+
+    def test_the_lanes_named_are_lanes_the_programs_part_runs(self):
+        sys.path.insert(0, str(ROOT / "environments/cortex-m"))
+        source = (ROOT / "environments/cortex-m/run.py").read_text()
+        programs = source[source.index("PARTS = {'programs':"):].split(")", 1)[0]
+        for lane in firmware_limits.PROGRAM_LANES:
+            self.assertIn("'%s'" % lane, programs)
+
+
+class AnEarlierRun(unittest.TestCase):
+    """A host without the locked tools takes a run on the same tree, the
+    container's once fetched under box-runs/."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="landin-earlier-")
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name)
+        self.git = dict(cwd=self.repo, env=environment(), check=True,
+                        stdout=subprocess.DEVNULL)
+        (self.repo / "a").write_text("a\n")
+        subprocess.run(["git", "init", "-q"], **self.git)
+        subprocess.run(["git", "add", "-A"], **self.git)
+        subprocess.run(["git", "commit", "-qm", "base"], **self.git)
+        self.base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, text=True,
+                                   stdout=subprocess.PIPE, check=True).stdout.strip()
+        (self.repo / "a").write_text("b\n")
+        subprocess.run(["git", "commit", "-qam", "change"], **self.git)
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import local_selection
+        self.tree = local_selection.working_tree(self.repo)
+
+    def fetched(self, tree=None, status=1, base=None, command=("--base=X",)):
+        run = self.repo / "box-runs" / "run-1"
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "result.json").write_text(json.dumps({
+            "tree": tree or self.tree, "exit_status": status,
+            "command": ["python3", "scripts/firmware_limits.py", *command]}))
+        (run / "command.log").write_text(
+            "firmware limits: the change since X (merge base %s): 1 fixtures\n"
+            "firmware limits: 1 finding(s); the gate's firmware lanes fail each:\n"
+            "  runtime/library-shared-dense none/off: does not fit\n" % (base or self.base)[:12])
+
+    def earlier(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = firmware_limits.earlier_run(self.base, False, cwd=self.repo)
+        return status, out.getvalue()
+
+    def test_a_fetched_run_on_the_same_tree_answers(self):
+        self.fetched()
+        status, said = self.earlier()
+        self.assertEqual(status, 1)
+        self.assertIn("taken from the run in", said)
+        self.assertIn("library-shared-dense", said)
+
+    def test_another_tree_a_later_base_or_an_unjudged_run_does_not(self):
+        self.fetched(tree="4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+        self.assertEqual(self.earlier()[0], None)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, text=True,
+                              stdout=subprocess.PIPE, check=True).stdout.strip()
+        self.fetched(base=head)
+        self.assertEqual(self.earlier()[0], None)
+        self.fetched(status=2)
+        self.assertEqual(self.earlier()[0], None)
+        #  A run of --all covers any change.
+        self.fetched(base=head, command=("--base=X", "--all"))
+        self.assertEqual(self.earlier()[0], 1)
 
 
 class Command(unittest.TestCase):

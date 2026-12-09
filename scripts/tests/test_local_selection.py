@@ -371,7 +371,7 @@ class Coverage(unittest.TestCase):
     def state(self, lane, *records):
         records = [dict(record, where="run %d" % number)
                    for number, record in enumerate(records)]
-        found = dict((one, state) for one, state, _ in local_selection.coverage(
+        found = dict((one, state) for one, state, _, _ in local_selection.coverage(
             TABLE, self.chosen(), records, self.tree, self.repo))
         return found[lane]
 
@@ -422,11 +422,33 @@ class Coverage(unittest.TestCase):
         self.assertEqual(self.state("cortex-m-rv32", self.ran(*corpus)), "uncovered")
         self.assertEqual(self.state("cortex-m-rv32", self.ran(
             "python3", "environments/cortex-m/run.py", "--part=rv32")), "covered")
-        self.assertEqual(self.state("cortex-m-corpus", self.ran(
-            "python3", "scripts/firmware_limits.py", "--base=origin/main")), "partly")
+        for lane in ("cortex-m-corpus", "cortex-m-programs"):
+            self.assertEqual(self.state(lane, self.ran(
+                "python3", "scripts/firmware_limits.py", "--base=origin/main")), "partly")
         self.assertEqual(self.state("darwin-host", self.ran("ssh", "mac", "x")), "uncovered")
         self.assertEqual(self.state("darwin-host", self.ran(
             "ssh", "mac", "x", lanes=["darwin-host"])), "covered")
+
+    def test_a_run_that_does_not_count_is_named_with_why(self):
+        #  Batch 24's integrator ran lanes on the container that
+        #  --uncovered still listed, with nothing saying why or how a run
+        #  counts.
+        (self.repo / "compiler/ada/src/backend/landin-backend-x86_64.adb").write_text("x\n")
+        moved = local_selection.working_tree(self.repo)
+        records = [dict(self.ran("./scripts/dev-test.sh", *self.selectors, tree=moved),
+                        where="old"),
+                   dict(self.ran("./scripts/dev-test.sh", *self.selectors, status=1),
+                        where="failed")]
+        covered = local_selection.coverage(TABLE, self.chosen(), records, self.tree,
+                                           self.repo)
+        compiler = next(one for one in covered if one[0] == "compiler")
+        self.assertEqual(compiler[1], "uncovered")
+        self.assertTrue(any("old tested tree" in one for one in compiler[3]))
+        self.assertTrue(any("failed exited 1" in one for one in compiler[3]))
+        said = local_selection.coverage_report(covered, "HEAD", "0" * 40, [], self.tree)
+        self.assertIn("not counted: old tested tree", said)
+        self.assertIn("--lane LANE", said)
+        self.assertIn("boxctl fetch", said)
 
     def test_every_lane_covering_names_is_the_tables(self):
         self.assertLessEqual(set(local_selection.COVERING), set(TABLE["lanes"]))
