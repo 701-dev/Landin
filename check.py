@@ -10025,10 +10025,10 @@ def check_fonts(full_run):
     coverage is reported skipped rather than failed, and the publishing
     workflow is what refuses to go without it.
 
-    The code face's subsets were cut in the foundry's customiser, so a
-    character they lack cannot be vendored here.  `UNCARRIED` in the
-    module names each one a document sets anyway, with its reason, and
-    the page sets it in the stack behind the family; an undeclared one
+    The code face's subsets were cut in the foundry's customiser, and a
+    few characters the documents set in code are in no package of it.
+    `UNCARRIED` in the module names each one a document sets anyway, with
+    its reason, and the page sets it in the stack behind the family; an undeclared one
     still fails, and a declaration a subset has come to carry, or that no
     document holds any more, fails too.
     """
@@ -10134,8 +10134,9 @@ def check_fonts(full_run):
                 if family in licensed_names:
                     remedy = ("cut a package that does in the foundry's "
                               "customiser and pin it (assets/fonts/README.md), "
-                              "or name each in assets/fonts.py's UNCARRIED "
-                              "with why it stays")
+                              "or, where the font has no glyph for it, name "
+                              "each in assets/fonts.py's UNCARRIED with why "
+                              "it stays")
                 else:
                     remedy = "vendor the subset that does, in assets/fonts/"
                 out.append((relative, 1,

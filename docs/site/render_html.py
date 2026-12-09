@@ -785,7 +785,7 @@ CSS = (CSS.replace("{UI_STACK}", fonts.stack("ui"))
           .replace("{MONO_STACK}", fonts.stack("mono")))
 
 #  The faces themselves are files beside the pages, not data: urls: the
-#  thirty subsets come to a megabyte, and a page that carried even the
+#  thirty-six subsets come to 650 KB, and a page that carried even the
 #  four an English reader needs would be 140 KiB heavier for glyphs the
 #  next page would carry again.  The declarations are inlined, so a page
 #  still knows what it wants to be set in; `font-display:swap` is what
@@ -2927,7 +2927,7 @@ def write_resources(docs, extra_pages=()):
     (SITE / "apple-touch-icon.png").write_bytes(
         landin_icon.card(180, 180, share=0.62))
 
-    #  The faces.  Which of the thirty a reader fetches is the browser's
+    #  The faces.  Which of the thirty-six a reader fetches is the browser's
     #  decision, from the `unicode-range` of each: an English page asks
     #  for four of them, and a page that gained an arrow would ask for a
     #  fifth without the build being changed.  That is the reason the

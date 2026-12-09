@@ -31,12 +31,12 @@ make.
 | `nunito-sans/woff2/` | those ten subsets | here |
 | `nunito-sans/OFL.txt` | the SIL Open Font License 1.1 it is under | here |
 | `licensed.sha256` | the SHA-256 of MonoLisa's stylesheet and of each of its faces | here |
-| `monolisa/monolisa.css` | the foundry's own stylesheet, verbatim: MonoLisa 3.000, twenty subsets, roman and italic | object storage, fetched |
-| `monolisa/woff2/` | those twenty subsets | object storage, fetched |
+| `monolisa/monolisa.css` | the foundry's own stylesheet, verbatim: MonoLisa 3.001, twenty-six subsets, roman and italic | object storage, fetched |
+| `monolisa/woff2/` | those twenty-six subsets | object storage, fetched |
 | `monolisa/LICENSE.md` | what MonoLisa is licensed under, which is not open source | object storage, fetched |
 | `../fonts.py` | the `@font-face` block, the `--ui` and `--mono` stacks, and the list of files to copy | here |
 | `docs/site/render_html.py` | the reading copies | imports the module |
-| `site/fonts/` | the thirty files, copied beside the pages at render time | generated |
+| `site/fonts/` | the thirty-six files, copied beside the pages at render time | generated |
 
 ```sh
 python3 assets/fonts.py            # what is available, and what a page will ask for
@@ -50,9 +50,9 @@ python3 assets/fonts.py --pin      # record the licensed family's digests
 
 Each family keeps its source's own stylesheet, and `fonts.py` reads the
 `@font-face` rules out of it. What those rules say is which weights the
-variable axis covers and which codepoints each subset carries: thirty
+variable axis covers and which codepoints each subset carries: thirty-six
 `unicode-range` lists, several of them a dozen ranges long. Transcribing
-that into Python would be thirty chances to mistype a range, and a
+that into Python would be thirty-six chances to mistype a range, and a
 mistyped range is not a build failure — it is one paragraph, on one page,
 quietly set in a fallback face.
 
@@ -83,16 +83,20 @@ face by SHA-256, in `sha256sum`'s format with paths relative to the
 licensed root. A render or a fetch refuses a file that differs and a face
 that is not pinned, so a copy changed in storage stops the publish rather
 than reaching the pages. Replacing the foundry's package is: upload the
-customiser's new `monolisa.css` and `woff2/` to the storage, fetch them
-into a new directory with `--fetch BASE DEST`, read them, run
-`LANDIN_FONTS=DEST python3 assets/fonts.py --pin` and commit the new
-`licensed.sha256` with the change that needs it. Without the file the
+customiser's new `monolisa.css` and `woff2/`, with the `README.md` and
+`monolisa/LICENSE.md` beside them, under a new prefix of the storage, so
+the copy the current pins name stays fetchable until the change lands;
+fetch them into a new directory with `--fetch BASE DEST --unpinned`, which
+holds them to their form only, since the pins are still the old
+package's; read them; run `LANDIN_FONTS=DEST python3 assets/fonts.py
+--pin`; and commit the new `licensed.sha256`, with `LICENSED_SOURCE` set
+to the new prefix, in the change that needs it. Without the file the
 licensed family would be held to its form only, and `--fetch` would say
 so in a warning on the workflow run.
 
 ## Why the subsets are shipped whole
 
-Thirty files is not thirty requests. `unicode-range` is what makes them
+Thirty-six files is not thirty-six requests. `unicode-range` is what makes them
 one family, and the browser fetches only the subsets the page actually
 puts on screen — the tour, which is English prose and ASCII code, asks
 for three of them.
@@ -107,8 +111,9 @@ for.
 
 The code face is the one place the ranges were chosen rather than taken:
 MonoLisa's customiser built it from the blocks the documents use and the
-few they plausibly will — Latin, general punctuation, arrows, operators,
-technical symbols and block elements — with the `calt`, `liga`, `dlig` and
+few they plausibly will — Latin with its Extended Additional block and
+the combining diacritics, general punctuation, currency symbols, arrows,
+operators, technical symbols and block elements — with the `calt`, `liga`, `dlig` and
 `zero` features and no others. That is the foundry subsetting its own
 font, which its EULA permits where subsetting it here would not be.
 
@@ -116,16 +121,16 @@ font, which its EULA permits where subsetting it here would not be.
 document has to fall inside a subset of both families. A document that
 drifts outside them fails the build rather than the page.
 
-The code face's blocks leave a few characters out that the documents set
-in code anyway: a transpose `ᵀ` and the subscripts of the matrix notation,
-and the digraphs, capital sharp s, combining accent and euro sign that
-`examples.md`'s Unicode programs print. Its subsets cannot be widened here,
-so `fonts.py` names each in `UNCARRIED` with where it is set and why, and
-a page sets those in the stack behind the family. The check accepts those
-and no others, and refuses a declaration a subset has come to carry or
-that no document holds any more. A new one is either declared there, with
-its reason, or carried by a wider package cut in the customiser, uploaded
-and pinned as below.
+A few characters the documents set in code are not in MonoLisa at all:
+the transpose `ᵀ` and the modifier and subscript letters of the matrix
+notation, and the `ǅ` and `ǆ` digraphs `examples.md`'s case mapping
+prints. No package the customiser cuts carries them, so `fonts.py` names
+each in `UNCARRIED` with where it is set and why, and a page sets those in
+the stack behind the family. The check accepts those and no others, and
+refuses a declaration a subset has come to carry or that no document holds
+any more. A new character is either declared there, with its reason, or,
+when the font has it, carried by a wider package cut in the customiser,
+uploaded and pinned as above.
 
 ## A host without the code face
 
@@ -149,8 +154,8 @@ storage, pinned here, is the one source (D1336).
 
 The pages inline their stylesheet, their script, their highlighting and
 their favicon, so one file can be mailed or opened from disk. The faces
-are the exception, and it is not a close call: the thirty subsets are
-close to a megabyte, and a page carrying even the three an English reader
+are the exception, and it is not a close call: the thirty-six subsets
+are about 650 KB, and a page carrying even the three an English reader
 needs would be 140 KB heavier for glyphs the next page would carry again.
 
 So the declarations travel in the page and the faces sit beside it, under

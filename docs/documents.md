@@ -237,12 +237,11 @@ source is the project's object storage, pinned by
 brings it to a host, into the cache directory or the one `LANDIN_FONTS`
 names. A host without it renders in the fallback stack while the
 publishing workflow refuses. The module reads each family's own stylesheet rather than
-transcribing thirty `unicode-range` lists, and `check.py` holds every
+transcribing thirty-six `unicode-range` lists, and `check.py` holds every
 character of every rendered document to falling inside a subset of both
 families, because a range nobody covers is a paragraph in a fallback face
-that no word count can see; a character the code face's customised subsets
-leave out is accepted only where `UNCARRIED` in the module names it with
-its reason. Add a family there rather than in a consumer,
+that no word count can see; a character the code face has no glyph for is
+accepted only where `UNCARRIED` in the module names it with its reason. Add a family there rather than in a consumer,
 keep it standard-library-only, and do not trim the subsets to today's
 documents. See `assets/fonts/README.md`.
 
