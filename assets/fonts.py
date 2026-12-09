@@ -101,6 +101,32 @@ FAMILIES = (
                    'Consolas', '"Liberation Mono"', 'monospace')),
 )
 
+#  The characters a document sets in a family that none of its subsets
+#  carries, each with where it is set and why it stays.  A page sets each
+#  in the stack behind the family, and `check.py` accepts these and no
+#  others: a character that drifts outside the subsets still fails the
+#  check, and one listed here that a subset carries, or that no document
+#  holds any more, fails it too.  MonoLisa's subsets were cut in the
+#  foundry's customiser (assets/fonts/README.md), so they cannot be widened
+#  here; until a wider package is cut and pinned, these are what the code
+#  face leaves to `ui-monospace` and the rest of its stack.
+UNCARRIED = {
+    "MonoLisaCode": {
+        "ǅ": "ǅ, the titlecase digraph examples.md's case mapping prints",
+        "ǆ": "ǆ, the lowercase digraph examples.md's case mapping takes",
+        "́": "the combining acute of examples.md's decomposed Amélie, "
+                  "counted as one character of two scalars",
+        "ˢ": "ˢ, the exponent in spec.md's `2ˢ` of the matrix "
+                  "exponential's scaling",
+        "ᵀ": "ᵀ, a transpose in core/dense's and core/optimize's matrix "
+                  "notation in spec.md, ROADMAP.md and docs/capabilities.md",
+        "ᵢ": "ᵢ, a subscript i in spec.md's matrix and vector notation",
+        "ẞ": "ẞ, the capital sharp s of examples.md's case mapping",
+        "€": "€, the euro sign examples.md decodes from windows-1252",
+        "ⱼ": "ⱼ, a subscript j in spec.md's matrix and vector notation",
+    },
+}
+
 FACE = re.compile(r"@font-face\s*\{(.*?)\}", re.S)
 #  A `/*! ... */` block is the license header a foundry asks to be kept.
 #  It is the one comment that survives into the page; the rest are the
@@ -385,11 +411,12 @@ def uncovered(text: str, role: str | None = None) -> set[str]:
     for it renders those characters in a fallback face, or in the last
     resort font, and nothing about the build says so.  This is how the
     build says so.  A family this host does not have covers nothing and
-    is not consulted; `missing()` is what reports that.
+    is not consulted; `missing()` is what reports that.  A character
+    `UNCARRIED` declares for a family is not counted against it.
     """
     spans = {}
     for spec in _present(role):
-        spans[spec["role"]] = [
+        spans[spec["family"]] = [
             pair for face in _read(spec)[1] for pair in face.ranges]
 
     found = set()
@@ -397,7 +424,9 @@ def uncovered(text: str, role: str | None = None) -> set[str]:
         if char in "\n\r\t":
             continue
         point = ord(char)
-        for pairs in spans.values():
+        for family, pairs in spans.items():
+            if char in UNCARRIED.get(family, {}):
+                continue
             if not any(low <= point <= high for low, high in pairs):
                 found.add(char)
                 break

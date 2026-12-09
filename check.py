@@ -10024,6 +10024,13 @@ def check_fonts(full_run):
     fetched it is an ordinary host, not a broken one: the family's
     coverage is reported skipped rather than failed, and the publishing
     workflow is what refuses to go without it.
+
+    The code face's subsets were cut in the foundry's customiser, so a
+    character they lack cannot be vendored here.  `UNCARRIED` in the
+    module names each one a document sets anyway, with its reason, and
+    the page sets it in the stack behind the family; an undeclared one
+    still fails, and a declaration a subset has come to carry, or that no
+    document holds any more, fails too.
     """
     if not full_run:
         return []
@@ -10101,24 +10108,57 @@ def check_fonts(full_run):
         else:
             covered[family] = spans
 
+    #  The characters a family declares it leaves to its stack, each with
+    #  its reason, so a known gap is named once rather than failing every
+    #  run on a host that has the family.
+    declared = getattr(located, "UNCARRIED", {})
+    licensed_names = {family for family, _, licensed in families
+                      if licensed == "True"}
+
     #  Every document the pages are rendered from, read out of the
     #  renderer rather than listed again here.
+    held = set()
     for relative in sorted(set(re.findall(r'src="([^"]+)"', css))):
         path = os.path.join(ROOT, relative)
         if not os.path.exists(path):
             continue
         text = read_file(path, encoding="utf-8")
+        held |= set(text)
         for family, spans in sorted(covered.items()):
             missing = sorted({
                 ch for ch in set(text)
                 if ch not in "\n\r\t"
+                and ch not in declared.get(family, {})
                 and not any(low <= ord(ch) <= high for low, high in spans)})
             if missing:
+                if family in licensed_names:
+                    remedy = ("cut a package that does in the foundry's "
+                              "customiser and pin it (assets/fonts/README.md), "
+                              "or name each in assets/fonts.py's UNCARRIED "
+                              "with why it stays")
+                else:
+                    remedy = "vendor the subset that does, in assets/fonts/"
                 out.append((relative, 1,
-                            "%s has no subset carrying %s; vendor the subset "
-                            "that does, in assets/fonts/"
+                            "%s has no subset carrying %s; %s"
                             % (family, ", ".join("U+%04X" % ord(c)
-                                                 for c in missing[:8]))))
+                                                 for c in missing[:8]),
+                               remedy)))
+
+    #  A declaration outlives its reason when a subset comes to carry the
+    #  character or no document holds it any more; either way it would
+    #  let the next use of that character pass unexamined.
+    for family, chars in sorted(declared.items()):
+        for ch in sorted(chars):
+            if family in covered and any(
+                    low <= ord(ch) <= high for low, high in covered[family]):
+                out.append((module, 1,
+                            "UNCARRIED names U+%04X for %s, which a subset "
+                            "of it carries; remove it" % (ord(ch), family)))
+            elif held and ch not in held:
+                out.append((module, 1,
+                            "UNCARRIED names U+%04X for %s, which no "
+                            "rendered document holds; remove it"
+                            % (ord(ch), family)))
 
     #  The renderer must ask the module for both stacks rather than
     #  spelling a family of its own, and must copy what it asked for.

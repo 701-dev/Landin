@@ -2113,6 +2113,81 @@ class Vocabularies(unittest.TestCase):
         self.assertEqual(len(said), 1, said)
         self.assertIn("--target= and --firmware-entry=", said[0])
 
+    FONTS = (["assets/fonts.py", "assets/fonts", "docs/site/render_html.py"]
+             + list(checker.LIVE_DOCS))
+
+    def fonts_with(self, lacks=None, edit=None):
+        """check_fonts over the real documents and a stand-in code face.
+
+        The stand-in carries all of Unicode but the characters `lacks`
+        names, or all of it when `lacks` is None; it is the stylesheet
+        alone with one empty face, which is all check_fonts reads, so no
+        licensed data is needed.  `edit` changes the copied tree first."""
+        from check_controls import tree
+        with tree(copied=self.FONTS) as root, \
+                tempfile.TemporaryDirectory() as licensed:
+            sheet = Path(licensed) / "monolisa" / "monolisa.css"
+            (sheet.parent / "woff2").mkdir(parents=True)
+            face = sheet.parent / "woff2" / "0-MonoLisaCode-normal.woff2"
+            face.write_bytes(b"")
+            ranges = ""
+            if lacks is not None:
+                spans, low = [], 0
+                for point in sorted(ord(ch) for ch in lacks):
+                    if low < point:
+                        spans.append("U+%04X-%04X" % (low, point - 1))
+                    low = point + 1
+                spans.append("U+%04X-10FFFF" % low)
+                ranges = "unicode-range: %s;" % ", ".join(spans)
+            sheet.write_text("@font-face { font-family: \"MonoLisaCode\"; "
+                             "src: url(\"woff2/0-MonoLisaCode-normal.woff2\") "
+                             "format(\"woff2\"); %s }\n" % ranges)
+            if edit:
+                edit(root)
+            with mock.patch.dict(os.environ, {"LANDIN_FONTS": licensed}):
+                return [why for _, _, why in checker.check_fonts(True)]
+
+    def declared(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "fonts_declared", checker.ROOT + "/assets/fonts.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return "".join(module.UNCARRIED["MonoLisaCode"])
+
+    def test_a_declared_uncarried_character_passes(self):
+        self.assertEqual(self.fonts_with(lacks=self.declared()), [])
+
+    def test_an_undeclared_uncarried_character_is_refused(self):
+        def add(root):
+            with open(root / "examples.md", "a", encoding="utf-8") as out:
+                out.write("\n`\u0259`\n")
+        said = self.fonts_with(lacks=self.declared() + "\u0259", edit=add)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("MonoLisaCode has no subset carrying U+0259", said[0])
+        self.assertIn("UNCARRIED", said[0])
+
+    def test_a_declared_character_a_subset_carries_is_refused(self):
+        said = self.fonts_with()
+        self.assertEqual(len(said), len(self.declared()), said)
+        self.assertTrue(all("which a subset of it carries" in why
+                            for why in said), said)
+
+    def test_a_declared_character_no_document_holds_is_refused(self):
+        def declare(root):
+            path = root / "assets/fonts.py"
+            text = path.read_text(encoding="utf-8")
+            marker = '    "MonoLisaCode": {\n'
+            self.assertIn(marker, text)
+            path.write_text(text.replace(
+                marker, marker + '        "\\u2603": "a snowman",\n', 1),
+                encoding="utf-8")
+        said = self.fonts_with(lacks=self.declared() + "\u2603",
+                               edit=declare)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("U+2603", said[0])
+        self.assertIn("no rendered document holds", said[0])
+
     def test_the_real_inputs_pass(self):
         for check, inputs in (
                 (checker.check_fonts,

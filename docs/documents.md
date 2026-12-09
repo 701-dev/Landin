@@ -240,7 +240,9 @@ publishing workflow refuses. The module reads each family's own stylesheet rathe
 transcribing thirty `unicode-range` lists, and `check.py` holds every
 character of every rendered document to falling inside a subset of both
 families, because a range nobody covers is a paragraph in a fallback face
-that no word count can see. Add a family there rather than in a consumer,
+that no word count can see; a character the code face's customised subsets
+leave out is accepted only where `UNCARRIED` in the module names it with
+its reason. Add a family there rather than in a consumer,
 keep it standard-library-only, and do not trim the subsets to today's
 documents. See `assets/fonts/README.md`.
 

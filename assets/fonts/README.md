@@ -116,6 +116,17 @@ font, which its EULA permits where subsetting it here would not be.
 document has to fall inside a subset of both families. A document that
 drifts outside them fails the build rather than the page.
 
+The code face's blocks leave a few characters out that the documents set
+in code anyway: a transpose `ᵀ` and the subscripts of the matrix notation,
+and the digraphs, capital sharp s, combining accent and euro sign that
+`examples.md`'s Unicode programs print. Its subsets cannot be widened here,
+so `fonts.py` names each in `UNCARRIED` with where it is set and why, and
+a page sets those in the stack behind the family. The check accepts those
+and no others, and refuses a declaration a subset has come to carry or
+that no document holds any more. A new one is either declared there, with
+its reason, or carried by a wider package cut in the customiser, uploaded
+and pinned as below.
+
 ## A host without the code face
 
 A checkout of this repository alone has one family. `fonts.py` renders
