@@ -137,6 +137,7 @@ sys.path.insert(0, str(HERE))
 
 import llms  # noqa: E402
 import library  # noqa: E402
+import matrix  # noqa: E402
 from roadmap_order import lane_state, roadmap_items  # noqa: E402
 
 #  Both icons travel in the page.  The pages have no external references
@@ -1363,6 +1364,12 @@ GUIDES = [
          blurb="The inventory of the compiler, its library and its "
                "tooling: every target, language form, library service, "
                "command and debugger the gate holds it to."),
+    dict(key="target-matrix", src="docs/target-matrix.md",
+         out="target-matrix.html",
+         nav="target matrix",
+         blurb="Every target against the language's constructs and the "
+               "library's modules, counted from the programs the gate "
+               "runs on each."),
     dict(key="roadmap", src="ROADMAP.md", out="roadmap.html",
          nav="the roadmap",
          blurb="The sole authority for open work: phases, dependencies, "
@@ -2406,7 +2413,8 @@ def render_guide(text, links, targets, hl, captions=False, lead_paras=1,
 NAV_GROUPS = [
     ("the language", ["tour", "spec", "examples", "from-c", "library",
                       "documents"]),
-    ("the project", ["readme", "capabilities", "roadmap", "handoff"]),
+    ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
+                     "handoff"]),
     ("the compiler", ["compiler", "ir", "diagnostics", "format", "server",
                       "commands", "targets", "core", "bindings", "toolchain",
                       "editors"]),
@@ -2595,8 +2603,8 @@ LINKED_CSS = """
 
 def linked_assets(prefix, css="", js=""):
     """The files the pages linked under `prefix` load: {name: text}."""
-    return {prefix + ".css": FONT_CSS + CSS + GUIDE_CSS + LINKED_CSS + css
-                             + PRINT_CSS,
+    return {prefix + ".css": FONT_CSS + CSS + GUIDE_CSS + matrix.CSS
+                             + LINKED_CSS + css + PRINT_CSS,
             prefix + "-theme.js": THEME_JS + "\n",
             prefix + ".js": js + JS}
 
@@ -2639,7 +2647,8 @@ def page(title, kind, heading, hero, body, nav, docname, logo=False,
         theme = f'<script src="{linked}-theme.js"></script>'
         script = f'<script src="{linked}.js"></script>'
     else:
-        style = f"<style>{FONT_CSS}{CSS}{GUIDE_CSS}{PRINT_CSS}</style>"
+        style = (f"<style>{FONT_CSS}{CSS}{GUIDE_CSS}{matrix.CSS}"
+                 f"{PRINT_CSS}</style>")
         theme = f"<script>{THEME_JS}</script>"
         script = f"<script>{JS}</script>"
     #  The drawer's foot carries discuss and source on a phone, where the
@@ -3774,6 +3783,11 @@ def main(argv):
             captions=g.get("captions", False))
         if g["key"] == "examples":
             body = with_uses(body, source, construct_title, construct_page)
+        if g["key"] == "target-matrix":
+            body = matrix.insert(body, matrix.tables(
+                matrix.count(source), construct_page,
+                lambda module: library.page_name(module)
+                if module in modules else None))
         body += next_card(g["key"], DOCS + GUIDES)
         if not g.get("nest"):
             nav_sections = [entry[:3] for entry in nav_sections]

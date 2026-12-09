@@ -14,6 +14,9 @@ paragraph of `tour.md` or `spec.md`; `refine explain D542` prints either.
 
 ## Targets
 
+[The target matrix](target-matrix.md) counts the programs the gate runs on
+each target, by language construct and by library module.
+
 | target | builds | where the gate runs it | debugger |
 | --- | --- | --- | --- |
 | `linux-x86-64` | hosted executables | natively | GDB |
