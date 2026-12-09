@@ -11471,8 +11471,10 @@ PROCESS_SECTION_BUDGETS = {
     #  And again when a pass with kept jobs counted for reuse, a figures
     #  recording was known by what it changes and main's push took the
     #  batch's boards over one, with room for gate-time-ci's lines, which
-    #  land beside them.
-    "The mechanical gate": 74800,
+    #  land beside them.  And when the documents job fetched the code
+    #  face, main's push followed a dispatch's taken legs (D5277) and a
+    #  declaration on a file the key holds was said to keep nothing.
+    "The mechanical gate": 75300,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
