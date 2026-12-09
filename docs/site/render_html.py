@@ -3785,7 +3785,7 @@ def main(argv):
             body = with_uses(body, source, construct_title, construct_page)
         if g["key"] == "target-matrix":
             body = matrix.insert(body, matrix.tables(
-                matrix.count(source), construct_page,
+                source, matrix.count(source), construct_page,
                 lambda module: library.page_name(module)
                 if module in modules else None))
         body += next_card(g["key"], DOCS + GUIDES)

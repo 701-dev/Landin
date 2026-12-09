@@ -3861,6 +3861,62 @@ class ServerTargets(unittest.TestCase):
                             for why in said), said)
 
 
+class HostMatrix(unittest.TestCase):
+    """The record of where refine runs is held to its sources."""
+
+    INPUTS = ["compiler/tests/hosts.json",
+              "compiler/ada/src/stages/landin-targets-selection.adb",
+              "compiler/tests/test_default_target.py", "install.sh",
+              ".github/gate-lanes.json"]
+
+    def broken(self, path, old, new):
+        from check_controls import tree
+        with tree(copied=self.INPUTS) as root:
+            target = root / path
+            text = target.read_text()
+            self.assertIn(old, text)
+            target.write_text(text.replace(old, new, 1))
+            return [why for _, _, why in checker.check_host_matrix(True)]
+
+    def test_the_real_record_holds(self):
+        self.assertEqual(
+            faults(checker.check_host_matrix, copied=self.INPUTS), [])
+
+    def test_a_newly_described_target_is_reported_for_every_host(self):
+        said = self.broken(self.INPUTS[1],
+                           'when 8 => "rv32"', 'when 8 => "rv32e"')
+        self.assertEqual(len(said), 6, said)
+        self.assertTrue(all("rv32e" in why for why in said), said)
+
+    def test_a_host_the_record_lacks_is_reported(self):
+        said = self.broken(self.INPUTS[2], '("FreeBSD", "arm64")',
+                           '("OpenBSD", "arm64"): "openbsd-arm64",\n'
+                           '    ("FreeBSD", "arm64")')
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("openbsd-arm64", said[0])
+
+    def test_an_archive_the_record_lacks_is_reported(self):
+        said = self.broken("install.sh", "x86_64-freebsd\"",
+                           "x86_64-freebsd aarch64-freebsd\"")
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("install.sh's platforms", said[0])
+
+    def test_a_lane_the_gate_lacks_is_reported(self):
+        said = self.broken(self.INPUTS[0], '"rv64-qemu"', '"rv64-emulated"')
+        self.assertEqual(said, ["linux-x86-64 to linux-rv64: .github/"
+                                "gate-lanes.json has no lane rv64-emulated"])
+
+    def test_a_state_without_its_evidence_is_reported(self):
+        said = self.broken(self.INPUTS[0], '"state": "unchecked"',
+                           '"state": "runs"')
+        self.assertEqual(said, ["freebsd-x86-64 to linux-x86-64: `runs`"
+                                " names no lane of the gate"])
+        said = self.broken(self.INPUTS[0], '"state": "emits"',
+                           '"state": "sends"')
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("the states are", said[0])
+
+
 class TargetLists(unittest.TestCase):
     """The host manifest's and the fixture reader's targets are the
     compiler's."""

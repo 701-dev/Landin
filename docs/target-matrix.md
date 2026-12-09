@@ -1,16 +1,56 @@
 # Target matrix
 
-What runs where: every target against the language's constructs and the
-library's modules, counted from the programs the gate runs. Derived; never
-an authority. [What refine does today](capabilities.md#targets) describes
+Where `refine` runs, what each of those hosts builds for, and what runs on
+every target: the language's constructs and the library's modules, counted
+from the programs the gate runs. Derived; never an authority. [What refine does today](capabilities.md#targets) describes
 each target in words, and its table says how the gate runs it and which
 debugger reads it.
 
-The tables exist only on the rendered page, which counts them when it is
+The tables exist only on the rendered page, which makes them when it is
 built, so no count is written here to go stale. `python3
 docs/site/matrix.py` prints the library's table as text.
 
-## How to read it
+## Where refine runs
+
+`refine` runs on five hosts, the rows, and on each of them it builds for
+every target, the columns: it emits the same assembly for a target
+whatever host it runs on, and the gate compares three hosts' output byte
+for byte. A build that names no target is for the host itself, in bold,
+and `--target=NAME` names another.
+
+What a host needs for another target is that target's linker, and the one
+target a host cannot link is `darwin-arm64` anywhere but on a Mac, since
+Apple's linker runs only there. Checking a program, formatting it, and
+`--emit=asm` or `--emit=ir` need no linker and work for every target on
+every host. There is no `refine` for Windows itself: a Windows program is
+built on another host, or under WSL.
+
+A cell is the strongest evidence the gate has for that host building that
+target, and hovering over it names the gate's lanes:
+
+- `run`: linked on the host, and the image run: natively, under an
+  emulator, in a virtual machine, or on a runner of the target's own.
+- `linked`: linked on the host and measured, never run.
+- `emitted`: its assembly emitted on the host and held to the other
+  hosts' byte for byte. With the target's linker installed a link is
+  expected to work, and the gate does not try it.
+- `run, outside the gate`: linked and run on the host in a named run that
+  is no lane of the gate.
+- a dash: nothing checks it.
+
+The table is the record `compiler/tests/hosts.json`, which `check.py`
+holds to the compiler's hosts and targets, the release archives and the
+gate's lanes.
+
+## What a link needs
+
+The driver `refine` looks for when it links each target, which
+`--toolchain=NAME` replaces. When none is installed its refusal names the
+package to install.
+
+## How to read the counts
+
+The three tables after this section count programs.
 
 A cell is a number of programs: the runtime and ABI fixtures under
 `compiler/tests/fixtures` that the gate builds for that column, runs

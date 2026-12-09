@@ -1,11 +1,14 @@
 """The target matrix: what runs on which target, counted from the fixtures.
 
 `docs/target-matrix.md` holds the page's prose.  This module counts, for
-every target, the programs the gate runs there, and sets the three tables
-the page shows into the sections that prose opens: the targets, the
-language's constructs and the library's modules.
+every target, the programs the gate runs there, and sets the tables the
+page shows into the sections that prose opens: where refine runs, the
+targets, the language's constructs and the library's modules.
 
-Nothing here is written by hand.  A cell is a count of runtime and ABI
+The first table is a record, `compiler/tests/hosts.json`: which host
+emits for which target is a fact of the gate's lanes that no file states,
+so the record states it and `host_faults` holds it to the sources it can
+be held to.  Nothing else here is written by hand.  A cell is a count of runtime and ABI
 fixtures, read from the two records the lanes themselves select by:
 
 - a fixture's `targets:`, which names the hosted lanes that run it
@@ -66,6 +69,133 @@ COLUMNS = [dict(key=name, group="hosted", label=name.split("-", 1)[0],
 KEYS = [column["key"] for column in COLUMNS]
 FIRMWARE = [column["key"] for column in COLUMNS
             if column["group"] == "firmware"]
+
+
+HOSTS = "compiler/tests/hosts.json"
+STATES = {"runs": "run", "links": "linked", "emits": "emitted",
+          "outside": "run, outside the gate", "unchecked": "\u2013"}
+EVIDENCED = ("runs", "links", "emits")
+
+
+SELECTION = "compiler/ada/src/stages/landin-targets-selection.adb"
+HOST_INPUTS = (HOSTS, SELECTION, "compiler/tests/test_default_target.py",
+               "install.sh", ".github/gate-lanes.json")
+
+
+def emitted_targets(source):
+    """The targets a backend emits: every described one but the
+    checking-only model."""
+    described = [name for name in fixture_meta.described_targets(
+        (Path(source) / SELECTION).read_text(encoding="utf-8"))
+                 if name != "synthetic-32"]
+    #  Hosted first, as every table of the page has them.
+    return ([name for name in HOSTED if name in described]
+            + [name for name in described if name not in HOSTED])
+
+
+def host_faults(source):
+    """What HOSTS says that its sources do not: [] when it holds.
+
+    Its hosts are the ones `test_default_target.py` holds refine's default
+    to, its archives install.sh's, its targets the compiler's, and its
+    lanes the gate's.  Whether a lane does what the state says is the
+    record's own claim, read by whoever changes a lane."""
+    source = Path(source)
+    record = json.loads((source / HOSTS).read_text(encoding="utf-8"))
+    said = []
+    hosts = record.get("hosts", {})
+    known = re.findall(r'\("\w+", "\w+"\): "([a-z0-9-]+)"', (
+        source / "compiler/tests/test_default_target.py").read_text(
+            encoding="utf-8"))
+    if sorted(hosts) != sorted(known):
+        said.append("its hosts are %s, and compiler/tests/"
+                    "test_default_target.py's are %s"
+                    % (", ".join(sorted(hosts)), ", ".join(sorted(known))))
+    platforms = re.search(r'^platforms="([^"]*)"', (
+        source / "install.sh").read_text(encoding="utf-8"), re.M)
+    archives = sorted(host["archive"] for host in hosts.values()
+                      if "archive" in host)
+    if not platforms or archives != sorted(platforms.group(1).split()):
+        said.append("its archives are %s, and install.sh's platforms are %s"
+                    % (", ".join(archives),
+                       platforms.group(1) if platforms else "not found"))
+    targets = emitted_targets(source)
+    if sorted(record.get("drivers", {})) != sorted(targets):
+        said.append("`drivers` names %s, and the compiler emits %s"
+                    % (", ".join(record.get("drivers", {})),
+                                ", ".join(targets)))
+    lanes = json.loads((source / ".github/gate-lanes.json").read_text(
+        encoding="utf-8"))["lanes"]
+    for name, host in hosts.items():
+        cells = host.get("targets", {})
+        if sorted(cells) != sorted(targets):
+            said.append("%s names the targets %s, and the compiler emits"
+                        " %s"
+                        % (name, ", ".join(cells), ", ".join(targets)))
+        for target, cell in cells.items():
+            where = "%s to %s" % (name, target)
+            state = cell.get("state")
+            if state not in STATES:
+                said.append("%s: its state is %s, and the states are %s"
+                            % (where, state, ", ".join(STATES)))
+                continue
+            named = cell.get("lanes", [])
+            if (state in EVIDENCED) != bool(named):
+                said.append("%s: `%s` %s" % (where, state, (
+                    "names no lane of the gate" if state in EVIDENCED
+                    else "is no gate lane's state, and it names one")))
+            for lane in named:
+                if lane not in lanes:
+                    said.append("%s: .github/gate-lanes.json has no lane %s"
+                                % (where, lane))
+                elif state == "emits" and lanes[lane]["job"] != "determinism":
+                    said.append("%s: `emits` is the determinism manifest's"
+                                " state, and %s is no lane of it"
+                                % (where, lane))
+    return said
+
+
+def hosts_table(source):
+    faults = host_faults(source)
+    if faults:
+        raise SystemExit("render_html: %s does not hold:\n  %s"
+                         % (HOSTS, "\n  ".join(faults)))
+    record = json.loads((Path(source) / HOSTS).read_text(encoding="utf-8"))
+    targets = emitted_targets(source)
+    out = ['<div class="scroller matrix"><table class="matrix hosts" '
+           'aria-label="What each host of refine builds for"><thead><tr>'
+           '<th scope="col" class="name">refine on</th>']
+    for target in targets:
+        system, _, rest = target.partition("-")
+        out.append(f'<th scope="col" title="{esc(plain(record["drivers"][target]))}">'
+                   f'<span>{esc(system)}</span> <small>{esc(rest)}</small></th>')
+    out.append("</tr></thead>\n<tbody>")
+    for name, host in record["hosts"].items():
+        kept = ("release archive " + host["archive"] if "archive" in host
+                else "built from source")
+        out.append(f'\n<tr><th scope="row" class="name"><code>{esc(name)}'
+                   f'</code> <small>{esc(kept)}</small></th>')
+        for target in targets:
+            cell = host["targets"][target]
+            state = cell["state"]
+            classes = state + (" own" if target == name else "")
+            title = ", ".join(cell.get("lanes", []))
+            said = f' title="{esc(title)}"' if title else ""
+            out.append(f'\t<td class="{classes}"{said}>'
+                       f'{esc(STATES[state])}</td>')
+        out.append("</tr>")
+    out.append("\n</tbody></table></div>")
+    drivers = ["<dl class=\"drivers\">"]
+    for target in targets:
+        drivers.append(f"<dt><code>{esc(target)}</code></dt>\t<dd>"
+                       + re.sub(r"`([^`]*)`", r"<code>\1</code>",
+                                esc(record["drivers"][target])) + "</dd>\n")
+    drivers.append("</dl>")
+    return "".join(out), "".join(drivers)
+
+
+def plain(text):
+    return text.replace("`", "")
 
 
 def lanes_of(meta, row):
@@ -233,8 +363,9 @@ def unavailable(module):
     return lambda key: False
 
 
-def tables(data, construct_page, module_page):
-    """{section: html}: the three tables, by the heading each follows."""
+def tables(source, data, construct_page, module_page):
+    """{section: html}: the tables, by the heading each follows."""
+    hosts, drivers = hosts_table(source)
     targets = "".join(row(esc(name), values)
                       for name, values in data["classes"])
     constructs = ""
@@ -256,6 +387,8 @@ def tables(data, construct_page, module_page):
                     else f"<code>{esc(module)}</code>")
             modules += row(name, values, unavailable(module))
     return {
+        "where-refine-runs": hosts,
+        "what-a-link-needs": drivers,
         "the-targets": table("", targets, "Programs run, by target"),
         "the-language": table("construct", constructs,
                               "Programs naming each construct, by target"),
@@ -309,6 +442,19 @@ table.matrix td.zero,table.matrix td.none{color:var(--ink-faint)}
 table.matrix td.zero{opacity:.55}
 table.matrix tr.unclaimed th.name,table.matrix tr.unclaimed th.name a{
   color:var(--ink-faint)}
+table.matrix.hosts td{text-align:center;min-width:4.2rem}
+table.matrix.hosts thead th{text-align:center}
+table.matrix.hosts th.name small{display:block;color:var(--ink-faint)}
+table.matrix.hosts td.runs{background:color-mix(in oklch,var(--q) 42%,transparent)}
+table.matrix.hosts td.links{background:color-mix(in oklch,var(--q) 25%,transparent)}
+table.matrix.hosts td.emits{background:color-mix(in oklch,var(--q) 11%,transparent)}
+table.matrix.hosts td.outside{background:color-mix(in oklch,var(--b) 22%,transparent);
+  white-space:normal;line-height:1.15;font-size:.74rem}
+table.matrix.hosts td.unchecked{color:var(--ink-faint)}
+table.matrix.hosts td.own{font-weight:700}
+dl.drivers{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1.2rem;
+  font-size:.9rem;margin:1rem 0}
+dl.drivers dt,dl.drivers dd{margin:0}
 table.matrix td.s1{background:color-mix(in oklch,var(--q) 9%,transparent)}
 table.matrix td.s2{background:color-mix(in oklch,var(--q) 17%,transparent)}
 table.matrix td.s3{background:color-mix(in oklch,var(--q) 25%,transparent)}

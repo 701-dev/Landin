@@ -35,6 +35,7 @@ on:
       - 'docs/target-matrix.md'
       - 'compiler/tests/fixtures/**/fixture.meta'
       - 'compiler/tests/cortex-m/corpus.json'
+      - 'compiler/tests/hosts.json'
       - 'examples.md'
       - 'README.md'
       - 'install.sh'
