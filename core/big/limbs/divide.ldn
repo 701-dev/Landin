@@ -128,7 +128,7 @@ else
                 end while
             end unchecked
             window: []mut u32 = rest[at..<at + count]
-            borrow: u32 = subtract_multiply_limb(window, by, u32(estimate))
+            borrow: u32 = subtract_multiple(window, window, by, u32(estimate))
             have: u32 = rest[at + count]
             if have < borrow then
                 --  One too large: the divisor goes back once.
@@ -141,6 +141,151 @@ else
             quotient[at] = u32(estimate)
         end while
     end divide_in_place
+
+    --  The top limb of `by`, at least two limbs long, as it reads shifted
+    --  left by `wide` bits, the zero bits above its top one: the first of
+    --  the two limbs Algorithm D estimates each quotient limb by.
+    shifted_top: (by: []u32, wide: u64) -> (top: u64) =
+        count: usize = lenof by
+        unchecked begin
+            --  `count` is at least two, and the top `wide` bits are zero,
+            --  so the top limb shifted keeps every bit.
+            top = (((u64(by[count - 1]) << 32) | u64(by[count - 2])) << wide)
+                  >> 32
+        end unchecked
+    end shifted_top
+
+    --  The limb below `by`'s top one as it reads shifted alike, the
+    --  second of the two.
+    shifted_next: (by: []u32, wide: u64) -> (next: u64) =
+        count: usize = lenof by
+        unchecked begin
+            --  `count` is at least two; the limb keeps those of its bits
+            --  that stay below the top limb.
+            third: u64 = if count > 2 then u64(by[count - 3]) else 0 end if
+            next = ((((u64(by[count - 2]) << 32) | third) << wide) >> 32)
+                   & 0xffffffff
+        end unchecked
+    end shifted_next
+
+    --  The quotient limb of the `lenof by` + 1 limbs of `value` from `at`,
+    --  those past its end zero, by `by`: estimated from the top three of
+    --  them and the top two of `by`, `top` and `next`, as if both were
+    --  shifted left by `wide` bits, which leaves it the quotient limb or
+    --  one more.  The limbs from `at` are below `by` times 2^32, so their
+    --  top `wide` bits are zero.
+    estimate_at: (value: []u32, at: usize, by: []u32, top: u64, next: u64,
+                  wide: u64) -> (estimate: u64) =
+        count: usize = lenof by
+        unchecked begin
+            --  `value` holds the limbs below `at + count`, and the one at
+            --  `at + count` is read only where it holds it.  Shifted, the
+            --  top limb is at most the divisor's, so the estimate is below
+            --  2^32 + 2 and each product fits a `u64`.
+            above: u64 = if at + count < lenof value then u64(value[at + count])
+                         else 0 end if
+            upper: u64 = (above << 32) | u64(value[at + count - 1])
+            middle: u64 = u64(value[at + count - 2])
+            lower: u64 = if at + count > 2 then u64(value[at + count - 3])
+                         else 0 end if
+            high: u64 = (upper << wide) | ((middle << wide) >> 32)
+            estimate = high / top
+            mut left: u64 = high - estimate * top
+            below: u64 = ((((middle << 32) | lower) << wide) >> 32)
+                         & 0xffffffff
+            while estimate > 0xffffffff
+              or estimate * next > ((left << 32) | below) do
+                estimate = estimate - 1
+                left = left + top
+                break when left > 0xffffffff
+            end while
+        end unchecked
+    end estimate_at
+
+    --  Divide `rest` by `by` as `divide_in_place` does, `by` as it is, at
+    --  least two limbs long, and `shift` the zero bits above its top one:
+    --  each estimate is taken from the limbs both would have shifted left
+    --  by `shift`, read from the unshifted limbs, which gives the very
+    --  quotient limb the shifted ones give, and the divisor is taken off
+    --  and added back unshifted.  So neither operand nor the remainder
+    --  needs a pass of its own, which costs more than the division where
+    --  the quotient is a limb or two (D5269).
+    divide_unshifted: (quotient: []mut u32, rest: []mut u32, by: []u32,
+                       shift: u32) -> none =
+        count: usize = lenof by
+        wide: u64 = u64(shift)
+        top: u64 = shifted_top(by, wide)
+        next: u64 = shifted_next(by, wide)
+        mut at: usize = lenof rest - count
+        while at > 0 do
+            dec at
+            mut estimate: u64 = estimate_at(rest, at, by, top, next, wide)
+            window: []mut u32 = rest[at..<at + count]
+            borrow: u32 = subtract_multiple(window, window, by, u32(estimate))
+            have: u32 = rest[at + count]
+            if have < borrow then
+                --  One too large: the divisor goes back once.
+                estimate = estimate - 1
+                carry := add(window, window, by)
+                rest[at + count] = (have -% borrow) +% carry
+            else
+                rest[at + count] = have - borrow
+            end if
+            quotient[at] = u32(estimate)
+        end while
+    end divide_unshifted
+
+    --  Write `minuend` less `value` times the limb `factor` into `into`'s
+    --  first `lenof value` limbs, `minuend` at least as long as `value`,
+    --  and return the limb borrowed beyond them, as
+    --  `subtract_multiply_limb` does; `into` may be `minuend`'s slice.
+    --  It carries two values where that carries one: the product's high
+    --  limb, into the next product, and the borrow, 0 or 1, the top bit
+    --  of the wrapped difference, each one step from the last, and the
+    --  limb borrowed is their sum (D5271).
+    subtract_multiple: (into: []mut u32, minuend: []u32, value: []u32,
+                        factor: u32) -> (borrow: u32) =
+        panic.require(lenof into >= lenof value
+                      and lenof minuend >= lenof value)
+        mut carried: u64 = 0
+        mut borrowed: u64 = 0
+        unchecked begin
+            --  A limb times a limb plus a limb fits a `u64`, and so does a
+            --  limb less a limb and a borrow, wrapped.
+            for limb, at in value do
+                product: u64 = u64(limb) * u64(factor) + carried
+                carried = product >> 32
+                low: u32 = u32(product & 0xffffffff)
+                difference: u64 = u64(minuend[at]) -% u64(low) -% borrowed
+                into[at] = u32(difference & 0xffffffff)
+                borrowed = difference >> 63
+            end for
+        end unchecked
+        borrow = u32(carried + borrowed)
+    end subtract_multiple
+
+    --  The one quotient limb of `numerator`, `lenof by` limbs or one more,
+    --  whose limbs above the lowest spell less than `by`, at least two
+    --  limbs long with `shift` zero bits above its top one; the remainder
+    --  goes into `remainder`'s first `lenof by` limbs in one pass, with no
+    --  copy of either operand.
+    divide_once: (remainder: []mut u32, numerator: []u32, by: []u32,
+                  shift: u32) -> (limb: u32) =
+        count: usize = lenof by
+        wide: u64 = u64(shift)
+        mut estimate: u64 = estimate_at(numerator, 0, by, shifted_top(by, wide),
+                                        shifted_next(by, wide), wide)
+        borrow: u32 = subtract_multiple(remainder[0..<count],
+                                        numerator[0..<count], by, u32(estimate))
+        have: u32 = if lenof numerator > count then numerator[count] else 0 end if
+        if have < borrow then
+            --  One too large: the divisor goes back once.
+            estimate = estimate - 1
+            carry := add(remainder[0..<count], remainder[0..<count], by)
+            _ = carry
+        end if
+        limb = u32(estimate)
+    end divide_once
 
     --  The length of both the divisor and the quotient at which Burnikel
     --  and Ziegler's recursion starts to beat Algorithm D, measured on
@@ -238,17 +383,14 @@ else
     end divide_scratch
 
     --  Divide `rest` by `by` as `divide_in_place` does, by Burnikel and
-    --  Ziegler's recursion where both are long enough: a block of
-    --  quotient limbs as long as the divisor at a time, from the top, the
-    --  highest block taking what is left over.
+    --  Ziegler's recursion, the divisor and the quotient both at least
+    --  `split_from` limbs long: a block of quotient limbs as long as the
+    --  divisor at a time, from the top, the highest block taking what is
+    --  left over.
     divide_normalized: (quotient: []mut u32, rest: []mut u32, by: []u32,
                         scratch: []mut u32) -> none =
         count: usize = lenof by
         size: usize = lenof rest - count
-        if count < split_from or size < split_from then
-            divide_in_place(quotient, rest, by)
-            return
-        end if
         mut first: usize = size % count
         if first == 0 then first = count end if
         mut at: usize = size - first
@@ -285,6 +427,26 @@ else
         end if
         shift: u32 = bits.leading_zeros(divisor[count - 1])
         rest: []mut u32 = scratch[0..<length + 1]
+        size: usize = length - count + 1
+        if size <= 2 then
+            --  The quotient's top limb is zero where the numerator's top
+            --  limbs spell less than the divisor, and then one limb is
+            --  left.
+            if size == 1
+              or compare(numerator[1..<length], divisor) == cmp.less then
+                if size == 2 then quotient[1] = 0 end if
+                quotient[0] = divide_once(remainder, numerator, divisor, shift)
+                return
+            end if
+        end if
+        if count < split_from or size < split_from then
+            --  Algorithm D alone, on the operands as they are.
+            copy(rest[0..<length], numerator)
+            rest[length] = 0
+            divide_unshifted(quotient[0..<size], rest, divisor, shift)
+            copy(remainder[0..<count], rest[0..<count])
+            return
+        end if
         by: []mut u32 = scratch[length + 1..<length + 1 + count]
         out := shift_left(by, divisor, shift)
         _ = out

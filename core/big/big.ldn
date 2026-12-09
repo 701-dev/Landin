@@ -268,29 +268,29 @@ over_stack: (slots: []mut u32) -> (value: integer from slots) =
     value = (limbs: slots, length: 0, negative: false)
 end over_stack
 
---  `into` = `left` times `right`, one of which is a single limb: one pass
---  over the other, which may be `into` itself, so that a loop such as
---  `x = x * k` takes nothing from the allocator but its values' growth
---  however long `x` grows.
-multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
-                   memory: provider, left: integer, right: integer)
-                  -> none ! mem.out_of_memory =
-    long_is_left: bool = right.length == 1
-    factor: u32 = if long_is_left then right.limbs[0] else left.limbs[0] end if
-    count: usize = if long_is_left then left.length else right.length end if
-    negative: bool = left.negative <> right.negative
-    in_place: bool = if long_is_left then shares(into, left)
-                     else shares(into, right) end if
-    try reserve(into, memory, count + 1)
-    --  A resize keeps the limbs, so in place the long operand is `into`'s
-    --  own wherever its block now is.
-    long: []u32 = if in_place then into.limbs[0..<count]
-                  elsif long_is_left then magnitude(left)
-                  else magnitude(right) end if
-    into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long,
-                                            factor)
-    settle(into, count + 1, negative)
-end multiply_by_limb
+fixed if compiler.os == freestanding then
+    --  `into` = `left` times `right`, one a single limb, in one pass as
+    --  D2735 has it; hosted targets have theory.ldn's (D5270).
+    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
+                       memory: provider, left: integer, right: integer)
+                      -> none ! mem.out_of_memory =
+        long_is_left: bool = right.length == 1
+        factor: u32 = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        count: usize = if long_is_left then left.length else right.length end if
+        negative: bool = left.negative <> right.negative
+        in_place: bool = if long_is_left then shares(into, left)
+                         else shares(into, right) end if
+        try reserve(into, memory, count + 1)
+        --  A resize keeps the limbs, so in place the long operand is `into`'s
+        --  own wherever its block now is.
+        long: []u32 = if in_place then into.limbs[0..<count]
+                      elsif long_is_left then magnitude(left)
+                      else magnitude(right) end if
+        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long,
+                                                factor)
+        settle(into, count + 1, negative)
+    end multiply_by_limb
+end if
 
 --  `into` = `left` times `right`, the limb layer's scratch taken from
 --  `room`, which grows only when it is too short: a loop that keeps
