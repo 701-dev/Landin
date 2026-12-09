@@ -30485,6 +30485,41 @@ need a C call's argument moves made in parallel.
 **Pinned by** `x86 opt/floats stored from their XMM registers`, whose
 `dot4` holds eight sums, two loads and a product at once.
 
+### D5276 — An x86-64 float value gives its XMM register to one that finds none free
+
+**The tour said** nothing. The scan gave each float value the first XMM
+register free from its operation through its last use and never took one
+back, so values defined early and read late held the registers through
+everything between. D5259 let a negation's operand have one, and
+`geometry.inverse4` then put fourteen of its sixteen loaded elements,
+each read until near the end, in the registers its determinant left:
+every product and sum of its cofactors went to a frame cell and back,
+64.2 million instructions for 100,000 f32 inverses where there had been
+57.5 million.
+
+**Chosen:** at `size` and `speed`, a float value that finds no XMM
+register free takes the one the scan gave a float value still live past
+its own last use, the one read last, as linear scan spills the interval
+that ends last; that value then lives in a frame cell of its own from
+its operation on. Only a register the scan chose for the value itself
+is taken, not one a slot's span holds or one given for a slot's sake,
+and at `speed` never from a value read in a deeper loop. The f32
+inverses fell to 55.7 million instructions and the f64 from 51.4 to 42.9
+million, below the 44.7 million before D5259; no other operation of
+`library_costs.py` moved its count by as much as a thousandth at either
+x86-64 level.
+
+**The alternatives:** keeping a negation's operand in the frame, as
+before D5259, which would give back `complex.multiply`'s gain and leave
+any routine with more long-lived floats than registers as it was; and
+offering slot intervals fewer XMM registers where the scan's own values
+are many, which this routine did not need, its registers being the
+scan's.
+
+**Pinned by** `x86 opt/a long-lived float gives its register back`,
+whose sixteen elements stored no product or sum to the frame at `size`
+and `speed`.
+
 ### D3738 — An x86-64 float slot stored once holds its value's register
 
 **The tour said** nothing. A slot stored once whose value outlives the

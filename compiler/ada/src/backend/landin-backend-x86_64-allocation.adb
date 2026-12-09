@@ -930,6 +930,17 @@ package body Landin.Backend.X86_64.Allocation is
          --  slot.
          Chain_Data : Count_Buffers.Buffer (Value_Count);
          Chained : Counts renames Chain_Data.Data.all;
+         --  D5276: the deepest loop nesting at which each value is
+         --  defined or read, at speed (size counts no loops); and the
+         --  value each XMM register was last given to by the scan's own
+         --  choice, the only kind of holder it may take a register back
+         --  from, else 0.
+         Use_Depth_Data : Count_Buffers.Buffer (Value_Count);
+         Use_Depth : Counts renames Use_Depth_Data.Data.all;
+         SSE_Holder : array (SSE_Register) of Natural := [others => 0];
+         --  The last position of the slot spans the scan has opened in
+         --  each XMM register so far.
+         SSE_Span_Until : array (SSE_Register) of Natural := [others => 0];
          Placed : array (General_Register) of Reservations.Map;
          Placed_SSE : array (SSE_Register) of Reservations.Map;
          Upcoming : array (General_Register) of Reservations.Cursor :=
@@ -1994,6 +2005,72 @@ package body Landin.Backend.X86_64.Allocation is
             end;
          end Holds_Right;
 
+         --  D5276: when no XMM register is free for the float value Index,
+         --  the register the scan gave a float value still live past
+         --  Index's last read, the one whose last read lies furthest, as
+         --  linear scan spills the interval that ends last.  That value
+         --  then lives in a frame home of its own throughout, which costs
+         --  its definition a store and its reads a memory operand, where
+         --  Index in the frame would cost a store and a reload in the
+         --  middle of the chain that reads it.  Only a register the scan
+         --  chose for the value itself is taken back, not one a slot's
+         --  span holds or one given for a slot's sake, and never from a
+         --  value read in a deeper loop than Index.
+         procedure Take_Back_SSE (Index, Position : Positive);
+         procedure Take_Back_SSE (Index, Position : Positive) is
+            Victim : Natural := 0;
+            Chosen : SSE_Register := SSE_Register'First;
+            No_Call : constant Boolean :=
+              Calls_Through (Lasts (Index))
+                = (if Position = 1 then 0
+                   else Calls_Through (Position - 1));
+         begin
+            for Register in SSE_Register loop
+               declare
+                  Held : constant Natural := SSE_Holder (Register);
+               begin
+                  if Held /= 0
+                    and then (Register in High_SSE or else No_Call)
+                    and then Result.Value (Held).Kind = SSE
+                    and then Result.Value (Held).Float_Register = Register
+                    and then SSE_Busy_Until (Register) = Lasts (Held)
+                    and then SSE_Span_Until (Register) < Position
+                    and then Starts (Held) < Position
+                    and then Lasts (Held) > Lasts (Index)
+                    and then Landin.IR.Result_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Held))
+                        in Landin.Types.Float_Name
+                    and then Use_Depth (Held) <= Use_Depth (Index)
+                    and then Reserved_After
+                      (Upcoming_SSE (Register), Lasts (Index))
+                    and then not Second_Operand_In (Index, Register)
+                    and then not Holds_Right (Index, Register)
+                    and then (Victim = 0
+                              or else Lasts (Held) > Lasts (Victim))
+                  then
+                     Victim := Held;
+                     Chosen := Register;
+                  end if;
+               end;
+            end loop;
+            if Victim /= 0 then
+               declare
+                  Spilled : Location renames Result.Value (Victim);
+                  Taker : Location renames Result.Value (Index);
+               begin
+                  Spilled.Kind := Stack;
+                  Result.Spill_Homes := Result.Spill_Homes + 1;
+                  Spilled.Home := Result.Spill_Homes;
+                  Next_Release (Victim) := Releases (Lasts (Victim) + 1);
+                  Releases (Lasts (Victim) + 1) := Victim;
+                  Taker.Kind := SSE;
+                  Taker.Float_Register := Chosen;
+               end;
+               SSE_Busy_Until (Chosen) := Lasts (Index);
+               SSE_Holder (Chosen) := Index;
+            end if;
+         end Take_Back_SSE;
+
          procedure Pin (Place : Landin.IR.Storage) is
          begin
             case Place.Kind is
@@ -2376,6 +2453,9 @@ package body Landin.Backend.X86_64.Allocation is
                      Sequence (Tick) := Index;
                      Starts (Index) := Tick;
                      Lasts (Index) := Tick;
+                     if Weighted then
+                        Use_Depth (Index) := Depth (Block_Index);
+                     end if;
                      if Op in Landin.IR.Call | Landin.IR.Indirect_Call
                        or else Is_Switch (Of_Unit, Item, Value)
                      then
@@ -2456,6 +2536,12 @@ package body Landin.Backend.X86_64.Allocation is
                   begin
                      Lasts (Operand) := Natural'Max
                        (Lasts (Operand), Starts (Index));
+                     if Weighted then
+                        Use_Depth (Operand) := Natural'Max
+                          (Use_Depth (Operand),
+                           Depth (Positive
+                             (Landin.IR.Block_Of (Of_Unit, Item, Value))));
+                     end if;
                      Traffic := Traffic + 1;
                      --  D4710: a square root reads its operand in an
                      --  XMM register as well as in memory (D3195).
@@ -2832,6 +2918,10 @@ package body Landin.Backend.X86_64.Allocation is
                                 Natural'Max
                                   (SSE_Busy_Until (Slot.Float_Register), Last);
                               Result.Used_SSE (Slot.Float_Register) := True;
+                              SSE_Span_Until (Slot.Float_Register) :=
+                                Natural'Max
+                                  (SSE_Span_Until (Slot.Float_Register),
+                                   Last);
                            end if;
                         end if;
                      elsif Allocate_GP then
@@ -3118,6 +3208,7 @@ package body Landin.Backend.X86_64.Allocation is
                            Place.Float_Register := Register;
                            SSE_Busy_Until (Register) := Lasts (Index);
                            Result.Used_SSE (Register) := True;
+                           SSE_Holder (Register) := Index;
                            exit;
                         end if;
                      end loop;
@@ -3138,8 +3229,19 @@ package body Landin.Backend.X86_64.Allocation is
                            Place.Float_Register := Register;
                            SSE_Busy_Until (Register) := Lasts (Index);
                            Result.Used_SSE (Register) := True;
+                           SSE_Holder (Register) := Index;
                         end if;
                      end loop;
+                     if Place.Kind = SSE then
+                        if SSE_Holder (Place.Float_Register) /= Index then
+                           SSE_Holder (Place.Float_Register) := 0;
+                        end if;
+                     elsif Landin.IR.Result_Of (Of_Unit, Item, Value)
+                         in Landin.Types.Float_Name
+                       and then Lasts (Index) > Position
+                     then
+                        Take_Back_SSE (Index, Position);
+                     end if;
                   end if;
                   if Place.Kind = GP then
                      Value_Until (Place.Register) := Natural'Max
