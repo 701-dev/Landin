@@ -781,7 +781,12 @@ class GeneratedReference(unittest.TestCase):
 
         The index is one script beside the pages, loaded on first search.
         What a page carries beyond its own items and listing is the shell,
-        bounded here; a module's size is then its declarations'.
+        bounded here; a module's size is then its declarations'. The first
+        page has no items: all of it is the reference's introduction and
+        task table, which stood 19 bytes under a bound of 96 KiB when two
+        paragraphs were added to it. The bound is a tenth of the index's
+        size, so a copy of the index still fails it, and the introduction
+        has room to be edited.
         """
         index = (self.destination / library.SEARCH_SCRIPT).read_text()
         probe = index[len('window.landinLibraryIndex='):][:200]
@@ -796,7 +801,7 @@ class GeneratedReference(unittest.TestCase):
                     r'|<pre class="api-signature">.*?</pre>'
                     r'|<section class="api-example".*?</section>'
                     r'|<ul class="api-index">.*?</ul>', text, re.S))
-                self.assertLess(len(text) - content, 96 * 1024)
+                self.assertLess(len(text) - content, 128 * 1024)
         self.assertLess(max((self.destination / n).stat().st_size
                             for n in self.pages), 1024 * 1024)
 
