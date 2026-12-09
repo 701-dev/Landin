@@ -51979,6 +51979,8 @@ stands.
 
 ### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
 
+**Amended by D5261.** On hosted targets the beta inverse takes the refinement where its error is the smaller, as below, from b = 1; it had taken it wherever its series was short.
+
 **The tour said** nothing; D3300 and D3303 ported Boost's inverses, whose Halley iteration on P or I leaves the forward function's rounding over a in the root where it moves as p^(1/a), some 1,000 ulp near a = 10^-3.
 
 **Chosen:** below a = 1, where the root is small enough for the series, the inverse ends with Newton's method on log P(a, e^u) - log P*, or log I_x(a, b) - log I*, in u = log x carried as a pair. log P* is a pair, p or 1 - q, held exactly; a u is an exact product; the rest of the logarithm, log Gamma(1 + a), and for the beta functions log(a B(a, b)), whose log Gamma(b + a) - log Gamma(b) is found by Gauss-Legendre quadrature of digamma, and the series' departure from e^x or (1 - x)^-b, summed as terms of the order of a, are each of the order of a, so their rounding no longer grows by 1/a. Each inverse takes the refinement where its estimated error, some 3 e^x ulp for the gamma functions and 3 (|digamma(b)| + 1) for the beta functions, is below the iteration's.
@@ -51986,6 +51988,36 @@ stands.
 **The alternatives:** Halley's iteration as it stood, whose error grows as 1/a; and evaluating P and I themselves in pairs everywhere, which would double the forward functions' cost for the inverses' sake.
 
 **Pinned by** `runtime/special-gamma`'s and `runtime/special-beta`'s inverse tables at small a, bound to 16 and 24 floats at `f64`.
+
+### D5260 — On hosted targets the incomplete beta's continued fraction is evaluated from its tail
+
+**The tour said** nothing; D3303 took Boost's `ibeta_fraction2`, evaluated forward by Lentz's method.
+
+**Chosen:** on every hosted target the continued fraction of I_x(a, b) runs forward by Lentz's method only to learn how many terms it takes, keeping the first 64, and is then evaluated from its last term back to its first, any term past the kept ones computed again, since each is a closed form in m. Its first level, b_0 + a_1 / t, takes b_0 and a_1 as pairs from x and y as pairs, and the power terms, a pair (D5262), are divided by the fraction as a pair. Forward, every term's ratio puts a rounding into the product, some 6 ulp of the fraction after a few dozen terms; from the tail each rounding is damped by the levels above it, and the fraction measured within 0.8 ulp against mpmath. Firmware keeps the forward form, which has no array of terms and no second pass: Cortex-M0 has no room for them.
+
+**The alternatives:** the whole fraction in pairs, several times the backward pass's work for a few tenths of an ulp more; Wallis's recurrence forward, its convergence judged by the determinant |a_1 ... a_m| against |A_m B_(m-1)|, which takes no division but measured 12% slower than Lentz's on the beta's measured operation; and Lentz's value wherever the fraction takes more terms than are kept, which left `beta_above(1/3, 1000, 2000)`, 66 terms, 13.6 floats out.
+
+**Pinned by** `runtime/special-beta`, whose `f64` `beta_lower` and `beta_upper` tables are bound to 8 and 5 floats, where the forward form reached 13 and 6, and `runtime/distribution-continuous-beta`'s `beta_above` at a = 1000 and b = 2000, bound to 13 floats.
+
+### D5261 — On hosted targets the continued fraction replaces DiDonato and Morris's steps and the long series, a small parameter's complement comes from its logarithm, and the inverse refines where D3575 says
+
+**The tour said** nothing; D3303 took Boost's `ibeta_imp`, DiDonato and Morris's choice of method (TOMS 708), with this module's own step that finds the smaller tail directly where min(a, b) <= 1, and D3575 its inverse's refinement.
+
+**Chosen:** on every hosted target, four departures. First, where a and b are above 1 with b below 40, b x above 0.7 and not both whole, Boost steps b down by as many as 39 pair steps (DiDonato and Morris's BUP) and finishes with BGRAT; x lies below the mean there once a and b are ordered by DiDonato and Morris's lambda, and the continued fraction (D5260) takes some ten terms instead. It was 74% of `special-beta-lower-f64`'s inputs, a and b in [0.5, 50.5]. Second, where min(a, b) <= 1, every series the module's step and Boost's choice call, and BGRAT where b <= 1 < a, is the continued fraction instead wherever x < (a + 1)/(a + b + 2): within a few dozen terms, where the series as pairs takes some 26 terms at x = 1/4 and 350 at 0.9 (Student's t at a = 1/2 took 172 on average where it was the upper tail); where b <= 1 < a that bound is below the mean and the median, so the fraction gives the smaller tail. Third, where the result is 1 less the tail I_x(a, b) of a parameter a of at most 1/8 at an x below 1/10, I can lie near x^a / (a B(a, b)), near 1, and its complement loses to the subtraction what I's rounding is against it: 12.2 ulp at a = 0.019, b = 0.34 and x = 1.5e-5. There the result is -expm1(log I), log I = a log x - log(a B(a, b)) + log1p(T) from D3575's pieces, each of the order of a, wherever |log I| is at least half the sum of its terms' magnitudes, so that its relative error stays within some 2 ulp; elsewhere the complement is small beside the terms and the other tail, found directly, serves. Fourth, the inverse takes D3575's refinement where D3575 says, its error the smaller: from b = 1 only where 3 (digamma(b) + 1) ulp is below 2/a ulp, Halley's ulp or two over a; below b = 1 always, as before. It had taken it wherever its series was short, and at a = 0.63, b = 1016 and p = 0.175 it moved a root Halley's iteration had within 3 ulp to 19. Firmware keeps Boost's choice, BUP and BGRAT, the series and the refinement wherever its series is short: Cortex-M0 has no room for the fraction's kept terms.
+
+**The alternatives:** DiDonato and Morris's BPSER and APSER for small a, which the roadmap's register proposed for this error. BPSER is the series this module had, Boost's `ibeta_series`; TOMS 708 also takes the complement above as 1 less BPSER's I, and APSER serves only a below the float epsilon, so neither removes that error, and the measured time was not in small a but in BUP and BGRAT for a and b above 1 and in the series' length. The fraction past (a + 1)/(a + b + 2) where b <= 1 < a, toward the mean: some hundreds of terms there, so BGRAT stays, 9.9 ulp at a = 70.6 and b = 0.001, unchanged. The refinement's comparison below b = 1 too, where digamma(b) is about -1/b: it overstates the refinement's error there, and the inverse's largest at a and b near 0.002 went from 470 to 860 ulp without it.
+
+**Pinned by** `runtime/special-beta`'s tables as D5260's and its `f64` inverse tables, whose largest at small a went from 11 floats to 4, `runtime/distribution-continuous-student-t`, and `runtime/measure-library-numbers` and `measure-library-methods`, whose results are unchanged.
+
+### D5262 — On hosted targets the beta's power terms are rounded once, and its Lanczos sums and pairs take fused multiply-adds
+
+**The tour said** nothing; D3303 kept the power terms' bases, exponents and Lanczos sums as pairs.
+
+**Chosen:** on every hosted target x^a y^b / B(a, b) is a pair: L(c) / (L(a) L(b)) as (T_c B_a B_b) / (B_c T_a T_b) from each Lanczos sum's numerator T and denominator B as pairs, one division of pairs where there were five, times sqrt(agh bgh / (e cgh)) as a pair, times the powers, so that the Lanczos ratio, the root and their products are rounded once, where the firmware form rounds each, its relative error up to 4.4 ulp against 3.5. Each sum's two polynomials are evaluated by Horner's rule compensated (Graillat, Langlois and Louvet, 2005), each product's and sum's rounding error carried beside it; their coefficients are positive, so the sum is as accurate as the pairs' Horner steps in about half the operations. Where the float unit fuses a multiply and an add, at `x86-64-v3`, on arm64 and on RV64, the pair product's error is `fma(a, b, -ab)`, and pair multiplication, pair division, the Lanczos sums and the series' sum take it in place, with each pair two floats of their own: the same operations in the same order, so the same bits as the forms with Dekker's product at x86-64's baseline, which 200,000 inputs of each function confirmed at both levels. Firmware keeps every form: Cortex-M0 has no room for a larger incomplete beta.
+
+**The alternatives:** the three Lanczos sums in one loop side by side, the same bits, which measured 54% slower where the backend spilled their values; and the log-gamma form of GSL's `gsl_sf_beta_inc`, whose error grows with a and b as the exponent's does.
+
+**Pinned by** `runtime/special-beta`, `runtime/special-gamma`, whose pair arithmetic it shares and whose results are unchanged, and `runtime/measure-library-numbers` and `measure-library-methods`.
 
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 

@@ -90,27 +90,35 @@ end gamma_upper_inverse
 
 --- The regularized incomplete beta function I_x(a, b), for positive
 --- finite `a` and `b` and `x` in [0, 1]: 0 at `x` = 0 and 1 at `x` = 1,
---- NaN elsewhere.  At f64 within 21 ulp in 20,000 inputs with `a` and
---- `b` in [2^-10, 2^7], the largest where min(a, b) < 1 and the result
---- is 1 less the other tail, all but 41 within 4; within 5.0 ulp in
---- 1,000 with `a` and `b` in [2^-10, 2^14], its error not growing with
---- them.  Correctly rounded at f32 in 5,000 inputs with `a` and `b` in
---- [2^-10, 2^12].  `x` drawn from [0, 1] and from [2^-40, 1].
---- Boost.Math's ibeta_imp: its series, continued fraction, DiDonato
---- and Morris's BGRAT, the binomial sum and the error function
---- asymptotic, with the power terms' bases, exponents and Lanczos sums
---- and the series' and steps' terms kept as pairs, and where min(a, b)
---- <= 1 the smaller tail summed directly.
+--- NaN elsewhere.  At f64 within 8.9 ulp in 120,000 inputs with `a` and
+--- `b` in [2^-10, 2^7], all but 33 within 4, the largest where one of
+--- them is below 1/8, the other large and `x` near 1; within 5.0 ulp in
+--- 20,000 with `a` and `b` in [1/2, 50.5], and 3.6 in 450 with `a` and
+--- `b` in [2^-10, 2^14], its error not growing with them.  Correctly
+--- rounded at f32 in 5,000 inputs with `a` and `b` in [2^-10, 2^12].
+--- `x` drawn from [0, 1] and from [2^-40, 1].  Boost.Math's ibeta_imp:
+--- its series, continued fraction, DiDonato and Morris's BGRAT, the
+--- binomial sum and the error function asymptotic, with the power
+--- terms' bases, exponents and Lanczos sums and the series' terms kept
+--- as pairs, and where min(a, b) <= 1 the smaller tail summed directly.
+--- On hosted targets the continued fraction is evaluated from its last
+--- term back and takes the place of DiDonato and Morris's steps for `a`
+--- and `b` above 1 and of the longer series, the power terms are rounded
+--- once, and a complement near 1 of a tail with a parameter below 1/8
+--- comes from the tail's logarithm.  Firmware keeps the former forms,
+--- which measured 14.2 ulp in the same 120,000 inputs.
 public beta_lower: (item: type is math.floating, a: item, b: item, x: item) -> (result: item) =
     result = item.from_f64(beta_lower_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
 end beta_lower
 
 --- 1 - I_x(a, b), accurate where it is small: 1 at `x` = 0, 0 at `x` =
---- 1, NaN where `beta_lower` is.  At f64 within 21 ulp in 20,000 inputs
---- with `a` and `b` in [2^-10, 2^7], all but 168 within 4, as for
---- `beta_lower` where min(a, b) < 1, and 8.9 in 2,000 with `a` and `b`
---- in [2^-10, 2^14].  Correctly rounded at f32 in 10,000 inputs with `a`
---- and `b` in [2^-10, 2^14].  The same method.
+--- 1, NaN where `beta_lower` is.  At f64 within 9.9 ulp in 120,000
+--- inputs with `a` and `b` in [2^-10, 2^7], all but 121 within 4, the
+--- largest where `a` is below 1/8, `b` large and `x` small; within 4.3
+--- in 20,000 with `a` and `b` in [1/2, 50.5], and 2.8 in 150 with `a`
+--- and `b` in [2^-10, 2^14].  Correctly rounded at f32 in 10,000 inputs
+--- with `a` and `b` in [2^-10, 2^14].  The same method; the firmware
+--- form measured 19.9 ulp in the same 120,000 inputs.
 public beta_upper: (item: type is math.floating, a: item, b: item, x: item) -> (result: item) =
     result = item.from_f64(beta_upper_f64(item.to_f64(a), item.to_f64(b), item.to_f64(x)))
 end beta_upper
@@ -268,27 +276,50 @@ two_sum_f64: (a: f64, b: f64) -> (sum: pair) =
     sum = (high: s, low: e)
 end two_sum_f64
 
---  a * b exactly, as a pair (Dekker's product, splitting each operand
---  into halves of 26 bits), for |a|, |b| below 2^995.
-two_product_f64: (a: f64, b: f64) -> (product: pair) =
-    split: f64 = 0x1.0p27 + 1.0
-    ca := split * a
-    ah := ca - (ca - a)
-    al := a - ah
-    cb := split * b
-    bh := cb - (cb - b)
-    bl := b - bh
-    p := a * b
-    e := ((ah * bh - p) + ah * bl + al * bh) + al * bl
-    product = (high: p, low: e)
-end two_product_f64
+--  a * b exactly, as a pair, for |a|, |b| below 2^995 and a product
+--  whose error is not subnormal: where the float unit fuses a multiply
+--  and an add, the error as fma(a, b, -ab), one instruction; elsewhere
+--  Dekker's product, splitting each operand into halves of 26 bits.
+--  Both give the same pair wherever the product is exact.
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    two_product_f64: (a: f64, b: f64) -> (product: pair) =
+        p := a * b
+        product = (high: p, low: math.fma(a, b, -p))
+    end two_product_f64
+else
+    two_product_f64: (a: f64, b: f64) -> (product: pair) =
+        split: f64 = 0x1.0p27 + 1.0
+        ca := split * a
+        ah := ca - (ca - a)
+        al := a - ah
+        cb := split * b
+        bh := cb - (cb - b)
+        bl := b - bh
+        p := a * b
+        e := ((ah * bh - p) + ah * bl + al * bh) + al * bl
+        product = (high: p, low: e)
+    end two_product_f64
+end if
 
-pair_multiply: (a: pair, b: pair) -> (product: pair) =
-    p := two_product_f64(a.high, b.high)
-    low := p.low + (a.high * b.low + a.low * b.high)
-    s := p.high + low
-    product = (high: s, low: low - (s - p.high))
-end pair_multiply
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  The form below with two_product_f64's fused multiply-add written
+    --  in place: the same pair.
+    pair_multiply: (a: pair, b: pair) -> (product: pair) =
+        p := a.high * b.high
+        low := math.fma(a.high, b.high, -p) + (a.high * b.low + a.low * b.high)
+        s := p + low
+        product = (high: s, low: low - (s - p))
+    end pair_multiply
+else
+    pair_multiply: (a: pair, b: pair) -> (product: pair) =
+        p := two_product_f64(a.high, b.high)
+        low := p.low + (a.high * b.low + a.low * b.high)
+        s := p.high + low
+        product = (high: s, low: low - (s - p.high))
+    end pair_multiply
+end if
 
 sin_pi_s1: f64 = -0x1.5555555555549p-3
 sin_pi_s2: f64 = 0x1.111111110f8a6p-7

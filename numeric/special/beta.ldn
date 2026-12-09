@@ -19,6 +19,7 @@ import core/math
 beta_log_max: f64 = 709.782712893384
 beta_log_min: f64 = -708.3964185322641
 beta_e: f64 = 0x1.5bf0a8b145769p1
+beta_e_low: f64 = 0x1.4d57ee2b1013ap-53
 beta_pi: f64 = 0x1.921fb54442d18p1
 beta_half_pi: f64 = 0x1.921fb54442d18p0
 beta_epsilon: f64 = 0x1.0p-52
@@ -45,47 +46,162 @@ beta_odd_factorial: (n: i32) -> (result: f64) =
     result = beta_odd_factorials[usize((n - 3) / 2)]
 end beta_odd_factorial
 
---  lanczos.ldn's rational sum, coefficients `num` over its denominator,
---  evaluated as pairs: in z up to 1, in 1/z above, 1/z itself a pair.
---  Each sum in f64 is up to some 2 ulps out, and a prefix of the beta
---  functions takes three of them.
-beta_lanczos: (z: f64) -> (value: pair) =
-    mut v: pair = (high: z, low: 0.0)
-    mut top: pair = (high: 0.0, low: 0.0)
-    mut bottom: pair = (high: 0.0, low: 0.0)
-    if z <= 1.0 then
-        top = (high: lanczos_num_scaled[12], low: 0.0)
-        bottom = (high: lanczos_denominator[12], low: 0.0)
-        mut k: usize = 12
-        while k > 0 do
-            k = k - 1
-            top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
-            bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
-        end while
-    else
-        w := 1.0 / z
-        if z < 0x1.0p990 then
-            r := two_product_f64(w, z)
-            v = (high: w, low: ((1.0 - r.high) - r.low) / z)
+fixed if compiler.os == freestanding then
+    --  lanczos.ldn's rational sum, coefficients `num` over its denominator,
+    --  evaluated as pairs: in z up to 1, in 1/z above, 1/z itself a pair.
+    --  Each sum in f64 is up to some 2 ulps out, and a prefix of the beta
+    --  functions takes three of them.
+    beta_lanczos: (z: f64) -> (value: pair) =
+        mut v: pair = (high: z, low: 0.0)
+        mut top: pair = (high: 0.0, low: 0.0)
+        mut bottom: pair = (high: 0.0, low: 0.0)
+        if z <= 1.0 then
+            top = (high: lanczos_num_scaled[12], low: 0.0)
+            bottom = (high: lanczos_denominator[12], low: 0.0)
+            mut k: usize = 12
+            while k > 0 do
+                k = k - 1
+                top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
+                bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
+            end while
         else
-            v = (high: w, low: 0.0)
+            w := 1.0 / z
+            if z < 0x1.0p990 then
+                r := two_product_f64(w, z)
+                v = (high: w, low: ((1.0 - r.high) - r.low) / z)
+            else
+                v = (high: w, low: 0.0)
+            end if
+            top = (high: lanczos_num_scaled[0], low: 0.0)
+            bottom = (high: lanczos_denominator[0], low: 0.0)
+            for k in 1..<usize(13) do
+                top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
+                bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
+            end for
         end if
-        top = (high: lanczos_num_scaled[0], low: 0.0)
-        bottom = (high: lanczos_denominator[0], low: 0.0)
-        for k in 1..<usize(13) do
-            top = beta_pair_add(pair_multiply(top, v), (high: lanczos_num_scaled[k], low: 0.0))
-            bottom = beta_pair_add(pair_multiply(bottom, v), (high: lanczos_denominator[k], low: 0.0))
-        end for
-    end if
-    value = beta_pair_divide(top, bottom)
-end beta_lanczos
+        value = beta_pair_divide(top, bottom)
+    end beta_lanczos
 
---  L(c) / (L(a) L(b)) of the Lanczos sums, from pairs, divided in turn
---  so that no product overflows.
-beta_lanczos_ratio: (a: f64, b: f64, c: f64) -> (result: f64) =
-    ratio := beta_pair_divide(beta_pair_divide(beta_lanczos(c), beta_lanczos(a)), beta_lanczos(b))
-    result = ratio.high
-end beta_lanczos_ratio
+    --  L(c) / (L(a) L(b)) as a pair.
+    beta_lanczos_ratio_pair: (a: f64, b: f64, c: f64) -> (ratio: pair) =
+        ratio = beta_pair_divide(beta_pair_divide(beta_lanczos(c), beta_lanczos(a)), beta_lanczos(b))
+    end beta_lanczos_ratio_pair
+elsif (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  The form below, its products' errors each one fused multiply-add
+    --  and every value a float of its own rather than a pair: the same
+    --  operations in the same order, so the same pair.
+    beta_lanczos_parts: (z: f64) -> (top_sum: pair, bottom_sum: pair) =
+        mut vh: f64 = z
+        mut vl: f64 = 0.0
+        if z > 1.0 then
+            vh = 1.0 / z
+            if z < 0x1.0p990 then
+                rh := vh * z
+                vl = ((1.0 - rh) - math.fma(vh, z, -rh)) / z
+            end if
+        end if
+        mut top: f64 = 0.0
+        mut top_error: f64 = 0.0
+        mut bottom: f64 = 0.0
+        mut bottom_error: f64 = 0.0
+        for j in 0..<usize(13) do
+            k: usize = if z <= 1.0 then 12 - j else j end if
+            tp := top * vh
+            tpl := math.fma(top, vh, -tp)
+            tc := lanczos_num_scaled[k]
+            ts := tp + tc
+            tv := ts - tp
+            tsl := (tp - (ts - tv)) + (tc - tv)
+            top_error = top_error * vh + (top * vl + (tpl + tsl))
+            top = ts
+            bp := bottom * vh
+            bpl := math.fma(bottom, vh, -bp)
+            bc := lanczos_denominator[k]
+            bs := bp + bc
+            bv := bs - bp
+            bsl := (bp - (bs - bv)) + (bc - bv)
+            bottom_error = bottom_error * vh + (bottom * vl + (bpl + bsl))
+            bottom = bs
+        end for
+        top_sum = beta_pair_normal(top, top_error)
+        bottom_sum = beta_pair_normal(bottom, bottom_error)
+    end beta_lanczos_parts
+
+    --  L(c) / (L(a) L(b)) as a pair, as (T_c B_a B_b) / (B_c T_a T_b) of
+    --  the sums' numerators T and denominators B: one division of pairs
+    --  where the quotients of each sum and of the sums take five.
+    beta_lanczos_ratio_pair: (a: f64, b: f64, c: f64) -> (ratio: pair) =
+        (top_sum: ta, bottom_sum: ba) := beta_lanczos_parts(a)
+        (top_sum: tb, bottom_sum: bb) := beta_lanczos_parts(b)
+        (top_sum: tc, bottom_sum: bc) := beta_lanczos_parts(c)
+        ratio = beta_pair_divide(pair_multiply(pair_multiply(tc, ba), bb), pair_multiply(pair_multiply(bc, ta), tb))
+    end beta_lanczos_ratio_pair
+else
+    --  lanczos.ldn's rational sum as a pair, in z up to 1 and in 1/z
+    --  above, 1/z itself a pair: each of its two polynomials by Horner's
+    --  rule compensated (Graillat, Langlois and Louvet, 2005), the
+    --  rounding errors of each product and sum gathered in a second
+    --  value carried beside it, which gives the polynomial as if
+    --  evaluated with twice the precision.  The coefficients are all
+    --  positive, so the result is within some 2^-104 of the sum: as the
+    --  pairs' Horner steps of the firmware form, in about half their
+    --  operations (D5262).
+    beta_lanczos_parts: (z: f64) -> (top_sum: pair, bottom_sum: pair) =
+        mut vh: f64 = z
+        mut vl: f64 = 0.0
+        if z > 1.0 then
+            vh = 1.0 / z
+            if z < 0x1.0p990 then
+                r := two_product_f64(vh, z)
+                vl = ((1.0 - r.high) - r.low) / z
+            end if
+        end if
+        mut top: f64 = 0.0
+        mut top_error: f64 = 0.0
+        mut bottom: f64 = 0.0
+        mut bottom_error: f64 = 0.0
+        for j in 0..<usize(13) do
+            k: usize = if z <= 1.0 then 12 - j else j end if
+            tp := two_product_f64(top, vh)
+            ts := two_sum_f64(tp.high, lanczos_num_scaled[k])
+            top_error = top_error * vh + (top * vl + (tp.low + ts.low))
+            top = ts.high
+            bp := two_product_f64(bottom, vh)
+            bs := two_sum_f64(bp.high, lanczos_denominator[k])
+            bottom_error = bottom_error * vh + (bottom * vl + (bp.low + bs.low))
+            bottom = bs.high
+        end for
+        top_sum = beta_pair_normal(top, top_error)
+        bottom_sum = beta_pair_normal(bottom, bottom_error)
+    end beta_lanczos_parts
+
+    --  L(c) / (L(a) L(b)) as a pair, as (T_c B_a B_b) / (B_c T_a T_b) of
+    --  the sums' numerators T and denominators B: one division of pairs
+    --  where the quotients of each sum and of the sums take five.
+    beta_lanczos_ratio_pair: (a: f64, b: f64, c: f64) -> (ratio: pair) =
+        (top_sum: ta, bottom_sum: ba) := beta_lanczos_parts(a)
+        (top_sum: tb, bottom_sum: bb) := beta_lanczos_parts(b)
+        (top_sum: tc, bottom_sum: bc) := beta_lanczos_parts(c)
+        ratio = beta_pair_divide(pair_multiply(pair_multiply(tc, ba), bb), pair_multiply(pair_multiply(bc, ta), tb))
+    end beta_lanczos_ratio_pair
+end if
+
+fixed if compiler.os == freestanding then
+    --  L(c) / (L(a) L(b)) of the Lanczos sums, from pairs, divided in turn
+    --  so that no product overflows.
+    beta_lanczos_ratio: (a: f64, b: f64, c: f64) -> (result: f64) =
+        ratio := beta_pair_divide(beta_pair_divide(beta_lanczos(c), beta_lanczos(a)), beta_lanczos(b))
+        result = ratio.high
+    end beta_lanczos_ratio
+else
+    --  L(c) / (L(a) L(b)) of the Lanczos sums, from pairs, divided in turn
+    --  so that no product overflows.
+    beta_lanczos_ratio: (a: f64, b: f64, c: f64) -> (result: f64) =
+        ratio := beta_lanczos_ratio_pair(a, b, c)
+        result = ratio.high
+    end beta_lanczos_ratio
+end if
 
 --  vgh/cgh = 1 - other/cgh as a pair: the difference where other/cgh
 --  is small, the quotient itself where it is not.
@@ -173,12 +289,26 @@ beta_pair_normal: (high: f64, low: f64) -> (result: pair) =
 end beta_pair_normal
 
 --  a / b for pairs, to some 100 bits.
-beta_pair_divide: (a: pair, b: pair) -> (quotient: pair) =
-    q := a.high / b.high
-    p := two_product_f64(q, b.high)
-    r := (((a.high - p.high) - p.low) + a.low) - q * b.low
-    quotient = beta_pair_normal(q, r / b.high)
-end beta_pair_divide
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  The form below with two_product_f64's fused multiply-add and
+    --  beta_pair_normal written in place: the same pair.
+    beta_pair_divide: (a: pair, b: pair) -> (quotient: pair) =
+        q := a.high / b.high
+        p := q * b.high
+        r := (((a.high - p) - math.fma(q, b.high, -p)) + a.low) - q * b.low
+        low := r / b.high
+        s := q + low
+        quotient = (high: s, low: low - (s - q))
+    end beta_pair_divide
+else
+    beta_pair_divide: (a: pair, b: pair) -> (quotient: pair) =
+        q := a.high / b.high
+        p := two_product_f64(q, b.high)
+        r := (((a.high - p.high) - p.low) + a.low) - q * b.low
+        quotient = beta_pair_normal(q, r / b.high)
+    end beta_pair_divide
+end if
 
 --  x * cgh / agh for a pair x, cgh and agh: a base of the power terms
 --  with the rounding errors of its sums and products kept.
@@ -268,139 +398,424 @@ beta_tiny_prefix: (a: f64, b: f64, v: f64, c: f64, extra: f64) -> (result: f64, 
     end if
 end beta_tiny_prefix
 
---  x^a y^b / B(a, b), the leading power terms of I_x(a, b), where almost
---  all of its error arises (ibeta_power_terms, its bases kept as pairs
---  so that the error stays near an ulp for large a and b).
-beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool) =
-    scaled = false
-    if a < beta_least_normal or b < beta_least_normal then
-        result = 0.0
-        return
-    end if
-    if x < 0x1.0p-960 then
-        --  y^b = (1 - x)^b = e^(-bx) to within x.
-        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, -b * x)
-        result = tiny
-        scaled = down
-        return
-    end if
-    if y < 0x1.0p-960 then
-        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, y, b, -a * y)
-        result = tiny
-        scaled = down
-        return
-    end if
-    c := two_sum_f64(a, b)
-    agh := beta_plus_gh((high: a, low: 0.0))
-    bgh := beta_plus_gh((high: b, low: 0.0))
-    cgh := beta_plus_gh(c)
-    mut prefix: f64 = beta_lanczos_ratio(a, b, c.high)
-    prefix = prefix * math.sqrt(bgh.high / beta_e)
-    prefix = prefix * math.sqrt(agh.high / cgh.high)
-    if c.high < 0x1.0p900 then
-        (xp, yp) := beta_complements(x, y)
-        (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, 0.0, beta_base(yp, cgh, bgh), b, 0.0)
-        result = prefix * math.min(powers, beta_largest)
-        scaled = down
-    else
-        --  Boost's bases less one, l1 and l2, beside 1 as pairs.
-        gh := lanczos_g - 0.5
-        l1 := ((x * b - y * a) - y * gh) / agh.high
-        l2 := ((y * a - x * b) - x * gh) / bgh.high
-        (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, 0.0, two_sum_f64(1.0, l2), b, 0.0)
-        result = prefix * powers
-        scaled = down
-    end if
-end beta_power_terms
+fixed if compiler.os == freestanding then
+    --  x^a y^b / B(a, b), the leading power terms of I_x(a, b), where almost
+    --  all of its error arises (ibeta_power_terms, its bases kept as pairs
+    --  so that the error stays near an ulp for large a and b).
+    beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool) =
+        scaled = false
+        if a < beta_least_normal or b < beta_least_normal then
+            result = 0.0
+            return
+        end if
+        if x < 0x1.0p-960 then
+            --  y^b = (1 - x)^b = e^(-bx) to within x.
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, -b * x)
+            result = tiny
+            scaled = down
+            return
+        end if
+        if y < 0x1.0p-960 then
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, y, b, -a * y)
+            result = tiny
+            scaled = down
+            return
+        end if
+        c := two_sum_f64(a, b)
+        agh := beta_plus_gh((high: a, low: 0.0))
+        bgh := beta_plus_gh((high: b, low: 0.0))
+        cgh := beta_plus_gh(c)
+        mut prefix: f64 = beta_lanczos_ratio(a, b, c.high)
+        prefix = prefix * math.sqrt(bgh.high / beta_e)
+        prefix = prefix * math.sqrt(agh.high / cgh.high)
+        if c.high < 0x1.0p900 then
+            (xp, yp) := beta_complements(x, y)
+            (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, 0.0, beta_base(yp, cgh, bgh), b, 0.0)
+            result = prefix * math.min(powers, beta_largest)
+            scaled = down
+        else
+            --  Boost's bases less one, l1 and l2, beside 1 as pairs.
+            gh := lanczos_g - 0.5
+            l1 := ((x * b - y * a) - y * gh) / agh.high
+            l2 := ((y * a - x * b) - x * gh) / bgh.high
+            (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, 0.0, two_sum_f64(1.0, l2), b, 0.0)
+            result = prefix * powers
+            scaled = down
+        end if
+    end beta_power_terms
+else
+    --  x^a y^b / B(a, b), the leading power terms of I_x(a, b), where
+    --  almost all of its error arises (ibeta_power_terms, its bases kept
+    --  as pairs so that the error stays near an ulp for large a and b),
+    --  as a pair: L(c) / (L(a) L(b)) times sqrt(agh bgh / (e cgh)) as
+    --  pairs, so that the Lanczos ratio, the root and their products are
+    --  rounded once, and times the powers.  The firmware form rounds
+    --  each of them, some 4 ulp in all (D5262).
+    beta_power_terms_pair: (a: f64, b: f64, x: f64, y: f64) -> (result: pair, scaled: bool) =
+        scaled = false
+        result = (high: 0.0, low: 0.0)
+        if a < beta_least_normal or b < beta_least_normal then
+            return
+        end if
+        if x < 0x1.0p-960 then
+            --  y^b = (1 - x)^b = e^(-bx) to within x.
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, -b * x)
+            result = (high: tiny, low: 0.0)
+            scaled = down
+            return
+        end if
+        if y < 0x1.0p-960 then
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, y, b, -a * y)
+            result = (high: tiny, low: 0.0)
+            scaled = down
+            return
+        end if
+        c := two_sum_f64(a, b)
+        agh := beta_plus_gh((high: a, low: 0.0))
+        bgh := beta_plus_gh((high: b, low: 0.0))
+        cgh := beta_plus_gh(c)
+        if c.high < 0x1.0p900 then
+            ratio := beta_lanczos_ratio_pair(a, b, c.high)
+            root := beta_pair_root(beta_pair_divide(pair_multiply(agh, bgh),
+                                                    pair_multiply((high: beta_e, low: beta_e_low), cgh)))
+            prefix := pair_multiply(ratio, root)
+            (xp, yp) := beta_complements(x, y)
+            (result: powers, scaled: down) := beta_powers(beta_base(xp, cgh, agh), a, 0.0, beta_base(yp, cgh, bgh), b, 0.0)
+            capped := math.min(powers, beta_largest)
+            result = if capped < 0x1.0p990 then pair_multiply(prefix, (high: capped, low: 0.0))
+                     else (high: prefix.high * capped, low: 0.0) end if
+            scaled = down
+        else
+            mut prefix: f64 = beta_lanczos_ratio(a, b, c.high)
+            prefix = prefix * math.sqrt(bgh.high / beta_e)
+            prefix = prefix * math.sqrt(agh.high / cgh.high)
+            --  Boost's bases less one, l1 and l2, beside 1 as pairs.
+            gh := lanczos_g - 0.5
+            l1 := ((x * b - y * a) - y * gh) / agh.high
+            l2 := ((y * a - x * b) - x * gh) / bgh.high
+            (result: powers, scaled: down) := beta_powers(two_sum_f64(1.0, l1), a, 0.0, two_sum_f64(1.0, l2), b, 0.0)
+            result = (high: prefix * powers, low: 0.0)
+            scaled = down
+        end if
+    end beta_power_terms_pair
 
---  I_x(a, b) by its series, s0 added (ibeta_series), y = 1 - x.
-beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
-    c := a + b
-    agh := a + lanczos_g - 0.5
-    bgh := b + lanczos_g - 0.5
-    cgh := c + lanczos_g - 0.5
-    mut prefix: f64 = 0.0
-    if a >= beta_least_normal and b >= beta_least_normal then
-        prefix = beta_lanczos_ratio(a, b, c)
-    end if
-    if prefix - prefix <> 0.0 then
-        prefix = 0.0
-    end if
-    mut scaled: bool = false
-    if x < 0x1.0p-960 then
-        --  The prefix is x^a / B(a, b).
-        (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, 0.0)
-        prefix = tiny
+    beta_power_terms: (a: f64, b: f64, x: f64, y: f64) -> (result: f64, scaled: bool) =
+        (result: terms, scaled: down) := beta_power_terms_pair(a, b, x, y)
+        result = terms.high
         scaled = down
-    end if
-    l1 := math.log(cgh / bgh) * (b - 0.5)
-    l2 := math.log(x * cgh / agh) * a
-    big_x := x >= 0x1.0p-960
-    if big_x and l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
-        xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
-        aghp := beta_plus_gh((high: a, low: 0.0))
-        bghp := beta_plus_gh((high: b, low: 0.0))
-        cghp := beta_plus_gh(two_sum_f64(a, b))
-        eb := two_sum_f64(b, -0.5)
-        (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a, 0.0,
-                                                      beta_pair_divide(cghp, bghp), eb.high, eb.low)
-        prefix = prefix * powers
-        prefix = prefix * math.sqrt(agh / beta_e)
-        scaled = down
-    elsif big_x and prefix <> 0.0 then
-        --  Logarithms, which cancel.
-        prefix = math.exp(math.log(prefix) + l1 + l2 + (math.log(agh) - 1.0) / 2.0)
-    end if
-    if prefix < beta_least_normal or (scaled and s0 <> 0.0) then
-        result = s0
-        return
-    end if
-    --  The terms prefix (1-b)_n x^n / (n! (a + n)), their ratios,
-    --  products and sum kept as pairs, so that a long series' roundings
-    --  do not add up.
-    xq: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
-    mut term: pair = (high: prefix, low: 0.0)
-    mut poch: pair = two_sum_f64(1.0, -b)
-    mut n: f64 = 1.0
-    mut sum: pair = (high: s0, low: 0.0)
-    mut count: i32 = 0
-    while count < beta_iterations do
-        next := beta_pair_divide(term, two_sum_f64(a, n - 1.0))
-        sum = beta_pair_add(sum, next)
-        --  The tail beyond a term is some 1/(1 - x) times it.
-        break when math.abs(next.high) <= math.abs(sum.high) * beta_epsilon * y * 0.125
-        term = pair_multiply(term, beta_pair_divide(pair_multiply(poch, xq), (high: n, low: 0.0)))
-        n = n + 1.0
-        poch = beta_pair_add(poch, (high: 1.0, low: 0.0))
-        count = count + 1
-    end while
-    result = sum.high
-    result = beta_unscale(result, scaled)
-end beta_series
+    end beta_power_terms
+end if
 
---  I_x(a, b) by its continued fraction (ibeta_fraction2).
-beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
-    (result: terms, scaled) := beta_power_terms(a, b, x, y)
-    result = terms
-    if result == 0.0 then
-        return
-    end if
+--  The square root of a pair, as a pair.
+beta_pair_root: (v: pair) -> (root: pair) =
+    r := math.sqrt(v.high)
+    square := two_product_f64(r, r)
+    root = beta_pair_normal(r, ((v.high - square.high) - square.low + v.low) / (2.0 * r))
+end beta_pair_root
+
+fixed if compiler.os == freestanding then
+    --  I_x(a, b) by its series, s0 added (ibeta_series), y = 1 - x.
+    beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
+        c := a + b
+        agh := a + lanczos_g - 0.5
+        bgh := b + lanczos_g - 0.5
+        cgh := c + lanczos_g - 0.5
+        mut prefix: f64 = 0.0
+        if a >= beta_least_normal and b >= beta_least_normal then
+            prefix = beta_lanczos_ratio(a, b, c)
+        end if
+        if prefix - prefix <> 0.0 then
+            prefix = 0.0
+        end if
+        mut scaled: bool = false
+        if x < 0x1.0p-960 then
+            --  The prefix is x^a / B(a, b).
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, 0.0)
+            prefix = tiny
+            scaled = down
+        end if
+        l1 := math.log(cgh / bgh) * (b - 0.5)
+        l2 := math.log(x * cgh / agh) * a
+        big_x := x >= 0x1.0p-960
+        if big_x and l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
+            xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+            aghp := beta_plus_gh((high: a, low: 0.0))
+            bghp := beta_plus_gh((high: b, low: 0.0))
+            cghp := beta_plus_gh(two_sum_f64(a, b))
+            eb := two_sum_f64(b, -0.5)
+            (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a, 0.0,
+                                                          beta_pair_divide(cghp, bghp), eb.high, eb.low)
+            prefix = prefix * powers
+            prefix = prefix * math.sqrt(agh / beta_e)
+            scaled = down
+        elsif big_x and prefix <> 0.0 then
+            --  Logarithms, which cancel.
+            prefix = math.exp(math.log(prefix) + l1 + l2 + (math.log(agh) - 1.0) / 2.0)
+        end if
+        if prefix < beta_least_normal or (scaled and s0 <> 0.0) then
+            result = s0
+            return
+        end if
+        --  The terms prefix (1-b)_n x^n / (n! (a + n)), their ratios,
+        --  products and sum kept as pairs, so that a long series' roundings
+        --  do not add up.
+        xq: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+        mut term: pair = (high: prefix, low: 0.0)
+        mut poch: pair = two_sum_f64(1.0, -b)
+        mut n: f64 = 1.0
+        mut sum: pair = (high: s0, low: 0.0)
+        mut count: i32 = 0
+        while count < beta_iterations do
+            next := beta_pair_divide(term, two_sum_f64(a, n - 1.0))
+            sum = beta_pair_add(sum, next)
+            --  The tail beyond a term is some 1/(1 - x) times it.
+            break when math.abs(next.high) <= math.abs(sum.high) * beta_epsilon * y * 0.125
+            term = pair_multiply(term, beta_pair_divide(pair_multiply(poch, xq), (high: n, low: 0.0)))
+            n = n + 1.0
+            poch = beta_pair_add(poch, (high: 1.0, low: 0.0))
+            count = count + 1
+        end while
+        result = sum.high
+        result = beta_unscale(result, scaled)
+    end beta_series
+else
+    --  I_x(a, b) by its series, s0 added (ibeta_series), y = 1 - x.
+    beta_series: (a: f64, b: f64, x: f64, y: f64, s0: f64) -> (result: f64) =
+        c := a + b
+        agh := a + lanczos_g - 0.5
+        bgh := b + lanczos_g - 0.5
+        cgh := c + lanczos_g - 0.5
+        mut prefix: f64 = 0.0
+        if a >= beta_least_normal and b >= beta_least_normal then
+            prefix = beta_lanczos_ratio(a, b, c)
+        end if
+        if prefix - prefix <> 0.0 then
+            prefix = 0.0
+        end if
+        mut scaled: bool = false
+        if x < 0x1.0p-960 then
+            --  The prefix is x^a / B(a, b).
+            (result: tiny, scaled: down) := beta_tiny_prefix(a, b, x, a, 0.0)
+            prefix = tiny
+            scaled = down
+        end if
+        l1 := math.log(cgh / bgh) * (b - 0.5)
+        l2 := math.log(x * cgh / agh) * a
+        big_x := x >= 0x1.0p-960
+        if big_x and l1 > beta_log_min and l1 < beta_log_max and l2 > beta_log_min - 300.0 and l2 < beta_log_max then
+            xp: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+            aghp := beta_plus_gh((high: a, low: 0.0))
+            bghp := beta_plus_gh((high: b, low: 0.0))
+            cghp := beta_plus_gh(two_sum_f64(a, b))
+            eb := two_sum_f64(b, -0.5)
+            (result: powers, scaled: down) := beta_powers(beta_base(xp, cghp, aghp), a, 0.0,
+                                                          beta_pair_divide(cghp, bghp), eb.high, eb.low)
+            prefix = prefix * powers
+            prefix = prefix * math.sqrt(agh / beta_e)
+            scaled = down
+        elsif big_x and prefix <> 0.0 then
+            --  Logarithms, which cancel.
+            prefix = math.exp(math.log(prefix) + l1 + l2 + (math.log(agh) - 1.0) / 2.0)
+        end if
+        if prefix < beta_least_normal or (scaled and s0 <> 0.0) then
+            result = s0
+            return
+        end if
+        --  The terms prefix (1-b)_n x^n / (n! (a + n)), their ratios,
+        --  products and sum kept as pairs, so that a long series' roundings
+        --  do not add up.
+        xq: pair = if x <= y then (high: x, low: 0.0) else two_sum_f64(1.0, -y) end if
+        result = beta_unscale(beta_series_sum(prefix, a, b, xq, y, s0), scaled)
+    end beta_series
+end if
+
+fixed if (compiler.arch == x86_64 and compiler.feature.fma)
+  or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  beta_series's sum, its pairs each two floats of their own and the
+    --  products' errors fused multiply-adds: the same operations in the
+    --  same order as the form below, so the same sum, in fewer
+    --  instructions than its pairs take (D5262).
+    beta_series_sum: (prefix: f64, a: f64, b: f64, xq: pair, y: f64, s0: f64) -> (result: f64) =
+        xh := xq.high
+        xl := xq.low
+        mut th: f64 = prefix
+        mut tl: f64 = 0.0
+        poch := two_sum_f64(1.0, -b)
+        mut ph: f64 = poch.high
+        mut pl: f64 = poch.low
+        mut n: f64 = 1.0
+        mut sh: f64 = s0
+        mut sl: f64 = 0.0
+        mut count: i32 = 0
+        while count < beta_iterations do
+            --  next = term / (a + n - 1), a + n - 1 as a pair.
+            nm := n - 1.0
+            dh := a + nm
+            dv := dh - a
+            de := (a - (dh - dv)) + (nm - dv)
+            q := th / dh
+            qp := q * dh
+            r := (((th - qp) - math.fma(q, dh, -qp)) + tl) - q * de
+            r2 := r / dh
+            nh := q + r2
+            nl := r2 - (nh - q)
+            --  sum = sum + next.
+            s1 := sh + nh
+            v1 := s1 - sh
+            e1 := (sh - (s1 - v1)) + (nh - v1)
+            l1 := e1 + (sl + nl)
+            sh = s1 + l1
+            sl = l1 - (sh - s1)
+            --  The tail beyond a term is some 1/(1 - x) times it.
+            break when math.abs(nh) <= math.abs(sh) * beta_epsilon * y * 0.125
+            --  term = term * (poch * x / n).
+            mp := ph * xh
+            ml := math.fma(ph, xh, -mp) + (ph * xl + pl * xh)
+            mh := mp + ml
+            mlow := ml - (mh - mp)
+            rq := mh / n
+            rp := rq * n
+            rr := (((mh - rp) - math.fma(rq, n, -rp)) + mlow) - rq * 0.0
+            rr2 := rr / n
+            rh := rq + rr2
+            rl := rr2 - (rh - rq)
+            tp := th * rh
+            tlow := math.fma(th, rh, -tp) + (th * rl + tl * rh)
+            th = tp + tlow
+            tl = tlow - (th - tp)
+            n = n + 1.0
+            --  poch = poch + 1.
+            p1 := ph + 1.0
+            pv := p1 - ph
+            pe := (ph - (p1 - pv)) + (1.0 - pv)
+            pll := pe + (pl + 0.0)
+            ph = p1 + pll
+            pl = pll - (ph - p1)
+            count = count + 1
+        end while
+        result = sh
+    end beta_series_sum
+else
+    beta_series_sum: (prefix: f64, a: f64, b: f64, xq: pair, y: f64, s0: f64) -> (result: f64) =
+        mut term: pair = (high: prefix, low: 0.0)
+        mut poch: pair = two_sum_f64(1.0, -b)
+        mut n: f64 = 1.0
+        mut sum: pair = (high: s0, low: 0.0)
+        mut count: i32 = 0
+        while count < beta_iterations do
+            next := beta_pair_divide(term, two_sum_f64(a, n - 1.0))
+            sum = beta_pair_add(sum, next)
+            --  The tail beyond a term is some 1/(1 - x) times it.
+            break when math.abs(next.high) <= math.abs(sum.high) * beta_epsilon * y * 0.125
+            term = pair_multiply(term, beta_pair_divide(pair_multiply(poch, xq), (high: n, low: 0.0)))
+            n = n + 1.0
+            poch = beta_pair_add(poch, (high: 1.0, low: 0.0))
+            count = count + 1
+        end while
+        result = sum.high
+    end beta_series_sum
+end if
+
+--  The partial numerator and denominator of I_x(a, b)'s continued
+--  fraction at m >= 1 (ibeta_fraction2's terms).
+beta_fraction_term: (a: f64, b: f64, x: f64, y: f64, m: f64) -> (top: f64, bottom: f64) =
+    denom := a + 2.0 * m - 1.0
+    top = (m * (a + m - 1.0) / denom) * ((a + b + m - 1.0) / denom) * (b - m) * x * x
+    bottom = m
+    bottom = bottom + (m * (b - m) * x) / (a + 2.0 * m - 1.0)
+    bottom = bottom + ((a + m) * (a * y - b * x + 1.0 + m * (2.0 - x))) / (a + 2.0 * m + 1.0)
+end beta_fraction_term
+
+fixed if compiler.os == freestanding then
+    --  I_x(a, b) by its continued fraction (ibeta_fraction2), evaluated
+    --  forward by Lentz's method.  Firmware keeps this form: the hosted
+    --  one's kept terms and second pass have no room on Cortex-M0.
+    beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
+        (result: terms, scaled) := beta_power_terms(a, b, x, y)
+        result = terms
+        if result == 0.0 then
+            return
+        end if
+        tiny := 16.0 * beta_least_normal
+        --  The first partial denominator, at m = 0.
+        mut f: f64 = (a * (a * y - b * x + 1.0)) / (a + 1.0)
+        if f == 0.0 then
+            f = tiny
+        end if
+        mut big_c: f64 = f
+        mut big_d: f64 = 0.0
+        mut m: f64 = 1.0
+        mut count: i32 = 0
+        while count < beta_iterations do
+            denom := a + 2.0 * m - 1.0
+            a_n := (m * (a + m - 1.0) / denom) * ((a + b + m - 1.0) / denom) * (b - m) * x * x
+            mut b_n: f64 = m
+            b_n = b_n + (m * (b - m) * x) / (a + 2.0 * m - 1.0)
+            b_n = b_n + ((a + m) * (a * y - b * x + 1.0 + m * (2.0 - x))) / (a + 2.0 * m + 1.0)
+            m = m + 1.0
+            big_d = b_n + a_n * big_d
+            if big_d == 0.0 then
+                big_d = tiny
+            end if
+            big_c = b_n + a_n / big_c
+            if big_c == 0.0 then
+                big_c = tiny
+            end if
+            big_d = 1.0 / big_d
+            delta := big_c * big_d
+            f = f * delta
+            break when math.abs(delta - 1.0) <= beta_epsilon
+            count = count + 1
+        end while
+        result = beta_unscale(result / f, scaled)
+    end beta_fraction
+else
+    --  I_x(a, b) by its continued fraction (ibeta_fraction2): run forward
+    --  by Lentz's method only to learn how many terms it takes, then
+    --  evaluated from that last term back to the first, where each
+    --  rounding is damped by the levels above it, and the first level
+    --  b_0 + a_1 / t with b_0 and a_1 as pairs.  Forward, the product of
+    --  the ratios carries one rounding per term, some 6 ulp after a few
+    --  dozen; backward, the fraction is within an ulp (D5260).
+    beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
+        (result: terms, scaled) := beta_power_terms_pair(a, b, x, y)
+        result = terms.high
+        if result == 0.0 then
+            return
+        end if
+        quotient := beta_pair_divide(terms, beta_fraction_value(a, b, x, y))
+        result = beta_unscale(quotient.high, scaled)
+    end beta_fraction
+end if
+
+--  How many of the continued fraction's terms beta_fraction_value keeps
+--  for its evaluation from the tail; it computes any past them again.
+beta_kept: i32 = 64
+
+--  The value of I_x(a, b)'s continued fraction, x^a y^b / (B(a, b)
+--  I_x(a, b)), as a pair: see beta_fraction.
+beta_fraction_value: (a: f64, b: f64, x: f64, y: f64) -> (value: pair) =
     tiny := 16.0 * beta_least_normal
-    --  The first partial denominator, at m = 0.
     mut f: f64 = (a * (a * y - b * x + 1.0)) / (a + 1.0)
     if f == 0.0 then
         f = tiny
     end if
+    mut tops: [64]f64 = zeroed
+    mut bottoms: [64]f64 = zeroed
     mut big_c: f64 = f
     mut big_d: f64 = 0.0
     mut m: f64 = 1.0
     mut count: i32 = 0
     while count < beta_iterations do
+        --  beta_fraction_term's a_m and b_m, written out.
         denom := a + 2.0 * m - 1.0
         a_n := (m * (a + m - 1.0) / denom) * ((a + b + m - 1.0) / denom) * (b - m) * x * x
-        mut b_n: f64 = m
-        b_n = b_n + (m * (b - m) * x) / (a + 2.0 * m - 1.0)
-        b_n = b_n + ((a + m) * (a * y - b * x + 1.0 + m * (2.0 - x))) / (a + 2.0 * m + 1.0)
+        b_n := (m + (m * (b - m) * x) / denom)
+               + ((a + m) * (a * y - b * x + 1.0 + m * (2.0 - x))) / (a + 2.0 * m + 1.0)
+        if count < beta_kept then
+            tops[usize(count)] = a_n
+            bottoms[usize(count)] = b_n
+        end if
         m = m + 1.0
         big_d = b_n + a_n * big_d
         if big_d == 0.0 then
@@ -416,8 +831,62 @@ beta_fraction: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
         break when math.abs(delta - 1.0) <= beta_epsilon
         count = count + 1
     end while
-    result = beta_unscale(result / f, scaled)
-end beta_fraction
+    value = (high: f, low: 0.0)
+    if count >= beta_iterations then
+        return
+    end if
+    --  t = b_1 + a_2 / (b_2 + ...), from the last term back: the kept
+    --  terms, and any past them computed again, as each is a closed form
+    --  in m.
+    mut pending: f64 = 0.0
+    mut t: f64 = 0.0
+    if count < beta_kept then
+        pending = tops[usize(count)]
+        t = bottoms[usize(count)]
+    else
+        (top: last_top, bottom: last_bottom) := beta_fraction_term(a, b, x, y, f64(count + 1))
+        pending = last_top
+        t = last_bottom
+    end if
+    mut i: i32 = count
+    while i > 0 do
+        if t == 0.0 then
+            t = tiny
+        end if
+        mut top_before: f64 = 0.0
+        mut bottom_before: f64 = 0.0
+        if i - 1 < beta_kept then
+            top_before = tops[usize(i - 1)]
+            bottom_before = bottoms[usize(i - 1)]
+        else
+            (top: again_top, bottom: again_bottom) := beta_fraction_term(a, b, x, y, f64(i))
+            top_before = again_top
+            bottom_before = again_bottom
+        end if
+        t = bottom_before + pending / t
+        pending = top_before
+        i = i - 1
+    end while
+    if not (t <> 0.0 and t - t == 0.0) then
+        return
+    end if
+    --  b_0 = a (a y - b x + 1) / (a + 1) and a_1 = a (a + b) (b - 1) x^2
+    --  / (a + 1)^2 as pairs, from x and y as pairs.
+    (xp, yp) := beta_complements(x, y)
+    ay := pair_multiply((high: a, low: 0.0), yp)
+    bx := pair_multiply((high: b, low: 0.0), xp)
+    s := beta_pair_add(beta_pair_add(ay, (high: -bx.high, low: -bx.low)), (high: 1.0, low: 0.0))
+    a1 := two_sum_f64(a, 1.0)
+    first := beta_pair_divide(pair_multiply((high: a, low: 0.0), s), a1)
+    ab := two_sum_f64(a, b)
+    bm := two_sum_f64(b, -1.0)
+    top := pair_multiply(pair_multiply(pair_multiply((high: a, low: 0.0), ab), bm), pair_multiply(xp, xp))
+    second := beta_pair_divide(beta_pair_divide(top, pair_multiply(a1, a1)), (high: t, low: 0.0))
+    sum := beta_pair_add(first, second)
+    if sum.high <> 0.0 and sum.high - sum.high == 0.0 then
+        value = sum
+    end if
+end beta_fraction_value
 
 --  a + b for pairs.
 beta_pair_add: (a: pair, b: pair) -> (sum: pair) =
@@ -600,85 +1069,120 @@ beta_series_serves: (a: f64, b: f64, x: f64) -> (yes: bool) =
     yes = (b <= 1.0 and x <= 0.9) or (b <= 2.0 and x <= 0.6)
 end beta_series_serves
 
---  I_x(a, b), or 1 - I_x(a, b) when `inv`, for positive finite a and b
---  and x in (0, 1) (ibeta_imp).
-beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
-    mut a: f64 = a0
-    mut b: f64 = b0
-    mut x: f64 = x0
-    mut y: f64 = 1.0 - x0
-    mut invert: bool = inv
-    mut fract: f64 = 0.0
-    if a == 0.5 and b == 0.5 then
-        --  The arcsine distribution.  Below x = 1/2, where 1 - x rounds,
-        --  its complement as acos(sqrt x), equal to asin(sqrt(1 - x)).
-        result = if invert and x0 < 0.5 then math.acos(math.sqrt(x)) / beta_half_pi
-                 elsif invert then math.asin(math.sqrt(y)) / beta_half_pi
-                 else math.asin(math.sqrt(x)) / beta_half_pi end if
-        return
-    end if
-    if a == 1.0 then
-        t := a
-        a = b
-        b = t
-        t2 := x
-        x = y
-        y = t2
-        invert = not invert
-    end if
-    if b == 1.0 then
-        if a == 1.0 then
-            result = if invert then y else x end if
+--  Whether the continued fraction of I_x(a, b) serves, from both a
+--  and b above 1 with x below the mean, as beta_incomplete has
+--  placed it: within some ten terms where DiDonato and Morris's b
+--  steps take up to forty, and as accurate (D5261).
+beta_fraction_serves: (a: f64, b: f64, x: f64) -> (yes: bool) =
+    yes = x < (a + 1.0) / (a + b + 2.0)
+end beta_fraction_serves
+
+--  Whether the continued fraction gives I_x(a, b) in place of its
+--  series: below (a + 1) / (a + b + 2), where the fraction takes a few
+--  dozen terms and is as accurate, where the series as pairs takes
+--  some 26 terms at x = 1/4 and more as x grows, to some 350 at 0.9
+--  (D5261).
+beta_fraction_reaches: (a: f64, b: f64, x: f64) -> (yes: bool) =
+    yes = x > 0.0 and x < (a + 1.0) / (a + b + 2.0)
+end beta_fraction_reaches
+
+--  I_x(a, b), by the series or the continued fraction.
+beta_tail: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
+    result = if beta_fraction_reaches(a, b, x) then beta_fraction(a, b, x, y)
+             else beta_series(a, b, x, y, 0.0) end if
+end beta_tail
+
+--  1 - I_x(a, b), by the series from -1 or 1 less the continued
+--  fraction.
+beta_tail_complement: (a: f64, b: f64, x: f64, y: f64) -> (result: f64) =
+    result = if beta_fraction_reaches(a, b, x) then 1.0 - beta_fraction(a, b, x, y)
+             else -beta_series(a, b, x, y, -1.0) end if
+end beta_tail_complement
+
+--  Whether 1 - I_x(a, b) is found from log I_x(a, b): for a up to 1/8
+--  and x below 1/10, where I_x(a, b), near x^a / (a B(a, b)), can lie
+--  near 1, so that 1 less it, whichever way I is found, loses to the
+--  subtraction what I's rounding is against its complement: 12 ulp
+--  at a = 0.019, b = 0.34, x = 1.5e-5 (D5261).
+beta_by_logarithm: (a: f64, x: f64) -> (yes: bool) =
+    yes = a <= 0.125 and x < 0.1
+end beta_by_logarithm
+
+--  1 - I_x(a, b) as -expm1(log I), log I = a log x - log(a B(a, b)) +
+--  log1p(T) from D3575's pieces, each of the order of a; or NaN
+--  where log I is below half the sum of its terms' magnitudes, the
+--  complement then small beside them and found otherwise.
+beta_complement_by_logarithm: (a: f64, b: f64, x: f64) -> (result: f64) =
+    power := a * math.log(x)
+    log_ab := igamma_log_gamma_1p(a) - beta_log_gamma_ratio(a, b)
+    departure := math.log1p(beta_series_departure(a, b, x))
+    log_i := (power - log_ab) + departure
+    size := math.abs(power) + math.abs(log_ab) + math.abs(departure)
+    result = if math.abs(log_i) >= 0.5 * size then -math.expm1(log_i) else f64.nan end if
+end beta_complement_by_logarithm
+
+fixed if compiler.os == freestanding then
+    --  I_x(a, b), or 1 - I_x(a, b) when `inv`, for positive finite a and b
+    --  and x in (0, 1) (ibeta_imp).
+    beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
+        mut a: f64 = a0
+        mut b: f64 = b0
+        mut x: f64 = x0
+        mut y: f64 = 1.0 - x0
+        mut invert: bool = inv
+        mut fract: f64 = 0.0
+        if a == 0.5 and b == 0.5 then
+            --  The arcsine distribution.  Below x = 1/2, where 1 - x rounds,
+            --  its complement as acos(sqrt x), equal to asin(sqrt(1 - x)).
+            result = if invert and x0 < 0.5 then math.acos(math.sqrt(x)) / beta_half_pi
+                     elsif invert then math.asin(math.sqrt(y)) / beta_half_pi
+                     else math.asin(math.sqrt(x)) / beta_half_pi end if
             return
         end if
-        if y < 0.5 then
-            result = if invert then -math.expm1(a * math.log1p(-y)) else math.exp(a * math.log1p(-y)) end if
-        else
-            result = if invert then -igamma_powm1(x, a) else math.pow(x, a) end if
+        if a == 1.0 then
+            t := a
+            a = b
+            b = t
+            t2 := x
+            x = y
+            y = t2
+            invert = not invert
         end if
-        return
-    end if
-    if math.min(a, b) <= 1.0 then
-        --  This module's own step before Boost's choice: where the series
-        --  is sure to be accurate, it gives the smaller tail directly, so
-        --  that the other is never found by a cancelling subtraction.
-        if beta_series_serves(a, b, x) then
-            lower := beta_series(a, b, x, y, 0.0)
-            if lower <= 0.5 then
-                result = if invert then 1.0 - lower else lower end if
+        if b == 1.0 then
+            if a == 1.0 then
+                result = if invert then y else x end if
                 return
             end if
-            if beta_series_serves(b, a, y) then
+            if y < 0.5 then
+                result = if invert then -math.expm1(a * math.log1p(-y)) else math.exp(a * math.log1p(-y)) end if
+            else
+                result = if invert then -igamma_powm1(x, a) else math.pow(x, a) end if
+            end if
+            return
+        end if
+        if math.min(a, b) <= 1.0 then
+            --  This module's own step before Boost's choice: where the series
+            --  is sure to be accurate, it gives the smaller tail directly, so
+            --  that the other is never found by a cancelling subtraction.
+            if beta_series_serves(a, b, x) then
+                lower := beta_series(a, b, x, y, 0.0)
+                if lower <= 0.5 then
+                    result = if invert then 1.0 - lower else lower end if
+                    return
+                end if
+                if beta_series_serves(b, a, y) then
+                    upper := beta_series(b, a, y, x, 0.0)
+                    result = if invert then upper else 1.0 - upper end if
+                    return
+                end if
+            elsif beta_series_serves(b, a, y) then
                 upper := beta_series(b, a, y, x, 0.0)
-                result = if invert then upper else 1.0 - upper end if
-                return
-            end if
-        elsif beta_series_serves(b, a, y) then
-            upper := beta_series(b, a, y, x, 0.0)
-            if upper <= 0.5 then
-                result = if invert then upper else 1.0 - upper end if
-                return
-            end if
-        end if
-        if x > 0.5 then
-            t := a
-            a = b
-            b = t
-            t2 := x
-            x = y
-            y = t2
-            invert = not invert
-        end if
-        if math.max(a, b) <= 1.0 then
-            --  Both a and b at most 1.
-            if a >= math.min(0.2, b) or math.pow(x, a) <= 0.9 then
-                if not invert then
-                    fract = beta_series(a, b, x, y, 0.0)
-                else
-                    invert = false
-                    fract = -beta_series(a, b, x, y, -1.0)
+                if upper <= 0.5 then
+                    result = if invert then upper else 1.0 - upper end if
+                    return
                 end if
-            else
+            end if
+            if x > 0.5 then
                 t := a
                 a = b
                 b = t
@@ -686,7 +1190,10 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                 x = y
                 y = t2
                 invert = not invert
-                if y >= 0.3 then
+            end if
+            if math.max(a, b) <= 1.0 then
+                --  Both a and b at most 1.
+                if a >= math.min(0.2, b) or math.pow(x, a) <= 0.9 then
                     if not invert then
                         fract = beta_series(a, b, x, y, 0.0)
                     else
@@ -694,27 +1201,79 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                         fract = -beta_series(a, b, x, y, -1.0)
                     end if
                 else
-                    --  Step a up, then the series.
-                    fract = beta_a_step(a, b, x, y, 20)
-                    if not invert then
-                        fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                    t := a
+                    a = b
+                    b = t
+                    t2 := x
+                    x = y
+                    y = t2
+                    invert = not invert
+                    if y >= 0.3 then
+                        if not invert then
+                            fract = beta_series(a, b, x, y, 0.0)
+                        else
+                            invert = false
+                            fract = -beta_series(a, b, x, y, -1.0)
+                        end if
                     else
-                        fract = fract - 1.0
+                        --  Step a up, then the series.
+                        fract = beta_a_step(a, b, x, y, 20)
+                        if not invert then
+                            fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        else
+                            fract = fract - 1.0
+                            invert = false
+                            fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        end if
+                    end if
+                end if
+            else
+                --  One of a and b at most 1.
+                if b <= 1.0 or (x < 0.1 and math.pow(b * x, a) <= 0.7) then
+                    if not invert then
+                        fract = beta_series(a, b, x, y, 0.0)
+                    else
                         invert = false
-                        fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        fract = -beta_series(a, b, x, y, -1.0)
+                    end if
+                else
+                    t := a
+                    a = b
+                    b = t
+                    t2 := x
+                    x = y
+                    y = t2
+                    invert = not invert
+                    if y >= 0.3 then
+                        if not invert then
+                            fract = beta_series(a, b, x, y, 0.0)
+                        else
+                            invert = false
+                            fract = -beta_series(a, b, x, y, -1.0)
+                        end if
+                    elsif a >= 15.0 then
+                        if not invert then
+                            fract = beta_small_b_large_a(a, b, x, y, 0.0, 1.0)
+                        else
+                            invert = false
+                            fract = -beta_small_b_large_a(a, b, x, y, -1.0, 1.0)
+                        end if
+                    else
+                        fract = beta_a_step(a, b, x, y, 20)
+                        if not invert then
+                            fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        else
+                            fract = fract - 1.0
+                            invert = false
+                            fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        end if
                     end if
                 end if
             end if
         else
-            --  One of a and b at most 1.
-            if b <= 1.0 or (x < 0.1 and math.pow(b * x, a) <= 0.7) then
-                if not invert then
-                    fract = beta_series(a, b, x, y, 0.0)
-                else
-                    invert = false
-                    fract = -beta_series(a, b, x, y, -1.0)
-                end if
-            else
+            --  Both a and b above 1.
+            lambda: f64 = if a < b then a - (a + b) * x else (a + b) * y - b end if
+            if lambda < 0.0 then
                 t := a
                 a = b
                 b = t
@@ -722,116 +1281,328 @@ beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
                 x = y
                 y = t2
                 invert = not invert
-                if y >= 0.3 then
+            end if
+            if b < 40.0 then
+                if math.floor(a) == a and math.floor(b) == b and a < 2147483547.0 and y <> 1.0 then
+                    --  Whole a and b: the binomial distribution's finite sum.
+                    k := a - 1.0
+                    n := b + k
+                    fract = beta_binomial_ccdf(n, k, x, y)
+                elsif b * x <= 0.7 then
                     if not invert then
                         fract = beta_series(a, b, x, y, 0.0)
                     else
                         invert = false
                         fract = -beta_series(a, b, x, y, -1.0)
                     end if
-                elsif a >= 15.0 then
-                    if not invert then
-                        fract = beta_small_b_large_a(a, b, x, y, 0.0, 1.0)
-                    else
-                        invert = false
-                        fract = -beta_small_b_large_a(a, b, x, y, -1.0, 1.0)
+                elsif a > 15.0 then
+                    --  Step b down so the series serves.
+                    mut n: i32 = i32(math.floor(b))
+                    if f64(n) == b then
+                        n = n - 1
                     end if
+                    bbar := b - f64(n)
+                    fract = beta_a_step(bbar, a, y, x, n)
+                    fract = beta_small_b_large_a(a, bbar, x, y, fract, 1.0)
                 else
-                    fract = beta_a_step(a, b, x, y, 20)
-                    if not invert then
-                        fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
-                    else
+                    mut n: i32 = i32(math.floor(b))
+                    mut bbar: f64 = b - f64(n)
+                    if bbar <= 0.0 then
+                        n = n - 1
+                        bbar = bbar + 1.0
+                    end if
+                    fract = beta_a_step(bbar, a, y, x, n)
+                    fract = fract + beta_a_step(a, bbar, x, y, 20)
+                    if invert then
                         fract = fract - 1.0
+                    end if
+                    fract = beta_small_b_large_a(a + 20.0, bbar, x, y, fract, 1.0)
+                    if invert then
+                        fract = -fract
                         invert = false
-                        fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
                     end if
                 end if
-            end if
-        end if
-    else
-        --  Both a and b above 1.
-        lambda: f64 = if a < b then a - (a + b) * x else (a + b) * y - b end if
-        if lambda < 0.0 then
-            t := a
-            a = b
-            b = t
-            t2 := x
-            x = y
-            y = t2
-            invert = not invert
-        end if
-        if b < 40.0 then
-            if math.floor(a) == a and math.floor(b) == b and a < 2147483547.0 and y <> 1.0 then
-                --  Whole a and b: the binomial distribution's finite sum.
-                k := a - 1.0
-                n := b + k
-                fract = beta_binomial_ccdf(n, k, x, y)
-            elsif b * x <= 0.7 then
-                if not invert then
-                    fract = beta_series(a, b, x, y, 0.0)
-                else
-                    invert = false
-                    fract = -beta_series(a, b, x, y, -1.0)
-                end if
-            elsif a > 15.0 then
-                --  Step b down so the series serves.
-                mut n: i32 = i32(math.floor(b))
-                if f64(n) == b then
-                    n = n - 1
-                end if
-                bbar := b - f64(n)
-                fract = beta_a_step(bbar, a, y, x, n)
-                fract = beta_small_b_large_a(a, bbar, x, y, fract, 1.0)
             else
-                mut n: i32 = i32(math.floor(b))
-                mut bbar: f64 = b - f64(n)
-                if bbar <= 0.0 then
-                    n = n - 1
-                    bbar = bbar + 1.0
-                end if
-                fract = beta_a_step(bbar, a, y, x, n)
-                fract = fract + beta_a_step(a, bbar, x, y, 20)
-                if invert then
-                    fract = fract - 1.0
-                end if
-                fract = beta_small_b_large_a(a + 20.0, bbar, x, y, fract, 1.0)
-                if invert then
-                    fract = -fract
-                    invert = false
-                end if
-            end if
-        else
-            --  a and b both large.
-            mut use_asym: bool = false
-            ma := math.max(a, b)
-            xa: f64 = if ma == a then x else y end if
-            saddle := ma / (a + b)
-            mut powers: f64 = 0.0
-            limit: f64 = if xa < saddle then 2.0 else 15.0 end if
-            if ma > 1.0e-5 / beta_epsilon and ma / math.min(a, b) < limit then
-                if a == b then
-                    use_asym = true
-                else
-                    powers = math.exp(math.log(x / (a / (a + b))) * a + math.log(y / (b / (a + b))) * b)
-                    if powers < beta_epsilon then
+                --  a and b both large.
+                mut use_asym: bool = false
+                ma := math.max(a, b)
+                xa: f64 = if ma == a then x else y end if
+                saddle := ma / (a + b)
+                mut powers: f64 = 0.0
+                limit: f64 = if xa < saddle then 2.0 else 15.0 end if
+                if ma > 1.0e-5 / beta_epsilon and ma / math.min(a, b) < limit then
+                    if a == b then
                         use_asym = true
+                    else
+                        powers = math.exp(math.log(x / (a / (a + b))) * a + math.log(y / (b / (a + b))) * b)
+                        if powers < beta_epsilon then
+                            use_asym = true
+                        end if
+                    end if
+                end if
+                if use_asym then
+                    fract = beta_large_ab(a, b, x, y, invert)
+                    if fract * beta_epsilon < powers then
+                        fract = beta_fraction(a, b, x, y)
+                    else
+                        invert = false
+                    end if
+                else
+                    fract = beta_fraction(a, b, x, y)
+                end if
+            end if
+        end if
+        result = if invert then 1.0 - fract else fract end if
+    end beta_incomplete
+else
+    --  I_x(a, b), or 1 - I_x(a, b) when `inv`, for positive finite a and b
+    --  and x in (0, 1) (ibeta_imp).
+    beta_incomplete: (a0: f64, b0: f64, x0: f64, inv: bool) -> (result: f64) =
+        mut a: f64 = a0
+        mut b: f64 = b0
+        mut x: f64 = x0
+        mut y: f64 = 1.0 - x0
+        mut invert: bool = inv
+        mut fract: f64 = 0.0
+        if a == 0.5 and b == 0.5 then
+            --  The arcsine distribution.  Below x = 1/2, where 1 - x rounds,
+            --  its complement as acos(sqrt x), equal to asin(sqrt(1 - x)).
+            result = if invert and x0 < 0.5 then math.acos(math.sqrt(x)) / beta_half_pi
+                     elsif invert then math.asin(math.sqrt(y)) / beta_half_pi
+                     else math.asin(math.sqrt(x)) / beta_half_pi end if
+            return
+        end if
+        if a == 1.0 then
+            t := a
+            a = b
+            b = t
+            t2 := x
+            x = y
+            y = t2
+            invert = not invert
+        end if
+        if b == 1.0 then
+            if a == 1.0 then
+                result = if invert then y else x end if
+                return
+            end if
+            if y < 0.5 then
+                result = if invert then -math.expm1(a * math.log1p(-y)) else math.exp(a * math.log1p(-y)) end if
+            else
+                result = if invert then -igamma_powm1(x, a) else math.pow(x, a) end if
+            end if
+            return
+        end if
+        if math.min(a, b) <= 1.0 then
+            --  Where the result is 1 less a tail of a small parameter near 1,
+            --  from that tail's logarithm.
+            if invert and beta_by_logarithm(a, x) then
+                result = beta_complement_by_logarithm(a, b, x)
+                return when not math.is_nan(result)
+            elsif not invert and beta_by_logarithm(b, y) then
+                result = beta_complement_by_logarithm(b, a, y)
+                return when not math.is_nan(result)
+            end if
+            --  This module's own step before Boost's choice: where the series
+            --  is sure to be accurate, it gives the smaller tail directly, so
+            --  that the other is never found by a cancelling subtraction.
+            if beta_series_serves(a, b, x) then
+                lower := beta_tail(a, b, x, y)
+                if lower <= 0.5 then
+                    result = if invert then 1.0 - lower else lower end if
+                    return
+                end if
+                if beta_series_serves(b, a, y) then
+                    upper := beta_tail(b, a, y, x)
+                    result = if invert then upper else 1.0 - upper end if
+                    return
+                end if
+            elsif beta_series_serves(b, a, y) then
+                upper := beta_tail(b, a, y, x)
+                if upper <= 0.5 then
+                    result = if invert then upper else 1.0 - upper end if
+                    return
+                end if
+            end if
+            if x > 0.5 then
+                t := a
+                a = b
+                b = t
+                t2 := x
+                x = y
+                y = t2
+                invert = not invert
+            end if
+            if math.max(a, b) <= 1.0 then
+                --  Both a and b at most 1.
+                if a >= math.min(0.2, b) or math.pow(x, a) <= 0.9 then
+                    if not invert then
+                        fract = beta_tail(a, b, x, y)
+                    else
+                        invert = false
+                        fract = beta_tail_complement(a, b, x, y)
+                    end if
+                else
+                    t := a
+                    a = b
+                    b = t
+                    t2 := x
+                    x = y
+                    y = t2
+                    invert = not invert
+                    if y >= 0.3 then
+                        if not invert then
+                            fract = beta_tail(a, b, x, y)
+                        else
+                            invert = false
+                            fract = beta_tail_complement(a, b, x, y)
+                        end if
+                    else
+                        --  Step a up, then the series.
+                        fract = beta_a_step(a, b, x, y, 20)
+                        if not invert then
+                            fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        else
+                            fract = fract - 1.0
+                            invert = false
+                            fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        end if
+                    end if
+                end if
+            else
+                --  One of a and b at most 1.
+                if b <= 1.0 or (x < 0.1 and math.pow(b * x, a) <= 0.7) then
+                    if not invert then
+                        fract = beta_tail(a, b, x, y)
+                    else
+                        invert = false
+                        fract = beta_tail_complement(a, b, x, y)
+                    end if
+                else
+                    t := a
+                    a = b
+                    b = t
+                    t2 := x
+                    x = y
+                    y = t2
+                    invert = not invert
+                    if y >= 0.3 then
+                        if not invert then
+                            fract = beta_tail(a, b, x, y)
+                        else
+                            invert = false
+                            fract = beta_tail_complement(a, b, x, y)
+                        end if
+                    elsif beta_fraction_serves(a, b, x) then
+                        --  b <= 1 < a, so x lies below the mean, and below
+                        --  the median, where I_x(a, b) is below 1/2.
+                        fract = beta_fraction(a, b, x, y)
+                    elsif a >= 15.0 then
+                        if not invert then
+                            fract = beta_small_b_large_a(a, b, x, y, 0.0, 1.0)
+                        else
+                            invert = false
+                            fract = -beta_small_b_large_a(a, b, x, y, -1.0, 1.0)
+                        end if
+                    else
+                        fract = beta_a_step(a, b, x, y, 20)
+                        if not invert then
+                            fract = beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        else
+                            fract = fract - 1.0
+                            invert = false
+                            fract = -beta_small_b_large_a(a + 20.0, b, x, y, fract, 1.0)
+                        end if
                     end if
                 end if
             end if
-            if use_asym then
-                fract = beta_large_ab(a, b, x, y, invert)
-                if fract * beta_epsilon < powers then
+        else
+            --  Both a and b above 1.
+            lambda: f64 = if a < b then a - (a + b) * x else (a + b) * y - b end if
+            if lambda < 0.0 then
+                t := a
+                a = b
+                b = t
+                t2 := x
+                x = y
+                y = t2
+                invert = not invert
+            end if
+            if b < 40.0 then
+                if math.floor(a) == a and math.floor(b) == b and a < 2147483547.0 and y <> 1.0 then
+                    --  Whole a and b: the binomial distribution's finite sum.
+                    k := a - 1.0
+                    n := b + k
+                    fract = beta_binomial_ccdf(n, k, x, y)
+                elsif b * x <= 0.7 then
+                    if not invert then
+                        fract = beta_series(a, b, x, y, 0.0)
+                    else
+                        invert = false
+                        fract = -beta_series(a, b, x, y, -1.0)
+                    end if
+                elsif beta_fraction_serves(a, b, x) then
                     fract = beta_fraction(a, b, x, y)
+                elsif a > 15.0 then
+                    --  Step b down so the series serves.
+                    mut n: i32 = i32(math.floor(b))
+                    if f64(n) == b then
+                        n = n - 1
+                    end if
+                    bbar := b - f64(n)
+                    fract = beta_a_step(bbar, a, y, x, n)
+                    fract = beta_small_b_large_a(a, bbar, x, y, fract, 1.0)
                 else
-                    invert = false
+                    mut n: i32 = i32(math.floor(b))
+                    mut bbar: f64 = b - f64(n)
+                    if bbar <= 0.0 then
+                        n = n - 1
+                        bbar = bbar + 1.0
+                    end if
+                    fract = beta_a_step(bbar, a, y, x, n)
+                    fract = fract + beta_a_step(a, bbar, x, y, 20)
+                    if invert then
+                        fract = fract - 1.0
+                    end if
+                    fract = beta_small_b_large_a(a + 20.0, bbar, x, y, fract, 1.0)
+                    if invert then
+                        fract = -fract
+                        invert = false
+                    end if
                 end if
             else
-                fract = beta_fraction(a, b, x, y)
+                --  a and b both large.
+                mut use_asym: bool = false
+                ma := math.max(a, b)
+                xa: f64 = if ma == a then x else y end if
+                saddle := ma / (a + b)
+                mut powers: f64 = 0.0
+                limit: f64 = if xa < saddle then 2.0 else 15.0 end if
+                if ma > 1.0e-5 / beta_epsilon and ma / math.min(a, b) < limit then
+                    if a == b then
+                        use_asym = true
+                    else
+                        powers = math.exp(math.log(x / (a / (a + b))) * a + math.log(y / (b / (a + b))) * b)
+                        if powers < beta_epsilon then
+                            use_asym = true
+                        end if
+                    end if
+                end if
+                if use_asym then
+                    fract = beta_large_ab(a, b, x, y, invert)
+                    if fract * beta_epsilon < powers then
+                        fract = beta_fraction(a, b, x, y)
+                    else
+                        invert = false
+                    end if
+                else
+                    fract = beta_fraction(a, b, x, y)
+                end if
             end if
         end if
-    end if
-    result = if invert then 1.0 - fract else fract end if
-end beta_incomplete
+        result = if invert then 1.0 - fract else fract end if
+    end beta_incomplete
+end if
 
 --  The derivative of I_x(a, b) in x, x^(a-1) (1-x)^(b-1) / B(a, b)
 --  (ibeta_derivative_imp).
@@ -1338,273 +2109,553 @@ beta_inverse_tail: (a: f64, b: f64, p: f64, start: f64) -> (result: f64) =
     end for
 end beta_inverse_tail
 
---  The x at which I_x(a, b) is p and 1 - I_x(a, b) is q, for p in (0, 1)
---  (ibeta_inv_imp, less its Student's t estimate for b = 1/2, which the
---  general estimates and the iteration cover).
-beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f64) =
-    mut a: f64 = a0
-    mut b: f64 = b0
-    mut p: f64 = p0
-    mut q: f64 = q0
-    mut invert: bool = false
-    if a == 1.0 then
-        if b == 1.0 then
-            result = p
-            return
-        end if
-        t := a
-        a = b
-        b = t
-        t2 := p
-        p = q
-        q = t2
-        invert = true
-    end if
-    mut x: f64 = 0.0
-    mut y: f64 = 1.0
-    mut lower: f64 = 0.0
-    mut upper: f64 = 1.0
-    if a == 0.5 and b == 0.5 then
-        --  The arcsine distribution.
-        x = math.sin(p * beta_half_pi)
-        x = x * x
-        y = math.sin(q * beta_half_pi)
-        y = y * y
-        result = if invert then y else x end if
-        return
-    end if
-    if b == 1.0 then
-        if p < q then
-            x = math.pow(p, 1.0 / a)
-            y = if a > 1.0 then -math.expm1(math.log(p) / a) else 1.0 - x end if
-        else
-            x = math.exp(math.log1p(-q) / a)
-            y = -math.expm1(math.log1p(-q) / a)
-        end if
-        result = if invert then y else x end if
-        return
-    end if
-    if a + b > 5.0 then
-        if p > 0.5 then
+fixed if compiler.os == freestanding then
+    --  The x at which I_x(a, b) is p and 1 - I_x(a, b) is q, for p in (0, 1)
+    --  (ibeta_inv_imp, less its Student's t estimate for b = 1/2, which the
+    --  general estimates and the iteration cover).
+    beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f64) =
+        mut a: f64 = a0
+        mut b: f64 = b0
+        mut p: f64 = p0
+        mut q: f64 = q0
+        mut invert: bool = false
+        if a == 1.0 then
+            if b == 1.0 then
+                result = p
+                return
+            end if
             t := a
             a = b
             b = t
             t2 := p
             p = q
             q = t2
-            invert = not invert
+            invert = true
         end if
-        minv := math.min(a, b)
-        maxv := math.max(a, b)
-        if math.sqrt(minv) > maxv - minv and minv > 5.0 then
-            x = beta_temme_1(a, b, p)
-            y = 1.0 - x
-        else
-            r := a + b
-            theta := math.asin(math.sqrt(a / r))
-            lambda := minv / r
-            if lambda >= 0.2 and lambda <= 0.8 and r >= 10.0 then
-                ppa := math.pow(p, 1.0 / a)
-                if ppa < 0.0025 and a + b < 200.0 then
-                    x = ppa * math.pow(a * beta_function(a, b), 1.0 / a)
+        mut x: f64 = 0.0
+        mut y: f64 = 1.0
+        mut lower: f64 = 0.0
+        mut upper: f64 = 1.0
+        if a == 0.5 and b == 0.5 then
+            --  The arcsine distribution.
+            x = math.sin(p * beta_half_pi)
+            x = x * x
+            y = math.sin(q * beta_half_pi)
+            y = y * y
+            result = if invert then y else x end if
+            return
+        end if
+        if b == 1.0 then
+            if p < q then
+                x = math.pow(p, 1.0 / a)
+                y = if a > 1.0 then -math.expm1(math.log(p) / a) else 1.0 - x end if
+            else
+                x = math.exp(math.log1p(-q) / a)
+                y = -math.expm1(math.log1p(-q) / a)
+            end if
+            result = if invert then y else x end if
+            return
+        end if
+        if a + b > 5.0 then
+            if p > 0.5 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+            end if
+            minv := math.min(a, b)
+            maxv := math.max(a, b)
+            if math.sqrt(minv) > maxv - minv and minv > 5.0 then
+                x = beta_temme_1(a, b, p)
+                y = 1.0 - x
+            else
+                r := a + b
+                theta := math.asin(math.sqrt(a / r))
+                lambda := minv / r
+                if lambda >= 0.2 and lambda <= 0.8 and r >= 10.0 then
+                    ppa := math.pow(p, 1.0 / a)
+                    if ppa < 0.0025 and a + b < 200.0 then
+                        x = ppa * math.pow(a * beta_function(a, b), 1.0 / a)
+                    else
+                        x = beta_temme_2(p, r, theta)
+                    end if
+                    y = 1.0 - x
                 else
-                    x = beta_temme_2(p, r, theta)
+                    if a < b then
+                        t := a
+                        a = b
+                        b = t
+                        t2 := p
+                        p = q
+                        q = t2
+                        invert = not invert
+                    end if
+                    mut bet: f64 = 0.0
+                    if b < 2.0 then
+                        bet = math.min(beta_function(a, b), beta_largest)
+                    end if
+                    if bet <> 0.0 then
+                        y = math.pow(b * q * bet, 1.0 / b)
+                        x = 1.0 - y
+                    else
+                        y = 1.0
+                    end if
+                    if y > 1.0e-5 and math.min(a, b) < 1000.0 then
+                        x = beta_temme_3(a, b, p, q)
+                        y = 1.0 - x
+                    elsif y > 1.0e-5 and math.min(a, b) > 1000.0 then
+                        x = math.max(a, b) / (a + b)
+                        y = math.min(a, b) / (a + b)
+                    end if
+                end if
+            end if
+        elsif a < 1.0 and b < 1.0 then
+            --  Both below one: start on the root's side of the inflection.
+            mut xs: f64 = (1.0 - a) / (2.0 - a - b)
+            fs := beta_incomplete(a, b, xs, false) - p
+            if math.abs(fs) / p < beta_epsilon * 3.0 then
+                result = if invert then 1.0 - xs else xs end if
+                return
+            end if
+            if fs < 0.0 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+                xs = 1.0 - xs
+            end if
+            bet := beta_function(a, b)
+            mut xg: f64 = 0.0
+            if bet - bet <> 0.0 then
+                xg = math.exp((math.log_gamma(a + 1.0) + math.log_gamma(b) - math.log_gamma(a + b) + math.log(p)) / a)
+                xg = math.min(xg, 2.0 / beta_epsilon)
+            else
+                xg = math.pow(a * p * bet, 1.0 / a)
+            end if
+            x = xg / (1.0 + xg)
+            y = 1.0 / (1.0 + xg)
+            if x > xs then
+                x = xs
+            end if
+            upper = xs
+        elsif a > 1.0 and b > 1.0 then
+            --  Both above one: start below the inflection.
+            mut xs: f64 = (a - 1.0) / (a + b - 2.0)
+            mut xs2: f64 = (b - 1.0) / (a + b - 2.0)
+            ps := beta_incomplete(a, b, xs, false) - p
+            if ps < 0.0 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                t3 := xs
+                xs = xs2
+                xs2 = t3
+                invert = not invert
+            end if
+            lx := math.log(p * a * beta_function(a, b)) / a
+            x = math.exp(lx)
+            y = if x < 0.9 then 1.0 - x else -math.expm1(lx) end if
+            if b < a and x < 0.2 then
+                mut ap1: f64 = a - 1.0
+                bm1 := b - 1.0
+                a_2 := a * a
+                a_3 := a * a_2
+                b_2 := b * b
+                mut terms: [8]f64 = zeroed
+                terms[1] = 1.0
+                terms[2] = bm1 / ap1
+                ap1 = ap1 * ap1
+                terms[3] = bm1 * (3.0 * a * b + 5.0 * b + a_2 - a - 4.0) / (2.0 * (a + 2.0) * ap1)
+                ap1 = ap1 * (a + 1.0)
+                terms[4] = bm1 * (33.0 * a * b_2 + 31.0 * b_2 + 8.0 * a_2 * b_2 - 30.0 * a * b - 47.0 * b
+                                  + 11.0 * a_2 * b + 6.0 * a_3 * b + 18.0 + 4.0 * a - a_3 + a_2 * a_2
+                                  - 10.0 * a_2) / (3.0 * (a + 3.0) * (a + 2.0) * ap1)
+                x = beta_polynomial(terms, 5, x)
+            end if
+            if x > xs then
+                x = xs
+            end if
+            upper = xs
+        else
+            --  One of a and b above one and a + b small: a concave curve with
+            --  b > a.
+            if b < a then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+            end if
+            if a < beta_least_normal then
+                x = if p < 1.0 then 1.0 else 0.0 end if
+                y = 1.0 - x
+            elsif math.pow(p, 1.0 / a) < 0.5 then
+                x = math.pow(p * a * beta_function(a, b), 1.0 / a)
+                if x > 1.0 or x - x <> 0.0 then
+                    x = 1.0
+                end if
+                if x == 0.0 then
+                    x = beta_least_normal
                 end if
                 y = 1.0 - x
             else
-                if a < b then
-                    t := a
-                    a = b
-                    b = t
-                    t2 := p
-                    p = q
-                    q = t2
-                    invert = not invert
-                end if
-                mut bet: f64 = 0.0
-                if b < 2.0 then
-                    bet = math.min(beta_function(a, b), beta_largest)
-                end if
-                if bet <> 0.0 then
-                    y = math.pow(b * q * bet, 1.0 / b)
-                    x = 1.0 - y
-                else
+                --  A distorted quarter circle.
+                y = math.pow(1.0 - math.pow(p, b * beta_function(a, b)), 1.0 / b)
+                if y > 1.0 or y - y <> 0.0 then
                     y = 1.0
                 end if
-                if y > 1.0e-5 and math.min(a, b) < 1000.0 then
-                    x = beta_temme_3(a, b, p, q)
+                if y == 0.0 then
+                    y = beta_least_normal
+                end if
+                x = 1.0 - y
+            end if
+        end if
+        if x > 0.5 then
+            t := a
+            a = b
+            b = t
+            t2 := p
+            p = q
+            q = t2
+            t3 := x
+            x = y
+            y = t3
+            invert = not invert
+            l := 1.0 - upper
+            u := 1.0 - lower
+            lower = l
+            upper = u
+        end if
+        if x <> x then
+            x = 0.5
+        end if
+        --  Below a = 1 the root can lie under the least subnormal, x moving as
+        --  p^(1/a), and Halley's iteration would bisect down every exponent
+        --  to reach it.  Where I_x(a, b) at the least subnormal already
+        --  reaches p the root rounds to it or to zero, I_x growing as x^a
+        --  there; otherwise the subnormal bounds the bracket from below.
+        if a < 1.0 then
+            at_least := beta_incomplete(a, b, beta_least_subnormal, false)
+            if at_least >= p then
+                x = if at_least * math.pow(2.0, -a) >= p then 0.0 else beta_least_subnormal end if
+                result = if invert then 1.0 - x else x end if
+                return
+            end if
+            lower = math.max(lower, beta_least_subnormal)
+        end if
+        x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
+        if p < q and x > 0.0 and x < 0.5 then
+            x = beta_inverse_tail(a, b, p, x)
+        end if
+        --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the
+        --  refinement removes it where its series is short and its error,
+        --  some 3 (|digamma(b)| + 1) ulp, is the smaller.  Each swap above
+        --  exchanged p and q, so p is the exact one where invert says the
+        --  sides are as given.
+        if a < 1.0 and x > 0.0 and x < 0.5 and b * x / (1.0 - x) < 200.0
+          and (p < q or q > a) then
+            mut target: pair = (high: 0.0, low: 0.0)
+            if p_exact <> invert then
+                target = igamma_log_pair(p)
+            else
+                rest := two_sum_f64(1.0, -q)
+                head := igamma_log_pair(rest.high)
+                target = two_sum_f64(head.high, head.low + rest.low / rest.high)
+            end if
+            x = beta_inverse_refine(a, b, math.log(x), target)
+        end if
+        result = if invert then 1.0 - x else x end if
+    end beta_inverse
+else
+    --  The x at which I_x(a, b) is p and 1 - I_x(a, b) is q, for p in (0, 1)
+    --  (ibeta_inv_imp, less its Student's t estimate for b = 1/2, which the
+    --  general estimates and the iteration cover).
+    beta_inverse: (a0: f64, b0: f64, p0: f64, q0: f64, p_exact: bool) -> (result: f64) =
+        mut a: f64 = a0
+        mut b: f64 = b0
+        mut p: f64 = p0
+        mut q: f64 = q0
+        mut invert: bool = false
+        if a == 1.0 then
+            if b == 1.0 then
+                result = p
+                return
+            end if
+            t := a
+            a = b
+            b = t
+            t2 := p
+            p = q
+            q = t2
+            invert = true
+        end if
+        mut x: f64 = 0.0
+        mut y: f64 = 1.0
+        mut lower: f64 = 0.0
+        mut upper: f64 = 1.0
+        if a == 0.5 and b == 0.5 then
+            --  The arcsine distribution.
+            x = math.sin(p * beta_half_pi)
+            x = x * x
+            y = math.sin(q * beta_half_pi)
+            y = y * y
+            result = if invert then y else x end if
+            return
+        end if
+        if b == 1.0 then
+            if p < q then
+                x = math.pow(p, 1.0 / a)
+                y = if a > 1.0 then -math.expm1(math.log(p) / a) else 1.0 - x end if
+            else
+                x = math.exp(math.log1p(-q) / a)
+                y = -math.expm1(math.log1p(-q) / a)
+            end if
+            result = if invert then y else x end if
+            return
+        end if
+        if a + b > 5.0 then
+            if p > 0.5 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+            end if
+            minv := math.min(a, b)
+            maxv := math.max(a, b)
+            if math.sqrt(minv) > maxv - minv and minv > 5.0 then
+                x = beta_temme_1(a, b, p)
+                y = 1.0 - x
+            else
+                r := a + b
+                theta := math.asin(math.sqrt(a / r))
+                lambda := minv / r
+                if lambda >= 0.2 and lambda <= 0.8 and r >= 10.0 then
+                    ppa := math.pow(p, 1.0 / a)
+                    if ppa < 0.0025 and a + b < 200.0 then
+                        x = ppa * math.pow(a * beta_function(a, b), 1.0 / a)
+                    else
+                        x = beta_temme_2(p, r, theta)
+                    end if
                     y = 1.0 - x
-                elsif y > 1.0e-5 and math.min(a, b) > 1000.0 then
-                    x = math.max(a, b) / (a + b)
-                    y = math.min(a, b) / (a + b)
+                else
+                    if a < b then
+                        t := a
+                        a = b
+                        b = t
+                        t2 := p
+                        p = q
+                        q = t2
+                        invert = not invert
+                    end if
+                    mut bet: f64 = 0.0
+                    if b < 2.0 then
+                        bet = math.min(beta_function(a, b), beta_largest)
+                    end if
+                    if bet <> 0.0 then
+                        y = math.pow(b * q * bet, 1.0 / b)
+                        x = 1.0 - y
+                    else
+                        y = 1.0
+                    end if
+                    if y > 1.0e-5 and math.min(a, b) < 1000.0 then
+                        x = beta_temme_3(a, b, p, q)
+                        y = 1.0 - x
+                    elsif y > 1.0e-5 and math.min(a, b) > 1000.0 then
+                        x = math.max(a, b) / (a + b)
+                        y = math.min(a, b) / (a + b)
+                    end if
                 end if
             end if
+        elsif a < 1.0 and b < 1.0 then
+            --  Both below one: start on the root's side of the inflection.
+            mut xs: f64 = (1.0 - a) / (2.0 - a - b)
+            fs := beta_incomplete(a, b, xs, false) - p
+            if math.abs(fs) / p < beta_epsilon * 3.0 then
+                result = if invert then 1.0 - xs else xs end if
+                return
+            end if
+            if fs < 0.0 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+                xs = 1.0 - xs
+            end if
+            bet := beta_function(a, b)
+            mut xg: f64 = 0.0
+            if bet - bet <> 0.0 then
+                xg = math.exp((math.log_gamma(a + 1.0) + math.log_gamma(b) - math.log_gamma(a + b) + math.log(p)) / a)
+                xg = math.min(xg, 2.0 / beta_epsilon)
+            else
+                xg = math.pow(a * p * bet, 1.0 / a)
+            end if
+            x = xg / (1.0 + xg)
+            y = 1.0 / (1.0 + xg)
+            if x > xs then
+                x = xs
+            end if
+            upper = xs
+        elsif a > 1.0 and b > 1.0 then
+            --  Both above one: start below the inflection.
+            mut xs: f64 = (a - 1.0) / (a + b - 2.0)
+            mut xs2: f64 = (b - 1.0) / (a + b - 2.0)
+            ps := beta_incomplete(a, b, xs, false) - p
+            if ps < 0.0 then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                t3 := xs
+                xs = xs2
+                xs2 = t3
+                invert = not invert
+            end if
+            lx := math.log(p * a * beta_function(a, b)) / a
+            x = math.exp(lx)
+            y = if x < 0.9 then 1.0 - x else -math.expm1(lx) end if
+            if b < a and x < 0.2 then
+                mut ap1: f64 = a - 1.0
+                bm1 := b - 1.0
+                a_2 := a * a
+                a_3 := a * a_2
+                b_2 := b * b
+                mut terms: [8]f64 = zeroed
+                terms[1] = 1.0
+                terms[2] = bm1 / ap1
+                ap1 = ap1 * ap1
+                terms[3] = bm1 * (3.0 * a * b + 5.0 * b + a_2 - a - 4.0) / (2.0 * (a + 2.0) * ap1)
+                ap1 = ap1 * (a + 1.0)
+                terms[4] = bm1 * (33.0 * a * b_2 + 31.0 * b_2 + 8.0 * a_2 * b_2 - 30.0 * a * b - 47.0 * b
+                                  + 11.0 * a_2 * b + 6.0 * a_3 * b + 18.0 + 4.0 * a - a_3 + a_2 * a_2
+                                  - 10.0 * a_2) / (3.0 * (a + 3.0) * (a + 2.0) * ap1)
+                x = beta_polynomial(terms, 5, x)
+            end if
+            if x > xs then
+                x = xs
+            end if
+            upper = xs
+        else
+            --  One of a and b above one and a + b small: a concave curve with
+            --  b > a.
+            if b < a then
+                t := a
+                a = b
+                b = t
+                t2 := p
+                p = q
+                q = t2
+                invert = not invert
+            end if
+            if a < beta_least_normal then
+                x = if p < 1.0 then 1.0 else 0.0 end if
+                y = 1.0 - x
+            elsif math.pow(p, 1.0 / a) < 0.5 then
+                x = math.pow(p * a * beta_function(a, b), 1.0 / a)
+                if x > 1.0 or x - x <> 0.0 then
+                    x = 1.0
+                end if
+                if x == 0.0 then
+                    x = beta_least_normal
+                end if
+                y = 1.0 - x
+            else
+                --  A distorted quarter circle.
+                y = math.pow(1.0 - math.pow(p, b * beta_function(a, b)), 1.0 / b)
+                if y > 1.0 or y - y <> 0.0 then
+                    y = 1.0
+                end if
+                if y == 0.0 then
+                    y = beta_least_normal
+                end if
+                x = 1.0 - y
+            end if
         end if
-    elsif a < 1.0 and b < 1.0 then
-        --  Both below one: start on the root's side of the inflection.
-        mut xs: f64 = (1.0 - a) / (2.0 - a - b)
-        fs := beta_incomplete(a, b, xs, false) - p
-        if math.abs(fs) / p < beta_epsilon * 3.0 then
-            result = if invert then 1.0 - xs else xs end if
-            return
-        end if
-        if fs < 0.0 then
+        if x > 0.5 then
             t := a
             a = b
             b = t
             t2 := p
             p = q
             q = t2
+            t3 := x
+            x = y
+            y = t3
             invert = not invert
-            xs = 1.0 - xs
+            l := 1.0 - upper
+            u := 1.0 - lower
+            lower = l
+            upper = u
         end if
-        bet := beta_function(a, b)
-        mut xg: f64 = 0.0
-        if bet - bet <> 0.0 then
-            xg = math.exp((math.log_gamma(a + 1.0) + math.log_gamma(b) - math.log_gamma(a + b) + math.log(p)) / a)
-            xg = math.min(xg, 2.0 / beta_epsilon)
-        else
-            xg = math.pow(a * p * bet, 1.0 / a)
+        if x <> x then
+            x = 0.5
         end if
-        x = xg / (1.0 + xg)
-        y = 1.0 / (1.0 + xg)
-        if x > xs then
-            x = xs
-        end if
-        upper = xs
-    elsif a > 1.0 and b > 1.0 then
-        --  Both above one: start below the inflection.
-        mut xs: f64 = (a - 1.0) / (a + b - 2.0)
-        mut xs2: f64 = (b - 1.0) / (a + b - 2.0)
-        ps := beta_incomplete(a, b, xs, false) - p
-        if ps < 0.0 then
-            t := a
-            a = b
-            b = t
-            t2 := p
-            p = q
-            q = t2
-            t3 := xs
-            xs = xs2
-            xs2 = t3
-            invert = not invert
-        end if
-        lx := math.log(p * a * beta_function(a, b)) / a
-        x = math.exp(lx)
-        y = if x < 0.9 then 1.0 - x else -math.expm1(lx) end if
-        if b < a and x < 0.2 then
-            mut ap1: f64 = a - 1.0
-            bm1 := b - 1.0
-            a_2 := a * a
-            a_3 := a * a_2
-            b_2 := b * b
-            mut terms: [8]f64 = zeroed
-            terms[1] = 1.0
-            terms[2] = bm1 / ap1
-            ap1 = ap1 * ap1
-            terms[3] = bm1 * (3.0 * a * b + 5.0 * b + a_2 - a - 4.0) / (2.0 * (a + 2.0) * ap1)
-            ap1 = ap1 * (a + 1.0)
-            terms[4] = bm1 * (33.0 * a * b_2 + 31.0 * b_2 + 8.0 * a_2 * b_2 - 30.0 * a * b - 47.0 * b
-                              + 11.0 * a_2 * b + 6.0 * a_3 * b + 18.0 + 4.0 * a - a_3 + a_2 * a_2
-                              - 10.0 * a_2) / (3.0 * (a + 3.0) * (a + 2.0) * ap1)
-            x = beta_polynomial(terms, 5, x)
-        end if
-        if x > xs then
-            x = xs
-        end if
-        upper = xs
-    else
-        --  One of a and b above one and a + b small: a concave curve with
-        --  b > a.
-        if b < a then
-            t := a
-            a = b
-            b = t
-            t2 := p
-            p = q
-            q = t2
-            invert = not invert
-        end if
-        if a < beta_least_normal then
-            x = if p < 1.0 then 1.0 else 0.0 end if
-            y = 1.0 - x
-        elsif math.pow(p, 1.0 / a) < 0.5 then
-            x = math.pow(p * a * beta_function(a, b), 1.0 / a)
-            if x > 1.0 or x - x <> 0.0 then
-                x = 1.0
+        --  Below a = 1 the root can lie under the least subnormal, x moving as
+        --  p^(1/a), and Halley's iteration would bisect down every exponent
+        --  to reach it.  Where I_x(a, b) at the least subnormal already
+        --  reaches p the root rounds to it or to zero, I_x growing as x^a
+        --  there; otherwise the subnormal bounds the bracket from below.
+        if a < 1.0 then
+            at_least := beta_incomplete(a, b, beta_least_subnormal, false)
+            if at_least >= p then
+                x = if at_least * math.pow(2.0, -a) >= p then 0.0 else beta_least_subnormal end if
+                result = if invert then 1.0 - x else x end if
+                return
             end if
-            if x == 0.0 then
-                x = beta_least_normal
-            end if
-            y = 1.0 - x
-        else
-            --  A distorted quarter circle.
-            y = math.pow(1.0 - math.pow(p, b * beta_function(a, b)), 1.0 / b)
-            if y > 1.0 or y - y <> 0.0 then
-                y = 1.0
-            end if
-            if y == 0.0 then
-                y = beta_least_normal
-            end if
-            x = 1.0 - y
+            lower = math.max(lower, beta_least_subnormal)
         end if
-    end if
-    if x > 0.5 then
-        t := a
-        a = b
-        b = t
-        t2 := p
-        p = q
-        q = t2
-        t3 := x
-        x = y
-        y = t3
-        invert = not invert
-        l := 1.0 - upper
-        u := 1.0 - lower
-        lower = l
-        upper = u
-    end if
-    if x <> x then
-        x = 0.5
-    end if
-    --  Below a = 1 the root can lie under the least subnormal, x moving as
-    --  p^(1/a), and Halley's iteration would bisect down every exponent
-    --  to reach it.  Where I_x(a, b) at the least subnormal already
-    --  reaches p the root rounds to it or to zero, I_x growing as x^a
-    --  there; otherwise the subnormal bounds the bracket from below.
-    if a < 1.0 then
-        at_least := beta_incomplete(a, b, beta_least_subnormal, false)
-        if at_least >= p then
-            x = if at_least * math.pow(2.0, -a) >= p then 0.0 else beta_least_subnormal end if
-            result = if invert then 1.0 - x else x end if
-            return
+        x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
+        if p < q and x > 0.0 and x < 0.5 then
+            x = beta_inverse_tail(a, b, p, x)
         end if
-        lower = math.max(lower, beta_least_subnormal)
-    end if
-    x = beta_halley(a, b, math.min(p, q), not (p < q), x, lower, upper)
-    if p < q and x > 0.0 and x < 0.5 then
-        x = beta_inverse_tail(a, b, p, x)
-    end if
-    --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the
-    --  refinement removes it where its series is short and its error,
-    --  some 3 (|digamma(b)| + 1) ulp, is the smaller.  Each swap above
-    --  exchanged p and q, so p is the exact one where invert says the
-    --  sides are as given.
-    if a < 1.0 and x > 0.0 and x < 0.5 and b * x / (1.0 - x) < 200.0
-      and (p < q or q > a) then
-        mut target: pair = (high: 0.0, low: 0.0)
-        if p_exact <> invert then
-            target = igamma_log_pair(p)
-        else
-            rest := two_sum_f64(1.0, -q)
-            head := igamma_log_pair(rest.high)
-            target = two_sum_f64(head.high, head.low + rest.low / rest.high)
+        --  Below a = 1 Halley's iteration leaves P's rounding over a in x; the
+        --  refinement removes it where its series is short and its error,
+        --  some 3 (|digamma(b)| + 1) ulp, is the smaller.  Each swap above
+        --  exchanged p and q, so p is the exact one where invert says the
+        --  sides are as given.
+        if a < 1.0 and x > 0.0 and x < 0.5 and b * x / (1.0 - x) < 200.0
+          and (p < q or q > a) and beta_refines(a, b) then
+            mut target: pair = (high: 0.0, low: 0.0)
+            if p_exact <> invert then
+                target = igamma_log_pair(p)
+            else
+                rest := two_sum_f64(1.0, -q)
+                head := igamma_log_pair(rest.high)
+                target = two_sum_f64(head.high, head.low + rest.low / rest.high)
+            end if
+            x = beta_inverse_refine(a, b, math.log(x), target)
         end if
-        x = beta_inverse_refine(a, b, math.log(x), target)
-    end if
-    result = if invert then 1.0 - x else x end if
-end beta_inverse
+        result = if invert then 1.0 - x else x end if
+    end beta_inverse
+end if
+
+--  Whether the refinement's error is below Halley's, the forward
+--  function's ulp or two over a, as D3575 says: from b = 1, where
+--  the refinement's is some 3 (digamma(b) + 1) ulp, only where that
+--  is the smaller (at a = 0.63 and b = 1016 it took a root Halley's
+--  iteration had within 3 ulp to 19); below b = 1 always, its error
+--  there, of the order of 1/a as Halley's is, measuring the smaller.
+beta_refines: (a: f64, b: f64) -> (yes: bool) =
+    yes = b < 1.0 or 3.0 * (digamma_f64(b) + 1.0) * a < 2.0
+end beta_refines
 
 beta_lower_inverse_f64: (a: f64, b: f64, p: f64) -> (result: f64) =
     if not beta_in_domain(a, b, p) then
