@@ -9140,7 +9140,7 @@ cycle moved.
 
 ### R22.100 — The library's largest costs left against its references
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 The maintainer asked on 2026-12-08 to bring the library closer to GMP,
