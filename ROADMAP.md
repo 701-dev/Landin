@@ -8536,6 +8536,24 @@ none/off, which their limits already record. A run of ASCII copied whole
 was declined: 7% more off NFC for 1.3 KB of firmware image, past the
 32 KiB reference.
 
+Landed in batch-24 with R22.91, R22.99, the roadmap text of 2026-12-08,
+the register sweep of 2026-12-08, the batch pipeline, the gate's reuse of
+a kept pass and the first push's local checks, on gate 48207019306 on
+f028705ab and boards 48194972455 on 25d250222, over main 0eaec5015.
+Its first gate, 48180083838 on 5b2bfe4ca, failed in `cortex-m-programs`
+alone: the freestanding lane built `library-shared-dense` at none/off,
+6,464 bytes past Cortex-M0's 32 KiB, a limit the corpus recorded and the
+lane's own list did not, fixed in 7e667bc9b; the first push's
+`firmware_limits.py` now judges that lane too. Gate 48194955891 on
+25d250222 passed, and its sizes and counts are recorded in 6421fcee4;
+f028705ab lets a pass whose kept jobs GitHub lists by their unexpanded
+matrix names count for reuse. Boards 48180104658 and 48194972455, every
+leg of which passed, failed only in `measure-time` on Linux x86-64:
+`library-linalg` at `x86-64-v1` and `-v2`, up to 6.8 times the base at
+`none`, 8.3 at `size` and 12.9 at `speed`, and `library-methods` at
+`speed` there, up to 1.17, each within Q-966's accepted timing. No board
+cycle moved.
+
 ### R22.92 — `big`'s decimal text
 
 Status: complete
@@ -9101,6 +9119,24 @@ libgcc's soft double, and record it as image limits. Rows `SR-3050` and
 `SR-3290`, whose activations its paths matched, are not its subject.
 Usability: `dev-test.sh --record` records no runtime fixture's output
 (`SR-3303`).
+
+Landed in batch-24 with R22.91, R22.99, the roadmap text of 2026-12-08,
+the register sweep of 2026-12-08, the batch pipeline, the gate's reuse of
+a kept pass and the first push's local checks, on gate 48207019306 on
+f028705ab and boards 48194972455 on 25d250222, over main 0eaec5015.
+Its first gate, 48180083838 on 5b2bfe4ca, failed in `cortex-m-programs`
+alone: the freestanding lane built `library-shared-dense` at none/off,
+6,464 bytes past Cortex-M0's 32 KiB, a limit the corpus recorded and the
+lane's own list did not, fixed in 7e667bc9b; the first push's
+`firmware_limits.py` now judges that lane too. Gate 48194955891 on
+25d250222 passed, and its sizes and counts are recorded in 6421fcee4;
+f028705ab lets a pass whose kept jobs GitHub lists by their unexpanded
+matrix names count for reuse. Boards 48180104658 and 48194972455, every
+leg of which passed, failed only in `measure-time` on Linux x86-64:
+`library-linalg` at `x86-64-v1` and `-v2`, up to 6.8 times the base at
+`none`, 8.3 at `size` and 12.9 at `speed`, and `library-methods` at
+`speed` there, up to 1.17, each within Q-966's accepted timing. No board
+cycle moved.
 
 ### R22.100 — The library's largest costs left against its references
 
