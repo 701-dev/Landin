@@ -52187,6 +52187,36 @@ stands.
 
 **Pinned by** `runtime/unicode-normalization-canonical`, `-compatible` and `-sequences`, whose digests are those of Unicode's normalization test file, `runtime/unicode-text-contracts`'s long run of marks out of order, the caseless fixtures that read the same reader, and `runtime/measure-library-text`'s checksums of the two forms.
 
+### D5273 — On a hosted target NFC and NFD copy a run already in the form whole and order a segment's marks in a buffer of their own
+
+**The tour said** nothing; D2620 has the normalizer hold no buffer, D5194 declined a segment ordered and composed in a buffer, and Cortex-M0 holds the canonical forms at `size/auto` within 1.8 KB of its 32 KiB.
+
+**Chosen:** on a hosted target `append_nfc` and `append_nfd` work as ICU's normalizer does. A run of scalars whose combining class is zero and for which the form's quick check, NFC_QC or NFD_QC, answers yes is copied to the builder whole; in NFC the run's last scalar is held back, since the scalar after it may combine with it. Every other scalar is decomposed once, from the table entry or Hangul's arithmetic, into a segment on the stack: a starter and the marks after it, each mark put in its place by insertion, which is stable. NFC composes the segment by D117's rule before writing it, and tries a starter that could be a composite's second, a Hangul vowel or trailing consonant among them, against the segment's starter when no mark was left. A firmware target keeps D5194's reader for every scalar, with `fixed if compiler.os` choosing between the two, so a firmware image links neither the segment nor the tables only it reads. NFKC and NFKD keep the reader everywhere. Every form's output is what it was. On x86-64 the library-text workload's 1 MiB of mixed scripts took 0.76 G instructions to NFC and 0.42 G to NFD, and takes 0.15 G and 0.19 G, at `x86-64-v3` and `-v1` alike; ICU's `normalizeUTF8` takes 0.07 G and 0.11 G for the same text. On a Cortex-X925 core `unicode-nfc` went from 45.6 ms to 8.8 ms, 12.2 to 2.4 times ICU's, and `unicode-nfd` from 22.8 ms to 9.7 ms, 5.0 to 2.1 times. No other operation of the text part moved by more than 0.01% in instructions.
+
+**The alternatives:** the quick check alone, in front of D5194's reader, which took NFC to 0.35 G but NFD only to 0.37 G, since most of what NFD writes is decomposed and every part was still looked up again for each question the reader asked; the segment decomposed into the caller's builder and reordered there, which D5194 declined because the builder's interface allows it only inside `core/text`; and the same path on firmware, which the segment and its tables would put past Cortex-M0's 32 KiB for `runtime/unicode-normalization-canonical`. All were declined.
+
+**Pinned by** `runtime/unicode-normalization-canonical`, `-compatible` and `-sequences`, whose digests are those of Unicode's normalization test file, `runtime/unicode-text-contracts`, and `runtime/measure-library-text`'s checksums of the two forms.
+
+### D5274 — The hosted segment holds 32 scalars, and the reader takes over a run of marks longer than that
+
+**The tour said** nothing; D5194 declined a bounded buffer because it would cap a run at the stream-safe format's 30 marks, and UAX #15 bounds no run.
+
+**Chosen:** D5273's segment holds a starter and 31 marks, a little over a stream-safe text's 30, in arrays of 32 values and 32 classes on the stack. A mark that finds it full ends the segment without writing it: the reader starts at the place the segment's first scalar came from, as D5194 reads it, writes up to the next starter that begins a source scalar, and the segment takes over from there. So no run is capped, and a run of any length costs what D5194's reader costs it. With the segment cut to one scalar and to two, which sends nearly every mark to the reader, the normalization fixtures and the library-text checksums were unchanged.
+
+**The alternatives:** a segment as long as the text, which needs an allocator the routines do not take (D2616); refusing a run longer than the segment, which UAX #15 does not allow; and a larger segment, which costs every call its stack for runs no real text holds. All were declined.
+
+**Pinned by** `runtime/unicode-text-contracts`, whose forty marks out of order, after a base and with none before them, are longer than the segment, and the normalization fixtures.
+
+### D5275 — The hosted forms read quick-check bits, a lookup's eighth-block steps and the last composite seconds from the generated tables
+
+**The tour said** nothing; `scripts/unicode_tables.py` writes every table strings/unicode reads from the pinned database.
+
+**Chosen:** the generator writes, from DerivedNormalizationProps, a bit for each scalar below U+0800 per form, `nfc_settled_low` and `nfd_settled_low`, set when the scalar's class is zero and the quick check answers yes, so a scalar of two bytes costs one load; `composite_starter_most_bmp` and `composite_starter_most`, the greatest combining-class-0 composite seconds below U+10000 and of all, Hangul's jamo included (U+1B35 and U+16D67 in Unicode 18.0), so that above them a starter with no decomposition is settled without a table; and, for the canonical decomposition and composite maps, `_steps`, where each eighth of each 64-scalar block's entries begins, so the hosted lookup walks past at most seven entries where `entry_of` walks past up to 63. Only the hosted path reads them, so no firmware image holds them; they add 2,832 bytes to a hosted image that normalizes.
+
+**The alternatives:** a quick-check trie over every scalar, as ICU has, which the workload's scripts do not need below U+0800 and three-byte scalars answer from the tables already read; an offset for every scalar below U+0800 in each map, 8 KiB where the steps take 2.3; and the composite pairs scanned by `composite_of`'s decoding, which spent a third of NFC's instructions. All were declined.
+
+**Pinned by** `python3 scripts/unicode_tables.py --check`, which `script_tests.py`'s `test_unicode_tables` runs, and the normalization fixtures, which hold every scalar of the database.
+
 ### D2618 — Segmentation steps from a boundary to the next, and its walks conform to `iter.iterable`
 
 **The tour said** at [1320] that `for` walks an `iter.iterable`; R20 left to this item the end-of-iteration form segmentation uses and whether it iterates through `iterable`, and D2030 makes the end of a walk `at_end`, never a failure.
