@@ -1,6 +1,7 @@
 # Repository-owned library modules
 
-This guide is for programmers who use Landin's library: what each
+This guide is for programmers who use Landin's library: what the library
+is for and what replacing it takes, what each
 namespace is available on, the conventions every module shares, and how
 the library fits a small microcontroller. The
 [library reference](../docs/library.md) has each call. The last part,
@@ -16,6 +17,58 @@ These ordinary Landin modules use explicit roots and imports, with no user-code
 module initialization. `spec.md` owns their language contracts, and the
 [freestanding library lane](../environments/cortex-m/README.md#freestanding-library-consumers)
 executes them on Cortex-M0.
+
+## What the library is for, and replacing it
+
+The library that ships with Landin is broader than the usual C library, on
+purpose. It is meant to be batteries included, as Python's is: text and
+Unicode, containers, numerical methods, sockets and the rest arrive with
+the compiler. A program, and the basic tooling around it, then does
+ordinary work without gathering many small dependencies and keeping their
+versions in agreement.
+
+None of it is required. Every language feature works in a program that
+imports nothing, and you or a third party may replace the library in part
+or completely, with modules of an entirely different shape. The compiler
+expects little of a library, and the intent is to keep that little small.
+The rest of this section is the whole of it.
+
+There are two ways to replace a part:
+
+- A module of your own under any other first name, such as `mine/vec`,
+  found through `--root`, is imported instead of the library's. This needs
+  nothing below unless it takes over one of the tasks in the table.
+- `--library=DIR` names another library tree. An import under `core`,
+  `hosted`, `platform`, `numeric` or `strings` resolves from the library
+  alone (D275), so a replacement that keeps one of those names has to be
+  in that tree; the same module in a project root is warned about and not
+  read (D366). The tree may hold only the modules the program reaches.
+
+The five first names keep their availability whoever supplies the source
+(D267, D4238): `core`, `numeric` and `strings` are available on every
+target, `hosted` is refused on firmware, and a `platform` module is
+available where the compiler scopes that module's name, and nowhere when
+it scopes none for it (D1022).
+
+Beyond that, the compiler names these modules, and a replacement of one
+supplies what its row says:
+
+| Module | What the compiler expects of it | Needed when |
+|---|---|---|
+| `core/iter` | The public concept `iterable`, with the entries `first`, `at_end`, `item` and `next`; `for x in s` over a struct or an `any C` takes the source's conformance to it and to no other concept (D1957). | A `for` walks something other than a slice or a range. |
+| `core/panic` | The public type `panic_kind`, whose atoms are `out_of_range`, `overflow`, `bad_conversion`, `unreachable` and `stack_exhausted`; it is the first parameter of a program's `panic_handler` (D451). | The program defines a `panic_handler`. |
+| `core/text` | The public type `position`, which indexes a `utf8` view in constant time ([0610]). | A `utf8` view is indexed by anything but a `usize`. |
+| `platform/linux` | The routine `_landin_start`, where a statically linked Linux program begins (D280). The compiler adds the module to every such program. | A Linux link is static, the default; `--link=libc` needs none. |
+| `platform/windows` | The routine `_landin_start`, where a Windows program begins, and the system libraries the module names. The compiler adds the module to every Windows program. | The target is Windows. |
+| `platform/libc/entry` | The C routine `_landin_host_check_level`, which a FreeBSD program's entry calls first when the program defines it (D5155). The compiler adds the module to every FreeBSD program whose library has it. | Never; without it the level is not checked. |
+| `platform/cortex_m/reference`, `platform/riscv/reference`, `platform/xtensa/reference`, `platform/xtensa/reference_lx7` | The description of the target's constrained reference device, which the compiler gives a firmware program that imports no description (D543, D661). | A firmware program imports no description of its own. |
+| Any module | A C routine with the link symbol `_landin_host_initialize_arguments` and the signature D276 and D311 fix; a hosted entry calls it with the process's arguments and environment before `main`'s body. | Never; a program that defines none calls nothing, and has no arguments to read. |
+
+The compiler names library modules in a few more places, and all of them
+only word a message: the hint for a removed or misspelt library name, the
+note on `core/io`'s printing calls, and the refusal of a `core/atomic`
+cell the target's atomics cannot carry. A replacement loses those hints
+and nothing else.
 
 ## Availability inventory
 

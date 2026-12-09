@@ -12,6 +12,17 @@ is available, and `numeric` and `strings` also say what they hold:
 | `hosted` | A hosted system only. |
 | `platform` | The narrower target scope each module declares. |
 
+The library is broader than the usual C library, on purpose. It is meant
+to be batteries included, as Python's is: text and Unicode, containers,
+numerical methods, sockets and the rest arrive with the compiler, so a
+program and the basic tooling around it do ordinary work without
+gathering many small dependencies.
+
+None of it is required. Every language feature works in a program that
+imports nothing, and you or a third party may replace the library in part
+or completely. The library guide lists
+[the little the compiler expects of a replacement](../core/README.md#what-the-library-is-for-and-replacing-it).
+
 Some `platform` modules serve the hosted POSIX systems, which are Linux,
 macOS and FreeBSD. None of these modules is available on firmware:
 

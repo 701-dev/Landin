@@ -1377,7 +1377,8 @@ GUIDES = [
                "not own, and what is deliberately absent."),
     dict(key="core", src="core/README.md", out="core.html",
          nav="the core modules",
-         blurb="Explicit allocator capabilities, collections and the "
+         blurb="What the library is for and what replacing it takes, "
+               "explicit allocator capabilities, collections and the "
                "constrained CPU library, with their module boundaries."),
     dict(key="devices", src="devices/README.md", out="devices.html",
          nav="generated device fixtures",
