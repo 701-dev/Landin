@@ -191,8 +191,20 @@ every branch reads.
 On FreeBSD arm64 the same lane runs with `--arch=arm64` in a guest under
 KVM on an arm64 host, where `refine`'s own target is `freebsd-arm64` and
 the base system's Clang assembles as well as links. GitHub's arm64 runners
-have no KVM, and building GCC under emulation outlasts a job, so this is a
-named run rather than a gate job. Both scripts take that guest with
+have no KVM, and building GCC under emulation outlasts a job, so this is
+no gate job. It runs after every push to `main` that changes more than
+documents, and by dispatch, as
+[`freebsd-arm64-host.yml`](../../../.github/workflows/freebsd-arm64-host.yml),
+on the maintainer's arm64 host: the whole test program, debug, about 25
+minutes. Its verdict is no part of the gate and promotes or blocks
+nothing; a failure there is read as a finding about `main`. The runner,
+labelled `landin-freebsd-arm64` alone, is an agent in a container whose
+job hook is [the rig runner's](../../../environments/rig-runner/README.md),
+accepting only that workflow on a push to `main` or the maintainer's
+dispatch, and which reaches the host through one SSH key whose only
+permitted command boots a throwaway guest, runs this lane for a commit
+`main` holds, and removes the guest. Nothing of it runs between runs but
+the idle agent. Both scripts take that guest with
 `--runner-ssh`, the SSH command that reaches it as root; the toolchain
 archive's digest is the same either way:
 

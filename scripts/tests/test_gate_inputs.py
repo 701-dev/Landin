@@ -2711,6 +2711,7 @@ READERS = {
     "flake.nix": "nix develop, nix build and the gate's flake job",
     ".github/workflows/gate.yml": "a comment describing this policy",
     ".github/workflows/links.yml": "its own workflow",
+    ".github/workflows/freebsd-arm64-host.yml": "its own workflow, outside the gate; the names are the paths it ignores and a comment",
     ".github/workflows/pages.yml": "its own publishing workflow",
     "scripts/links_inputs.py": "links.yml scope selection; controls always run",
     ".github/workflows/release.yml": "a v* tag",
@@ -2795,6 +2796,8 @@ COMMENT = "a comment or message that names it, which reads nothing"
 DOCUMENT_READERS = {
     "check.py": "the documents job",
     ".github/workflows/pages.yml": "the site's own publishing workflow",
+    ".github/workflows/freebsd-arm64-host.yml": "its own workflow, outside the gate, which ignores the site's paths",
+    "compiler/tests/hosts.json": "the documents job's check_host_matrix and the site's build; its text names the reader",
     ".github/workflows/gate.yml": COMMENT,
     ".github/workflows/determinism.yml": COMMENT,
     ".github/workflows/release.yml": COMMENT,

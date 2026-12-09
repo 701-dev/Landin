@@ -5,5 +5,8 @@ self-hosted-runner:
   labels:
     # The maintainer's rig, which runs the board jobs (D904).
     - landin-rig
+    # The maintainer's arm64 host, which runs refine on FreeBSD arm64
+    # (freebsd-arm64-host.yml).
+    - landin-freebsd-arm64
     # RISE's RISC-V runners, which the rv64 lanes ask for by this label.
     - ubuntu-24.04-riscv

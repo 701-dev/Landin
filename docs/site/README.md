@@ -25,6 +25,18 @@ its dependencies.
 | the prototypes | `prototype-{1..5}-*.md` | as listings, because in those the code is the argument, with the closing findings pulled out as entries |
 | the guides | the Markdown documents named in `GUIDES`, including `examples.md` | as ordinary prose, with `[NNNN]` citations linked into the tour and links between documents rewritten to the pages they name |
 
+[The target matrix](../target-matrix.md) is a guide whose tables
+`matrix.py` makes when the site is built. Three count the runtime and ABI
+fixtures each target runs, by target, by construct and by library module,
+from the fixtures' `targets:`, `constructs:` and imports and from the
+firmware corpus's inventory, so they follow the corpus with no step of
+their own. The first, which host of `refine` builds for which target, is
+the record `compiler/tests/hosts.json`: no file the gate reads states it,
+so `check.py` holds the record's hosts, targets, archives and lanes to
+their sources, and what a lane does is written there by whoever changes
+the lane. The page is published again when a fixture's metadata, the
+inventory or the record changes.
+
 Where a page sits, in the sidebar and on the front page's shelf, is written
 once, in the renderer's `NAV_GROUPS`. `check.py` holds that table to naming
 every rendered document exactly once, and the publishing workflow's paths to

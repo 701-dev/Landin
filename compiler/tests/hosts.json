@@ -1,0 +1,315 @@
+{
+ "schema": 1,
+ "about": "Where refine runs, and what each of those hosts builds for. A row is a host refine is built for, as compiler/tests/test_default_target.py names them; `archive` is its release archive as install.sh spells it, absent where refine is built from source. A cell's state is the strongest evidence the gate has for emitting that target on that host: `runs`, linked there and the image run, natively, under an emulator, in a guest or on another runner; `links`, linked there and measured, never run; `emits`, its assembly emitted there and held byte for byte to the other hosts'; `outside`, linked and run there in a named run that is no gate lane; `unchecked`, nothing. `lanes` are the lanes of .github/gate-lanes.json that give the state. `drivers` says what a link of each target asks the host for; emitting assembly or IR, and checking, ask for nothing. check.py holds the hosts, targets, archives and lanes to their sources (docs/site/matrix.py, host_faults).",
+ "drivers": {
+  "linux-x86-64": "`x86_64-pc-linux-gnu-gcc` or `x86_64-linux-gnu-gcc`; `gcc` on its own host",
+  "linux-arm64": "`aarch64-linux-gnu-gcc`; `gcc` on its own host",
+  "linux-rv64": "`riscv64-linux-gnu-gcc`",
+  "darwin-arm64": "`/usr/bin/clang`, Apple's command line tools, which only a Mac has",
+  "freebsd-x86-64": "`x86_64-unknown-freebsd14.4-clang`, a Clang over a FreeBSD sysroot; `cc` on its own host",
+  "freebsd-arm64": "`aarch64-unknown-freebsd14.4-clang`, a Clang over a FreeBSD sysroot; `cc` on its own host",
+  "windows-x86-64": "`x86_64-w64-mingw32-clang`, llvm-mingw's",
+  "windows-arm64": "`aarch64-w64-mingw32-clang`, llvm-mingw's",
+  "cortex-m0": "`arm-eabi-gcc` or `arm-none-eabi-gcc`, the Arm embedded GCC",
+  "rv32": "`riscv64-elf-gcc` or `riscv64-unknown-elf-gcc`, a bare-metal RISC-V GCC",
+  "xtensa": "`xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc`, Espressif's"
+ },
+ "hosts": {
+  "linux-x86-64": {
+   "archive": "x86_64-linux",
+   "targets": {
+    "linux-x86-64": {
+     "state": "runs",
+     "lanes": [
+      "release",
+      "compiler"
+     ]
+    },
+    "linux-arm64": {
+     "state": "links",
+     "lanes": [
+      "measure-size"
+     ]
+    },
+    "linux-rv64": {
+     "state": "runs",
+     "lanes": [
+      "rv64-qemu"
+     ]
+    },
+    "darwin-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (x86_64-linux)"
+     ]
+    },
+    "freebsd-x86-64": {
+     "state": "runs",
+     "lanes": [
+      "freebsd-amd64-runtime"
+     ]
+    },
+    "freebsd-arm64": {
+     "state": "runs",
+     "lanes": [
+      "freebsd-arm64-runtime"
+     ]
+    },
+    "windows-x86-64": {
+     "state": "runs",
+     "lanes": [
+      "windows-emit",
+      "windows-runtime"
+     ]
+    },
+    "windows-arm64": {
+     "state": "runs",
+     "lanes": [
+      "windows-arm64-emit",
+      "windows-arm64-runtime"
+     ]
+    },
+    "cortex-m0": {
+     "state": "runs",
+     "lanes": [
+      "cortex-m-corpus"
+     ]
+    },
+    "rv32": {
+     "state": "runs",
+     "lanes": [
+      "cortex-m-rv32"
+     ]
+    },
+    "xtensa": {
+     "state": "runs",
+     "lanes": [
+      "xtensa-esp32",
+      "xtensa-esp32s3"
+     ]
+    }
+   }
+  },
+  "linux-arm64": {
+   "archive": "aarch64-linux",
+   "targets": {
+    "linux-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "linux-arm64": {
+     "state": "runs",
+     "lanes": [
+      "arm64-release"
+     ]
+    },
+    "linux-rv64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "darwin-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "freebsd-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "freebsd-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "windows-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "windows-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "cortex-m0": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "rv32": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    },
+    "xtensa": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-linux)"
+     ]
+    }
+   }
+  },
+  "darwin-arm64": {
+   "archive": "aarch64-darwin",
+   "targets": {
+    "linux-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "linux-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "linux-rv64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "darwin-arm64": {
+     "state": "runs",
+     "lanes": [
+      "darwin-parity",
+      "darwin-host-release"
+     ]
+    },
+    "freebsd-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "freebsd-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "windows-x86-64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "windows-arm64": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "cortex-m0": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "rv32": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    },
+    "xtensa": {
+     "state": "emits",
+     "lanes": [
+      "determinism / manifest (aarch64-darwin)"
+     ]
+    }
+   }
+  },
+  "freebsd-x86-64": {
+   "archive": "x86_64-freebsd",
+   "targets": {
+    "linux-x86-64": {
+     "state": "unchecked"
+    },
+    "linux-arm64": {
+     "state": "unchecked"
+    },
+    "linux-rv64": {
+     "state": "unchecked"
+    },
+    "darwin-arm64": {
+     "state": "unchecked"
+    },
+    "freebsd-x86-64": {
+     "state": "runs",
+     "lanes": [
+      "freebsd-host"
+     ]
+    },
+    "freebsd-arm64": {
+     "state": "unchecked"
+    },
+    "windows-x86-64": {
+     "state": "unchecked"
+    },
+    "windows-arm64": {
+     "state": "unchecked"
+    },
+    "cortex-m0": {
+     "state": "unchecked"
+    },
+    "rv32": {
+     "state": "unchecked"
+    },
+    "xtensa": {
+     "state": "unchecked"
+    }
+   }
+  },
+  "freebsd-arm64": {
+   "targets": {
+    "linux-x86-64": {
+     "state": "unchecked"
+    },
+    "linux-arm64": {
+     "state": "unchecked"
+    },
+    "linux-rv64": {
+     "state": "unchecked"
+    },
+    "darwin-arm64": {
+     "state": "unchecked"
+    },
+    "freebsd-x86-64": {
+     "state": "unchecked"
+    },
+    "freebsd-arm64": {
+     "state": "outside"
+    },
+    "windows-x86-64": {
+     "state": "unchecked"
+    },
+    "windows-arm64": {
+     "state": "unchecked"
+    },
+    "cortex-m0": {
+     "state": "unchecked"
+    },
+    "rv32": {
+     "state": "unchecked"
+    },
+    "xtensa": {
+     "state": "unchecked"
+    }
+   }
+  }
+ }
+}

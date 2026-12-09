@@ -59,6 +59,31 @@ def site_library():
     return library
 
 
+def check_host_matrix(full_run):
+    """The record of where refine runs names the hosts, targets, archives
+    and lanes that exist.
+
+    `compiler/tests/hosts.json` says which host emits for which target and
+    which gate lanes show it, and the site's target matrix prints it.  No
+    one file states that, so the record does, and it is held to what can
+    be read: `test_default_target.py`'s hosts, install.sh's archives, the
+    compiler's described targets and the lane table.  A new target, host
+    or archive, or a lane renamed or removed, is refused here until the
+    record says what the gate does with it, rather than when the site is
+    built after the push.
+    """
+    if not full_run:
+        return []
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from docs.site import matrix
+    out = absent([os.path.join(ROOT, p) for p in matrix.HOST_INPUTS])
+    if out:
+        return out
+    return [(matrix.HOSTS, 1, why) for why in matrix.host_faults(ROOT)]
+
+
 #  Every file this reads or writes is closed by the time the call returns.
 #  `io.open(path).read()` left it to the collector, and under unittest
 #  each one printed a ResourceWarning: forty-five thousand lines of them
@@ -13917,6 +13942,7 @@ def main(argv):
         (check_borrowed_icons, (full_run,)),
         (check_discussion_targets, (full_run,)),
         (check_target_lists, (full_run,)),
+        (check_host_matrix, (full_run,)),
         (check_named_files, (full_run,)),
         (check_portable_paths, (full_run,)),
         (check_record_hints, (full_run,)),

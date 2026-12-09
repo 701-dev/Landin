@@ -43,6 +43,7 @@ compiler/tests/
   targets.matrix                         generated: applicability of every fixture
   lexical.tokens                         generated: the scanned corpus
   layout.targets                         recorded: what each target measures
+  hosts.json                             recorded: which host emits for which target, and the gate lanes that show it
   lowering.ir                            recorded: every positive fixture, lowered
 ```
 
@@ -230,6 +231,13 @@ lane on an arm64 one, and nothing in the harness asks the machine which.
 Either option may accompany any selection, and the counts a lane is held
 to are its own fixtures'. A recorded fixture whose `args:` name a target
 is that target's verdict whatever the host, and every lane runs it.
+
+Which host emits for which target across the gate's lanes is recorded in
+[`hosts.json`](hosts.json), which [the target matrix](../../docs/target-matrix.md)
+prints. A change that adds a target, a host of `refine` or a release
+archive, or that changes which host a gate lane emits, links or runs a
+target on, updates it: `check.py` refuses the first three and a lane the
+lane table no longer has, and cannot see the last.
 
 A lane that is not the host's is a cross run. Its transcript begins
 `LANE CROSS NAME`, every compilation names the target, and an executable

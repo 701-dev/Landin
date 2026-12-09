@@ -1,0 +1,47 @@
+#  refine on FreeBSD arm64: built in a FreeBSD guest, its test program run
+#  there.
+#
+#  GitHub's arm64 runners have no KVM, and building the compiler under
+#  emulation outlasts a job, so this host has no lane in gate.yml.  This
+#  workflow runs compiler/tests/freebsd/host.py --arch=arm64 for a commit
+#  of main on the maintainer's arm64 host, on demand: the runner, labelled
+#  `landin-freebsd-arm64` alone, is an agent in a container that reaches
+#  the host only through an SSH key whose one permitted command boots a
+#  throwaway guest, runs the lane for a commit that is on main, and removes
+#  the guest.  It runs after a push to main, never for a branch or on a
+#  schedule, and is no part of the gate: its verdict promotes nothing and
+#  blocks nothing.  compiler/tests/freebsd/README.md, "refine on FreeBSD".
+
+name: freebsd-arm64-host
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'roadmap/**'
+      - 'docs/site/**'
+  workflow_dispatch:
+
+permissions: {}
+
+#  One guest at a time on the host; a newer commit waits for the run
+#  before it rather than ending it, whose guest would then be left to the
+#  lane's own teardown mid-build.
+concurrency:
+  group: freebsd-arm64-host
+  cancel-in-progress: false
+
+jobs:
+  host:
+    name: refine on FreeBSD arm64
+    #  The runner carries this label and no default one, as the rig's does.
+    runs-on: [landin-freebsd-arm64]
+    timeout-minutes: 90
+    steps:
+      #  No checkout: the host clones the commit from the public repository
+      #  itself and refuses one that main does not hold.
+      - name: Build refine in the guest and run its test program
+        env:
+          COMMIT: ${{ github.sha }}
+        run: ssh kinski freebsd-arm64-host "$COMMIT" debug
