@@ -2194,7 +2194,9 @@ package body Landin.Tests.Fixture_Execution_Suite is
    --  array in a vector register, so both builds are the scalar kernel,
    --  which the fixture itself runs.  runtime/dense-multiply-fused is
    --  built with the switch off too, and holds the scalar kernel's bits to
-   --  its one record.
+   --  its one record, and so is runtime/fourier-vector-passes, which holds
+   --  numeric/fourier's scalar passes to the record of its passes on
+   --  arrays.
    procedure Library_Kernels_Can_Be_Switched_Off
      (Item : in out Landin.Testing.Context);
 
@@ -2257,6 +2259,49 @@ package body Landin.Tests.Fixture_Execution_Suite is
             Path & ": the assembly " & Built & " was read");
          return Unbounded.Index (Text, Packed) > 0;
       end Holds_Packed;
+
+      --  Build the fixture at FIXTURE_PATH with the switch off into
+      --  NAME under the output directory and check its status.
+      procedure Run_Switched_Off (Fixture_Path, Name : String);
+
+      procedure Run_Switched_Off (Fixture_Path, Name : String) is
+         Switched : Catalogue;
+         Ready : Boolean;
+         Ran   : Landin.Platform.Tool_Result;
+         Built : constant String := Output_Directory & Name;
+         Args  : Landin.Platform.Path_List;
+      begin
+         Discover (Switched, Fixture_Root, Host, Only => Fixture_Path);
+         if Problem_Count (Switched) /= 0 or else Count (Switched) /= 1 then
+            Landin.Testing.Fail
+              (Item, Fixture_Path & ": the fixture was not found");
+            return;
+         end if;
+         Args.Append ("compile");
+         Append_Module_Arguments (Nth (Switched, 1), Fixture_Root, Args);
+         Args.Append ("--option=library_kernels=false");
+         Args.Append ("-o");
+         Args.Append (Built);
+         if Lanes.Toolchain /= "" then
+            Args.Append ("--toolchain=" & Lanes.Toolchain);
+         end if;
+         Produce_Output
+           (Host, Runner, Refine_Path,
+            Fixture_Path & " [exe, library_kernels=false]", Built,
+            Lane_Arguments (Args), Item, Ready);
+         if not Ready then
+            return;
+         end if;
+         Run_Program
+           (Runner, Built, Landin.Platform.No_Arguments, Ran,
+            Landin.Platform.Merged);
+         Landin.Testing.Check
+           (Item, Ran.Ended = Landin.Platform.Exited
+                    and then Ran.Exit_Code = Status (Nth (Switched, 1)),
+            Fixture_Path & " with library_kernels=false returns"
+            & Integer'Image (Status (Nth (Switched, 1))) & ASCII.LF
+            & Unbounded.To_String (Ran.Output));
+      end Run_Switched_Off;
    begin
       Discover (Found, Fixture_Root, Host, Only => Path);
       if Problem_Count (Found) /= 0 or else Count (Found) /= 1 then
@@ -2300,47 +2345,13 @@ package body Landin.Tests.Fixture_Execution_Suite is
             & Unbounded.To_String (Ran.Output));
       end;
       --  D5177: the scalar kernel's product has the vector kernels' bits,
-      --  the one record runtime/dense-multiply-fused holds every build to.
-      declare
-         Fused_Path : constant String := "runtime/dense-multiply-fused";
-         Fused : Catalogue;
-         Ready : Boolean;
-         Ran   : Landin.Platform.Tool_Result;
-         Built : constant String :=
-           Output_Directory & "library-kernels-fused-off";
-         Args  : Landin.Platform.Path_List;
-      begin
-         Discover (Fused, Fixture_Root, Host, Only => Fused_Path);
-         if Problem_Count (Fused) /= 0 or else Count (Fused) /= 1 then
-            Landin.Testing.Fail
-              (Item, Fused_Path & ": the fixture was not found");
-            return;
-         end if;
-         Args.Append ("compile");
-         Append_Module_Arguments (Nth (Fused, 1), Fixture_Root, Args);
-         Args.Append ("--option=library_kernels=false");
-         Args.Append ("-o");
-         Args.Append (Built);
-         if Lanes.Toolchain /= "" then
-            Args.Append ("--toolchain=" & Lanes.Toolchain);
-         end if;
-         Produce_Output
-           (Host, Runner, Refine_Path,
-            Fused_Path & " [exe, library_kernels=false]", Built,
-            Lane_Arguments (Args), Item, Ready);
-         if not Ready then
-            return;
-         end if;
-         Run_Program
-           (Runner, Built, Landin.Platform.No_Arguments, Ran,
-            Landin.Platform.Merged);
-         Landin.Testing.Check
-           (Item, Ran.Ended = Landin.Platform.Exited
-                    and then Ran.Exit_Code = Status (Nth (Fused, 1)),
-            Fused_Path & " with library_kernels=false returns"
-            & Integer'Image (Status (Nth (Fused, 1))) & ASCII.LF
-            & Unbounded.To_String (Ran.Output));
-      end;
+      --  the one record runtime/dense-multiply-fused holds every build to;
+      --  D5266: numeric/fourier's scalar passes have its passes on arrays'
+      --  bits, the one record runtime/fourier-vector-passes holds.
+      Run_Switched_Off ("runtime/dense-multiply-fused",
+                        "library-kernels-fused-off");
+      Run_Switched_Off ("runtime/fourier-vector-passes",
+                        "library-kernels-fourier-off");
    end Library_Kernels_Can_Be_Switched_Off;
 
    procedure Every_Positive_Fixture_Is_Emitted

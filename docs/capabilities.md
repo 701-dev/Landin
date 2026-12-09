@@ -1217,7 +1217,10 @@ buffer, as `core`'s is.
   space the caller gives (D3818): Stockham's mixed-radix passes where the
   length's prime factors are at most 31 and Bluestein's method otherwise,
   from tables whose angles are reduced exactly in whole numbers, so that
-  the relative error grows with log n (D3819). Real data are transformed
+  the relative error grows with log n (D3819). On x86-64 and arm64 the
+  passes of radix 4 and 2 run on the real and imaginary parts apart, as
+  arrays of the level's vector registers, with the scalar passes' bits
+  (D5266). Real data are transformed
   into half their spectrum and back, and both kinds in two dimensions
   (D3820); the cosine transforms of types II and III are scaled as FFTW's
   (D3821); and real sequences are convolved and correlated directly or by

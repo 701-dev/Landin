@@ -4094,6 +4094,11 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the real and two-dimensional transforms at f64 and their reference transforms summed to twice f64's precision, and libgcc's soft float, is past the 32 KiB profile: 48,560 bytes of flash at size/auto, over by 15,792 and its tables 47,584 bytes of RAM of 12,288. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
+    "runtime/fourier-vector-passes": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "main holds the data, storage and work of a 4096-point complex transform and a 1024-point real signal at f64 and f32 in its frame: 307,200 bytes, which the hosted lanes run and the firmware lanes record as a limit"
+    },
     "runtime/fractional-arithmetic": {
       "mode": "execute"
     },

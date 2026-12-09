@@ -1,0 +1,9 @@
+class: runtime
+profiles: standard
+summary: numeric/fourier's complex transform forward and inverse at every length from 1 to 72 and at 96 to 4096, and its real transform at 1 to 40, 64, 256 and 1024, at f64 and f32, of drawn data and of signed zeros, held to one record of their bits, the scalar passes' own, at x86-64-v3, the default, and at the baseline, so that the passes of radix 4 and 2 on the data taken apart, on arrays of the level's lanes, give the scalar passes' bits
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0290
+levels: x86-64-v1

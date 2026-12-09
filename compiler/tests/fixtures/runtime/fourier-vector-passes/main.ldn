@@ -1,0 +1,191 @@
+import numeric/complex
+import numeric/fourier
+import core/math
+
+--  numeric/fourier's transforms against one record of their bits, the
+--  same on every target, at every level and with the library's kernels
+--  switched off: where the level's vector registers serve, the passes of
+--  radix 4 and 2 run on the data taken apart, arrays of the lanes side by
+--  side, and each value must be the scalar passes' to the bit.  The
+--  complex transform forward and inverse at every length from 1 to 72,
+--  at the powers of two to 4096 and at 96, 192, 320, 768 and 1536, whose
+--  passes of radix 3 and 5 follow the vector ones, and the real transform
+--  at 1 to 40, 64, 256 and 1024, all at f64 and f32, of data drawn with a
+--  spread of exponents and of data of signed zeros, whose signs follow
+--  the order of every operation.  The lengths not of the form 2^a·3^b·5^c
+--  up to 31 run Bluestein's method, whose own transforms are powers of
+--  two.  Exits 42 when both records hold, 40 or 41 for the first that
+--  does not.
+
+--  splitmix64.
+step: (state: u64) -> (next: u64, value: u64) =
+    next = state +% 0x9e3779b97f4a7c15
+    mut z := next
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb
+    value = z ^ (z >> 31)
+end step
+
+--  A value in (-1, 1) scaled by 2^-0 to 2^-7, or a signed zero when
+--  `zeros`.
+draw: (bits: u64, zeros: bool) -> (x: f64) =
+    if zeros then
+        x = if bits & 1 == 0 then 0.0 else -0.0 end if
+        return
+    end if
+    fraction := f64(bits >> 11) * 0x1.0p-53
+    scale := f64(u64(1) << ((bits >> 3) & 7))
+    x = (fraction * 2.0 - 1.0) / scale
+end draw
+
+bits64: (x: f64) -> (b: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    b = view.val
+end bits64
+
+bits32: (x: f32) -> (b: u32) =
+    view: ptr u32 = ptr(usize(addr x))
+    b = view.val
+end bits32
+
+--  FNV-1a over the bytes of `word`.
+mix: (hash: u64, word: u64) -> (next: u64) =
+    mut h := hash
+    for k in usize(0)..<8 do
+        h = (h ^ ((word >> u64(8 * k)) & 0xff)) *% 0x100000001b3
+    end for
+    next = h
+end mix
+
+bits_of: (item: type is math.floating, x: item) -> (b: u64) =
+    b = if sizeof item == 8 then bits64(math.to_f64(x))
+        else u64(bits32(f32(math.to_f64(x)))) end if
+end bits_of
+
+mix_values: (item: type is math.floating, hash: u64, values: []complex.number(item))
+            -> (next: u64) =
+    mut h := hash
+    for k in usize(0)..<lenof values do
+        h = mix(h, bits_of(item: item, x: values[k].real))
+        h = mix(h, bits_of(item: item, x: values[k].imaginary))
+    end for
+    next = h
+end mix_values
+
+--  The complex transform of `n` points forward, its bits mixed in, then
+--  inverse, mixed in again.
+complex_case: (item: type is math.floating, n: usize, zeros: bool, state: u64, hash: u64,
+               data: []mut complex.number(item), storage: []mut complex.number(item),
+               work: []mut complex.number(item)) -> (next: u64, mixed: u64) =
+    mut st := state
+    values := data[0..<n]
+    for k in usize(0)..<n do
+        (next: a, value: va) := step(st)
+        (next: b, value: vb) := step(a)
+        st = b
+        values[k] = (real: math.from_f64(item: item, x: draw(va, zeros)),
+                     imaginary: math.from_f64(item: item, x: draw(vb, zeros)))
+    end for
+    w := work[0..<fourier.work_length(n)]
+    p := fourier.prepare(item: item, length: n,
+                         storage: storage[0..<fourier.storage_length(n)], work: w)
+    fourier.forward(p, values, w)
+    mut h := mix_values(item: item, hash: hash, values: values)
+    fourier.inverse(p, values, w)
+    h = mix_values(item: item, hash: h, values: values)
+    next = st
+    mixed = h
+end complex_case
+
+--  The real transform of `n` points forward and inverse, both mixed in.
+real_case: (item: type is math.floating, n: usize, zeros: bool, state: u64, hash: u64,
+            signal: []mut item, spectrum: []mut complex.number(item),
+            storage: []mut complex.number(item), work: []mut complex.number(item))
+           -> (next: u64, mixed: u64) =
+    mut st := state
+    input := signal[0..<n]
+    for k in usize(0)..<n do
+        (next: a, value: v) := step(st)
+        st = a
+        input[k] = math.from_f64(item: item, x: draw(v, zeros))
+    end for
+    w := work[0..<fourier.real_work_length(n)]
+    p := fourier.prepare_real(item: item, length: n,
+                              storage: storage[0..<fourier.real_storage_length(n)], work: w)
+    output := spectrum[0..<n / 2 + 1]
+    fourier.forward_real(p, input, output, w)
+    mut h := mix_values(item: item, hash: hash, values: output)
+    fourier.inverse_real(p, output, input, w)
+    for k in usize(0)..<n do
+        h = mix(h, bits_of(item: item, x: input[k]))
+    end for
+    next = st
+    mixed = h
+end real_case
+
+lengths: [11]usize = [128, 256, 512, 1024, 2048, 4096, 96, 192, 320, 768, 1536]
+real_lengths: [3]usize = [64, 256, 1024]
+
+--  Every case at one width, into `hash`.
+width: (item: type is math.floating, hash: u64, data: []mut complex.number(item),
+        storage: []mut complex.number(item), work: []mut complex.number(item),
+        signal: []mut item) -> (mixed: u64) =
+    mut st: u64 = 0x5eed
+    mut h := hash
+    for z in usize(0)..<2 do
+        zeros := z == 1
+        for n in usize(1)..<73 do
+            (next: a, mixed: b) := complex_case(item: item, n: n, zeros: zeros, state: st,
+                                                hash: h, data: data, storage: storage,
+                                                work: work)
+            st = a
+            h = b
+        end for
+        for t in usize(0)..<11 do
+            (next: a, mixed: b) := complex_case(item: item, n: lengths[t], zeros: zeros,
+                                                state: st, hash: h, data: data,
+                                                storage: storage, work: work)
+            st = a
+            h = b
+        end for
+        for n in usize(1)..<41 do
+            (next: a, mixed: b) := real_case(item: item, n: n, zeros: zeros, state: st,
+                                             hash: h, signal: signal, spectrum: data,
+                                             storage: storage, work: work)
+            st = a
+            h = b
+        end for
+        for t in usize(0)..<3 do
+            (next: a, mixed: b) := real_case(item: item, n: real_lengths[t], zeros: zeros,
+                                             state: st, hash: h, signal: signal,
+                                             spectrum: data, storage: storage, work: work)
+            st = a
+            h = b
+        end for
+    end for
+    mixed = h
+end width
+
+public main: () -> (code: i32) =
+    mut data64: [4096]complex.number(f64) = zeroed
+    mut storage64: [4096]complex.number(f64) = zeroed
+    mut work64: [4096]complex.number(f64) = zeroed
+    mut signal64: [1024]f64 = zeroed
+    mut data32: [4096]complex.number(f32) = zeroed
+    mut storage32: [4096]complex.number(f32) = zeroed
+    mut work32: [4096]complex.number(f32) = zeroed
+    mut signal32: [1024]f32 = zeroed
+    wide := width(item: f64, hash: 0xcbf29ce484222325, data: data64[0..<4096],
+                  storage: storage64[0..<4096], work: work64[0..<4096],
+                  signal: signal64[0..<1024])
+    narrow := width(item: f32, hash: 0xcbf29ce484222325, data: data32[0..<4096],
+                    storage: storage32[0..<4096], work: work32[0..<4096],
+                    signal: signal32[0..<1024])
+    --  The record: every target, level and form of the passes computes
+    --  these bits.
+    code = 40
+    return when wide <> 0xe22f16e526f8f564
+    code = 41
+    return when narrow <> 0xeea564915eb2cefe
+    code = 42
+end main
