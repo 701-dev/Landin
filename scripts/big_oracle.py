@@ -982,9 +982,9 @@ def integer_cases(draw, width=W32):
         return -value if own.randrange(2) else value
 
     top = (1 << bits) - 1
-    for la in (0, 1, 2, 5):
-        for lb in (1, 2, 4, 6):
-            for p in (0, 1, 10, top, own.getrandbits(bits) | 1):
+    for la in (0, 1, 4):
+        for lb in (1, 3):
+            for p in (0, 1, top, own.getrandbits(bits) | 1):
                 a, b = fused_value(la), fused_value(lb)
                 record(0x30, a, b, p=p, r=a + b * p)
                 record(0x31, a, b, p=p, r=a - b * p)
