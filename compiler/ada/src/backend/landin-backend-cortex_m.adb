@@ -462,6 +462,223 @@ package body Landin.Backend.Cortex_M is
       end;
    end Deferred_Widening;
 
+   --  D5437: at size and speed an element address of an array reached
+   --  through an address slot, the element at offset zero and a stride
+   --  of one, or on Thumb-2 of two, four or eight, whose every use is an
+   --  aligned indirect access of a word or less later in its block,
+   --  directly or through the temporaries carrying it
+   --  (Landin.Backend.Reach_Of), with no call, assembly or stack switch
+   --  before the last access and no store to the slot, is not formed:
+   --  its bounds check stays where it is, and each access reads or writes
+   --  at the register offset [base, index] or [base, index, lsl #n], the
+   --  base the slot's register or its cell loaded into r2, the index its
+   --  register or its home.  The temporaries' stores and loads move
+   --  nothing and hold no register, and the index and the slot are live
+   --  through the last access.  Reached maps the address, its accesses
+   --  and those stores and loads to the address, and every other value
+   --  to No_Value.  It reads the IR alone, so the emission that records
+   --  writes, the allocation over them and the emission over its plan
+   --  agree.
+   type Value_Marks is array (Positive range <>) of Landin.IR.Value_Id;
+   package Mark_Buffers is new Landin.Backend.Work_Arrays
+     (Landin.IR.Value_Id, Value_Marks, Landin.IR.No_Value);
+
+   --  The shift of a folded element address's stride: 0 to 3.
+   function Element_Shift
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Address : Landin.IR.Value_Id) return Natural;
+
+   procedure Find_Element_Reaches
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts; Thumb2 : Boolean;
+      Reached : out Value_Marks)
+     with Pre => Reached'First = 1
+       and then Reached'Last = Landin.IR.Value_Count (Of_Unit, Item);
+
+   function Element_Stride
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Address : Landin.IR.Value_Id) return Landin.Targets.Byte_Count;
+
+   function Element_Stride
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Address : Landin.IR.Value_Id) return Landin.Targets.Byte_Count
+   is
+      Shape : constant Landin.IR.Field_Shape := Landin.IR.Address_Shape
+        (Of_Unit, Item,
+         Landin.IR.Destination_Of (Of_Unit, Item, Address).Address);
+      Size : Landin.Targets.Byte_Count;
+      Alignment : Landin.Targets.Byte_Alignment;
+   begin
+      if Shape.Kind /= Landin.IR.Array_Field_Shape then
+         return 0;
+      end if;
+      declare
+         Element : constant Landin.IR.Field_Shape :=
+           Landin.IR.Array_Element_Shape (Of_Unit, Shape);
+      begin
+         if Element.Packing.Bits /= 0 then
+            return 0;
+         end if;
+         Landin.Backend.Field_Extent
+           (Of_Unit, Element, Facts, Size, Alignment);
+         return Size;
+      end;
+   end Element_Stride;
+
+   function Element_Shift
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts;
+      Address : Landin.IR.Value_Id) return Natural
+   is (case Element_Stride (Of_Unit, Item, Facts, Address) is
+          when 2 => 1, when 4 => 2, when 8 => 3, when others => 0);
+
+   procedure Find_Element_Reaches
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Facts : Landin.Targets.Target_Facts; Thumb2 : Boolean;
+      Reached : out Value_Marks)
+   is
+      use type Landin.Memory.Operation;
+      package Use_Buffers is new Landin.Backend.Work_Arrays
+        (Natural, Use_Counts, 0);
+      Use_Data : Use_Buffers.Buffer (Landin.IR.Value_Count (Of_Unit, Item));
+      Reference_Data : Use_Buffers.Buffer
+        (Landin.IR.Slot_Count (Of_Unit, Item));
+      Uses : Use_Counts renames Use_Data.Data.all;
+      References : Use_Counts renames Reference_Data.Data.all;
+
+      --  A scalar a core register holds whole: a word or less, no float.
+      function Word_Scalar (Value : Landin.IR.Value_Id) return Boolean is
+        (Landin.IR.Result_Of (Of_Unit, Item, Value)
+           in Landin.Types.Scalar_Name
+         and then Landin.IR.Result_Of (Of_Unit, Item, Value)
+           not in Landin.Types.Float_Name
+         and then Size_Of (Landin.IR.Result_Of (Of_Unit, Item, Value), Facts)
+           /= Landin.Targets.Byte_8);
+
+      function Candidate (Value : Landin.IR.Value_Id) return Boolean;
+      function Candidate (Value : Landin.IR.Value_Id) return Boolean is
+      begin
+         if Landin.IR.Op_Of (Of_Unit, Item, Value)
+              /= Landin.IR.Storage_Address
+           or else not Landin.IR.Storage_Address_Has_Index
+             (Of_Unit, Item, Value)
+           or else Landin.IR.Destination_Of (Of_Unit, Item, Value).Kind
+             /= Landin.IR.Runtime_Address
+           or else Landin.IR.Element_Field_Of (Of_Unit, Item, Value) /= 0
+           or else Landin.IR.Path_Of (Of_Unit, Item, Value)'Length /= 0
+         then
+            return False;
+         end if;
+         declare
+            Slot : constant Landin.IR.Slot_Id :=
+              Landin.IR.Destination_Of (Of_Unit, Item, Value).Address;
+            Slot_Kind : constant Landin.Types.Type_Kind :=
+              Landin.IR.Type_Of (Of_Unit, Item, Slot);
+            Index : constant Landin.IR.Value_Id :=
+              Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1);
+            Stride : constant Landin.Targets.Byte_Count :=
+              Element_Stride (Of_Unit, Item, Facts, Value);
+         begin
+            return Slot_Kind in Landin.Types.Scalar_Name
+              and then Size_Of (Slot_Kind, Facts) = Landin.Targets.Byte_4
+              and then (Stride = 1
+                        or else (Thumb2 and then Stride in 2 | 4 | 8))
+              and then Landin.IR.Result_Of (Of_Unit, Item, Index)
+                in Landin.Types.Integer_Name
+              and then Word_Scalar (Index)
+              and then not Deferred_Constant (Of_Unit, Item, Index);
+         end;
+      end Candidate;
+   begin
+      Reached := [others => Landin.IR.No_Value];
+      if Reached'Length = 0 then
+         return;
+      end if;
+      Count_Uses (Of_Unit, Item, Uses, References);
+      for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
+         for Position in 1 .. Landin.IR.Length
+           (Of_Unit, Item, Landin.IR.Block_Id (Block))
+         loop
+            declare
+               Value : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
+                 (Of_Unit, Item, Landin.IR.Block_Id (Block), Position);
+            begin
+               if Candidate (Value) then
+                  declare
+                     Found : constant Address_Reach := Reach_Of
+                       (Of_Unit, Item, Landin.IR.Block_Id (Block), Position,
+                        Uses, References);
+                     Base : constant Landin.IR.Slot_Id :=
+                       Landin.IR.Destination_Of (Of_Unit, Item, Value)
+                         .Address;
+                     Clear : Boolean := Found.Count > 0;
+                  begin
+                     for Index in 1 .. Found.Count loop
+                        exit when not Clear;
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Found.Values (Index);
+                           Op : constant Landin.IR.Opcode :=
+                             Landin.IR.Op_Of (Of_Unit, Item, Other);
+                           function Slot return Landin.IR.Slot_Id is
+                             (Landin.IR.Indirect_Address_Slot
+                                (Of_Unit, Item, Other));
+                        begin
+                           if Op in Landin.IR.Load_Indirect
+                               | Landin.IR.Store_Indirect
+                             and then
+                               ((Slot /= Landin.IR.No_Slot
+                                 and then Landin.IR.Is_Unaligned_Address
+                                   (Of_Unit, Item, Slot))
+                                or else not Word_Scalar
+                                  (if Op = Landin.IR.Load_Indirect then Other
+                                   else Landin.IR.Nth_Operand
+                                     (Of_Unit, Item, Other, 2)))
+                           then
+                              Clear := False;
+                           end if;
+                        end;
+                     end loop;
+                     for Between in Position + 1 .. Found.Last - 1 loop
+                        exit when not Clear;
+                        declare
+                           Other : constant Landin.IR.Value_Id :=
+                             Landin.IR.Nth_Value
+                               (Of_Unit, Item, Landin.IR.Block_Id (Block),
+                                Between);
+                           Op : constant Landin.IR.Opcode :=
+                             Landin.IR.Op_Of (Of_Unit, Item, Other);
+                        begin
+                           if Op in Landin.IR.Call | Landin.IR.Indirect_Call
+                               | Landin.IR.Assembly
+                             or else (Op = Landin.IR.Memory_Access
+                                      and then Landin.IR.Memory_Operation
+                                        (Of_Unit, Item, Other)
+                                        = Landin.Memory.Stack_Switch)
+                             or else (Op = Landin.IR.Store
+                                      and then Landin.IR.Slot_Of
+                                        (Of_Unit, Item, Other) = Base)
+                           then
+                              Clear := False;
+                           end if;
+                        end;
+                     end loop;
+                     if Clear then
+                        Reached (Positive (Value)) := Value;
+                        for Index in 1 .. Found.Count loop
+                           Reached (Positive (Found.Values (Index))) := Value;
+                        end loop;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Find_Element_Reaches;
+
    --  D1567: size and speed hold slots and values in low registers
    --  wherever the routine's text, emitted with every value in its home,
    --  writes none of them: Writes is what that text writes at each
@@ -482,13 +699,15 @@ package body Landin.Backend.Cortex_M is
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Options : Landin.Optimization.Options;
-      Writes : Write_Masks; High : Boolean) return Register_Plan;
+      Writes : Write_Masks; High : Boolean; Thumb2 : Boolean)
+      return Register_Plan;
 
    function Allocate_Registers
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Facts : Landin.Targets.Target_Facts;
       Options : Landin.Optimization.Options;
-      Writes : Write_Masks; High : Boolean) return Register_Plan
+      Writes : Write_Masks; High : Boolean; Thumb2 : Boolean)
+      return Register_Plan
    is
       Value_Count : constant Natural := Landin.IR.Value_Count (Of_Unit, Item);
       Slot_Count : constant Natural := Landin.IR.Slot_Count (Of_Unit, Item);
@@ -500,6 +719,8 @@ package body Landin.Backend.Cortex_M is
       Hard : constant Boolean := Arm32_ABI.Uses_VFP (Of_Unit);
       Use_Of : Landin.Backend.Placement.Usage
         (Value_Count, Slot_Count, Value_Count + 1);
+      Reached_Data : Mark_Buffers.Buffer (Value_Count);
+      Reached : Value_Marks renames Reached_Data.Data.all;
       Result : Register_Plan;
    begin
       Landin.Backend.Placement.Measure
@@ -509,6 +730,47 @@ package body Landin.Backend.Cortex_M is
       then
          return Result;
       end if;
+      --  D5437: an element address not formed reads its index and its
+      --  slot at each access, and neither it nor what carries it is made.
+      Find_Element_Reaches (Of_Unit, Item, Facts, Thumb2, Reached);
+      for Index in 1 .. Value_Count loop
+         declare
+            Anchor : constant Landin.IR.Value_Id := Reached (Index);
+            Value : constant Landin.IR.Value_Id := Landin.IR.Value_Id (Index);
+            Op : constant Landin.IR.Opcode :=
+              Landin.IR.Op_Of (Of_Unit, Item, Value);
+         begin
+            if Landin.IR."=" (Anchor, Landin.IR.No_Value) then
+               null;
+            elsif Op in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect
+            then
+               declare
+                  At_Position : constant Natural := Use_Of.Starts.Data (Index);
+                  Index_Value : constant Positive := Positive
+                    (Landin.IR.Nth_Operand (Of_Unit, Item, Anchor, 1));
+                  Base : constant Positive := Positive
+                    (Landin.IR.Destination_Of (Of_Unit, Item, Anchor)
+                       .Address);
+                  Span : Landin.IR.Liveness.Interval :=
+                    Use_Of.Spans (Base);
+               begin
+                  Use_Of.Lasts.Data (Index_Value) := Natural'Max
+                    (Use_Of.Lasts.Data (Index_Value), At_Position);
+                  if not Landin.IR.Liveness.Is_Empty (Span)
+                    and then Span.Last < At_Position
+                  then
+                     Span.Last := At_Position;
+                     Use_Of.Spans.Replace_Element (Base, Span);
+                  end if;
+                  Use_Of.Last_Use.Data (Base) := Natural'Max
+                    (Use_Of.Last_Use.Data (Base), At_Position);
+               end;
+            elsif Op in Landin.IR.Load | Landin.IR.Store then
+               Use_Of.Eligible.Data (Positive
+                 (Landin.IR.Slot_Of (Of_Unit, Item, Value))) := False;
+            end if;
+         end;
+      end loop;
       Result.Values := Location_Vectors.To_Vector
         (Value_Location'(others => <>),
          Ada.Containers.Count_Type (Value_Count));
@@ -999,6 +1261,12 @@ package body Landin.Backend.Cortex_M is
                  and then not Deferred_Constant
                    (Of_Unit, Item, Landin.IR.Value_Id (Index))
                  and then not (VFP_Holdable (Kind) and then Called (Index))
+                 --  D5437: a value the text never makes.
+                 and then
+                   (Landin.IR."=" (Reached (Index), Landin.IR.No_Value)
+                    or else Landin.IR.Op_Of
+                      (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                      in Landin.IR.Load_Indirect | Landin.IR.Store_Indirect)
                then
                   declare
                      Place : Value_Location renames Result.Values (Index);
@@ -3284,6 +3552,39 @@ package body Landin.Backend.Cortex_M is
          --  constant is (D1767): Late_Loads says which.  A value never
          --  crosses a block (Landin.IR), and an operation reads its
          --  operands before it writes.
+         --  D5437: the element addresses not formed, their accesses and
+         --  the stores and loads carrying them, each mapped to its address;
+         --  and the indices such an address reads at each access.
+         function Element_Reaches return Value_Marks;
+         function Element_Reaches return Value_Marks is
+            Result : Value_Marks (1 .. Landin.IR.Value_Count (Of_Unit, Item));
+         begin
+            Find_Element_Reaches (Of_Unit, Item, Facts, Thumb2, Result);
+            return Result;
+         end Element_Reaches;
+         Element_Reach : constant Value_Marks :=
+           (if Recording /= null or else Registers /= null
+            then Element_Reaches else [1 .. 0 => Landin.IR.No_Value]);
+         function Element_Indices return Value_Flags;
+         function Element_Indices return Value_Flags is
+            Result : Value_Flags (Element_Reach'Range) := [others => False];
+         begin
+            for Index in Element_Reach'Range loop
+               if Element_Reach (Index) = Landin.IR.Value_Id (Index) then
+                  Result (Positive (Landin.IR.Nth_Operand
+                    (Of_Unit, Item, Landin.IR.Value_Id (Index), 1))) := True;
+               end if;
+            end loop;
+            return Result;
+         end Element_Indices;
+         Element_Index : constant Value_Flags := Element_Indices;
+         --  The element address Value is, carries or is reached through,
+         --  if it is one not formed.
+         function Element_Anchor (Value : Landin.IR.Value_Id)
+           return Landin.IR.Value_Id
+           is (if Element_Reach'Length = 0 then Landin.IR.No_Value
+               else Element_Reach (Positive (Value)));
+
          function Late_Loads return Value_Flags;
          function Late_Loads return Value_Flags is
             Result : Value_Flags (1 .. Landin.IR.Value_Count (Of_Unit, Item))
@@ -3354,6 +3655,8 @@ package body Landin.Backend.Cortex_M is
             else [1 .. 0 => False]);
          function Loaded_Later (Value : Landin.IR.Value_Id) return Boolean
            is (Late'Length > 0 and then Late (Positive (Value))
+               and then not (Element_Index'Length > 0
+                             and then Element_Index (Positive (Value)))
                and then Slot_Register
                  (Landin.IR.Slot_Of (Of_Unit, Item, Value)) = 0
                and then Slot_VFP
@@ -6172,6 +6475,147 @@ package body Landin.Backend.Cortex_M is
                end if;
             end Check_Fit;
 
+            --  The bounds check of an element address whose index is
+            --  in Index, Length elements long.
+            procedure Element_Check
+              (Index : String; Length : Landin.IR.Element_Total);
+            procedure Element_Check
+              (Index : String; Length : Landin.IR.Element_Total) is
+            begin
+               if not Unchecked then
+                  if Pattern (Length) <= 255 then
+                     Emit ("cmp " & Index & ", #"
+                       & Trimmed (Pattern'Image (Pattern (Length))));
+                  else
+                     Immediate ("r5", Pattern (Length));
+                     Emit ("cmp " & Index & ", r5");
+                  end if;
+                  Branch ("cs", Trap);
+               end if;
+            end Element_Check;
+
+            --  D5437: a load into or store from Register through the
+            --  element address Address, not formed: its slot's register
+            --  or r2, plus its index, scaled by the stride, from its
+            --  register or r4.
+            procedure Element_Memory
+              (Store : Boolean; Size : Held_Size; Register : String;
+               Address : Landin.IR.Value_Id);
+            procedure Element_Memory
+              (Store : Boolean; Size : Held_Size; Register : String;
+               Address : Landin.IR.Value_Id)
+            is
+               Slot : constant Landin.IR.Slot_Id :=
+                 Landin.IR.Destination_Of (Of_Unit, Item, Address).Address;
+               Shift : constant Natural :=
+                 Element_Shift (Of_Unit, Item, Facts, Address);
+            begin
+               if Slot_Register (Slot) = 0 then
+                  Load_Slot (Slot, "r2");
+               end if;
+               declare
+                  Base : constant String :=
+                    (if Slot_Register (Slot) /= 0
+                     then Name (Slot_Register (Slot)) else "r2");
+                  Index : constant String := Operand_In
+                    (Landin.IR.Nth_Operand (Of_Unit, Item, Address, 1),
+                     "r4");
+               begin
+                  Emit ((if Store then "str" else "ldr")
+                    & (case Size is
+                         when Landin.Targets.Byte_1 => "b",
+                         when Landin.Targets.Byte_2 => "h",
+                         when others => "")
+                    & " " & Register & ", [" & Base & ", " & Index
+                    & (if Shift > 0
+                       then ", lsl #" & Trimmed (Natural'Image (Shift))
+                       else "")
+                    & "]");
+               end;
+            end Element_Memory;
+
+            --  D5437: at size and speed a Load_Element or Store_Element of
+            --  a word or less, aligned, at offset zero in its element and
+            --  a stride of one, two, four or eight, reads or writes at the
+            --  register offset from the storage's address in r2: the index
+            --  scaled by the access at the Thumb-2 levels, and at ARMv6-M
+            --  shifted into r4 first.  A loaded value is made in its own
+            --  register, and a stored one is stored from its register.
+            --  False, emitting nothing, for any other.
+            function Element_At_Offset return Boolean;
+            function Element_At_Offset return Boolean is
+               Storing : constant Boolean := Op = Landin.IR.Store_Element;
+               Moved : constant Landin.IR.Value_Id :=
+                 (if Storing then Operand (2) else Value);
+               Field : constant Natural :=
+                 Landin.IR.Element_Field_Of (Of_Unit, Item, Value);
+               Which : constant Natural :=
+                 Landin.IR.Variant_Case_Of (Of_Unit, Item, Value);
+               Payload : constant Natural :=
+                 Landin.IR.Variant_Payload_Field_Of (Of_Unit, Item, Value);
+               Nested : constant Landin.IR.Path_Step_Array :=
+                 Landin.IR.Path_Of (Of_Unit, Item, Value);
+            begin
+               if (Recording = null and then Registers = null)
+                 or else Landin.IR.Element_Path_Of
+                   (Of_Unit, Item, Value)'Length /= 0
+                 or else Kind (Moved) in Landin.Types.Float_Name
+                 or else Size_Of_Value (Moved) = Landin.Targets.Byte_8
+                 or else Unaligned_Element
+                   (Place, Field, Which, Payload, Nested,
+                    Landin.IR.No_Path_Steps)
+               then
+                  return False;
+               end if;
+               declare
+                  Stride : constant Landin.Targets.Byte_Count :=
+                    Element_Bytes_Of (Place, Field, Which, Payload, Nested);
+                  Shift : constant Natural :=
+                    (case Stride is
+                        when 2 => 1, when 4 => 2, when 8 => 3,
+                        when others => 0);
+               begin
+                  if Stride not in 1 | 2 | 4 | 8 then
+                     return False;
+                  end if;
+                  declare
+                     Index : constant String :=
+                       Operand_In (Operand (1), "r4");
+                  begin
+                     Element_Check
+                       (Index, Array_Length_Of
+                          (Place, Field, Which, Payload, Nested));
+                     Storage_Address
+                       (Place, Field, "r2", Which, Payload, Nested);
+                     if Shift > 0 and then not Thumb2 then
+                        Emit ("lsls r4, " & Index & ", #"
+                          & Trimmed (Natural'Image (Shift)));
+                     end if;
+                     declare
+                        Offset : constant String :=
+                          (if Shift = 0 then Index
+                           elsif Thumb2 then Index & ", lsl #"
+                             & Trimmed (Natural'Image (Shift))
+                           else "r4");
+                        Register : constant String :=
+                          (if Storing then Operand_In (Operand (2), "r0")
+                           else Result_In (Value));
+                     begin
+                        Emit ((if Storing then "str" else "ldr")
+                          & (case Size_Of_Value (Moved) is
+                               when Landin.Targets.Byte_1 => "b",
+                               when Landin.Targets.Byte_2 => "h",
+                               when others => "")
+                          & " " & Register & ", [r2, " & Offset & "]");
+                        if not Storing then
+                           Store_Value (Value, Register, Extended => True);
+                        end if;
+                     end;
+                  end;
+               end;
+               return True;
+            end Element_At_Offset;
+
             procedure Index_Address
               (Storage : Landin.IR.Storage; Field : Natural;
                Which, Payload : Natural; Nested : Landin.IR.Path_Step_Array;
@@ -6186,16 +6630,7 @@ package body Landin.Backend.Cortex_M is
                Index : constant String := Operand_In (Operand (1), "r4");
                Shift : Natural := 0;
             begin
-               if not Unchecked then
-                  if Pattern (Length) <= 255 then
-                     Emit ("cmp " & Index & ", #"
-                       & Trimmed (Pattern'Image (Pattern (Length))));
-                  else
-                     Immediate ("r5", Pattern (Length));
-                     Emit ("cmp " & Index & ", r5");
-                  end if;
-                  Branch ("cs", Trap);
-               end if;
+               Element_Check (Index, Length);
                while Shift < 31 and then 2 ** (Shift + 1) <= Stride
                  and then Stride mod 2 ** (Shift + 1) = 0
                loop
@@ -6223,6 +6658,13 @@ package body Landin.Backend.Cortex_M is
                end if;
             end Index_Address;
          begin
+            --  D5437: a store or load carrying an element address not
+            --  formed moves nothing.
+            if Op in Landin.IR.Load | Landin.IR.Store
+              and then Element_Anchor (Value) /= Landin.IR.No_Value
+            then
+               return;
+            end if;
             if Options.Optimize
                  in Landin.Optimization.Size | Landin.Optimization.Speed
               and then Op = Landin.IR.Load
@@ -7685,7 +8127,12 @@ package body Landin.Backend.Cortex_M is
                      Nested : constant Landin.IR.Path_Step_Array :=
                        Landin.IR.Path_Of (Of_Unit, Item, Value);
                   begin
-                     if Op = Landin.IR.Storage_Address
+                     if Element_Anchor (Value) = Value then
+                        --  D5437: checked here, reached at each access.
+                        Element_Check
+                          (Operand_In (Operand (1), "r4"),
+                           Array_Length_Of (Storage, Field, 0, 0, Nested));
+                     elsif Op = Landin.IR.Storage_Address
                        and then Landin.IR.Storage_Address_Has_Index
                          (Of_Unit, Item, Value)
                      then
@@ -7771,7 +8218,16 @@ package body Landin.Backend.Cortex_M is
                      end if;
                   end;
                when Landin.IR.Load_Indirect =>
-                  if Unaligned_Indirect then
+                  if Element_Anchor (Value) /= Landin.IR.No_Value then
+                     declare
+                        Into : constant String := Result_In (Value);
+                     begin
+                        Element_Memory
+                          (False, Size_Of_Value (Value), Into,
+                           Element_Anchor (Value));
+                        Store_Value (Value, Into, Extended => True);
+                     end;
+                  elsif Unaligned_Indirect then
                      Load_Value (Operand (1), "r2");
                      Byte_Memory (False, Size_Of_Value (Value), "r0", "r2");
                      Store_Value (Value);
@@ -7786,6 +8242,13 @@ package body Landin.Backend.Cortex_M is
                      end;
                   end if;
                when Landin.IR.Store_Indirect =>
+                  if Element_Anchor (Value) /= Landin.IR.No_Value then
+                     Element_Memory
+                       (True, Size_Of_Value (Operand (2)),
+                        Operand_In (Operand (2), "r0"),
+                        Element_Anchor (Value));
+                     return;
+                  end if;
                   if not Unaligned_Indirect then
                      declare
                         Base : constant String :=
@@ -7989,6 +8452,9 @@ package body Landin.Backend.Cortex_M is
                         return;
                      end if;
                   end;
+                  if Element_At_Offset then
+                     return;
+                  end if;
                   Index_Address
                     (Place, Landin.IR.Element_Field_Of (Of_Unit, Item, Value),
                      Landin.IR.Variant_Case_Of (Of_Unit, Item, Value),
@@ -11022,7 +11488,8 @@ package body Landin.Backend.Cortex_M is
                                    Recording.all,
                                    High => Thumb2
                                      and then Options.Optimize
-                                       = Landin.Optimization.Speed);
+                                       = Landin.Optimization.Speed,
+                                   Thumb2 => Thumb2);
                            begin
                               exit when Placed.Held = 0;
                               Restore;
