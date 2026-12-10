@@ -1,11 +1,9 @@
 --  Integers and rationals of any size, grown through the caller's
---  allocator: the upper of `core/big`'s two layers, over the limbs of
---  `core/big/limbs`.  A value is a handle to a block of limbs and a sign;
---  every routine that makes one writes it into a destination the caller
---  passes `inout`, growing its block as it needs to, so a loop that keeps
---  computing into the same values allocates only while they grow.  A
---  destination may be one of the operands.  Each value's block is given
---  back with `release`.
+--  allocator, over the limbs of `core/big/limbs`.  A value is a handle to a
+--  block of limbs and a sign; every routine that makes one writes it into a
+--  destination the caller passes `inout`, growing its block as it needs to,
+--  so a loop computing into the same values allocates only while they grow.
+--  A destination may be an operand.  `release` gives a block back.
 
 import core/big/limbs
 import core/cmp
@@ -14,7 +12,7 @@ import core/panic
 
 integer_value: type = struct
     --  The whole block: its length is the capacity.
-    limbs: []mut u32
+    limbs: []mut limbs.limb
     --  The limbs of the magnitude, high zero limbs left out.
     length: usize
     --  Never true of zero.
@@ -40,7 +38,7 @@ public not_finite: atom
 
 --- Zero, holding no block, so making one allocates nothing.
 public new: () -> (result: integer) =
-    nothing: []mut u32 = []
+    nothing: []mut limbs.limb = []
     result = (limbs: nothing, length: 0, negative: false)
 end new
 
@@ -53,15 +51,15 @@ public release: (provider: type is mem.allocator, inout value: integer,
     value.negative = false
     return when slots == 0
     block: ptr mut u8 = ptr(usize(addr value.limbs[0]))
-    nothing: []mut u32 = []
+    nothing: []mut limbs.limb = []
     value.limbs = nothing
-    provider.free(memory, block, slots * sizeof u32)
+    provider.free(memory, block, slots * sizeof limbs.limb)
 end release
 
 --  The limbs of `count` slots from `block`.
-view_of: (block: ptr mut u8, count: usize) -> (view: []mut u32) =
-    first: ptr mut [1]u32 = ptr(usize(block))
-    mut whole: []mut u32 = first.val[0..<1]
+view_of: (block: ptr mut u8, count: usize) -> (view: []mut limbs.limb) =
+    first: ptr mut [1]limbs.limb = ptr(usize(block))
+    mut whole: []mut limbs.limb = first.val[0..<1]
     unchecked begin
         --  The block holds `count` limbs, at least one.
         whole = whole[0..<count]
@@ -78,14 +76,14 @@ reserve: (provider: type is mem.allocator, inout value: integer,
     return when want <= have
     mut slots: usize = have + have / 2
     if slots < want then slots = want end if
-    extent: usize = try mem.storage_extent(item: u32, slots: slots)
+    extent: usize = try mem.storage_extent(item: limbs.limb, slots: slots)
     if have == 0 then
-        block: ptr mut u8 = try provider.alloc(memory, extent, alignof u32)
+        block: ptr mut u8 = try provider.alloc(memory, extent, alignof limbs.limb)
         value.limbs = view_of(block, slots)
     else
         old: ptr mut u8 = ptr(usize(addr value.limbs[0]))
-        block: ptr mut u8 = try provider.resize(memory, old, have * sizeof u32,
-                                                extent, alignof u32)
+        block: ptr mut u8 = try provider.resize(memory, old, have * sizeof limbs.limb,
+                                                extent, alignof limbs.limb)
         value.limbs = view_of(block, slots)
     end if
 end reserve
@@ -98,7 +96,7 @@ shares: (left: integer, right: integer) -> (yes: bool) =
 end shares
 
 --  The magnitude's limbs.
-magnitude: (value: integer) -> (view: []u32 from value) =
+magnitude: (value: integer) -> (view: []limbs.limb from value) =
     view = value.limbs[0..<value.length]
 end magnitude
 
@@ -119,14 +117,14 @@ end replace
 --- The limbs of the value's magnitude, the least significant first and
 --- with no high zero limb: what `core/big/limbs` takes.  End uses of the
 --- view before the value is next written or released.
-public limbs_of: (value: integer) -> (view: []u32 from value) =
+public limbs_of: (value: integer) -> (view: []limbs.limb from value) =
     view = magnitude(value)
 end limbs_of
 
 --- Make `into` the integer whose magnitude `magnitude` spells, the least
 --- significant limb first, negative when `negative` is and it is not zero.
 public set_limbs: (provider: type is mem.allocator, inout into: integer,
-                   memory: provider, value: []u32, negative: bool)
+                   memory: provider, value: []limbs.limb, negative: bool)
                   -> none ! mem.out_of_memory =
     count: usize = limbs.significant(value)
     try reserve(into, memory, count)
@@ -158,14 +156,16 @@ public set_u64: (provider: type is mem.allocator, inout into: integer,
     try set_u64_signed(into, memory, value, false)
 end set_u64
 
-set_u64_signed: (provider: type is mem.allocator, inout into: integer,
-                 memory: provider, size: u64, negative: bool)
-                -> none ! mem.out_of_memory =
-    try reserve(into, memory, 2)
-    into.limbs[0] = u32(size & 0xffffffff)
-    into.limbs[1] = u32(size >> 32)
-    settle(into, 2, negative)
-end set_u64_signed
+fixed if compiler.word_size <> 64 then
+    set_u64_signed: (provider: type is mem.allocator, inout into: integer,
+                     memory: provider, size: u64, negative: bool)
+                    -> none ! mem.out_of_memory =
+        try reserve(into, memory, 2)
+        into.limbs[0] = u32(size & 0xffffffff)
+        into.limbs[1] = u32(size >> 32)
+        settle(into, 2, negative)
+    end set_u64_signed
+end if
 
 --- -1, 0 or 1 as `value` is negative, zero or positive.
 public sign: (value: integer) -> (result: i32) =
@@ -216,7 +216,7 @@ add_signed: (provider: type is mem.allocator, inout into: integer,
     end if
     try reserve(into, memory, long + 1)
     if left_negative == right_negative then
-        carry: u32 = limbs.add(into.limbs[0..<long], magnitude(left),
+        carry: limbs.limb = limbs.add(into.limbs[0..<long], magnitude(left),
                                magnitude(right))
         into.limbs[long] = carry
         settle(into, long + 1, left_negative)
@@ -264,7 +264,7 @@ end scratch
 on_stack: usize = 64
 
 --  A value whose block is `slots`, a caller's stack, empty.
-over_stack: (slots: []mut u32) -> (value: integer from slots) =
+over_stack: (slots: []mut limbs.limb) -> (value: integer from slots) =
     value = (limbs: slots, length: 0, negative: false)
 end over_stack
 
@@ -275,7 +275,7 @@ fixed if compiler.os == freestanding then
                        memory: provider, left: integer, right: integer)
                       -> none ! mem.out_of_memory =
         long_is_left: bool = right.length == 1
-        factor: u32 = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
         count: usize = if long_is_left then left.length else right.length end if
         negative: bool = left.negative <> right.negative
         in_place: bool = if long_is_left then shares(into, left)
@@ -283,7 +283,7 @@ fixed if compiler.os == freestanding then
         try reserve(into, memory, count + 1)
         --  A resize keeps the limbs, so in place the long operand is `into`'s
         --  own wherever its block now is.
-        long: []u32 = if in_place then into.limbs[0..<count]
+        long: []limbs.limb = if in_place then into.limbs[0..<count]
                       elsif long_is_left then magnitude(left)
                       else magnitude(right) end if
         into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long,
@@ -307,7 +307,7 @@ multiply_with: (provider: type is mem.allocator, inout into: integer,
     if shares(into, left) or shares(into, right) then
         if total <= on_stack and limbs.multiply_scratch(left.length,
                                                         right.length) == 0 then
-            mut held: [64]u32 = zeroed
+            mut held: [64]limbs.limb = zeroed
             mut product := over_stack(held[0..<on_stack])
             mut none_needed := over_stack(held[0..<0])
             try multiply_with(product, memory, left, right, none_needed)
@@ -376,7 +376,7 @@ divide_floor_with: (provider: type is mem.allocator, inout quotient: integer,
         --  Rounded toward zero from a negative quotient: one lower, and
         --  the divisor added to the remainder, both within the room
         --  `divide_with` left them.
-        mut held: [1]u32 = [1]
+        mut held: [1]limbs.limb = [1]
         one: integer = (limbs: held[0..<1], length: 1, negative: false)
         try add_signed(quotient, memory, quotient, quotient.negative, one, true)
         try add(remainder, memory, remainder, divisor)
@@ -397,7 +397,7 @@ divide_either: (provider: type is mem.allocator, inout quotient: integer,
             --  more than either operand, and the scratch both lengths and
             --  one more, so no step asks the allocator to move a block that
             --  is the stack's.
-            mut held: [128]u32 = zeroed
+            mut held: [128]limbs.limb = zeroed
             mut whole_held := over_stack(held[0..<32])
             mut part_held := over_stack(held[32..<64])
             mut room_held := over_stack(held[64..<128])
@@ -460,3 +460,13 @@ public divide_floor: (provider: type is mem.allocator, inout quotient: integer,
                      -> none ! mem.out_of_memory =
     try divide_either(quotient, remainder, memory, numerator, divisor, true)
 end divide_floor
+
+fixed if compiler.word_size == 64 then
+    set_u64_signed: (provider: type is mem.allocator, inout into: integer,
+                     memory: provider, size: u64, negative: bool)
+                    -> none ! mem.out_of_memory =
+        try reserve(into, memory, 1)
+        into.limbs[0] = size
+        settle(into, 1, negative)
+    end set_u64_signed
+end if

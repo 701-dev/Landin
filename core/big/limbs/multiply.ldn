@@ -25,7 +25,7 @@ toom_from: usize = 150
 
 --  `into[0..<la+lb]` = `left` times `right` by rows, `left` at least as
 --  long as `right` and `right` not empty.
-schoolbook: (into: []mut u32, left: []u32, right: []u32) -> none =
+schoolbook: (into: []mut limb, left: []limb, right: []limb) -> none =
     count: usize = lenof left
     into[count] = multiply_limb(into[0..<count], left, right[0])
     for at in usize(1)..<lenof right do
@@ -36,11 +36,11 @@ end schoolbook
 
 --  Add `value`, whose limbs above `into`'s end from `offset` are zero, to
 --  `into` from `offset`, carrying to `into`'s end, which the sum fits.
-add_at: (into: []mut u32, offset: usize, value: []u32) -> none =
+add_at: (into: []mut limb, offset: usize, value: []limb) -> none =
     count: usize = significant(value)
     return when count == 0
     panic.require(offset + count <= lenof into)
-    mut carry: u32 = add(into[offset..<offset + count],
+    mut carry: limb = add(into[offset..<offset + count],
                          into[offset..<offset + count], value[0..<count])
     rest: usize = offset + count
     if carry <> 0 then
@@ -53,11 +53,11 @@ end add_at
 --  `into` = |left - right|, where `into` is as long as the longer and the
 --  missing limbs of the shorter are zero, and whether left was the
 --  smaller.
-difference: (into: []mut u32, left: []u32, right: []u32)
+difference: (into: []mut limb, left: []limb, right: []limb)
             -> (negative: bool) =
     negative = compare(left, right) == cmp.less
-    mut larger: []u32 = left
-    mut smaller: []u32 = right
+    mut larger: []limb = left
+    mut smaller: []limb = right
     if negative then
         larger = right
         smaller = left
@@ -94,7 +94,7 @@ end balanced_scratch
 
 --  `into[0..<2n]` = `left` times `right`, both `n` limbs long, `into`
 --  overlapping neither.
-balanced: (into: []mut u32, left: []u32, right: []u32, scratch: []mut u32)
+balanced: (into: []mut limb, left: []limb, right: []limb, scratch: []mut limb)
           -> none =
     count: usize = lenof left
     if count < karatsuba_from then
@@ -109,17 +109,17 @@ end balanced
 --  Karatsuba's method: with h = ceil(n/2), left = l1 B^h + l0 and the
 --  same for right, the product is z0 + z1 B^h + z2 B^2h, where z0 = l0 r0,
 --  z2 = l1 r1 and z1 = z0 + z2 - (l0 - l1)(r0 - r1).
-karatsuba: (into: []mut u32, left: []u32, right: []u32,
-            scratch: []mut u32) -> none =
+karatsuba: (into: []mut limb, left: []limb, right: []limb,
+            scratch: []mut limb) -> none =
     count: usize = lenof left
     half: usize = (count + 1) / 2
     rest: usize = count - half
     --  scratch: the middle product in [0, 2h), the differences in [2h, 3h)
     --  and [3h, 4h), and the deeper products' room from 4h.
-    middle: []mut u32 = scratch[0..<2 * half]
-    left_difference: []mut u32 = scratch[2 * half..<3 * half]
-    right_difference: []mut u32 = scratch[3 * half..<4 * half]
-    deeper: []mut u32 = scratch[4 * half..<lenof scratch]
+    middle: []mut limb = scratch[0..<2 * half]
+    left_difference: []mut limb = scratch[2 * half..<3 * half]
+    right_difference: []mut limb = scratch[3 * half..<4 * half]
+    deeper: []mut limb = scratch[4 * half..<lenof scratch]
     left_negative := difference(left_difference, left[0..<half],
                                 left[half..<count])
     right_negative := difference(right_difference, right[0..<half],
@@ -130,7 +130,7 @@ karatsuba: (into: []mut u32, left: []u32, right: []u32,
     balanced(into[2 * half..<2 * count], left[half..<count],
              right[half..<count], scratch[2 * half..<lenof scratch])
     --  z0 + z2 into [2h, 4h + 1), over the differences, which are spent.
-    sum: []mut u32 = scratch[2 * half..<4 * half + 1]
+    sum: []mut limb = scratch[2 * half..<4 * half + 1]
     clear(sum)
     copy(sum, into[0..<2 * half])
     carry := add(sum[0..<2 * half], sum[0..<2 * half],
@@ -147,46 +147,46 @@ karatsuba: (into: []mut u32, left: []u32, right: []u32,
 end karatsuba
 
 --  The two's complement of `value`, in place.
-negate: (value: []mut u32) -> none =
-    mut carry: u64 = 1
+negate: (value: []mut limb) -> none =
+    mut carry: limb = 1
     for slot in value do
-        carry = u64(~slot) + carry
-        slot = u32(carry & 0xffffffff)
-        carry = carry >> 32
+        total: limb = ~slot +% carry
+        carry = if total < carry then 1 else 0 end if
+        slot = total
     end for
 end negate
 
---  `value` / 3 in place, `value` a multiple of 3 in two's complement:
---  Hensel's exact division by the inverse of 3 modulo 2^32.
-divide_exactly_by_3: (value: []mut u32) -> none =
-    mut owed: u32 = 0
+--  `value` / 3 in place, a multiple of 3 in two's complement, by Hensel.
+divide_exactly_by_3: (value: []mut limb) -> none =
+    mut owed: limb = 0
     for slot in value do
-        borrow: u32 = if slot < owed then 1 else 0 end if
-        q: u32 = (slot -% owed) *% 0xaaaaaaab
+        borrow: limb = if slot < owed then 1 else 0 end if
+        q: limb = (slot -% owed) *% inverse_of_3
         slot = q
-        owed = u32((u64(q) * 3) >> 32) + borrow
+        tripled: limb = (q << 1) +% q
+        owed = (q >> limb(limb_bits - 1)) + borrow + (if tripled < (q << 1) then 1 else 0 end if)
     end for
 end divide_exactly_by_3
 
 --  `value` / 2 in place, `value` even in two's complement: an arithmetic
 --  shift by one bit.
-halve: (value: []mut u32) -> none =
+halve: (value: []mut limb) -> none =
     count: usize = lenof value
-    top: u32 = value[count - 1] & 0x80000000
+    top: limb = value[count - 1] & (limb(1) << limb(limb_bits - 1))
     out := shift_right(value, value, 1)
     _ = out
     value[count - 1] = value[count - 1] | top
 end halve
 
 --  `into` = `into` - `value`, `value` no longer, modulo B^lenof into.
-wrapping_subtract: (into: []mut u32, value: []u32) -> none =
+wrapping_subtract: (into: []mut limb, value: []limb) -> none =
     count: usize = significant(value)
     borrow := subtract(into, into, value[0..<count])
     _ = borrow
 end wrapping_subtract
 
 --  `into` = `into` + `value`, `value` no longer, modulo B^lenof into.
-wrapping_add: (into: []mut u32, value: []u32) -> none =
+wrapping_add: (into: []mut limb, value: []limb) -> none =
     count: usize = significant(value)
     carry := add(into, into, value[0..<count])
     _ = carry
@@ -195,7 +195,7 @@ end wrapping_add
 --  `into[0..<k+1]` = a0 + a2 + a1 when `sign` is 1, |a0 + a2 - a1| when
 --  it is -1, with whether the second was negative; the parts are those of
 --  `value` cut at k and 2k.
-at_one: (into: []mut u32, value: []u32, third: usize, minus: bool)
+at_one: (into: []mut limb, value: []limb, third: usize, minus: bool)
         -> (negative: bool) =
     count: usize = lenof value
     negative = false
@@ -223,7 +223,7 @@ at_one: (into: []mut u32, value: []u32, third: usize, minus: bool)
 end at_one
 
 --  `into[0..<k+1]` = a0 + 2 a1 + 4 a2 of `value` cut at k and 2k.
-at_two: (into: []mut u32, value: []u32, third: usize) -> none =
+at_two: (into: []mut limb, value: []limb, third: usize) -> none =
     count: usize = lenof value
     clear(into)
     copy(into, value[2 * third..<count])
@@ -243,18 +243,18 @@ end at_two
 --  values may be negative, so it runs in two's complement over 2k + 2
 --  limbs, which hold each with room for its sign; the coefficients it
 --  ends with are those of a product of natural numbers, and natural.
-toom: (into: []mut u32, left: []u32, right: []u32, scratch: []mut u32)
+toom: (into: []mut limb, left: []limb, right: []limb, scratch: []mut limb)
       -> none =
     count: usize = lenof left
     third: usize = (count + 2) / 3
     width: usize = 2 * third + 2
     ends: usize = 2 * (third + 1)
-    left_value: []mut u32 = scratch[0..<third + 1]
-    right_value: []mut u32 = scratch[third + 1..<ends]
-    at_1: []mut u32 = scratch[ends..<ends + width]
-    at_minus_1: []mut u32 = scratch[ends + width..<ends + 2 * width]
-    at_2: []mut u32 = scratch[ends + 2 * width..<ends + 3 * width]
-    deeper: []mut u32 = scratch[ends + 3 * width..<lenof scratch]
+    left_value: []mut limb = scratch[0..<third + 1]
+    right_value: []mut limb = scratch[third + 1..<ends]
+    at_1: []mut limb = scratch[ends..<ends + width]
+    at_minus_1: []mut limb = scratch[ends + width..<ends + 2 * width]
+    at_2: []mut limb = scratch[ends + 2 * width..<ends + 3 * width]
+    deeper: []mut limb = scratch[ends + 3 * width..<lenof scratch]
     --  The values at 0 and infinity go straight to their places.
     balanced(into[0..<2 * third], left[0..<third], right[0..<third], scratch)
     balanced(into[4 * third..<2 * count], left[2 * third..<count],
@@ -281,8 +281,8 @@ toom: (into: []mut u32, left: []u32, right: []u32, scratch: []mut u32)
     --  r(1) = r(1) - r(0), r(2) = (r(2) - r(1)) / 2, which leave
     --  r(1) - r(-1) - r(inf) = c2, r(2) - 2 r(inf) = c3 and
     --  r(-1) - c3 = c1.
-    zero_value: []u32 = into[0..<2 * third]
-    infinity_value: []u32 = into[4 * third..<2 * count]
+    zero_value: []limb = into[0..<2 * third]
+    infinity_value: []limb = into[4 * third..<2 * count]
     wrapping_subtract(at_2, at_minus_1)
     divide_exactly_by_3(at_2)
     negate(at_minus_1)
@@ -316,8 +316,8 @@ fixed if compiler.os == freestanding then
     --- right` limbs, taking room from `scratch`, at least
     --- `multiply_scratch(lenof left, lenof right)` limbs long.  `into`
     --- overlaps neither operand nor the scratch.
-    public multiply: (into: []mut u32, left: []u32, right: []u32,
-                      scratch: []mut u32) -> none =
+    public multiply: (into: []mut limb, left: []limb, right: []limb,
+                      scratch: []mut limb) -> none =
         _ = scratch
         total: usize = lenof left + lenof right
         panic.require(lenof into >= total)
@@ -357,8 +357,8 @@ else
     --- right` limbs, taking room from `scratch`, at least
     --- `multiply_scratch(lenof left, lenof right)` limbs long.  `into`
     --- overlaps neither operand nor the scratch.
-    public multiply: (into: []mut u32, left: []u32, right: []u32,
-                      scratch: []mut u32) -> none =
+    public multiply: (into: []mut limb, left: []limb, right: []limb,
+                      scratch: []mut limb) -> none =
         total: usize = lenof left + lenof right
         panic.require(lenof into >= total)
         panic.require(lenof scratch >= multiply_scratch(lenof left, lenof right))
@@ -366,8 +366,8 @@ else
             clear(into[0..<total])
             return
         end if
-        mut long: []u32 = left
-        mut short: []u32 = right
+        mut long: []limb = left
+        mut short: []limb = right
         if lenof right > lenof left then
             long = right
             short = left
@@ -384,8 +384,8 @@ else
         --  Pieces of `long` as long as `short`: the first straight into place,
         --  each later one through the scratch, added over the last one's top.
         balanced(into[0..<2 * size], long[0..<size], short, scratch)
-        product: []mut u32 = scratch[0..<2 * size]
-        deeper: []mut u32 = scratch[2 * size..<lenof scratch]
+        product: []mut limb = scratch[0..<2 * size]
+        deeper: []mut limb = scratch[2 * size..<lenof scratch]
         mut offset: usize = size
         while offset + size <= lenof long do
             balanced(product, long[offset..<offset + size], short, deeper)
@@ -399,7 +399,7 @@ else
         end while
         piece: usize = lenof long - offset
         return when piece == 0
-        part: []mut u32 = scratch[0..<size + piece]
+        part: []mut limb = scratch[0..<size + piece]
         multiply(part, short, long[offset..<lenof long], deeper)
         carry := add(into[offset..<offset + size], into[offset..<offset + size],
                      part[0..<size])
@@ -408,4 +408,12 @@ else
                          carry)
         panic.require(more == 0)
     end multiply
+end if
+
+--  The inverse of 3 modulo a limb's base, by which a multiple of 3 is
+--  divided exactly.
+fixed if compiler.word_size == 64 then
+    inverse_of_3: limb = 0xaaaaaaaaaaaaaaab
+else
+    inverse_of_3: limb = 0xaaaaaaab
 end if

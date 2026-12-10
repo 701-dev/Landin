@@ -1,26 +1,26 @@
 --  Arithmetic on natural numbers held in the caller's limbs, as GMP's
---  `mpn` layer works: a number is a slice of `u32` limbs, the least
---  significant first, and every routine reads and writes slices the
---  caller supplies, with no allocator and nothing kept between calls.  So
---  firmware, and a parser that may not allocate, can use it.  A limb is
---  32 bits on every target, so a routine gives the same limbs on each and
---  a product of two limbs is a `u64`.
+--  `mpn` layer works: a number is a slice of limbs, the least significant
+--  first, and every routine reads and writes slices the caller supplies,
+--  with no allocator and nothing kept between calls, so firmware, and a
+--  parser that may not allocate, can use it.  A limb is as wide as the
+--  target's word, a `u64` on a 64-bit target and a `u32` on a 32-bit one.
 --
 --  Lengths are the caller's: a slice is the number its limbs spell, high
 --  zero limbs included, and each routine says how long its destination
 --  must be and what it writes.  A routine that needs room beyond its
 --  destination takes a scratch slice whose length a companion routine
---  states, `multiply_scratch`, `divide_scratch` and `decimal_scratch`.  A destination may be
---  the very slice an operand is, where a routine says so, and may not
---  otherwise overlap one.  A requirement a call does not meet stops the
---  program, as `panic.require` does.
+--  states, `multiply_scratch`, `divide_scratch` and `decimal_scratch`.  A
+--  destination may be the very slice an operand is, where a routine says
+--  so, and may not otherwise overlap one.  A requirement a call does not
+--  meet stops the program, as `panic.require` does.
 
+import core/bits
 import core/cmp
 import core/panic
 
 --- The number of limbs of `value` below its highest nonzero one, and
 --- with it: its length without high zero limbs, zero for zero.
-public significant: (value: []u32) -> (count: usize) =
+public significant: (value: []limb) -> (count: usize) =
     count = lenof value
     while count > 0 and value[count - 1] == 0 do
         dec count
@@ -29,7 +29,7 @@ end significant
 
 --- How `left` compares with `right` as numbers, whatever their lengths:
 --- high zero limbs count for nothing.
-public compare: (left: []u32, right: []u32) -> (result: cmp.order) =
+public compare: (left: []limb, right: []limb) -> (result: cmp.order) =
     mut at: usize = significant(left)
     other: usize = significant(right)
     if at <> other then
@@ -51,7 +51,7 @@ public compare: (left: []u32, right: []u32) -> (result: cmp.order) =
 end compare
 
 --- Write zero into every limb of `into`.
-public clear: (into: []mut u32) -> none =
+public clear: (into: []mut limb) -> none =
     for slot in into do
         slot = 0
     end for
@@ -60,7 +60,7 @@ end clear
 --- Copy `value` into the first limbs of `into`, which is at least as long.
 --- `into` may begin where `value` does, or below it, as when a number moves
 --- down within one slice.
-public copy: (into: []mut u32, value: []u32) -> none =
+public copy: (into: []mut limb, value: []limb) -> none =
     panic.require(lenof into >= lenof value)
     unchecked begin
         --  `into` is at least as long as `value`.
@@ -70,226 +70,634 @@ public copy: (into: []mut u32, value: []u32) -> none =
     end unchecked
 end copy
 
---- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
---- limbs and return the carry out of them, 0 or 1.  `into` is at least
---- that long, and may be either operand's own slice.
-public add: (into: []mut u32, left: []u32, right: []u32)
-            -> (carry: u32) =
-    long: usize = if lenof left >= lenof right then lenof left
-                  else lenof right end if
-    short: usize = if lenof left >= lenof right then lenof right
-                   else lenof left end if
-    panic.require(lenof into >= long)
-    mut sum: u64 = 0
-    unchecked begin
-        --  Every index is below `short` or `long`, which the operands and
-        --  `into` hold, and a sum of two limbs and a carry fits a `u64`.
-        for at in usize(0)..<short do
-            sum = u64(left[at]) + u64(right[at]) + (sum >> 32)
-            into[at] = u32(sum & 0xffffffff)
-        end for
-        rest: []u32 = if lenof left >= lenof right then left else right end if
-        for at in short..<long do
-            sum = u64(rest[at]) + (sum >> 32)
-            into[at] = u32(sum & 0xffffffff)
-        end for
-    end unchecked
-    carry = u32(sum >> 32)
-end add
+fixed if compiler.word_size <> 64 then
+    --- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
+    --- limbs, which it has, and return the carry out, 0 or 1; `into` may be either.
+    public add: (into: []mut limb, left: []limb, right: []limb)
+                -> (carry: limb) =
+        long: usize = if lenof left >= lenof right then lenof left
+                      else lenof right end if
+        short: usize = if lenof left >= lenof right then lenof right
+                       else lenof left end if
+        panic.require(lenof into >= long)
+        mut sum: u64 = 0
+        unchecked begin
+            --  Every index is below `short` or `long`, which the operands and
+            --  `into` hold, and a sum of two limbs and a carry fits a `u64`.
+            for at in usize(0)..<short do
+                sum = u64(left[at]) + u64(right[at]) + (sum >> 32)
+                into[at] = u32(sum & 0xffffffff)
+            end for
+            rest: []u32 = if lenof left >= lenof right then left else right end if
+            for at in short..<long do
+                sum = u64(rest[at]) + (sum >> 32)
+                into[at] = u32(sum & 0xffffffff)
+            end for
+        end unchecked
+        carry = u32(sum >> 32)
+    end add
 
---- Write `left + right`, a single limb, into `into`'s first `lenof left`
---- limbs and return the carry out of them.  `into` may be `left`'s slice.
-public add_limb: (into: []mut u32, left: []u32, right: u32)
-                 -> (carry: u32) =
-    panic.require(lenof into >= lenof left)
-    mut sum: u64 = u64(right)
-    unchecked begin
-        --  Every index is below `lenof left`, which `into` holds.
-        for limb, at in left do
-            sum = u64(limb) + sum
-            into[at] = u32(sum & 0xffffffff)
-            sum = sum >> 32
-        end for
-    end unchecked
-    carry = u32(sum)
-end add_limb
+    --- Write `left + right`, a single limb, into `into`'s first `lenof left`
+    --- limbs and return the carry out of them.  `into` may be `left`'s slice.
+    public add_limb: (into: []mut limb, left: []limb, right: limb)
+                     -> (carry: limb) =
+        panic.require(lenof into >= lenof left)
+        mut sum: u64 = u64(right)
+        unchecked begin
+            --  Every index is below `lenof left`, which `into` holds.
+            for limb, at in left do
+                sum = u64(limb) + sum
+                into[at] = u32(sum & 0xffffffff)
+                sum = sum >> 32
+            end for
+        end unchecked
+        carry = u32(sum)
+    end add_limb
 
---- Write `left - right` into `into`'s first `lenof left` limbs, `left`
---- being at least as long as `right`, and return the borrow out of them, 1
---- when `right` was the greater and the limbs hold the difference plus
---- 2^(32 lenof left).  `into` may be either operand's own slice.
-public subtract: (into: []mut u32, left: []u32, right: []u32)
-                 -> (borrow: u32) =
-    panic.require(lenof left >= lenof right and lenof into >= lenof left)
-    mut owed: u64 = 0
-    unchecked begin
-        --  Indices stay below `lenof left`; a limb minus a limb and a
-        --  borrow wraps to the difference's low limb and its borrow bit.
-        for at in usize(0)..<lenof right do
-            difference: u64 = u64(left[at]) -% u64(right[at]) -% owed
-            into[at] = u32(difference & 0xffffffff)
-            owed = difference >> 63
-        end for
-        for at in lenof right..<lenof left do
-            difference: u64 = u64(left[at]) -% owed
-            into[at] = u32(difference & 0xffffffff)
-            owed = difference >> 63
-        end for
-    end unchecked
-    borrow = u32(owed)
-end subtract
+    --- Write `left - right` into `into`'s first `lenof left` limbs, `left`
+    --- being at least as long as `right`, and return the borrow out of them, 1
+    --- when `right` was the greater and the limbs hold the difference plus
+    --- 2^(32 lenof left).  `into` may be either operand's own slice.
+    public subtract: (into: []mut limb, left: []limb, right: []limb)
+                     -> (borrow: limb) =
+        panic.require(lenof left >= lenof right and lenof into >= lenof left)
+        mut owed: u64 = 0
+        unchecked begin
+            --  Indices stay below `lenof left`; a limb minus a limb and a
+            --  borrow wraps to the difference's low limb and its borrow bit.
+            for at in usize(0)..<lenof right do
+                difference: u64 = u64(left[at]) -% u64(right[at]) -% owed
+                into[at] = u32(difference & 0xffffffff)
+                owed = difference >> 63
+            end for
+            for at in lenof right..<lenof left do
+                difference: u64 = u64(left[at]) -% owed
+                into[at] = u32(difference & 0xffffffff)
+                owed = difference >> 63
+            end for
+        end unchecked
+        borrow = u32(owed)
+    end subtract
 
---- Write `left - right`, a single limb, into `into`'s first `lenof left`
---- limbs and return the borrow out of them.  `into` may be `left`'s slice.
-public subtract_limb: (into: []mut u32, left: []u32, right: u32)
-                      -> (borrow: u32) =
-    panic.require(lenof into >= lenof left)
-    mut owed: u64 = u64(right)
-    unchecked begin
-        --  Indices stay below `lenof left`, which `into` holds.
-        for limb, at in left do
-            difference: u64 = u64(limb) -% owed
-            into[at] = u32(difference & 0xffffffff)
-            owed = difference >> 63
-        end for
-    end unchecked
-    --  An empty `left` lends the whole of a nonzero `right`.
-    borrow = if owed <> 0 then 1 else 0 end if
-end subtract_limb
+    --- Write `left - right`, a single limb, into `into`'s first `lenof left`
+    --- limbs and return the borrow out of them.  `into` may be `left`'s slice.
+    public subtract_limb: (into: []mut limb, left: []limb, right: limb)
+                          -> (borrow: limb) =
+        panic.require(lenof into >= lenof left)
+        mut owed: u64 = u64(right)
+        unchecked begin
+            --  Indices stay below `lenof left`, which `into` holds.
+            for limb, at in left do
+                difference: u64 = u64(limb) -% owed
+                into[at] = u32(difference & 0xffffffff)
+                owed = difference >> 63
+            end for
+        end unchecked
+        --  An empty `left` lends the whole of a nonzero `right`.
+        borrow = if owed <> 0 then 1 else 0 end if
+    end subtract_limb
 
---- Write `value` times the limb `factor` into `into`'s first `lenof value`
---- limbs and return the limb above them, the product's highest.  `into`
---- may be `value`'s slice.
-public multiply_limb: (into: []mut u32, value: []u32, factor: u32)
-                      -> (high: u32) =
-    panic.require(lenof into >= lenof value)
-    mut product: u64 = 0
-    unchecked begin
-        --  A limb times a limb plus a limb fits a `u64`.
-        for limb, at in value do
-            product = u64(limb) * u64(factor) + (product >> 32)
-            into[at] = u32(product & 0xffffffff)
-        end for
-    end unchecked
-    high = u32(product >> 32)
-end multiply_limb
+    --- Write `value` times the limb `factor` into `into`'s first `lenof value`
+    --- limbs and return the limb above them, the product's highest.  `into`
+    --- may be `value`'s slice.
+    public multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                          -> (high: limb) =
+        panic.require(lenof into >= lenof value)
+        mut product: u64 = 0
+        unchecked begin
+            --  A limb times a limb plus a limb fits a `u64`.
+            for limb, at in value do
+                product = u64(limb) * u64(factor) + (product >> 32)
+                into[at] = u32(product & 0xffffffff)
+            end for
+        end unchecked
+        high = u32(product >> 32)
+    end multiply_limb
 
---- Add `value` times the limb `factor` to `into`'s first `lenof value`
---- limbs and return the limb carried out of them.
-public add_multiply_limb: (into: []mut u32, value: []u32, factor: u32)
-                          -> (carry: u32) =
-    panic.require(lenof into >= lenof value)
-    mut product: u64 = 0
-    unchecked begin
-        --  A limb times a limb plus two limbs fits a `u64`.
-        for limb, at in value do
-            product = u64(limb) * u64(factor) + u64(into[at]) + (product >> 32)
-            into[at] = u32(product & 0xffffffff)
-        end for
-    end unchecked
-    carry = u32(product >> 32)
-end add_multiply_limb
+    --- Add `value` times the limb `factor` to `into`'s first `lenof value`
+    --- limbs and return the limb carried out of them.
+    public add_multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                              -> (carry: limb) =
+        panic.require(lenof into >= lenof value)
+        mut product: u64 = 0
+        unchecked begin
+            --  A limb times a limb plus two limbs fits a `u64`.
+            for limb, at in value do
+                product = u64(limb) * u64(factor) + u64(into[at]) + (product >> 32)
+                into[at] = u32(product & 0xffffffff)
+            end for
+        end unchecked
+        carry = u32(product >> 32)
+    end add_multiply_limb
 
---- Subtract `value` times the limb `factor` from `into`'s first
---- `lenof value` limbs and return the limb borrowed beyond them.
-public subtract_multiply_limb: (into: []mut u32, value: []u32, factor: u32)
-                               -> (borrow: u32) =
-    panic.require(lenof into >= lenof value)
-    mut owed: u64 = 0
-    unchecked begin
-        --  The product and the borrow carried in fit a `u64`; their low
-        --  limb comes off the limb of `into` and their high limb, with a
-        --  borrow from that, is carried on.
-        for limb, at in value do
-            product: u64 = u64(limb) * u64(factor) + owed
-            low: u64 = product & 0xffffffff
-            have: u64 = u64(into[at])
-            into[at] = u32((have -% low) & 0xffffffff)
-            owed = (product >> 32) + (if have < low then u64(1) else u64(0) end if)
-        end for
-    end unchecked
-    borrow = u32(owed)
-end subtract_multiply_limb
+    --- Subtract `value` times the limb `factor` from `into`'s first
+    --- `lenof value` limbs and return the limb borrowed beyond them.
+    public subtract_multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                                   -> (borrow: limb) =
+        panic.require(lenof into >= lenof value)
+        mut owed: u64 = 0
+        unchecked begin
+            --  The product and the borrow carried in fit a `u64`; their low
+            --  limb comes off the limb of `into` and their high limb, with a
+            --  borrow from that, is carried on.
+            for limb, at in value do
+                product: u64 = u64(limb) * u64(factor) + owed
+                low: u64 = product & 0xffffffff
+                have: u64 = u64(into[at])
+                into[at] = u32((have -% low) & 0xffffffff)
+                owed = (product >> 32) + (if have < low then u64(1) else u64(0) end if)
+            end for
+        end unchecked
+        borrow = u32(owed)
+    end subtract_multiply_limb
 
---- Write `value` shifted left by `count` bits, below 32, into `into`'s
---- first `lenof value` limbs and return the bits shifted out of the top,
---- in the low bits of the result.  `into` may be `value`'s slice.
-public shift_left: (into: []mut u32, value: []u32, count: u32)
-                   -> (out: u32) =
-    panic.require(count < 32 and lenof into >= lenof value)
-    out = 0
-    mut at: usize = lenof value
-    return when at == 0
-    out = if count == 0 then 0 else value[at - 1] >> (32 - count) end if
-    unchecked begin
-        --  From the top down, so that `into` may be `value`: each limb is
-        --  read before the one below it is written.
-        while at > 1 do
-            high: u32 = value[at - 1]
-            low: u32 = value[at - 2]
-            into[at - 1] = if count == 0 then high
-                           else (high << count) | (low >> (32 - count)) end if
-            dec at
-        end while
-        into[0] = value[0] << count
-    end unchecked
-end shift_left
+    --- Write `value` shifted left by `count` bits, below 32, into `into`'s
+    --- first `lenof value` limbs and return the bits shifted out of the top,
+    --- in the low bits of the result.  `into` may be `value`'s slice.
+    public shift_left: (into: []mut limb, value: []limb, count: u32)
+                       -> (out: limb) =
+        panic.require(count < 32 and lenof into >= lenof value)
+        out = 0
+        mut at: usize = lenof value
+        return when at == 0
+        out = if count == 0 then 0 else value[at - 1] >> (32 - count) end if
+        unchecked begin
+            --  From the top down, so that `into` may be `value`: each limb is
+            --  read before the one below it is written.
+            while at > 1 do
+                high: u32 = value[at - 1]
+                low: u32 = value[at - 2]
+                into[at - 1] = if count == 0 then high
+                               else (high << count) | (low >> (32 - count)) end if
+                dec at
+            end while
+            into[0] = value[0] << count
+        end unchecked
+    end shift_left
 
---- Write `value` shifted right by `count` bits, below 32, into `into`'s
---- first `lenof value` limbs and return the bits shifted out of the
---- bottom, in the high bits of the result.  `into` may be `value`'s
---- slice.
-public shift_right: (into: []mut u32, value: []u32, count: u32)
-                    -> (out: u32) =
-    panic.require(count < 32 and lenof into >= lenof value)
-    out = 0
-    length: usize = lenof value
-    return when length == 0
-    out = if count == 0 then 0 else value[0] << (32 - count) end if
-    unchecked begin
-        --  From the bottom up, so that `into` may be `value`.
-        for at in usize(0)..<length - 1 do
-            low: u32 = value[at]
-            high: u32 = value[at + 1]
-            into[at] = if count == 0 then low
-                       else (low >> count) | (high << (32 - count)) end if
-        end for
-        into[length - 1] = value[length - 1] >> count
-    end unchecked
-end shift_right
+    --- Write `value` shifted right by `count` bits, below 32, into `into`'s
+    --- first `lenof value` limbs and return the bits shifted out of the
+    --- bottom, in the high bits of the result.  `into` may be `value`'s
+    --- slice.
+    public shift_right: (into: []mut limb, value: []limb, count: u32)
+                        -> (out: limb) =
+        panic.require(count < 32 and lenof into >= lenof value)
+        out = 0
+        length: usize = lenof value
+        return when length == 0
+        out = if count == 0 then 0 else value[0] << (32 - count) end if
+        unchecked begin
+            --  From the bottom up, so that `into` may be `value`.
+            for at in usize(0)..<length - 1 do
+                low: u32 = value[at]
+                high: u32 = value[at + 1]
+                into[at] = if count == 0 then low
+                           else (low >> count) | (high << (32 - count)) end if
+            end for
+            into[length - 1] = value[length - 1] >> count
+        end unchecked
+    end shift_right
 
---- Divide `value` by the nonzero limb `divisor`, writing the quotient into
---- `quotient`'s first `lenof value` limbs, and return the remainder.
---- `quotient` may be `value`'s slice.
-public divide_limb: (quotient: []mut u32, value: []u32, divisor: u32)
-                    -> (remainder: u32) =
-    panic.require(divisor <> 0 and lenof quotient >= lenof value)
-    mut rest: u64 = 0
-    mut at: usize = lenof value
-    d: u64 = u64(divisor)
-    unchecked begin
-        --  The remainder is below the divisor, so the remainder and a limb
-        --  fit a `u64` and their quotient fits a limb.
+    --- Divide `value` by the nonzero limb `divisor`, writing the quotient into
+    --- `quotient`'s first `lenof value` limbs, and return the remainder.
+    --- `quotient` may be `value`'s slice.
+    public divide_limb: (quotient: []mut limb, value: []limb, divisor: limb)
+                        -> (remainder: limb) =
+        panic.require(divisor <> 0 and lenof quotient >= lenof value)
+        mut rest: u64 = 0
+        mut at: usize = lenof value
+        d: u64 = u64(divisor)
+        unchecked begin
+            --  The remainder is below the divisor, so the remainder and a limb
+            --  fit a `u64` and their quotient fits a limb.
+            while at > 0 do
+                dec at
+                current: u64 = (rest << 32) | u64(value[at])
+                q: u64 = current / d
+                quotient[at] = u32(q)
+                rest = current - q * d
+            end while
+        end unchecked
+        remainder = u32(rest)
+    end divide_limb
+
+    --- The remainder of `value` divided by the nonzero limb `divisor`.
+    public remainder_limb: (value: []limb, divisor: limb) -> (remainder: limb) =
+        panic.require(divisor <> 0)
+        mut rest: u64 = 0
+        mut at: usize = lenof value
+        d: u64 = u64(divisor)
         while at > 0 do
             dec at
-            current: u64 = (rest << 32) | u64(value[at])
-            q: u64 = current / d
-            quotient[at] = u32(q)
-            rest = current - q * d
+            rest = ((rest << 32) | u64(value[at])) % d
         end while
-    end unchecked
-    remainder = u32(rest)
-end divide_limb
+        remainder = u32(rest)
+    end remainder_limb
 
---- The remainder of `value` divided by the nonzero limb `divisor`.
-public remainder_limb: (value: []u32, divisor: u32) -> (remainder: u32) =
-    panic.require(divisor <> 0)
-    mut rest: u64 = 0
-    mut at: usize = lenof value
-    d: u64 = u64(divisor)
-    while at > 0 do
-        dec at
-        rest = ((rest << 32) | u64(value[at])) % d
-    end while
-    remainder = u32(rest)
-end remainder_limb
+    --  The two limbs of the product of `x` and `y`.
+    wide_product: (x: limb, y: limb) -> (high: limb, low: limb) =
+        product: u64 = u64(x) * u64(y)
+        high = u32(product >> 32)
+        low = u32(product & 0xffffffff)
+    end wide_product
+
+    --  What `divide_by_reciprocal` takes of a divisor whose top bit is
+    --  set; a 32-bit target divides two limbs as a `u64` and needs none.
+    reciprocal: (divisor: limb) -> (inverse: limb) =
+        inverse = divisor
+    end reciprocal
+
+    --  The quotient and remainder of the two limbs `high` and `low` by
+    --  `divisor`, whose top bit is set and which is above `high`.
+    divide_by_reciprocal: (high: limb, low: limb, divisor: limb, inverse: limb)
+                          -> (quotient: limb, remainder: limb) =
+        _ = inverse
+        whole: u64 = (u64(high) << 32) | u64(low)
+        part: u64 = whole / u64(divisor)
+        quotient = u32(part)
+        remainder = u32(whole - part * u64(divisor))
+    end divide_by_reciprocal
+
+    --- A limb: a `u32` on a 32-bit target.
+    public limb: type = u32
+
+    --- The bits of a limb.
+    public limb_bits: u32 = 32
+else
+    --- A limb: a `u64` on a 64-bit target, whose products' high words
+    --- take one instruction (D5337).
+    public limb: type = u64
+
+    --- The bits of a limb.
+    public limb_bits: u32 = 64
+
+    --  The high word of the 128-bit product of `x` and `y`, written as
+    --  four products of halves so that it is the one high multiply D4820
+    --  selects.
+    high_product: (x: u64, y: u64) -> (high: u64) =
+        high = (x >> 32) * (y >> 32)
+               + (((x >> 32) * (y & 0xffffffff)
+                   + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+               + (((((x >> 32) * (y & 0xffffffff)
+                     + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                    & 0xffffffff)
+                   + (x & 0xffffffff) * (y >> 32)) >> 32)
+    end high_product
+
+    --  The two limbs of the product of `x` and `y`.
+    wide_product: (x: limb, y: limb) -> (high: limb, low: limb) =
+        high = high_product(x, y)
+        low = x *% y
+    end wide_product
+
+    --- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
+    --- limbs and return the carry out of them, 0 or 1.  `into` is at least
+    --- that long, and may be either operand's own slice.
+    public add: (into: []mut limb, left: []limb, right: []limb)
+                -> (carry: limb) =
+        long: usize = if lenof left >= lenof right then lenof left
+                      else lenof right end if
+        short: usize = if lenof left >= lenof right then lenof right
+                       else lenof left end if
+        panic.require(lenof into >= long)
+        mut carried: u64 = 0
+        unchecked begin
+            --  Every index is below `short` or `long`, which the operands
+            --  and `into` hold.  Of the two carries a step can make, at
+            --  most one is made.
+            for at in usize(0)..<short do
+                first: u64 = left[at]
+                sum: u64 = first +% right[at]
+                total: u64 = sum +% carried
+                carried = 0
+                if sum < first then carried = 1 end if
+                if total < sum then carried = 1 end if
+                into[at] = total
+            end for
+            rest: []limb = if lenof left >= lenof right then left else right end if
+            for at in short..<long do
+                value: u64 = rest[at]
+                total: u64 = value +% carried
+                carried = if total < value then 1 else 0 end if
+                into[at] = total
+            end for
+        end unchecked
+        carry = carried
+    end add
+
+    --- Write `left + right`, a single limb, into `into`'s first `lenof left`
+    --- limbs and return the carry out of them.  `into` may be `left`'s slice.
+    public add_limb: (into: []mut limb, left: []limb, right: limb)
+                     -> (carry: limb) =
+        panic.require(lenof into >= lenof left)
+        mut carried: u64 = right
+        unchecked begin
+            --  Every index is below `lenof left`, which `into` holds.
+            for value, at in left do
+                total: u64 = value +% carried
+                carried = if total < value then 1 else 0 end if
+                into[at] = total
+            end for
+        end unchecked
+        carry = carried
+    end add_limb
+
+    --- Write `left - right` into `into`'s first `lenof left` limbs, `left`
+    --- being at least as long as `right`, and return the borrow out of them,
+    --- 1 when `right` was the greater and the limbs hold the difference plus
+    --- 2^(64 lenof left).  `into` may be either operand's own slice.
+    public subtract: (into: []mut limb, left: []limb, right: []limb)
+                     -> (borrow: limb) =
+        panic.require(lenof left >= lenof right and lenof into >= lenof left)
+        mut owed: u64 = 0
+        unchecked begin
+            --  Indices stay below `lenof left`.  A step that borrows from
+            --  the limbs' difference leaves it nonzero, so it borrows
+            --  nothing more for the borrow carried in.
+            for at in usize(0)..<lenof right do
+                first: u64 = left[at]
+                taken: u64 = right[at]
+                difference: u64 = first -% taken
+                total: u64 = difference -% owed
+                owed = 0
+                if first < taken then owed = 1 end if
+                if difference < total then owed = 1 end if
+                into[at] = total
+            end for
+            for at in lenof right..<lenof left do
+                value: u64 = left[at]
+                total: u64 = value -% owed
+                owed = if value < total then 1 else 0 end if
+                into[at] = total
+            end for
+        end unchecked
+        borrow = owed
+    end subtract
+
+    --- Write `left - right`, a single limb, into `into`'s first `lenof left`
+    --- limbs and return the borrow out of them.  `into` may be `left`'s slice.
+    public subtract_limb: (into: []mut limb, left: []limb, right: limb)
+                          -> (borrow: limb) =
+        panic.require(lenof into >= lenof left)
+        mut owed: u64 = right
+        unchecked begin
+            --  Indices stay below `lenof left`, which `into` holds.
+            for value, at in left do
+                total: u64 = value -% owed
+                owed = if value < owed then 1 else 0 end if
+                into[at] = total
+            end for
+        end unchecked
+        --  An empty `left` lends the whole of a nonzero `right`.
+        borrow = if owed <> 0 then 1 else 0 end if
+    end subtract_limb
+
+    --- Write `value` times the limb `factor` into `into`'s first `lenof value`
+    --- limbs and return the limb above them, the product's highest.  `into`
+    --- may be `value`'s slice.
+    public multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                          -> (high: limb) =
+        panic.require(lenof into >= lenof value)
+        mut carried: u64 = 0
+        unchecked begin
+            --  A limb times a limb plus a limb fits two limbs, so the high
+            --  word and a carry out of the low one fit one.
+            for item, at in value do
+                low: u64 = item *% factor
+                mut upper: u64 = high_product(item, factor)
+                sum: u64 = low +% carried
+                if sum < low then upper = upper +% 1 end if
+                into[at] = sum
+                carried = upper
+            end for
+        end unchecked
+        high = carried
+    end multiply_limb
+
+    --- Add `value` times the limb `factor` to `into`'s first `lenof value`
+    --- limbs and return the limb carried out of them.
+    public add_multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                              -> (carry: limb) =
+        panic.require(lenof into >= lenof value)
+        mut carried: u64 = 0
+        unchecked begin
+            --  A limb times a limb plus two limbs fits two limbs.
+            for item, at in value do
+                low: u64 = item *% factor
+                mut upper: u64 = high_product(item, factor)
+                sum: u64 = low +% carried
+                if sum < low then upper = upper +% 1 end if
+                total: u64 = into[at] +% sum
+                if total < sum then upper = upper +% 1 end if
+                into[at] = total
+                carried = upper
+            end for
+        end unchecked
+        carry = carried
+    end add_multiply_limb
+
+    --- Subtract `value` times the limb `factor` from `into`'s first
+    --- `lenof value` limbs and return the limb borrowed beyond them.
+    public subtract_multiply_limb: (into: []mut limb, value: []limb, factor: limb)
+                                   -> (borrow: limb) =
+        panic.require(lenof into >= lenof value)
+        mut owed: u64 = 0
+        unchecked begin
+            --  The product and the borrow carried in fit two limbs; their
+            --  low limb comes off the limb of `into` and their high limb,
+            --  with a borrow from each step, is carried on.
+            for item, at in value do
+                low: u64 = item *% factor
+                mut upper: u64 = high_product(item, factor)
+                taken: u64 = low +% owed
+                if taken < low then upper = upper +% 1 end if
+                have: u64 = into[at]
+                into[at] = have -% taken
+                if have < taken then upper = upper +% 1 end if
+                owed = upper
+            end for
+        end unchecked
+        borrow = owed
+    end subtract_multiply_limb
+
+    --- Write `value` shifted left by `count` bits, below 64, into `into`'s
+    --- first `lenof value` limbs and return the bits shifted out of the top,
+    --- in the low bits of the result.  `into` may be `value`'s slice.
+    public shift_left: (into: []mut limb, value: []limb, count: u32)
+                       -> (out: limb) =
+        panic.require(count < 64 and lenof into >= lenof value)
+        out = 0
+        mut at: usize = lenof value
+        return when at == 0
+        by: u64 = u64(count)
+        back: u64 = 64 - by
+        out = if count == 0 then 0 else value[at - 1] >> back end if
+        unchecked begin
+            --  From the top down, so that `into` may be `value`: each limb
+            --  is read before the one below it is written.
+            while at > 1 do
+                high: u64 = value[at - 1]
+                low: u64 = value[at - 2]
+                into[at - 1] = if count == 0 then high
+                               else (high << by) | (low >> back) end if
+                dec at
+            end while
+            into[0] = value[0] << by
+        end unchecked
+    end shift_left
+
+    --- Write `value` shifted right by `count` bits, below 64, into `into`'s
+    --- first `lenof value` limbs and return the bits shifted out of the
+    --- bottom, in the high bits of the result.  `into` may be `value`'s
+    --- slice.
+    public shift_right: (into: []mut limb, value: []limb, count: u32)
+                        -> (out: limb) =
+        panic.require(count < 64 and lenof into >= lenof value)
+        out = 0
+        length: usize = lenof value
+        return when length == 0
+        by: u64 = u64(count)
+        back: u64 = 64 - by
+        out = if count == 0 then 0 else value[0] << back end if
+        unchecked begin
+            --  From the bottom up, so that `into` may be `value`.
+            for at in usize(0)..<length - 1 do
+                low: u64 = value[at]
+                high: u64 = value[at + 1]
+                into[at] = if count == 0 then low
+                           else (low >> by) | (high << back) end if
+            end for
+            into[length - 1] = value[length - 1] >> by
+        end unchecked
+    end shift_right
+
+    --  The quotient of the two limbs `high` and `low` by `divisor`, whose
+    --  top bit is set and which is above `high`: one limb, found a half limb
+    --  at a time from the divisor's top half, each half at most two too
+    --  large and corrected.  It takes two divisions, so it makes only each
+    --  divisor's reciprocal.
+    divide_slowly: (high: u64, low: u64, divisor: u64) -> (quotient: u64) =
+        top: u64 = divisor >> 32
+        bottom: u64 = divisor & 0xffffffff
+        mut upper: u64 = high / top
+        mut rest: u64 = high - upper * top
+        mut product: u64 = upper * bottom
+        rest = (rest << 32) | (low >> 32)
+        if rest < product then
+            upper = upper - 1
+            more: u64 = rest +% divisor
+            if more >= divisor and more < product then
+                upper = upper - 1
+                rest = more +% divisor
+            else
+                rest = more
+            end if
+        end if
+        rest = rest -% product
+        mut lower: u64 = rest / top
+        left: u64 = rest - lower * top
+        product = lower * bottom
+        next: u64 = (left << 32) | (low & 0xffffffff)
+        if next < product then
+            lower = lower - 1
+            more: u64 = next +% divisor
+            if more >= divisor and more < product then
+                lower = lower - 1
+            end if
+        end if
+        quotient = (upper << 32) | lower
+    end divide_slowly
+
+    --  The reciprocal of the limb `divisor`, whose top bit is set, that
+    --  `divide_by_reciprocal` takes: floor((2^128 - 1) / `divisor`) - 2^64.
+    reciprocal: (divisor: limb) -> (inverse: limb) =
+        panic.require(divisor >> 63 == 1)
+        inverse = divide_slowly(~divisor, 0xffffffffffffffff, divisor)
+    end reciprocal
+
+    --  The quotient and remainder of the two limbs `high` and `low` by
+    --  `divisor`, whose top bit is set and which is above `high`, through
+    --  its `reciprocal`, `inverse`: two products and no division, as
+    --  Möller and Granlund give it ("Improved division by invariant
+    --  integers", 2011).
+    divide_by_reciprocal: (high: limb, low: limb, divisor: limb, inverse: limb)
+                          -> (quotient: limb, remainder: limb) =
+        product_low: u64 = inverse *% high
+        sum: u64 = product_low +% low
+        mut whole: u64 = high_product(inverse, high) +% high +% 1
+        if sum < product_low then whole = whole +% 1 end if
+        mut left: u64 = low -% whole *% divisor
+        if left > sum then
+            whole = whole -% 1
+            left = left +% divisor
+        end if
+        if left >= divisor then
+            whole = whole +% 1
+            left = left - divisor
+        end if
+        quotient = whole
+        remainder = left
+    end divide_by_reciprocal
+
+    --- Divide `value` by the nonzero limb `divisor`, writing the quotient
+    --- into `quotient`'s first `lenof value` limbs, and return the
+    --- remainder.  `quotient` may be `value`'s slice.
+    public divide_limb: (quotient: []mut limb, value: []limb, divisor: limb)
+                        -> (remainder: limb) =
+        panic.require(divisor <> 0 and lenof quotient >= lenof value)
+        remainder = 0
+        mut at: usize = lenof value
+        return when at == 0
+        shift: u64 = u64(bits.leading_zeros(divisor))
+        back: u64 = 64 - shift
+        by: u64 = divisor << shift
+        inverse: u64 = reciprocal(by)
+        unchecked begin
+            --  The divisor and the value are taken shifted left by `shift`
+            --  bits, which leaves the quotient as it was: the remainder is
+            --  below the shifted divisor, so each quotient limb fits a limb.
+            --  Each limb is read before its own quotient limb is written.
+            mut rest: u64 = if shift == 0 then 0 else value[at - 1] >> back end if
+            while at > 0 do
+                dec at
+                current: u64 = value[at]
+                below: u64 = if at > 0 then value[at - 1] else 0 end if
+                low: u64 = if shift == 0 then current
+                           else (current << shift) | (below >> back) end if
+                (quotient: part, remainder: left) :=
+                    divide_by_reciprocal(rest, low, by, inverse)
+                quotient[at] = part
+                rest = left
+            end while
+            remainder = rest >> shift
+        end unchecked
+    end divide_limb
+
+    --- The remainder of `value` divided by the nonzero limb `divisor`.
+    public remainder_limb: (value: []limb, divisor: limb) -> (remainder: limb) =
+        panic.require(divisor <> 0)
+        remainder = 0
+        mut at: usize = lenof value
+        return when at == 0
+        shift: u64 = u64(bits.leading_zeros(divisor))
+        back: u64 = 64 - shift
+        by: u64 = divisor << shift
+        inverse: u64 = reciprocal(by)
+        unchecked begin
+            --  As `divide_limb`, keeping only the remainder.
+            mut rest: u64 = if shift == 0 then 0 else value[at - 1] >> back end if
+            while at > 0 do
+                dec at
+                current: u64 = value[at]
+                below: u64 = if at > 0 then value[at - 1] else 0 end if
+                low: u64 = if shift == 0 then current
+                           else (current << shift) | (below >> back) end if
+                (quotient: part, remainder: left) :=
+                    divide_by_reciprocal(rest, low, by, inverse)
+                _ = part
+                rest = left
+            end while
+            remainder = rest >> shift
+        end unchecked
+    end remainder_limb
+end if

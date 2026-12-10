@@ -7,6 +7,7 @@
 --  before the call returns.
 
 import core/big/limbs
+import core/bits
 import core/cmp
 import core/mem
 import core/panic
@@ -152,11 +153,12 @@ fixed if compiler.os == freestanding then
         replace(into, memory, first)
     end gcd
 else
-    --  The magnitude of a value of at most two limbs.
+    --  The magnitude of a value of at most 64 bits.
     word_of: (value: integer) -> (word: u64) =
         word = 0
-        if value.length > 1 then word = u64(value.limbs[1]) << 32 end if
-        if value.length > 0 then word = word | u64(value.limbs[0]) end if
+        for limb, at in value.limbs[0..<value.length] do
+            word = word | (u64(limb) << u64(usize(limbs.limb_bits) * at))
+        end for
     end word_of
 
     --  Lehmer's inner loop (Knuth, The Art of Computer Programming, volume
@@ -207,133 +209,16 @@ else
         end loop
     end lehmer_steps
 
-    --  Lehmer's steps apply their cofactors to the whole of two long
-    --  numbers, so on the targets with a 64-bit high product (D4820) that
-    --  read a word at any address and keep the low limb first, they take
-    --  the limbs two at a time, as one 64-bit word: one product of a word
-    --  and a cofactor in place of two of limbs, as GMP's kernels run over
-    --  64-bit limbs.  The limb kernels themselves stay limb by limb, since
-    --  a word path's set-up costs more than it saves on the rows of 24 to
-    --  48 limbs Karatsuba's method and Montgomery's reduction leave them
-    --  (D5100).  Elsewhere these are the limb kernels.
-    fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
-        --  The high word of the 128-bit product of `x` and `y`, written as
-        --  four products of halves so that it is the one high multiply
-        --  D4820 selects.
-        high_product: (x: u64, y: u64) -> (high: u64) =
-            high = (x >> 32) * (y >> 32)
-                   + (((x >> 32) * (y & 0xffffffff)
-                       + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
-                   + (((((x >> 32) * (y & 0xffffffff)
-                         + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
-                        & 0xffffffff)
-                       + (x & 0xffffffff) * (y >> 32)) >> 32)
-        end high_product
-
-        --  The `count` words from the first limb of `value` on, which holds
-        --  them; the view borrows nothing.
-        words_of: (value: []u32, count: usize) -> (words: []mut u64) =
-            first: ptr mut [1]u64 = ptr(usize(addr value[0]))
-            words = first.val[0..<1]
-            unchecked begin
-                --  The limbs hold `count` words.
-                words = words[0..<count]
-            end unchecked
-        end words_of
-
-        --  `limbs.multiply_limb` a word at a time, an odd limb first (D5270).
-        multiply_words: (into: []mut u32, value: []u32, factor: u32)
-                        -> (high: u32) =
-            panic.require(lenof into >= lenof value)
-            multiplier: u64 = u64(factor)
-            mut carried: u64 = 0
-            mut first: usize = 0
-            if lenof value % 2 == 1 then
-                product: u64 = u64(value[0]) * multiplier
-                into[0] = u32(product & 0xffffffff)
-                carried = product >> 32
-                first = 1
-            end if
-            count: usize = lenof value / 2
-            if count > 0 then
-                targets: []mut u64 = words_of(into[first..<lenof into], count)
-                sources: []u64 = words_of(value[first..<lenof value], count)
-                unchecked begin
-                    --  Every index is below `count`.  A word times a limb is
-                    --  below 2^96, so its high word and a carry below 2^32
-                    --  stay below 2^32 after a carry out of the low word.
-                    for at in usize(0)..<count do
-                        word: u64 = sources[at]
-                        low: u64 = word *% multiplier
-                        sum: u64 = low +% carried
-                        carried = high_product(word, multiplier)
-                        if sum < low then carried = carried +% 1 end if
-                        targets[at] = sum
-                    end for
-                end unchecked
-            end if
-            high = u32(carried)
-        end multiply_words
-
-        --  `limbs.subtract_multiply_limb` a word at a time.
-        subtract_multiply_words: (into: []mut u32, value: []u32, factor: u32)
-                                 -> (borrow: u32) =
-            panic.require(lenof into >= lenof value)
-            count: usize = lenof value / 2
-            multiplier: u64 = u64(factor)
-            mut owed: u64 = 0
-            if count > 0 then
-                targets: []mut u64 = words_of(into, count)
-                sources: []u64 = words_of(value, count)
-                unchecked begin
-                    --  Every index is below `count`.  The product and the
-                    --  borrow carried in are below 2^96; their low word
-                    --  comes off the word of `into`, and their high word,
-                    --  with a borrow from each step, is carried on, below
-                    --  2^32.
-                    for at in usize(0)..<count do
-                        word: u64 = sources[at]
-                        low: u64 = word *% multiplier
-                        taken: u64 = low +% owed
-                        owed = high_product(word, multiplier)
-                        if taken < low then owed = owed +% 1 end if
-                        have: u64 = targets[at]
-                        targets[at] = have -% taken
-                        if have < taken then owed = owed +% 1 end if
-                    end for
-                end unchecked
-            end if
-            last: usize = 2 * count
-            if last < lenof value then
-                product: u64 = u64(value[last]) * multiplier + owed
-                taken: u32 = u32(product & 0xffffffff)
-                have: u32 = into[last]
-                into[last] = have -% taken
-                owed = product >> 32
-                if have < taken then owed = owed +% 1 end if
-            end if
-            borrow = u32(owed)
-        end subtract_multiply_words
-    else
-        multiply_words: (into: []mut u32, value: []u32, factor: u32)
-                        -> (high: u32) =
-            high = limbs.multiply_limb(into, value, factor)
-        end multiply_words
-
-        subtract_multiply_words: (into: []mut u32, value: []u32, factor: u32)
-                                 -> (borrow: u32) =
-            borrow = limbs.subtract_multiply_limb(into, value, factor)
-        end subtract_multiply_words
-    end if
-
     --  `into[0..<n+1]` = `plus` times `times` less `minus` times `by`, which
     --  is not negative, `n` the longer operand's length.
-    lehmer_combine: (into: []mut u32, plus: []u32, times: u64, minus: []u32, by: u64)
-                    -> none =
+    --  The cofactors are below 2^32, so each is a limb.
+    lehmer_combine: (into: []mut limbs.limb, plus: []limbs.limb, times: u64,
+                     minus: []limbs.limb, by: u64) -> none =
         limbs.clear(into)
-        into[lenof plus] = multiply_words(into[0..<lenof plus], plus, u32(times))
-        borrow: u32 = subtract_multiply_words(into[0..<lenof minus], minus,
-                                              u32(by))
+        into[lenof plus] = limbs.multiply_limb(into[0..<lenof plus], plus,
+                                               limbs.limb(times))
+        borrow: limbs.limb = limbs.subtract_multiply_limb(into[0..<lenof minus],
+                                                          minus, limbs.limb(by))
         if borrow <> 0 then
             span: usize = lenof minus
             owed := limbs.subtract_limb(into[span..<lenof into],
@@ -368,7 +253,7 @@ else
         absolute(second)
         if compare(first, second) == cmp.less then exchange(first, second) end if
         while second.length > 0 do
-            if first.length <= 2 then
+            if first.length * usize(limbs.limb_bits) <= 64 then
                 --  Both fit a machine word: Euclid's algorithm on it.
                 mut x: u64 = word_of(first)
                 mut y: u64 = word_of(second)
@@ -518,14 +403,15 @@ fixed if compiler.os == freestanding then
         try division_power(into, memory, base, exponent, modulus)
     end power_modulo
 else
-    --  -1/m modulo 2^32 for an odd limb m, by Newton's iteration, each step
-    --  doubling the bits that are right; m itself is right to three.
-    negated_inverse: (low: u32) -> (inverse: u32) =
-        mut x: u32 = low
-        x = x *% (2 -% low *% x)
-        x = x *% (2 -% low *% x)
-        x = x *% (2 -% low *% x)
-        x = x *% (2 -% low *% x)
+    --  -1/m modulo a limb's base for an odd limb m, by Newton's iteration,
+    --  each step doubling the bits that are right; m itself is right to
+    --  three, so five steps make 96.
+    negated_inverse: (low: limbs.limb) -> (inverse: limbs.limb) =
+        mut x: limbs.limb = low
+        for step in usize(0)..<5 do
+            _ = step
+            x = x *% (2 -% low *% x)
+        end for
         inverse = 0 -% x
     end negated_inverse
 
@@ -533,14 +419,14 @@ else
     --  and odd, `wide` below the modulus times B^n: Montgomery's reduction,
     --  a row of the modulus per limb, each row's carry kept in the limb the
     --  row cleared and added once at the end.
-    montgomery_reduce: (into: []mut u32, modulus: []u32, inverse: u32,
-                        wide: []mut u32) -> none =
+    montgomery_reduce: (into: []mut limbs.limb, modulus: []limbs.limb, inverse: limbs.limb,
+                        wide: []mut limbs.limb) -> none =
         n: usize = lenof modulus
         for at in usize(0)..<n do
-            factor: u32 = wide[at] *% inverse
+            factor: limbs.limb = wide[at] *% inverse
             wide[at] = limbs.add_multiply_limb(wide[at..<at + n], modulus, factor)
         end for
-        carry: u32 = limbs.add(into[0..<n], wide[n..<2 * n], wide[0..<n])
+        carry: limbs.limb = limbs.add(into[0..<n], wide[n..<2 * n], wide[0..<n])
         if carry <> 0 or limbs.compare(into[0..<n], modulus) <> cmp.less then
             borrow := limbs.subtract(into[0..<n], into[0..<n], modulus)
             _ = borrow
@@ -550,9 +436,9 @@ else
     --  `into[0..<n]` = left times right over B^n modulo `modulus`, every
     --  operand below it.  `wide` is 2n limbs, `scratch` the product's.
     --  `into` may be either operand.
-    montgomery_multiply: (into: []mut u32, left: []u32, right: []u32,
-                          modulus: []u32, inverse: u32, wide: []mut u32,
-                          scratch: []mut u32) -> none =
+    montgomery_multiply: (into: []mut limbs.limb, left: []limbs.limb, right: []limbs.limb,
+                          modulus: []limbs.limb, inverse: limbs.limb, wide: []mut limbs.limb,
+                          scratch: []mut limbs.limb) -> none =
         n: usize = lenof modulus
         limbs.multiply(wide[0..<2 * n], left, right, scratch)
         montgomery_reduce(into, modulus, inverse, wide)
@@ -561,7 +447,7 @@ else
     --  `into[0..<2n]` = `value` squared, `value` n limbs, n at least two:
     --  each product of two different limbs once, doubled, and the squares of
     --  the limbs added along the diagonal.
-    square_schoolbook: (into: []mut u32, value: []u32) -> none =
+    square_schoolbook: (into: []mut limbs.limb, value: []limbs.limb) -> none =
         n: usize = lenof value
         limbs.clear(into[0..<2 * n])
         for at in usize(0)..<n - 1 do
@@ -570,16 +456,23 @@ else
         end for
         out := limbs.shift_left(into[0..<2 * n], into[0..<2 * n], 1)
         _ = out
-        mut carry: u64 = 0
+        mut carry: limbs.limb = 0
         unchecked begin
-            --  Every index is below 2n; a square and two limbs fit a `u64`.
+            --  Every index is below 2n.  A square and two limbs fit two
+            --  limbs, so each of the two sums carries at most one.
             for at in usize(0)..<n do
-                square: u64 = u64(value[at]) * u64(value[at])
-                low: u64 = u64(into[2 * at]) + (square & 0xffffffff) + carry
-                into[2 * at] = u32(low & 0xffffffff)
-                high: u64 = u64(into[2 * at + 1]) + (square >> 32) + (low >> 32)
-                into[2 * at + 1] = u32(high & 0xffffffff)
-                carry = high >> 32
+                (high: upper, low: lower) := bits.multiply_wide(value[at], value[at])
+                have: limbs.limb = into[2 * at]
+                part: limbs.limb = have +% lower
+                low: limbs.limb = part +% carry
+                mut over: limbs.limb = upper
+                if part < have then over = over +% 1 end if
+                if low < part then over = over +% 1 end if
+                top: limbs.limb = into[2 * at + 1]
+                high: limbs.limb = top +% over
+                into[2 * at] = low
+                into[2 * at + 1] = high
+                carry = if high < top then 1 else 0 end if
             end for
         end unchecked
     end square_schoolbook
@@ -587,8 +480,8 @@ else
     --  `montgomery_multiply` of `value` by itself, squaring by rows below
     --  the length, 48 limbs, at which core/big/limbs starts Karatsuba's
     --  method, and by that method from it.
-    montgomery_square: (into: []mut u32, value: []u32, modulus: []u32,
-                        inverse: u32, wide: []mut u32, scratch: []mut u32)
+    montgomery_square: (into: []mut limbs.limb, value: []limbs.limb, modulus: []limbs.limb,
+                        inverse: limbs.limb, wide: []mut limbs.limb, scratch: []mut limbs.limb)
                        -> none =
         n: usize = lenof modulus
         if n >= 48 then
@@ -625,13 +518,13 @@ else
         mut work := new()
         defer release(work, memory)
         try reserve(work, memory, (entries + 3) * n + 1 + extra)
-        table: []mut u32 = work.limbs[0..<entries * n]
+        table: []mut limbs.limb = work.limbs[0..<entries * n]
         past: usize = entries * n
-        acc: []mut u32 = work.limbs[past..<past + n]
-        wide: []mut u32 = work.limbs[past + n + 1..<past + 3 * n + 1]
-        scratch: []mut u32 = work.limbs[past + 3 * n + 1..<past + 3 * n + 1 + extra]
-        m: []u32 = magnitude(modulus)
-        inverse: u32 = negated_inverse(m[0])
+        acc: []mut limbs.limb = work.limbs[past..<past + n]
+        wide: []mut limbs.limb = work.limbs[past + n + 1..<past + 3 * n + 1]
+        scratch: []mut limbs.limb = work.limbs[past + 3 * n + 1..<past + 3 * n + 1 + extra]
+        m: []limbs.limb = magnitude(modulus)
+        inverse: limbs.limb = negated_inverse(m[0])
         --  The base in Montgomery's form, times B^n modulo the modulus.
         limbs.clear(work.limbs[0..<past + 3 * n + 1])
         limbs.copy(wide[n..<2 * n], magnitude(reduced))
@@ -709,40 +602,13 @@ else
         end if
     end power_modulo
 
-    --  A product by one limb, `multiply_limb` over the long operand, a
-    --  word at a time from `words_from` limbs on x86-64 and arm64.
-    fixed if compiler.arch == x86_64 or compiler.arch == arm64 then
-        --  The length from which `multiply_row` takes a word at a time:
-        --  the word loop was as quick as the limb kernel at 32 limbs on an
-        --  EPYC and a Cortex-X925, and 9 and 22 per cent quicker at 64.
-        words_from: usize = 64
-
-        --  `limbs.multiply_limb`, a word at a time over a value of
-        --  `words_from` limbs or more, as a product by one limb over a long
-        --  number is (D5270).
-        multiply_row: (into: []mut u32, value: []u32, factor: u32)
-                      -> (high: u32) =
-            if lenof value >= words_from then
-                high = multiply_words(into, value, factor)
-            else
-                high = limbs.multiply_limb(into, value, factor)
-            end if
-        end multiply_row
-    else
-        multiply_row: (into: []mut u32, value: []u32, factor: u32)
-                      -> (high: u32) =
-            high = limbs.multiply_limb(into, value, factor)
-        end multiply_row
-    end if
-
     --  `into` = `left` times `right`, one of which is a single limb, in one
-    --  pass as big.ldn's firmware routine, a long value a word at a time
-    --  where the target has a word path (D5270).
+    --  pass, as big.ldn's firmware routine.
     multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
                        memory: provider, left: integer, right: integer)
                       -> none ! mem.out_of_memory =
         long_is_left: bool = right.length == 1
-        factor: u32 = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
         count: usize = if long_is_left then left.length else right.length end if
         negative: bool = left.negative <> right.negative
         in_place: bool = if long_is_left then shares(into, left)
@@ -750,10 +616,10 @@ else
         try reserve(into, memory, count + 1)
         --  A resize keeps the limbs, so in place the long operand is `into`'s
         --  own wherever its block now is.
-        long: []u32 = if in_place then into.limbs[0..<count]
+        long: []limbs.limb = if in_place then into.limbs[0..<count]
                       elsif long_is_left then magnitude(left)
                       else magnitude(right) end if
-        into.limbs[count] = multiply_row(into.limbs[0..<count], long, factor)
+        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
         settle(into, count + 1, negative)
     end multiply_by_limb
 end if
