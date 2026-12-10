@@ -3461,7 +3461,7 @@ routine, which made emission quadratic.
 
 ### R16.75 — x86-64's AVX forms write their own destination
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 At `x86-64-v3` the backend still selects a float operation as SSE's
@@ -3485,6 +3485,23 @@ only one. Size S.
 Exit evidence: mandelbrot's, n-body's and spectral-norm's x86-64
 instructions at `x86-64-v3` against the base; the x86-64 size baselines
 re-recorded smaller; no other combination over its own.
+
+Done: D5397. Emission holds a copy of one whole XMM register into another
+at a level with AVX until the next instruction is known, and writes an
+operation that merges into the copy's destination in its VEX form with the
+copy's source as its first source, the copy dropped; anything else, a
+label, directive, datum or assembly block's text included, writes the copy
+first. Counted under QEMU on the fixtures' own arguments at `x86-64-v3`
+`speed`, against the base: mandelbrot 20,650,349 to 14,686,608
+instructions (−28.9%), n-body 790,535 to 705,525 (−10.8%), spectral-norm
+8,914,480 to 8,514,480 (−4.5%), `complex-multiply-f64` 211,174 to 209,760;
+at `x86-64-v1` every one of them unchanged. Not timed again: the planning
+round's EPYC Milan runs already found the copies cost no time there.
+`x86 opt/AVX forms write their own destination` pins it, and `x86
+opt/float registers` finds its whole-register copies at the baseline,
+since the default level has none left there. No register row settled or
+filed; the activations matched none. The x86-64 size baselines shrink at
+`x86-64-v3` and above, recorded from the batch's gate.
 
 ### R16.76 — RV64's text compacted as RV32's is
 
