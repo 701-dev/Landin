@@ -3476,9 +3476,11 @@ n-body, 7.8% on `complex-multiply-f64` and 4.5% on spectral-norm (the
 planning round of 2026-12-10, on main `b097f4094`). It is also why
 `x86-64-v3` and `x86-64-v1` retire the same instructions on nine of the
 ten Benchmarks Game programs. Zen 2 removes most register moves at
-rename, so cycles moved about 1% there; the gain is in instructions and
-the front end. `x86-64-v1` keeps the two-operand form, its only one.
-Size S.
+rename, so cycles moved about 1% there, and on a rented CCX33's EPYC
+Milan mandelbrot and n-body took the same time with and without the copies
+(0.1% and 0.4%, five interleaved rounds): the gain is in instructions,
+code size and the front end. `x86-64-v1` keeps the two-operand form, its
+only one. Size S.
 
 Exit evidence: mandelbrot's, n-body's and spectral-norm's x86-64
 instructions at `x86-64-v3` against the base; the x86-64 size baselines
@@ -3638,8 +3640,9 @@ loop where control falls through to it; fasta's and n-body's loops have
 the same padding. With the rare path out of line and the alignment
 before the loop, on top of R16.75's forms, spectral-norm retires 14.3%
 fewer instructions (721 M against 841 M; the alignment alone is 4.5% of
-the base). The step stays bound by the divider, so cycles do not move
-there; R16.89 takes that. Taken after R16.75. Size S.
+the base). The step stays bound by the divider, so its time on a CCX33
+did not move (1.7% more, within the runs' spread); R16.89 takes that.
+Taken after R16.75. Size S.
 
 Exit evidence: spectral-norm's, fasta's and n-body's x86-64 instructions
 against the base; no other combination over its own.
@@ -3660,6 +3663,11 @@ refine retires 6.0% to 12.6% fewer instructions over twenty compiles at
 5.4% to 6.2%. Suppressing `Container_Checks` too gives 13.4% on average,
 and drops the containers' own range message; the index check inside
 `Element` stays either way. Every emitted assembly file was identical.
+Timed on a rented CCX33, seven interleaved rounds, the compile's
+processor time fell more than its instructions, the counts being atomic:
+regex-redux 1.60 to 1.31 s, `measure-library-linalg` 2.84 to 2.23 s,
+`measure-library-text` 2.48 to 2.02 s, pidigits 16% and fasta 11% less;
+`Container_Checks` suppressed as well took no further time off.
 Debug builds keep every check, so the lanes and the build-modes comparison
 still detect tampering. Whether a release refine gives that detection up
 is the maintainer's. The item records the switch in `TOOLCHAIN.md`'s
@@ -3812,8 +3820,11 @@ spectral-norm's step is bound by the scalar divider, one `vdivsd` an
 element, where C's compiler divides four at once. Four steps' divisions
 made one `vdivpd`, the sum still added in source order and the bits
 unchanged, retire 27.2% fewer instructions than the base and 11.1% fewer
-than R16.81's layout. The cycles could not be shown on the shared host
-and are timed on the rented machine below. This is straight-line
+than R16.81's layout, and took 27.6% less time on a rented CCX33 (1.026 s
+against 1.418 s at 5,500, five interleaved rounds). The same image with
+the integer-to-float conversion still writing into the register the last
+division wrote, a false dependency the base has too, took 78% more time,
+so the item clears the conversion's destination first. This is straight-line
 vectorization of independent operations within a loop's unrolled steps,
 beside R16.71's counted loops (`Landin.IR.Loop_Vectors`). Taken after
 R16.81. Size M-L.
@@ -3821,6 +3832,33 @@ R16.81. Size M-L.
 Exit evidence: spectral-norm's x86-64 instructions and its time on a
 rented CCX33 against the base; results bit for bit; no other combination
 over its own.
+
+### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
+
+Status: planned
+Depends on: R16.10
+
+At `speed` x86-64 unrolls a copy of known length only up to 64 bytes
+(`Speed_Transfer`) and copies anything longer with `rep movsb`, whose
+start-up costs tens of cycles and which waits on the stores that just made
+its source. `numeric/geometry`'s 72- and 128-byte matrices, the methods
+part's records and the by-value parameters copied at a routine's entry
+pay it. With fixed copies up to 256 bytes unrolled into moves, retiring
+1.4% to 1.8% more instructions, `library-methods` took 10.8% less time
+and `library-linalg` 7.5% less on a rented CCX33's EPYC Milan, which has
+the fast short `rep movsb`, five interleaved rounds, outputs identical.
+regex-redux's `dfa_forward` copies a 328-byte and an 80-byte parameter at
+its entry, about 8% of its cycles by profile, which the item measures
+with its bound. The x86-64 size baselines grow; the item states the bound
+it takes and why. Copying each piece no wider than the stores that made
+it (`SR-3432`) halved `geometry-rotate-f32`'s time but made
+`library-linalg` 3% slower when applied to every copy, and is not taken
+here. Taken after R16.75. Size S.
+
+Exit evidence: `library-methods`' and `library-linalg`'s time on a
+rented CCX33 against the base, and regex-redux's; the x86-64 size
+baselines re-recorded with the growth stated; no other combination over
+its own.
 
 ### The continuous items
 
@@ -3843,18 +3881,19 @@ one item a backend at a time, RISC-V and Cortex-M from R16.54, x86-64
 from R16.59, arm64 from R16.60 and the inliner from R16.61; an item
 whose text says it is taken after another waits for that one.
 
-R16.75 to R16.89 are the round planned on 2026-12-10 from measurements
+R16.75 to R16.90 are the round planned on 2026-12-10 from measurements
 of main at `b097f4094`, every candidate of the register, of the round of
 2026-12-05's leftovers and of a fresh profile of every backend and of
 refine's own compile measured again; ranked by measured gain against
-effort: R16.75, R16.76, R16.77, R16.82, R16.81, R16.78, R16.79, R16.80,
-R16.86, R16.84, R16.87, R16.83, R16.88, R16.85, R16.89. R16.82, R16.87
-and R16.88 start with the maintainer's answer to their question. Items on
+effort: R16.82, R16.76, R16.90, R16.77, R16.75, R16.89, R16.78, R16.79,
+R16.80, R16.81, R16.86, R16.84, R16.87, R16.83, R16.88, R16.85; where
+only time could show a gain, it was timed on a rented CCX33. R16.82,
+R16.87 and R16.88 start with the maintainer's answer to their question. Items on
 different files run side by side: R16.77 (the firmware runtime), R16.82
 (the release build's configuration), R16.88 (loading and syntax), R16.83
 (`Landin.IR.Hoisting`) and R16.78 (the simplification and a pass after
 inlining), beside one item a backend at a time, x86-64 from R16.75 then
-R16.81 and R16.89, RISC-V from R16.76 then R16.79, Cortex-M R16.80, and
+R16.90, R16.81 and R16.89, RISC-V from R16.76 then R16.79, Cortex-M R16.80, and
 arm64 R16.84; R16.85 and R16.86 touch two backends each and wait for
 the items before them on both, and R16.87 waits for R16.78.
 
@@ -10047,6 +10086,30 @@ of each kind, `pool-allocate-free` lower than its baseline, the pool's
 fixtures and documentation stating its order; no other workload over its
 own.
 
+### R22.110 — `core/map`'s buckets in 16 bytes
+
+Status: planned
+Depends on: R22.80
+
+Starts with Q-1046. A `core/map` bucket is 32 bytes, its state, the dense
+index and two links of the insertion-order walk, so 100,000 keys take
+262,144 buckets and 8 MiB, against khash's 12 bytes a bucket. With the
+index and links as `u32`, a bucket is 16 bytes: the same instructions,
+38% fewer last-level cache misses on `map-remove-u64`, and on a rented
+CCX33, five interleaved rounds, `map-remove-u64` 24.6% and `map-count-u64`
+20.1% less time beyond R22.108's rebuild (28.4% and 24.2% from the base).
+`map-lookup-u64` did not move beyond its spread. A map then holds at most
+2^32 entries on a 64-bit host, a limit the module does not have today. A
+layout after CPython's compact dictionary, indices into the dense arrays
+and no links, would go further and was not prototyped. Taken after R22.108,
+which changes the same file. Size M.
+
+Exit evidence: the answer to Q-1046; by `library_costs.py` on one machine
+of each kind, the map operations lower than their baselines, k-nucleotide
+timed; the stated limit refused as the module says; every firmware image
+that reaches `core/map` the same size or within its limit; no other
+workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
@@ -10059,13 +10122,14 @@ blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
 
-R22.103 to R22.109 are the round planned on 2026-12-10 from
+R22.103 to R22.110 are the round planned on 2026-12-10 from
 `library-costs.md` as R22.100 ranked it on 2026-12-09, every operation
 above about three times its reference that no item held measured again
 on main at `b097f4094`, each remedy a prototype that kept its results.
 By measured gain against effort it ranks R22.105, R22.106, R22.104,
-R22.103, R22.108, R22.109 and R22.107. Each touches its own modules, so
-all may run side by side; R22.109 starts with its question. Together
+R22.103, R22.108, R22.109, R22.110 and R22.107. Each touches its own
+modules, so all may run side by side but R22.110, which follows R22.108
+in `core/map`; R22.109 and R22.110 start with their questions. Together
 their prototypes took `library-data`'s instructions 11.2% lower,
 `library-text`'s 8.5% and `library-numbers`' 8.3%, and the methods
 part's mean an estimated 3.53 to 2.9 times its references on x86-64.

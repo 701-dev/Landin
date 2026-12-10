@@ -79,6 +79,7 @@ Open:
 | [Q-1043 — May a `speed` build drop a named local's stores that nothing reads?](questions/Q-1043.md) | R16.87 waits; the stores stay. | R16.87 alone. |
 | [Q-1044 — May a compile skip the library files written for another system?](questions/Q-1044.md) | R16.88 waits; every file is compiled. | R16.88 alone. |
 | [Q-1045 — May `core/pool` reuse the most recently freed slot rather than the lowest?](questions/Q-1045.md) | R22.109 waits; the promise and the heap stay. | R22.109 alone. |
+| [Q-1046 — May `core/map` hold at most 2^32 entries, so that its buckets take 16 bytes?](questions/Q-1046.md) | R22.110 waits; the bucket stays 32 bytes. | R22.110 alone. |
 
 Answered:
 
