@@ -330,8 +330,9 @@ public contains: (source: utf8, sought: utf8) -> (yes: bool) =
 end contains
 
 --  The first index of a byte of `bytes` equal to `value`, or the
---  length: `first_match`'s search for one byte, `find_byte_from`'s loop,
---  kept in that form because the compiler searches it by vectors.
+--  length: `first_match`'s search for one byte on hosted targets,
+--  `find_byte_from`'s loop, kept in that form because the compiler
+--  searches it by vectors.
 scan_byte: (bytes: []u8, value: u8) -> (found: usize) =
     mut index: usize = 0
     while index < lenof bytes do
@@ -344,21 +345,15 @@ scan_byte: (bytes: []u8, value: u8) -> (found: usize) =
     found = lenof bytes
 end scan_byte
 
---  Where `sought_bytes`, nonempty and no longer than `source_bytes`, first
---  occurs there, or the length of `source_bytes` when it does not occur:
---  `contains`'s Two-Way search, which every `find` shares.  One sought
---  byte is searched for by `scan_byte`.  Otherwise a set of the sought
---  bytes, 256 bits, lets a start whose last sought position holds a byte
---  outside it move on by the sought length while no partial match is
---  remembered: no match can cover that byte, and the search stays linear.
-first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
+--  Two-Way's critical factorization of `sought_bytes`, nonempty: where
+--  it is cut, a period of the right half, and whether that period is one
+--  of the whole sought value; when it is not, `period` is the shift the
+--  search takes instead.
+critical_split: (sought_bytes: []u8)
+                -> (cut: usize, period: usize, periodic: bool) =
     sought_length: usize = lenof sought_bytes
-    if sought_length == 1 then
-        found = scan_byte(source_bytes, sought_bytes[0])
-        return
-    end if
-    mut cut: usize = 0
-    mut period: usize = 1
+    cut = 0
+    period = 1
     mut pass: usize = 0
     while pass < 2 do
         mut maximum: usize = 0
@@ -399,7 +394,7 @@ first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
 
     --  A period of the right half is a period of the whole sought value
     --  precisely when the left half agrees with its shifted copy.
-    mut periodic: bool = cut <= sought_length - period
+    periodic = cut <= sought_length - period
     mut offset: usize = 0
     while periodic and offset < cut do
         if sought_bytes[offset] <> sought_bytes[offset + period] then
@@ -414,58 +409,119 @@ first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
             period = sought_length - cut + 1
         end if
     end if
+end critical_split
 
-    mut present: [4]u64 = zeroed
-    mut each: usize = 0
-    while each < sought_length do
-        byte: u8 = sought_bytes[each]
-        present[usize(byte >> 6)] = present[usize(byte >> 6)]
-                                    | (u64(1) << u64(byte & 63))
-        inc each
-    end while
-    mut start: usize = 0
-    mut memory: usize = 0
-    last: usize = lenof source_bytes - sought_length
-    while start <= last do
-        if memory == 0 then
-            probe: u8 = source_bytes[start + sought_length - 1]
-            if present[usize(probe >> 6)] & (u64(1) << u64(probe & 63)) == 0
-            then
-                start += sought_length
-                continue
+--  Where `sought_bytes`, nonempty and no longer than `source_bytes`, first
+--  occurs there, or the length of `source_bytes` when it does not occur:
+--  `contains`'s Two-Way search, which every `find` shares.  Hosted targets
+--  add to it (D5497): one sought byte is searched for by `scan_byte`, and
+--  a set of the sought bytes, 256 bits, lets a start whose last sought
+--  position holds a byte outside it move on by the sought length while no
+--  partial match is remembered, since no match can cover that byte, so the
+--  search stays linear.  Firmware searches by Two-Way alone, whose code
+--  fits RV32's 32 KiB at `none/off` where the additions did not.
+fixed if compiler.os == freestanding then
+    first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
+        sought_length: usize = lenof sought_bytes
+        split := critical_split(sought_bytes)
+        cut: usize = split.cut
+        period: usize = split.period
+        periodic: bool = split.periodic
+        mut start: usize = 0
+        mut memory: usize = 0
+        last: usize = lenof source_bytes - sought_length
+        while start <= last do
+            mut index: usize = cut
+            if periodic and memory > index then
+                index = memory
             end if
-        end if
-        mut index: usize = cut
-        if periodic and memory > index then
-            index = memory
-        end if
-        while index < sought_length
-          and sought_bytes[index] == source_bytes[start + index]
-        do
-            inc index
-        end while
-        if index < sought_length then
-            start += index - cut + 1
-            memory = 0
-        else
-            index = memory
-            while index < cut
+            while index < sought_length
               and sought_bytes[index] == source_bytes[start + index]
             do
                 inc index
             end while
-            if index >= cut then
-                found = start
-                return
+            if index < sought_length then
+                start += index - cut + 1
+                memory = 0
+            else
+                index = memory
+                while index < cut
+                  and sought_bytes[index] == source_bytes[start + index]
+                do
+                    inc index
+                end while
+                if index >= cut then
+                    found = start
+                    return
+                end if
+                start += period
+                if periodic then
+                    memory = sought_length - period
+                end if
             end if
-            start += period
-            if periodic then
-                memory = sought_length - period
-            end if
+        end while
+        found = lenof source_bytes
+    end first_match
+else
+    first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
+        sought_length: usize = lenof sought_bytes
+        if sought_length == 1 then
+            found = scan_byte(source_bytes, sought_bytes[0])
+            return
         end if
-    end while
-    found = lenof source_bytes
-end first_match
+        split := critical_split(sought_bytes)
+        cut: usize = split.cut
+        period: usize = split.period
+        periodic: bool = split.periodic
+        mut present: [4]u64 = zeroed
+        for byte in sought_bytes do
+            present[usize(byte >> 6)] = present[usize(byte >> 6)]
+                                        | (u64(1) << u64(byte & 63))
+        end for
+        mut start: usize = 0
+        mut memory: usize = 0
+        last: usize = lenof source_bytes - sought_length
+        while start <= last do
+            if memory == 0 then
+                probe: u8 = source_bytes[start + sought_length - 1]
+                bit: u64 = u64(1) << u64(probe & 63)
+                if present[usize(probe >> 6)] & bit == 0 then
+                    start += sought_length
+                    continue
+                end if
+            end if
+            mut index: usize = cut
+            if periodic and memory > index then
+                index = memory
+            end if
+            while index < sought_length
+              and sought_bytes[index] == source_bytes[start + index]
+            do
+                inc index
+            end while
+            if index < sought_length then
+                start += index - cut + 1
+                memory = 0
+            else
+                index = memory
+                while index < cut
+                  and sought_bytes[index] == source_bytes[start + index]
+                do
+                    inc index
+                end while
+                if index >= cut then
+                    found = start
+                    return
+                end if
+                start += period
+                if periodic then
+                    memory = sought_length - period
+                end if
+            end if
+        end while
+        found = lenof source_bytes
+    end first_match
+end if
 
 --  Positions over `utf8` step a whole scalar at a time.  The byte cursors
 --  above, `first`, `at_end` and `next`, take bytes and step one byte; these

@@ -10364,9 +10364,11 @@ compiled patterns D3256 declined (D5501). Under QEMU every operation of the text
 the start's output at both sizes, and `library-text`'s `all 1` took 4.0%
 fewer instructions. The median operation took 0.988 and 0.997 of its
 start's time; `text-parse-f64`, whose instructions did not change, took
-1.039 on x86-64. Every firmware image that reaches the changed modules is
-within its limit (`firmware_limits.py --base=53d2bb281`), the search's set
-on every target. New cases: `runtime/core-text-find` passes starts over
+1.039 on x86-64. The search's additions and the ASCII runs are hosted only: batch 30's
+gate found `runtime/core-text-parts` and `runtime/unicode-case-scalars`
+852 and 660 bytes past RV32's 32 KiB at `none/off`, where they record no
+limit, which `firmware_limits.py --base` had not built, selecting only
+fixtures that record a limit or whose own sources changed (`SR-2746`). New cases: `runtime/core-text-find` passes starts over
 whole, `runtime/unicode-text-contracts` lowers and folds runs past 64
 bytes, and `runtime/encoding-utf16` converts into units as many as the
 source's bytes and exactly as many as it needs. The ranked list
