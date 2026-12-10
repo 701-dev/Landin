@@ -28835,7 +28835,8 @@ with kept jobs is its members' exit evidence.
 FreeBSD guest's time limit the same tree then passed, a fixture near the
 emulated lane's limit. A kept job's evidence is a run of the same
 workflow, tool pins and every input its lanes declare, as far as those
-declarations are complete, which the replay checks.
+declarations are complete, which the replay checks, and for the scripts a
+job runs D5657's test.
 
 **The alternatives:** a selected gate with a daily complete gate, retired
 by D4258; keeping by a lane rather than by a job, which a job-level `if`
@@ -28874,6 +28875,39 @@ which a new directory would silently leave out of every lane.
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s
 `KeptWorkflow.test_citations_leave_the_library` and
 `Keep.test_the_corpus_leaves_out_what_it_excepts`.
+
+### D5657 — A keepable job's lanes name every script it runs
+
+**The tour said** nothing. D4318 keeps a job when no path its lanes'
+inputs name changed, which is sound only as far as those inputs are
+complete. They were not: `scripts/test.sh`, which runs the compiler shards
+and seven other jobs, was in none of their inputs, nor were
+`scripts/noise.py` and `scripts/nix_tools.py`, which the workflow's own
+actions run, nor 19 other scripts, so a fix push changing only one of them
+kept the earlier pass of every job running it, and main reused that pass.
+
+**Chosen:** the scripts the workflow's actions run join `@workflow`,
+`scripts/test.sh` joins `@test-program`, and each lane names the other
+scripts its job runs. A test holds every keepable job to it: each tracked
+`.py` or `.sh` file the job's steps, the actions it uses and the workflow
+it calls name, and each Python module one of those imports or loads by a
+literal name beside it, must be reached by the inputs of the job's lanes
+or of a job it needs, whose rerun takes the job with it.
+
+**The reason:** a declaration kept by hand drifts as scripts are added;
+the workflow already names what each job runs, so the test reads it there.
+
+**The alternatives:** following what a shell script names, which mostly
+reaches prose and usage text and would have put the whole Cortex-M
+environment in the compiler shards' inputs, while what `test.sh` and its
+peers run is in `@build-scripts`; and having `keep` read the workflow
+itself, which would hide the inputs from `item.py batch route` and local
+selection, which read the same table.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`KeptWorkflow.test_every_script_a_job_runs_reaches_its_lanes`,
+`test_the_scripts_a_job_runs_are_found` and
+`test_a_fix_changing_only_a_script_a_job_runs_runs_that_job`.
 
 ### D4338 — The version is written only where a declaration stays explanatory
 

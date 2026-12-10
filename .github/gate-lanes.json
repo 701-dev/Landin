@@ -151,7 +151,9 @@
    ".github/workflows/gate.yml",
    ".github/actions/**",
    "flake.nix",
-   "flake.lock"
+   "flake.lock",
+   "scripts/nix_tools.py",
+   "scripts/noise.py"
   ],
   "determinism-workflow": [
    ".github/workflows/determinism.yml"
@@ -308,7 +310,8 @@
    "@corpus",
    "@prose-read",
    "@citations",
-   "compiler/tests/**"
+   "compiler/tests/**",
+   "scripts/test.sh"
   ]
  },
  "lanes": {
@@ -987,6 +990,9 @@
     "@install-scripts",
     "examples.md",
     "compiler/tests/fixtures/runtime/**",
+    "scripts/gate_history.py",
+    "scripts/gate_inputs.py",
+    "scripts/release.py",
     "@workflow"
    ],
    "note": "Packaged release compiler used from outside the checkout on stock Ubuntu, plus the user container image.",
@@ -1019,6 +1025,7 @@
     "@toolchain",
     "@library",
     "@emit-manifest",
+    "scripts/library_roots.py",
     "@workflow"
    ],
    "note": "emit_manifest.py modes --shard=I/11: debug and release compilers must emit identical bytes for positive+runtime+Cortex-M corpora at the standard profiles.",
@@ -1042,6 +1049,10 @@
     "bindings/**",
     "compiler/tests/fixtures/abi/**",
     "@packages",
+    "scripts/clang_version.sh",
+    "scripts/download.py",
+    "scripts/fetch_inputs.py",
+    "scripts/lane_refine.py",
     "@workflow"
    ],
    "note": "refine bindings against the pinned Clang with the debug compiler; regenerates the committed fixture byte for byte.",
@@ -1208,6 +1219,7 @@
     "environments/pins.sh",
     "environments/cortex-m/setup.py",
     "environments/cortex-m/tools.lock.json",
+    "scripts/lane_refine.py",
     "@workflow"
    ],
    "note": "Code size of every measured workload at every level/profile for Linux, RV64, Windows and firmware targets, linked by nix-pinned linkers, held to the base commit's baselines; plus RV64 instruction counts.",
@@ -1300,6 +1312,8 @@
     "@firmware-env",
     "@toolchain",
     "@packages",
+    "scripts/cortex_debug.py",
+    "scripts/measure.py",
     "@workflow"
    ],
    "note": "Xtensa esp32: native controls (shard 1) and one third of the complete freestanding corpus under Espressif's QEMU. Compiles runtime/abi fixtures and hand-written control programs.",
@@ -1447,6 +1461,8 @@
     "@toolchain",
     "@darwin-env",
     "scripts/verifier_resources.py",
+    "scripts/lane_refine.py",
+    "scripts/scaling.py",
     "@workflow"
    ],
    "note": "test.sh --host --target=linux-x86-64 --shard=I/4 on a Mac with the debug compiler, plus closures, publication/cancellation and server sessions.",
@@ -1478,6 +1494,7 @@
     "@debug-scripts",
     "@measure",
     "scripts/verifier_resources.py",
+    "scripts/scaling.py",
     "@workflow"
    ],
    "note": "Release-compiler host suite on a Mac (2 shards), Darwin sizes vs baselines, installed toolchain, install script, LLDB sessions and DAP over lldb-dap.",
@@ -1509,6 +1526,15 @@
     "@toolchain",
     "@darwin-env",
     "scripts/tests/test_darwin_assembly.py",
+    "scripts/emit_manifest.py",
+    "scripts/environment_key.py",
+    "scripts/firmware_limits.py",
+    "scripts/lane_refine.py",
+    "scripts/library_roots.py",
+    "scripts/local_selection.py",
+    "scripts/measure.py",
+    "scripts/measure_count.py",
+    "scripts/script_tests.py",
     "@workflow"
    ],
    "note": "Native execution of the shared runtime/abi corpus (check.py --parity), source verdicts for positives and negatives (diagnostics.py) and bindings archives. Runs runtime, negative and abi fixtures.",
@@ -1564,6 +1590,8 @@
    "inputs": [
     "@test-program",
     "scripts/verifier_resources.py",
+    "scripts/lane_refine.py",
+    "scripts/scaling.py",
     "@workflow"
    ],
    "note": "arm64 debug compiler: verifier observations, default target, determinism closures, publication/cancellation, server sessions.",
@@ -1606,6 +1634,8 @@
    "inputs": [
     "@test-program",
     "scripts/verifier_resources.py",
+    "scripts/lane_refine.py",
+    "scripts/scaling.py",
     "@workflow"
    ],
    "note": "Full test.sh corpus on arm64 with the release compiler.",
@@ -1628,6 +1658,10 @@
     "@packages",
     "compiler/tests/linux-arm64/**",
     "bindings/**",
+    "scripts/clang_version.sh",
+    "scripts/gate_history.py",
+    "scripts/gate_inputs.py",
+    "scripts/release.py",
     "@workflow"
    ],
    "note": "arm64 release: default target/server, installed toolchain, install script, static archive on Alpine, user image, GDB and DAP sessions, AAPCS64 bindings against pinned Clang.",
@@ -1657,6 +1691,7 @@
     "@freebsd-env",
     "@toolchain",
     "@packages",
+    "scripts/clang_version.sh",
     "@workflow"
    ],
    "note": "Linux-built FreeBSD x86-64 runtime corpus emitted, booted and executed in a QEMU guest.",
@@ -1914,6 +1949,7 @@
     "compiler/tests/windows/**",
     "scripts/tests/test_cli_native.py",
     "@debug-scripts",
+    "scripts/clang_version.sh",
     "@workflow"
    ],
    "note": "Linux release compiler emits the Windows x86-64 runtime/abi/Microsoft-link/debugger bundles; NativeWindowsLink unit tests.",
@@ -2020,6 +2056,7 @@
     "compiler/tests/windows/**",
     "scripts/tests/test_cli_native.py",
     "@debug-scripts",
+    "scripts/clang_version.sh",
     "@workflow"
    ],
    "note": "As windows-emit for windows-arm64 (llvm-mingw arm64 import libraries).",
@@ -2124,6 +2161,7 @@
     "compiler/tests/rv64/**",
     "@debug-scripts",
     "@packages",
+    "scripts/level_refusal.py",
     "@workflow"
    ],
    "note": "test.sh --target=linux-rv64 --runner=qemu-riscv64 --shard=I/2 under the pinned QEMU user emulation; shard 1 also RV64 GDB and DAP sessions.",
@@ -2156,6 +2194,9 @@
     "@library",
     "@emit-manifest",
     "@determinism-workflow",
+    "compiler/tests/test_determinism.py",
+    "scripts/lane_refine.py",
+    "scripts/library_roots.py",
     "@workflow"
    ],
    "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Every run of the software lanes and every event that runs the boards (D4178); read by agree and by the selection's emission lanes. On a boards-only event each leg builds its own compiler.",

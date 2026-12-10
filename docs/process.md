@@ -1433,7 +1433,8 @@ run's figures.
 Jobs kept across a fix push (D4318): on a push to a branch other
 than `main`, `inputs` keeps a job that passed on an earlier push of the
 same branch, under a week old and an ancestor of the head, when no path
-its lanes' `inputs` in `.github/gate-lanes.json` name changed since. The
+its lanes' `inputs` in `.github/gate-lanes.json`, every script it runs
+among them (D5657), name changed since. The
 job is taken from the newest such run in which it ran, every leg it ran
 passing, never from one that kept or reused it; a measuring job,
 `measure-size`, `cortex-m`, `freebsd` and `darwin-host-release`, only
