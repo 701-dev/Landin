@@ -3056,7 +3056,7 @@ DWARF and CodeView find it through its piece, available from entry; at
 as a scalar parameter's is. `SR-2340` is settled and deleted; its other
 half, `map.at_or_insert` dearer than `map.at` and `insert` with the
 crossing gone, is merged into SR-3070, the same lookup's row.
-Measuring met SR-2880 again (a relative `measure_count.py --output`, no
+Measuring met `SR-2880` again (a relative `measure_count.py --output`, no
 `--library` for `measure.py instructions`), recorded there.
 
 Landed in batch-21 with seven other items and the register sweep of
@@ -6501,7 +6501,7 @@ next one after this item. The train fault R22.33 met was stale
 figures, not lost keys: R22.23 recorded pidigits' arm64 sizes before
 R16.43's arm64 code generation, and the clean merge kept them. A train's
 gate now reports those keys and passes, and the recording commit reuses
-it. Q-364 answered. Rows filed: SR-2062, the `link.exe` exit of gate
+it. Q-364 answered. Rows filed: `SR-2062`, the `link.exe` exit of gate
 45932328693, and SR-2063, `network-receive-timeout` on FreeBSD in gate
 45953203349 attempt 1.
 Landed in batch-1, with every other item of it, on gate 46067889013
@@ -7417,7 +7417,7 @@ configuration and what a fixture past one is told, which takes `SR-2146`
 (the register sweep of 2026-11-28b). The Microsoft links of
 `windows-microsoft` and `windows-arm64-microsoft` are a fifth part:
 gate 45932328693 lost one, "the link exited 1" with nothing from the
-linker, and passed on its rerun, SR-2062; the lane keeps a failed link's
+linker, and passed on its rerun, `SR-2062`; the lane keeps a failed link's
 whole output and status, retries the one link, and the record names
 its cause or an outside signature with the evidence that it is the
 runner's. The timed pair's retry takes `SR-2339` (the register sweep of
@@ -7469,7 +7469,7 @@ its limit, both lanes keeping every program's wall time and naming those
 past half (D4383-D4385, `SR-2233`); the Windows arm64 session, D2970's
 retry now recorded (D4391), and a failed Microsoft link, its commands run
 by the lane, each output and status kept and the link retried
-(D4392-D4393; SR-2062 keeps the emulated `link.exe` crash it found). The
+(D4392-D4393; `SR-2062` keeps the emulated `link.exe` crash it found). The
 Cortex-M corpus finds a finished guest by its pc, after a breakpoint's
 page was measured 20 to 40 times slower (D4387, `SR-2533`), each corpus
 step keeps its time and names those past half (D4388), and
@@ -9329,7 +9329,9 @@ D5100's `adc $0` and `cinc` do.
 that the target fixes, and its routines take slices of that type. It
 then re-times the thresholds of Karatsuba's method, Toom-3,
 Burnikel-Ziegler's division and the decimal text, whose limb counts
-halve. D4152's firmware forms stay as they are. The item records the
+halve. It also gives `core/big` a fused add-multiply and subtract-multiply
+by a limb, which pidigits' port wants where GMP's program calls
+`mpz_addmul_ui` (SR-3433). D4152's firmware forms stay as they are. The item records the
 public form's change as a decision, with `docs/capabilities.md`'s entry.
 Size L.
 
@@ -9380,7 +9382,9 @@ classes wider than 4 KiB, not an allocator after jemalloc's design.
 Arenas stay the idiom; the item makes the heap cheaper under them and
 under programs that use it directly. It changes `heap.ldn`, which serves
 every hosted system, and leaves firmware untouched, since no firmware
-image links `hosted/heap`. A heap change moves every hosted size and
+image links `hosted/heap`. Since it changes how blocks are unmapped, it
+also makes `release_pages` cost no frame or call at `size` (SR-2248).
+A heap change moves every hosted size and
 time baseline, as R22.26's counting did, which is why it is an item of its own
 rather than part of the one that met it. The item records its choices
 as decisions, with `docs/capabilities.md`'s entry, and keeps the heap's
