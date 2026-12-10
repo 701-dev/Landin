@@ -311,7 +311,7 @@ shed_kept: () -> none =
         return when origin == 0
         --  A refusal keeps the pages, costing their memory and nothing
         --  else.
-        _ = return_pages(origin, length, true)
+        _ = release_pages(origin, length)
     end loop
 end shed_kept
 
@@ -425,7 +425,7 @@ host_free: (block: usize) -> none =
             --  A refusal means the header no longer holds a mapping of
             --  this heap's, and free has no failure to report it by: the
             --  pages, if any, stay mapped.
-            _ = return_pages(origin, held, true)
+            _ = release_pages(origin, held)
         end if
     end if
 end host_free
@@ -547,11 +547,11 @@ trim_mapping: (where: place, ends: usize) -> none =
         if held_on then
             shed_kept()
         else
-            _ = return_pages(tail, length, false)
+            _ = return_tail(tail, length)
         end if
         return
     end if
-    return when not return_pages(tail, length, false)
+    return when return_tail(tail, length) <> 0
     store_word(where.at + word, remains)
     account(0, length)
 end trim_mapping
