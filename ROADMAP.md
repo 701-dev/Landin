@@ -8852,18 +8852,13 @@ reproduced the severe defects with compiled and run programs, on
 53d2bb281, and `roadmap/inputs/review-2026-12-10.md` lists every defect
 with what that showed: reproduced, traced only, or not a defect. The
 wrong-code and data-loss defects were fixed at once beside the triage,
-three x86-64 allocator and FMA faults, four of the loop vectorizer and one
-of D1827's in-place literal, and three in the gate's keep, `item.py
+three x86-64 allocator and FMA faults, five of the loop vectorizer and
+its element stores and one of D1827's in-place literal, and three in the gate's keep, `item.py
 finish` and `install.sh`; the rest are planned here, one item an area,
 R22.81 to R22.85.
 
 This item takes the backends' and the checker's:
 
-- **Element stores delayed past an alias.** `Whole_Literal` merges a
-  local's element stores into one whole store placed after a call or an
-  indirect read that sees the local through its address: reproduced at
-  the default `--optimize size`, 7 where 42 is right, and at `speed` with
-  the read written in line.
 - **Views lent beside their source.** A view passed to an `inout` or
   `sink` formal is not checked against the same call's other lent
   arguments nor held while later arguments run, and an `any` call's
