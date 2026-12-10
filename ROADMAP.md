@@ -10019,7 +10019,7 @@ operations above lower than their baselines, `regex-ip`, `-replace` and
 
 ### R22.107 — A float's text parsed by Eisel and Lemire's method
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 **`text-parse-f64`**, 3.72 and 6.47 times glibc's `strtod`. Only
@@ -10040,6 +10040,34 @@ Exit evidence: by `library_costs.py` on one machine of each kind,
 and every float-text fixture passing on every hosted target; every
 firmware image the same size as at the start; no other workload over its
 own.
+
+Done: on every hosted target `parse_f64` and `parse_f32` try Go's
+`eiselLemire64` and `eiselLemire32` on up to nineteen digits between
+Clinger's path and the exact one, one routine for both widths (D5517).
+The table holds only the powers a scan reaches, 10^-342 to 10^308, 1,302
+words where Go's has 1,392; `scripts/float_text.py tables` writes it to
+`core/text/tens.ldn`, and the new `scripts/tests/test_float_text.py`
+holds it and `powers.ldn` current, which no check did for `powers.ldn`
+though D2754 said one did, a finding fixed here. Firmware keeps the two
+old paths by `fixed if`, so `f64_bits` and `f32_bits` stand in both arms,
+which SR-1979 records. No Rust suite of float parsing existed, so the
+item made one: `runtime/float-text-rust-suite`, every input of Rust
+1.99.1's own dec2flt tests, pinned by SHA-256 and checked against both
+Python's exact rounding and every bit pattern Rust states (D5518).
+Timed start against end in one run on each machine, `library_costs.py
+--part text`, the runs kept outside the tree: `text-parse-f64` from 3.34
+to 0.88 times `strtod` on a rented CCX33's EPYC Milan core, 74% less
+time, and from 6.36 to 0.88 on the Cortex-X925, 86% less, every result
+the reference's. No other text operation is more than 1.3% slower on
+the Cortex-X925 or 1.9% on the EPYC but `text-replace`, 4.1% slower
+there and 8.9% faster on the Cortex-X925, whose code the item does not
+touch. The float-text fixtures and the Rust suite pass on x86-64 and
+under RV64 QEMU, `scripts/float_text.py drawn` agreed on a million
+`f64`s and `big_oracle.py`'s rounding check passed; the gate runs the
+other hosted targets. Built by `firmware_limits.py` with the start's
+library and the item's, all 5,608 firmware images keep their sizes; 126
+differ in one immediate, a source file's number that `tens.ldn` moves
+up by one.
 
 ### R22.108 — `core/sort`'s quicksort, `core/map`'s rebuild and `core/bits`' count
 
