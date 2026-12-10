@@ -9306,7 +9306,7 @@ them. Multiples below are v3, v1 and arm64.
 
 ### R22.101 — `core/big`'s limbs as wide as the target's word
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned on Q-976's answer: `core/big`'s limbs become `u64` on the 64-bit
