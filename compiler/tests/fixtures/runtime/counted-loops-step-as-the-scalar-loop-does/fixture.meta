@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D5577 a counted loop beside a slot stepped by the counter, by another stepped slot or only under a branch gives the scalar loop's answer at every objective: the vector copy steps a slot by a vector only when it steps on every path by an amount the loop never changes
+constructs: 0300, 0570, 1140, 1150
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

@@ -23,8 +23,10 @@
 #    --version VERSION  install that release, 0.2.11 or v0.2.11; the
 #                       newest release when not given
 #    --dir DIR          install into DIR; $HOME/.landin when not given.  A
-#                       DIR holding an earlier install is replaced; any
-#                       other DIR that is not empty is refused.
+#                       DIR holding an earlier install and nothing else is
+#                       replaced; any other DIR that is not empty, a
+#                       shared prefix such as /usr/local among them, is
+#                       refused.
 #    --platform NAME    install the archive for NAME rather than for this
 #                       host: x86_64-linux, aarch64-linux, aarch64-darwin
 #                       or x86_64-freebsd.  The FreeBSD archive is
@@ -205,10 +207,36 @@ esac
 if [ -e "$dir" ] && [ ! -d "$dir" ]; then
     refuse "$dir is not a directory"
 fi
+#  An earlier install holds what an archive does and nothing else, since
+#  replacing it deletes the whole directory.  A shared prefix holding one
+#  among other files, /usr/local or ~/.local with an archive unpacked into
+#  it by hand, is refused.  holds_only DIR NAME... fails when DIR holds an
+#  entry not named, which it leaves in $stranger.
+holds_only() {
+    holder=$1
+    shift
+    for entry in "$holder"/* "$holder"/.[!.]* "$holder"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        known=no
+        for name in "$@"; do
+            [ "${entry##*/}" = "$name" ] && known=yes
+        done
+        [ "$known" = yes ] || { stranger=$entry; return 1; }
+    done
+}
 replacing=no
+stranger=
 if [ -d "$dir" ] && [ -n "$(ls -A "$dir")" ]; then
     if [ -x "$dir/bin/refine" ] && [ -d "$dir/lib/landin" ]; then
-        replacing=yes
+        if holds_only "$dir" bin lib libexec LICENSE LICENSE-MIT LICENSE-APACHE \
+                LICENSE-GLIBC NOTICE-GLIBC \
+            && holds_only "$dir/bin" refine \
+            && holds_only "$dir/lib" landin \
+            && holds_only "$dir/libexec" landin; then
+            replacing=yes
+        else
+            refuse "$dir holds an install of refine, and also $stranger, which an install does not hold; replacing the install would delete it.  Name a directory of Landin's own with --dir"
+        fi
     else
         refuse "$dir is not empty and holds no earlier install; name another with --dir"
     fi

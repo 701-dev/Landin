@@ -32,11 +32,13 @@ package body Landin.IR.Loop_Vectors is
    end record;
    package Stream_Vectors is new Ada.Containers.Vectors (Positive, Stream);
 
-   --  A slot stepped with the counter, and the invariant value it steps
-   --  by, No_Value when that is the constant one.
+   --  A slot stepped with the counter, the invariant value it steps by,
+   --  No_Value when that is the constant one, and whether its step is a
+   --  checked sum, which a guard shows cannot overflow in the copy.
    type Stepped is record
       Slot : Slot_Id := No_Slot;
       Step : Value_Id := No_Value;
+      Checked : Boolean := False;
    end record;
    package Stepped_Vectors is new Ada.Containers.Vectors (Positive, Stepped);
 
@@ -586,7 +588,9 @@ package body Landin.IR.Loop_Vectors is
                                  Stepped_Here := True;
                                  Made.Steps.Append
                                    (Stepped'(Slot => Slot,
-                                     Step => Operand (Stored, 2)));
+                                     Step => Operand (Stored, 2),
+                                     Checked => Code.Op = Add
+                                       and then not Code.Unchecked));
                                  Step_Values.Append (Stored);
                               end if;
                            end;
@@ -673,6 +677,15 @@ package body Landin.IR.Loop_Vectors is
                      end loop;
                      Out_Of (Positive (B)) := Written;
                   end;
+               end loop;
+               --  The copy steps every stepped slot by a vector at its
+               --  latch, so each must be stepped on every path through
+               --  an iteration, not only under a branch.
+               for Each of Made.Steps loop
+                  if not Out_Of (Positive (Made.Latch)).Contains (Each.Slot)
+                  then
+                     return False;
+                  end if;
                end loop;
             end;
             --  A step nothing else reads, and its read of its slot when
@@ -1119,6 +1132,55 @@ package body Landin.IR.Loop_Vectors is
             if not Lane_Seen then
                return False;
             end if;
+            --  A stepped slot steps by an amount the loop never changes
+            --  (D4780): the guard compares it with one once, before the
+            --  copy, and the copy reads it no more.  The counter or
+            --  another stepped slot is uniform, not invariant.
+            for Each of Made.Steps loop
+               if Each.Step /= No_Value
+                 and then Class_Of (Each.Step) /= Invariant
+               then
+                  return False;
+               end if;
+            end loop;
+            --  The copy computes a uniform index sum unchecked, for the
+            --  first iteration of each vector.  That is sound for a
+            --  checked sum only where the guards bound it over every
+            --  iteration the copy runs: the sum is one constant from a
+            --  stepped slot's read, and it is read only as the index of
+            --  a checked access, whose guards bound that very index, or
+            --  as a step, which cannot leave its range (D4780's "no trap
+            --  moves").  An inner link of a chain, `(i - 1) + 1`, or a
+            --  sum stored elsewhere has no such guard.
+            for B of Made.Order loop
+               for V in First_Of (B) .. Last_Of (B) loop
+                  declare
+                     Code : constant Instruction := Code_At (V);
+                  begin
+                     for A in 1 .. Code.Args loop
+                        declare
+                           Used : constant Value_Id := Operand (V, A);
+                           Sum : constant Instruction := Code_At (Used);
+                        begin
+                           if Class_Of (Used) = Uniform
+                             and then Sum.Op in Add | Subtract
+                             and then not Sum.Unchecked
+                             and then not
+                               (Code_At (Operand (Used, 1)).Op = Load
+                                and then
+                                  ((Code.Op = Slice_Address
+                                    and then A in 3 | 4
+                                    and then not Code.Unchecked)
+                                   or else (Code.Op = Store
+                                            and then Class_Of (V) = Step)))
+                           then
+                              return False;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end loop;
+            end loop;
             --  D5159: a search leaves for the original loop at the vector
             --  that matched, which then reads that vector's elements again
             --  one by one, so a wider vector only lengthens that rescan of
@@ -1693,6 +1755,31 @@ package body Landin.IR.Loop_Vectors is
                   end;
                end if;
             end loop;
+            --  A checked step does not overflow while the copy runs: it
+            --  steps by one, run times in all, so the slot plus the run
+            --  must not wrap.  Where it would, the original loop runs and
+            --  traps at the iteration it always did.  A checked access at
+            --  the slot or a constant ahead of it is guarded below to end
+            --  within its slice's length, which shows it already.
+            for Each of Made.Steps loop
+               if Each.Checked
+                 and then not
+                   (for some Access_At of Made.Streams =>
+                      Access_At.Checked
+                      and then Access_At.Slot = Each.Slot
+                      and then Access_At.Offset >= 0)
+               then
+                  declare
+                     First : constant Value_Id := Load (Each.Slot);
+                     Run : constant Value_Id := Load (Run_Slot);
+                     Last : constant Value_Id :=
+                       Binary (Wrapping_Add, First, Run);
+                     Again : constant Value_Id := Load (Each.Slot);
+                  begin
+                     Guard (Binary (Greater_Or_Equal, Last, Again));
+                  end;
+               end if;
+            end loop;
             --  Every checked access is in bounds for every iteration the
             --  copy runs.
             for Each of Made.Streams loop
@@ -2084,7 +2171,11 @@ package body Landin.IR.Loop_Vectors is
                                  declare
                                     Made_Code : Instruction := Code;
                                  begin
-                                    --  An index sum the guards proved.
+                                    --  An index sum: unchecked already,
+                                    --  or a checked one the analysis
+                                    --  admitted only as a checked
+                                    --  access's index or a step, which
+                                    --  the guards proved.
                                     if Code.Op in Add | Subtract then
                                        Made_Code.Unchecked := True;
                                     end if;

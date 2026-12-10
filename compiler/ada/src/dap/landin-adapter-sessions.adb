@@ -525,6 +525,17 @@ package body Landin.Adapter.Sessions is
         Ada.Calendar.Clock + Answer_Limit;
       Lines : Text_Vectors.Vector;
    begin
+      --  A command is one line: a line break in Text would end it and
+      --  make the rest another command (D5678).  Whatever the editor
+      --  sends goes in a quoted operand, so this is a defect of the
+      --  adapter's, answered as GDB answers a command it refuses.
+      if (for some C of Text => C in ASCII.LF | ASCII.CR | ASCII.NUL) then
+         Class := US.To_Unbounded_String ("error");
+         Results := US.To_Unbounded_String
+           ("{""msg"":""refine dap did not send a command that spans"
+            & " lines""}");
+         return;
+      end if;
       S.Next_Token := S.Next_Token + 1;
       Token := S.Next_Token;
       S.Debugger.Send (Image (Token) & Text & ASCII.LF, Sent);
@@ -1802,6 +1813,93 @@ package body Landin.Adapter.Sessions is
          return "lldb-dap";
    end Xcode_Find;
 
+   ---------------------------------------------------------------------
+   --  Windows' relay (D5679)
+   ---------------------------------------------------------------------
+
+   --  lldb-dap.exe's own listener takes any local process's connection,
+   --  and over the standard streams WSL gives it, it deadlocks (D2351):
+   --  the relay gives it pipes of Windows' own, listens on a port the
+   --  host chooses rather than one probed free a moment before, takes one
+   --  connection and stops listening, and relays it only when it says the
+   --  token refine dap gave the relay on its standard input.  Its input
+   --  and output are WSL's, but it reads one line and writes one.  Each
+   --  write to the adapter goes at once: a FileStream of buffer size 1
+   --  writes through.
+   function Windows_Relay return String is
+      LF : constant Character := ASCII.LF;
+   begin
+      return "$ErrorActionPreference = 'Stop'"
+         --  Progress would be written to standard error as CLIXML.
+         & LF & "$ProgressPreference = 'SilentlyContinue'"
+         & LF & "$token = [Console]::In.ReadLine()"
+         & LF & "if ($token -notmatch '^[0-9a-f]{64}$') { exit 5 }"
+         & LF & "$start = New-Object System.Diagnostics.ProcessStartInfo"
+           & " $env:LANDIN_DAP_ADAPTER"
+         & LF & "$start.UseShellExecute = $false"
+         & LF & "$start.RedirectStandardInput = $true"
+         & LF & "$start.RedirectStandardOutput = $true"
+         & LF & "$adapter = [System.Diagnostics.Process]::Start($start)"
+         & LF & "$listener = New-Object System.Net.Sockets.TcpListener"
+           & " ([System.Net.IPAddress]::Loopback, 0)"
+         & LF & "$listener.Start(1)"
+         & LF & "[Console]::Out.WriteLine($listener.LocalEndpoint.Port)"
+         & LF & "[Console]::Out.Flush()"
+         & LF & "$client = $listener.AcceptTcpClient()"
+         & LF & "$listener.Stop()"
+         & LF & "$net = $client.GetStream()"
+         & LF & "$said = New-Object byte[] 65"
+         & LF & "$got = 0"
+         & LF & "while ($got -lt 65) { $n = $net.Read($said, $got, 65 - $got);"
+           & " if ($n -le 0) { break }; $got += $n }"
+         & LF & "if ($got -ne 65"
+           & " -or [Text.Encoding]::ASCII.GetString($said) -cne ""$token`n"")"
+           & " { $client.Close(); $adapter.Kill(); exit 4 }"
+         & LF & "$in = New-Object System.IO.FileStream"
+           & " ($adapter.StandardInput.BaseStream.SafeFileHandle,"
+           & " [System.IO.FileAccess]::Write, 1)"
+         & LF & "$up = $net.CopyToAsync($in)"
+         & LF & "$down = $adapter.StandardOutput.BaseStream.CopyToAsync($net)"
+         & LF & "[void][System.Threading.Tasks.Task]::WaitAny(@($up, $down))"
+         & LF & "$client.Close()"
+         & LF & "$in.Close()"
+         & LF & "if (-not $adapter.WaitForExit(5000)) { $adapter.Kill() }";
+   end Windows_Relay;
+
+   function Encoded_Command (Script : String) return String is
+      Alphabet : constant String :=
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+      Bytes : String (1 .. 2 * Script'Length);
+      Written : US.Unbounded_String;
+      Index : Natural := Bytes'First;
+   begin
+      for Position in Script'Range loop
+         Bytes (2 * (Position - Script'First) + 1) := Script (Position);
+         Bytes (2 * (Position - Script'First) + 2) := ASCII.NUL;
+      end loop;
+      while Index <= Bytes'Last loop
+         declare
+            Left : constant Natural := Bytes'Last - Index + 1;
+            function Byte (Offset : Natural) return Natural is
+              (if Offset < Left then Character'Pos (Bytes (Index + Offset))
+               else 0);
+            Group : constant Natural :=
+              Byte (0) * 65536 + Byte (1) * 256 + Byte (2);
+         begin
+            US.Append (Written, Alphabet (Group / 262144 + 1));
+            US.Append (Written, Alphabet (Group / 4096 mod 64 + 1));
+            US.Append (Written, (if Left > 1
+                                 then Alphabet (Group / 64 mod 64 + 1)
+                                 else '='));
+            US.Append (Written, (if Left > 2
+                                 then Alphabet (Group mod 64 + 1)
+                                 else '='));
+         end;
+         Index := Index + 3;
+      end loop;
+      return US.To_String (Written);
+   end Encoded_Command;
+
    --  `wslpath FLAG PATH`'s answer, or "" when it gives none.
    function Wsl_Path
      (Tools : P.Tool_Runner'Class; Flag, Path : String) return String;
@@ -1931,7 +2029,32 @@ package body Landin.Adapter.Sessions is
               Xcode_Find (Tools)
             else Default);
       begin
-         P.Add (Words, Found);
+         if S.Windows and then S.Kind = LLDB then
+            --  D5679: through Windows' relay, which starts the adapter
+            --  by the name Windows gives it.
+            P.Add (Words, "powershell.exe");
+            P.Add (Words, "-NoLogo");
+            P.Add (Words, "-NoProfile");
+            P.Add (Words, "-NonInteractive");
+            P.Add (Words, "-EncodedCommand");
+            P.Add (Words, Encoded_Command (Windows_Relay));
+            declare
+               Named_There : constant String :=
+                 (if Ada.Strings.Fixed.Index (Found, "/") = 0 then ""
+                  else Wsl_Path (Tools, "-w", Found));
+               Shared : constant String := S.Debugger.Variable ("WSLENV");
+            begin
+               P.Add (Settings, "LANDIN_DAP_ADAPTER="
+                      & (if Named_There = "" then Found else Named_There));
+               --  WSL gives a Windows program only the variables WSLENV
+               --  names.
+               P.Add (Settings, "WSLENV="
+                      & (if Shared = "" then "" else Shared & ":")
+                      & "LANDIN_DAP_ADAPTER");
+            end;
+         else
+            P.Add (Words, Found);
+         end if;
          if S.Kind = GDB then
             P.Add (Words, "--interpreter=mi3");
             P.Add (Words, "-q");
@@ -1945,12 +2068,12 @@ package body Landin.Adapter.Sessions is
          --  D2292: a Windows program WSL starts from a process group
          --  other than the terminal's stalls, so a Windows program's
          --  debugger shares this one's; and lldb-dap.exe deadlocks on the
-         --  standard streams WSL gives it, so it is spoken to over a
-         --  loopback connection (D2351).
+         --  standard streams WSL gives it (D2351), so it is reached
+         --  through a relay (D5679).
          S.Debugger.Start (Words, Settings,
                            S.Kind = GDB and then not S.Attached, Failure,
                            Own_Group => not S.Windows,
-                           Over_Socket => S.Windows and then S.Kind = LLDB);
+                           Through_Relay => S.Windows and then S.Kind = LLDB);
          if Failure /= "" then
             Respond (S, Seq, Name, False, "cannot start "
                      & (if S.Kind = GDB then "GDB" else "LLDB's adapter")
@@ -2016,8 +2139,13 @@ package body Landin.Adapter.Sessions is
                                 (Text_Of_Element (D, Words, Index)) & " ");
                   end loop;
                end if;
-               Require (S, "-exec-arguments " & US.To_String (Line)
-                        & "</dev/null >&3 2>&4", Failure);
+               --  As a console command's C string, so that a line feed
+               --  in an argument stays in it: `-exec-arguments` takes
+               --  the rest of its line as it is written, and a line feed
+               --  there ended the command and ran what followed as
+               --  another (D5678).
+               Require (S, Console ("set args " & US.To_String (Line)
+                                    & "</dev/null >&3 2>&4"), Failure);
             end;
          end if;
          --  Nothing the start-up said is the editor's yet.

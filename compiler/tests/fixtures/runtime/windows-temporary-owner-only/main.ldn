@@ -1,0 +1,85 @@
+--  `io.make_temporary` makes a file readable and writable by its owner
+--  alone.  On Windows that is the file's access list: this one makes a
+--  temporary file in the working directory, reads its list back, and
+--  requires it protected, so that it took none of the directory's
+--  inheritable entries, and holding one entry, which allows every access
+--  to OWNER RIGHTS, S-1-3-4, the file's owner.
+import core/io
+import core/text
+import hosted/blocking
+import platform/windows
+
+linker.library("advapi32")
+
+extern(c) link(symbol: "GetFileSecurityW") file_security:
+    (name: ptr u16, wanted: u32, into: ptr mut u8, size: u32,
+     needed: ptr mut u32) -> (done: i32)
+
+--  DACL_SECURITY_INFORMATION.
+access_list_only: u32 = 4
+
+u16_at: (bytes: []u8, at: usize) -> (value: u16) =
+    value = u16(bytes[at]) | (u16(bytes[at + 1]) << 8)
+end u16_at
+
+u32_at: (bytes: []u8, at: usize) -> (value: u32) =
+    value = u32(bytes[at]) | (u32(bytes[at + 1]) << 8)
+            | (u32(bytes[at + 2]) << 16) | (u32(bytes[at + 3]) << 24)
+end u32_at
+
+--  What the file at `path` gives its owner and others: 42 when it is the
+--  owner's alone, a smaller code naming what differs.
+owners_alone: (path: text.os_string) -> (code: i32) =
+    code = 10
+    mut room: windows.path_room = zeroed
+    name: ptr u16 = windows.terminate(path, room) else (problem)
+        _ = problem
+        return
+    end
+    mut descriptor: [1024]u8 = zeroed
+    mut needed: u32 = 0
+    return when file_security(name, access_list_only, addr descriptor[0], 1024,
+                              addr needed) == 0
+    code = 11
+    held: []u8 = descriptor[0..<1024]
+    control: u16 = u16_at(held, 2)
+    --  SE_DACL_PRESENT and SE_DACL_PROTECTED.
+    return when (control & 0x0004) == 0 or (control & 0x1000) == 0
+    code = 12
+    list: usize = usize(u32_at(held, 16))
+    return when list == 0 or list + 8 > 1024
+    return when u16_at(held, list + 4) <> 1
+    code = 13
+    entry: usize = list + 8
+    return when entry + 20 > 1024
+    --  ACCESS_ALLOWED_ACE_TYPE of FILE_ALL_ACCESS.
+    return when held[entry] <> 0 or u32_at(held, entry + 4) <> 0x001F01FF
+    code = 14
+    owner_rights: [12]u8 = [1, 1, 0, 0, 0, 0, 0, 3, 4, 0, 0, 0]
+    for at in usize(0)..<12 do
+        return when held[entry + 8 + at] <> owner_rights[at]
+    end for
+    code = 42
+end owners_alone
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    mut room: [256]u8 = zeroed
+    made: io.temporary =
+        io.make_temporary(host, host, text.os_string_over("."), room)
+        else (problem)
+            _ = problem
+            return
+        end
+    code = 2
+    io.close(host, made.opened) else (problem)
+        _ = problem
+        return
+    end
+    code = owners_alone(made.path)
+    io.remove_file(host, made.path) else (problem)
+        _ = problem
+        code = 3
+    end
+end main

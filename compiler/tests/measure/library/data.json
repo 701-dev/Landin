@@ -229,7 +229,7 @@
    "small": "1,000 steps of a 64-slot pool",
    "reference": "none in a library: a plain C free list threaded through the free slots",
    "compare": "exact",
-   "note": "core/pool reuses the lowest free slot, the free list the most recently freed; the result does not depend on which"
+   "note": "core/pool and the free list both reuse the most recently freed slot; the result does not depend on the order"
   },
   {
    "name": "heap-allocate-free",

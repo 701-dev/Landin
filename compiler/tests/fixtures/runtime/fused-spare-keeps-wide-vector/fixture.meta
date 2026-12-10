@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a scalar fused multiply-add whose multiplicands lie in memory borrows an XMM register it keeps on the stack, whole as a YMM register where it may hold a 32-byte vector the routine still reads, which the VEX forms writing its XMM half would otherwise clear
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0170, 0520, 0590

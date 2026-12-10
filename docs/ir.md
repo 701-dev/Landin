@@ -467,28 +467,36 @@ nothing else names is then held in a vector register like a float slot,
 across blocks though not across a call, so a loop's sums need no frame
 cell. One element read at a run-time index or a taken address keeps the
 slot in its frame cell, which the whole loads and stores still read and
-write.
+write; there a literal's element stores are not joined past a call or an
+access through an address, which could read the cell between them
+(D5579).
 
 At `speed`, on a hosted x86-64 or arm64 target, `Landin.IR.Loop_Vectors`
 then runs a counted loop over slices on a vector register's lanes (D4780).
 It makes three more forms, all at once in the copy of a loop: a
-`Load_Indirect` whose lanes are not zero reads that many adjacent
-elements at its address as one vector, and a `Store_Indirect` of a vector
-writes them; `Lanewise` also applies the bitwise operations, complement,
-an unsigned shift by one scalar amount, its second operand, and
-`Equal_To`, whose lanes are all ones where the two lanes are equal; and
-`Any_Lane` is a bool, true when some lane of a mask is not zero. A loop
-qualifies when its head compares a `usize` counter with a bound it never
-changes and its latch steps the counter by one, up or down. Each value of
-its body is uniform, the same for every iteration a vector covers or an
-element address that differs only by position, or one per lane, computed
-as the scalar operation computes it. A slot carried from one iteration to
-the next keeps the loop scalar, so no sum is reordered.
+`Load_Indirect` whose lanes are not zero reads that many adjacent elements
+at its address as one vector, and a `Store_Indirect` of a vector writes
+them; `Lanewise` also applies the bitwise operations, complement, an
+unsigned shift by one scalar amount, its second operand, and `Equal_To`,
+whose lanes are all ones where the two lanes are equal; and `Any_Lane` is
+a bool, true when some lane of a mask is not zero. A loop qualifies when
+its head compares a `usize` counter with a bound it never changes and its
+latch steps the counter by one, up or down. Each value of its body is
+uniform, the same for every iteration a vector covers or an element
+address that differs only by position, or one per lane, computed as the
+scalar operation computes it. A slot carried from one iteration to the
+next keeps the loop scalar, so no sum is reordered; another slot it steps
+is stepped on every path through an iteration by an amount the loop never
+changes, read before its step. The copy computes an index sum once a
+vector and unchecked, so a checked one is taken only as a checked access's
+own index or a step, which the guards bound (D5577).
 
 The pass leaves the loop as it was and puts a copy before it. The
 preheader's jump goes to a chain of guards, each a block whose branch
 goes on or to the original loop's head: the loop runs, a vector's worth
-of iterations remain, every other stepped slot steps by one, each checked
+of iterations remain, every other stepped slot steps by one, one whose
+step is checked and indexes no checked access does not overflow while the
+copy runs, each checked
 access is in bounds for every iteration the copy runs, the slice written
 does not start just past a slice read in the loop's direction, and, by
 D4781, no field the loop reads of storage whose address is taken lies in

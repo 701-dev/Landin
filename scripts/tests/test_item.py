@@ -679,7 +679,9 @@ class Promote(Clone):
                              self.state["branch"]), "")
 
     def test_finish_when_the_worktree_is_already_gone(self):
-        self.state["promoted"] = git(self.clone, "rev-parse", "HEAD")
+        #  Promotion lands the branch's head itself.
+        git(self.worktree, "push", "-q", "origin", "HEAD:main")
+        self.state["promoted"] = git(self.worktree, "rev-parse", "HEAD")
         self.state["gates"].append(
             self.gate(self.state["promoted"], "main"))
         item.save(self.state)
@@ -694,6 +696,56 @@ class Promote(Clone):
         self.assertEqual(status, 0, out)
         self.assertTrue((item.state_root() / item.DONE_DIRECTORY
                          / FIRST).is_dir())
+
+    def promoted_then_followed(self, pushed):
+        #  Promoted at HEAD, landed on main; then a follow-up commit on the
+        #  item's branch, pushed or not, that main does not hold.
+        landed = self.commit("work")
+        git(self.worktree, "push", "-q", "origin", "HEAD:main")
+        self.state["promoted"] = landed
+        self.state["gates"].append(self.gate(landed, "main"))
+        item.save(self.state)
+        follow = self.commit("follow-up")
+        if pushed:
+            git(self.worktree, "push", "-q", "origin", "HEAD:" + self.state["branch"])
+        saved = item.record_gates
+        item.record_gates = lambda state, commit: (item.place(state), state)[1]
+        self.addCleanup(setattr, item, "record_gates", saved)
+        return follow
+
+    def test_finish_keeps_a_branch_that_went_on_past_its_promotion(self):
+        for pushed in (True, False):
+            with self.subTest(pushed=pushed):
+                if pushed is False:
+                    self.tearDown()
+                    self.setUp()
+                follow = self.promoted_then_followed(pushed)
+                status, out = self.item("finish", FIRST)
+                self.assertEqual(status, 2, out)
+                self.assertIn(follow[:12], out)
+                self.assertIn("not in origin/main", out)
+                self.assertTrue(self.worktree.exists())
+                self.assertEqual(git(self.clone, "rev-parse", "refs/heads/"
+                                     + self.state["branch"]), follow)
+                remote = git(self.clone, "ls-remote", "--heads", "origin",
+                             self.state["branch"])
+                self.assertEqual(remote.split()[0] if remote else None,
+                                 follow if pushed else None)
+                #  Landed, it goes.
+                git(self.worktree, "push", "-q", "origin", "HEAD:main")
+                status, out = self.item("finish", FIRST)
+                self.assertEqual(status, 0, out)
+                self.assertFalse(self.worktree.exists())
+                self.assertEqual(git(self.clone, "ls-remote", "--heads", "origin",
+                                     self.state["branch"]), "")
+
+    def test_finish_unpromoted_discards_a_branch_that_went_on(self):
+        self.promoted_then_followed(True)
+        status, out = self.item("finish", FIRST, "--unpromoted")
+        self.assertEqual(status, 0, out)
+        self.assertFalse(self.worktree.exists())
+        self.assertEqual(git(self.clone, "ls-remote", "--heads", "origin",
+                             self.state["branch"]), "")
 
     def test_finish_unpromoted_removes_worktree_and_branch(self):
         status, out = self.item("finish", FIRST)

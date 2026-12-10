@@ -1,0 +1,45 @@
+--  An open that both appends and truncates empties the file and then
+--  sends every write to the end, past another handle's writes: on Windows
+--  it opens to write, which empties the file, and opens the same file
+--  again to append (D5638).  `old` fills the file first; `both` empties it
+--  and appends, `other` appends beside it, and the file reads `abcX`.
+import core/cmp
+import core/io
+import core/text
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    path: text.os_string = text.os_string_over("append-truncate.txt")
+    old: io.open_options = (read: false, write: true, append: false,
+                            create: true, exclusive: false, truncate: true)
+    both: io.open_options = (read: false, write: true, append: true,
+                             create: true, exclusive: false, truncate: true)
+    code = 1
+    filling: io.file = io.open_file(host, path, old) else begin return end
+    code = 2
+    io.write(host, filling, "old contents") else begin return end
+    io.close(host, filling) else begin return end
+    code = 3
+    first: io.file = io.open_file(host, path, both) else begin return end
+    code = 4
+    second: io.file =
+        io.open_file(host, path, io.appending) else begin return end
+    code = 5
+    io.write(host, second, "abc") else begin return end
+    code = 6
+    io.write(host, first, "X") else begin return end
+    io.close(host, first) else begin return end
+    io.close(host, second) else begin return end
+    code = 7
+    reading: io.file = io.open_read(host, path) else begin return end
+    mut buffer: [32]u8 = zeroed
+    count: usize = io.read(host, reading, buffer[0..<32]) else begin return end
+    io.close(host, reading) else begin return end
+    code = 8
+    io.remove_file(host, path) else begin return end
+    code = 9
+    if cmp.compare(buffer[0..<count], "abcX") == cmp.equal then
+        code = 42
+    end if
+end main

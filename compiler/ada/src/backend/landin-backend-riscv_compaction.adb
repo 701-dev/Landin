@@ -352,6 +352,11 @@ package body Landin.Backend.RiscV_Compaction is
                Result.Target := Operands (2);
                Result.Kind := Plain;
             end if;
+         elsif Mnemonic in "fsflags" | "fsrm" | "fscsr" and then Count = 1
+         then
+            --  The pseudo-instruction's one register is its source.
+            Result.Kind := Plain;
+            Read (1);
          elsif Mnemonic /= "sfence.vma" then
             --  Every other instruction writes the register its first
             --  operand names, if that is a register, and reads the rest.
@@ -600,7 +605,9 @@ package body Landin.Backend.RiscV_Compaction is
                 | "auipc" | "addi" | "add" | "sub" | "and" | "andi" | "or"
                 | "ori" | "xor" | "xori" | "sll" | "slli" | "srl" | "srli"
                 | "sra" | "srai" | "slt" | "slti" | "sltu" | "sltiu" | "neg"
-                | "not" | "seqz" | "snez" | "mul"
+                | "not" | "seqz" | "snez" | "mul" | "addiw" | "addw" | "subw"
+                | "slliw" | "srliw" | "sraiw" | "sllw" | "srlw" | "sraw"
+                | "sext.w" | "negw" | "mulw"
               and then (Line.Reads and Bit (Line.Dest)) = 0
               and then Dead_After (Work, Index + 1, Line.Dest);
          end;
@@ -610,8 +617,8 @@ package body Landin.Backend.RiscV_Compaction is
    end Drop_Dead_Writes;
 
    --  2: copies and reloads within a straight run.
-   procedure Forward_Copies (Work : in out Routine);
-   procedure Forward_Copies (Work : in out Routine) is
+   procedure Forward_Copies (Work : in out Routine; Wide : Boolean);
+   procedure Forward_Copies (Work : in out Routine; Wide : Boolean) is
       subtype Frame_Offset is Integer range -2048 .. 2047;
       type Home_Array is array (Frame_Offset) of Integer;
       type Home_Access is access Home_Array;
@@ -625,6 +632,19 @@ package body Landin.Backend.RiscV_Compaction is
       Held : Home_Array renames Held_Data.all;
       Listed_Data : Home_Access := new Home_Array;
       Listed : Home_Array renames Listed_Data.all;
+      --  D5417: what the register holding a home has of it.  Exact: the
+      --  register is what `lw` from the home gives, as every word register
+      --  is at XLEN 32.  Low: at XLEN 64, a word stored by `sw`, which is
+      --  only the register's low half.  Double: the eight bytes from the
+      --  offset, stored by `sd` or loaded by `ld`, whose low half `lw` at
+      --  the same offset reads, the target being little-endian.
+      type Hold_Kind is (Exact, Low, Double);
+      type Kind_Array is array (Frame_Offset) of Hold_Kind;
+      type Kind_Access is access Kind_Array;
+      procedure Free is new Ada.Unchecked_Deallocation
+        (Kind_Array, Kind_Access);
+      Kinds_Data : Kind_Access := new Kind_Array;
+      Kinds : Kind_Array renames Kinds_Data.all;
       package Offset_Vectors is new Ada.Containers.Vectors
         (Positive, Frame_Offset);
       Set_Offsets : Offset_Vectors.Vector;
@@ -670,10 +690,11 @@ package body Landin.Backend.RiscV_Compaction is
          Equal_Any := Kept_Any;
       end Clear_Homes;
 
-      procedure Hold (Offset, Register : Integer);
-      procedure Hold (Offset, Register : Integer) is
+      procedure Hold (Offset, Register : Integer; Kind : Hold_Kind);
+      procedure Hold (Offset, Register : Integer; Kind : Hold_Kind) is
       begin
          Held (Offset) := Register;
+         Kinds (Offset) := Kind;
          By_Register (Register).Append (Offset);
          Holding := Holding or Bit (Register);
          if Listed (Offset) = 0 then
@@ -715,11 +736,13 @@ package body Landin.Backend.RiscV_Compaction is
          Equal_Any := True;
       end Same;
 
-      --  A store at Offset of Width bytes ends what its bytes held.
+      --  A store at Offset of Width bytes ends what its bytes held, a home
+      --  of a register's width that begins below Offset included.
       procedure Overwritten (Offset, Width : Integer);
       procedure Overwritten (Offset, Width : Integer) is
       begin
-         for At_Offset in Integer'Max (Offset - 3, Frame_Offset'First)
+         for At_Offset in Integer'Max (Offset - (if Wide then 7 else 3),
+                                       Frame_Offset'First)
            .. Integer'Min (Offset + Width - 1, Frame_Offset'Last)
          loop
             Held (At_Offset) := No_Register;
@@ -762,26 +785,45 @@ package body Landin.Backend.RiscV_Compaction is
                when Store =>
                   if Line.Base = Frame_Pointer then
                      Overwritten (Line.Offset, Line.Width);
-                     if Mnemonic = "sw" and then Line.Value not in
-                       No_Register | 0
-                       and then Line.Offset in Frame_Offset
+                     if Line.Value in No_Register | 0
+                       or else Line.Offset not in Frame_Offset
                      then
-                        Hold (Line.Offset, Line.Value);
+                        null;
+                     elsif Mnemonic = "sw" then
+                        Hold (Line.Offset, Line.Value,
+                              (if Wide then Low else Exact));
+                     elsif Wide and then Mnemonic = "sd" then
+                        Hold (Line.Offset, Line.Value, Double);
                      end if;
                   else
                      Clear_Homes;
                   end if;
                   null;
                when Load =>
-                  if Mnemonic = "lw" and then Line.Base = Frame_Pointer
-                    and then Line.Dest /= No_Register
-                    and then Line.Offset in Frame_Offset
-                    and then Held (Line.Offset) /= No_Register
-                  then
-                     declare
-                        From : constant Natural := Held (Line.Offset);
-                     begin
-                        if From /= Line.Dest then
+                  declare
+                     Word_Load : constant Boolean := Mnemonic = "lw";
+                     Double_Load : constant Boolean :=
+                       Wide and then Mnemonic = "ld";
+                     Home : constant Boolean :=
+                       (Word_Load or else Double_Load)
+                       and then Line.Base = Frame_Pointer
+                       and then Line.Dest /= No_Register
+                       and then Line.Offset in Frame_Offset;
+                     From : constant Integer :=
+                       (if Home then Held (Line.Offset) else No_Register);
+                  begin
+                     if From /= No_Register
+                       and then (Word_Load
+                                 or else Kinds (Line.Offset) = Double)
+                     then
+                        if Word_Load and then Kinds (Line.Offset) /= Exact
+                        then
+                           --  The word is the low half of From: `lw`
+                           --  sign-extends it.
+                           Written (Line.Dest);
+                           Set (Work, Index, HT & "sext.w x"
+                                & Image (Line.Dest) & ", x" & Image (From));
+                        elsif From /= Line.Dest then
                            Written (Line.Dest);
                            Same (Line.Dest, From);
                            Set (Work, Index, HT & "mv x" & Image (Line.Dest)
@@ -789,17 +831,14 @@ package body Landin.Backend.RiscV_Compaction is
                         else
                            Dropped (Index) := True;
                         end if;
-                     end;
-                  else
-                     Written (Line.Dest);
-                     if Mnemonic = "lw" and then Line.Base = Frame_Pointer
-                       and then Line.Dest not in No_Register | Frame_Pointer
-                       and then Line.Offset in Frame_Offset
-                     then
-                        Hold (Line.Offset, Line.Dest);
+                     else
+                        Written (Line.Dest);
+                        if Home and then Line.Dest /= Frame_Pointer then
+                           Hold (Line.Offset, Line.Dest,
+                                 (if Double_Load then Double else Exact));
+                        end if;
                      end if;
-                     null;
-                  end if;
+                  end;
                when Plain =>
                   if Mnemonic = "mv" and then Line.Dest /= No_Register
                     and then Line.Source not in No_Register | 0
@@ -822,6 +861,7 @@ package body Landin.Backend.RiscV_Compaction is
       end loop;
       Free (Held_Data);
       Free (Listed_Data);
+      Free (Kinds_Data);
       Remove (Work, Dropped);
       Free (Dropped_Marks);
    end Forward_Copies;
@@ -1105,9 +1145,9 @@ package body Landin.Backend.RiscV_Compaction is
 
    --  4: x8 homes from sp.
    procedure Address_From_Stack
-     (Work : in out Routine; States : State_Vectors.Vector);
+     (Work : in out Routine; States : State_Vectors.Vector; Wide : Boolean);
    procedure Address_From_Stack
-     (Work : in out Routine; States : State_Vectors.Vector)
+     (Work : in out Routine; States : State_Vectors.Vector; Wide : Boolean)
    is
    begin
       for Index in 1 .. Last (Work) loop
@@ -1122,7 +1162,8 @@ package body Landin.Backend.RiscV_Compaction is
               and then
                 ((Mnemonic in "lw" | "sw" | "flw" | "fsw"
                   and then Offset in 0 .. 252 and then Offset mod 4 = 0)
-                 or else (Mnemonic in "fld" | "fsd"
+                 or else ((Mnemonic in "fld" | "fsd"
+                           or else (Wide and then Mnemonic in "ld" | "sd"))
                           and then Offset in 0 .. 504
                           and then Offset mod 8 = 0))
             then
@@ -1136,8 +1177,9 @@ package body Landin.Backend.RiscV_Compaction is
 
    procedure Compact
      (Text : in out Ada.Strings.Unbounded.Unbounded_String;
-      After : Natural; Keep_Stores : Boolean)
+      After : Natural; Keep_Stores : Boolean; XLEN : Positive)
    is
+      Wide : constant Boolean := XLEN = 64;
       package U renames Ada.Strings.Unbounded;
       Length : constant Natural := U.Length (Text);
       Ended : constant Boolean :=
@@ -1173,16 +1215,16 @@ package body Landin.Backend.RiscV_Compaction is
       end loop;
       --  Each of the two makes work for the other.
       Fold_Addresses (Work);
-      Forward_Copies (Work);
+      Forward_Copies (Work, Wide);
       Fold_Addresses (Work);
-      Forward_Copies (Work);
+      Forward_Copies (Work, Wide);
       Drop_Dead_Writes (Work);
       Fold_Addresses (Work);
       if not Keep_Stores and then Follow (Work, States) then
          Drop_Unread (Work, States);
       end if;
       if Follow (Work, States) then
-         Address_From_Stack (Work, States);
+         Address_From_Stack (Work, States, Wide);
       end if;
       if Length > After then
          U.Delete (Text, After + 1, Length);
@@ -1196,11 +1238,13 @@ package body Landin.Backend.RiscV_Compaction is
       Free (Work.Buffer);
    end Compact;
 
-   function Compact (Text : String; Keep_Stores : Boolean) return String is
+   function Compact
+     (Text : String; Keep_Stores : Boolean; XLEN : Positive) return String
+   is
       Work : Ada.Strings.Unbounded.Unbounded_String :=
         Ada.Strings.Unbounded.To_Unbounded_String (Text);
    begin
-      Compact (Work, 0, Keep_Stores);
+      Compact (Work, 0, Keep_Stores, XLEN);
       return Ada.Strings.Unbounded.To_String (Work);
    end Compact;
 

@@ -428,12 +428,22 @@ landin_memory_mib() {
     case "$(uname -s)" in
         Linux)
             Physical="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)"
-            Limit="$(cat /sys/fs/cgroup/memory.max 2>/dev/null)" || Limit=max
-            case "$Limit" in
-                '' | max | *[!0-9]*) ;;
-                *) Limit=$((Limit / 1048576))
-                   [ "$Limit" -ge "$Physical" ] || Physical="$Limit" ;;
-            esac
+            #  The limit is on this process's own cgroup or one above it,
+            #  as the scope run_logged.py gives a detached run; the root's
+            #  file is the limit only where a container's namespace makes
+            #  this cgroup its root.
+            Group="$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)"
+            while :; do
+                Limit="$(cat "/sys/fs/cgroup${Group%/}/memory.max" \
+                    2>/dev/null)" || Limit=max
+                case "$Limit" in
+                    '' | max | *[!0-9]*) ;;
+                    *) Limit=$((Limit / 1048576))
+                       [ "$Limit" -ge "$Physical" ] || Physical="$Limit" ;;
+                esac
+                case "$Group" in '' | /) break ;; esac
+                Group="${Group%/*}"
+            done
             echo "$Physical" ;;
         FreeBSD) echo $(( $(sysctl -n hw.physmem) / 1048576 )) ;;
         Darwin) echo $(( $(sysctl -n hw.memsize) / 1048576 )) ;;

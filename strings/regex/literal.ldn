@@ -16,18 +16,20 @@ literal_limit: usize = 16
 literal_length_limit: usize = 16
 
 --  A set of literals: their bytes one after another, where each ends,
---  and which bytes one begins with.
+--  which bytes one begins with, and `lone`, the byte every one begins
+--  with when there is one, or 256.
 literal_set: type = struct
     usable: bool
     exact: bool
     bytes: vec.list(u8)
     ends: vec.list(u32)
     first: [256]bool
+    lone: usize
 end literal_set
 
 new_literal_set: () -> (result: literal_set) =
     result = (usable: false, exact: true, bytes: vec.new(item: u8),
-              ends: vec.new(item: u32), first: zeroed)
+              ends: vec.new(item: u32), first: zeroed, lone: 256)
 end new_literal_set
 
 release_literal_set: (provider: type is mem.allocator,
@@ -72,11 +74,23 @@ extract_literals: (provider: type is mem.allocator, inout set: literal_set,
                    memory: provider, tree: hir) -> none ! mem.out_of_memory =
     try reset_literals(set, memory)
     _ = try literals_of(set, memory, tree, tree.root)
+    --  When one byte begins every literal, `next_literal` skips to it by
+    --  the byte loop the compiler searches by vectors.
+    set.lone = 256
+    mut alike: bool = true
     for index in usize(0)..<literal_count(set) do
         piece: []u8 = literal_at(set, index)
         return when lenof piece == 0
         set.first[usize(piece[0])] = true
+        if index == 0 then
+            set.lone = usize(piece[0])
+        elsif usize(piece[0]) <> set.lone then
+            alike = false
+        end if
     end for
+    if not alike then
+        set.lone = 256
+    end if
     set.usable = literal_count(set) > 0
 end extract_literals
 
@@ -313,30 +327,45 @@ next_literal: (set: literal_set, inout watch: prefilter_watch, bytes: []u8,
     held: []u8 = vec.used(set.bytes)
     mut place: usize = origin
     while place < lenof bytes do
+        --  Skip to the next byte that begins a literal: by the byte loop
+        --  when one byte begins them all, by the table otherwise.
+        if set.lone < 256 then
+            rest: []u8 = bytes[place..<lenof bytes]
+            sought: u8 = u8(set.lone)
+            mut index: usize = 0
+            while index < lenof rest do
+                break when rest[index] == sought
+                inc index
+            end while
+            place += index
+        else
+            while place < lenof bytes and not set.first[usize(bytes[place])] do
+                inc place
+            end while
+        end if
+        break when place >= lenof bytes
         byte: u8 = bytes[place]
-        if set.first[usize(byte)] then
-            inc watch.tries
-            if may_stop and watch.tries >= watch_minimum_tries
-              and not worth_searching(watch, set, place - origin) then
-                watch.inert = true
+        inc watch.tries
+        if may_stop and watch.tries >= watch_minimum_tries
+          and not worth_searching(watch, set, place - origin) then
+            watch.inert = true
+            watch.moved += place - origin
+            at = place
+            stopped = true
+            return
+        end if
+        mut begins: usize = 0
+        for ending in ends do
+            piece: []u8 = held[begins..<usize(ending)]
+            begins = usize(ending)
+            if lenof piece > 0 and piece[0] == byte
+              and begins_with(bytes, place, piece) then
                 watch.moved += place - origin
                 at = place
-                stopped = true
+                length = lenof piece
                 return
             end if
-            mut begins: usize = 0
-            for ending in ends do
-                piece: []u8 = held[begins..<usize(ending)]
-                begins = usize(ending)
-                if lenof piece > 0 and piece[0] == byte
-                  and begins_with(bytes, place, piece) then
-                    watch.moved += place - origin
-                    at = place
-                    length = lenof piece
-                    return
-                end if
-            end for
-        end if
+        end for
         inc place
     end while
     watch.moved += lenof bytes - origin

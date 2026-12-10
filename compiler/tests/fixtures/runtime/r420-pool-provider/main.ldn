@@ -2,7 +2,7 @@ import core/mem
 import core/pool
 
 --  Measure the padded representation this pool used before size became its
---  occupancy field; the free-index heap remains. sizeof observes the selected target's actual stride.
+--  occupancy field; the free-index stack remains. sizeof observes the selected target's actual stride.
 padded_slot: type = struct
     occupied: bool
     size: usize
@@ -367,7 +367,7 @@ out_of_order_reuse: () -> (ok: bool) =
         inc index
     end while
 
-    --  None of these invalid frees may enter the free-index heap.
+    --  None of these invalid frees may enter the free-index stack.
     before: ptr mut u8 = ptr(addresses[0] - 1)
     between: ptr mut u8 = ptr(addresses[4] + 1)
     after: ptr mut u8 = ptr(addresses[7] + slot_size)
@@ -389,6 +389,8 @@ out_of_order_reuse: () -> (ok: bool) =
 
     ok = pool.live(slab) == 0 and pool.frees(slab) == count
          and pool.rejected_frees(slab) == 5
+    --  The most recently freed slot is reused first, so the slots come back
+    --  in the reverse of the order they were freed in.
     index = 0
     while index < count do
         block: ptr mut u8 = mem.allocate(slab, slot_size, alignment)
@@ -397,7 +399,7 @@ out_of_order_reuse: () -> (ok: bool) =
             ok = false
             return
         end
-        ok = ok and usize(block) == addresses[index]
+        ok = ok and usize(block) == addresses[release_order[count - 1 - index]]
         inc index
     end while
     ok = ok and pool.live(slab) == count
