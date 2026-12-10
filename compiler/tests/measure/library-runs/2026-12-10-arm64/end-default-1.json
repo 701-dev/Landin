@@ -1,0 +1,2531 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (d5149014)",
+ "built_from": {
+  "revision": "d514901444f532f8fc84de41a33a3bc21cf6be02",
+  "source_digest": "3c999b2025bb1f282898eccc8e159e96d220489e26ebc9ed1f98d12f753c8fd3",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 238996,
+    "text": 233844
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.307417,
+      "setup": 0.002584,
+      "per_rep": 0.010511486172868774,
+      "result": "13416508889607942412"
+     },
+     "reference_run": {
+      "seconds": 0.036503,
+      "setup": 0.002325,
+      "per_rep": 0.0011785515174590822,
+      "result": "13416508889607942412"
+     },
+     "agree": true,
+     "ratio": 8.919
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 59,
+     "landin": {
+      "seconds": 0.314435,
+      "setup": 0.034914,
+      "per_rep": 0.0047376443389250695,
+      "result": "4657238657294601524"
+     },
+     "reference_run": {
+      "seconds": 0.05865,
+      "setup": 0.005264,
+      "per_rep": 0.0009048483729109925,
+      "result": "4657238657294601524"
+     },
+     "agree": true,
+     "ratio": 5.2358
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.330933,
+      "setup": 0.002234,
+      "per_rep": 0.0365221361118731,
+      "result": "5540678116244506289"
+     },
+     "reference_run": {
+      "seconds": 0.028475,
+      "setup": 0.001701,
+      "per_rep": 0.002974848334108376,
+      "result": "5540678116244506289"
+     },
+     "agree": true,
+     "ratio": 12.277
+    },
+    "map-count-bytes": {
+     "module": "core/map",
+     "stated": "100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map",
+     "reference": "klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings",
+     "reps": 18,
+     "landin": {
+      "seconds": 0.311054,
+      "setup": 0.005616,
+      "per_rep": 0.016968760443786677,
+      "result": "13016868395145411821"
+     },
+     "reference_run": {
+      "seconds": 0.127778,
+      "setup": 0.00296,
+      "per_rep": 0.0069343489449238405,
+      "result": "13016868395145411821"
+     },
+     "agree": true,
+     "ratio": 2.4471
+    },
+    "cmp-hash-bytes": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB)",
+     "reference": "SipHash reference C implementation, cROUNDS 1, dROUNDS 3",
+     "reps": 117,
+     "landin": {
+      "seconds": 0.327891,
+      "setup": 0.030718,
+      "per_rep": 0.0025399433929994544,
+      "result": "8700299696274689585"
+     },
+     "reference_run": {
+      "seconds": 0.109473,
+      "setup": 0.003497,
+      "per_rep": 0.0009057810087290267,
+      "result": "8700299696274689585"
+     },
+     "agree": true,
+     "ratio": 2.8041
+    },
+    "cmp-hash-word": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 1,000,000 u64 words",
+     "reference": "SipHash reference C implementation of the word's 8 little-endian bytes",
+     "reps": 40,
+     "landin": {
+      "seconds": 0.315486,
+      "setup": 0.011628,
+      "per_rep": 0.007596438899781788,
+      "result": "13466964606390602149"
+     },
+     "reference_run": {
+      "seconds": 0.480748,
+      "setup": 0.006507,
+      "per_rep": 0.011856024249573239,
+      "result": "13466964606390602149"
+     },
+     "agree": true,
+     "ratio": 0.6407
+    },
+    "sort-u64": {
+     "module": "core/sort",
+     "stated": "100,000 u64, a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 49,
+     "landin": {
+      "seconds": 0.314612,
+      "setup": 0.003313,
+      "per_rep": 0.006353021857129144,
+      "result": "3145460496862444028"
+     },
+     "reference_run": {
+      "seconds": 0.158948,
+      "setup": 0.002038,
+      "per_rep": 0.003202237959176644,
+      "result": "3145460496862444028"
+     },
+     "agree": true,
+     "ratio": 1.9839
+    },
+    "sort-f64": {
+     "module": "core/sort",
+     "stated": "100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.316523,
+      "setup": 0.003293,
+      "per_rep": 0.012047297499241093,
+      "result": "10894252224405213477"
+     },
+     "reference_run": {
+      "seconds": 0.111838,
+      "setup": 0.002463,
+      "per_rep": 0.004206754269454485,
+      "result": "10894252224405213477"
+     },
+     "agree": true,
+     "ratio": 2.8638
+    },
+    "sort-by-record": {
+     "module": "core/sort",
+     "stated": "100,000 records of a u32 key and index, ordered by a comparison passed by value",
+     "reference": "C qsort with a comparison function",
+     "reps": 22,
+     "landin": {
+      "seconds": 0.314221,
+      "setup": 0.003644,
+      "per_rep": 0.014117108500530858,
+      "result": "8986885356877597849"
+     },
+     "reference_run": {
+      "seconds": 0.127607,
+      "setup": 0.003368,
+      "per_rep": 0.0056472496362403035,
+      "result": "8986885356877597849"
+     },
+     "agree": true,
+     "ratio": 2.4998
+    },
+    "vec-push-u64": {
+     "module": "core/vec",
+     "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+     "reference": "C++ std::vector push_back without reserve",
+     "reps": 38,
+     "landin": {
+      "seconds": 0.318935,
+      "setup": 0.001533,
+      "per_rep": 0.008352704184577115,
+      "result": "8610770229966850733"
+     },
+     "reference_run": {
+      "seconds": 0.204535,
+      "setup": 0.001843,
+      "per_rep": 0.0053339930523897666,
+      "result": "8610770229966850733"
+     },
+     "agree": true,
+     "ratio": 1.5659
+    },
+    "vec-append-bytes": {
+     "module": "core/vec",
+     "stated": "65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB)",
+     "reference": "C++ std::vector<uint8_t>::insert at the end",
+     "reps": 159,
+     "landin": {
+      "seconds": 0.278746,
+      "setup": 0.001855,
+      "per_rep": 0.001741454157350093,
+      "result": "16598347445874793732"
+     },
+     "reference_run": {
+      "seconds": 0.330723,
+      "setup": 0.001761,
+      "per_rep": 0.002068947503158717,
+      "result": "16598347445874793732"
+     },
+     "agree": true,
+     "ratio": 0.8417
+    },
+    "tree-build": {
+     "module": "core/tree",
+     "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+     "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+     "reps": 76,
+     "landin": {
+      "seconds": 0.288556,
+      "setup": 0.001125,
+      "per_rep": 0.003781988408024374,
+      "result": "12268210644479320693"
+     },
+     "reference_run": {
+      "seconds": 0.166949,
+      "setup": 0.00253,
+      "per_rep": 0.002163405855658072,
+      "result": "12268210644479320693"
+     },
+     "agree": true,
+     "ratio": 1.7482
+    },
+    "bits-ones-u64": {
+     "module": "core/bits",
+     "stated": "set bits of 1,000,000 u64",
+     "reference": "__builtin_popcountll at -march=native",
+     "reps": 101,
+     "landin": {
+      "seconds": 0.329529,
+      "setup": 0.011004,
+      "per_rep": 0.003153706465082446,
+      "result": "3320480745155683498"
+     },
+     "reference_run": {
+      "seconds": 0.062533,
+      "setup": 0.006448,
+      "per_rep": 0.0005552976335730809,
+      "result": "3320480745155683498"
+     },
+     "agree": true,
+     "ratio": 5.6793
+    },
+    "bits-multiply-wide-u64": {
+     "module": "core/bits",
+     "stated": "1,000,000 128-bit products of u64 pairs",
+     "reference": "unsigned __int128 multiplication",
+     "reps": 57,
+     "landin": {
+      "seconds": 0.316957,
+      "setup": 0.011347,
+      "per_rep": 0.005361570105091424,
+      "result": "11046765947381002231"
+     },
+     "reference_run": {
+      "seconds": 0.032346,
+      "setup": 0.005939,
+      "per_rep": 0.00046326850873842966,
+      "result": "11046765947381002231"
+     },
+     "agree": true,
+     "ratio": 11.5734
+    },
+    "bits-uleb128": {
+     "module": "core/bits",
+     "stated": "1,000,000 u64 of 1 to 64 bits written as LEB128 and read back",
+     "reference": "none in a library: the plain C LEB128 loops",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.315502,
+      "setup": 0.011565,
+      "per_rep": 0.011256930592935532,
+      "result": "653712822420520718"
+     },
+     "reference_run": {
+      "seconds": 0.132313,
+      "setup": 0.010385,
+      "per_rep": 0.00451587729643237,
+      "result": "653712822420520718"
+     },
+     "agree": true,
+     "ratio": 2.4927
+    },
+    "bits-read-u32-big": {
+     "module": "core/bits",
+     "stated": "1,000,000 big-endian u32 read from 4 MiB of bytes",
+     "reference": "memcpy and __builtin_bswap32, as C reads one",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.328469,
+      "setup": 0.029293,
+      "per_rep": 0.0028492894666712907,
+      "result": "12691132454324511189"
+     },
+     "reference_run": {
+      "seconds": 0.034244,
+      "setup": 0.004617,
+      "per_rep": 0.00028215973344188007,
+      "result": "12691132454324511189"
+     },
+     "agree": true,
+     "ratio": 10.0981
+    },
+    "random-next": {
+     "module": "core/random",
+     "stated": "1,000,000 xoshiro256** draws",
+     "reference": "xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is",
+     "reps": 79,
+     "landin": {
+      "seconds": 0.314278,
+      "setup": 0.001344,
+      "per_rep": 0.003961183924281003,
+      "result": "16823451652612826809"
+     },
+     "reference_run": {
+      "seconds": 0.052468,
+      "setup": 0.001735,
+      "per_rep": 0.0006421926074743837,
+      "result": "16823451652612826809"
+     },
+     "agree": true,
+     "ratio": 6.1682
+    },
+    "random-shuffle": {
+     "module": "core/random",
+     "stated": "Fisher-Yates shuffle of 1,000,000 u32",
+     "reference": "the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does",
+     "reps": 31,
+     "landin": {
+      "seconds": 0.319567,
+      "setup": 0.009641,
+      "per_rep": 0.00999761312907081,
+      "result": "10185815759331515591"
+     },
+     "reference_run": {
+      "seconds": 0.106609,
+      "setup": 0.00274,
+      "per_rep": 0.0033506111611777377,
+      "result": "10185815759331515591"
+     },
+     "agree": true,
+     "ratio": 2.9838
+    },
+    "random-normal": {
+     "module": "core/random",
+     "stated": "sum of 200,000 normal draws",
+     "reference": "Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it",
+     "reps": 51,
+     "landin": {
+      "seconds": 0.305317,
+      "setup": 0.001267,
+      "per_rep": 0.005961755646721405,
+      "result": "-231.59509396785745"
+     },
+     "reference_run": {
+      "seconds": 0.090653,
+      "setup": 0.001599,
+      "per_rep": 0.0017461611178256206,
+      "result": "-231.59509396782457"
+     },
+     "agree": true,
+     "ratio": 3.4142
+    },
+    "arena-allocate": {
+     "module": "core/arena",
+     "stated": "1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once",
+     "reference": "none in a library: a plain C bump allocator over one aligned_alloc block",
+     "reps": 53,
+     "landin": {
+      "seconds": 0.26896,
+      "setup": 0.012466,
+      "per_rep": 0.00483951339594809,
+      "result": "2839559915988475480"
+     },
+     "reference_run": {
+      "seconds": 0.089148,
+      "setup": 0.007609,
+      "per_rep": 0.0015384673765851712,
+      "result": "2839559915988475480"
+     },
+     "agree": true,
+     "ratio": 3.1457
+    },
+    "zone-allocate": {
+     "module": "core/zone",
+     "stated": "1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block",
+     "reference": "none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.160738,
+      "setup": 0.012217,
+      "per_rep": 0.009282540875574341,
+      "result": "16741550316709971877"
+     },
+     "reference_run": {
+      "seconds": 0.065942,
+      "setup": 0.006814,
+      "per_rep": 0.003695510375109734,
+      "result": "16741550316709971877"
+     },
+     "agree": true,
+     "ratio": 2.5118
+    },
+    "region-allocate": {
+     "module": "core/region",
+     "stated": "100,000 allocations of 8 to 64 bytes recorded, then all freed",
+     "reference": "glibc malloc for each, the pointers kept in a std::vector and freed at the end",
+     "reps": 95,
+     "landin": {
+      "seconds": 0.286871,
+      "setup": 0.002919,
+      "per_rep": 0.0029889669266259787,
+      "result": "906250065227556541"
+     },
+     "reference_run": {
+      "seconds": 0.300413,
+      "setup": 0.003008,
+      "per_rep": 0.0031305754315230604,
+      "result": "906250065227556541"
+     },
+     "agree": true,
+     "ratio": 0.9548
+    },
+    "pool-allocate-free": {
+     "module": "core/pool",
+     "stated": "1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool",
+     "reference": "none in a library: a plain C free list threaded through the free slots",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.352101,
+      "setup": 0.011789,
+      "per_rep": 0.042538898374914424,
+      "result": "14655591357223333990"
+     },
+     "reference_run": {
+      "seconds": 0.028416,
+      "setup": 0.006414,
+      "per_rep": 0.0027501977456267923,
+      "result": "14655591357223333990"
+     },
+     "agree": true,
+     "ratio": 15.4676
+    },
+    "heap-allocate-free": {
+     "module": "hosted/heap",
+     "stated": "100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place",
+     "reference": "glibc malloc and free",
+     "reps": 82,
+     "landin": {
+      "seconds": 0.304999,
+      "setup": 0.002392,
+      "per_rep": 0.003690327548211804,
+      "result": "10642137541490114821"
+     },
+     "reference_run": {
+      "seconds": 0.084076,
+      "setup": 0.002239,
+      "per_rep": 0.0009980095974907914,
+      "result": "10642137541490114821"
+     },
+     "agree": true,
+     "ratio": 3.6977
+    },
+    "cache-clean-cacheless": {
+     "module": "core/cache",
+     "stated": "100,000 cleans of a 64 KiB range of 64-byte lines",
+     "reference": "none: C has no portable cache maintenance; the operation is core/cache's range check and barrier",
+     "reps": 788,
+     "landin": {
+      "seconds": 0.309654,
+      "setup": 0.001882,
+      "per_rep": 0.0003905735609223853,
+      "result": "15317723822534044677"
+     },
+     "reference_run": null,
+     "agree": null,
+     "ratio": null
+    },
+    "map-lookup-bytes": {
+     "module": "core/map",
+     "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+     "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.307947,
+      "setup": 0.048684,
+      "per_rep": 0.008940089861300356,
+      "result": "10235682830331001332"
+     },
+     "reference_run": {
+      "seconds": 0.127558,
+      "setup": 0.009576,
+      "per_rep": 0.00406835834367265,
+      "result": "10235682830331001332"
+     },
+     "agree": true,
+     "ratio": 2.1975
+    }
+   }
+  },
+  "linalg": {
+   "fixture": "runtime/measure-library-linalg",
+   "reference": "linalg.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 664072,
+    "text": 658312
+   },
+   "operations": {
+    "dense-multiply-f64": {
+     "module": "numeric/dense",
+     "stated": "C = A\u00b7B, 256\u00d7256 f64 by columns",
+     "reference": "OpenBLAS cblas_dgemm",
+     "reps": 258,
+     "landin": {
+      "seconds": 0.311896,
+      "setup": 0.004439,
+      "per_rep": 0.001191694050298123,
+      "result": "-9328.606270589107"
+     },
+     "reference_run": {
+      "seconds": 0.171952,
+      "setup": 0.003111,
+      "per_rep": 0.0006544199883179783,
+      "result": "-9328.6062705898294"
+     },
+     "agree": true,
+     "ratio": 1.821
+    },
+    "dense-multiply-f32": {
+     "module": "numeric/dense",
+     "stated": "C = A\u00b7B, 256\u00d7256 f32 by columns",
+     "reference": "OpenBLAS cblas_sgemm",
+     "reps": 465,
+     "landin": {
+      "seconds": 0.306892,
+      "setup": 0.004263,
+      "per_rep": 0.0006508141526982428,
+      "result": "-391521.5502563402"
+     },
+     "reference_run": {
+      "seconds": 0.162491,
+      "setup": 0.002137,
+      "per_rep": 0.00034484803440019247,
+      "result": "-391521.55025634018"
+     },
+     "agree": true,
+     "ratio": 1.8872
+    },
+    "dense-lu-solve-f64": {
+     "module": "numeric/dense",
+     "stated": "A\u00b7x = b, 256\u00d7256 f64",
+     "reference": "OpenBLAS LAPACKE_dgesv",
+     "reps": 270,
+     "landin": {
+      "seconds": 0.313233,
+      "setup": 0.003501,
+      "per_rep": 0.0011471565333151914,
+      "result": "2.712005386627838"
+     },
+     "reference_run": {
+      "seconds": 0.081843,
+      "setup": 0.002877,
+      "per_rep": 0.00029246458531512567,
+      "result": "2.712005386627816"
+     },
+     "agree": true,
+     "ratio": 3.9224
+    },
+    "dense-lu-solve-f32": {
+     "module": "numeric/dense",
+     "stated": "A\u00b7x = b, 256\u00d7256 f32",
+     "reference": "OpenBLAS LAPACKE_sgesv",
+     "reps": 379,
+     "landin": {
+      "seconds": 0.302004,
+      "setup": 0.002956,
+      "per_rep": 0.0007890451530247711,
+      "result": "18.87019976323063"
+     },
+     "reference_run": {
+      "seconds": 0.076654,
+      "setup": 0.002473,
+      "per_rep": 0.00019572883378099994,
+      "result": "18.870201288866156"
+     },
+     "agree": true,
+     "ratio": 4.0313
+    },
+    "dense-cholesky-f64": {
+     "module": "numeric/dense",
+     "stated": "Cholesky of a 256\u00d7256 f64 SPD matrix, lower",
+     "reference": "OpenBLAS LAPACKE_dpotrf 'L'",
+     "reps": 529,
+     "landin": {
+      "seconds": 0.310924,
+      "setup": 0.003084,
+      "per_rep": 0.000581927419653768,
+      "result": "2165954.830477334"
+     },
+     "reference_run": {
+      "seconds": 0.085304,
+      "setup": 0.002267,
+      "per_rep": 0.0001569684990549668,
+      "result": "2165954.8304773341"
+     },
+     "agree": true,
+     "ratio": 3.7073
+    },
+    "dense-qr-f64": {
+     "module": "numeric/dense",
+     "stated": "QR of a 256\u00d7256 f64 matrix",
+     "reference": "OpenBLAS LAPACKE_dgeqrf",
+     "reps": 123,
+     "landin": {
+      "seconds": 0.307602,
+      "setup": 0.002605,
+      "per_rep": 0.002479650609515138,
+      "result": "195875.77345451317"
+     },
+     "reference_run": {
+      "seconds": 0.087843,
+      "setup": 0.002459,
+      "per_rep": 0.0006941833007584773,
+      "result": "195875.77345451317"
+     },
+     "agree": true,
+     "ratio": 3.572
+    },
+    "dense-least-squares-f64": {
+     "module": "numeric/dense",
+     "stated": "least squares, 256\u00d7128 f64, one right-hand side",
+     "reference": "OpenBLAS LAPACKE_dgels 'N'",
+     "reps": 235,
+     "landin": {
+      "seconds": 0.304234,
+      "setup": 0.002597,
+      "per_rep": 0.001283559621252278,
+      "result": "-259.0269595817998"
+     },
+     "reference_run": {
+      "seconds": 0.114468,
+      "setup": 0.003076,
+      "per_rep": 0.0004740071490387175,
+      "result": "-259.02695958179976"
+     },
+     "agree": true,
+     "ratio": 2.7079
+    },
+    "dense-symmetric-eigenvalues-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues of a 256\u00d7256 f64 symmetric matrix",
+     "reference": "OpenBLAS LAPACKE_dsyev 'N' 'L'",
+     "reps": 67,
+     "landin": {
+      "seconds": 0.312352,
+      "setup": 0.003533,
+      "per_rep": 0.004609231328428376,
+      "result": "11651270.723907763"
+     },
+     "reference_run": {
+      "seconds": 0.137487,
+      "setup": 0.002896,
+      "per_rep": 0.002008818835801959,
+      "result": "11651270.723907761"
+     },
+     "agree": true,
+     "ratio": 2.2945
+    },
+    "dense-symmetric-eigen-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues and eigenvectors of a 192\u00d7192 f64 symmetric matrix, divide and conquer",
+     "reference": "OpenBLAS LAPACKE_dsyevd 'V' 'L'",
+     "reps": 54,
+     "landin": {
+      "seconds": 0.302188,
+      "setup": 0.003676,
+      "per_rep": 0.005527996351938108,
+      "result": "4703469.32477639"
+     },
+     "reference_run": {
+      "seconds": 0.095476,
+      "setup": 0.002617,
+      "per_rep": 0.0017196128330262447,
+      "result": "4703469.3247763887"
+     },
+     "agree": true,
+     "ratio": 3.2147
+    },
+    "dense-eigenvalues-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues of a 128\u00d7128 f64 general matrix",
+     "reference": "OpenBLAS LAPACKE_dgeev 'N' 'N'",
+     "reps": 40,
+     "landin": {
+      "seconds": 0.305818,
+      "setup": 0.00252,
+      "per_rep": 0.007582432725757826,
+      "result": "22239.5154119949"
+     },
+     "reference_run": {
+      "seconds": 0.099586,
+      "setup": 0.002671,
+      "per_rep": 0.002422887349530356,
+      "result": "22239.515411994907"
+     },
+     "agree": true,
+     "ratio": 3.1295
+    },
+    "dense-singular-values-f64": {
+     "module": "numeric/dense",
+     "stated": "singular values of a 192\u00d7192 f64 matrix",
+     "reference": "OpenBLAS LAPACKE_dgesvd 'N' 'N'",
+     "reps": 57,
+     "landin": {
+      "seconds": 0.310095,
+      "setup": 0.003195,
+      "per_rep": 0.005384217228295216,
+      "result": "4586951.7762200255"
+     },
+     "reference_run": {
+      "seconds": 0.095283,
+      "setup": 0.00217,
+      "per_rep": 0.0016335593684568281,
+      "result": "4586951.7762200255"
+     },
+     "agree": true,
+     "ratio": 3.296
+    },
+    "sparse-multiply-vector-f64": {
+     "module": "numeric/sparse",
+     "stated": "y = A\u00b7x, five-point operator on a 512\u00d7512 grid, 262,144 rows, 1,308,672 stored, by rows",
+     "reference": "GSL gsl_spblas_dgemv on CSR",
+     "reps": 215,
+     "landin": {
+      "seconds": 0.361275,
+      "setup": 0.038942,
+      "per_rep": 0.0014992198929851225,
+      "result": "-3322.192006071735"
+     },
+     "reference_run": {
+      "seconds": 0.322227,
+      "setup": 0.157756,
+      "per_rep": 0.0007649832698895574,
+      "result": "-3322.1920060717644"
+     },
+     "agree": true,
+     "ratio": 1.9598
+    },
+    "sparse-cg-f64": {
+     "module": "numeric/sparse",
+     "stated": "unpreconditioned CG, Poisson on a 48\u00d748 grid (2,304 rows) to 1e-10",
+     "reference": "none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays",
+     "reps": 83,
+     "landin": {
+      "seconds": 0.304432,
+      "setup": 0.001964,
+      "per_rep": 0.0036441974940777094,
+      "result": "8496183.907881375"
+     },
+     "reference_run": {
+      "seconds": 0.101733,
+      "setup": 0.003447,
+      "per_rep": 0.0011841654696877688,
+      "result": "8496183.9078813754"
+     },
+     "agree": true,
+     "ratio": 3.0774
+    },
+    "sparse-gmres-f64": {
+     "module": "numeric/sparse",
+     "stated": "unpreconditioned GMRES(30), convection-diffusion on a 32\u00d732 grid (1,024 rows) to 1e-10",
+     "reference": "GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence",
+     "reps": 69,
+     "landin": {
+      "seconds": 0.308186,
+      "setup": 0.00183,
+      "per_rep": 0.004439942623097179,
+      "result": "753346.3597986707"
+     },
+     "reference_run": {
+      "seconds": 0.665844,
+      "setup": 0.002423,
+      "per_rep": 0.009614803174095552,
+      "result": "753346.35979867075"
+     },
+     "agree": true,
+     "ratio": 0.4618
+    },
+    "geometry-multiply4-f64": {
+     "module": "numeric/geometry",
+     "stated": "100,000 products of 4\u00d74 f64 matrices",
+     "reference": "none: a plain C loop",
+     "reps": 133,
+     "landin": {
+      "seconds": 0.3087,
+      "setup": 0.011735,
+      "per_rep": 0.0022328233456193588,
+      "result": "101218.7303401136"
+     },
+     "reference_run": {
+      "seconds": 0.09441,
+      "setup": 0.008299,
+      "per_rep": 0.0006474451579002986,
+      "result": "101218.73034011279"
+     },
+     "agree": true,
+     "ratio": 3.4487
+    },
+    "geometry-multiply4-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 products of 4\u00d74 f32 matrices",
+     "reference": "none: a plain C loop",
+     "reps": 98,
+     "landin": {
+      "seconds": 0.315698,
+      "setup": 0.009133,
+      "per_rep": 0.003128216051014273,
+      "result": "93049.12884560082"
+     },
+     "reference_run": {
+      "seconds": 0.05752,
+      "setup": 0.006157,
+      "per_rep": 0.0005241055816663809,
+      "result": "93049.133122680942"
+     },
+     "agree": true,
+     "ratio": 5.9687
+    },
+    "geometry-inverse4-f64": {
+     "module": "numeric/geometry",
+     "stated": "100,000 inverses of 4\u00d74 f64 matrices",
+     "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+     "reps": 99,
+     "landin": {
+      "seconds": 0.319071,
+      "setup": 0.011433,
+      "per_rep": 0.003107450080793257,
+      "result": "10125905.749811051"
+     },
+     "reference_run": {
+      "seconds": 0.142379,
+      "setup": 0.009229,
+      "per_rep": 0.0013449466566795088,
+      "result": "10125905.74981105"
+     },
+     "agree": true,
+     "ratio": 2.3105
+    },
+    "geometry-inverse4-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 inverses of 4\u00d74 f32 matrices",
+     "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+     "reps": 79,
+     "landin": {
+      "seconds": 0.308729,
+      "setup": 0.008938,
+      "per_rep": 0.003794834417839169,
+      "result": "8083691.701501632"
+     },
+     "reference_run": {
+      "seconds": 0.177098,
+      "setup": 0.005574,
+      "per_rep": 0.002171189405239199,
+      "result": "8083691.7054966092"
+     },
+     "agree": true,
+     "ratio": 1.7478
+    },
+    "geometry-rotate-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 f32 vectors each rotated by its own unit quaternion",
+     "reference": "none: a plain C loop, v + w\u00b7t + u \u00d7 t with t = 2\u00b7(u \u00d7 v)",
+     "reps": 212,
+     "landin": {
+      "seconds": 0.308631,
+      "setup": 0.005084,
+      "per_rep": 0.0014318274763766414,
+      "result": "-27343.75119144004"
+     },
+     "reference_run": {
+      "seconds": 0.029478,
+      "setup": 0.003422,
+      "per_rep": 0.00012290738218239913,
+      "result": "-27343.753994155675"
+     },
+     "agree": true,
+     "ratio": 11.6496
+    }
+   }
+  },
+  "methods": {
+   "fixture": "runtime/measure-library-methods",
+   "reference": "methods.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 72120381,
+    "text": 537624
+   },
+   "operations": {
+    "fourier-forward-f64": {
+     "module": "numeric/fourier",
+     "stated": "complex transform of 65,536 f64 points, forward",
+     "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE in place, fftw_execute",
+     "reps": 334,
+     "landin": {
+      "seconds": 0.297338,
+      "setup": 0.004293,
+      "per_rep": 0.0008773826856325063,
+      "result": "5167329476.359711"
+     },
+     "reference_run": {
+      "seconds": 0.109114,
+      "setup": 0.002248,
+      "per_rep": 0.00031995623944812413,
+      "result": "5167329476.3597145"
+     },
+     "agree": true,
+     "ratio": 2.7422
+    },
+    "fourier-forward-f32": {
+     "module": "numeric/fourier",
+     "stated": "complex transform of 65,536 f32 points, forward",
+     "reference": "FFTW fftwf_plan_dft_1d FFTW_ESTIMATE in place, fftwf_execute",
+     "reps": 544,
+     "landin": {
+      "seconds": 0.299893,
+      "setup": 0.004408,
+      "per_rep": 0.0005431721323582358,
+      "result": "8378320874.751096"
+     },
+     "reference_run": {
+      "seconds": 0.13473,
+      "setup": 0.001751,
+      "per_rep": 0.00024444783085688385,
+      "result": "8378320564.826292"
+     },
+     "agree": true,
+     "ratio": 2.222
+    },
+    "fourier-real-f64": {
+     "module": "numeric/fourier",
+     "stated": "transform of 131,072 real f64 points",
+     "reference": "FFTW fftw_plan_dft_r2c_1d FFTW_ESTIMATE, fftw_execute",
+     "reps": 234,
+     "landin": {
+      "seconds": 0.30357,
+      "setup": 0.007132,
+      "per_rep": 0.0012668296409936016,
+      "result": "3617919645.9052672"
+     },
+     "reference_run": {
+      "seconds": 0.081014,
+      "setup": 0.003269,
+      "per_rep": 0.0003322448887917985,
+      "result": "3617919645.9052672"
+     },
+     "agree": true,
+     "ratio": 3.8129
+    },
+    "fourier-prepare-f64": {
+     "module": "numeric/fourier",
+     "stated": "plan of a complex transform of 65,536 f64 points",
+     "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE and fftw_destroy_plan",
+     "reps": 124,
+     "landin": {
+      "seconds": 0.299231,
+      "setup": 0.001073,
+      "per_rep": 0.0024044982663678728,
+      "result": "8126464.0"
+     },
+     "reference_run": {
+      "seconds": 0.033999,
+      "setup": 0.001287,
+      "per_rep": 0.000263810338735986,
+      "result": "8126464"
+     },
+     "agree": true,
+     "ratio": 9.1145
+    },
+    "filter-fir-f64": {
+     "module": "numeric/filter",
+     "stated": "64-tap FIR filter over 100,000 f64 samples",
+     "reference": "none in FFTW or GSL: a plain C loop, the direct form",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.300437,
+      "setup": 0.001382,
+      "per_rep": 0.002848150476070476,
+      "result": "363605.07854720147"
+     },
+     "reference_run": {
+      "seconds": 0.162454,
+      "setup": 0.001566,
+      "per_rep": 0.0015322662188693703,
+      "result": "363605.07854720147"
+     },
+     "agree": true,
+     "ratio": 1.8588
+    },
+    "filter-cascade-f64": {
+     "module": "numeric/filter",
+     "stated": "eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples",
+     "reference": "none in FFTW or GSL: a plain C loop, direct form II transposed, the sections designed in C as scipy.signal.butter does, each scaled to gain 1 at zero frequency",
+     "reps": 68,
+     "landin": {
+      "seconds": 0.213768,
+      "setup": 0.003224,
+      "per_rep": 0.0030962392205872353,
+      "result": "7068736.678184207"
+     },
+     "reference_run": {
+      "seconds": 0.199059,
+      "setup": 0.003151,
+      "per_rep": 0.002881003323743832,
+      "result": "7068736.6781842029"
+     },
+     "agree": true,
+     "ratio": 1.0747
+    },
+    "statistics-variance-f64": {
+     "module": "numeric/statistics",
+     "stated": "sample variance of 1,000,000 f64",
+     "reference": "GSL gsl_stats_variance",
+     "reps": 144,
+     "landin": {
+      "seconds": 0.30046,
+      "setup": 0.005288,
+      "per_rep": 0.0020498042429406066,
+      "result": "48.033021922413035"
+     },
+     "reference_run": {
+      "seconds": 17.474988,
+      "setup": 0.004475,
+      "per_rep": 0.12132300563179241,
+      "result": "48.033021922409539"
+     },
+     "agree": true,
+     "ratio": 0.0169
+    },
+    "statistics-variance-f32": {
+     "module": "numeric/statistics",
+     "stated": "sample variance of 1,000,000 f32",
+     "reference": "GSL gsl_stats_float_variance",
+     "reps": 149,
+     "landin": {
+      "seconds": 0.301881,
+      "setup": 0.004252,
+      "per_rep": 0.0019975147517116727,
+      "result": "49.63028231263161"
+     },
+     "reference_run": {
+      "seconds": 18.109456,
+      "setup": 0.003541,
+      "per_rep": 0.12151620540285057,
+      "result": "49.648547047710096"
+     },
+     "agree": true,
+     "ratio": 0.0164
+    },
+    "statistics-regression-f64": {
+     "module": "numeric/statistics",
+     "stated": "least-squares line through 1,000,000 f64 points",
+     "reference": "GSL gsl_fit_linear",
+     "reps": 117,
+     "landin": {
+      "seconds": 0.318303,
+      "setup": 0.010586,
+      "per_rep": 0.002630060205074887,
+      "result": "351.1744298363224"
+     },
+     "reference_run": {
+      "seconds": 1.205023,
+      "setup": 0.007383,
+      "per_rep": 0.010236243170867156,
+      "result": "351.17442983637534"
+     },
+     "agree": true,
+     "ratio": 0.2569
+    },
+    "distribution-normal-below-f64": {
+     "module": "numeric/distribution",
+     "stated": "standard normal distribution function at 50,000 points",
+     "reference": "GSL gsl_cdf_ugaussian_P",
+     "reps": 58,
+     "landin": {
+      "seconds": 0.302359,
+      "setup": 0.001203,
+      "per_rep": 0.005192353361555183,
+      "result": "1447534.670042523"
+     },
+     "reference_run": {
+      "seconds": 0.040653,
+      "setup": 0.001485,
+      "per_rep": 0.0006753077759640291,
+      "result": "1447534.670042523"
+     },
+     "agree": true,
+     "ratio": 7.6889
+    },
+    "distribution-gamma-below-f64": {
+     "module": "numeric/distribution",
+     "stated": "gamma distribution function at 10,000 (x, shape) pairs",
+     "reference": "GSL gsl_cdf_gamma_P",
+     "reps": 51,
+     "landin": {
+      "seconds": 0.300209,
+      "setup": 0.001024,
+      "per_rep": 0.0058663601367323496,
+      "result": "379040.5798802607"
+     },
+     "reference_run": {
+      "seconds": 0.076842,
+      "setup": 0.001372,
+      "per_rep": 0.0014797908233423881,
+      "result": "379040.57988026069"
+     },
+     "agree": true,
+     "ratio": 3.9643
+    },
+    "distribution-student-t-quantile-f64": {
+     "module": "numeric/distribution",
+     "stated": "Student's t quantile at 100 (p, degrees) pairs",
+     "reference": "GSL gsl_cdf_tdist_Pinv",
+     "reps": 1647,
+     "landin": {
+      "seconds": 0.297679,
+      "setup": 0.000962,
+      "per_rep": 0.0001801564329017958,
+      "result": "153147.6886300687"
+     },
+     "reference_run": {
+      "seconds": 0.10632,
+      "setup": 0.001317,
+      "per_rep": 6.375448814602868e-05,
+      "result": "153147.6886300687"
+     },
+     "agree": true,
+     "ratio": 2.8258
+    },
+    "ode-dormand-prince-f64": {
+     "module": "numeric/ode",
+     "stated": "Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12",
+     "reference": "GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4))",
+     "reps": 101,
+     "landin": {
+      "seconds": 0.300207,
+      "setup": 0.000943,
+      "per_rep": 0.0029630075049780235,
+      "result": "221.11912211615677"
+     },
+     "reference_run": {
+      "seconds": 0.088701,
+      "setup": 0.001328,
+      "per_rep": 0.0008650804656018309,
+      "result": "221.11912124183823"
+     },
+     "agree": true,
+     "ratio": 3.4251
+    },
+    "ode-rodas-f64": {
+     "module": "numeric/ode",
+     "stated": "Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10",
+     "reference": "GSL odeiv2 driver, gsl_odeiv2_step_msbdf with the analytic Jacobian",
+     "reps": 110,
+     "landin": {
+      "seconds": 0.301764,
+      "setup": 0.000918,
+      "per_rep": 0.0027349621546983887,
+      "result": "166.296385478507"
+     },
+     "reference_run": {
+      "seconds": 0.098926,
+      "setup": 0.001296,
+      "per_rep": 0.0008875506366497244,
+      "result": "166.29565334434528"
+     },
+     "agree": true,
+     "ratio": 3.0815
+    },
+    "optimize-bfgs-f64": {
+     "module": "numeric/optimize",
+     "stated": "extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8",
+     "reference": "GSL multimin gsl_multimin_fdfminimizer_vector_bfgs2, first step 0.01, line tolerance 0.1, the same stopping test",
+     "reps": 1052,
+     "landin": {
+      "seconds": 0.301751,
+      "setup": 0.000898,
+      "per_rep": 0.00028598173100394177,
+      "result": "67327.99999998468"
+     },
+     "reference_run": {
+      "seconds": 0.035529,
+      "setup": 0.001334,
+      "per_rep": 3.250490588214808e-05,
+      "result": "67328.000000589702"
+     },
+     "agree": true,
+     "ratio": 8.7981
+    },
+    "optimize-nelder-mead-f64": {
+     "module": "numeric/optimize",
+     "stated": "Nelder-Mead on \u03a3 (i + 1)(x_i - 1)\u00b2 in 16 variables from 0, steps 0.5, tolerance 1e-8",
+     "reference": "GSL multimin gsl_multimin_fminimizer_nmsimplex2 until its size is at most 1e-8",
+     "reps": 149,
+     "landin": {
+      "seconds": 0.301973,
+      "setup": 0.000966,
+      "per_rep": 0.002020182201307542,
+      "result": "2383.999999005283"
+     },
+     "reference_run": {
+      "seconds": 2.927904,
+      "setup": 0.001403,
+      "per_rep": 0.019640945885900797,
+      "result": "2383.8367446234529"
+     },
+     "agree": true,
+     "ratio": 0.1029
+    },
+    "calculus-integrate-f64": {
+     "module": "numeric/calculus",
+     "stated": "400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10",
+     "reference": "GSL gsl_integration_qag, GSL_INTEG_GAUSS15, 1,000 intervals",
+     "reps": 60,
+     "landin": {
+      "seconds": 0.30551,
+      "setup": 0.001574,
+      "per_rep": 0.00506561160000274,
+      "result": "3433.037723161121"
+     },
+     "reference_run": {
+      "seconds": 0.127326,
+      "setup": 0.001851,
+      "per_rep": 0.0020912527669376384,
+      "result": "3433.037723161121"
+     },
+     "agree": true,
+     "ratio": 2.4223
+    },
+    "calculus-root-f64": {
+     "module": "numeric/calculus",
+     "stated": "10,000 roots of cos x = a x in [0, 2]",
+     "reference": "GSL gsl_root_fsolver_brent until the bracket is within 4 epsilon relative",
+     "reps": 99,
+     "landin": {
+      "seconds": 0.302753,
+      "setup": 0.001358,
+      "per_rep": 0.0030443913434429867,
+      "result": "752299.8533205793"
+     },
+     "reference_run": {
+      "seconds": 0.196915,
+      "setup": 0.002048,
+      "per_rep": 0.001968352939296194,
+      "result": "752299.85332057928"
+     },
+     "agree": true,
+     "ratio": 1.5467
+    },
+    "interpolation-natural-spline-f64": {
+     "module": "numeric/interpolation",
+     "stated": "natural cubic spline through 100,000 f64 nodes",
+     "reference": "GSL gsl_spline_init with gsl_interp_cspline (then gsl_spline_eval at 16 points)",
+     "reps": 289,
+     "landin": {
+      "seconds": 0.306809,
+      "setup": 0.002559,
+      "per_rep": 0.0010527712940504278,
+      "result": "620.2995157625393"
+     },
+     "reference_run": {
+      "seconds": 0.532418,
+      "setup": 0.002872,
+      "per_rep": 0.0018323396885836865,
+      "result": "620.29951576253927"
+     },
+     "agree": true,
+     "ratio": 0.5746
+    },
+    "interpolation-cubic-f64": {
+     "module": "numeric/interpolation",
+     "stated": "100,000 evaluations of a natural cubic spline through 100,000 nodes",
+     "reference": "GSL gsl_spline_eval with a gsl_interp_accel",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.311309,
+      "setup": 0.004664,
+      "per_rep": 0.008517911749853132,
+      "result": "1682174.643576219"
+     },
+     "reference_run": {
+      "seconds": 0.299849,
+      "setup": 0.007334,
+      "per_rep": 0.008125398721959855,
+      "result": "1682174.643576219"
+     },
+     "agree": true,
+     "ratio": 1.0483
+    },
+    "pde-grid-diffusion-f64": {
+     "module": "numeric/pde",
+     "stated": "assembly of diffusion on a 250\u00d7250 grid of the unit square",
+     "reference": "none in GSL: a plain C loop assembling the same five-point system in compressed rows",
+     "reps": 87,
+     "landin": {
+      "seconds": 0.302157,
+      "setup": 0.005099,
+      "per_rep": 0.003414467161443705,
+      "result": "64615812.882533304"
+     },
+     "reference_run": {
+      "seconds": 0.083317,
+      "setup": 0.003411,
+      "per_rep": 0.0009184669654404252,
+      "result": "64615812.882533304"
+     },
+     "agree": true,
+     "ratio": 3.7176
+    },
+    "pde-rate-f64": {
+     "module": "numeric/pde",
+     "stated": "(b - A\u00b7\u03c6)/V of diffusion on a 400\u00d7400 grid",
+     "reference": "none in GSL: a plain C loop over the same compressed rows",
+     "reps": 380,
+     "landin": {
+      "seconds": 0.318774,
+      "setup": 0.02182,
+      "per_rep": 0.0007814586157971797,
+      "result": "31385671161276.734"
+     },
+     "reference_run": {
+      "seconds": 0.187608,
+      "setup": 0.011152,
+      "per_rep": 0.000464357871111899,
+      "result": "31385671161276.734"
+     },
+     "agree": true,
+     "ratio": 1.6829
+    },
+    "learn-kmeans-f64": {
+     "module": "numeric/learn",
+     "stated": "k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations",
+     "reference": "none in GSL: a plain C loop of Lloyd's iterations as learn.kmeans takes them",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.300777,
+      "setup": 0.001788,
+      "per_rep": 0.0028475149903291214,
+      "result": "69670.33852817236"
+     },
+     "reference_run": {
+      "seconds": 0.078669,
+      "setup": 0.002304,
+      "per_rep": 0.0007272804668727553,
+      "result": "69670.33852817236"
+     },
+     "agree": true,
+     "ratio": 3.9153
+    },
+    "learn-least-squares-f64": {
+     "module": "numeric/learn",
+     "stated": "least squares with intercept on 8,000 samples of 16 features",
+     "reference": "GSL gsl_multifit_linear on the features after a column of ones",
+     "reps": 98,
+     "landin": {
+      "seconds": 0.304256,
+      "setup": 0.001734,
+      "per_rep": 0.003086959540473335,
+      "result": "13622.359657958257"
+     },
+     "reference_run": {
+      "seconds": 0.57007,
+      "setup": 0.002471,
+      "per_rep": 0.0057918285408736754,
+      "result": "13622.359657958257"
+     },
+     "agree": true,
+     "ratio": 0.533
+    },
+    "learn-nearest-f64": {
+     "module": "numeric/learn",
+     "stated": "5 nearest of 20,000 samples of 3 features for 300 points",
+     "reference": "none in GSL: a plain C brute-force loop",
+     "reps": 1105,
+     "landin": {
+      "seconds": 0.305336,
+      "setup": 0.005662,
+      "per_rep": 0.00027119845069725724,
+      "result": "50875.84392441695"
+     },
+     "reference_run": {
+      "seconds": 3.770679,
+      "setup": 0.002592,
+      "per_rep": 0.0034100333348283233,
+      "result": "50875.843924416949"
+     },
+     "agree": true,
+     "ratio": 0.0795
+    }
+   }
+  },
+  "numbers": {
+   "fixture": "runtime/measure-library-numbers",
+   "reference": "numbers.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 7216925,
+    "text": 323292
+   },
+   "operations": {
+    "math-sin-f64": {
+     "module": "core/math",
+     "stated": "sin of 100,000 f64 in [-1e3, 1e3]",
+     "reference": "openlibm sin",
+     "reps": 174,
+     "landin": {
+      "seconds": 0.301854,
+      "setup": 0.001501,
+      "per_rep": 0.00172616402306139,
+      "result": "11065144.706358973"
+     },
+     "reference_run": {
+      "seconds": 0.208095,
+      "setup": 0.001975,
+      "per_rep": 0.0011845988505145256,
+      "result": "11065144.706358973"
+     },
+     "agree": true,
+     "ratio": 1.4572
+    },
+    "math-sin-f32": {
+     "module": "core/math",
+     "stated": "sin of 100,000 f32 in [-1e3, 1e3]",
+     "reference": "openlibm sinf",
+     "reps": 175,
+     "landin": {
+      "seconds": 0.304901,
+      "setup": 0.001716,
+      "per_rep": 0.0017324880169638033,
+      "result": "11122128.768211568"
+     },
+     "reference_run": {
+      "seconds": 0.181632,
+      "setup": 0.002205,
+      "per_rep": 0.0010252944627843264,
+      "result": "11122128.768279368"
+     },
+     "agree": true,
+     "ratio": 1.6897
+    },
+    "math-exp-f64": {
+     "module": "core/math",
+     "stated": "exp of 100,000 f64 in [-10, 10]",
+     "reference": "openlibm exp",
+     "reps": 293,
+     "landin": {
+      "seconds": 0.303884,
+      "setup": 0.001903,
+      "per_rep": 0.0010306516075395556,
+      "result": "32174494611.28288"
+     },
+     "reference_run": {
+      "seconds": 0.151522,
+      "setup": 0.002201,
+      "per_rep": 0.0005096283789172628,
+      "result": "32174494611.282879"
+     },
+     "agree": true,
+     "ratio": 2.0224
+    },
+    "math-exp-f32": {
+     "module": "core/math",
+     "stated": "exp of 100,000 f32 in [-10, 10]",
+     "reference": "openlibm expf",
+     "reps": 375,
+     "landin": {
+      "seconds": 0.300497,
+      "setup": 0.001512,
+      "per_rep": 0.0007972923974351336,
+      "result": "41592860975.30953"
+     },
+     "reference_run": {
+      "seconds": 0.136964,
+      "setup": 0.001868,
+      "per_rep": 0.0003602533813100308,
+      "result": "41592860975.309532"
+     },
+     "agree": true,
+     "ratio": 2.2131
+    },
+    "math-log-f64": {
+     "module": "core/math",
+     "stated": "log of 100,000 f64 in (0, 1e6]",
+     "reference": "openlibm log",
+     "reps": 321,
+     "landin": {
+      "seconds": 0.301137,
+      "setup": 0.001763,
+      "per_rep": 0.0009326274143901836,
+      "result": "411375818.48358035"
+     },
+     "reference_run": {
+      "seconds": 0.139714,
+      "setup": 0.002065,
+      "per_rep": 0.0004288134890618644,
+      "result": "411375818.48358035"
+     },
+     "agree": true,
+     "ratio": 2.1749
+    },
+    "math-pow-f64": {
+     "module": "core/math",
+     "stated": "pow of 100,000 f64 pairs, x in [0.1, 10.1), y in [-10, 10)",
+     "reference": "openlibm pow",
+     "reps": 49,
+     "landin": {
+      "seconds": 0.3026,
+      "setup": 0.001997,
+      "per_rep": 0.006134755755014413,
+      "result": "119219484213348.14"
+     },
+     "reference_run": {
+      "seconds": 0.128963,
+      "setup": 0.002376,
+      "per_rep": 0.002583423183342366,
+      "result": "119219484213348.14"
+     },
+     "agree": true,
+     "ratio": 2.3747
+    },
+    "complex-multiply-f64": {
+     "module": "numeric/complex",
+     "stated": "20,000 f64 products z\u00b7w, parts in [-1, 1)",
+     "reference": "C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN)",
+     "reps": 2126,
+     "landin": {
+      "seconds": 0.306955,
+      "setup": 0.00216,
+      "per_rep": 0.0001433656251089523,
+      "result": "31538116.8235869"
+     },
+     "reference_run": {
+      "seconds": 0.027097,
+      "setup": 0.001665,
+      "per_rep": 1.1962425199281232e-05,
+      "result": "31538116.8235869"
+     },
+     "agree": true,
+     "ratio": 11.9847
+    },
+    "complex-divide-f64": {
+     "module": "numeric/complex",
+     "stated": "20,000 f64 quotients z/w, parts in [-1, 1)",
+     "reference": "C99 double complex `/` (libgcc __divdc3)",
+     "reps": 1771,
+     "landin": {
+      "seconds": 0.307238,
+      "setup": 0.00145,
+      "per_rep": 0.0001726640265578018,
+      "result": "61266204.10469122"
+     },
+     "reference_run": {
+      "seconds": 0.112605,
+      "setup": 0.001733,
+      "per_rep": 6.260404518144421e-05,
+      "result": "61266204.104691222"
+     },
+     "agree": true,
+     "ratio": 2.758
+    },
+    "complex-exp-f64": {
+     "module": "numeric/complex",
+     "stated": "exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+     "reference": "openlibm cexp",
+     "reps": 133,
+     "landin": {
+      "seconds": 0.307291,
+      "setup": 0.001877,
+      "per_rep": 0.0022963447068709377,
+      "result": "3660957378.235279"
+     },
+     "reference_run": {
+      "seconds": 0.06676,
+      "setup": 0.002164,
+      "per_rep": 0.0004856847819637619,
+      "result": "3660957378.2352791"
+     },
+     "agree": true,
+     "ratio": 4.7281
+    },
+    "complex-exp-f32": {
+     "module": "numeric/complex",
+     "stated": "exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+     "reference": "openlibm cexpf",
+     "reps": 143,
+     "landin": {
+      "seconds": 0.306975,
+      "setup": 0.001439,
+      "per_rep": 0.002136621475659337,
+      "result": "3905932443.5503316"
+     },
+     "reference_run": {
+      "seconds": 0.061638,
+      "setup": 0.001793,
+      "per_rep": 0.0004185012238868675,
+      "result": "3905932443.550878"
+     },
+     "agree": true,
+     "ratio": 5.1054
+    },
+    "special-gamma-lower-f64": {
+     "module": "numeric/special",
+     "stated": "regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200)",
+     "reference": "GSL gsl_sf_gamma_inc_P",
+     "reps": 235,
+     "landin": {
+      "seconds": 0.304587,
+      "setup": 0.001226,
+      "per_rep": 0.001290895957425435,
+      "result": "879747.6927012374"
+     },
+     "reference_run": {
+      "seconds": 0.180176,
+      "setup": 0.002215,
+      "per_rep": 0.000757281557518117,
+      "result": "879747.69270123739"
+     },
+     "agree": true,
+     "ratio": 1.7046
+    },
+    "special-beta-lower-f64": {
+     "module": "numeric/special",
+     "stated": "regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1)",
+     "reference": "GSL gsl_sf_beta_inc",
+     "reps": 477,
+     "landin": {
+      "seconds": 0.30889,
+      "setup": 0.001379,
+      "per_rep": 0.0006446770754295247,
+      "result": "244792.2143151625"
+     },
+     "reference_run": {
+      "seconds": 0.101116,
+      "setup": 0.001936,
+      "per_rep": 0.00020792530188180772,
+      "result": "244792.21431516897"
+     },
+     "agree": true,
+     "ratio": 3.1005
+    },
+    "special-bessel-j-f64": {
+     "module": "numeric/special",
+     "stated": "Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50)",
+     "reference": "GSL gsl_sf_bessel_Jnu",
+     "reps": 135,
+     "landin": {
+      "seconds": 0.302115,
+      "setup": 0.002133,
+      "per_rep": 0.0022220931776919988,
+      "result": "133152.43831923712"
+     },
+     "reference_run": {
+      "seconds": 0.326389,
+      "setup": 0.001954,
+      "per_rep": 0.002403221148092093,
+      "result": "133152.43831926031"
+     },
+     "agree": true,
+     "ratio": 0.9246
+    },
+    "polynomial-evaluate-f64": {
+     "module": "numeric/polynomial",
+     "stated": "a degree-15 polynomial at 100,000 points in [-1, 1)",
+     "reference": "GSL gsl_poly_eval",
+     "reps": 437,
+     "landin": {
+      "seconds": 0.305396,
+      "setup": 0.00166,
+      "per_rep": 0.000695047771144718,
+      "result": "20406484.497598764"
+     },
+     "reference_run": {
+      "seconds": 0.219991,
+      "setup": 0.001754,
+      "per_rep": 0.0004993996636737437,
+      "result": "20406484.497598764"
+     },
+     "agree": true,
+     "ratio": 1.3918
+    },
+    "polynomial-roots-f64": {
+     "module": "numeric/polynomial",
+     "stated": "every root of 50 polynomials of degree 20",
+     "reference": "GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps",
+     "reps": 63,
+     "landin": {
+      "seconds": 0.299448,
+      "setup": 0.001042,
+      "per_rep": 0.004736608539667305,
+      "result": "88804.9666197432"
+     },
+     "reference_run": {
+      "seconds": 0.047578,
+      "setup": 0.001282,
+      "per_rep": 0.000734862333740152,
+      "result": "88804.966619748899"
+     },
+     "agree": true,
+     "ratio": 6.4456
+    },
+    "polynomial-chebyshev-fit-f64": {
+     "module": "numeric/polynomial",
+     "stated": "50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms",
+     "reference": "GSL gsl_cheb_init, its series made once before the reps",
+     "reps": 109,
+     "landin": {
+      "seconds": 0.303494,
+      "setup": 0.001253,
+      "per_rep": 0.0027728596146308192,
+      "result": "16605.050772827908"
+     },
+     "reference_run": {
+      "seconds": 0.154486,
+      "setup": 0.001543,
+      "per_rep": 0.001403149009368237,
+      "result": "16605.050772827915"
+     },
+     "agree": true,
+     "ratio": 1.9762
+    },
+    "big-multiply": {
+     "module": "core/big",
+     "stated": "the product of two 65,536-bit integers",
+     "reference": "GMP mpz_mul",
+     "reps": 896,
+     "landin": {
+      "seconds": 0.299898,
+      "setup": 0.001069,
+      "per_rep": 0.0003335143214501711,
+      "result": "1984765291785261062"
+     },
+     "reference_run": {
+      "seconds": 0.059881,
+      "setup": 0.001362,
+      "per_rep": 6.531136718227312e-05,
+      "result": "1984765291785261062"
+     },
+     "agree": true,
+     "ratio": 5.1065
+    },
+    "big-divide": {
+     "module": "core/big",
+     "stated": "a 65,536-bit integer by a 32,768-bit one, quotient and remainder",
+     "reference": "GMP mpz_tdiv_qr",
+     "reps": 1444,
+     "landin": {
+      "seconds": 0.30187,
+      "setup": 0.001108,
+      "per_rep": 0.0002082843324050199,
+      "result": "4000854424046259323"
+     },
+     "reference_run": {
+      "seconds": 0.084376,
+      "setup": 0.001494,
+      "per_rep": 5.739792658437245e-05,
+      "result": "4000854424046259323"
+     },
+     "agree": true,
+     "ratio": 3.6288
+    },
+    "big-power-modulo": {
+     "module": "core/big",
+     "stated": "a 1,024-bit power modulo a 1,024-bit odd modulus",
+     "reference": "GMP mpz_powm",
+     "reps": 495,
+     "landin": {
+      "seconds": 0.304418,
+      "setup": 0.001304,
+      "per_rep": 0.0006123528727612486,
+      "result": "15488609269103628357"
+     },
+     "reference_run": {
+      "seconds": 0.11006,
+      "setup": 0.001404,
+      "per_rep": 0.00021950852730302046,
+      "result": "15488609269103628357"
+     },
+     "agree": true,
+     "ratio": 2.7897
+    },
+    "big-gcd": {
+     "module": "core/big",
+     "stated": "the gcd of two 8,192-bit integers with a 2,048-bit common factor",
+     "reference": "GMP mpz_gcd",
+     "reps": 3280,
+     "landin": {
+      "seconds": 0.302487,
+      "setup": 0.001599,
+      "per_rep": 9.173400000535611e-05,
+      "result": "1330168189231476307"
+     },
+     "reference_run": {
+      "seconds": 0.09249,
+      "setup": 0.002344,
+      "per_rep": 2.7483418600196472e-05,
+      "result": "1330168189231476307"
+     },
+     "agree": true,
+     "ratio": 3.3378
+    },
+    "big-decimal": {
+     "module": "core/big",
+     "stated": "the decimal text of a 65,536-bit integer (about 19,700 digits)",
+     "reference": "GMP mpz_get_str base 10 into a buffer made once",
+     "reps": 354,
+     "landin": {
+      "seconds": 0.300003,
+      "setup": 0.001126,
+      "per_rep": 0.0008442841130203572,
+      "result": "4957420108314026565"
+     },
+     "reference_run": {
+      "seconds": 0.065349,
+      "setup": 0.002367,
+      "per_rep": 0.00017791424292905287,
+      "result": "4957420108314026565"
+     },
+     "agree": true,
+     "ratio": 4.7455
+    }
+   }
+  },
+  "text": {
+   "fixture": "runtime/measure-library-text",
+   "reference": "text.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 689343,
+    "text": 571968
+   },
+   "operations": {
+    "text-find": {
+     "module": "core/text",
+     "stated": "count 'status=500' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "glibc memmem, in a loop",
+     "reps": 277,
+     "landin": {
+      "seconds": 0.301265,
+      "setup": 0.005124,
+      "per_rep": 0.0010691015055068578,
+      "result": "8708562760482977405"
+     },
+     "reference_run": {
+      "seconds": 0.056779,
+      "setup": 0.008512,
+      "per_rep": 0.00017424984830885534,
+      "result": "8708562760482977405"
+     },
+     "agree": true,
+     "ratio": 6.1355
+    },
+    "text-find-byte": {
+     "module": "core/text",
+     "stated": "count the lines of a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, a newline search at a time",
+     "reference": "glibc memchr, in a loop",
+     "reps": 2612,
+     "landin": {
+      "seconds": 0.288617,
+      "setup": 0.005003,
+      "per_rep": 0.00010858127795123092,
+      "result": "15429335638775908701"
+     },
+     "reference_run": {
+      "seconds": 0.236423,
+      "setup": 0.00853,
+      "per_rep": 8.724831317171346e-05,
+      "result": "15429335638775908701"
+     },
+     "agree": true,
+     "ratio": 1.2445
+    },
+    "text-split": {
+     "module": "core/text",
+     "stated": "split a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c at ' ', counting the parts and summing their lengths",
+     "reference": "none in libc (strtok skips empty parts): a memchr loop, as a C programmer writes it",
+     "reps": 98,
+     "landin": {
+      "seconds": 0.306122,
+      "setup": 0.005155,
+      "per_rep": 0.003071098908252197,
+      "result": "7895595416875257257"
+     },
+     "reference_run": {
+      "seconds": 0.083609,
+      "setup": 0.008249,
+      "per_rep": 0.0007689785612010568,
+      "result": "7895595416875257257"
+     },
+     "agree": true,
+     "ratio": 3.9937
+    },
+    "text-replace": {
+     "module": "core/text",
+     "stated": "replace every 'status=' by 'code=' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "none in libc: a memmem and memcpy loop into a buffer made once",
+     "reps": 194,
+     "landin": {
+      "seconds": 0.301471,
+      "setup": 0.005105,
+      "per_rep": 0.0015276589431768744,
+      "result": "16715988706155200635"
+     },
+     "reference_run": {
+      "seconds": 0.067859,
+      "setup": 0.008609,
+      "per_rep": 0.0003054125826162545,
+      "result": "16715988706155200635"
+     },
+     "agree": true,
+     "ratio": 5.002
+    },
+    "text-parse-i64": {
+     "module": "core/text",
+     "stated": "parse 100,000 decimal integers of every length, signed, one a line (magnitude splitmix64 >> (r & 63) >> 1, sign bit 6 of r; seed 0x1640)",
+     "reference": "glibc strtoll",
+     "reps": 112,
+     "landin": {
+      "seconds": 0.305335,
+      "setup": 0.007227,
+      "per_rep": 0.002661682526585147,
+      "result": "1014336710213834277"
+     },
+     "reference_run": {
+      "seconds": 0.202486,
+      "setup": 0.016554,
+      "per_rep": 0.0016601053752570546,
+      "result": "1014336710213834277"
+     },
+     "agree": true,
+     "ratio": 1.6033
+    },
+    "text-format-i64": {
+     "module": "core/text",
+     "stated": "write 100,000 integers, as text-parse-i64 draws them (seed 0x1641), each with a newline",
+     "reference": "glibc snprintf \"%lld\\n\"",
+     "reps": 84,
+     "landin": {
+      "seconds": 0.300982,
+      "setup": 0.00307,
+      "per_rep": 0.0035465744048928,
+      "result": "16116590545482987573"
+     },
+     "reference_run": {
+      "seconds": 0.411721,
+      "setup": 0.007127,
+      "per_rep": 0.004816603726274999,
+      "result": "16116590545482987573"
+     },
+     "agree": true,
+     "ratio": 0.7363
+    },
+    "text-parse-f64": {
+     "module": "core/text",
+     "stated": "parse 100,000 f64 written to 17 significant digits, '1.2345678901234567e-5' ((splitmix64 >> 11) * 2^-53 * 2^k, k = (r & 0x3ff) % 61 - 30, sign bit 10 of r; seed 0xf64)",
+     "reference": "glibc strtod",
+     "reps": 7,
+     "landin": {
+      "seconds": 0.395212,
+      "setup": 0.064489,
+      "per_rep": 0.0472461025721194,
+      "result": "5733606399533211330"
+     },
+     "reference_run": {
+      "seconds": 0.09096,
+      "setup": 0.03497,
+      "per_rep": 0.007998695854829358,
+      "result": "5733606399533211330"
+     },
+     "agree": true,
+     "ratio": 5.9067
+    },
+    "text-format-f64": {
+     "module": "core/text",
+     "stated": "write 100,000 f64, as text-parse-f64 draws them, each with a newline",
+     "reference": "glibc snprintf \"%.17g\\n\"",
+     "reps": 23,
+     "landin": {
+      "seconds": 0.30666,
+      "setup": 0.002978,
+      "per_rep": 0.013203580911858413,
+      "result": "10410086246709154342"
+     },
+     "reference_run": {
+      "seconds": 0.527804,
+      "setup": 0.007341,
+      "per_rep": 0.022628827434306477,
+      "result": "16607434688341569258"
+     },
+     "agree": null,
+     "ratio": 0.5835
+    },
+    "unicode-nfc": {
+     "module": "strings/unicode",
+     "stated": "NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de",
+     "reference": "ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.324438,
+      "setup": 0.010327,
+      "per_rep": 0.008725313639539914,
+      "result": "904973570010739797"
+     },
+     "reference_run": {
+      "seconds": 0.144948,
+      "setup": 0.010448,
+      "per_rep": 0.0037361187213617894,
+      "result": "904973570010739797"
+     },
+     "agree": true,
+     "ratio": 2.3354
+    },
+    "unicode-nfd": {
+     "module": "strings/unicode",
+     "stated": "NFD of the text unicode-nfc takes",
+     "reference": "ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8",
+     "reps": 31,
+     "landin": {
+      "seconds": 0.310006,
+      "setup": 0.010214,
+      "per_rep": 0.009670684645478163,
+      "result": "13283343258537874052"
+     },
+     "reference_run": {
+      "seconds": 0.152329,
+      "setup": 0.01057,
+      "per_rep": 0.004572869774194494,
+      "result": "13283343258537874052"
+     },
+     "agree": true,
+     "ratio": 2.1148
+    },
+    "unicode-lower": {
+     "module": "strings/unicode",
+     "stated": "full lowercase of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8ToLower, root locale",
+     "reps": 31,
+     "landin": {
+      "seconds": 0.314052,
+      "setup": 0.010564,
+      "per_rep": 0.009789917161763315,
+      "result": "6656206408834549164"
+     },
+     "reference_run": {
+      "seconds": 0.097243,
+      "setup": 0.009871,
+      "per_rep": 0.002818456580561976,
+      "result": "6656206408834549164"
+     },
+     "agree": true,
+     "ratio": 3.4735
+    },
+    "unicode-fold": {
+     "module": "strings/unicode",
+     "stated": "full case folding of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT",
+     "reps": 31,
+     "landin": {
+      "seconds": 0.3137,
+      "setup": 0.010326,
+      "per_rep": 0.009786251031102674,
+      "result": "15187103104311447846"
+     },
+     "reference_run": {
+      "seconds": 0.102369,
+      "setup": 0.01005,
+      "per_rep": 0.0029780396134517486,
+      "result": "15187103104311447846"
+     },
+     "agree": true,
+     "ratio": 3.2861
+    },
+    "unicode-graphemes": {
+     "module": "strings/unicode",
+     "stated": "count the extended grapheme clusters of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8",
+     "reps": 19,
+     "landin": {
+      "seconds": 0.315631,
+      "setup": 0.008753,
+      "per_rep": 0.016151433632905155,
+      "result": "16804333169901439255"
+     },
+     "reference_run": {
+      "seconds": 0.221048,
+      "setup": 0.009188,
+      "per_rep": 0.011150519316096938,
+      "result": "16804333169901439255"
+     },
+     "agree": true,
+     "ratio": 1.4485
+    },
+    "unicode-words": {
+     "module": "strings/unicode",
+     "stated": "count the UAX #29 word segments of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8",
+     "reps": 21,
+     "landin": {
+      "seconds": 0.312684,
+      "setup": 0.008729,
+      "per_rep": 0.014474079524266667,
+      "result": "11212238609102116777"
+     },
+     "reference_run": {
+      "seconds": 0.213333,
+      "setup": 0.008603,
+      "per_rep": 0.009749046524077477,
+      "result": "11212238609102116777"
+     },
+     "agree": true,
+     "ratio": 1.4847
+    },
+    "encoding-utf16-from-utf8": {
+     "module": "strings/encoding",
+     "stated": "the text unicode-nfc takes in UTF-16, into a buffer made once",
+     "reference": "ICU 78 u_strFromUTF8",
+     "reps": 62,
+     "landin": {
+      "seconds": 0.317439,
+      "setup": 0.016474,
+      "per_rep": 0.0048542736293447596,
+      "result": "1626803475233752369"
+     },
+     "reference_run": {
+      "seconds": 0.092997,
+      "setup": 0.011062,
+      "per_rep": 0.0013215276609820825,
+      "result": "1626803475233752369"
+     },
+     "agree": true,
+     "ratio": 3.6732
+    },
+    "encoding-utf16-to-utf8": {
+     "module": "strings/encoding",
+     "stated": "that UTF-16 back in UTF-8, into a buffer made once",
+     "reference": "ICU 78 u_strToUTF8",
+     "reps": 99,
+     "landin": {
+      "seconds": 0.323123,
+      "setup": 0.021122,
+      "per_rep": 0.0030505152723770777,
+      "result": "8405705145127568132"
+     },
+     "reference_run": {
+      "seconds": 0.131205,
+      "setup": 0.010859,
+      "per_rep": 0.0012156205049556011,
+      "result": "8405705145127568132"
+     },
+     "agree": true,
+     "ratio": 2.5094
+    },
+    "encoding-decode-windows-1252": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"windows-1252\" converter)",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.323965,
+      "setup": 0.007977,
+      "per_rep": 0.010896167896511355,
+      "result": "18096875952763459769"
+     },
+     "reference_run": {
+      "seconds": 0.096422,
+      "setup": 0.010923,
+      "per_rep": 0.0029482497243563935,
+      "result": "18096875952763459769"
+     },
+     "agree": true,
+     "ratio": 3.6958
+    },
+    "encoding-decode-shift-jis": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"Shift_JIS\" converter)",
+     "reps": 30,
+     "landin": {
+      "seconds": 0.327084,
+      "setup": 0.008176,
+      "per_rep": 0.010630249233023885,
+      "result": "15573421705639057277"
+     },
+     "reference_run": {
+      "seconds": 0.118875,
+      "setup": 0.010158,
+      "per_rep": 0.003623917233198881,
+      "result": "15573421705639057277"
+     },
+     "agree": true,
+     "ratio": 2.9334
+    },
+    "regex-compile": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "RE2 2025-11-05, the RE2 constructor",
+     "reps": 4749,
+     "landin": {
+      "seconds": 0.39216,
+      "setup": 0.001499,
+      "per_rep": 8.226192924173447e-05,
+      "result": "15714922714245624614"
+     },
+     "reference_run": {
+      "seconds": 0.048666,
+      "setup": 0.010166,
+      "per_rep": 8.107082123112559e-06,
+      "result": "15714922714245624614"
+     },
+     "agree": true,
+     "ratio": 10.1469
+    },
+    "regex-compile@pcre2": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile",
+     "reps": 4749,
+     "landin": {
+      "seconds": 0.39216,
+      "setup": 0.001499,
+      "per_rep": 8.226192924173447e-05,
+      "result": "15714922714245624614"
+     },
+     "reference_run": {
+      "seconds": 0.064209,
+      "setup": 0.00548,
+      "per_rep": 1.236669067450293e-05,
+      "result": "15714922714245624614"
+     },
+     "agree": true,
+     "ratio": 6.6519
+    },
+    "regex-variants": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.316193,
+      "setup": 0.00545,
+      "per_rep": 0.022195922570452758,
+      "result": "11478677883784263269"
+     },
+     "reference_run": {
+      "seconds": 0.179277,
+      "setup": 0.007773,
+      "per_rep": 0.012250296214395868,
+      "result": "11478677883784263269"
+     },
+     "agree": true,
+     "ratio": 1.8119
+    },
+    "regex-variants@pcre2": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.316193,
+      "setup": 0.00545,
+      "per_rep": 0.022195922570452758,
+      "result": "11478677883784263269"
+     },
+     "reference_run": {
+      "seconds": 0.622679,
+      "setup": 0.007703,
+      "per_rep": 0.04392685285711195,
+      "result": "11478677883784263269"
+     },
+     "agree": true,
+     "ratio": 0.5053
+    },
+    "regex-ip": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 63,
+     "landin": {
+      "seconds": 0.304036,
+      "setup": 0.004951,
+      "per_rep": 0.004747381349304868,
+      "result": "289350217554759126"
+     },
+     "reference_run": {
+      "seconds": 0.176255,
+      "setup": 0.00848,
+      "per_rep": 0.002663094634910868,
+      "result": "289350217554759126"
+     },
+     "agree": true,
+     "ratio": 1.7827
+    },
+    "regex-ip@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 63,
+     "landin": {
+      "seconds": 0.304036,
+      "setup": 0.004951,
+      "per_rep": 0.004747381349304868,
+      "result": "289350217554759126"
+     },
+     "reference_run": {
+      "seconds": 0.066695,
+      "setup": 0.008934,
+      "per_rep": 0.0009168351590189905,
+      "result": "289350217554759126"
+     },
+     "agree": true,
+     "ratio": 5.178
+    },
+    "regex-captures": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "RE2 2025-11-05 RE2::Match with three submatches, in a loop",
+     "reps": 39,
+     "landin": {
+      "seconds": 0.317839,
+      "setup": 0.00549,
+      "per_rep": 0.008008951410048235,
+      "result": "13928799171285601333"
+     },
+     "reference_run": {
+      "seconds": 0.173058,
+      "setup": 0.008596,
+      "per_rep": 0.00421695961491563,
+      "result": "13928799171285601333"
+     },
+     "agree": true,
+     "ratio": 1.8992
+    },
+    "regex-captures@pcre2": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, the ovector",
+     "reps": 39,
+     "landin": {
+      "seconds": 0.317839,
+      "setup": 0.00549,
+      "per_rep": 0.008008951410048235,
+      "result": "13928799171285601333"
+     },
+     "reference_run": {
+      "seconds": 0.088931,
+      "setup": 0.008952,
+      "per_rep": 0.002050734154181555,
+      "result": "13928799171285601333"
+     },
+     "agree": true,
+     "ratio": 3.9054
+    },
+    "regex-level": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 189,
+     "landin": {
+      "seconds": 0.312811,
+      "setup": 0.00494,
+      "per_rep": 0.0016289460317234178,
+      "result": "762036373724407510"
+     },
+     "reference_run": {
+      "seconds": 0.194252,
+      "setup": 0.008911,
+      "per_rep": 0.0009806416243519239,
+      "result": "762036373724407510"
+     },
+     "agree": true,
+     "ratio": 1.6611
+    },
+    "regex-level@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 189,
+     "landin": {
+      "seconds": 0.312811,
+      "setup": 0.00494,
+      "per_rep": 0.0016289460317234178,
+      "result": "762036373724407510"
+     },
+     "reference_run": {
+      "seconds": 0.071547,
+      "setup": 0.00903,
+      "per_rep": 0.0003307771743657117,
+      "result": "762036373724407510"
+     },
+     "agree": true,
+     "ratio": 4.9246
+    },
+    "regex-replace": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::GlobalReplace on a copy of the log",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.32394,
+      "setup": 0.005292,
+      "per_rep": 0.019915510063583497,
+      "result": "3362389979659159269"
+     },
+     "reference_run": {
+      "seconds": 0.168507,
+      "setup": 0.008927,
+      "per_rep": 0.009973742062356905,
+      "result": "3362389979659159269"
+     },
+     "agree": true,
+     "ratio": 1.9968
+    },
+    "regex-replace@pcre2": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.32394,
+      "setup": 0.005292,
+      "per_rep": 0.019915510063583497,
+      "result": "3362389979659159269"
+     },
+     "reference_run": {
+      "seconds": 0.084634,
+      "setup": 0.009065,
+      "per_rep": 0.0047230655000021216,
+      "result": "3362389979659159269"
+     },
+     "agree": true,
+     "ratio": 4.2166
+    },
+    "locale-integer-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline",
+     "reference": "ICU 78 unum_formatInt64, UNUM_DECIMAL, \"de\"",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.308609,
+      "setup": 0.002296,
+      "per_rep": 0.010562515276652792,
+      "result": "4724615478948618775"
+     },
+     "reference_run": {
+      "seconds": 0.09041,
+      "setup": 0.005775,
+      "per_rep": 0.0029184571387053564,
+      "result": "4724615478948618775"
+     },
+     "agree": true,
+     "ratio": 3.6192
+    },
+    "locale-decimal-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline",
+     "reference": "ICU 78 unum_formatDouble, UNUM_DECIMAL, \"de\", minimum and maximum fraction digits 3",
+     "reps": 28,
+     "landin": {
+      "seconds": 0.307121,
+      "setup": 0.001833,
+      "per_rep": 0.010903151357654548,
+      "result": "10391492600821096565"
+     },
+     "reference_run": {
+      "seconds": 0.116512,
+      "setup": 0.006355,
+      "per_rep": 0.00393416896362656,
+      "result": "10391492600821096565"
+     },
+     "agree": true,
+     "ratio": 2.7714
+    }
+   }
+  }
+ }
+}

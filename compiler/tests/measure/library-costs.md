@@ -312,137 +312,198 @@ after it slower, for no reason found yet. `locale-decimal-de` takes 1.06 at
 start's, and the same 64 bytes' move of the start's code does not
 reproduce it. The maintainer is asked whether both stand.
 
+## `core/big` over 64-bit limbs, 2026-12-10
+
+`core/big` was timed at the end of the work that gave it limbs as wide as
+the target's word (D5337-D5342), against its start, every part on one
+machine of each kind, base and end alternated: a rented CCX33 (EPYC
+Milan), core 3, at the default (`x86-64-v3`) and at `--level=x86-64-v1`,
+and the arm64 workstation's Cortex-X925, core 9, twice over; release
+compilers of the start (`b097f4094`) and of the end (`e148458bd`, recorded
+as revisions `295e257c` and `006feb48` on x86-64). The runs are under
+`library-runs/2026-12-10-x86-64/` and `2026-12-10-arm64/`, `start-` and
+`end-`. The workloads, as multiples of GMP at the start and at the end
+(`x86-64-v3`, `x86-64-v1`, arm64), against the targets of 3 times GMP for
+the first three and lower than the start for the next two:
+
+| operation | start | end |
+|---|---|---|
+| `big-multiply` | 8.26, 8.55, 8.33 | 5.55, 5.59, 5.12 |
+| `big-divide` | 7.09, 7.14, 6.65 | 3.95, 3.87, 3.60 |
+| `big-power-modulo` | 6.38, 6.61, 6.30 | 3.50, 3.58, 2.78 |
+| `big-decimal` | 8.00, 8.15, 8.41 | 4.56, 4.56, 4.65 |
+| `big-gcd` | 5.03, 4.92, 5.43 | 3.85, 3.82, 3.34 |
+
+The Benchmarks Game's pidigits at 10,000 digits, each tree's own port,
+took 1.39 s against C's 0.342 s over GMP at the start and 1.23 s at the
+end on x86-64, 4.08 to 3.58 times (4.11 to 3.59 at `x86-64-v1`), and 1.31
+to 1.34 s against 0.349 s on arm64, 3.75 to 3.85 (`benchmarks-runs/2026-12-10-*`).
+Built at `none` and `size` on the X925 it took 0.88 and 0.95 of the
+start's time. Only power modulo on arm64 reaches 3 times GMP, and pidigits
+misses 3 times C. What keeps the rest from it is the limb kernels'
+loops, counted below: compare-and-increment carries where GMP chains the
+carry flag (`adc`, `adcs`), a move or two of the carried limb at each
+block of the loop's body, and no unrolling, so a limb takes three to five
+times GMP's instructions.
+
+The kernels' instructions per 64-bit limb, at `speed`, x86-64 counted by
+`perf stat` over 20,000 calls on 1,000 limbs less those on one limb,
+arm64 counted in the loops' code (the workstation's container gives no
+counters), GMP 6.3.0's from its loops, four limbs a turn:
+
+| kernel | x86-64 | GMP x86-64 | arm64 | GMP arm64 |
+|---|---:|---:|---:|---:|
+| `multiply_limb` against `mpn_mul_1` | 13 | 3.75 | 11 | 4.5 |
+| `add_multiply_limb` against `mpn_addmul_1` | 18 | 3.75 | 15 | 6.5 |
+| `subtract_multiply_limb` against `mpn_submul_1` | 20 | 3.75 | 15 | 6.5 |
+
+The start's 32-bit kernels took 8, 10 and 22 instructions a limb on
+x86-64, 16, 20 and 44 per 64 bits; at `none` the 64-bit ones take 402,
+462 and 462 against the start's 236, 310 and 416 per 64 bits, the high
+product's four products made in memory, so a product by one limb costs
+more there, which pidigits' cheaper division outweighs.
+
+Of the 120 operations the median took its start's time at every level
+and on arm64. Two took more than 1.05 of it on x86-64 at both levels,
+the start's code byte for byte: `filter-fir-f64` 1.21 and
+`pde-grid-diffusion-f64` 1.10 and 1.08, in `measure-library-methods`,
+which moved because the float conversions it links have 64-bit forms;
+on a Zen 2 core both take the start's time. The rows above 1.05 at
+`x86-64-v1` alone moved with their references, and those of one arm64
+round alone did not repeat in the other. The maintainer is asked whether
+these and pidigits at `speed` on arm64 stand.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down, from
-the end runs of 2026-12-09 (`library-runs/2026-12-09-x86-64/end-default`
-and `2026-12-09-arm64/end-default`). The microseconds are x86-64's; the
+the end runs of 2026-12-10 (`library-runs/2026-12-10-x86-64/end-default`
+and `2026-12-10-arm64/end-default-2`). The microseconds are x86-64's; the
 last two columns are each run's multiple.
 `library_costs.py report` writes this table from the runs'
 `results.json` under compiler/tests/measure/library-runs/.
 
 | part | operation | stated size | Landin µs | reference | reference µs | × (AMD EPYC-Milan Processor) | × (Cortex-X925) |
 |---|---|---|---:|---|---:|---:|---:|
-| data | `bits-read-u32-big` | 1,000,000 big-endian u32 read from 4 MiB of bytes | 4,273 | memcpy and __builtin_bswap32, as C reads one | 72 | 59.36 | 9.97 |
-| data | `bits-multiply-wide-u64` | 1,000,000 128-bit products of u64 pairs | 6,367 | unsigned __int128 multiplication | 505 | 12.61 | 11.62 |
-| data | `pool-allocate-free` | 1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool | 46,585 | none in a library: a plain C free list threaded through the free slots | 4,668 | 9.98 | 15.29 |
-| data | `bits-ones-u64` | set bits of 1,000,000 u64 | 3,045 | __builtin_popcountll at -march=native | 389 | 7.82 | 5.63 |
-| data | `map-remove-u64` | 100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked | 37,141 | klib khash kh_put, kh_del | 4,848 | 7.66 | 13.00 |
-| data | `map-count-u64` | 100,000 u64 keys below 50,000 counted into a fresh map, then walked | 15,186 | klib khash (KHASH_MAP_INIT_INT64) | 2,088 | 7.27 | 8.94 |
-| data | `random-next` | 1,000,000 xoshiro256** draws | 4,155 | xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is | 818 | 5.08 | 6.25 |
-| data | `arena-allocate` | 1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once | 6,058 | none in a library: a plain C bump allocator over one aligned_alloc block | 1,301 | 4.66 | 3.19 |
-| data | `zone-allocate` | 1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block | 8,257 | none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest | 1,799 | 4.59 | 2.46 |
-| data | `map-lookup-u64` | 100,000 lookups in a map of 100,000 u64 keys, half present | 5,073 | klib khash kh_get | 1,370 | 3.70 | 5.26 |
-| data | `map-count-bytes` | 100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map | 24,209 | klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings | 7,281 | 3.33 | 2.52 |
-| data | `cmp-hash-bytes` | SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB) | 4,358 | SipHash reference C implementation, cROUNDS 1, dROUNDS 3 | 1,346 | 3.24 | 2.64 |
-| data | `bits-uleb128` | 1,000,000 u64 of 1 to 64 bits written as LEB128 and read back | 17,395 | none in a library: the plain C LEB128 loops | 6,840 | 2.54 | 2.49 |
-| data | `vec-push-u64` | 1,000,000 u64 pushed onto a fresh list, then released | 12,352 | C++ std::vector push_back without reserve | 4,939 | 2.50 | 1.66 |
-| data | `random-normal` | sum of 200,000 normal draws | 6,993 | Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it | 2,972 | 2.35 | 3.44 |
-| data | `sort-by-record` | 100,000 records of a u32 key and index, ordered by a comparison passed by value | 20,308 | C qsort with a comparison function | 9,346 | 2.17 | 2.49 |
-| data | `tree-build` | a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read | 5,343 | none in a library: a plain std::vector of nodes with names, leaf totals and child ranges | 2,724 | 1.96 | 1.72 |
-| data | `random-shuffle` | Fisher-Yates shuffle of 1,000,000 u32 | 10,367 | the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does | 5,351 | 1.94 | 3.00 |
-| data | `sort-f64` | 100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep | 13,019 | C++ std::sort | 7,014 | 1.86 | 2.86 |
-| data | `map-lookup-bytes` | 100,000 lookups of 16-byte keys in a map of 100,000, half present | 8,679 | klib khash kh_get (KHASH_MAP_INIT_STR) | 4,825 | 1.80 | 2.16 |
-| data | `heap-allocate-free` | 100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place | 3,992 | glibc malloc and free | 2,233 | 1.79 | 3.67 |
-| data | `sort-u64` | 100,000 u64, a fresh copy sorted each rep | 8,511 | C++ std::sort | 4,861 | 1.75 | 1.99 |
-| data | `vec-append-bytes` | 65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB) | 3,126 | C++ std::vector<uint8_t>::insert at the end | 3,024 | 1.03 | 0.94 |
-| data | `cmp-hash-word` | SipHash-1-3 of 1,000,000 u64 words | 12,196 | SipHash reference C implementation of the word's 8 little-endian bytes | 15,104 | 0.81 | 0.64 |
-| data | `region-allocate` | 100,000 allocations of 8 to 64 bytes recorded, then all freed | 3,493 | glibc malloc for each, the pointers kept in a std::vector and freed at the end | 5,079 | 0.69 | 0.96 |
-| data | `cache-clean-cacheless` | 100,000 cleans of a 64 KiB range of 64-byte lines | 1,840 | none: C has no portable cache maintenance; the operation is core/cache's range check and barrier | — | — | — |
-| linalg | `geometry-rotate-f32` | 100,000 f32 vectors each rotated by its own unit quaternion | 5,109 | none: a plain C loop, v + w·t + u × t with t = 2·(u × v) | 276 | 18.50 | 11.68 |
-| linalg | `geometry-multiply4-f64` | 100,000 products of 4×4 f64 matrices | 4,844 | none: a plain C loop | 904 | 5.36 | 3.53 |
-| linalg | `dense-lu-solve-f32` | A·x = b, 256×256 f32 | 927 | OpenBLAS LAPACKE_sgesv | 226 | 4.11 | 4.00 |
-| linalg | `dense-singular-values-f64` | singular values of a 192×192 f64 matrix | 7,877 | OpenBLAS LAPACKE_dgesvd 'N' 'N' | 1,943 | 4.05 | 3.30 |
-| linalg | `sparse-cg-f64` | unpreconditioned CG, Poisson on a 48×48 grid (2,304 rows) to 1e-10 | 5,366 | none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays | 1,790 | 3.00 | 3.05 |
-| linalg | `dense-lu-solve-f64` | A·x = b, 256×256 f64 | 1,312 | OpenBLAS LAPACKE_dgesv | 439 | 2.99 | 3.91 |
-| linalg | `dense-symmetric-eigen-f64` | eigenvalues and eigenvectors of a 192×192 f64 symmetric matrix, divide and conquer | 8,184 | OpenBLAS LAPACKE_dsyevd 'V' 'L' | 2,749 | 2.98 | 3.20 |
-| linalg | `dense-cholesky-f64` | Cholesky of a 256×256 f64 SPD matrix, lower | 520 | OpenBLAS LAPACKE_dpotrf 'L' | 175 | 2.96 | 3.74 |
-| linalg | `geometry-multiply4-f32` | 100,000 products of 4×4 f32 matrices | 5,833 | none: a plain C loop | 2,178 | 2.68 | 5.47 |
-| linalg | `dense-qr-f64` | QR of a 256×256 f64 matrix | 3,112 | OpenBLAS LAPACKE_dgeqrf | 1,221 | 2.55 | 3.59 |
-| linalg | `geometry-inverse4-f64` | 100,000 inverses of 4×4 f64 matrices | 8,643 | none: a plain C loop, MESA's gluInvertMatrix cofactors | 3,434 | 2.52 | 2.31 |
-| linalg | `dense-eigenvalues-f64` | eigenvalues of a 128×128 f64 general matrix | 10,891 | OpenBLAS LAPACKE_dgeev 'N' 'N' | 4,387 | 2.48 | 3.12 |
-| linalg | `geometry-inverse4-f32` | 100,000 inverses of 4×4 f32 matrices | 8,265 | none: a plain C loop, MESA's gluInvertMatrix cofactors | 3,518 | 2.35 | 1.76 |
-| linalg | `dense-least-squares-f64` | least squares, 256×128 f64, one right-hand side | 1,652 | OpenBLAS LAPACKE_dgels 'N' | 724 | 2.28 | 2.70 |
-| linalg | `dense-symmetric-eigenvalues-f64` | eigenvalues of a 256×256 f64 symmetric matrix | 5,670 | OpenBLAS LAPACKE_dsyev 'N' 'L' | 2,528 | 2.24 | 2.29 |
-| linalg | `sparse-multiply-vector-f64` | y = A·x, five-point operator on a 512×512 grid, 262,144 rows, 1,308,672 stored, by rows | 2,529 | GSL gsl_spblas_dgemv on CSR | 1,250 | 2.02 | 1.94 |
-| linalg | `dense-multiply-f32` | C = A·B, 256×256 f32 by columns | 626 | OpenBLAS cblas_sgemm | 379 | 1.65 | 1.89 |
-| linalg | `dense-multiply-f64` | C = A·B, 256×256 f64 by columns | 1,050 | OpenBLAS cblas_dgemm | 718 | 1.46 | 1.82 |
-| linalg | `sparse-gmres-f64` | unpreconditioned GMRES(30), convection-diffusion on a 32×32 grid (1,024 rows) to 1e-10 | 6,135 | GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence | 14,701 | 0.42 | 0.46 |
-| methods | `fourier-prepare-f64` | plan of a complex transform of 65,536 f64 points | 4,083 | FFTW fftw_plan_dft_1d FFTW_ESTIMATE and fftw_destroy_plan | 433 | 9.43 | 9.11 |
-| methods | `learn-kmeans-f64` | k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations | 4,724 | none in GSL: a plain C loop of Lloyd's iterations as learn.kmeans takes them | 588 | 8.04 | 3.76 |
-| methods | `distribution-normal-below-f64` | standard normal distribution function at 50,000 points | 8,212 | GSL gsl_cdf_ugaussian_P | 1,289 | 6.37 | 7.63 |
-| methods | `optimize-bfgs-f64` | extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8 | 311 | GSL multimin gsl_multimin_fdfminimizer_vector_bfgs2, first step 0.01, line tolerance 0.1, the same stopping test | 55.9 | 5.56 | 8.84 |
-| methods | `pde-grid-diffusion-f64` | assembly of diffusion on a 250×250 grid of the unit square | 5,935 | none in GSL: a plain C loop assembling the same five-point system in compressed rows | 1,504 | 3.95 | 3.66 |
-| methods | `distribution-gamma-below-f64` | gamma distribution function at 10,000 (x, shape) pairs | 7,724 | GSL gsl_cdf_gamma_P | 2,008 | 3.85 | 4.00 |
-| methods | `distribution-student-t-quantile-f64` | Student's t quantile at 100 (p, degrees) pairs | 310 | GSL gsl_cdf_tdist_Pinv | 82.1 | 3.78 | 2.83 |
-| methods | `ode-rodas-f64` | Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10 | 4,560 | GSL odeiv2 driver, gsl_odeiv2_step_msbdf with the analytic Jacobian | 1,378 | 3.31 | 3.09 |
-| methods | `ode-dormand-prince-f64` | Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12 | 3,664 | GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4)) | 1,254 | 2.92 | 3.42 |
-| methods | `calculus-integrate-f64` | 400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10 | 8,874 | GSL gsl_integration_qag, GSL_INTEG_GAUSS15, 1,000 intervals | 3,096 | 2.87 | 2.42 |
-| methods | `fourier-real-f64` | transform of 131,072 real f64 points | 1,601 | FFTW fftw_plan_dft_r2c_1d FFTW_ESTIMATE, fftw_execute | 689 | 2.32 | 3.82 |
-| methods | `pde-rate-f64` | (b - A·φ)/V of diffusion on a 400×400 grid | 1,135 | none in GSL: a plain C loop over the same compressed rows | 592 | 1.92 | 1.71 |
-| methods | `filter-fir-f64` | 64-tap FIR filter over 100,000 f64 samples | 5,419 | none in FFTW or GSL: a plain C loop, the direct form | 2,989 | 1.81 | 1.86 |
-| methods | `filter-cascade-f64` | eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples | 6,621 | none in FFTW or GSL: a plain C loop, direct form II transposed, the sections designed in C as scipy.signal.butter does, each scaled to gain 1 at zero frequency | 3,713 | 1.78 | 1.47 |
-| methods | `fourier-forward-f64` | complex transform of 65,536 f64 points, forward | 1,133 | FFTW fftw_plan_dft_1d FFTW_ESTIMATE in place, fftw_execute | 664 | 1.71 | 2.71 |
-| methods | `calculus-root-f64` | 10,000 roots of cos x = a x in [0, 2] | 3,826 | GSL gsl_root_fsolver_brent until the bracket is within 4 epsilon relative | 2,519 | 1.52 | 1.54 |
-| methods | `fourier-forward-f32` | complex transform of 65,536 f32 points, forward | 680 | FFTW fftwf_plan_dft_1d FFTW_ESTIMATE in place, fftwf_execute | 481 | 1.41 | 2.23 |
-| methods | `interpolation-cubic-f64` | 100,000 evaluations of a natural cubic spline through 100,000 nodes | 13,726 | GSL gsl_spline_eval with a gsl_interp_accel | 13,210 | 1.04 | 1.05 |
-| methods | `interpolation-natural-spline-f64` | natural cubic spline through 100,000 f64 nodes | 1,790 | GSL gsl_spline_init with gsl_interp_cspline (then gsl_spline_eval at 16 points) | 2,754 | 0.65 | 0.50 |
-| methods | `learn-least-squares-f64` | least squares with intercept on 8,000 samples of 16 features | 4,645 | GSL gsl_multifit_linear on the features after a column of ones | 7,451 | 0.62 | 0.53 |
-| methods | `optimize-nelder-mead-f64` | Nelder-Mead on Σ (i + 1)(x_i - 1)² in 16 variables from 0, steps 0.5, tolerance 1e-8 | 3,119 | GSL multimin gsl_multimin_fminimizer_nmsimplex2 until its size is at most 1e-8 | 5,519 | 0.57 | 0.10 |
-| methods | `statistics-regression-f64` | least-squares line through 1,000,000 f64 points | 4,118 | GSL gsl_fit_linear | 11,329 | 0.36 | 0.26 |
-| methods | `statistics-variance-f64` | sample variance of 1,000,000 f64 | 2,413 | GSL gsl_stats_variance | 16,565 | 0.15 | 0.02 |
-| methods | `statistics-variance-f32` | sample variance of 1,000,000 f32 | 2,335 | GSL gsl_stats_float_variance | 16,326 | 0.14 | 0.02 |
-| methods | `learn-nearest-f64` | 5 nearest of 20,000 samples of 3 features for 300 points | 410 | none in GSL: a plain C brute-force loop | 15,061 | 0.03 | 0.08 |
-| numbers | `complex-multiply-f64` | 20,000 f64 products z·w, parts in [-1, 1) | 185 | C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN) | 19.3 | 9.56 | 11.98 |
-| numbers | `big-decimal` | the decimal text of a 65,536-bit integer (about 19,700 digits) | 1,784 | GMP mpz_get_str base 10 into a buffer made once | 257 | 6.93 | 8.25 |
-| numbers | `big-multiply` | the product of two 65,536-bit integers | 604 | GMP mpz_mul | 91.5 | 6.60 | 8.36 |
-| numbers | `big-divide` | a 65,536-bit integer by a 32,768-bit one, quotient and remainder | 449 | GMP mpz_tdiv_qr | 82.9 | 5.42 | 6.76 |
-| numbers | `polynomial-roots-f64` | every root of 50 polynomials of degree 20 | 7,125 | GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps | 1,316 | 5.41 | 6.61 |
-| numbers | `complex-exp-f64` | exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3) | 3,334 | openlibm cexp | 694 | 4.80 | 4.69 |
-| numbers | `big-power-modulo` | a 1,024-bit power modulo a 1,024-bit odd modulus | 1,704 | GMP mpz_powm | 367 | 4.65 | 6.26 |
-| numbers | `big-gcd` | the gcd of two 8,192-bit integers with a 2,048-bit common factor | 139 | GMP mpz_gcd | 35.9 | 3.86 | 5.43 |
-| numbers | `special-beta-lower-f64` | regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1) | 1,035 | GSL gsl_sf_beta_inc | 273 | 3.79 | 3.10 |
-| numbers | `math-exp-f32` | exp of 100,000 f32 in [-10, 10] | 1,799 | openlibm expf | 528 | 3.41 | 2.22 |
-| numbers | `complex-exp-f32` | exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3) | 3,157 | openlibm cexpf | 1,134 | 2.78 | 5.09 |
-| numbers | `math-exp-f64` | exp of 100,000 f64 in [-10, 10] | 1,847 | openlibm exp | 834 | 2.21 | 2.02 |
-| numbers | `math-sin-f64` | sin of 100,000 f64 in [-1e3, 1e3] | 3,346 | openlibm sin | 1,586 | 2.11 | 1.45 |
-| numbers | `complex-divide-f64` | 20,000 f64 quotients z/w, parts in [-1, 1) | 224 | C99 double complex `/` (libgcc __divdc3) | 108 | 2.07 | 2.77 |
-| numbers | `polynomial-chebyshev-fit-f64` | 50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms | 3,452 | GSL gsl_cheb_init, its series made once before the reps | 1,838 | 1.88 | 1.97 |
-| numbers | `math-sin-f32` | sin of 100,000 f32 in [-1e3, 1e3] | 2,597 | openlibm sinf | 1,510 | 1.72 | 1.67 |
-| numbers | `special-gamma-lower-f64` | regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200) | 1,776 | GSL gsl_sf_gamma_inc_P | 1,110 | 1.60 | 1.70 |
-| numbers | `math-log-f64` | log of 100,000 f64 in (0, 1e6] | 884 | openlibm log | 622 | 1.42 | 2.18 |
-| numbers | `math-pow-f64` | pow of 100,000 f64 pairs, x in [0.1, 10.1), y in [-10, 10) | 5,586 | openlibm pow | 4,711 | 1.19 | 2.37 |
-| numbers | `polynomial-evaluate-f64` | a degree-15 polynomial at 100,000 points in [-1, 1) | 866 | GSL gsl_poly_eval | 774 | 1.12 | 1.40 |
-| numbers | `special-bessel-j-f64` | Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50) | 3,347 | GSL gsl_sf_bessel_Jnu | 4,070 | 0.82 | 0.93 |
-| text | `text-split` | split a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c at ' ', counting the parts and summing their lengths | 5,309 | none in libc (strtok skips empty parts): a memchr loop, as a C programmer writes it | 509 | 10.42 | 3.97 |
-| text | `regex-level@pcre2` | count '(?i)\[(error|warn)\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,752 | PCRE2 10.47 pcre2_match with its JIT | 290 | 9.48 | 5.01 |
-| text | `text-find` | count 'status=500' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,334 | glibc memmem, in a loop | 308 | 7.58 | 6.36 |
-| text | `regex-compile` | compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace | 101 | RE2 2025-11-05, the RE2 constructor | 13.5 | 7.48 | 6.99 |
-| text | `regex-captures@pcre2` | walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends | 10,788 | PCRE2 10.47 pcre2_match with its JIT, the ovector | 1,605 | 6.72 | 3.91 |
-| text | `regex-replace@pcre2` | replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 23,317 | PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once | 3,600 | 6.48 | 5.61 |
-| text | `regex-ip@pcre2` | count '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 6,934 | PCRE2 10.47 pcre2_match with its JIT | 1,071 | 6.47 | 5.14 |
-| text | `regex-compile@pcre2` | compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace | 101 | PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile | 19.8 | 5.12 | 4.97 |
-| text | `text-replace` | replace every 'status=' by 'code=' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,803 | none in libc: a memmem and memcpy loop into a buffer made once | 612 | 4.58 | 5.48 |
-| text | `text-parse-f64` | parse 100,000 f64 written to 17 significant digits, '1.2345678901234567e-5' ((splitmix64 >> 11) * 2^-53 * 2^k, k = (r & 0x3ff) % 61 - 30, sign bit 10 of r; seed 0xf64) | 39,882 | glibc strtod | 10,726 | 3.72 | 6.47 |
-| text | `unicode-lower` | full lowercase of the text unicode-nfc takes | 15,326 | ICU 78 ucasemap_utf8ToLower, root locale | 4,620 | 3.32 | 3.47 |
-| text | `locale-integer-de` | write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline | 15,152 | ICU 78 unum_formatInt64, UNUM_DECIMAL, "de" | 4,729 | 3.20 | 3.64 |
-| text | `encoding-utf16-from-utf8` | the text unicode-nfc takes in UTF-16, into a buffer made once | 6,903 | ICU 78 u_strFromUTF8 | 2,175 | 3.17 | 3.69 |
-| text | `unicode-fold` | full case folding of the text unicode-nfc takes | 15,538 | ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT | 4,927 | 3.15 | 3.32 |
-| text | `text-find-byte` | count the lines of a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, a newline search at a time | 187 | glibc memchr, in a loop | 62.4 | 3.00 | 1.25 |
-| text | `encoding-decode-windows-1252` | decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece | 12,333 | ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, "windows-1252" converter) | 4,671 | 2.64 | 3.78 |
-| text | `regex-level` | count '(?i)\[(error|warn)\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,752 | RE2 2025-11-05 RE2::Match, in a loop | 1,120 | 2.46 | 1.60 |
-| text | `encoding-decode-shift-jis` | decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece | 13,417 | ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, "Shift_JIS" converter) | 5,589 | 2.40 | 2.98 |
-| text | `locale-decimal-de` | write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline | 15,534 | ICU 78 unum_formatDouble, UNUM_DECIMAL, "de", minimum and maximum fraction digits 3 | 6,498 | 2.39 | 2.77 |
-| text | `encoding-utf16-to-utf8` | that UTF-16 back in UTF-8, into a buffer made once | 4,029 | ICU 78 u_strToUTF8 | 1,715 | 2.35 | 2.53 |
-| text | `regex-ip` | count '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 6,934 | RE2 2025-11-05 RE2::Match, in a loop | 3,047 | 2.28 | 1.82 |
-| text | `unicode-nfc` | NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de | 11,916 | ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8 | 5,432 | 2.19 | 2.38 |
-| text | `regex-captures` | walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends | 10,788 | RE2 2025-11-05 RE2::Match with three submatches, in a loop | 4,987 | 2.16 | 1.91 |
-| text | `regex-variants` | count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a) | 28,300 | RE2 2025-11-05 RE2::Match, in a loop | 13,838 | 2.05 | 1.81 |
-| text | `unicode-nfd` | NFD of the text unicode-nfc takes | 14,678 | ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8 | 7,273 | 2.02 | 2.12 |
-| text | `unicode-graphemes` | count the extended grapheme clusters of the text unicode-nfc takes | 34,361 | ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8 | 17,575 | 1.96 | 1.42 |
-| text | `regex-replace` | replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 23,317 | RE2 2025-11-05 RE2::GlobalReplace on a copy of the log | 12,577 | 1.85 | 2.08 |
-| text | `unicode-words` | count the UAX #29 word segments of the text unicode-nfc takes | 26,068 | ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8 | 14,997 | 1.74 | 1.49 |
-| text | `text-parse-i64` | parse 100,000 decimal integers of every length, signed, one a line (magnitude splitmix64 >> (r & 63) >> 1, sign bit 6 of r; seed 0x1640) | 3,133 | glibc strtoll | 2,657 | 1.18 | 1.57 |
-| text | `text-format-f64` | write 100,000 f64, as text-parse-f64 draws them, each with a newline | 17,927 | glibc snprintf "%.17g\n" | 24,187 | 0.74 | 0.59 |
-| text | `regex-variants@pcre2` | count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a) | 28,300 | PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check | 39,384 | 0.72 | 0.51 |
-| text | `text-format-i64` | write 100,000 integers, as text-parse-i64 draws them (seed 0x1641), each with a newline | 3,881 | glibc snprintf "%lld\n" | 5,674 | 0.68 | 0.74 |
+| data | `bits-read-u32-big` | 1,000,000 big-endian u32 read from 4 MiB of bytes | 3,487 | memcpy and __builtin_bswap32, as C reads one | 72.4 | 48.13 | 9.75 |
+| data | `bits-multiply-wide-u64` | 1,000,000 128-bit products of u64 pairs | 4,319 | unsigned __int128 multiplication | 430 | 10.04 | 11.95 |
+| data | `pool-allocate-free` | 1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool | 46,163 | none in a library: a plain C free list threaded through the free slots | 5,181 | 8.91 | 14.81 |
+| data | `bits-ones-u64` | set bits of 1,000,000 u64 | 2,688 | __builtin_popcountll at -march=native | 313 | 8.60 | 5.65 |
+| data | `map-count-u64` | 100,000 u64 keys below 50,000 counted into a fresh map, then walked | 14,946 | klib khash (KHASH_MAP_INIT_INT64) | 2,185 | 6.84 | 8.91 |
+| data | `map-remove-u64` | 100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked | 33,921 | klib khash kh_put, kh_del | 5,044 | 6.72 | 12.73 |
+| data | `zone-allocate` | 1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block | 6,519 | none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest | 1,672 | 3.90 | 2.48 |
+| data | `arena-allocate` | 1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once | 4,535 | none in a library: a plain C bump allocator over one aligned_alloc block | 1,222 | 3.71 | 3.15 |
+| data | `map-lookup-u64` | 100,000 lookups in a map of 100,000 u64 keys, half present | 5,230 | klib khash kh_get | 1,411 | 3.71 | 5.33 |
+| data | `random-next` | 1,000,000 xoshiro256** draws | 2,812 | xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is | 847 | 3.32 | 6.11 |
+| data | `map-count-bytes` | 100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map | 22,761 | klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings | 7,458 | 3.05 | 2.44 |
+| data | `cmp-hash-bytes` | SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB) | 3,252 | SipHash reference C implementation, cROUNDS 1, dROUNDS 3 | 1,177 | 2.76 | 2.83 |
+| data | `heap-allocate-free` | 100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place | 3,768 | glibc malloc and free | 1,458 | 2.58 | 3.71 |
+| data | `bits-uleb128` | 1,000,000 u64 of 1 to 64 bits written as LEB128 and read back | 16,152 | none in a library: the plain C LEB128 loops | 6,493 | 2.49 | 2.50 |
+| data | `random-normal` | sum of 200,000 normal draws | 6,685 | Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it | 2,705 | 2.47 | 3.46 |
+| data | `sort-by-record` | 100,000 records of a u32 key and index, ordered by a comparison passed by value | 23,550 | C qsort with a comparison function | 9,786 | 2.41 | 2.49 |
+| data | `vec-push-u64` | 1,000,000 u64 pushed onto a fresh list, then released | 11,003 | C++ std::vector push_back without reserve | 5,638 | 1.95 | 1.29 |
+| data | `random-shuffle` | Fisher-Yates shuffle of 1,000,000 u32 | 10,961 | the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does | 5,995 | 1.83 | 3.00 |
+| data | `sort-f64` | 100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep | 11,590 | C++ std::sort | 7,159 | 1.62 | 2.87 |
+| data | `map-lookup-bytes` | 100,000 lookups of 16-byte keys in a map of 100,000, half present | 8,044 | klib khash kh_get (KHASH_MAP_INIT_STR) | 5,192 | 1.55 | 2.18 |
+| data | `tree-build` | a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read | 4,775 | none in a library: a plain std::vector of nodes with names, leaf totals and child ranges | 3,096 | 1.54 | 1.68 |
+| data | `sort-u64` | 100,000 u64, a fresh copy sorted each rep | 7,733 | C++ std::sort | 5,778 | 1.34 | 1.99 |
+| data | `vec-append-bytes` | 65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB) | 2,721 | C++ std::vector<uint8_t>::insert at the end | 3,330 | 0.82 | 0.91 |
+| data | `cmp-hash-word` | SipHash-1-3 of 1,000,000 u64 words | 10,474 | SipHash reference C implementation of the word's 8 little-endian bytes | 13,425 | 0.78 | 0.64 |
+| data | `region-allocate` | 100,000 allocations of 8 to 64 bytes recorded, then all freed | 3,432 | glibc malloc for each, the pointers kept in a std::vector and freed at the end | 5,263 | 0.65 | 0.89 |
+| data | `cache-clean-cacheless` | 100,000 cleans of a 64 KiB range of 64-byte lines | 2,440 | none: C has no portable cache maintenance; the operation is core/cache's range check and barrier | — | — | — |
+| linalg | `geometry-rotate-f32` | 100,000 f32 vectors each rotated by its own unit quaternion | 4,772 | none: a plain C loop, v + w·t + u × t with t = 2·(u × v) | 259 | 18.41 | 11.86 |
+| linalg | `geometry-multiply4-f64` | 100,000 products of 4×4 f64 matrices | 4,385 | none: a plain C loop | 968 | 4.53 | 3.39 |
+| linalg | `dense-lu-solve-f32` | A·x = b, 256×256 f32 | 761 | OpenBLAS LAPACKE_sgesv | 222 | 3.42 | 4.03 |
+| linalg | `dense-singular-values-f64` | singular values of a 192×192 f64 matrix | 5,821 | OpenBLAS LAPACKE_dgesvd 'N' 'N' | 1,882 | 3.09 | 3.32 |
+| linalg | `dense-symmetric-eigen-f64` | eigenvalues and eigenvectors of a 192×192 f64 symmetric matrix, divide and conquer | 7,282 | OpenBLAS LAPACKE_dsyevd 'V' 'L' | 2,491 | 2.92 | 3.19 |
+| linalg | `geometry-inverse4-f64` | 100,000 inverses of 4×4 f64 matrices | 6,708 | none: a plain C loop, MESA's gluInvertMatrix cofactors | 2,443 | 2.75 | 2.29 |
+| linalg | `sparse-cg-f64` | unpreconditioned CG, Poisson on a 48×48 grid (2,304 rows) to 1e-10 | 3,954 | none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays | 1,516 | 2.61 | 3.03 |
+| linalg | `dense-lu-solve-f64` | A·x = b, 256×256 f64 | 1,071 | OpenBLAS LAPACKE_dgesv | 420 | 2.55 | 3.91 |
+| linalg | `dense-cholesky-f64` | Cholesky of a 256×256 f64 SPD matrix, lower | 437 | OpenBLAS LAPACKE_dpotrf 'L' | 172 | 2.54 | 3.73 |
+| linalg | `geometry-multiply4-f32` | 100,000 products of 4×4 f32 matrices | 4,349 | none: a plain C loop | 1,730 | 2.51 | 5.72 |
+| linalg | `dense-eigenvalues-f64` | eigenvalues of a 128×128 f64 general matrix | 8,985 | OpenBLAS LAPACKE_dgeev 'N' 'N' | 3,759 | 2.39 | 3.13 |
+| linalg | `dense-multiply-f32` | C = A·B, 256×256 f32 by columns | 850 | OpenBLAS cblas_sgemm | 369 | 2.30 | 1.89 |
+| linalg | `dense-qr-f64` | QR of a 256×256 f64 matrix | 2,443 | OpenBLAS LAPACKE_dgeqrf | 1,140 | 2.14 | 3.57 |
+| linalg | `geometry-inverse4-f32` | 100,000 inverses of 4×4 f32 matrices | 5,690 | none: a plain C loop, MESA's gluInvertMatrix cofactors | 2,683 | 2.12 | 1.76 |
+| linalg | `dense-symmetric-eigenvalues-f64` | eigenvalues of a 256×256 f64 symmetric matrix | 4,950 | OpenBLAS LAPACKE_dsyev 'N' 'L' | 2,415 | 2.05 | 2.30 |
+| linalg | `sparse-multiply-vector-f64` | y = A·x, five-point operator on a 512×512 grid, 262,144 rows, 1,308,672 stored, by rows | 1,857 | GSL gsl_spblas_dgemv on CSR | 928 | 2.00 | 1.91 |
+| linalg | `dense-least-squares-f64` | least squares, 256×128 f64, one right-hand side | 1,313 | OpenBLAS LAPACKE_dgels 'N' | 675 | 1.94 | 2.69 |
+| linalg | `dense-multiply-f64` | C = A·B, 256×256 f64 by columns | 1,363 | OpenBLAS cblas_dgemm | 728 | 1.87 | 1.82 |
+| linalg | `sparse-gmres-f64` | unpreconditioned GMRES(30), convection-diffusion on a 32×32 grid (1,024 rows) to 1e-10 | 4,561 | GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence | 13,412 | 0.34 | 0.46 |
+| methods | `learn-kmeans-f64` | k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations | 4,051 | none in GSL: a plain C loop of Lloyd's iterations as learn.kmeans takes them | 476 | 8.50 | 3.76 |
+| methods | `fourier-prepare-f64` | plan of a complex transform of 65,536 f64 points | 3,533 | FFTW fftw_plan_dft_1d FFTW_ESTIMATE and fftw_destroy_plan | 449 | 7.88 | 9.17 |
+| methods | `distribution-normal-below-f64` | standard normal distribution function at 50,000 points | 7,301 | GSL gsl_cdf_ugaussian_P | 1,151 | 6.34 | 7.82 |
+| methods | `pde-grid-diffusion-f64` | assembly of diffusion on a 250×250 grid of the unit square | 7,639 | none in GSL: a plain C loop assembling the same five-point system in compressed rows | 1,273 | 6.00 | 3.65 |
+| methods | `optimize-bfgs-f64` | extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8 | 258 | GSL multimin gsl_multimin_fdfminimizer_vector_bfgs2, first step 0.01, line tolerance 0.1, the same stopping test | 43.5 | 5.92 | 8.81 |
+| methods | `distribution-gamma-below-f64` | gamma distribution function at 10,000 (x, shape) pairs | 7,324 | GSL gsl_cdf_gamma_P | 2,078 | 3.52 | 3.96 |
+| methods | `distribution-student-t-quantile-f64` | Student's t quantile at 100 (p, degrees) pairs | 268 | GSL gsl_cdf_tdist_Pinv | 84.7 | 3.16 | 2.85 |
+| methods | `ode-rodas-f64` | Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10 | 3,527 | GSL odeiv2 driver, gsl_odeiv2_step_msbdf with the analytic Jacobian | 1,265 | 2.79 | 3.10 |
+| methods | `calculus-integrate-f64` | 400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10 | 7,910 | GSL gsl_integration_qag, GSL_INTEG_GAUSS15, 1,000 intervals | 2,995 | 2.64 | 2.42 |
+| methods | `ode-dormand-prince-f64` | Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12 | 3,236 | GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4)) | 1,238 | 2.61 | 3.43 |
+| methods | `filter-fir-f64` | 64-tap FIR filter over 100,000 f64 samples | 4,559 | none in FFTW or GSL: a plain C loop, the direct form | 1,846 | 2.47 | 1.88 |
+| methods | `fourier-real-f64` | transform of 131,072 real f64 points | 1,074 | FFTW fftw_plan_dft_r2c_1d FFTW_ESTIMATE, fftw_execute | 559 | 1.92 | 3.83 |
+| methods | `pde-rate-f64` | (b - A·φ)/V of diffusion on a 400×400 grid | 887 | none in GSL: a plain C loop over the same compressed rows | 496 | 1.79 | 1.71 |
+| methods | `calculus-root-f64` | 10,000 roots of cos x = a x in [0, 2] | 4,109 | GSL gsl_root_fsolver_brent until the bracket is within 4 epsilon relative | 2,517 | 1.63 | 1.54 |
+| methods | `filter-cascade-f64` | eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples | 5,275 | none in FFTW or GSL: a plain C loop, direct form II transposed, the sections designed in C as scipy.signal.butter does, each scaled to gain 1 at zero frequency | 3,922 | 1.34 | 1.11 |
+| methods | `fourier-forward-f64` | complex transform of 65,536 f64 points, forward | 673 | FFTW fftw_plan_dft_1d FFTW_ESTIMATE in place, fftw_execute | 593 | 1.14 | 2.73 |
+| methods | `fourier-forward-f32` | complex transform of 65,536 f32 points, forward | 464 | FFTW fftwf_plan_dft_1d FFTW_ESTIMATE in place, fftwf_execute | 474 | 0.98 | 2.23 |
+| methods | `interpolation-cubic-f64` | 100,000 evaluations of a natural cubic spline through 100,000 nodes | 12,001 | GSL gsl_spline_eval with a gsl_interp_accel | 13,411 | 0.89 | 1.05 |
+| methods | `optimize-nelder-mead-f64` | Nelder-Mead on Σ (i + 1)(x_i - 1)² in 16 variables from 0, steps 0.5, tolerance 1e-8 | 2,998 | GSL multimin gsl_multimin_fminimizer_nmsimplex2 until its size is at most 1e-8 | 5,263 | 0.57 | 0.10 |
+| methods | `learn-least-squares-f64` | least squares with intercept on 8,000 samples of 16 features | 3,480 | GSL gsl_multifit_linear on the features after a column of ones | 6,210 | 0.56 | 0.53 |
+| methods | `interpolation-natural-spline-f64` | natural cubic spline through 100,000 f64 nodes | 1,677 | GSL gsl_spline_init with gsl_interp_cspline (then gsl_spline_eval at 16 points) | 3,125 | 0.54 | 0.51 |
+| methods | `statistics-regression-f64` | least-squares line through 1,000,000 f64 points | 2,995 | GSL gsl_fit_linear | 11,034 | 0.27 | 0.26 |
+| methods | `statistics-variance-f64` | sample variance of 1,000,000 f64 | 2,395 | GSL gsl_stats_variance | 15,786 | 0.15 | 0.02 |
+| methods | `statistics-variance-f32` | sample variance of 1,000,000 f32 | 2,158 | GSL gsl_stats_float_variance | 15,986 | 0.14 | 0.02 |
+| methods | `learn-nearest-f64` | 5 nearest of 20,000 samples of 3 features for 300 points | 441 | none in GSL: a plain C brute-force loop | 13,211 | 0.03 | 0.08 |
+| numbers | `complex-multiply-f64` | 20,000 f64 products z·w, parts in [-1, 1) | 142 | C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN) | 16.7 | 8.55 | 11.82 |
+| numbers | `big-multiply` | the product of two 65,536-bit integers | 372 | GMP mpz_mul | 66.9 | 5.55 | 5.12 |
+| numbers | `polynomial-roots-f64` | every root of 50 polynomials of degree 20 | 6,372 | GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps | 1,201 | 5.31 | 6.50 |
+| numbers | `complex-exp-f64` | exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3) | 3,243 | openlibm cexp | 657 | 4.93 | 4.69 |
+| numbers | `big-decimal` | the decimal text of a 65,536-bit integer (about 19,700 digits) | 928 | GMP mpz_get_str base 10 into a buffer made once | 204 | 4.56 | 4.65 |
+| numbers | `big-divide` | a 65,536-bit integer by a 32,768-bit one, quotient and remainder | 232 | GMP mpz_tdiv_qr | 58.7 | 3.95 | 3.60 |
+| numbers | `big-gcd` | the gcd of two 8,192-bit integers with a 2,048-bit common factor | 107 | GMP mpz_gcd | 27.8 | 3.85 | 3.34 |
+| numbers | `big-power-modulo` | a 1,024-bit power modulo a 1,024-bit odd modulus | 791 | GMP mpz_powm | 226 | 3.50 | 2.78 |
+| numbers | `math-exp-f32` | exp of 100,000 f32 in [-10, 10] | 1,549 | openlibm expf | 488 | 3.17 | 2.21 |
+| numbers | `special-beta-lower-f64` | regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1) | 887 | GSL gsl_sf_beta_inc | 290 | 3.06 | 3.10 |
+| numbers | `complex-exp-f32` | exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3) | 2,735 | openlibm cexpf | 1,040 | 2.63 | 5.12 |
+| numbers | `math-exp-f64` | exp of 100,000 f64 in [-10, 10] | 1,669 | openlibm exp | 781 | 2.14 | 2.01 |
+| numbers | `math-sin-f64` | sin of 100,000 f64 in [-1e3, 1e3] | 3,174 | openlibm sin | 1,603 | 1.98 | 1.45 |
+| numbers | `polynomial-chebyshev-fit-f64` | 50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms | 3,625 | GSL gsl_cheb_init, its series made once before the reps | 2,092 | 1.73 | 1.97 |
+| numbers | `math-sin-f32` | sin of 100,000 f32 in [-1e3, 1e3] | 2,373 | openlibm sinf | 1,538 | 1.54 | 1.66 |
+| numbers | `special-gamma-lower-f64` | regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200) | 1,558 | GSL gsl_sf_gamma_inc_P | 1,118 | 1.39 | 1.69 |
+| numbers | `complex-divide-f64` | 20,000 f64 quotients z/w, parts in [-1, 1) | 172 | C99 double complex `/` (libgcc __divdc3) | 129 | 1.33 | 2.75 |
+| numbers | `math-pow-f64` | pow of 100,000 f64 pairs, x in [0.1, 10.1), y in [-10, 10) | 5,164 | openlibm pow | 4,004 | 1.29 | 2.37 |
+| numbers | `math-log-f64` | log of 100,000 f64 in (0, 1e6] | 730 | openlibm log | 586 | 1.25 | 2.17 |
+| numbers | `polynomial-evaluate-f64` | a degree-15 polynomial at 100,000 points in [-1, 1) | 636 | GSL gsl_poly_eval | 641 | 0.99 | 1.40 |
+| numbers | `special-bessel-j-f64` | Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50) | 2,872 | GSL gsl_sf_bessel_Jnu | 3,595 | 0.80 | 0.93 |
+| text | `regex-level@pcre2` | count '(?i)\[(error|warn)\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,081 | PCRE2 10.47 pcre2_match with its JIT | 239 | 8.72 | 4.95 |
+| text | `text-split` | split a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c at ' ', counting the parts and summing their lengths | 4,266 | none in libc (strtok skips empty parts): a memchr loop, as a C programmer writes it | 514 | 8.30 | 3.95 |
+| text | `regex-compile` | compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace | 98.6 | RE2 2025-11-05, the RE2 constructor | 12 | 8.22 | 6.98 |
+| text | `regex-replace@pcre2` | replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 20,672 | PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once | 2,956 | 6.99 | 4.20 |
+| text | `regex-captures@pcre2` | walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends | 9,305 | PCRE2 10.47 pcre2_match with its JIT, the ovector | 1,426 | 6.53 | 3.91 |
+| text | `regex-ip@pcre2` | count '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 5,868 | PCRE2 10.47 pcre2_match with its JIT | 1,000 | 5.87 | 5.07 |
+| text | `regex-compile@pcre2` | compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace | 98.6 | PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile | 17.5 | 5.64 | 4.93 |
+| text | `text-find` | count 'status=500' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 1,862 | glibc memmem, in a loop | 331 | 5.63 | 6.01 |
+| text | `text-replace` | replace every 'status=' by 'code=' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,285 | none in libc: a memmem and memcpy loop into a buffer made once | 612 | 3.73 | 4.94 |
+| text | `text-parse-f64` | parse 100,000 f64 written to 17 significant digits, '1.2345678901234567e-5' ((splitmix64 >> 11) * 2^-53 * 2^k, k = (r & 0x3ff) % 61 - 30, sign bit 10 of r; seed 0xf64) | 36,408 | glibc strtod | 10,516 | 3.46 | 5.81 |
+| text | `encoding-utf16-from-utf8` | the text unicode-nfc takes in UTF-16, into a buffer made once | 6,916 | ICU 78 u_strFromUTF8 | 2,264 | 3.06 | 3.68 |
+| text | `unicode-lower` | full lowercase of the text unicode-nfc takes | 13,438 | ICU 78 ucasemap_utf8ToLower, root locale | 4,852 | 2.77 | 3.42 |
+| text | `locale-integer-de` | write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline | 11,983 | ICU 78 unum_formatInt64, UNUM_DECIMAL, "de" | 4,352 | 2.75 | 3.66 |
+| text | `unicode-fold` | full case folding of the text unicode-nfc takes | 13,764 | ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT | 5,206 | 2.64 | 3.25 |
+| text | `unicode-nfc` | NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de | 11,268 | ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8 | 5,106 | 2.21 | 2.34 |
+| text | `locale-decimal-de` | write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline | 12,869 | ICU 78 unum_formatDouble, UNUM_DECIMAL, "de", minimum and maximum fraction digits 3 | 5,905 | 2.18 | 2.74 |
+| text | `regex-captures` | walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends | 9,305 | RE2 2025-11-05 RE2::Match with three submatches, in a loop | 4,282 | 2.17 | 1.97 |
+| text | `encoding-decode-shift-jis` | decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece | 12,145 | ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, "Shift_JIS" converter) | 5,739 | 2.12 | 2.89 |
+| text | `regex-ip` | count '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 5,868 | RE2 2025-11-05 RE2::Match, in a loop | 2,803 | 2.09 | 1.83 |
+| text | `encoding-decode-windows-1252` | decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece | 11,132 | ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, "windows-1252" converter) | 5,417 | 2.06 | 3.74 |
+| text | `regex-level` | count '(?i)\[(error|warn)\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 2,081 | RE2 2025-11-05 RE2::Match, in a loop | 1,023 | 2.03 | 1.65 |
+| text | `unicode-nfd` | NFD of the text unicode-nfc takes | 13,302 | ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8 | 6,572 | 2.02 | 2.11 |
+| text | `unicode-graphemes` | count the extended grapheme clusters of the text unicode-nfc takes | 30,777 | ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8 | 15,532 | 1.98 | 1.42 |
+| text | `text-find-byte` | count the lines of a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, a newline search at a time | 152 | glibc memchr, in a loop | 77.5 | 1.96 | 1.25 |
+| text | `encoding-utf16-to-utf8` | that UTF-16 back in UTF-8, into a buffer made once | 3,533 | ICU 78 u_strToUTF8 | 1,879 | 1.88 | 2.49 |
+| text | `regex-variants` | count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a) | 23,564 | RE2 2025-11-05 RE2::Match, in a loop | 12,955 | 1.82 | 1.80 |
+| text | `regex-replace` | replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c | 20,672 | RE2 2025-11-05 RE2::GlobalReplace on a copy of the log | 12,086 | 1.71 | 2.01 |
+| text | `unicode-words` | count the UAX #29 word segments of the text unicode-nfc takes | 23,793 | ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8 | 14,019 | 1.70 | 1.49 |
+| text | `text-parse-i64` | parse 100,000 decimal integers of every length, signed, one a line (magnitude splitmix64 >> (r & 63) >> 1, sign bit 6 of r; seed 0x1640) | 3,020 | glibc strtoll | 2,300 | 1.31 | 1.59 |
+| text | `text-format-i64` | write 100,000 integers, as text-parse-i64 draws them (seed 0x1641), each with a newline | 3,857 | glibc snprintf "%lld\n" | 5,313 | 0.73 | 0.73 |
+| text | `text-format-f64` | write 100,000 f64, as text-parse-f64 draws them, each with a newline | 15,524 | glibc snprintf "%.17g\n" | 22,902 | 0.68 | 0.58 |
+| text | `regex-variants@pcre2` | count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a) | 23,564 | PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check | 41,268 | 0.57 | 0.50 |

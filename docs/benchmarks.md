@@ -126,6 +126,14 @@ time at both ends. Those runs are kept with their reports, for
 and [arm64](../compiler/tests/measure/benchmarks-runs/2026-12-09-arm64/report.md),
 the Landin labelled `base` and `mine`.
 
+pidigits was timed again on 2026-12-10, after `core/big`'s limbs became
+as wide as the target's word (D5337-D5342), each tree's own port, which
+now adds and takes off a product by one limb in one pass as GMP's program
+does. It went from 1.39 to 1.23 s against C's 0.342 s on x86-64, 4.08 to
+3.58 times, and from 1.31 to 1.34 s against 0.349 s on arm64, 3.75 to
+3.85. The runs alternate the start and the end twice: on x86-64
+[base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/bench-base-1/report.md), [mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/bench-mine-1/report.md), [base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/bench-base-2/report.md) and [mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/bench-mine-2/report.md); on arm64 [base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/bench-base-1/report.md), [mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/bench-mine-1/report.md), [base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/bench-base-2/report.md) and [mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/bench-mine-2/report.md).
+
 ### arm64
 
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
