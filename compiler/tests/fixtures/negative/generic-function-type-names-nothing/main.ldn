@@ -1,0 +1,26 @@
+--  [1860]: a name that names nothing is refused in a generic routine's
+--  function-typed parameter as it is in the routine's own signature, in
+--  the function type's parameters and its returns, called or not.
+box: type (item: type) = struct
+    value: item
+end box
+
+through: (item: type,
+          action: (value: concept(item)) -> (result: item),
+          value: item) -> (result: item) =
+    result = action(value)
+end through
+
+made: (item: type,
+       action: (value: item) -> (result: boxx(item)),
+       value: item) -> (result: item) =
+    result = value
+end made
+
+same: (value: i32) -> (result: i32) =
+    result = value
+end same
+
+public main: () -> (code: i32) =
+    code = through(same, 42)
+end main

@@ -45204,6 +45204,29 @@ package body Landin.Stages.Checking is
                                    (Of_Tree.all, Written, Index));
                            end loop;
                         end;
+                     when Syn.Function_Type =>
+                        --  D117's written function type holds a signature's
+                        --  type positions, which a call's match reads as it
+                        --  reads the routine's own, so [1860] refuses a name
+                        --  in them that names nothing here as well.
+                        for Index in 1 .. Syn.Parameter_Count
+                          (Of_Tree.all, Written)
+                        loop
+                           Check_Applications
+                             (Syn.Declared_Type
+                                (Of_Tree.all,
+                                 Syn.Nth_Parameter
+                                   (Of_Tree.all, Written, Index)));
+                        end loop;
+                        for Index in 1 .. Syn.Return_Count
+                          (Of_Tree.all, Written)
+                        loop
+                           Check_Applications
+                             (Syn.Declared_Type
+                                (Of_Tree.all,
+                                 Syn.Nth_Return
+                                   (Of_Tree.all, Written, Index)));
+                        end loop;
                      when others =>
                         null;
                   end case;
