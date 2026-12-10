@@ -10074,7 +10074,7 @@ workload over its own.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Planned on the maintainer's answer to Q-1045 (2026-12-10): the pool
@@ -10091,6 +10091,24 @@ Exit evidence: by `library_costs.py` on one machine
 of each kind, `pool-allocate-free` lower than its baseline, the pool's
 fixtures and documentation stating its order; no other workload over its
 own.
+
+Done: the free indices are a stack in the records' `free_index` fields,
+pushed by a free and popped by an allocation in constant time, and
+`pool.over` stacks the slots from the highest down so the first
+allocations still take 0, 1, 2 and on (D5537, partly superseding D197).
+`provider`'s comment, `docs/library.md`, `core/README.md` and the
+`allocation.reclamation` row state the order, and
+`runtime/r420-pool-provider` and its Cortex-M0 counterpart hold eight
+slots freed in one order coming back in the reverse. Timed by
+`library_costs.py --part data`, start and end on one machine each,
+`pool-allocate-free` went from 8.46 to 2.52 times the C free list on the
+EPYC Milan and from 15.28 to 3.70 on the Cortex-X925; a million steps
+execute 75.8% fewer instructions on x86-64 and 79.7% fewer on arm64, and
+`library-shared-pool`'s firmware image is 420 to 1,064 bytes smaller at
+every place and profile (`library-costs.md`, 2026-12-10). No other
+operation of the part took over 1.02 of its start's time but arm64's
+`map-lookup-bytes`, 1.06, with the same instructions at both ends: the
+map's code moved after the pool's.
 
 ### R22.110 — `core/map`'s buckets in 16 bytes
 
