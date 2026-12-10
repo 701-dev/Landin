@@ -75,10 +75,6 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1042 — May the release compiler drop Ada's container tampering checks?](questions/Q-1042.md) | R16.82 waits; the release build keeps every check. | R16.82 alone. |
-| [Q-1043 — May a `speed` build drop a named local's stores that nothing reads?](questions/Q-1043.md) | R16.87 waits; the stores stay. | R16.87 alone. |
-| [Q-1044 — May a compile skip the library files written for another system?](questions/Q-1044.md) | R16.88 waits; every file is compiled. | R16.88 alone. |
-| [Q-1045 — May `core/pool` reuse the most recently freed slot rather than the lowest?](questions/Q-1045.md) | R22.109 waits; the promise and the heap stay. | R22.109 alone. |
 | [Q-1046 — May `core/map` hold at most 2^32 entries, so that its buckets take 16 bytes?](questions/Q-1046.md) | R22.110 waits; the bucket stays 32 bytes. | R22.110 alone. |
 
 Answered:
@@ -213,3 +209,7 @@ Answered:
 - [Q-1016 — Should the code face carry the nine characters it now leaves to its fallback stack?](questions/Q-1016.md)
 - [Q-1021 — Accept two library operations left slower on x86-64, and pidigits at `none` on arm64, by R22.100?](questions/Q-1021.md)
 - [Q-1032 — Should the compiler's dependence on named library modules become a register row or an item?](questions/Q-1032.md)
+- [Q-1042 — May the release compiler drop Ada's container tampering checks?](questions/Q-1042.md)
+- [Q-1043 — May a `speed` build drop a named local's stores that nothing reads?](questions/Q-1043.md)
+- [Q-1044 — May a compile skip the library files written for another system?](questions/Q-1044.md)
+- [Q-1045 — May `core/pool` reuse the most recently freed slot rather than the lowest?](questions/Q-1045.md)

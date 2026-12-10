@@ -3647,12 +3647,14 @@ Taken after R16.75. Size S.
 Exit evidence: spectral-norm's, fasta's and n-body's x86-64 instructions
 against the base; no other combination over its own.
 
-### R16.82 — The release compiler without the containers' tampering checks
+### R16.82 — The release compiler without the containers' own checks
 
 Status: planned
 Depends on: R16.10
 
-Starts with Q-1042. Ada's containers count a "busy" and a "lock" on
+Planned on the maintainer's answer to Q-1042 (2026-12-10): a release
+refine suppresses both `Tampering_Check` and `Container_Checks`. Ada's
+containers count a "busy" and a "lock" on
 every `Element`, `Constant_Reference`, iteration and `Find`, by atomic
 increments and controlled objects, to detect a container changed while a
 cursor into it is live; the release build keeps every such check. With
@@ -3669,11 +3671,12 @@ regex-redux 1.60 to 1.31 s, `measure-library-linalg` 2.84 to 2.23 s,
 `measure-library-text` 2.48 to 2.02 s, pidigits 16% and fasta 11% less;
 `Container_Checks` suppressed as well took no further time off.
 Debug builds keep every check, so the lanes and the build-modes comparison
-still detect tampering. Whether a release refine gives that detection up
-is the maintainer's. The item records the switch in `TOOLCHAIN.md`'s
-warning and check policy. Size S.
+still detect tampering and a container's index out of its range. The
+item puts both pragmas in a release-only configuration file and records
+them in `TOOLCHAIN.md`'s warning and check policy, with the range message
+a release refine no longer gives. Size S.
 
-Exit evidence: the answer to Q-1042; refine's instructions on the ten
+Exit evidence: refine's instructions on the ten
 Benchmarks Game programs and the library fixtures against the base, the
 build-modes comparison byte-identical, and `scripts/scaling.sh` within its
 bound.
@@ -3768,7 +3771,8 @@ own.
 Status: planned
 Depends on: R16.10
 
-Starts with Q-1043. Takes `SR-3170`'s second clause. At `speed` a named
+Planned on the maintainer's answer to Q-1043 (2026-12-10): the stores go
+unless `--debug=full` asks for locals. Takes `SR-3170`'s second clause. At `speed` a named
 local keeps every store to its slot for the debugger, as at `none`, so a
 step written as its own binding pays for a store nothing reads. Removing
 the stores no load reads, as a temporary's are, takes Cortex-M0's
@@ -3776,14 +3780,14 @@ fannkuch-redux 5.5% fewer instructions at `speed` and `size`, its
 library-integer and fourier-q31 about 1%, and `.text` 0.5% over the
 eighteen firmware workloads (Thumb-2 0.6%, RV32 up to 0.4%). It gives up
 the debugger's view of such a local at `speed` where its value is kept
-nowhere else; whether an optimized build may do that, or keeps the stores
-whenever `--debug` asks for locals, is the maintainer's. Either way the
-rule is stated in `docs/ir.md` and the guide that explains optimization,
-which the row also asks for. Size S.
+nowhere else, so a build with `--debug=full` keeps them and every named
+local stays visible there. The rule is stated in `docs/ir.md` and the
+guide that explains optimization, which the row also asks for. Size S.
 
-Exit evidence: the answer to Q-1043; the Cortex-M counts and the firmware
+Exit evidence: the Cortex-M counts and the firmware
 and hosted size baselines against the base; a debugging case naming what
-a `speed` build shows of such a local; the boards re-recorded under the
+a `speed` build shows of such a local with and without `--debug=full`;
+the boards re-recorded under the
 rig's lock.
 
 ### R16.88 — Another system's files not compiled
@@ -3791,22 +3795,22 @@ rig's lock.
 Status: planned
 Depends on: R16.10
 
-Starts with Q-1044. A hosted Linux compile reads, scans, parses,
+Planned on the maintainer's answer to Q-1044 (2026-12-10): a file whose
+top level is one `fixed if` arm the target makes false is scanned only to
+that arm's end and contributes no declarations. A hosted Linux compile reads, scans, parses,
 configures and resolves twenty library files, 283 KB and a fifth of its
 source, that are wholly one `fixed if compiler.os == windows`, `darwin` or
 `freebsd` arm after their imports. Compiled against a library without
 them, refine retires 9.9% fewer instructions on the first program, 8.5%
 on fasta, 7.5% on fannkuch-redux, 6.5% on reverse-complement, 6.0% on
 mandelbrot, 5.7% on binary-trees and 3.6% to 4.6% on the larger
-programs, the emitted code the same but for the source table. A file whose
-top level is one arm the target makes false would be scanned only to that
-arm's end, or named by a file-level clause or by the `windows*.ldn` names
-D2270's files carry, for about 1.5 points less than that bound. Each way a syntax
-error in another system's file is no longer reported on this one, though
-that system's own check still reports it: a language and library-layout
-choice, which is the maintainer's. Size M.
+programs, the emitted code the same but for the source table. Scanning a
+skipped file to its arm's end keeps about 1.5 points of that bound. A
+syntax error in another system's file is then no longer reported on this
+one, though that system's own check still reports it; the item records
+the rule as a decision beside D139's. Size M.
 
-Exit evidence: the answer to Q-1044; refine's instructions on the first
+Exit evidence: refine's instructions on the first
 program and the ten Benchmarks Game programs against the base, emitted
 code unchanged; `commands/every library module checks whole` still
 reporting a fault in each system's files on its own target.
@@ -3888,7 +3892,8 @@ refine's own compile measured again; ranked by measured gain against
 effort: R16.82, R16.76, R16.90, R16.77, R16.75, R16.89, R16.78, R16.79,
 R16.80, R16.81, R16.86, R16.84, R16.87, R16.83, R16.88, R16.85; where
 only time could show a gain, it was timed on a rented CCX33. R16.82,
-R16.87 and R16.88 start with the maintainer's answer to their question. Items on
+R16.87 and R16.88 are planned on the maintainer's answers to Q-1042,
+Q-1043 and Q-1044. Items on
 different files run side by side: R16.77 (the firmware runtime), R16.82
 (the release build's configuration), R16.88 (loading and syntax), R16.83
 (`Landin.IR.Hoisting`) and R16.78 (the simplification and a pass after
@@ -10072,16 +10077,17 @@ workload over its own.
 Status: planned
 Depends on: R22.80
 
-Starts with Q-1045. **`pool-allocate-free`**, 9.98 and 15.29 times a C
+Planned on the maintainer's answer to Q-1045 (2026-12-10): the pool
+reuses the most recently freed slot. **`pool-allocate-free`**, 9.98 and 15.29 times a C
 free list: 58% of it is the heap of free indices that keeps the pool's
 promise to reuse the lowest free index. Kept as a stack, initialised so
 the first allocations still take slots 0, 1, 2 and on, the same steps
 take 74.8% fewer instructions and the firmware image of
 `library-shared-pool` 372 to 852 bytes less; it reuses the most recently
-freed slot instead. A two-level bitmap searched by trailing zeros would
-keep the promise and was not measured. Size S.
+freed slot instead, and the module states that order in place of its
+promise. Size S.
 
-Exit evidence: the answer to Q-1045; by `library_costs.py` on one machine
+Exit evidence: by `library_costs.py` on one machine
 of each kind, `pool-allocate-free` lower than its baseline, the pool's
 fixtures and documentation stating its order; no other workload over its
 own.
@@ -10129,7 +10135,8 @@ on main at `b097f4094`, each remedy a prototype that kept its results.
 By measured gain against effort it ranks R22.105, R22.106, R22.104,
 R22.103, R22.108, R22.109, R22.110 and R22.107. Each touches its own
 modules, so all may run side by side but R22.110, which follows R22.108
-in `core/map`; R22.109 and R22.110 start with their questions. Together
+in `core/map`; R22.109 is planned on Q-1045's answer and R22.110 starts
+with Q-1046. Together
 their prototypes took `library-data`'s instructions 11.2% lower,
 `library-text`'s 8.5% and `library-numbers`' 8.3%, and the methods
 part's mean an estimated 3.53 to 2.9 times its references on x86-64.
