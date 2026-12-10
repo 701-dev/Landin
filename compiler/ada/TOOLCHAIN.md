@@ -314,7 +314,7 @@ Set once, in `compiler/ada/landin_common.gpr`, and inherited by every project:
 Debug mode adds `-O0 -g -gnata -gnatVa -fstack-check`: assertions, contracts
 and validity checks are on while the compiler is being written. Release mode
 uses `-O2 -g -gnatn`, with the configuration pragmas of
-`landin_release.adc` described below, and keeps debug information; the release workflow's
+`landin_release.adc` described below in place of `landin.adc`'s, and keeps debug information; the release workflow's
 `scripts/package.sh --debug` takes it out of the published compiler and
 publishes it beside the archive (D531).
 
@@ -334,9 +334,10 @@ it names no run path, and kills it before `main` when it does. The link
 needs glibc's `libc.a`: Debian's and Ubuntu's `libc6-dev` hold it,
 Fedora's is `glibc-static`, and the flake's shell supplies its own.
 
-Every unit of both projects is also compiled under `compiler/ada/landin.adc`,
-in both modes, as the projects' local configuration pragmas. It holds
-restrictions, never check suppression: each forbids a construct no unit uses,
+Every unit of both projects is also compiled under `compiler/ada/landin.adc`
+in a debug build and `compiler/ada/landin_release.adc` in a release build, as
+the projects' local configuration pragmas. Both hold these restrictions, and
+the debug file nothing else: each forbids a construct no unit uses,
 so a unit that starts using one is refused rather than silently paid for.
 
 | restriction | why |
@@ -346,14 +347,18 @@ so a unit that starts using one is refused rather than silently paid for.
 
 Measured on 2026-10-16 when they were introduced, with the parser and syntax
 tree changes of the same round, checking hello-world fell by about a quarter.
-`landin_common.gpr` names the file, so the build counts it among the project
+`landin_common.gpr` names both files, so the build counts it among the project
 files (`scripts/build_identity.py` finds every input from the project files)
-and editing it rebuilds from clean.
+and editing either rebuilds from clean.
 
-A release build also compiles every unit under
-`compiler/ada/landin_release.adc`, which `landin_common.gpr`'s release
-switches name with `-gnatec=`. It is the one place a check is suppressed,
-and only in the build a user runs (D5477):
+The release file repeats the restrictions and suppresses two checks; it is
+the one place a check is suppressed, and only in the build a user runs
+(D5477). It is a whole file of its own because GPRbuild takes one local
+configuration file per project: a second, named by a `-gnatec=` switch,
+had it compile the shared units again for each project it builds, and a
+clean release build in the gate ran past its 30 minutes.
+`scripts/tests/test_static_archive.py` holds the release file to every
+pragma of the debug one.
 
 | pragma | what a release refine no longer does |
 |---|---|

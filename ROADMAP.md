@@ -3723,8 +3723,8 @@ build-modes comparison byte-identical, and `scripts/scaling.sh` within its
 bound.
 
 Done: a release build compiles every unit under
-`compiler/ada/landin_release.adc`, which `landin_common.gpr`'s release
-switches name with `-gnatec=` beside `landin.adc`, and which suppresses
+`compiler/ada/landin_release.adc`, which `landin_common.gpr` names in
+place of `landin.adc` and which repeats its restrictions and suppresses
 `Tampering_Check` and `Container_Checks`; `TOOLCHAIN.md` records the file
 and what a release refine no longer checks or says, and a debug build
 keeps every check (D5477). `harness/a release build drops the

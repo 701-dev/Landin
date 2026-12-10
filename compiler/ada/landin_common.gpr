@@ -33,12 +33,7 @@ abstract project Landin_Common is
       "-gno-record-gcc-switches");
 
    Debug_Switches   := ("-O0", "-g", "-gnata", "-gnatVa", "-fstack-check");
-   --  A release build also compiles every unit under landin_release.adc,
-   --  which suppresses the containers' tampering and container checks;
-   --  GNAT takes it beside the Compiler package's landin.adc (TOOLCHAIN.md).
-   Release_Switches :=
-     ("-O2", "-g", "-gnatn",
-      "-gnatec=" & Landin_Common'Project_Dir & "landin_release.adc");
+   Release_Switches := ("-O2", "-g", "-gnatn");
 
    Mode_Switches := Debug_Switches;
 
@@ -61,9 +56,16 @@ abstract project Landin_Common is
 
    package Compiler is
       for Default_Switches ("Ada") use Common_Switches & Mode_Switches;
-      --  Restrictions on constructs no unit uses, in every mode; the file
-      --  says which, and TOOLCHAIN.md why.
-      for Local_Configuration_Pragmas use "landin.adc";
+      --  Restrictions on constructs no unit uses, in every mode, and in a
+      --  release build the containers' tampering and container checks
+      --  suppressed; the files say which, and TOOLCHAIN.md why.  One file
+      --  per mode: a second file named by a compiler switch had GPRbuild
+      --  compile the shared units again for every project it builds.
+      case Build_Mode is
+         when "debug"   => for Local_Configuration_Pragmas use "landin.adc";
+         when "release" =>
+            for Local_Configuration_Pragmas use "landin_release.adc";
+      end case;
       --  Only host POSIX adapters are C. Their structures come from the host
       --  headers; all compiler stages and emitted-code decisions remain Ada.
       for Default_Switches ("C") use
