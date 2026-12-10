@@ -1,12 +1,12 @@
 {
   "status": "passed",
-  "image_sha256": "053c8b3fc78672b3e1304003537e2514039c95b1965a6cd94eaaf762363fa245",
+  "image_sha256": "52a39a7b30e23461ef30a83d83b88fab4a78212bed3458a24fd11ca226da6cff",
   "image_name": "board.elf",
   "image": {
     "copied_text": {
-      "end": 17152,
+      "end": 17136,
       "load": 134218640,
-      "sha256": "324ad46cf2099ec745b788582c42f6101de3eed53a0d945531eab80223ff4325",
+      "sha256": "a41ba18693e89c0d4baa1a601f3e6a665be134356522e6cd3c14a46eace75933",
       "start": 0
     },
     "float_unit": "passed",
@@ -121,16 +121,16 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 140,
+    "usart_entries": 153,
     "s0ndtr": 229,
     "s0cr": 1049617,
     "itcm": {
       "start": 0,
-      "bytes": 17152,
-      "sha256": "324ad46cf2099ec745b788582c42f6101de3eed53a0d945531eab80223ff4325"
+      "bytes": 17136,
+      "sha256": "a41ba18693e89c0d4baa1a601f3e6a665be134356522e6cd3c14a46eace75933"
     }
   },
-  "uart_sha256": "548726e112b7117eaead69c293e48cd015eac463f48efcb9532dfd48a583ec7a",
+  "uart_sha256": "2d0af7010279ff7a4312e0af2de7e54095fe865ab4c9b5a3b0694950836bb4b4",
   "mode": "boot",
   "fixed_restore": {
     "status": "passed",
@@ -142,49 +142,49 @@
       "elf_sha256": "413ac4b4224bcd5083b2bcd10dc429d34623bbfa9222eae4419ae4ae4fb8271d"
     }
   },
-  "seconds": 35.868,
+  "seconds": 35.387,
   "kernel_usb": {
-    "since": 1796697946.351918,
-    "until": 1796697982.1996388,
+    "since": 1796938359.8638456,
+    "until": 1796938395.2302983,
     "lines": [
       {
-        "time": 1796697952.264743,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 72"
+        "time": 1796938365.86073,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 73"
       },
       {
-        "time": 1796697954.168684,
-        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 89 using xhci_hcd"
-      },
-      {
-        "time": 1796697954.319032,
-        "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
-      },
-      {
-        "time": 1796697954.323151,
-        "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
-      },
-      {
-        "time": 1796697954.325668,
-        "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
-      },
-      {
-        "time": 1796697979.236719,
-        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 89"
-      },
-      {
-        "time": 1796697981.140667,
+        "time": 1796938367.792667,
         "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 90 using xhci_hcd"
       },
       {
-        "time": 1796697981.290217,
+        "time": 1796938367.941665,
         "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
       },
       {
-        "time": 1796697981.294435,
+        "time": 1796938367.945501,
         "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
       },
       {
-        "time": 1796697981.297103,
+        "time": 1796938367.948647,
+        "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
+      },
+      {
+        "time": 1796938392.232907,
+        "text": "rigpi kernel: usb 1-1.2.3.2: USB disconnect, device number 90"
+      },
+      {
+        "time": 1796938394.162384,
+        "text": "rigpi kernel: usb 1-1.2.3.2: new high-speed USB device number 91 using xhci_hcd"
+      },
+      {
+        "time": 1796938394.314773,
+        "text": "rigpi kernel: usb-storage 1-1.2.3.2:1.1: USB Mass Storage device detected"
+      },
+      {
+        "time": 1796938394.318821,
+        "text": "rigpi kernel: scsi host0: usb-storage 1-1.2.3.2:1.1"
+      },
+      {
+        "time": 1796938394.321398,
         "text": "rigpi kernel: cdc_acm 1-1.2.3.2:1.2: ttyACM1: USB ACM device"
       }
     ],
@@ -209,8 +209,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "0000427c",
-      "u": "0000008c",
+      "m": "0000402b",
+      "u": "00000099",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",
@@ -224,7 +224,6 @@
     "flash-readback",
     "hub-status",
     "power-cycle",
-    "hub-wait",
     "hub-wait",
     "swd-handled",
     "swd-recoveries",
