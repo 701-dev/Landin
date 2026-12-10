@@ -3213,32 +3213,38 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  product of other registers, or one after %rax is written, keeps
    --  its own `imul`.
    procedure Low_Half_From_Mul (Item : in out Landin.Testing.Context) is
-      Helper : constant String :=
-        "high_of: (x: u64, y: u64) -> (h: u64) = "
-        & "h = (x >> 32) * (y >> 32) "
-        & "+ (((x >> 32) * (y & 0xffffffff) "
-        & "+ (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32) "
-        & "+ (((((x >> 32) * (y & 0xffffffff) "
-        & "+ (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) & 0xffffffff) "
-        & "+ (x & 0xffffffff) * (y >> 32)) >> 32) end high_of ";
+      High : constant String :=
+        "(x >> 32) * (f >> 32) "
+        & "+ (((x >> 32) * (f & 0xffffffff) "
+        & "+ (((x & 0xffffffff) * (f & 0xffffffff)) >> 32)) >> 32) "
+        & "+ (((((x >> 32) * (f & 0xffffffff) "
+        & "+ (((x & 0xffffffff) * (f & 0xffffffff)) >> 32)) & 0xffffffff) "
+        & "+ (x & 0xffffffff) * (f >> 32)) >> 32)";
       Source : constant String :=
-        Helper
+        "high_of: (x: u64, f: u64) -> (h: u64) = h = " & High
+        & " end high_of "
         & "public row: (t: []mut u64, f: u64) -> (c: u64) = "
         & "mut k: u64 = 0 first: usize = 0 "
         & "unchecked begin for i in first..<lenof t do x: u64 = t[i] "
-        & "mut h: u64 = high_of(x, f) l: u64 = x *% f s: u64 = l +% k "
+        & "mut h: u64 = " & High & " l: u64 = x *% f s: u64 = l +% k "
         & "if s < l then h = h +% 1 end if t[i] = s k = h end for "
         & "end unchecked c = k end row "
+        & "public helped: (t: []mut u64, f: u64) -> (c: u64) = "
+        & "mut k: u64 = 0 first: usize = 0 "
+        & "unchecked begin for i in first..<lenof t do x: u64 = t[i] "
+        & "h: u64 = high_of(x, f) l: u64 = x *% f "
+        & "t[i] = l k = k +% h end for end unchecked c = k end helped "
         & "public other: (t: []mut u64, f: u64, g: u64) -> (c: u64) = "
         & "mut k: u64 = 0 first: usize = 0 "
         & "unchecked begin for i in first..<lenof t do x: u64 = t[i] "
-        & "h: u64 = high_of(x, f) l: u64 = x *% g "
+        & "h: u64 = " & High & " l: u64 = x *% g "
         & "t[i] = l k = k +% h end for end unchecked c = k end other";
    begin
       for Objective in Opt.Size .. Opt.Speed loop
          declare
             Text : constant String := Converted (Item, Source, Objective);
             Row : constant String := Routine (Text, "row");
+            Helped : constant String := Routine (Text, "helped");
             Other : constant String := Routine (Text, "other");
             Where : constant String :=
               " at " & Opt.Objective'Image (Objective);
@@ -3252,6 +3258,15 @@ package body Landin.Tests.X86_Optimization_Suite is
               (Item, Other,
                Contains (Other, "mulq ") and then Contains (Other, "imulq"),
                "a product of another register keeps its imul" & Where);
+            if Objective = Opt.Speed then
+               --  The helper's copy is a block of its own, which the
+               --  jump that ends the row's block alone enters.
+               Check_Assembly
+                 (Item, Helped,
+                  Contains (Helped, "mulq ")
+                    and then not Contains (Helped, "imulq"),
+                  "an inlined helper's mulq gives the low half" & Where);
+            end if;
          end;
       end loop;
    end Low_Half_From_Mul;
