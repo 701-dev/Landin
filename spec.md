@@ -30305,6 +30305,50 @@ a load, its cost above and a write of r7 the allocator must avoid.
 **Pinned by** the firmware lane's leaf and trap cases and the Cortex-M
 corpus at `armv6-m`.
 
+### D5437 — Cortex-M reaches an element through a register offset
+
+**The tour said** nothing. D2573 let x86-64 and arm64 read an element
+through the memory operand its address would have been formed from, and
+D5040 let RISC-V form it once. Cortex-M formed `values[left]`'s address
+with an addition, copied it into its value's register and each compiler
+temporary carrying it, and accessed the element at offset zero from a
+copy; at ARMv6-M the loaded byte also went through a frame slot.
+fannkuch-redux's swap loop, `reverse_prefix`, spent 22 instructions a
+round at ARMv7E-M and 28 at ARMv6-M, and an element of a frame array was
+reached by an addition to its formed address, then loaded into r0 and
+moved.
+
+**Chosen:** at `size` and `speed`, an element address of an array an
+address slot reaches, the element at offset zero and its stride one byte,
+or at the Thumb-2 levels two, four or eight, whose every use is an aligned
+indirect load or store of at most a word that `Landin.Backend.Reach_Of`
+finds as D2573 takes them, with no call, assembly block or stack switch
+before the last of them and no store to the slot, is not formed. Its
+bounds check stays where it is; each access reads or writes at the
+register offset `[base, index]`, or `[base, index, lsl #n]`, the base the
+slot's register or its cell loaded into r2 and the index its register or
+its home, and the temporaries' stores and loads move nothing and hold no
+location. Register placement keeps the index and the slot live through the
+last access. ARMv6-M's register-offset forms name low registers only,
+which are all it places in.
+
+An element of a frame slot's or a module value's array, read or written
+by one element operation of at most a word, aligned and at offset zero in
+its element, with a stride of one, two, four or eight bytes, is reached the
+same way from the storage's address formed in r2: the index scaled by
+`lsl` at the Thumb-2 levels, and at ARMv6-M shifted into r4 first. Its
+bounds check is where it was, a loaded value is made in its own register
+and a stored one is stored from its register. `none` emits what it did.
+
+**The alternatives:** forming the address once in a register, D5040's
+choice, which costs the addition Thumb's register offset makes free; and
+holding a frame array's address in a register across a loop, which
+D2150's hoisting would have to give firmware first.
+
+**Pinned by** `cortex ABI/elements use register offsets` at `armv7e-m`
+and `armv6-m`, `size` and `speed`, and the Cortex-M baselines under
+`compiler/tests/measure/baselines/`.
+
 ### D1624 — Two shifts that rotate are one rotate on x86-64 and arm64
 
 **The tour said** nothing; [0320] has shifts and no rotate. A rotate written
@@ -32555,7 +32599,8 @@ switch or an assembly block, and none writes one as selection's scratch.
 arm64 folds a scaled index only when every access moves the element's
 bytes. Every bounds check stays where the address was made, so each
 access traps, reads and writes exactly as before. RISC-V has no register
-plus register address, and Cortex-M and Xtensa still form theirs.
+plus register address, Xtensa still forms its own, and Cortex-M reaches
+an element through a register offset by D5437.
 
 **The alternatives:** rewriting the IR to make the address again at each
 access, which would put a second, unchecked address operation beside

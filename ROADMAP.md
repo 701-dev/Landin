@@ -3649,7 +3649,7 @@ RV32 boards' cycles against the base; no other combination over its own.
 
 ### R16.80 — Cortex-M reaches an element through a register offset
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 fannkuch-redux's swap loop on Cortex-M forms each element's address by
@@ -3667,6 +3667,32 @@ patched. Size M.
 Exit evidence: the Cortex-M counts and size baselines against the base,
 the boards re-recorded under the rig's lock; no other combination over
 its own.
+
+Done: at `size` and `speed` Cortex-M forms no element address an
+address slot's array reaches when every use is an aligned access of a
+word or less later in its block, directly or through the temporaries
+carrying it: its bounds check stays, each access reads or writes at
+`[base, index]`, or `[base, index, lsl #n]` at the Thumb-2 levels, from
+the slot's register, the temporaries move nothing, and placement keeps
+the index and the slot live through the last access (D5437). An element
+operation on a frame or module array reaches its element at a register
+offset from the array's address in r2 the same way, its value made in or
+stored from its own register. `reverse_prefix`'s loop falls from 22
+instructions a round to 12 at ARMv7E-M and from 28 to 12 at ARMv6-M.
+Against the base, fannkuch-redux executes 25.4% fewer instructions at
+every Thumb-2 level at `speed` (2,177,707 to 1,623,700 at
+armv7e-m+fpv5-d16) and 25.5% at `size`, 27.5% and 26.7% at ARMv6-M; the
+ten other workloads that move, the fourier, fractional,
+`cmp-siphash-vectors` and `library-integer` ones, fall 0.05% to 1.5%, and
+none of the 648 counted configurations rises. No firmware workload's
+image grows, fannkuch-redux's `.text` 72 bytes smaller at ARMv6-M, and
+`none` emits what it did. The Arm boards' images move, rp2040,
+rp2350 and stm32h753 in both layouts and stm32h753_cached, which the
+item's batch re-records under the rig's lock; every RV32 and Xtensa image
+matches its record (`environments/boards/build.py --mode both`).
+`cortex ABI/elements use register offsets` holds the forms
+at both levels and objectives. `SR-3052`, which this activates, keeps a
+`Kept:` line: its rules would move every RV32 and Xtensa image too.
 
 ### R16.81 — x86-64 keeps a loop's straight path straight
 
