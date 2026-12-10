@@ -3649,7 +3649,7 @@ against the base; no other combination over its own.
 
 ### R16.82 — The release compiler without the containers' own checks
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Planned on the maintainer's answer to Q-1042 (2026-12-10): a release
