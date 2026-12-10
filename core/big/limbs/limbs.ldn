@@ -455,7 +455,15 @@ else
             --  word and a carry out of the low one fit one.
             for at in usize(0)..<lenof value do
                 item: u64 = value[at]
-                mut upper: u64 = high_product(item, factor)
+                --  The high product written out, in the block of the low one,
+                --  so that one multiply gives both (D5340).
+                mut upper: u64 = (item >> 32) * (factor >> 32)
+                                 + (((item >> 32) * (factor & 0xffffffff)
+                                     + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32)) >> 32)
+                                 + (((((item >> 32) * (factor & 0xffffffff)
+                                       + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32))
+                                      & 0xffffffff)
+                                     + (item & 0xffffffff) * (factor >> 32)) >> 32)
                 low: u64 = item *% factor
                 sum: u64 = low +% carried
                 if sum < low then upper = upper +% 1 end if
@@ -476,7 +484,15 @@ else
             --  A limb times a limb plus two limbs fits two limbs.
             for at in usize(0)..<lenof value do
                 item: u64 = value[at]
-                mut upper: u64 = high_product(item, factor)
+                --  The high product written out, in the block of the low one,
+                --  so that one multiply gives both (D5340).
+                mut upper: u64 = (item >> 32) * (factor >> 32)
+                                 + (((item >> 32) * (factor & 0xffffffff)
+                                     + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32)) >> 32)
+                                 + (((((item >> 32) * (factor & 0xffffffff)
+                                       + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32))
+                                      & 0xffffffff)
+                                     + (item & 0xffffffff) * (factor >> 32)) >> 32)
                 low: u64 = item *% factor
                 sum: u64 = low +% carried
                 if sum < low then upper = upper +% 1 end if
@@ -501,13 +517,21 @@ else
             --  with a borrow from each step, is carried on.
             for at in usize(0)..<lenof value do
                 item: u64 = value[at]
-                mut upper: u64 = high_product(item, factor)
+                --  The high product written out, in the block of the low one,
+                --  so that one multiply gives both (D5340).
+                mut upper: u64 = (item >> 32) * (factor >> 32)
+                                 + (((item >> 32) * (factor & 0xffffffff)
+                                     + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32)) >> 32)
+                                 + (((((item >> 32) * (factor & 0xffffffff)
+                                       + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32))
+                                      & 0xffffffff)
+                                     + (item & 0xffffffff) * (factor >> 32)) >> 32)
                 low: u64 = item *% factor
                 taken: u64 = low +% owed
                 if taken < low then upper = upper +% 1 end if
                 have: u64 = into[at]
-                into[at] = have -% taken
                 if have < taken then upper = upper +% 1 end if
+                into[at] = have -% taken
                 owed = upper
             end for
         end unchecked

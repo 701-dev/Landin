@@ -236,34 +236,6 @@ else
         end while
     end divide_unshifted
 
-    --  Write `minuend` less `value` times the limb `factor` into `into`'s
-    --  first `lenof value` limbs, `minuend` at least as long as `value`,
-    --  and return the limb borrowed beyond them, as
-    --  `subtract_multiply_limb` does; `into` may be `minuend`'s slice.
-    subtract_multiple: (into: []mut limb, minuend: []limb, value: []limb,
-                        factor: limb) -> (borrow: limb) =
-        panic.require(lenof into >= lenof value
-                      and lenof minuend >= lenof value)
-        mut owed: limb = 0
-        unchecked begin
-            --  The product and the limb owed fit two limbs; their low limb
-            --  comes off the minuend's, and their high limb, with a borrow
-            --  from each of the two steps, is owed by the next.
-            for at in usize(0)..<lenof value do
-                item: limb = value[at]
-                mut upper: limb = high_product(item, factor)
-                low: limb = item *% factor
-                taken: limb = low +% owed
-                if taken < low then upper = upper +% 1 end if
-                have: limb = minuend[at]
-                into[at] = have -% taken
-                if have < taken then upper = upper +% 1 end if
-                owed = upper
-            end for
-        end unchecked
-        borrow = owed
-    end subtract_multiple
-
     --  The one quotient limb of `numerator`, `lenof by` limbs or one more,
     --  whose limbs above the lowest spell less than `by`, at least two
     --  limbs long with `shift` zero bits above its top one; the remainder
@@ -461,4 +433,70 @@ else
         back := shift_right(remainder[0..<count], rest[0..<count], shift)
         _ = back
     end divide
+end if
+
+--  The division's subtraction of a multiple, its high product written out
+--  on a 64-bit target so that one multiply gives both halves (D5340).
+fixed if compiler.word_size == 64 then
+    --  Write `minuend` less `value` times the limb `factor` into `into`'s
+    --  first `lenof value` limbs, `minuend` at least as long as `value`,
+    --  and return the limb borrowed beyond them, as
+    --  `subtract_multiply_limb` does; `into` may be `minuend`'s slice.
+    subtract_multiple: (into: []mut limb, minuend: []limb, value: []limb,
+                        factor: limb) -> (borrow: limb) =
+        panic.require(lenof into >= lenof value
+                      and lenof minuend >= lenof value)
+        mut owed: limb = 0
+        unchecked begin
+            --  The product and the limb owed fit two limbs; their low limb
+            --  comes off the minuend's, and their high limb, with a borrow
+            --  from each of the two steps, is owed by the next.
+            for at in usize(0)..<lenof value do
+                item: limb = value[at]
+                mut upper: limb = (item >> 32) * (factor >> 32)
+                                  + (((item >> 32) * (factor & 0xffffffff)
+                                      + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32)) >> 32)
+                                  + (((((item >> 32) * (factor & 0xffffffff)
+                                        + (((item & 0xffffffff) * (factor & 0xffffffff)) >> 32))
+                                       & 0xffffffff)
+                                      + (item & 0xffffffff) * (factor >> 32)) >> 32)
+                low: limb = item *% factor
+                taken: limb = low +% owed
+                if taken < low then upper = upper +% 1 end if
+                have: limb = minuend[at]
+                if have < taken then upper = upper +% 1 end if
+                into[at] = have -% taken
+                owed = upper
+            end for
+        end unchecked
+        borrow = owed
+    end subtract_multiple
+else
+    --  Write `minuend` less `value` times the limb `factor` into `into`'s
+    --  first `lenof value` limbs, `minuend` at least as long as `value`,
+    --  and return the limb borrowed beyond them, as
+    --  `subtract_multiply_limb` does; `into` may be `minuend`'s slice.
+    subtract_multiple: (into: []mut limb, minuend: []limb, value: []limb,
+                        factor: limb) -> (borrow: limb) =
+        panic.require(lenof into >= lenof value
+                      and lenof minuend >= lenof value)
+        mut owed: limb = 0
+        unchecked begin
+            --  The product and the limb owed fit two limbs; their low limb
+            --  comes off the minuend's, and their high limb, with a borrow
+            --  from each of the two steps, is owed by the next.
+            for at in usize(0)..<lenof value do
+                item: limb = value[at]
+                mut upper: limb = high_product(item, factor)
+                low: limb = item *% factor
+                taken: limb = low +% owed
+                if taken < low then upper = upper +% 1 end if
+                have: limb = minuend[at]
+                if have < taken then upper = upper +% 1 end if
+                into[at] = have -% taken
+                owed = upper
+            end for
+        end unchecked
+        borrow = owed
+    end subtract_multiple
 end if

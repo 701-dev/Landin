@@ -52327,6 +52327,16 @@ stands.
 
 **Pinned by** `runtime/big-limbs`'s divisions by one limb, divisors of every shift among them, `runtime/big-limbs-products`' quotients, and the decimal text, all at both widths.
 
+### D5342 — Lehmer's steps apply both cofactors to the whole numbers in one pass
+
+**The tour said** nothing; D4151's `lehmer_combine` wrote one number times its cofactor and then took the other times its own off it, two passes over the limbs, which D5100's word path had made two passes of words.
+
+**Chosen:** on hosted targets the combination is one pass: each limb's two products by the cofactors, below 2^32, with the high limbs carried into each, and their low limbs' difference, the borrow and the second product's high limb going on together. MEASURED-D5342
+
+**The alternatives:** the two passes over word-wide limbs, which left `big-gcd` where it was with 32-bit limbs. It was declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose consecutive Fibonacci numbers take many of Lehmer's steps, and `runtime/big-integer-modular` and the rational fixtures, at both widths.
+
 ### D4860 — On hosted targets `core/big` takes a power modulo an odd modulus by Montgomery's reduction and a sliding window
 
 **The tour said** nothing; D2601's `power_modulo` squared and multiplied from the exponent's highest bit down and reduced every product by the division, 18 times GMP's `mpz_powm` on x86-64 and 16 on arm64 for a 1,024-bit power modulo a 1,024-bit odd modulus in compiler/tests/measure/library-costs.md's measurement.
