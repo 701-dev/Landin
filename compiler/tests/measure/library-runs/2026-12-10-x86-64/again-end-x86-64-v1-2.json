@@ -1,0 +1,363 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "AMD EPYC-Milan Processor",
+  "system": "Linux 6.12.118+deb13-cloud-amd64",
+  "cores": 8
+ },
+ "core": 3,
+ "refine": "refine dev (5d01d6dc)",
+ "built_from": {
+  "revision": "5d01d6dc0780b3a1e419d56c9d94ad011edcd2d8",
+  "source_digest": "0cc429253515e328b5b9c2bb33d3ee5ce67e0d9a96543fb221390aa4d2eef41c",
+  "dirty": false
+ },
+ "level": "x86-64-v1",
+ "options": [],
+ "runs": 21,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 231493,
+    "text": 225965
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 24,
+     "landin": {
+      "seconds": 0.299342,
+      "setup": 0.003359,
+      "per_rep": 0.012332620083327583,
+      "result": "4041691451684405461",
+      "faults": 49.667,
+      "system_share": 0.0135
+     },
+     "reference_run": {
+      "seconds": 0.060277,
+      "setup": 0.0039,
+      "per_rep": 0.0023490672499993557,
+      "result": "4041691451684405461",
+      "faults": 220.292,
+      "system_share": 0.1576
+     },
+     "agree": true,
+     "ratio": 5.25
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 44,
+     "landin": {
+      "seconds": 0.38725,
+      "setup": 0.044236,
+      "per_rep": 0.007795790227269415,
+      "result": "7555852671571216045",
+      "faults": 0.045,
+      "system_share": 0.0109
+     },
+     "reference_run": {
+      "seconds": 0.075559,
+      "setup": 0.00912,
+      "per_rep": 0.0015099857045429003,
+      "result": "7555852671571216045",
+      "faults": -0.045,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 5.1628
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 4,
+     "landin": {
+      "seconds": 0.193482,
+      "setup": 0.003112,
+      "per_rep": 0.04759251249998897,
+      "result": "14078240046923038853",
+      "faults": 587.75,
+      "system_share": 0.0208
+     },
+     "reference_run": {
+      "seconds": 0.026113,
+      "setup": 0.0033,
+      "per_rep": 0.005703062750001209,
+      "result": "14078240046923038853",
+      "faults": 461.25,
+      "system_share": 0.0626
+     },
+     "agree": true,
+     "ratio": 8.3451
+    },
+    "vec-push-u64": {
+     "module": "core/vec",
+     "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+     "reference": "C++ std::vector push_back without reserve",
+     "reps": 34,
+     "landin": {
+      "seconds": 0.286939,
+      "setup": 0.001726,
+      "per_rep": 0.008388635058823264,
+      "result": "3675540833316822941",
+      "faults": 45.353,
+      "system_share": 0.014
+     },
+     "reference_run": {
+      "seconds": 0.21761,
+      "setup": 0.00294,
+      "per_rep": 0.006313821352939479,
+      "result": "3675540833316822941",
+      "faults": 1927.0,
+      "system_share": 0.6611
+     },
+     "agree": true,
+     "ratio": 1.3286
+    },
+    "tree-build": {
+     "module": "core/tree",
+     "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+     "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+     "reps": 131,
+     "landin": {
+      "seconds": 0.282757,
+      "setup": 0.001736,
+      "per_rep": 0.0021451995877866973,
+      "result": "5539426679996439666",
+      "faults": 10.26,
+      "system_share": 0.028
+     },
+     "reference_run": {
+      "seconds": 0.447731,
+      "setup": 0.002961,
+      "per_rep": 0.0033951877862593307,
+      "result": "5539426679996439666",
+      "faults": 1315.29,
+      "system_share": 0.7736
+     },
+     "agree": true,
+     "ratio": 0.6318
+    },
+    "map-lookup-bytes": {
+     "module": "core/map",
+     "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+     "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+     "reps": 20,
+     "landin": {
+      "seconds": 0.297107,
+      "setup": 0.06007,
+      "per_rep": 0.011851867450002374,
+      "result": "15041824229274779805",
+      "faults": -1.1,
+      "system_share": 0.0152
+     },
+     "reference_run": {
+      "seconds": 0.123252,
+      "setup": 0.014566,
+      "per_rep": 0.005434293699988757,
+      "result": "15041824229274779805",
+      "faults": -0.05,
+      "system_share": 0.0039
+     },
+     "agree": true,
+     "ratio": 2.1809
+    }
+   }
+  },
+  "linalg": {
+   "fixture": "runtime/measure-library-linalg",
+   "reference": "linalg.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 771562,
+    "text": 764795
+   },
+   "operations": {
+    "sparse-multiply-vector-f64": {
+     "module": "numeric/sparse",
+     "stated": "y = A\u00b7x, five-point operator on a 512\u00d7512 grid, 262,144 rows, 1,308,672 stored, by rows",
+     "reference": "GSL gsl_spblas_dgemv on CSR",
+     "reps": 145,
+     "landin": {
+      "seconds": 0.341576,
+      "setup": 0.039516,
+      "per_rep": 0.0020831755517253347,
+      "result": "-2240.548097118147",
+      "faults": 0.0,
+      "system_share": 0.0007
+     },
+     "reference_run": {
+      "seconds": 0.352736,
+      "setup": 0.206155,
+      "per_rep": 0.00101090105517242,
+      "result": "-2240.5480971181469",
+      "faults": 0.0,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 2.0607
+    },
+    "geometry-multiply4-f64": {
+     "module": "numeric/geometry",
+     "stated": "100,000 products of 4\u00d74 f64 matrices",
+     "reference": "none: a plain C loop",
+     "reps": 67,
+     "landin": {
+      "seconds": 0.31873,
+      "setup": 0.013063,
+      "per_rep": 0.004562191865672041,
+      "result": "50989.88671271761",
+      "faults": 0.015,
+      "system_share": 0.0024
+     },
+     "reference_run": {
+      "seconds": 0.075573,
+      "setup": 0.007034,
+      "per_rep": 0.0010229615671648131,
+      "result": "50989.886712717853",
+      "faults": 0.0,
+      "system_share": 0.0098
+     },
+     "agree": true,
+     "ratio": 4.4598
+    }
+   }
+  },
+  "methods": {
+   "fixture": "runtime/measure-library-methods",
+   "reference": "methods.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 72254947,
+    "text": 668845
+   },
+   "operations": {
+    "ode-dormand-prince-f64": {
+     "module": "numeric/ode",
+     "stated": "Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12",
+     "reference": "GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4))",
+     "reps": 86,
+     "landin": {
+      "seconds": 0.303364,
+      "setup": 0.001927,
+      "per_rep": 0.00350508406976915,
+      "result": "188.27964853454932",
+      "faults": 0.023,
+      "system_share": 0.0
+     },
+     "reference_run": {
+      "seconds": 0.115853,
+      "setup": 0.003789,
+      "per_rep": 0.0013030703953491802,
+      "result": "188.27964779006999",
+      "faults": 0.07,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 2.6899
+    },
+    "pde-rate-f64": {
+     "module": "numeric/pde",
+     "stated": "(b - A\u00b7\u03c6)/V of diffusion on a 400\u00d7400 grid",
+     "reference": "none in GSL: a plain C loop over the same compressed rows",
+     "reps": 292,
+     "landin": {
+      "seconds": 0.306788,
+      "setup": 0.028679,
+      "per_rep": 0.0009524297979452643,
+      "result": "24117410471296.953",
+      "faults": 0.007,
+      "system_share": 0.0
+     },
+     "reference_run": {
+      "seconds": 0.172086,
+      "setup": 0.010228,
+      "per_rep": 0.0005543091815073625,
+      "result": "24117410471296.953",
+      "faults": -0.199,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 1.7182
+    }
+   }
+  },
+  "numbers": {
+   "fixture": "runtime/measure-library-numbers",
+   "reference": "numbers.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 7273982,
+    "text": 395053
+   },
+   "operations": {}
+  },
+  "text": {
+   "fixture": "runtime/measure-library-text",
+   "reference": "text.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 686452,
+    "text": 568877
+   },
+   "operations": {
+    "regex-compile": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "RE2 2025-11-05, the RE2 constructor",
+     "reps": 5325,
+     "landin": {
+      "seconds": 0.302033,
+      "setup": 0.001932,
+      "per_rep": 5.635703586855024e-05,
+      "result": "11570057081046573862",
+      "faults": 0.026,
+      "system_share": 0.0
+     },
+     "reference_run": {
+      "seconds": 0.078499,
+      "setup": 0.011187,
+      "per_rep": 1.2640840751232708e-05,
+      "result": "11570057081046573862",
+      "faults": 0.002,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 4.4583
+    },
+    "regex-compile@pcre2": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile",
+     "reps": 5325,
+     "landin": {
+      "seconds": 0.302033,
+      "setup": 0.001932,
+      "per_rep": 5.635703586855024e-05,
+      "result": "11570057081046573862",
+      "faults": 0.026,
+      "system_share": 0.0
+     },
+     "reference_run": {
+      "seconds": 0.115247,
+      "setup": 0.01119,
+      "per_rep": 1.954118535210393e-05,
+      "result": "11570057081046573862",
+      "faults": 0.003,
+      "system_share": 0.0
+     },
+     "agree": true,
+     "ratio": 2.884
+    }
+   }
+  }
+ }
+}

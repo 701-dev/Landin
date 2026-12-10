@@ -4395,6 +4395,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/hosted-heap-kept": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/hosted-heap-provider": {
       "codes": [
         "L0015"
@@ -4402,6 +4408,12 @@
       "mode": "refuse"
     },
     "runtime/hosted-heap-resize": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/hosted-heap-threads-share-kept-pages": {
       "codes": [
         "L0015"
       ],

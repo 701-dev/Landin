@@ -10134,7 +10134,7 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
 
 ### R22.102 — The hosted heap's cost
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned on the maintainer's word of 2026-12-09 that the allocator is an
@@ -10159,7 +10159,7 @@ Arenas stay the idiom; the item makes the heap cheaper under them and
 under programs that use it directly. It changes `heap.ldn`, which serves
 every hosted system, and leaves firmware untouched, since no firmware
 image links `hosted/heap`. Since it changes how blocks are unmapped, it
-also makes `release_pages` cost no frame or call at `size` (SR-2248).
+also makes `release_pages` cost no frame or call at `size` (`SR-2248`).
 A heap change moves every hosted size and
 time baseline, as R22.26's counting did, which is why it is an item of its own
 rather than part of the one that met it. The item records its choices
@@ -10186,6 +10186,53 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
 - **The baselines.** The hosted size and time baselines re-recorded once,
   with what moved them explained; every firmware image the same size as at
   the item's start.
+
+
+Done: the heap keeps a freed large block's pages as runs, at most eight
+and 32 MiB, which a later block takes before it maps any; on POSIX
+systems a run splits for a block, joins the run beside it, and a mapping
+grows in place into the run after it, and Windows keeps whole mappings
+(D5377). `heap.kept` says what the heap has mapped and holds no block in
+(D5378); the size classes stay at 4 KiB, which the measurement did not
+call to widen (D5381). On POSIX systems `release_pages` and `return_tail`
+are the system's own unmapping, so at `size` neither has a frame or a
+call (D5379), which settles `SR-2248`. `library_costs.py` now records each
+operation's memory calls under strace, its page faults and the system's
+share of its time (D5380), and `library-costs.md` tables them for every
+operation. Timed at the start and the end on a rented CCX33 at
+`x86-64-v3` and `x86-64-v1` and on the Cortex-X925, the runs kept under
+`library-runs/2026-12-10-*` and `benchmarks-runs/2026-12-10-*`; multiples
+below are v3, v1 and arm64.
+
+- **The measurement.** Nine operations asked the system for memory every
+  rep at the start. `regex-compile` made five mappings and five
+  unmappings a rep, the system 40% of its time on x86-64; it now makes
+  none, and takes 8.62, 8.45, 7.10 to 4.45, 4.10, 5.06 times RE2's time.
+  End over start, from the interleaved second CCX33 run where it timed
+  them: `tree-build` 0.35, 0.39, 0.47; `vec-push-u64` 0.66, 0.72, 0.77;
+  `vec-append-bytes` 0.56, 0.52, 0.75; `map-count-u64` 0.76, 0.78, 0.87;
+  `map-count-bytes` 0.84, 0.82, 0.91; `map-remove-u64` 0.75, 0.80, 0.84;
+  `big-multiply` and `big-decimal` 0.93 to 0.98, their one or two
+  mappings a rep gone. The system's share of each is 0 to 3%.
+- **The rest.** The median operation took 1.007, 0.972 and 0.998 of its
+  start's time; the operations above 1.05 in the first run took 0.97 to
+  1.01 in the interleaved one but `map-lookup-bytes`, whose start alone
+  varies by twice from run to run (`SR-2895`). The Benchmarks Game's
+  programs took their start's time within 4 per cent.
+- **Memory held.** At most 32 MiB in eight runs, stated in
+  `heap.kept`'s text and held by `runtime/hosted-heap-kept`;
+  `zone-allocate`, which frees 64 MiB of blocks each rep and does not take
+  them again, peaks 32 MiB higher, the maps 0.6 to 2.5 MB, binary-trees
+  2 MB of its 130. `runtime/hosted-heap-threads-share-kept-pages` found
+  a run kept while other threads had filled the list overrunning it; one
+  kept then is given back at once.
+- **The baselines.** Every hosted image that frees a large block grows
+  by the kept runs' code: binary-trees on x86-64 by 1,790 bytes of
+  `.text` at `size` and 3,456 at `speed`, the Benchmarks Game's images by
+  3 to 6 KB at `speed`. The batch's gate re-records the hosted size and
+  time baselines from its run. No firmware image links `hosted/heap`:
+  `firmware_limits.py --base=b097f4094` judged 9,072 images, every limit
+  holding.
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 

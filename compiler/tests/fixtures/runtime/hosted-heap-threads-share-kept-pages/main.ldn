@@ -1,0 +1,112 @@
+--  Four threads share the hosted heap's kept pages.  Each allocates
+--  blocks of 8 KiB to a mebibyte, keeps four alive at once, grows some,
+--  and frees them, writing its own mark at both ends of every block and
+--  checking the marks are still there before the block is freed: pages
+--  one thread gives back and another takes are never in two blocks at
+--  once.  Once every thread has joined, the heap's bytes in use are where
+--  they were.
+import core/mem
+import hosted/heap
+import hosted/system
+import hosted/thread
+
+failures: type = mem.out_of_memory
+
+workers: usize = 4
+rounds: usize = 300
+live: usize = 4
+
+--- Each thread's verdict, which it writes and `main` reads after join.
+mut broken: [workers]bool = zeroed
+
+task: type = struct
+    index: usize
+end task
+
+--- The thread's mark for a block, at its first and its last byte.
+mark_of: (index: usize, round: usize) -> (mark: u8) =
+    mark = u8((index * 61 + round) & 255)
+end mark_of
+
+marked: (block: ptr mut u8, size: usize, mark: u8) -> (yes: bool) =
+    first: ptr u8 = ptr(usize(block))
+    last: ptr u8 = ptr(usize(block) + size - 1)
+    yes = first.val == mark and last.val == mark
+end marked
+
+put_mark: (block: ptr mut u8, size: usize, mark: u8) -> none =
+    first: ptr mut u8 = ptr(usize(block))
+    last: ptr mut u8 = ptr(usize(block) + size - 1)
+    first.val = mark
+    last.val = mark
+end put_mark
+
+work: (inout state: task) -> none ! failures =
+    memory := heap.new()
+    mut blocks: [4]usize = zeroed
+    mut sizes: [4]usize = zeroed
+    mut marks: [4]u8 = zeroed
+    mut seed: u64 = u64(state.index) *% 0x9E3779B97F4A7C15 +% 1
+    for round in usize(0)..<rounds do
+        seed = seed *% 6364136223846793005 +% 1442695040888963407
+        at: usize = round % live
+        if blocks[at] <> 0 then
+            if not marked(ptr(blocks[at]), sizes[at], marks[at]) then
+                broken[state.index] = true
+            end if
+            mem.release(memory, ptr(blocks[at]), sizes[at])
+        end if
+        size: usize = 8192 + usize((seed >> 33) % 1040384)
+        block: ptr mut u8 = try mem.allocate(memory, size, usize(16))
+        mark: u8 = mark_of(state.index, round)
+        put_mark(block, size, mark)
+        if (seed >> 20) & 3 == 0 then
+            grown: ptr mut u8 = try mem.resize(memory, block, size, size * 2, usize(16))
+            if not marked(grown, 1, mark) then broken[state.index] = true end if
+            blocks[at] = usize(grown)
+            sizes[at] = size * 2
+            put_mark(grown, size * 2, mark)
+        else
+            blocks[at] = usize(block)
+            sizes[at] = size
+        end if
+        marks[at] = mark
+    end for
+    for at in usize(0)..<live do
+        if not marked(ptr(blocks[at]), sizes[at], marks[at]) then
+            broken[state.index] = true
+        end if
+        mem.release(memory, ptr(blocks[at]), sizes[at])
+    end for
+end work
+
+--- The threads' stacks, as hosted/thread's example sizes them.
+mut backing: [workers * 192 * 1024]u8 = zeroed
+
+run_all: (host: system.host) -> none ! failures =
+    mut group := try thread.group_over(failure_type: failures, host: host,
+                                       backing: backing, count: workers)
+    defer thread.join(group) else none
+    for index in usize(0)..<workers do
+        one: task = (index: index)
+        try thread.admit(group, work, one)
+    end for
+    try thread.join(group)
+end run_all
+
+public main: () -> (code: i32) =
+    memory := heap.new()
+    before: usize = heap.in_use(memory)
+    code = 1
+    run_all(system.new()) else (problem)
+        _ = problem
+        return
+    end
+    code = 2
+    for index in usize(0)..<workers do
+        return when broken[index]
+    end for
+    code = 3
+    return when heap.in_use(memory) <> before
+    code = 42
+end main

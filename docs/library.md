@@ -5294,13 +5294,26 @@ classes, of 32 to 4096 bytes, over chunks it maps through
 `VirtualAlloc`:
 
 - A freed slot goes back on its class's list and is the next one handed
-  out.
-- A larger request gets a mapping of its own, rounded to the system's
-  page and unmapped when it is freed.
+  out. A class's chunks are never unmapped.
+- A larger request gets pages of its own, rounded to the system's page:
+  from the pages the heap kept when an earlier block was freed, or else a
+  new mapping.
+- A freed block's pages are kept for reuse, at most eight runs of pages
+  and together at most 32 MiB. Once either bound is passed, the oldest
+  runs are unmapped, and a block larger than 32 MiB is unmapped when it
+  is freed.
+
+On Linux, macOS and FreeBSD a kept run splits and joins: a block takes
+the first pages of the smallest run that holds it, and runs side by side
+join into one. Windows keeps whole mappings, and a block takes one that
+holds it with at most twice its pages.
 
 A resize takes the first of these that applies:
 
 - The block grows or shrinks in place while its slot or mapping holds it.
+  Pages a mapping gives up when it shrinks are kept like a freed block's.
+- A mapping grows in place into kept pages that start where it ends,
+  except on Windows.
 - A mapping grows in place where the pages after it are free.
 - On Linux, `mremap` moves a mapping's pages.
 - Anything else is copied.
@@ -5318,22 +5331,26 @@ Threads share the heap:
   lock of `hosted/thread/lock`. A program that has started none never
   takes it.
 - A mapping of its own is made and unmapped without the lock. The heap
-  takes the lock only to count the mapping's bytes.
+  takes the lock only to count the mapping's bytes and to keep or take
+  kept pages.
 - A C thread calling in under `--link=libc` is none of the program's, and
   two of them may not use the heap at once.
 
 When the heap refuses a request, it refuses before any state changes.
 
-A program measures its own memory with three calls on the handle:
+A program measures its own memory with four calls on the handle:
 
 | Call | What it gives |
 |---|---|
 | `heap.in_use(memory)` | The bytes the heap holds for blocks not yet freed. Each block counts as its size class, or as the pages of its own mapping, so the total is at least what was asked for. |
 | `heap.peak_in_use(memory)` | The most `in_use` has been since the program started. |
+| `heap.kept(memory)` | The bytes the heap has mapped that hold no block: its size classes' free slots and the freed pages it keeps for reuse. With `in_use`, it is everything the heap has mapped. |
 | `heap.peak_resident(memory)` | The process's peak resident size in bytes as the system counts it, which is every page it touched. This is `getrusage`'s maximum resident set, or Windows' peak working set. It is zero when the system does not say. FreeBSD reads it at its statistics clock, so a program that ends within a few milliseconds may not be seen at its largest. |
 
 To test that repeated work keeps nothing, read `in_use` before and after
 the work, [as this program does](../compiler/tests/fixtures/runtime/heap-in-use/main.ldn).
+[Another program](../compiler/tests/fixtures/runtime/hosted-heap-kept/main.ldn)
+reads `kept` to show the bounds on what the heap keeps.
 Blocks a C library allocated are not in the heap's counts.
 
 [Executable example](../compiler/tests/fixtures/runtime/hosted-heap-provider/main.ldn)

@@ -29546,6 +29546,29 @@ buffers out of the controllers' reach.
 
 **Pinned by** compiler/tests/measure/library-costs.md.
 
+### D5380 — The library's measurement says what the system does for each operation
+
+**The tour said** nothing. D4058 times an operation against its
+reference, and a cost the system pays, a mapping, a fault, an unmapping,
+was found only by a stream that traced one operation by hand.
+
+**Chosen:** `scripts/library_costs.py` records, for each operation of
+both programs, its memory calls a rep, `mmap`, `munmap`, `mremap` and
+`brk` counted under strace in one run of `OP R` and one of `OP 0` apart
+from the timed runs, and its page faults a rep and the system's share of
+its processor time from the timed runs' resource usage, each the median
+at R less the median at 0; the report tables them beside the ranked list.
+A first rep's warm-up is spread over R in these as in the time.
+`--no-calls` leaves strace out.
+
+**The alternatives:** perf's trace points, which need privileges the
+measurement hosts do not grant a container; counting inside the heap,
+which says nothing of the reference's C library; and tracing the timed
+runs, which would slow what is timed.
+
+**Pinned by** `scripts/tests/test_library_costs.py` and
+compiler/tests/measure/library-costs.md.
+
 ### D1403 — Each backend places its own values over one liveness analysis
 
 **The tour said** nothing; D211 leaves where a value lives to the
@@ -50765,6 +50788,113 @@ the process's own and a fake heap measures nothing; and a resident size
 in `core/io`, which a firmware image would carry.
 
 **Pinned by** `runtime/heap-in-use` on every hosted target.
+
+### D5377 — The heap keeps freed pages for reuse, at most eight runs and 32 MiB
+
+**The tour said** nothing. `hosted/heap` mapped every block larger than
+4 KiB on its own and unmapped it when it was freed, so a program that
+allocated and freed large blocks over and over paid for a mapping, the
+fault on each page it touched and an unmapping each time. Every mapping
+of `regex-compile` was a lazy DFA's cache, the system's share a quarter
+of its time once the caches were one block (D5263), and the
+library's measurement (D5380) found the same in `core/map`'s growth, the
+growing `core/vec` and `core/tree` and `core/big`'s scratch.
+
+**Chosen:** a freed mapping's pages are kept, as a run of whole pages,
+oldest first: at most eight runs, together at most 32 MiB. Once either
+bound is passed the oldest runs are unmapped, without the classes' lock;
+a run larger than 32 MiB is unmapped at once, and so is one freed while
+other threads have filled the list before either has shed. A block
+larger than the largest class takes its pages from the smallest run that
+holds them before it maps any. Where the system unmaps any run of pages,
+every POSIX system, a run splits and joins: the block takes the run's
+first pages and the rest stays kept, a freed run beside a kept one joins
+it, a mapping grows in place into a kept run that starts where it ends,
+and the tail a shrunk mapping gives up is kept like a freed one. Windows
+releases only a whole reservation, so there a run is a whole mapping,
+taken whole by a block it holds with at most twice its pages. The lists
+are module storage under the classes' lock (D502), which a program that
+has started no thread never takes. `in_use` counts as before only what
+live blocks hold, and `kept` reports the rest (D5378). In
+`compiler/tests/measure/library-costs.md`'s measurement `regex-compile`
+makes no mapping a rep where it made five, the growing list, the tree
+and the maps no longer fault their pages in again each rep, and none of
+the library's operations asks the system for memory a rep but for a first
+rep's warm-up and blocks larger than the budget.
+
+**The alternatives:** size classes wider than 4 KiB, which the
+measurement did not call for once kept runs served blocks above 4 KiB
+without a system call after their first use, and which would keep every
+freed block of up to their size forever, as the classes' chunks are
+(D5381); keeping whole mappings everywhere, which leaves a growing block
+mapping and faulting its pages afresh each time, since the run a doubling
+list freed is always larger than twice its next request; a bound in
+proportion to the heap's peak, which a reader cannot state before the
+program runs; glibc's dynamic threshold and trimmed top, which keep more
+for longer; and an allocator after jemalloc's, which the roadmap ruled out.
+
+**Pinned by** `runtime/hosted-heap-kept` and
+`runtime/hosted-heap-threads-share-kept-pages` on the hosted targets,
+`runtime/hosted-heap-resize` and `runtime/heap-in-use`, and
+compiler/tests/measure/library-costs.md.
+
+### D5378 — The heap says what it has mapped and holds no block in
+
+**The tour said** nothing. D2533's `in_use` counts the blocks the heap
+holds for a program, and once the heap keeps freed pages (D5377) what it
+keeps is no longer what the system says either.
+
+**Chosen:** `heap.kept(memory)` is the bytes the heap has mapped that
+hold no live block: its size classes' free slots, which it never gives
+back, and the pages of its kept runs. With `in_use` it is everything the
+heap has mapped. It is read under the classes' lock as `in_use` is.
+
+**The alternatives:** the kept runs alone, which hides the classes'
+chunks, the heap's other memory a program cannot give back; and no
+counter, which would leave the bound D5377 states unmeasured by any
+program.
+
+**Pinned by** `runtime/hosted-heap-kept`.
+
+### D5379 — The POSIX heap gives pages back through the system's own unmapping
+
+**The tour said** nothing. At `size` `hosted/heap`'s `release_pages`
+converted an address and called `platform/posix`'s `unmap` with
+`else none`, so it was no forwarder for D3218 and cost every hosted
+Linux image a frame and a call, 78 bytes of binary-trees on x86-64.
+
+**Chosen:** on POSIX systems `release_pages` and `return_tail` return
+the system's status and are each one call of the system's own unmapping,
+`platform/linux`'s `munmap` on Linux and `platform/libc`'s on Darwin and
+FreeBSD, so at `size` a call of either is a call of it and neither is
+emitted; the portable heap reads a nonzero status as a refusal. Windows
+keeps its two helpers, which release and decommit.
+
+**The alternatives:** a size rule copying a routine called once, which
+would give every such routine of every image at `size` a copy's debugger
+description, as D3218's alternatives say of copying at `size`; and one helper taking whether a mapping is whole, which on POSIX
+ignored the flag and so was no forwarder.
+
+**Pinned by** `compiler/tests/measure/baselines/` and
+`runtime/hosted-heap-resize`.
+
+### D5381 — The heap's size classes stay at 4 KiB
+
+**The tour said** nothing; the roadmap expected wider classes beside kept
+pages.
+
+**Chosen:** eight classes of 32 to 4096 bytes, as before. With kept runs
+(D5377) a block above 4 KiB costs no system call once a run has served
+one, and the library's measurement found no operation paying for blocks
+of 4 to 64 KiB that the runs did not serve.
+
+**The alternatives:** classes to 32 or 64 KiB over larger chunks, which
+keep every freed block of up to that size in its class forever, since a
+class's chunks are never unmapped, and waste up to half a block in a
+power-of-two class where a run wastes less than a page.
+
+**Pinned by** `runtime/linux-heap-size-classes` and
+compiler/tests/measure/library-costs.md.
 
 ### D503 — The process's own state beside threads
 

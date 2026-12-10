@@ -1611,8 +1611,13 @@ over `core/text`, whose `utf8` they read and write.
 - `hosted/thread/lock` is a lock that waits through the system's wait on
   an address, beside the flag that a thread has started, and `hosted/heap`
   keeps its size classes behind it once one has (D501, D502, D513).
-  `hosted/heap` says the bytes it holds for live blocks, their peak, and
-  the process's peak resident size as the system counts it (D2533).
+  `hosted/heap` says the bytes it holds for live blocks, their peak, the
+  bytes it has mapped that hold no block, and the process's peak resident
+  size as the system counts it (D2533, D5378). It keeps a freed large
+  block's pages for reuse, at most eight runs and 32 MiB, which a later
+  block or a growing mapping takes without a system call; on POSIX
+  systems the runs split and join, and Windows keeps whole mappings
+  (D5377).
 - `hosted/heap`, `hosted/system`, `hosted/blocking` and `hosted/events`
   supply the hosted heap, what the system offers that does not wait, the I/O
   provider that blocks the thread while it waits and the one that switches
