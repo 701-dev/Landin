@@ -33,8 +33,8 @@ fixed if compiler.word_size <> 64 then
         bytes = 8 * count + 1
     end hex_length
 
-    --- The limbs `big.read_decimal` may write for `count` digits: one for every
-    --- nine, since nine digits are below 2^32, and one more.
+    --- The limbs `big.read_decimal` may write for `count` digits: one for
+    --- every nine, since nine digits are below 2^32, and one more.
     public decimal_limbs: (count: usize) -> (slots: usize) =
         slots = count / 9 + 1
     end decimal_limbs

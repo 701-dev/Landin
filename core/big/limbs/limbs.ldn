@@ -71,8 +71,8 @@ public copy: (into: []mut limb, value: []limb) -> none =
 end copy
 
 fixed if compiler.word_size <> 64 then
-    --- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
-    --- limbs, which it has, and return the carry out, 0 or 1; `into` may be either.
+    --- Write `left + right` into the first `max(lenof left, lenof right)`
+    --- limbs of `into`, which may be either operand, and return the carry.
     public add: (into: []mut limb, left: []limb, right: []limb)
                 -> (carry: limb) =
         long: usize = if lenof left >= lenof right then lenof left

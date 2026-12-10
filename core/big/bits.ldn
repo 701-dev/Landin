@@ -116,35 +116,35 @@ end complement_of
 and_kind: u32 = 0
 or_kind: u32 = 1
 xor_kind: u32 = 2
-
---  `into` = `left` op `right` in two's complement.
-combine: (provider: type is mem.allocator, inout into: integer,
-          memory: provider, left: integer, right: integer, kind: u32)
-         -> none ! mem.out_of_memory =
-    width: usize = 1 + (if left.length >= right.length then left.length
-                        else right.length end if)
-    mut room := try scratch(memory, 2 * width)
-    defer release(room, memory)
-    first: []mut limbs.limb = room.limbs[0..<width]
-    second: []mut limbs.limb = room.limbs[width..<2 * width]
-    complement_of(first, left)
-    complement_of(second, right)
-    for slot, at in first do
-        slot = if kind == and_kind then slot & second[at]
-               elsif kind == or_kind then slot | second[at]
-               else slot ^ second[at] end if
-    end for
-    negative: bool = first[width - 1] >> 31 == 1
-    if negative then
-        for slot in first do
-            slot = ~slot
+fixed if compiler.word_size <> 64 then
+    --  `into` = `left` op `right` in two's complement.
+    combine: (provider: type is mem.allocator, inout into: integer,
+              memory: provider, left: integer, right: integer, kind: u32)
+             -> none ! mem.out_of_memory =
+        width: usize = 1 + (if left.length >= right.length then left.length
+                            else right.length end if)
+        mut room := try scratch(memory, 2 * width)
+        defer release(room, memory)
+        first: []mut limbs.limb = room.limbs[0..<width]
+        second: []mut limbs.limb = room.limbs[width..<2 * width]
+        complement_of(first, left)
+        complement_of(second, right)
+        for slot, at in first do
+            slot = if kind == and_kind then slot & second[at]
+                   elsif kind == or_kind then slot | second[at]
+                   else slot ^ second[at] end if
         end for
-        carry := limbs.add_limb(first, first, 1)
-        _ = carry
-    end if
-    try set_limbs(into, memory, first, negative)
-end combine
-
+        negative: bool = first[width - 1] >> 31 == 1
+        if negative then
+            for slot in first do
+                slot = ~slot
+            end for
+            carry := limbs.add_limb(first, first, 1)
+            _ = carry
+        end if
+        try set_limbs(into, memory, first, negative)
+    end combine
+end if
 --- Make `into` the bitwise and of `left` and `right`.
 public and_bits: (provider: type is mem.allocator, inout into: integer,
                   memory: provider, left: integer, right: integer)
@@ -271,4 +271,32 @@ fixed if compiler.word_size == 64 then
         end if
         settle(into, kept + 1, negative)
     end shift_right
+
+    --  `into` = `left` op `right` in two's complement.
+    combine: (provider: type is mem.allocator, inout into: integer,
+              memory: provider, left: integer, right: integer, kind: u32)
+             -> none ! mem.out_of_memory =
+        width: usize = 1 + (if left.length >= right.length then left.length
+                            else right.length end if)
+        mut room := try scratch(memory, 2 * width)
+        defer release(room, memory)
+        first: []mut limbs.limb = room.limbs[0..<width]
+        second: []mut limbs.limb = room.limbs[width..<2 * width]
+        complement_of(first, left)
+        complement_of(second, right)
+        for slot, at in first do
+            slot = if kind == and_kind then slot & second[at]
+                   elsif kind == or_kind then slot | second[at]
+                   else slot ^ second[at] end if
+        end for
+        negative: bool = first[width - 1] >> 63 == 1
+        if negative then
+            for slot in first do
+                slot = ~slot
+            end for
+            carry := limbs.add_limb(first, first, 1)
+            _ = carry
+        end if
+        try set_limbs(into, memory, first, negative)
+    end combine
 end if
