@@ -223,7 +223,8 @@ else
             --  One pass of both products (D5342): each limb's two products
             --  and the high limbs carried into them fit two limbs, so the
             --  high limb of each and the carries out of its low one go on,
-            --  and the low limbs' difference borrows at most one.
+            --  and the low limbs' difference borrows at most one, which
+            --  the second product's high limb carries on with it.
             for at in usize(0)..<count do
                 item: limbs.limb = if at < lenof plus then plus[at] else 0 end if
                 mut upper: limbs.limb = high_limb(item, factor)
@@ -317,7 +318,6 @@ else
         end while
         replace(into, memory, first)
     end gcd
-
 
     --  Montgomery's helpers, which `power_modulo` takes below on hosted
     --  targets.  They stand in this arm, with the greatest common

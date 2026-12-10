@@ -21989,7 +21989,7 @@ item 214 ROUTINE require result none signature 179 params 2 slots 2 blocks 24 va
     59 HALT
   block 14 scope 3126 BLOCK length 4
     32 LOAD_FIELD u32 slot 2 field 2
-    33 NUMBER u32 522
+    33 NUMBER u32 546
     34 EQUAL_TO bool <- 32 33
     35 BRANCH target 15 alternative 17 <- 34
   block 15 scope 3126 BLOCK length 4
@@ -22001,7 +22001,7 @@ item 214 ROUTINE require result none signature 179 params 2 slots 2 blocks 24 va
     40 HALT
   block 17 scope 3126 BLOCK length 4
     41 LOAD_FIELD u32 slot 2 field 2
-    42 NUMBER u32 608
+    42 NUMBER u32 632
     43 EQUAL_TO bool <- 41 42
     44 BRANCH target 18 alternative 20 <- 43
   block 18 scope 3126 BLOCK length 4
@@ -22013,7 +22013,7 @@ item 214 ROUTINE require result none signature 179 params 2 slots 2 blocks 24 va
     49 HALT
   block 20 scope 3126 BLOCK length 4
     50 LOAD_FIELD u32 slot 2 field 2
-    51 NUMBER u32 641
+    51 NUMBER u32 665
     52 EQUAL_TO bool <- 50 51
     53 BRANCH target 21 alternative 23 <- 52
   block 21 scope 3126 BLOCK length 4
@@ -26020,7 +26020,7 @@ item 331 ROUTINE high_product result u64 signature 235 params 2 slots 31 blocks 
     114 STORE slot 3 <- 113
     115 LOAD u64 slot 3
     116 LEAVE <- 115
-item 332 ROUTINE multiply_limb result u64 signature 236 params 3 slots 24 blocks 11 values 100
+item 332 ROUTINE multiply_limb result u64 signature 236 params 3 slots 51 blocks 11 values 208
   slot 1 into elements 2 of usize param 1
   slot 2 value elements 2 of usize param 2
   slot 3 factor u64 param 3
@@ -26036,15 +26036,42 @@ item 332 ROUTINE multiply_limb result u64 signature 236 params 3 slots 24 blocks
   slot 13 - address of u64
   slot 14 upper u64
   slot 15 - u64
-  slot 16 low u64
+  slot 16 - u64
   slot 17 - u64
-  slot 18 sum u64
+  slot 18 - u64
   slot 19 - u64
   slot 20 - u64
   slot 21 - u64
-  slot 22 - usize
-  slot 23 - usize
-  slot 24 - address of u64
+  slot 22 - u64
+  slot 23 - u64
+  slot 24 - u64
+  slot 25 - u64
+  slot 26 - u64
+  slot 27 - u64
+  slot 28 - u64
+  slot 29 - u64
+  slot 30 - u64
+  slot 31 - u64
+  slot 32 - u64
+  slot 33 - u64
+  slot 34 - u64
+  slot 35 - u64
+  slot 36 - u64
+  slot 37 - u64
+  slot 38 - u64
+  slot 39 - u64
+  slot 40 - u64
+  slot 41 - u64
+  slot 42 - u64
+  slot 43 low u64
+  slot 44 - u64
+  slot 45 sum u64
+  slot 46 - u64
+  slot 47 - u64
+  slot 48 - u64
+  slot 49 - usize
+  slot 50 - usize
+  slot 51 - address of u64
   block 1 scope 4211 BLOCK length 18
     1 LOAD_FIELD usize slot 1 field 1
     2 LOAD_FIELD usize slot 1 field 2
@@ -26077,7 +26104,7 @@ item 332 ROUTINE multiply_limb result u64 signature 236 params 3 slots 24 blocks
     29 LOAD usize slot 9
     30 LESS_THAN bool <- 28 29
     31 BRANCH target 4 alternative 5 <- 30
-  block 4 scope 4213 BLOCK length 36
+  block 4 scope 4213 BLOCK length 144
     32 LOAD_FIELD usize slot 2 field 1
     33 LOAD_FIELD usize slot 2 field 2
     34 STORE slot 11 <- 32
@@ -26092,70 +26119,178 @@ item 332 ROUTINE multiply_limb result u64 signature 236 params 3 slots 24 blocks
     43 STORE slot 10 <- 42
     44 LOAD u64 slot 10
     45 STORE slot 15 <- 44
-    46 LOAD u64 slot 3
+    46 NUMBER u64 32
     47 LOAD u64 slot 15
-    48 CALL u64 callee 331 high_product signature 235 <- 47 46
-    49 STORE slot 14 <- 48
-    50 LOAD u64 slot 10
+    48 SHIFT_RIGHT u64 <- 47 46
+    49 STORE slot 16 <- 48
+    50 LOAD u64 slot 3
     51 STORE slot 17 <- 50
-    52 LOAD u64 slot 3
+    52 NUMBER u64 32
     53 LOAD u64 slot 17
-    54 WRAPPING_MULTIPLY u64 <- 53 52
-    55 STORE slot 16 <- 54
-    56 LOAD u64 slot 16
-    57 STORE slot 19 <- 56
-    58 LOAD u64 slot 7
-    59 LOAD u64 slot 19
-    60 WRAPPING_ADD u64 <- 59 58
-    61 STORE slot 18 <- 60
-    62 LOAD u64 slot 18
+    54 SHIFT_RIGHT u64 <- 53 52
+    55 LOAD u64 slot 16
+    56 MULTIPLY u64 <- 55 54 unchecked
+    57 STORE slot 18 <- 56
+    58 LOAD u64 slot 10
+    59 STORE slot 19 <- 58
+    60 NUMBER u64 32
+    61 LOAD u64 slot 19
+    62 SHIFT_RIGHT u64 <- 61 60
     63 STORE slot 20 <- 62
-    64 LOAD u64 slot 16
-    65 LOAD u64 slot 20
-    66 LESS_THAN bool <- 65 64
-    67 BRANCH target 8 alternative 9 <- 66
+    64 LOAD u64 slot 3
+    65 STORE slot 21 <- 64
+    66 NUMBER u64 4294967295
+    67 LOAD u64 slot 21
+    68 BITWISE_AND u64 <- 67 66
+    69 LOAD u64 slot 20
+    70 MULTIPLY u64 <- 69 68 unchecked
+    71 STORE slot 22 <- 70
+    72 LOAD u64 slot 10
+    73 STORE slot 23 <- 72
+    74 NUMBER u64 4294967295
+    75 LOAD u64 slot 23
+    76 BITWISE_AND u64 <- 75 74
+    77 STORE slot 24 <- 76
+    78 LOAD u64 slot 3
+    79 STORE slot 25 <- 78
+    80 NUMBER u64 4294967295
+    81 LOAD u64 slot 25
+    82 BITWISE_AND u64 <- 81 80
+    83 LOAD u64 slot 24
+    84 MULTIPLY u64 <- 83 82 unchecked
+    85 STORE slot 26 <- 84
+    86 NUMBER u64 32
+    87 LOAD u64 slot 26
+    88 SHIFT_RIGHT u64 <- 87 86
+    89 LOAD u64 slot 22
+    90 ADD u64 <- 89 88 unchecked
+    91 STORE slot 27 <- 90
+    92 NUMBER u64 32
+    93 LOAD u64 slot 27
+    94 SHIFT_RIGHT u64 <- 93 92
+    95 LOAD u64 slot 18
+    96 ADD u64 <- 95 94 unchecked
+    97 STORE slot 28 <- 96
+    98 LOAD u64 slot 10
+    99 STORE slot 29 <- 98
+    100 NUMBER u64 32
+    101 LOAD u64 slot 29
+    102 SHIFT_RIGHT u64 <- 101 100
+    103 STORE slot 30 <- 102
+    104 LOAD u64 slot 3
+    105 STORE slot 31 <- 104
+    106 NUMBER u64 4294967295
+    107 LOAD u64 slot 31
+    108 BITWISE_AND u64 <- 107 106
+    109 LOAD u64 slot 30
+    110 MULTIPLY u64 <- 109 108 unchecked
+    111 STORE slot 32 <- 110
+    112 LOAD u64 slot 10
+    113 STORE slot 33 <- 112
+    114 NUMBER u64 4294967295
+    115 LOAD u64 slot 33
+    116 BITWISE_AND u64 <- 115 114
+    117 STORE slot 34 <- 116
+    118 LOAD u64 slot 3
+    119 STORE slot 35 <- 118
+    120 NUMBER u64 4294967295
+    121 LOAD u64 slot 35
+    122 BITWISE_AND u64 <- 121 120
+    123 LOAD u64 slot 34
+    124 MULTIPLY u64 <- 123 122 unchecked
+    125 STORE slot 36 <- 124
+    126 NUMBER u64 32
+    127 LOAD u64 slot 36
+    128 SHIFT_RIGHT u64 <- 127 126
+    129 LOAD u64 slot 32
+    130 ADD u64 <- 129 128 unchecked
+    131 STORE slot 37 <- 130
+    132 NUMBER u64 4294967295
+    133 LOAD u64 slot 37
+    134 BITWISE_AND u64 <- 133 132
+    135 STORE slot 38 <- 134
+    136 LOAD u64 slot 10
+    137 STORE slot 39 <- 136
+    138 NUMBER u64 4294967295
+    139 LOAD u64 slot 39
+    140 BITWISE_AND u64 <- 139 138
+    141 STORE slot 40 <- 140
+    142 LOAD u64 slot 3
+    143 STORE slot 41 <- 142
+    144 NUMBER u64 32
+    145 LOAD u64 slot 41
+    146 SHIFT_RIGHT u64 <- 145 144
+    147 LOAD u64 slot 40
+    148 MULTIPLY u64 <- 147 146 unchecked
+    149 LOAD u64 slot 38
+    150 ADD u64 <- 149 148 unchecked
+    151 STORE slot 42 <- 150
+    152 NUMBER u64 32
+    153 LOAD u64 slot 42
+    154 SHIFT_RIGHT u64 <- 153 152
+    155 LOAD u64 slot 28
+    156 ADD u64 <- 155 154 unchecked
+    157 STORE slot 14 <- 156
+    158 LOAD u64 slot 10
+    159 STORE slot 44 <- 158
+    160 LOAD u64 slot 3
+    161 LOAD u64 slot 44
+    162 WRAPPING_MULTIPLY u64 <- 161 160
+    163 STORE slot 43 <- 162
+    164 LOAD u64 slot 43
+    165 STORE slot 46 <- 164
+    166 LOAD u64 slot 7
+    167 LOAD u64 slot 46
+    168 WRAPPING_ADD u64 <- 167 166
+    169 STORE slot 45 <- 168
+    170 LOAD u64 slot 45
+    171 STORE slot 47 <- 170
+    172 LOAD u64 slot 43
+    173 LOAD u64 slot 47
+    174 LESS_THAN bool <- 173 172
+    175 BRANCH target 8 alternative 9 <- 174
   block 5 scope 4212 BLOCK length 1
-    96 JUMP target 11
+    204 JUMP target 11
   block 6 scope 4213 BLOCK length 5
-    91 LOAD usize slot 8
-    92 NUMBER usize 1
-    93 ADD usize <- 91 92 unchecked
-    94 STORE slot 8 <- 93
-    95 JUMP target 3
+    199 LOAD usize slot 8
+    200 NUMBER usize 1
+    201 ADD usize <- 199 200 unchecked
+    202 STORE slot 8 <- 201
+    203 JUMP target 3
   block 7 scope 4212 BLOCK length 2
     26 TRUTH bool false
     27 BRANCH target 6 alternative 3 <- 26
   block 8 scope 4214 BLOCK length 7
-    68 LOAD u64 slot 14
-    69 STORE slot 21 <- 68
-    70 NUMBER u64 1
-    71 LOAD u64 slot 21
-    72 WRAPPING_ADD u64 <- 71 70
-    73 STORE slot 14 <- 72
-    74 JUMP target 10
+    176 LOAD u64 slot 14
+    177 STORE slot 48 <- 176
+    178 NUMBER u64 1
+    179 LOAD u64 slot 48
+    180 WRAPPING_ADD u64 <- 179 178
+    181 STORE slot 14 <- 180
+    182 JUMP target 10
   block 9 scope 4213 BLOCK length 1
-    75 JUMP target 10
+    183 JUMP target 10
   block 10 scope 4213 BLOCK length 15
-    76 LOAD_FIELD usize slot 1 field 1
-    77 LOAD_FIELD usize slot 1 field 2
-    78 STORE slot 22 <- 76
-    79 STORE slot 23 <- 77
-    80 LOAD usize slot 8
-    81 LOAD usize slot 22
-    82 LOAD usize slot 23
-    83 SLICE_ADDRESS usize <- 81 82 80 80 unchecked
-    84 STORE slot 24 <- 83
-    85 LOAD u64 slot 18
-    86 LOAD usize slot 24
-    87 STORE_INDIRECT address slot 24 <- 86 85
-    88 LOAD u64 slot 14
-    89 STORE slot 7 <- 88
-    90 JUMP target 6
+    184 LOAD_FIELD usize slot 1 field 1
+    185 LOAD_FIELD usize slot 1 field 2
+    186 STORE slot 49 <- 184
+    187 STORE slot 50 <- 185
+    188 LOAD usize slot 8
+    189 LOAD usize slot 49
+    190 LOAD usize slot 50
+    191 SLICE_ADDRESS usize <- 189 190 188 188 unchecked
+    192 STORE slot 51 <- 191
+    193 LOAD u64 slot 45
+    194 LOAD usize slot 51
+    195 STORE_INDIRECT address slot 51 <- 194 193
+    196 LOAD u64 slot 14
+    197 STORE slot 7 <- 196
+    198 JUMP target 6
   block 11 scope 4211 BLOCK length 4
-    97 LOAD u64 slot 7
-    98 STORE slot 4 <- 97
-    99 LOAD u64 slot 4
-    100 LEAVE <- 99
+    205 LOAD u64 slot 7
+    206 STORE slot 4 <- 205
+    207 LOAD u64 slot 4
+    208 LEAVE <- 207
 item 333 ROUTINE shift_left result u64 signature 237 params 3 slots 47 blocks 18 values 195
   slot 1 into elements 2 of usize param 1
   slot 2 value elements 2 of usize param 2
@@ -26226,7 +26361,7 @@ item 333 ROUTINE shift_left result u64 signature 237 params 3 slots 47 blocks 18
     17 LOAD bool slot 5
     18 NUMBER u32 111
     19 STORE_FIELD slot 8 field 1 <- 18
-    20 NUMBER u32 522
+    20 NUMBER u32 546
     21 STORE_FIELD slot 8 field 2 <- 20
     22 NUMBER u32 9
     23 STORE_FIELD slot 8 field 3 <- 22
@@ -26691,7 +26826,7 @@ item 335 ROUTINE reciprocal result u64 signature 239 params 1 slots 7 blocks 1 v
     9 EQUAL_TO bool <- 8 7
     10 NUMBER u32 111
     11 STORE_FIELD slot 5 field 1 <- 10
-    12 NUMBER u32 608
+    12 NUMBER u32 632
     13 STORE_FIELD slot 5 field 2 <- 12
     14 NUMBER u32 9
     15 STORE_FIELD slot 5 field 3 <- 14
@@ -26797,7 +26932,7 @@ item 336 ROUTINE divide_limb result u64 signature 240 params 3 slots 65 blocks 3
     17 LOAD bool slot 5
     18 NUMBER u32 111
     19 STORE_FIELD slot 8 field 1 <- 18
-    20 NUMBER u32 641
+    20 NUMBER u32 665
     21 STORE_FIELD slot 8 field 2 <- 20
     22 NUMBER u32 9
     23 STORE_FIELD slot 8 field 3 <- 22
