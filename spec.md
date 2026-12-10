@@ -55175,6 +55175,8 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 ### D2757 — A float is parsed rounded once, by Clinger's fast path or exactly in big/limbs
 
+**Revised by D5517 on hosted targets:** a decimal of nineteen digits or fewer that Clinger's path does not take is tried by Eisel and Lemire's method before the exact path; firmware reads as below.
+
 **The tour said** nothing; D355 makes `core/text` the home of parsing, and its integer parses refuse a `+`.
 
 **Chosen:** `text.parse_f64` and `text.parse_f32` read an optional `-`, digits with an optional point and at least one digit beside it, `2.` and `.25` included, and an optional exponent, `e` or `E` with an optional sign; or `inf`, `infinity` or `nan` in any case. A `+` before the number, whitespace, `_` and hexadecimal are `invalid_number`, as the integer parses refuse them; a finite decimal whose nearest float is beyond the greatest is `number_overflow`, and one below half the least subnormal is zero of its sign. Any number of digits is read and the result rounded once from the decimal, an `f32` never through an `f64`. Fifteen digits or fewer, seven for an `f32`, times a power of ten an `f64` holds exactly, 10^22 at most, is one correctly rounded multiplication or division; every other decimal is computed exactly, the first 780 significant digits, 120 for an `f32`, over a power of five in limbs on the stack, the quotient's top bits rounded as D2598 rounds with the dropped digits as sticky bits. Halfway points between `f64`s have at most 767 significant digits, so no rounding depends on the digits dropped.
@@ -55182,6 +55184,26 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** Eisel and Lemire's fast path, which needs a 10 KB table of 128-bit powers; `strtod`'s acceptance of whitespace, hexadecimal and a `+`, which no writer here produces; and an infinity for overflow, which would make the parse of `1e400` succeed where `parse_u32` of a long number fails.
 
 **Pinned by** `runtime/float-text-parse`, whose table of halfway decimals and their neighbours, long digit strings, refusals and limits agree with Python's exact fractions, with five thousand drawn decimals and the shortest text of five thousand drawn `f64`s read back; `runtime/float-text-single`'s readings; and the exhaustive run.
+
+### D5517 — On a hosted target a float of nineteen digits or fewer is parsed by Eisel and Lemire's method before the exact path
+
+**The tour said** nothing; D2757 left Eisel and Lemire's method out for its table, and the parse of seventeen-digit text, which every shortest `f64` writer gives, went the exact way: 3.72 and 6.47 times glibc's `strtod` on x86-64 and arm64.
+
+**Chosen:** on every target but freestanding, `parse_f64` and `parse_f32` try Eisel and Lemire's method on a decimal of nineteen significant digits or fewer that Clinger's path does not take, as Go's `eiselLemire64` and `eiselLemire32` write it: the digits as one 64-bit integer moved up to its top bit, times the top 128 bits of the power of ten rounded down, the product's second word taken only when its first leaves the rounding open. Where the dropped bits could hide a halfway point, or the result is subnormal or beyond the greatest float, it declines and the exact path of D2757 decides, so every result is still the decimal rounded once. One routine serves both widths, as the exact path does. The powers run from 10^-342 to 10^308, the scales a scan reaches once a place at or below -324 has read as zero and one at or above 310 as overflow, 651 of them in 1,302 words, about 10 KiB; Go's table runs from 10^-348 to 10^347 for its own wider scan. `scripts/float_text.py tables` writes them to `core/text/tens.ldn` beside `powers.ldn`, and a script test holds both current, which nothing did for `powers.ldn` before. Freestanding targets keep D2757's two paths by `fixed if`, so no firmware image grows by the table.
+
+**The alternatives:** the full table on every target, 12.7 to 20 KB of firmware images that parse a float, half a Cortex-M0's flash; the powers computed from bases as the shortest writer's are (D2754), which costs a multiplication and a correction for each power where the method's whole gain is one multiplication; and a decimal past nineteen digits tried truncated and once more rounded up, as Go does, which no workload here asks for.
+
+**Pinned by** `runtime/float-text-parse` and `runtime/float-text-single`, which run on every hosted target through the new step and on firmware without it; `runtime/float-text-rust-suite` (D5518); `scripts/tests/test_float_text.py`, which holds the table to Go's entries and the generator's model of the step to exact rounding; and the drawn run of a million `f64`s.
+
+### D5518 — Rust's own tests of float parsing are a fixture of their inputs, read out of the pinned release
+
+**The tour said** nothing; the roadmap asks for "the Rust suite of float parsing" to pass on every hosted target, and Rust's tests are already `core/regex`'s oracle (D2674).
+
+**Chosen:** `scripts/float_text.py fixtures` reads the three files of Rust's `coretests` dec2flt module that hold inputs, `mod.rs`, `parse.rs` and `lemire.rs` of Rust 1.99.1, each pinned by SHA-256 and fetched into the inputs cache, and writes `runtime/float-text-rust-suite`: every text the tests parse, the literal, `{:?}` and `{:e}` forms and both signs of each value they read back, the strings with a character put in at every place, and each significand and power of ten `lemire.rs` converts written as a decimal, 296 texts. What `parse_f64` and `parse_f32` give for each is Python's exact rounding, as for the other float-text fixtures, and the generator refuses to write the file unless it agrees with every bit pattern Rust's assertions state, a value beyond the greatest float excepted: Rust reads it as an infinity, `core/text` refuses it (D2757). Its texts take its image past a 32 KiB part's flash, so the hosted targets name it and, of the firmware lanes, those with the room run it, the mps2-an500 lane and Xtensa's, through firmware's two paths.
+
+**The alternatives:** Rust's `test-float-parse` tool, which generates its cases in Rust and would need a Rust toolchain to run; Nigel Tao's `parse-number-fxx-test-data`, five million lines and too large for a fixture; and Rust's expected values copied in, which state only some widths and would have the fixture disagree on overflow by design.
+
+**Pinned by** `runtime/float-text-rust-suite`, on every hosted target and the firmware lanes with room for it.
 
 ### D2758 — A placeholder takes Rust's format specification, without arguments named or counted
 
