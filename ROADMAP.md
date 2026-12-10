@@ -3461,7 +3461,7 @@ routine, which made emission quadratic.
 
 ### R16.75 — x86-64's AVX forms write their own destination
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 At `x86-64-v3` the backend still selects a float operation as SSE's
