@@ -10019,7 +10019,7 @@ operations above lower than their baselines, `regex-ip`, `-replace` and
 
 ### R22.107 — A float's text parsed by Eisel and Lemire's method
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 **`text-parse-f64`**, 3.72 and 6.47 times glibc's `strtod`. Only
