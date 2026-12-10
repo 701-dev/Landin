@@ -312,8 +312,9 @@ end equal_bytes
 --- text matches; no normalization or allocation is performed.
 ---
 --- Two-Way search uses a critical split of the sought bytes.  Its two
---- lexicographic passes and the search each take linear time; only scalar
---- counters are kept, so neither a table nor a caller allocator is needed.
+--- lexicographic passes and the search each take linear time; it keeps
+--- counters and a 32-byte set of the sought bytes on the stack, so no
+--- caller allocator is needed.
 public contains: (source: utf8, sought: utf8) -> (yes: bool) =
     source_bytes: []u8 = bytes(source)
     sought_bytes: []u8 = bytes(sought)
@@ -328,11 +329,34 @@ public contains: (source: utf8, sought: utf8) -> (yes: bool) =
     yes = first_match(source_bytes, sought_bytes) < lenof source_bytes
 end contains
 
+--  The first index of a byte of `bytes` equal to `value`, or the
+--  length: `first_match`'s search for one byte, `find_byte_from`'s loop,
+--  kept in that form because the compiler searches it by vectors.
+scan_byte: (bytes: []u8, value: u8) -> (found: usize) =
+    mut index: usize = 0
+    while index < lenof bytes do
+        if bytes[index] == value then
+            found = index
+            return
+        end if
+        inc index
+    end while
+    found = lenof bytes
+end scan_byte
+
 --  Where `sought_bytes`, nonempty and no longer than `source_bytes`, first
 --  occurs there, or the length of `source_bytes` when it does not occur:
---  `contains`'s Two-Way search, which every `find` shares.
+--  `contains`'s Two-Way search, which every `find` shares.  One sought
+--  byte is searched for by `scan_byte`.  Otherwise a set of the sought
+--  bytes, 256 bits, lets a start whose last sought position holds a byte
+--  outside it move on by the sought length while no partial match is
+--  remembered: no match can cover that byte, and the search stays linear.
 first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
     sought_length: usize = lenof sought_bytes
+    if sought_length == 1 then
+        found = scan_byte(source_bytes, sought_bytes[0])
+        return
+    end if
     mut cut: usize = 0
     mut period: usize = 1
     mut pass: usize = 0
@@ -391,10 +415,26 @@ first_match: (source_bytes: []u8, sought_bytes: []u8) -> (found: usize) =
         end if
     end if
 
+    mut present: [4]u64 = zeroed
+    mut each: usize = 0
+    while each < sought_length do
+        byte: u8 = sought_bytes[each]
+        present[usize(byte >> 6)] = present[usize(byte >> 6)]
+                                    | (u64(1) << u64(byte & 63))
+        inc each
+    end while
     mut start: usize = 0
     mut memory: usize = 0
     last: usize = lenof source_bytes - sought_length
     while start <= last do
+        if memory == 0 then
+            probe: u8 = source_bytes[start + sought_length - 1]
+            if present[usize(probe >> 6)] & (u64(1) << u64(probe & 63)) == 0
+            then
+                start += sought_length
+                continue
+            end if
+        end if
         mut index: usize = cut
         if periodic and memory > index then
             index = memory
@@ -477,7 +517,7 @@ end find
 --- position past it.  Empty text is found at `at`.  A position inside a
 --- scalar or past the end traps, as a range of `source` from it does.
 --- `contains`'s Two-Way search, in time linear in the two lengths and
---- with no table.
+--- allocating nothing.
 public find_from: (source: utf8, sought: utf8, at: position)
                   -> (found: position) ! mem.not_found =
     found = try found_from(source, bytes(sought), at)
