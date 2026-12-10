@@ -33,7 +33,12 @@ abstract project Landin_Common is
       "-gno-record-gcc-switches");
 
    Debug_Switches   := ("-O0", "-g", "-gnata", "-gnatVa", "-fstack-check");
-   Release_Switches := ("-O2", "-g", "-gnatn");
+   --  A release build also compiles every unit under landin_release.adc,
+   --  which suppresses the containers' tampering and container checks;
+   --  GNAT takes it beside the Compiler package's landin.adc (TOOLCHAIN.md).
+   Release_Switches :=
+     ("-O2", "-g", "-gnatn",
+      "-gnatec=" & Landin_Common'Project_Dir & "landin_release.adc");
 
    Mode_Switches := Debug_Switches;
 

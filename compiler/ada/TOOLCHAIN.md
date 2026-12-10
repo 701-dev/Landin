@@ -313,7 +313,8 @@ Set once, in `compiler/ada/landin_common.gpr`, and inherited by every project:
 
 Debug mode adds `-O0 -g -gnata -gnatVa -fstack-check`: assertions, contracts
 and validity checks are on while the compiler is being written. Release mode
-uses `-O2 -g -gnatn` and keeps debug information; the release workflow's
+uses `-O2 -g -gnatn`, with the configuration pragmas of
+`landin_release.adc` described below, and keeps debug information; the release workflow's
 `scripts/package.sh --debug` takes it out of the published compiler and
 publishes it beside the archive (D531).
 
@@ -349,6 +350,24 @@ tree changes of the same round, checking hello-world fell by about a quarter.
 files (`scripts/build_identity.py` finds every input from the project files)
 and editing it rebuilds from clean.
 
+A release build also compiles every unit under
+`compiler/ada/landin_release.adc`, which `landin_common.gpr`'s release
+switches name with `-gnatec=`. It is the one place a check is suppressed,
+and only in the build a user runs (D5477):
+
+| pragma | what a release refine no longer does |
+|---|---|
+| `Suppress (Tampering_Check)` | count a busy and a lock on every container read, reference, iteration and search, by atomic operations and controlled objects, so a container changed while a cursor or a reference into it is live is no longer refused with `Program_Error` |
+| `Suppress (Container_Checks)` | check a cursor or an index against its container before the language's own checks: a read past a vector's elements still raises `Constraint_Error` from the index check inside `Element`, but without the message "Index is out of range", and a read past its last element that is still inside its storage is not refused |
+
+Measured when it was introduced, a release refine retired 11% to 15% fewer
+instructions compiling the Benchmarks Game programs and the library-cost
+fixtures for Linux x86-64 at `speed`, 8% to 10% at `none`, and a compile's
+processor time fell by up to a fifth. Debug builds keep every check, so the test program, the
+lanes and the build-modes comparison still find a container tampered with
+or indexed out of its range; `harness/a release build drops the containers'
+checks` holds both builds to it.
+
 The shared library also compiles `src/platform/landin_file_identity.c`,
 `src/platform/landin_tool_process.c`, `src/platform/landin_resource_usage.c`
 and `src/platform/landin_channel.c` with the pinned toolchain's host C compiler and the host's system headers. These small POSIX adapters keep host-specific
@@ -378,8 +397,8 @@ contract. Configuration and version probes each have a ten-second limit.
 
 `Ada 2022` contracts (`Pre`, `Post`, `Dynamic_Predicate`) are load-bearing in
 debug builds, and debug is the default mode for that reason. Release mode
-drops those checks, so a rule that a package has to keep is written into its
-body as well: `Landin.Source.Position_Of` raises `Compiler_Defect` on an
+drops those checks, and the containers' own checks with them, so a rule that
+a package has to keep is written into its body as well: `Landin.Source.Position_Of` raises `Compiler_Defect` on an
 offset past the end whether assertions are on or not. Both modes are green,
 and a rule that only holds in one of them is not a rule the package keeps.
 

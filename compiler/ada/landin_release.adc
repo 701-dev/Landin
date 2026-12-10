@@ -1,0 +1,15 @@
+--  Configuration pragmas for every Landin unit in the release build only,
+--  beside landin.adc's restrictions, which hold in both modes.
+--
+--  Ada's containers count a busy and a lock on every element read,
+--  reference, iteration and search, by atomic operations and controlled
+--  objects, so that a container changed while a cursor into it is live
+--  raises Program_Error.  A release refine leaves those counts out, and
+--  the containers' own checks on a cursor or an index with them: the
+--  index check inside Element stays.  Debug builds keep every check, so
+--  the test lanes and the build-modes comparison still detect tampering
+--  and an index out of a container's range (D5477).
+--  compiler/ada/TOOLCHAIN.md records what a release refine no longer says.
+
+pragma Suppress (Tampering_Check);
+pragma Suppress (Container_Checks);
