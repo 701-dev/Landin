@@ -3502,6 +3502,11 @@ opt/float registers` finds its whole-register copies at the baseline,
 since the default level has none left there. No register row settled or
 filed; the activations matched none. The x86-64 size baselines shrink at
 `x86-64-v3` and above, recorded from the batch's gate.
+- **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
+  figures recorded in 7da4bc30c (gate 48642943775), and its boards run
+  48651734709 passed every leg and every timing pair; boards 48630089453
+  had passed them too and failed only its count of retried timing parts
+  (SR-2895).
 
 ### R16.76 — RV64's text compacted as RV32's is
 
@@ -3552,6 +3557,13 @@ under QEMU passed but for `runtime/system-preferred-locale`, which starts
 itself again and needs a binfmt_misc handler the measuring host lacked
 (SR-3483); RV64's GDB sessions and DAP session passed. Rows filed:
 SR-3482, SR-3483.
+- **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
+  figures recorded in 7da4bc30c (gate 48642943775), and its boards run
+  48651734709 passed every leg and every timing pair; boards 48630089453
+  had passed them too and failed only its count of retried timing parts
+  (SR-2895). Its first pre-push check found two RISC-V backend cases
+  still looking for homes through `x8` alone; the batch's fix reads them
+  through `sp` too.
 
 ### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
 
@@ -3742,6 +3754,15 @@ was killed at its run's memory cap, because `scripts/build.sh` read the
 root cgroup's `memory.max` and ran 64 jobs in a scope of 18 GiB; it now
 takes the lowest limit on its own cgroup's path, so a detached run's cap
 sets its job count.
+- **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
+  figures recorded in 7da4bc30c (gate 48642943775), and its boards run
+  48651734709 passed every leg and every timing pair; boards 48630089453
+  had passed them too and failed only its count of retried timing parts
+  (SR-2895). Its first gate timed out the release builds: a
+  configuration file named by `-gnatec=` beside
+  `Local_Configuration_Pragmas` had GPRBuild compile every unit three
+  times; one file per mode compiles each once, a clean release build 319
+  s against the base's 348 s.
 
 ### R16.83 — Loads no store reaches leave the loop
 
@@ -3801,6 +3822,13 @@ n-body and spectral-norm within 0.01%. linux-arm64's `.text` over the
 17 workloads falls 5.35% at `speed`, 2.72% at `size` and 0.44% at
 `none`, and every one of its 306 size keys is smaller, recorded here;
 the other arm64 targets' baselines are the batch's gate's to record.
+- **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
+  figures recorded in 7da4bc30c (gate 48642943775), and its boards run
+  48651734709 passed every leg and every timing pair; boards 48630089453
+  had passed them too and failed only its count of retried timing parts
+  (SR-2895). `reverse-complement` at `size` on arm64 measured 1.06 on a
+  native host, its loop moved 16 bytes by the code shrunk before it,
+  unaligned at `size` (D3177); the gate's pairs passed it.
 
 ### R16.85 — An element's address formed once
 
@@ -10373,6 +10401,13 @@ whole, `runtime/unicode-text-contracts` lowers and folds runs past 64
 bytes, and `runtime/encoding-utf16` converts into units as many as the
 source's bytes and exactly as many as it needs. The ranked list
 `library-costs.md` is left to the next whole run.
+- **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
+  figures recorded in 7da4bc30c (gate 48642943775), and its boards run
+  48651734709 passed every leg and every timing pair; boards 48630089453
+  had passed them too and failed only its count of retried timing parts
+  (SR-2895). Its second gate found `core-text-parts` and
+  `unicode-case-scalars` past RV32's 32 KiB at `none/off`, met in the text
+  above.
 
 ### R22.107 — A float's text parsed by Eisel and Lemire's method
 
