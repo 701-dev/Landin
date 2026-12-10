@@ -3239,6 +3239,7 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "unchecked begin for i in first..<lenof t do x: u64 = t[i] "
         & "h: u64 = " & High & " l: u64 = x *% g "
         & "t[i] = l k = k +% h end for end unchecked c = k end other";
+      use type Opt.Objective;
    begin
       for Objective in Opt.Size .. Opt.Speed loop
          declare
