@@ -5997,8 +5997,10 @@ a name of the destination's root in the value, except inside an `addr` that
 selects without an index or a pointer; by a match or destructuring alias that
 may hold the destination's storage; by an exit or `try` inside the value;
 and, by how the destination is reached, by further reads. A local binding
-or a named return whose address its routine never takes is reached only by
-its name: a frame address cannot be kept in storage that outlives the frame
+or a named return whose storage its routine never lends, by taking its
+address or a range of it, making an `any` of it or passing a place in it
+by reference to a call that may keep a view of it (D5578), is reached only
+by its name: a frame address cannot be kept in storage that outlives the frame
 ([0770]), a named result is its own slot until an exit commits it (D116),
 and a parameter taken by value is the callee's own copy (D95). Module
 storage, and a local or named return whose address is taken, are reached as
@@ -6008,7 +6010,8 @@ parameter among them, may also be any other module binding, or any local or
 named return whose address is taken, of aggregate or array type. A
 construction or a conversion to a type is not a call. The temporary is
 visible in the frame and its copy is one compact operation, as D209's
-snapshots are.
+snapshots are. Elsewhere here a local "whose address is taken" is one
+whose storage its routine lends in any of those ways.
 
 **The alternatives:** D29's immediate writes, which make a literal that
 reads its destination mean something no reader expects and differ from
@@ -6030,6 +6033,57 @@ program swaps through a pointer, an inout parameter aliasing a module
 binding, a by-value argument that is also the inout destination, and a
 struct, and
 leaves a loop from an element's `else`.
+
+### D5578 — A local its routine lends is reached through the loan as well
+
+**From** D1827.
+
+**The discrepancy:** D1827 writes an assigned literal straight into a
+local when nothing in the value can observe the local, and held that a
+local whose address its routine never takes is reached only by its name.
+A routine reaches its local by other names without `addr`:
+
+- through a range of it, `view := a[0..<2]` ([0570]);
+- through a call's result `from` a parameter the local was lent to as a
+  slice (D309), `v := first_two(a)`;
+- through a call's result `from` an `inout` parameter given the local or a
+  field of it, [0830]'s `r := slot(t.reads)` ([0790]);
+- through an `any` made of it.
+
+Lowering counted only `addr`, so `a = [view[1], view[0]]` wrote `a[0]`
+before it read `view[0]` and left `[2, 2]`, where D1827 gives `[2, 1]`,
+at every objective and on every target.
+
+**Chosen:** a local or named return is reached only by its name when its
+routine takes neither its address nor a range of it, makes no `any` of it,
+and passes no place in it, a field, an element or the whole, by reference
+to a call that may keep a view of it. A call takes an argument by
+reference when its parameter is `inout` or `sink`, or is a slice parameter
+the array is lent to (D309); one taken by value is the callee's own copy (D95). It may keep a
+view in its result, unless that is a scalar, an atom or nothing, and,
+when the parameter that takes the argument is declared `escaping`,
+wherever the callee keeps it; a call whose parameters cannot be read may
+do either. An `inout` argument another parameter escapes into, as
+`vec.push`'s list, keeps a view of that one, not of itself. Otherwise the local is
+reached as D1827's local whose address is taken is: a read through a
+pointer, a slice or an `inout` parameter in the value, or a call, builds
+the value apart and copies it once. As with `addr`, the question is asked
+of the local, not of whether a view of it is alive at the assignment.
+
+**The alternatives:** asking whether a view of the local is alive at the
+assignment, which the reference checker knows from each view's origin but
+lowering does not have; and counting every argument of every call, which
+built values apart where nothing can overlap: `core/args`'s `read_value`
+result, filled afterwards by an `inout` call that returns nothing,
+`hosted/thread`'s `group_over` result, passed by value to a call that
+returns a pointer into the storage it describes, and
+`strings/regex`'s `compile_with` result, whose fields `vec.push` fills.
+
+**Pinned by** `runtime/aggregate-assignment-reads-old-value-through-views`,
+whose program swaps through a range, a slice parameter's `from` result and
+an `inout` field's `from` result, and the lowering case `lent locals form
+apart`, whose local passed `inout` to a call that keeps nothing is still
+written in place.
 
 ### D30 — Zeroed assignment clears one complete array place
 
@@ -7520,6 +7574,34 @@ lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
 and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
 which reads a `[2]f64` from its XMM register.
 
+### D5579 — A literal's element stores are not joined past what can see its slot
+
+**From** D4560.
+
+**The discrepancy:** `Landin.IR.Vector_Slots` joins an array literal's
+element stores into one whole store at the last element's place when
+nothing between them names the slot. A slot whose address is taken stays
+in its frame cell, and a call or a read through the pointer names no slot,
+so the element stores after the first were delayed past code that reads
+the cell. With `p := addr v`, `v[0] = 42.0`, a read of `p.val[0]` and
+then `v[1]`, `v[2]` and `v[3]` written, the read saw the old element,
+7 where the program gives 42, at the default `size` and at `speed` on
+x86-64.
+
+**Chosen:** for a slot whose address the routine takes, the stores are
+joined only when no call, indirect call, access through an address,
+storage operation at a runtime address or assembly run lies between them.
+A slot whose address is never taken is joined as before: nothing but its
+name reaches it.
+
+**The alternatives:** never joining an addressed slot's stores, which
+costs the same where nothing lies between them; and asking which pointer
+may reach the slot, which the IR does not record.
+
+**Pinned by** `runtime/vector-slot-literal-seen-through-its-address`,
+whose program reads the slot between the stores through a call and in
+line.
+
 ### D4720 — arm64 holds a 16-byte array in a V register
 
 **The tour said** nothing. D4560 held an array of a vector register's
@@ -7592,9 +7674,11 @@ above. Its body is at most twelve blocks with no loop of their own and no
 way in but the head. Every value of the body is uniform, the same in every
 iteration a vector covers or differing only by an element's position, or
 holds one value per lane. Uniform values are constants, slots the loop
-never writes, the counter, other `usize` slots stepped by an amount the
-loop never changes, read before their step, and an element address of a
-slice at one of those plus or minus a constant. Lane values are read
+never writes, the counter, other `usize` slots stepped on every path
+through an iteration by an amount the loop never changes, read before
+their step, and an element address of a slice at one of those plus or
+minus a constant, which, checked, is read only as a checked access's index
+or a step (D5577). Lane values are read
 through such an address or computed from lane values and uniform ones by
 an operation each lane computes as the scalar one does: float `+`, `-`,
 `*`, `/` and negation, wrapping integer arithmetic and an unchecked one,
@@ -7614,7 +7698,8 @@ alone.
 
 The copy runs only when guards before it pass, and otherwise the original
 loop runs every iteration: the loop runs at all; at least one vector's
-worth of iterations remain; every other stepped slot steps by exactly one;
+worth of iterations remain; every other stepped slot steps by exactly one,
+and one whose step is checked does not overflow in the copy (D5577);
 each checked element access is in bounds over every iteration the copy
 will run; the slice written does not start just above a slice read, going
 up, or just below it, going down, by less than a vector, where an
@@ -7711,6 +7796,56 @@ lanes kept for searches over long input, which no measured search has.
 at the default and at `x86-64-v1`, and the library's timing of
 `text-find-byte` at both levels in
 `compiler/tests/measure/library-runs/2026-12-08-x86-64`.
+
+### D5577 — D4780's copy takes only what its guards prove
+
+**From** D4780.
+
+**The discrepancy:** D4780 lets the copy step a slot other than the
+counter by an amount the loop never changes, step it by a vector at the
+latch, and compute its index sums unchecked, and says no trap moves. The
+analysis held a loop to less, and each gap gave a wrong answer at `speed`
+on x86-64 and arm64:
+
+- It took any amount, and its guard compared the amount with one once
+  before the copy, so `sum += at` passed as a step of one: the copy summed
+  284 where the loop sums 780.
+- It took a slot stepped under a branch on a uniform condition as stepped
+  every iteration, so `if flag then into[i] = source[i]; j += 1 end if`
+  counted 32 with `flag` false.
+- It stepped a slot whose step is a checked sum with a wrapping one, so
+  `count += 1` from three below the largest `usize` wrapped where the loop
+  traps.
+- It computed every index sum unchecked though the guards bound only the
+  index an access reads, so `into[(i - 1) + 1] = value` filled the slice
+  where the loop traps at `i - 1`.
+
+**Chosen:** the analysis takes only what the guards prove.
+
+- A stepped slot's amount is invariant: a constant or a value of slots
+  the loop never writes. The counter and another stepped slot are not.
+- A stepped slot is stepped on every path through an iteration.
+- A stepped slot whose step is a checked sum has a guard of its own: the
+  slot plus the iterations the copy runs does not wrap. Where it would,
+  the original loop runs and traps at the iteration it always did. A
+  checked access at the slot, or a constant ahead of it, already shows
+  this, since its guard holds the last index the copy reads within the
+  slice's length, and then no guard is made.
+- A checked index sum is one constant from a stepped slot's read and is
+  read only as the index of a checked access, whose guards bound it over
+  every iteration the copy runs, or as a step. A sum of sums with a
+  checked link, and a checked sum read any other way, keeps the loop
+  scalar.
+
+**The alternatives:** guards that bound each link of an index chain over
+the copy's iterations, which no loop of the library or the benchmarks
+needs; and re-reading the amount each vector, which is another copy than
+D4780's.
+
+**Pinned by** `runtime/counted-loops-step-as-the-scalar-loop-does`,
+`runtime/counted-loop-inner-index-difference-traps` and
+`runtime/counted-loop-stepped-slot-overflow-traps`, and
+`runtime/counted-loops-on-lanes`, whose loops still run on lanes.
 
 ### D4782 — x86-64 and arm64 select D4780's lanes
 

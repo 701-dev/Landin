@@ -1,4 +1,5 @@
 with Ada.Containers.Ordered_Maps;
+with Ada.Containers.Ordered_Sets;
 
 with Landin.IR.Rewriting;
 with Landin.IR.Verifier;
@@ -10,6 +11,7 @@ package body Landin.IR.Vector_Slots is
 
    package Literal_Maps is new Ada.Containers.Ordered_Maps
      (Key_Type => Positive, Element_Type => Positive);
+   package Slot_Sets is new Ada.Containers.Ordered_Sets (Slot_Id);
 
    procedure Run_On_Verified
      (Into : in out Unit;
@@ -196,10 +198,29 @@ package body Landin.IR.Vector_Slots is
 
             type Position_Array is array (Positive range <>) of Natural;
 
+            --  The frame slots whose address something in the routine
+            --  takes, which a pointer, a slice or a callee may then read
+            --  or write.
+            Addressed : Slot_Sets.Set;
+
+            --  Whether Code may read or write storage through an address,
+            --  and so a slot whose address is taken: a call, an indirect
+            --  access, an assembly run, or a storage operation at a
+            --  runtime address.
+            function Through_Address (Code : Instruction) return Boolean
+              is (Code.Op in Call | Indirect_Call | Load_Indirect
+                    | Store_Indirect | Memory_Access | Assembly
+                  or else Code.Assembly_Run.Count > 0
+                  or else Code.Source.Kind = Runtime_Address
+                  or else Code.Destination.Kind = Runtime_Address);
+
             --  Whether the Store_Field V of a slot's first element is
             --  followed in its block by one store of each other element
             --  before any other instruction names the slot: an array
-            --  literal written whole, the stores at Parts.
+            --  literal written whole, the stores at Parts.  The stores
+            --  become one at the last element's place, so nothing between
+            --  may see the slot: for a slot whose address is taken, no
+            --  call and no access through an address either (D5579).
             function Whole_Literal
               (V : Positive; Lanes : Natural; Parts : out Position_Array)
                return Boolean;
@@ -233,6 +254,8 @@ package body Landin.IR.Vector_Slots is
                        or else (Code.Destination.Kind = Frame_Slot
                                 and then Code.Destination.Slot = Slot)
                        or else Code.Assembly_Run.Count > 0
+                       or else (Addressed.Contains (Slot)
+                                and then Through_Address (Code))
                      then
                         return False;
                      end if;
@@ -251,6 +274,18 @@ package body Landin.IR.Vector_Slots is
             Marked_More : Boolean := True;
          begin
             if Held.Kind = Routine then
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (V);
+                  begin
+                     if Code.Op in Storage_Address | Place_Address
+                       and then Code.Destination.Kind = Frame_Slot
+                       and then Code.Destination.Slot /= No_Slot
+                     then
+                        Addressed.Include (Code.Destination.Slot);
+                     end if;
+                  end;
+               end loop;
                --  Marks spread across whole copies.
                while Marked_More loop
                   Marked_More := False;

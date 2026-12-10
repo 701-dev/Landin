@@ -9982,6 +9982,78 @@ package body Landin.Tests.Lowering_Suite is
       end;
    end Self_Reading_Literals_Form_Apart;
 
+   procedure Lent_Locals_Form_Apart (Item : in out Landin.Testing.Context);
+
+   --  D5578: a local its routine lends by a range is reached through the
+   --  view, so a literal that reads the view is formed apart and copied
+   --  in once; one passed `inout` to a call that returns nothing and
+   --  keeps nothing is still reached only by its name, and written in
+   --  place though its value calls.
+   procedure Lent_Locals_Form_Apart (Item : in out Landin.Testing.Context)
+   is
+      use type IR.Storage_Kind;
+
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+      Ran : Natural;
+   begin
+      Lower
+        (Work,
+         "mut seen: u32" & LF
+         & "fill: (inout row: [2]u32) -> none = row[0] = 5 end fill" & LF
+         & "next: () -> (n: u32) = n = seen end next" & LF
+         & "ranged: () -> (code: u32) =" & LF
+         & "    mut a: [2]u32 = [1, 2]" & LF
+         & "    v := a[0..<2]" & LF
+         & "    a = [v[1], v[0]]" & LF
+         & "    code = a[0]" & LF & "end ranged" & LF
+         & "filled: () -> (code: u32) =" & LF
+         & "    mut b: [2]u32 = [1, 2]" & LF
+         & "    fill(b)" & LF
+         & "    b = [next(), 3]" & LF
+         & "    code = b[0]" & LF & "end filled" & LF,
+         Ran);
+      Landin.Testing.Check_Equal
+        (Item, Ran, 5, "lent locals reach lowering");
+      if Landin.Stages.Failed (Work) then
+         return;
+      end if;
+      declare
+         Unit : IR.Unit renames Landin.Stages.Code (Work).all;
+
+         function Frame_Copies (Routine : String) return Natural;
+
+         function Frame_Copies (Routine : String) return Natural is
+            Fill : constant IR.Item_Id := Named_Item (Work, Routine);
+            Total : Natural := 0;
+         begin
+            for Position in 1 .. IR.Value_Count (Unit, Fill) loop
+               declare
+                  Value : constant IR.Value_Id := IR.Value_Id (Position);
+               begin
+                  if IR.Op_Of (Unit, Fill, Value) = IR.Copy_Array
+                    and then IR.Destination_Of (Unit, Fill, Value).Kind
+                      = IR.Frame_Slot
+                  then
+                     Total := Total + 1;
+                  end if;
+               end;
+            end loop;
+            return Total;
+         end Frame_Copies;
+      begin
+         Landin.Testing.Check_Equal
+           (Item, Frame_Copies ("ranged"), 1,
+            "a literal reading a range of its destination is copied in"
+            & " once");
+         Landin.Testing.Check_Equal
+           (Item, Frame_Copies ("filled"), 0,
+            "a local passed inout to a call that keeps no view is"
+            & " written in place");
+         Check_Terminators (Item, Unit, "lent locals");
+      end;
+   end Lent_Locals_Form_Apart;
+
    procedure Recursive_Constructors_Commit_Before_Filling
      (Item : in out Landin.Testing.Context);
 
@@ -13985,6 +14057,9 @@ package body Landin.Tests.Lowering_Suite is
       Landin.Testing.Register
         (Into, "lowering", "self-reading literals form apart",
          Self_Reading_Literals_Form_Apart'Access);
+      Landin.Testing.Register
+        (Into, "lowering", "lent locals form apart",
+         Lent_Locals_Form_Apart'Access);
       Landin.Testing.Register
         (Into, "lowering", "UTF8 indexes in recursive contextual storage",
          Utf8_Indexes_Stay_Expressions_In_Recursive_Storage'Access);

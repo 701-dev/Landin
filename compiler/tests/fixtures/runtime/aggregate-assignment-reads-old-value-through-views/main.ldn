@@ -1,0 +1,39 @@
+--  D5578: a local that its routine lends, by a range of it, by passing it
+--  to a slice parameter or by passing a field of it `inout` to a routine
+--  whose result is `from` that field, is reached through the view as well
+--  as by its name.  An assigned literal that reads the view reads the
+--  local as it was before the assignment (D1827), as one that reads the
+--  local by name does.
+
+counter: type = struct
+    hits: u32
+end counter
+
+traffic: type = struct
+    reads: counter
+    writes: counter
+end traffic
+
+slot: (inout c: counter) -> (p: ptr mut u32 from c) = p = addr c.hits end
+
+first_two: (xs: []u32) -> (v: []u32 from xs) = v = xs[0..<2] end
+
+public main: () -> (code: i32) =
+    mut ranged: [2]u32 = [1, 2]
+    view := ranged[0..<2]
+    ranged = [view[1], view[0]]
+
+    mut lent: [2]u32 = [3, 4]
+    through := first_two(lent)
+    lent = [through[1], through[0]]
+
+    mut t: traffic = zeroed
+    r := slot(t.reads)
+    t.reads.hits = 5
+    t = (reads: (hits: 1), writes: (hits: r.val))
+
+    code = 0
+    if ranged[0] == 2 and ranged[1] == 1 then code = code + 10 end if
+    if lent[0] == 4 and lent[1] == 3 then code = code + 10 end if
+    if t.reads.hits == 1 and t.writes.hits == 5 then code = code + 22 end if
+end main

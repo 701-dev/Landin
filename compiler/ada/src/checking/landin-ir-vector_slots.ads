@@ -18,7 +18,9 @@ with Landin.Targets;
 --    that lane replaced and a whole store;
 --  * an array literal written whole, one store of each element before
 --    anything else names the slot, is the first element in every lane
---    with each other element put in its lane, stored once.
+--    with each other element put in its lane, stored once; for a slot
+--    whose address is taken, also before any call or access through an
+--    address, which could see the slot between the stores (D5579).
 --
 --  Each answers what the operation it replaces answered: a copy moves the
 --  same bits, a clear writes [0540]'s zero image, which for every lane

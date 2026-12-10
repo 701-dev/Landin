@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D5578 an assigned literal reads a local as it was before the assignment through a range of it, a slice parameter's `from` result and an `inout` field's `from` result, which reach the local beside its name
+constructs: 0430, 0520, 0570, 0670, 0710, 0790, 0830
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
