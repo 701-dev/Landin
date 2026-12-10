@@ -10074,7 +10074,7 @@ workload over its own.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned on the maintainer's answer to Q-1045 (2026-12-10): the pool
