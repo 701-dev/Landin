@@ -1,7 +1,7 @@
 --  A caller-backed reclaiming allocator.  Unlike core/arena's arena, every
---  successful allocation owns one uniform slot. Free indices form a min heap
---  in caller-supplied metadata for lowest-index reuse. No operation imports
---  or falls back to a backing allocator.
+--  successful allocation owns one uniform slot. Free indices form a stack
+--  in caller-supplied metadata, so the most recently freed slot is reused
+--  first. No operation imports or falls back to a backing allocator.
 
 import core/mem
 
@@ -26,7 +26,7 @@ pool_state: type = struct
     rejected_frees: usize
 end pool_state
 
---- Caller-owned state of a pool: its geometry, free-heap size and counters.
+--- Caller-owned state of a pool: its geometry, free-stack size and counters.
 --- Declare it `zeroed` and give it to `over`, which fills it; it must
 --- outlive the pool handle.
 public space: type = pool_state
@@ -38,10 +38,11 @@ fixed_pool: type = struct
 end fixed_pool
 
 --- A reclaiming allocator over uniform slots in caller storage. It is a
---- handle: copies share one pool. It reuses the lowest free index and has no
---- fallback allocator. Even a zero-byte allocation occupies a slot. A growth
---- or a resize keeps the block in its slot, at any extent the slot holds,
---- and refuses a larger one.
+--- handle: copies share one pool. Its first allocations take slots 0, 1,
+--- 2 and on; after a free it reuses the most recently freed slot first. It
+--- has no fallback allocator. Even a zero-byte allocation occupies a slot.
+--- A growth or a resize keeps the block in its slot, at any extent the slot
+--- holds, and refuses a larger one.
 public provider: type = fixed_pool
 
 slot_stride: (size: usize, alignment: usize)
@@ -101,10 +102,12 @@ public over: (inout state: space, base: ptr mut u8, extent: usize,
         fail mem.out_of_memory when remaining_slots > address_room / step
     end if
 
+    --  The stack's top is its last entry, so the slots are stacked from the
+    --  highest down and the first allocations take 0, 1, 2 and on.
     mut index: usize = 0
     while index < slot_count do
         bookkeeping[index] = (size: empty,
-                              free_index: index)
+                              free_index: slot_count - 1 - index)
         inc index
     end while
 
@@ -116,55 +119,18 @@ public over: (inout state: space, base: ptr mut u8, extent: usize,
     handle = (state: addr state, base: base, bookkeeping: bookkeeping)
 end over
 
---  Keep indexed heap access in shared routines. Each access still checks its
---  slice bound, while freestanding callers do not duplicate the aggregate
---  address calculation at every step of both heap operations.
-free_index_at: (self: fixed_pool, index: usize) -> (value: usize) =
-    value = self.bookkeeping[index].free_index
-end free_index_at
-
-store_free_index: (self: fixed_pool, index: usize, value: usize) -> none =
-    self.bookkeeping[index].free_index = value
-end store_free_index
-
+--  The free indices are a stack in the records' `free_index` fields, its
+--  top at `free_count - 1`: a free pushes its slot and an allocation pops
+--  the most recently freed one, each in constant time.
 take_free_index: (self: fixed_pool) -> (index: usize) =
     state: ptr mut pool_state = self.state
-    index = free_index_at(self, 0)
     dec state.val.free_count
-    if state.val.free_count > 0 then
-        last: usize = free_index_at(self, state.val.free_count)
-        mut position: usize = 0
-        while position < state.val.free_count / 2 do
-            child: usize = position * 2 + 1
-            mut smallest: usize = child
-            if child + 1 < state.val.free_count
-              and free_index_at(self, child + 1)
-                  < free_index_at(self, child)
-            then
-                smallest = child + 1
-            end if
-            if last <= free_index_at(self, smallest) then
-                break
-            end if
-            store_free_index(self, position, free_index_at(self, smallest))
-            position = smallest
-        end while
-        store_free_index(self, position, last)
-    end if
+    index = self.bookkeeping[state.val.free_count].free_index
 end take_free_index
 
 return_free_index: (self: fixed_pool, index: usize) -> none =
     state: ptr mut pool_state = self.state
-    mut position: usize = state.val.free_count
-    while position > 0 do
-        parent: usize = (position - 1) / 2
-        if free_index_at(self, parent) <= index then
-            break
-        end if
-        store_free_index(self, position, free_index_at(self, parent))
-        position = parent
-    end while
-    store_free_index(self, position, index)
+    self.bookkeeping[state.val.free_count].free_index = index
     inc state.val.free_count
 end return_free_index
 

@@ -2966,7 +2966,8 @@ A reclaiming allocator over fixed-size slots and caller-supplied bookkeeping.
 pool allocates no backing storage of its own. Keep both payload backing
 and metadata alive while allocations exist.
 
-- It reuses the lowest free slot.
+- Its first allocations take slots 0, 1, 2 and on; after a free it
+  reuses the most recently freed slot first.
 - It rejects malformed frees without reclaiming a slot.
 - A zero-byte allocation still occupies one slot.
 - A growth and a resize keep the block in its slot, to any extent the

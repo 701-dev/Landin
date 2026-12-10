@@ -16349,7 +16349,7 @@ classified failure boundary before the repository gate can pass.
 | `raw.backing` | outside | 0430, 0470, 0510, 1720 | non-guarantee: the supplied byte pointer may be invalid, misaligned or smaller than the declared capacity | `runtime/core-mem-raw-storage` |
 | `allocation.failure` | static | 0300, 0940, 1230, 1280, 1290, 1310, 1360, 1975 | allocators report `core/mem.out_of_memory`, which a caller must handle or declare; arenas reject exhaustion and unrepresentable request arithmetic before mutation, vectors check extents and growth before provider calls and preserve the old list on failure, and heap refusal, finite pool exhaustion, injected refusal and delegated inner refusal use the same channel | `runtime/core-mem-allocators`, `runtime/core-mem-arena-boundaries`, `runtime/core-vec-pointer-storage`, `runtime/r420-vec-capacity-boundaries`, `runtime/r420-vec-growth-boundary`, `runtime/r420-vec-growth-transaction`, `runtime/derived-parser`, `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
 | `allocation.backing` | outside | 0430, 0470, 0770, 0820, 1360, 1720 | non-guarantee: backing validity and exact capacities remain the caller's responsibility; checked arena constructors refuse tracked frame backing with L0314 and private representations prevent ordinary construction around that check; their unchecked constructors expose the lifetime opt-out; tracked pool base and bookkeeping origins join, but one untracked constituent makes the whole provider untracked; D212 preserves independent direct, helper and side-effect allocator results | `runtime/r480-arena-independent-results`, `runtime/r480-arena-nested-exhaustion`, `runtime/core-mem-allocators`, `runtime/core-mem-arena-boundaries`, `runtime/r420-pool-provider`, `negative/core-arena-frame-escape`, `negative/core-arena-private-representation`, `negative/core-pool-frame-escape`, `negative/core-pool-bookkeeping-frame-escape` |
-| `allocation.reclamation` | static | 0430, 0470, 0790, 1360 | heap release and a pool free of a currently occupied exact address and extent return real live storage; pool reuse is lowest-index first, stale same-address/same-size identity is outside the guarantee, and counted free delegates once with a live count exact only for valid-free use | `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
+| `allocation.reclamation` | static | 0430, 0470, 0790, 1360 | heap release and a pool free of a currently occupied exact address and extent return real live storage; pool reuse takes the most recently freed slot first (D5537), stale same-address/same-size identity is outside the guarantee, and counted free delegates once with a live count exact only for valid-free use | `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
 | `slices.bounds-known` | static | 0570, 0580, 1950 | L0300 or L0306 | `negative/index-outside-the-length`, `negative/readonly-slice-write` |
 | `slices.bounds-runtime` | trap | 0570, 0580, 1120, 1950, 1960 | trap, outside [1120]'s region | `runtime/computed-array-index-traps`, `runtime/local-array-computed-store-traps`, `runtime/slice-index-read-traps`, `runtime/slice-index-write-traps`, `runtime/slice-half-open-upper-traps`, `runtime/slice-inclusive-upper-traps`, `runtime/slice-lower-after-upper-traps` |
 | `atoms.sets` | static | 0630, 0640 | L0301 or L0312; equality compares declaration identities without requiring set inclusion, while ordering and atom/numeric mixing remain refused | `negative/atom-match-not-exhaustive`, `runtime/atom-values-cross-the-abi`, `runtime/r490-generic-atom-identity`, `runtime/r490-generic-atom-arrays`, `runtime/r490-generic-atom-fields`, `runtime/r490-generic-atom-storage`, `negative/r490-atom-array-wrong-member`, `negative/r490-generic-atom-field-member` |
@@ -41627,6 +41627,8 @@ hosted application; the working allocator fixtures provide no claim about lexica
 
 ### D197 — Fixed slots use caller metadata and failure injection wraps a provider
 
+**Partly superseded by D5537.** Its caller metadata, exact frees and failure injection stand. Its order of reuse does not: the free indices are a stack, and the pool reuses the most recently freed slot, where this decision kept a min heap for the lowest free slot; what it says of the heap is history.
+
 **The tour and prototype said** that one allocator concept serves a fixed
 buffer as well as a heap or arena [1360], that allocators are threaded rather
 than stored in containers, and that deterministic allocation failure exposes
@@ -41747,6 +41749,16 @@ rows. Runtime evidence covers zero and one delegation budgets, finite
 exhaustion, six simultaneous live slots, exact-alignment writes, exact
 free/reuse, inner and injected failure counts, and failed pointer-vector growth
 followed by retry and complete release.
+
+### D5537 — The pool reuses the most recently freed slot
+
+**The tour said** that one allocator concept serves a fixed buffer as well as a heap or arena [1360]; it says nothing of the order in which a pool reuses its slots. D197 chose lowest-index reuse and kept a min heap of free indices for it.
+
+**Chosen:** the free indices are a stack in the records' `free_index` fields, its top at the pool's free count less one. A free pushes its slot and an allocation pops the most recently freed one, each in constant time where the heap took logarithmic time. `pool.over` stacks the slots from the highest down, so the first allocations still take slots 0, 1, 2 and on. The order is part of the module's contract: `provider`'s comment and the library guide state it, and `runtime/r420-pool-provider` holds slots freed in one order coming back in the reverse. The maintainer chose it: the heap was 58% of `pool-allocate-free`, 9.98 times a C free list on x86-64 and 15.29 on arm64, and the stack is what a free list does. A program that wants the lowest free slot keeps its own order.
+
+**The alternatives:** keeping the lowest-index promise by a two-level bitmap searched by trailing zeros, which was not measured and adds a second record array or a wider record; keeping the heap; and a free list threaded through the free slots' own bytes, as the C reference does, which would write into payload storage the caller supplied and make a slot smaller than a `usize` unusable.
+
+**Pinned by** `runtime/r420-pool-provider` and its Cortex-M0 counterpart, the `allocation.reclamation` guarantee row, and `pool-allocate-free` in `compiler/tests/measure/library-costs.md`.
 
 ### D198 — Map buckets are initialized records over dense key and value prefixes
 
