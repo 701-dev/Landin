@@ -5433,8 +5433,9 @@ long lived tree of depth 10	 check: 2047
 [pidigits](https://benchmarksgame-team.pages.debian.net/benchmarksgame/description/pidigits.html)
 computes the digits of pi one at a time with Gibbons' unbounded spigot
 and prints them ten to a line. The numbers grow past any machine integer,
-so it computes with `core/big`'s integers rather than GMP. Every step
-writes into an integer the loop keeps, so the loop takes memory from the
+so it computes with `core/big`'s integers rather than GMP, adding and
+taking off a product by one limb in one pass as GMP's program does. Every
+step writes into an integer the loop keeps, so the loop takes memory from the
 heap only while its numbers grow. The correctness input is 30 and the
 performance input 10,000.
 
@@ -5449,6 +5450,7 @@ Fixture source: `compiler/tests/fixtures/runtime/benchmark-game-pidigits/main.ld
 --  integers; a digit is final once the transformation sends both 3 and 4
 --  to it, and is then taken out of the transformation.
 import core/big
+import core/big/limbs
 import core/cmp
 import core/io
 import core/mem
@@ -5490,12 +5492,12 @@ extract_digit: (inout state: spigot, memory: memory_of, nth: u64)
 end extract_digit
 
 --- Take the digit out: the accumulator less the denominator times the
---- digit, times ten, and the numerator times ten.
+--- digit, in one pass as GMP's `mpz_submul_ui`, times ten, and the
+--- numerator times ten.
 eliminate_digit: (inout state: spigot, memory: memory_of, digit: u64)
                  -> none ! mem.out_of_memory =
-    try scale(memory, state.product, state.denominator, state.small, digit)
-    try big.subtract(state.accumulator, memory, state.accumulator,
-                     state.product)
+    try big.subtract_product(state.accumulator, memory, state.denominator,
+                             limbs.limb(digit))
     try scale(memory, state.accumulator, state.accumulator, state.small, 10)
     try scale(memory, state.numerator, state.numerator, state.small, 10)
 end eliminate_digit
@@ -5504,8 +5506,7 @@ end eliminate_digit
 next_term: (inout state: spigot, memory: memory_of, k: u64)
            -> none ! mem.out_of_memory =
     odd: u64 = k * 2 + 1
-    try scale(memory, state.product, state.numerator, state.small, 2)
-    try big.add(state.accumulator, memory, state.accumulator, state.product)
+    try big.add_product(state.accumulator, memory, state.numerator, 2)
     try scale(memory, state.accumulator, state.accumulator, state.small, odd)
     try scale(memory, state.denominator, state.denominator, state.small, odd)
     try scale(memory, state.numerator, state.numerator, state.small, k)

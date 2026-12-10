@@ -9337,7 +9337,7 @@ then re-times the thresholds of Karatsuba's method, Toom-3,
 Burnikel-Ziegler's division and the decimal text, whose limb counts
 halve. It also gives `core/big` a fused add-multiply and subtract-multiply
 by a limb, which pidigits' port wants where GMP's program calls
-`mpz_addmul_ui` (SR-3433). D4152's firmware forms stay as they are. The item records the
+`mpz_addmul_ui` (`SR-3433`). D4152's firmware forms stay as they are. The item records the
 public form's change as a decision, with `docs/capabilities.md`'s entry.
 Size L.
 
