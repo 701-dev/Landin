@@ -43,7 +43,7 @@ copies: (allocator: heap.heap) -> (ok: bool) =
     filled: bool = begin
         view := mem.used(store)
         lenof view == 4 and view[0] == 7 and view[1] == 7 and view[2] == 7
-          and view[3] == 9
+        and view[3] == 9
     end
     _ = mem.withdraw(store) else 0
     _ = mem.withdraw(store) else 0
