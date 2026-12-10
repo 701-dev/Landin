@@ -103,7 +103,11 @@ fixed if compiler.os == freestanding then
 else
     --  The length from which writing by halves beats the passes of a
     --  chunk, in limbs, measured on x86-64 and arm64 hosts.
-    convert_from: usize = 20
+    fixed if compiler.word_size == 64 then
+        convert_from: usize = 10
+    else
+        convert_from: usize = 20
+    end if
 
     --  The most levels of powers there can be: 10^(9 2^64) has more limbs
     --  than any slice.

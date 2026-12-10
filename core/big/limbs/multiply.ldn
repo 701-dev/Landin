@@ -18,10 +18,10 @@ import core/cmp
 import core/panic
 
 --  The lengths at which each method starts to beat the one below it, in
---  limbs of both operands, measured on x86-64 and arm64 hosts; the
---  Cortex-M0, whose limb product is a library call, keeps the same ones.
-karatsuba_from: usize = 48
-toom_from: usize = 150
+--  limbs of both operands, `karatsuba_from` and `toom_from`, are at the
+--  end: a limb's width sets them, measured on x86-64 and arm64 hosts for
+--  64-bit limbs and kept for 32-bit ones, as the Cortex-M0's, whose limb
+--  product is a library call, are.
 
 --  `into[0..<la+lb]` = `left` times `right` by rows, `left` at least as
 --  long as `right` and `right` not empty.
@@ -416,4 +416,13 @@ fixed if compiler.word_size == 64 then
     inverse_of_3: limb = 0xaaaaaaaaaaaaaaab
 else
     inverse_of_3: limb = 0xaaaaaaab
+end if
+
+--  The thresholds by a limb's width (D5338).
+fixed if compiler.word_size == 64 then
+    karatsuba_from: usize = 24
+    toom_from: usize = 75
+else
+    karatsuba_from: usize = 48
+    toom_from: usize = 150
 end if

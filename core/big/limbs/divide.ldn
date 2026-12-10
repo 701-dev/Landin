@@ -293,7 +293,11 @@ else
     --  The length of both the divisor and the quotient at which Burnikel
     --  and Ziegler's recursion starts to beat Algorithm D, measured on
     --  x86-64 and arm64 hosts as the multiplication's thresholds were.
-    split_from: usize = 16
+    fixed if compiler.word_size == 64 then
+        split_from: usize = 8
+    else
+        split_from: usize = 16
+    end if
 
     --  The scratch `block` takes for a divisor of `count` limbs and a
     --  quotient of `size`, step for step.
