@@ -73,7 +73,6 @@ Open:
 
 | Question | Default until answered | What waits on the answer |
 | --- | --- | --- |
-| [Q-1021 — Accept two library operations left slower on x86-64, and pidigits at `none` on arm64, by R22.100?](questions/Q-1021.md) | option 1; R22.100 commits complete with them recorded and goes to the next batch. | nothing is held. |
 | [Q-1032 — Should the compiler's dependence on named library modules become a register row or an item?](questions/Q-1032.md) | nothing is filed, and the finding is recorded only in this question. | nothing. |
 
 Answered:
@@ -206,3 +205,4 @@ Answered:
 - [Q-991 — Which slower timing pairs may `item.py promote` accept on your answer, and how?](questions/Q-991.md)
 - [Q-992 — May the next batch's software gate run while the current batch is in boards or in main's gate?](questions/Q-992.md)
 - [Q-1016 — Should the code face carry the nine characters it now leaves to its fallback stack?](questions/Q-1016.md)
+- [Q-1021 — Accept two library operations left slower on x86-64, and pidigits at `none` on arm64, by R22.100?](questions/Q-1021.md)
