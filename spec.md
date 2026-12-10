@@ -52861,6 +52861,8 @@ stands.
 
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 
+**Amended by D5337.** A limb is as wide as the target's word: a `u64` on the 64-bit targets and a `u32` on the 32-bit ones, so a number's limbs differ in shape between them; firmware keeps 32-bit limbs and every image it had.
+
 **The tour said** nothing about numbers wider than `u64`, and D237 left `u128` out of the language. The roadmap asks for arbitrary precision in two layers: one over the caller's limbs with no allocator, as GMP's `mpn` is, for firmware and a parser that may not allocate, and one that grows through the caller's allocator.
 
 **Chosen:** a limb is a `u32` on every target, the least significant first, so a product of two limbs is a `u64` and every routine gives the same limbs on each target, Cortex-M0 included. `core/big/limbs` is the lower layer: naturals as slices the caller supplies, each routine saying how long its destination must be, and the room beyond it that multiplication, division and decimal text need as a scratch slice whose length `multiply_scratch` and `divide_scratch` state by following the same steps. A requirement a call does not meet stops the program, as `panic.require` does. `core/big` is the upper layer: `big.integer`, a signed handle to limbs in a block from the allocator, and `big.rational`, two of them, each routine writing into a destination passed `inout` that it grows as it needs to, and `big.release` giving a block back. `big.limbs_of` lends an integer's magnitude to the lower layer and `big.set_limbs` takes one back. A later arbitrary-precision float can stand on both layers.
@@ -52961,6 +52963,8 @@ stands.
 
 ### D5100 — Lehmer's steps take two limbs at a time on x86-64 and arm64, and the limb kernels stay limb by limb
 
+**Superseded by D5337 for the word path.** With limbs of the word's width a limb is the word, so Lehmer's steps take one limb at a time and the two-limb word path is gone; the limb kernels are word-wide on x86-64, arm64 and RV64.
+
 **The tour said** nothing; D2594 keeps a number in 32-bit limbs on every target, and D4151 applied Lehmer's steps to the whole numbers through `limbs.multiply_limb` and `limbs.subtract_multiply_limb`.
 
 **Chosen:** on hosted x86-64 and arm64, which read a 64-bit word at any address and keep its low half first, `big.gcd`'s Lehmer combination reads two limbs of each number at a time as one `u64` word and multiplies it by the cofactor with D4820's high product, so a step's two passes take one product a word where the limb kernels take two; each sum's carry is an increment on an unsigned comparison, which x86-64 makes `adc $0` (D4500) and arm64 `cinc`. An odd last limb is taken alone. The words are a view of the limbs, which stay `u32`, so the result is the same limbs on every target; RV64, where a word not at a multiple of eight is not certain to be read at a word's cost, and firmware, whose gcd is D4152's division, keep the limb kernels. `big-gcd` of two 8,192-bit numbers: x86-64 3.04 M to 2.55 M instructions an operation, cycles 25% lower on a loaded host; arm64, on a Cortex-X925 core, 227 µs to 150 µs an operation, 34% less, `big-multiply` unchanged at 537 and 539 µs. The limb kernels themselves stay a limb at a time: after D4700's values out of the frame and D4400's division, word kernels in `limbs` took `big-multiply`'s cycles on x86-64 from 77 M to 88 M for 30 operations, `big-divide`'s from 63 M to 72 M and `big-power-modulo`'s from 218 M to 280 M, since the rows Karatsuba's method and Montgomery's reduction leave are 24 to 48 limbs long, where a word path's set-up, about 80 instructions a call, costs more than its loop saves, and costs it even below a length at which the path is not taken. A word loop written by hand as GMP's, `mul` and `adc` at 13 instructions a word, bounds what a better backend could add there at 3% to 6%.
@@ -52970,6 +52974,8 @@ stands.
 **Pinned by** `runtime/big-integer-gcd`, whose records of 13 to 17 limbs take the word passes at odd and even lengths on every hosted target, with its earlier records of three to eight, held to `scripts/big_oracle.py`'s Python integers.
 
 ### D5270 — A product by one limb over 64 limbs takes two limbs at a time on x86-64 and arm64
+
+**Superseded by D5337.** A limb is the word on x86-64 and arm64, so the product by one limb is `limbs.multiply_limb` at every length and the word path is gone.
 
 **The tour said** nothing; D2735 made `big.multiply` by an integer of one limb one pass of `limbs.multiply_limb`, and D5100 kept the limb kernels a limb at a time for the rows of 24 to 48 limbs Karatsuba's method and Montgomery's reduction leave them.
 
@@ -53028,6 +53034,66 @@ stands.
 **The alternatives:** an unshifted Algorithm D that copies the numerator in and the remainder out, R16's measured form of 5 December, which left two passes a division; GMP's precomputed reciprocal of the divisor's top limbs in place of the machine's division, which is one division a quotient limb here and no measurable part of a quotient of a limb or two; and the shift on firmware too, where D4152 keeps every image as it was. All were declined.
 
 **Pinned by** `runtime/big-limbs-products`, whose drawn quotients now include 300 by 300, 161 by 160, 17 by 16, 320 by 15 and 100 by 2 limbs, quotients of one and two limbs among them with a top limb zero and not, and eleven shapes drawn again with the divisor's top limb cut to three bits, a shift of 29 to 31; and `runtime/big-integer-quotients`, whose seven quotients Algorithm D estimates one too large, of one limb, of two whose top is zero and at lower limbs of longer ones, with a shift and without, found by a search over limbs near 0, 2^31 and 2^32, each with both roundings; all held to Python's integers.
+
+### D5337 — `core/big`'s limbs are as wide as the target's word
+
+**The tour said** nothing; D2594 kept a `u32` limb on every target so that a number's limbs were the same everywhere, and D5100 and D5270 took two of them at a time as one word on x86-64 and arm64 where that paid. The maintainer chose limbs as wide as the target's word in December 2026.
+
+**Chosen:** `core/big/limbs` declares `limb`, a `u64` where `compiler.word_size` is 64, on x86-64, arm64 and RV64, and a `u32` elsewhere, on every firmware target, and `limb_bits`, its width. Its routines take slices of `limb` and limbs, a shift's count staying a `u32`, and `big.limbs_of`, `big.set_limbs`, `big.read_decimal` and `big.read_hex` take and give them, so the public form of a number's limbs differs between a 64-bit target and a 32-bit one. On a 64-bit target a product's high limb is the four products of halves D4820 makes one high multiply, the low one the wrapping product, and each carry the comparison of a sum with an addend that the backends make `adc $0` and `cinc` of; a routine of two results stays a call (D128), so the kernels take a high product of one result and read each limb once. Every routine a firmware image reaches keeps its 32-bit text in place, in `fixed if compiler.word_size <> 64` arms that take the blank lines around them, with the 64-bit forms in arms at each file's end, and the 64-bit hosted code that came between shared routines was moved within its arm, so that every check a firmware image holds keeps the line it had: an image holds each check's line and column as immediates, and its size follows the line's value. No `core/big` or float-text fixture's image on Cortex-M0, RV32 or Xtensa changed size. `core/text`'s float conversions take limbs of either width, nineteen digits a chunk on a 64-bit target. The word paths of D5100 and D5270 are gone: a limb is the word. Against the start, on a CCX33 at `x86-64-v3` and a Cortex-X925, `big-multiply` went from 8.26 and 8.33 times GMP to 5.55 and 5.12, `big-divide` from 7.09 and 6.65 to 3.95 and 3.60, `big-power-modulo` from 6.38 and 6.30 to 3.50 and 2.78, `big-decimal` from 8.00 and 8.41 to 4.56 and 4.65 and `big-gcd` from 5.03 and 5.43 to 3.85 and 3.34, with D5338 to D5342. The kernels take 13, 18 and 20 instructions a 64-bit limb on x86-64 and 11, 15 and 15 on arm64, where GMP's take 3.75 and 4.5 to 6.5, and that, compare-and-increment carries and the moves of a carried limb between the blocks of a loop's body, is most of the distance left.
+
+**The alternatives:** assembly kernels callable from Landin, which would widen the answer that allowed only straight-line assembly blocks; 32-bit limbs everywhere with a word path in each kernel, whose set-up D5100 found to cost more than it saved on the rows Karatsuba's method leaves; a limb type the program chooses, which every caller would carry; and the 64-bit forms written over `limb_bits` in the 32-bit routines too, which a module value read at `none` turns into a load and so grew firmware images. All were declined.
+
+**Pinned by** every generated `big-*` fixture, which `scripts/big_oracle.py` now writes for both widths: the 32-bit tables and code as they were, the 64-bit records drawn over 64-bit limbs at odd and even lengths on each side of each threshold of D5338, in an arm of their own; `runtime/big-integer-bits`, whose 64-bit records found the sign of a two's complement read at bit 31 of a 64-bit limb; and the float-text fixtures, unchanged.
+
+### D5338 — The thresholds of 64-bit limbs are 40, 150, 48 and 30 limbs
+
+**The tour said** nothing; D4152, D4400 and D2601's thresholds were measured for 32-bit limbs: Karatsuba's method from 48 limbs, Toom-3 from 150, Burnikel and Ziegler's division from 16 and decimal text by halves from 20.
+
+**Chosen:** each threshold is declared per width at the end of its file, the 32-bit ones as they were. For 64-bit limbs a sweep of each in turn, each with the ones chosen before it, timing the operation over a range of lengths around it on one pinned core, chose Karatsuba from 40 limbs, Toom-3 from 150, the recursive division from 48 and decimal text by halves from 30 on an AMD EPYC-Milan CCX33 and on an arm64 workstation's Cortex-X925, Toom-3's 100 and 150 within 0.3 per cent of each other on the EPYC. Montgomery's squaring takes Karatsuba's product from the same 40. A 64-bit limb's product is the kernel's cheaper part, so the methods that trade products for additions start later in limbs, and later in bits, than they did.
+
+**The alternatives:** the 32-bit thresholds halved, 24, 75, 8 and 10, of which the sweeps found Karatsuba's at 24, the division's at 8 and decimal text's at 10 slower on both machines, Toom-3 below 100 not being swept; and per-architecture thresholds, which the two machines' agreement made unnecessary. Both were declined.
+
+**Pinned by** `runtime/big-limbs-products`, whose 64-bit shapes stand on each side of each threshold, and `scripts/big_oracle.py`, which reads the thresholds from the sources.
+
+### D5339 — `big.add_product` and `big.subtract_product` take a product by one limb in one pass
+
+**The tour said** nothing; a product added to an integer was `multiply` and `add`, two passes over its limbs where GMP's `mpz_addmul_ui` and `mpz_submul_ui` make one.
+
+**Chosen:** `big.add_product(into, memory, value, factor)` makes `into` `into` plus `value` times the limb `factor`, and `subtract_product` less it, through `add_multiply_limb` and `subtract_multiply_limb` over `value`'s limbs: where the term's sign and `into`'s differ and the product is the larger, the borrow out of the top says so and the limbs are complemented once. A destination that shares `value`'s block is copied first. The Benchmarks Game's pidigits port takes them where GMP's program does. pidigits' first 3,000 digits took 1.67 billion instructions on x86-64 before the port used them and 1.57 after, and its 10,000, with the rest of D5337, 3.58 times C's time against the start's 4.08 on the CCX33.
+
+**The alternatives:** a factor of `u64` on every target, which on a 32-bit one is two limbs and no longer one pass; and leaving the port's two passes. Both were declined.
+
+**Pinned by** `runtime/big-integer-fused-products`, sums and differences of either sign with the destination longer, shorter or zero and the value the destination itself, held to Python's integers at both widths.
+
+### D5340 — On x86-64 a wrapping product takes the low half of the high product just formed
+
+**The tour said** nothing; D4820 selected a high product as `mulq`, which leaves the low half in `%rax`, and a wrapping product of the same operands was a second `imul`.
+
+**Chosen:** after a high product's `mulq`, while nothing emitted names `%rax` or writes either operand's register, and no label intervenes but that of a block entered only by the jump ending the block before it, as an inlined helper's is, a wrapping product of the same two registers stores `%rax`. Only plain moves, arithmetic, comparisons, `set` and `cmov` keep it. `core/big`'s 64-bit kernels form the high product before the low one, so each of their limb products is one `mulq`. A product by one limb takes 13 instructions a limb on x86-64 with it and 15 without.
+
+**The alternatives:** an IR operation giving both halves, which every backend and the verifier would learn for one target's gain; and fusing products across any label, which a block reached by another way would read wrongly. Both were declined.
+
+**Pinned by** the `x86 opt` case `a low half comes from the high product's mul`, at `size` and `speed` on the expression and at `speed` through an inlined helper, and a product of another register keeping its `imul`.
+
+### D5341 — A 64-bit limb's quotients by one limb take a reciprocal
+
+**The tour said** nothing; with 32-bit limbs a quotient of two limbs by one is a `u64` division, and D5269 declined GMP's reciprocal as no measurable part of a division then.
+
+**Chosen:** with 64-bit limbs and no `u128` a quotient of two limbs by one is Möller and Granlund's division by the divisor's reciprocal ("Improved division by invariant integers", 2011): two products and two corrections, the reciprocal found once by a division in halves of the limb. `divide_limb` and `remainder_limb` shift the divisor and the value across limbs as they go, and Algorithm D's estimate from the top two limbs takes the same step with Knuth's correction by the next limb. 32-bit limbs keep the `u64` division.
+
+**The alternatives:** Knuth's division in half limbs at every step, two machine divisions a quotient limb; and a 3-by-2 division as GMP's `mpn_divrem` takes, which the one-limb correction made unnecessary. Both were declined.
+
+**Pinned by** `runtime/big-limbs`'s divisions by one limb, divisors of every shift among them, `runtime/big-limbs-products`' quotients, and the decimal text, all at both widths.
+
+### D5342 — Lehmer's steps apply both cofactors to the whole numbers in one pass
+
+**The tour said** nothing; D4151's `lehmer_combine` wrote one number times its cofactor and then took the other times its own off it, two passes over the limbs, which D5100's word path had made two passes of words.
+
+**Chosen:** on hosted targets the combination is one pass: each limb's two products by the cofactors, below 2^32, with the high limbs carried into each, and their low limbs' difference, the borrow and the second product's high limb going on together. `big-gcd` went from 5.03 to 3.85 times GMP on the CCX33 and from 5.43 to 3.34 on the Cortex-X925, where the two passes over 64-bit limbs had left it at 5.40.
+
+**The alternatives:** the two passes over word-wide limbs, which left `big-gcd` where it was with 32-bit limbs. It was declined.
+
+**Pinned by** `runtime/big-integer-gcd`, whose consecutive Fibonacci numbers take many of Lehmer's steps, and `runtime/big-integer-modular` and the rational fixtures, at both widths.
 
 ### D4860 — On hosted targets `core/big` takes a power modulo an odd modulus by Montgomery's reduction and a sliding window
 

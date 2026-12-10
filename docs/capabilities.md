@@ -1104,18 +1104,22 @@ module, and no `core` module is in an import cycle or reaches half of
   completions, are not covered.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
-  caller-supplied slices of `u32` limbs beneath them, which allocates
-  nothing. A limb is 32 bits on every target, so a result is the same
-  limbs everywhere, Cortex-M0 included (D2594). A destination may be one
+  caller-supplied slices of limbs beneath them, which allocates nothing.
+  A limb, `limbs.limb`, is as wide as the target's word: a `u64` on
+  x86-64, arm64 and RV64 and a `u32` on the 32-bit firmware targets, whose
+  code and images are as they were (D2594, D5337). A destination may be one
   of the operands, and the routines that loop keep their temporaries, so
   an arena holds them (D2595, D2596). Multiplication is schoolbook,
-  Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
+  Karatsuba and Toom-3 by size on hosted targets, from 40 and 150 limbs
+  of 64 bits (D5338), and schoolbook alone on
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
-  recursion above 16 limbs on hosted targets, where decimal text of 20
-  limbs or more is written by halves over it (D2601, D4152, D4400) and
+  recursion from 48 limbs on hosted targets, where decimal text of 30
+  limbs or more is written by halves over it (D2601, D4152, D4400, D5338) and
   Algorithm D shifts neither operand, a quotient of one limb taking one
-  pass (D5269); on x86-64 and arm64 a product by one limb over 64 limbs
-  or more takes two limbs at a time (D5270); the
+  pass (D5269); a 64-bit limb's products take the target's high multiply
+  and its quotients by one limb a reciprocal (D5341); `big.add_product`
+  and `big.subtract_product` add or take off a product by one limb in one
+  pass (D5339); the
   greatest common divisor is Lehmer's (D4151), and a power modulo an odd
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,

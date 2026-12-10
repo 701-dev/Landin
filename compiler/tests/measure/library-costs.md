@@ -312,6 +312,67 @@ after it slower, for no reason found yet. `locale-decimal-de` takes 1.06 at
 start's, and the same 64 bytes' move of the start's code does not
 reproduce it. The maintainer is asked whether both stand.
 
+## `core/big` over 64-bit limbs, 2026-12-10
+
+`core/big` was timed at the end of the work that gave it limbs as wide as
+the target's word (D5337-D5342), against its start, every part on one
+machine of each kind, base and end alternated: a rented CCX33 (EPYC
+Milan), core 3, at the default (`x86-64-v3`) and at `--level=x86-64-v1`,
+and the arm64 workstation's Cortex-X925, core 9, twice over; release
+compilers of the start (`b097f4094`) and of the end (`e148458bd`, recorded
+as revisions `295e257c` and `006feb48` on x86-64). The runs are under
+`library-runs/2026-12-10-big-x86-64/` and `2026-12-10-big-arm64/`, `start-`
+and `end-`. The workloads, as multiples of GMP at the start and at the end
+(`x86-64-v3`, `x86-64-v1`, arm64), against the targets of 3 times GMP for
+the first three and lower than the start for the next two:
+
+| operation | start | end |
+|---|---|---|
+| `big-multiply` | 8.26, 8.55, 8.33 | 5.55, 5.59, 5.12 |
+| `big-divide` | 7.09, 7.14, 6.65 | 3.95, 3.87, 3.60 |
+| `big-power-modulo` | 6.38, 6.61, 6.30 | 3.50, 3.58, 2.78 |
+| `big-decimal` | 8.00, 8.15, 8.41 | 4.56, 4.56, 4.65 |
+| `big-gcd` | 5.03, 4.92, 5.43 | 3.85, 3.82, 3.34 |
+
+The Benchmarks Game's pidigits at 10,000 digits, each tree's own port,
+took 1.39 s against C's 0.342 s over GMP at the start and 1.23 s at the
+end on x86-64, 4.08 to 3.58 times (4.11 to 3.59 at `x86-64-v1`), and 1.31
+to 1.34 s against 0.349 s on arm64, 3.75 to 3.85 (`benchmarks-runs/2026-12-10-big-*`).
+Built at `none` and `size` on the X925 it took 0.88 and 0.95 of the
+start's time. Only power modulo on arm64 reaches 3 times GMP, and pidigits
+misses 3 times C. What keeps the rest from it is the limb kernels'
+loops, counted below: compare-and-increment carries where GMP chains the
+carry flag (`adc`, `adcs`), a move or two of the carried limb at each
+block of the loop's body, and no unrolling, so a limb takes three to five
+times GMP's instructions.
+
+The kernels' instructions per 64-bit limb, at `speed`, x86-64 counted by
+`perf stat` over 20,000 calls on 1,000 limbs less those on one limb,
+arm64 counted in the loops' code (the workstation's container gives no
+counters), GMP 6.3.0's from its loops, four limbs a turn:
+
+| kernel | x86-64 | GMP x86-64 | arm64 | GMP arm64 |
+|---|---:|---:|---:|---:|
+| `multiply_limb` against `mpn_mul_1` | 13 | 3.75 | 11 | 4.5 |
+| `add_multiply_limb` against `mpn_addmul_1` | 18 | 3.75 | 15 | 6.5 |
+| `subtract_multiply_limb` against `mpn_submul_1` | 20 | 3.75 | 15 | 6.5 |
+
+The start's 32-bit kernels took 8, 10 and 22 instructions a limb on
+x86-64, 16, 20 and 44 per 64 bits; at `none` the 64-bit ones take 402,
+462 and 462 against the start's 236, 310 and 416 per 64 bits, the high
+product's four products made in memory, so a product by one limb costs
+more there, which pidigits' cheaper division outweighs.
+
+Of the 120 operations the median took its start's time at every level
+and on arm64. Two took more than 1.05 of it on x86-64 at both levels,
+the start's code byte for byte: `filter-fir-f64` 1.21 and
+`pde-grid-diffusion-f64` 1.10 and 1.08, in `measure-library-methods`,
+which moved because the float conversions it links have 64-bit forms;
+on a Zen 2 core both take the start's time. The rows above 1.05 at
+`x86-64-v1` alone moved with their references, and those of one arm64
+round alone did not repeat in the other. The maintainer accepted these
+and pidigits at `speed` on arm64 as measured.
+
 ## The hosted heap's cost, 2026-12-10
 
 `hosted/heap` mapped every block larger than 4 KiB on its own and

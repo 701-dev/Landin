@@ -169,41 +169,41 @@ powers_of_ten_64: [23]f64 = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
 
 powers_of_ten_32: [11]f32 = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
                              1.0e7, 1.0e8, 1.0e9, 1.0e10]
-
---  The 64 bits of `digits` from bit `offset` up, those past its end zero.
-bits_from: (digits: []u32, offset: usize) -> (bits: u64) =
-    bits = 0
-    first: usize = offset / 32
-    shift: u64 = u64(offset % 32)
-    for step in usize(0)..<3 do
-        at: usize = first + step
-        if at < lenof digits then
-            limb: u64 = u64(digits[at])
-            if step == 0 then
-                bits = limb >> shift
-            else
-                bits = bits | (limb << (32 * u64(step) - shift))
+fixed if compiler.word_size <> 64 then
+    --  The 64 bits of `digits` from bit `offset` up, those past its end zero.
+    bits_from: (digits: []u32, offset: usize) -> (bits: u64) =
+        bits = 0
+        first: usize = offset / 32
+        shift: u64 = u64(offset % 32)
+        for step in usize(0)..<3 do
+            at: usize = first + step
+            if at < lenof digits then
+                limb: u64 = u64(digits[at])
+                if step == 0 then
+                    bits = limb >> shift
+                else
+                    bits = bits | (limb << (32 * u64(step) - shift))
+                end if
             end if
-        end if
-    end for
-end bits_from
+        end for
+    end bits_from
 
---  Whether any bit of `digits` below bit `offset` is set.
-set_below: (digits: []u32, offset: usize) -> (yes: bool) =
-    yes = false
-    whole: usize = offset / 32
-    for at in usize(0)..<whole do
-        if at < lenof digits and digits[at] <> 0 then
-            yes = true
-            return
+    --  Whether any bit of `digits` below bit `offset` is set.
+    set_below: (digits: []u32, offset: usize) -> (yes: bool) =
+        yes = false
+        whole: usize = offset / 32
+        for at in usize(0)..<whole do
+            if at < lenof digits and digits[at] <> 0 then
+                yes = true
+                return
+            end if
+        end for
+        part: u32 = u32(offset % 32)
+        if part > 0 and whole < lenof digits then
+            yes = digits[whole] & ((u32(1) << part) - 1) <> 0
         end if
-    end for
-    part: u32 = u32(offset % 32)
-    if part > 0 and whole < lenof digits then
-        yes = digits[whole] & ((u32(1) << part) - 1) <> 0
-    end if
-end set_below
-
+    end set_below
+end if
 --  The bits of the float of `format` nearest `top` times 2^`power`, ties
 --  to even, its sign clear: `top` has its high bit set, and `sticky` says
 --  whether the exact value is a little above it.
@@ -252,129 +252,129 @@ nearest: (top: u64, sticky: bool, power: i64, format: target_value)
     bits = (u64(exponent - format.least + 1) << u64(format.precision - 1))
            | (mantissa - hidden)
 end nearest
-
---  The bit pattern of the float of `format` nearest the integer
---  `digits` times 2^`power`, a little more when `sticky`.
-nearest_of: (digits: []u32, sticky: bool, power: i64, format: target_value)
-            -> (pattern: u64) =
-    count: usize = limbs.significant(digits)
-    pattern = 0
-    return when count == 0
-    length: usize = 32 * count - usize(bits.leading_zeros(digits[count - 1]))
-    if length <= 64 then
-        top: u64 = bits_from(digits, 0) << u64(64 - length)
-        pattern = nearest(top, sticky, power - i64(64 - length), format)
-    else
-        offset: usize = length - 64
-        below: bool = sticky or set_below(digits, offset)
-        pattern = nearest(bits_from(digits, offset), below, power + i64(offset),
-                          format)
-    end if
-end nearest_of
-
---  Multiply the `length` limbs of `number` by `factor` in place and say
---  how many it then has.
-times_limb: (number: []mut u32, length: usize, factor: u32) -> (count: usize) =
-    high: u32 = limbs.multiply_limb(number[0..<length], number[0..<length], factor)
-    count = length
-    if high <> 0 then
-        number[length] = high
-        inc count
-    end if
-end times_limb
-
---  5^`power` times the `length` limbs of `number`, in place, and how many
---  limbs it then has.
-times_five: (number: []mut u32, length: usize, power: i64) -> (count: usize) =
-    count = length
-    mut left: i64 = power
-    while left > 0 do
-        step: i64 = if left >= 13 then 13 else left end if
-        count = times_limb(number, count, u32(five_factors[usize(step)]))
-        left -= step
-    end while
-end times_five
-
---  Move the `length` limbs of `number` up by `shift` bits in place and
---  give how many limbs it then has, without high zero limbs.
-moved_up: (number: []mut u32, length: usize, shift: i64) -> (count: usize) =
-    whole: usize = usize(shift) / 32
-    if whole > 0 then
-        mut at: usize = length
-        while at > 0 do
-            dec at
-            number[at + whole] = number[at]
-            number[at] = 0
-        end while
-    end if
-    wide: usize = length + whole + 1
-    number[wide - 1] = 0
-    out: u32 = limbs.shift_left(number[0..<wide], number[0..<wide],
-                                u32(shift % 32))
-    _ = out
-    count = limbs.significant(number[0..<wide])
-end moved_up
-
---  The float bits nearest a scan's value, by exact arithmetic in the
---  caller's limbs: `number` and `divisor` each long enough for the kept
---  digits or the power of five moved up past the other, `remainder` as
---  `divisor`, `quotient` four limbs and `scratch` both lengths and one
---  more.
-exactly: (source: []u8, found: scan_value, format: target_value,
-          number: []mut u32, divisor: []mut u32, quotient: []mut u32,
-          remainder: []mut u32, scratch: []mut u32) -> (pattern: u64) =
-    taken: usize = if found.count > format.kept then format.kept
-                   else found.count end if
-    --  The digits dropped end in one that is not zero.
-    mut sticky: bool = taken < found.count
-    limbs.clear(number)
-    mut length: usize = 1
-    mut index: usize = 0
-    while index < taken do
-        chunk: usize = if taken - index >= 9 then 9 else taken - index end if
-        value: u64 = digits_value(source, found, index, chunk)
-        mut scale: u32 = 1
-        for step in usize(0)..<chunk do
-            _ = step
-            scale *= 10
-        end for
-        length = times_limb(number, length, scale)
-        carry: u32 = limbs.add_limb(number[0..<length], number[0..<length],
-                                    u32(value))
-        if carry <> 0 then
-            number[length] = carry
-            inc length
+fixed if compiler.word_size <> 64 then
+    --  The bit pattern of the float of `format` nearest the integer
+    --  `digits` times 2^`power`, a little more when `sticky`.
+    nearest_of: (digits: []u32, sticky: bool, power: i64, format: target_value)
+                -> (pattern: u64) =
+        count: usize = limbs.significant(digits)
+        pattern = 0
+        return when count == 0
+        length: usize = 32 * count - usize(bits.leading_zeros(digits[count - 1]))
+        if length <= 64 then
+            top: u64 = bits_from(digits, 0) << u64(64 - length)
+            pattern = nearest(top, sticky, power - i64(64 - length), format)
+        else
+            offset: usize = length - 64
+            below: bool = sticky or set_below(digits, offset)
+            pattern = nearest(bits_from(digits, offset), below, power + i64(offset),
+                              format)
         end if
-        index += chunk
-    end while
-    --  The value is the integer of the digits kept times 10^`scale`.
-    scale: i64 = found.place - i64(taken)
-    if scale >= 0 then
-        length = times_five(number, length, scale)
-        pattern = nearest_of(number[0..<length], sticky, scale, format)
-        return
-    end if
-    limbs.clear(divisor)
-    divisor[0] = 1
-    size: usize = times_five(divisor, 1, 0 - scale)
-    numerator: usize = limbs.significant(number[0..<length])
-    number_bits: i64 = i64(32 * numerator
-                           - usize(bits.leading_zeros(number[numerator - 1])))
-    divisor_bits: i64 = i64(32 * size
-                            - usize(bits.leading_zeros(divisor[size - 1])))
-    --  The quotient is to have 65 or 66 pattern: a numerator too short is
-    --  moved up, and a divisor too short for a long one is, which keeps the
-    --  quotient four limbs long whatever the digits.
-    shift: i64 = divisor_bits - number_bits + 66
-    wide: usize = moved_up(number, numerator, if shift > 0 then shift else 0 end if)
-    across: usize = moved_up(divisor, size, if shift < 0 then 0 - shift else 0 end if)
-    limbs.divide(quotient, remainder, number[0..<wide], divisor[0..<across],
-                 scratch)
-    count: usize = wide - across + 1
-    if limbs.significant(remainder[0..<across]) <> 0 then sticky = true end if
-    pattern = nearest_of(quotient[0..<count], sticky, scale - shift, format)
-end exactly
+    end nearest_of
 
+    --  Multiply the `length` limbs of `number` by `factor` in place and say
+    --  how many it then has.
+    times_limb: (number: []mut u32, length: usize, factor: u32) -> (count: usize) =
+        high: u32 = limbs.multiply_limb(number[0..<length], number[0..<length], factor)
+        count = length
+        if high <> 0 then
+            number[length] = high
+            inc count
+        end if
+    end times_limb
+
+    --  5^`power` times the `length` limbs of `number`, in place, and how many
+    --  limbs it then has.
+    times_five: (number: []mut u32, length: usize, power: i64) -> (count: usize) =
+        count = length
+        mut left: i64 = power
+        while left > 0 do
+            step: i64 = if left >= 13 then 13 else left end if
+            count = times_limb(number, count, u32(five_factors[usize(step)]))
+            left -= step
+        end while
+    end times_five
+
+    --  Move the `length` limbs of `number` up by `shift` bits in place and
+    --  give how many limbs it then has, without high zero limbs.
+    moved_up: (number: []mut u32, length: usize, shift: i64) -> (count: usize) =
+        whole: usize = usize(shift) / 32
+        if whole > 0 then
+            mut at: usize = length
+            while at > 0 do
+                dec at
+                number[at + whole] = number[at]
+                number[at] = 0
+            end while
+        end if
+        wide: usize = length + whole + 1
+        number[wide - 1] = 0
+        out: u32 = limbs.shift_left(number[0..<wide], number[0..<wide],
+                                    u32(shift % 32))
+        _ = out
+        count = limbs.significant(number[0..<wide])
+    end moved_up
+
+    --  The float bits nearest a scan's value, by exact arithmetic in the
+    --  caller's limbs: `number` and `divisor` each long enough for the kept
+    --  digits or the power of five moved up past the other, `remainder` as
+    --  `divisor`, `quotient` four limbs and `scratch` both lengths and one
+    --  more.
+    exactly: (source: []u8, found: scan_value, format: target_value,
+              number: []mut u32, divisor: []mut u32, quotient: []mut u32,
+              remainder: []mut u32, scratch: []mut u32) -> (pattern: u64) =
+        taken: usize = if found.count > format.kept then format.kept
+                       else found.count end if
+        --  The digits dropped end in one that is not zero.
+        mut sticky: bool = taken < found.count
+        limbs.clear(number)
+        mut length: usize = 1
+        mut index: usize = 0
+        while index < taken do
+            chunk: usize = if taken - index >= 9 then 9 else taken - index end if
+            value: u64 = digits_value(source, found, index, chunk)
+            mut scale: u32 = 1
+            for step in usize(0)..<chunk do
+                _ = step
+                scale *= 10
+            end for
+            length = times_limb(number, length, scale)
+            carry: u32 = limbs.add_limb(number[0..<length], number[0..<length],
+                                        u32(value))
+            if carry <> 0 then
+                number[length] = carry
+                inc length
+            end if
+            index += chunk
+        end while
+        --  The value is the integer of the digits kept times 10^`scale`.
+        scale: i64 = found.place - i64(taken)
+        if scale >= 0 then
+            length = times_five(number, length, scale)
+            pattern = nearest_of(number[0..<length], sticky, scale, format)
+            return
+        end if
+        limbs.clear(divisor)
+        divisor[0] = 1
+        size: usize = times_five(divisor, 1, 0 - scale)
+        numerator: usize = limbs.significant(number[0..<length])
+        number_bits: i64 = i64(32 * numerator
+                               - usize(bits.leading_zeros(number[numerator - 1])))
+        divisor_bits: i64 = i64(32 * size
+                                - usize(bits.leading_zeros(divisor[size - 1])))
+        --  The quotient is to have 65 or 66 pattern: a numerator too short is
+        --  moved up, and a divisor too short for a long one is, which keeps the
+        --  quotient four limbs long whatever the digits.
+        shift: i64 = divisor_bits - number_bits + 66
+        wide: usize = moved_up(number, numerator, if shift > 0 then shift else 0 end if)
+        across: usize = moved_up(divisor, size, if shift < 0 then 0 - shift else 0 end if)
+        limbs.divide(quotient, remainder, number[0..<wide], divisor[0..<across],
+                     scratch)
+        count: usize = wide - across + 1
+        if limbs.significant(remainder[0..<across]) <> 0 then sticky = true end if
+        pattern = nearest_of(quotient[0..<count], sticky, scale - shift, format)
+    end exactly
+end if
 --  Firmware reads every decimal Clinger's way or the exact way: Eisel
 --  and Lemire's step between them needs tens.ldn's table of about 10 KiB,
 --  a third of a small part's flash (D5517).
@@ -404,11 +404,11 @@ fixed if compiler.os == freestanding then
             bits = sign | view.val
             return
         end if
-        mut number: [86]u32 = zeroed
-        mut divisor: [86]u32 = zeroed
-        mut quotient: [4]u32 = zeroed
-        mut remainder: [86]u32 = zeroed
-        mut scratch: [173]u32 = zeroed
+        mut number: [86]limbs.limb = zeroed
+        mut divisor: [86]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [86]limbs.limb = zeroed
+        mut scratch: [173]limbs.limb = zeroed
         magnitude: u64 = exactly(source, found, double_target, number[0..<86],
                                  divisor[0..<86], quotient[0..<4],
                                  remainder[0..<86], scratch[0..<173])
@@ -441,11 +441,11 @@ fixed if compiler.os == freestanding then
             bits = sign | view.val
             return
         end if
-        mut number: [17]u32 = zeroed
-        mut divisor: [17]u32 = zeroed
-        mut quotient: [4]u32 = zeroed
-        mut remainder: [17]u32 = zeroed
-        mut scratch: [35]u32 = zeroed
+        mut number: [17]limbs.limb = zeroed
+        mut divisor: [17]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [17]limbs.limb = zeroed
+        mut scratch: [35]limbs.limb = zeroed
         magnitude: u64 = exactly(source, found, single_target, number[0..<17],
                                  divisor[0..<17], quotient[0..<4],
                                  remainder[0..<17], scratch[0..<35])
@@ -541,11 +541,11 @@ else
                 return
             end if
         end if
-        mut number: [86]u32 = zeroed
-        mut divisor: [86]u32 = zeroed
-        mut quotient: [4]u32 = zeroed
-        mut remainder: [86]u32 = zeroed
-        mut scratch: [173]u32 = zeroed
+        mut number: [86]limbs.limb = zeroed
+        mut divisor: [86]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [86]limbs.limb = zeroed
+        mut scratch: [173]limbs.limb = zeroed
         magnitude: u64 = exactly(source, found, double_target, number[0..<86],
                                  divisor[0..<86], quotient[0..<4],
                                  remainder[0..<86], scratch[0..<173])
@@ -586,15 +586,166 @@ else
                 return
             end if
         end if
-        mut number: [17]u32 = zeroed
-        mut divisor: [17]u32 = zeroed
-        mut quotient: [4]u32 = zeroed
-        mut remainder: [17]u32 = zeroed
-        mut scratch: [35]u32 = zeroed
+        mut number: [17]limbs.limb = zeroed
+        mut divisor: [17]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [17]limbs.limb = zeroed
+        mut scratch: [35]limbs.limb = zeroed
         magnitude: u64 = exactly(source, found, single_target, number[0..<17],
                                  divisor[0..<17], quotient[0..<4],
                                  remainder[0..<17], scratch[0..<35])
         fail number_overflow when magnitude == 0x7f800000
         bits = sign | u32(magnitude)
     end f32_bits
+end if
+
+fixed if compiler.word_size == 64 then
+    --  The 64 bits of `digits` from bit `offset` up, those past its end zero.
+    bits_from: (digits: []limbs.limb, offset: usize) -> (bits: u64) =
+        bits = 0
+        first: usize = offset / 64
+        shift: u64 = u64(offset % 64)
+        if first < lenof digits then bits = digits[first] >> shift end if
+        if shift > 0 and first + 1 < lenof digits then
+            bits = bits | (digits[first + 1] << (64 - shift))
+        end if
+    end bits_from
+
+    --  Whether any bit of `digits` below bit `offset` is set.
+    set_below: (digits: []limbs.limb, offset: usize) -> (yes: bool) =
+        yes = false
+        whole: usize = offset / 64
+        for at in usize(0)..<whole do
+            if at < lenof digits and digits[at] <> 0 then
+                yes = true
+                return
+            end if
+        end for
+        part: u64 = u64(offset % 64)
+        if part > 0 and whole < lenof digits then
+            yes = digits[whole] & ((u64(1) << part) - 1) <> 0
+        end if
+    end set_below
+
+    --  The bit pattern of the float of `format` nearest the integer
+    --  `digits` times 2^`power`, a little more when `sticky`.
+    nearest_of: (digits: []limbs.limb, sticky: bool, power: i64, format: target_value)
+                -> (pattern: u64) =
+        count: usize = limbs.significant(digits)
+        pattern = 0
+        return when count == 0
+        length: usize = 64 * count - usize(bits.leading_zeros(digits[count - 1]))
+        if length <= 64 then
+            top: u64 = bits_from(digits, 0) << u64(64 - length)
+            pattern = nearest(top, sticky, power - i64(64 - length), format)
+        else
+            offset: usize = length - 64
+            below: bool = sticky or set_below(digits, offset)
+            pattern = nearest(bits_from(digits, offset), below, power + i64(offset),
+                              format)
+        end if
+    end nearest_of
+
+    --  Multiply the `length` limbs of `number` by `factor` in place and say
+    --  how many it then has.
+    times_limb: (number: []mut limbs.limb, length: usize, factor: limbs.limb) -> (count: usize) =
+        high: limbs.limb = limbs.multiply_limb(number[0..<length], number[0..<length], factor)
+        count = length
+        if high <> 0 then
+            number[length] = high
+            inc count
+        end if
+    end times_limb
+
+    --  5^`power` times the `length` limbs of `number`, in place, and how many
+    --  limbs it then has.
+    times_five: (number: []mut limbs.limb, length: usize, power: i64) -> (count: usize) =
+        count = length
+        mut left: i64 = power
+        while left > 0 do
+            step: i64 = if left >= 13 then 13 else left end if
+            count = times_limb(number, count, limbs.limb(five_factors[usize(step)]))
+            left -= step
+        end while
+    end times_five
+
+    --  Move the `length` limbs of `number` up by `shift` bits in place and
+    --  give how many limbs it then has, without high zero limbs.
+    moved_up: (number: []mut limbs.limb, length: usize, shift: i64) -> (count: usize) =
+        whole: usize = usize(shift) / 64
+        if whole > 0 then
+            mut at: usize = length
+            while at > 0 do
+                dec at
+                number[at + whole] = number[at]
+                number[at] = 0
+            end while
+        end if
+        wide: usize = length + whole + 1
+        number[wide - 1] = 0
+        out: limbs.limb = limbs.shift_left(number[0..<wide], number[0..<wide],
+                                           u32(shift % 64))
+        _ = out
+        count = limbs.significant(number[0..<wide])
+    end moved_up
+
+    --  The float bits nearest a scan's value, by exact arithmetic in the
+    --  caller's limbs: `number` and `divisor` each long enough for the kept
+    --  digits or the power of five moved up past the other, `remainder` as
+    --  `divisor`, `quotient` four limbs and `scratch` both lengths and one
+    --  more.
+    exactly: (source: []u8, found: scan_value, format: target_value,
+              number: []mut limbs.limb, divisor: []mut limbs.limb, quotient: []mut limbs.limb,
+              remainder: []mut limbs.limb, scratch: []mut limbs.limb) -> (pattern: u64) =
+        taken: usize = if found.count > format.kept then format.kept
+                       else found.count end if
+        --  The digits dropped end in one that is not zero.
+        mut sticky: bool = taken < found.count
+        limbs.clear(number)
+        mut length: usize = 1
+        mut index: usize = 0
+        while index < taken do
+            chunk: usize = if taken - index >= 19 then 19 else taken - index end if
+            value: u64 = digits_value(source, found, index, chunk)
+            mut scale: limbs.limb = 1
+            for step in usize(0)..<chunk do
+                _ = step
+                scale *= 10
+            end for
+            length = times_limb(number, length, scale)
+            carry: limbs.limb = limbs.add_limb(number[0..<length], number[0..<length],
+                                               value)
+            if carry <> 0 then
+                number[length] = carry
+                inc length
+            end if
+            index += chunk
+        end while
+        --  The value is the integer of the digits kept times 10^`scale`.
+        scale: i64 = found.place - i64(taken)
+        if scale >= 0 then
+            length = times_five(number, length, scale)
+            pattern = nearest_of(number[0..<length], sticky, scale, format)
+            return
+        end if
+        limbs.clear(divisor)
+        divisor[0] = 1
+        size: usize = times_five(divisor, 1, 0 - scale)
+        numerator: usize = limbs.significant(number[0..<length])
+        number_bits: i64 = i64(64 * numerator
+                               - usize(bits.leading_zeros(number[numerator - 1])))
+        divisor_bits: i64 = i64(64 * size
+                                - usize(bits.leading_zeros(divisor[size - 1])))
+        --  The quotient is to have 65 or 66 pattern: a numerator too short is
+        --  moved up, and a divisor too short for a long one is, which keeps the
+        --  quotient four limbs long whatever the digits.
+        shift: i64 = divisor_bits - number_bits + 66
+        wide: usize = moved_up(number, numerator, if shift > 0 then shift else 0 end if)
+        across: usize = moved_up(divisor, size, if shift < 0 then 0 - shift else 0 end if)
+        limbs.divide(quotient, remainder, number[0..<wide], divisor[0..<across],
+                     scratch)
+        count: usize = wide - across + 1
+        if limbs.significant(remainder[0..<across]) <> 0 then sticky = true end if
+        pattern = nearest_of(quotient[0..<count], sticky, scale - shift, format)
+    end exactly
 end if
