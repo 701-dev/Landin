@@ -424,7 +424,11 @@ fixed if compiler.os == windows then
         startup.attributes = usize(addr list)
         mut made: windows.process_information = zeroed
         units: []mut u16 = units_of(line)
-        if windows.create_process(program, addr units[0], 0, 0, 1,
+        --  With no handle to name there is no list, and a process that
+        --  inherits handles without one inherits every inheritable handle
+        --  of its parent's: it inherits none.
+        inherits: i32 = if count > 0 then 1 else 0 end if
+        if windows.create_process(program, addr units[0], 0, 0, inherits,
                                   windows.unicode_environment
                                   | windows.extended_startup,
                                   variables.address, entered, addr startup,

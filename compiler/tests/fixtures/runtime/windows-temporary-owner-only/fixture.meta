@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D5699 on Windows a make_temporary file is its owner's alone: its access list is protected from the directory's inheritable entries and holds one entry, every access for OWNER RIGHTS
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030, 1660
+targets: windows-x86-64, windows-arm64

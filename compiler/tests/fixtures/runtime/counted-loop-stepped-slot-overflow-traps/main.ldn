@@ -1,0 +1,25 @@
+--  D5577: `count` steps with the counter from two below the largest
+--  usize, which `0 -% 3` makes at any target's width, so its checked step
+--  traps in the third iteration.  The vector copy steps it by a vector
+--  with a wrapping sum, so a guard shows that the slot plus the
+--  iterations the copy runs does not wrap; here it would, and the scalar
+--  loop runs and traps as it always did.
+
+mut source_bytes: [64]u8 = zeroed
+mut into_bytes: [64]u8 = zeroed
+mut start: usize = 0
+
+counted: (into: []mut u8, source: []u8, from_count: usize) -> (last: usize) =
+    mut count: usize = from_count
+    for i in usize(0)..<lenof into do
+        into[i] = source[i]
+        count += 1
+    end for
+    last = count
+end counted
+
+public main: () -> (code: i32) =
+    start = start -% 3
+    last := counted(into_bytes, source_bytes, start)
+    code = i32(last % 100)
+end main

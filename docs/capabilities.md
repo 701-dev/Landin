@@ -863,7 +863,8 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 - **Pointers and slices** get local origin, borrow, `escaping`,
   `escaping into` (D445), `from` and consume checks. A view no name holds
   is in use until what took it is done, a `for` loop's source and a view
-  passed as an argument among them (D1084). A result `from held p` is what
+  passed as an argument among them (D1084), whether given by value or lent
+  `inout` or `sink`, and an `any` call's receiver too (D5658). A result `from held p` is what
   `p` holds, read out of an element, and lends no view of `p`; the
   library's `get`, `last`, `pop` and `next_entry` say so, and its inserts
   keep what they are given `escaping into` the container (D1369). A view
@@ -1811,10 +1812,11 @@ over `core/text`, whose `utf8` they read and write.
   routine's text, emitted once with every value in a home, does not write
   over their intervals, checking its second emission against the plan; RV32
   holds eight-byte values in register pairs (D1503), and RV64 floats in the
-  float registers the convention does not preserve (D3696). RV32 then folds
-  a scratch address into its access, forwards a reloaded home from the
-  register it was stored from, drops stores no load reads, reaches a home
-  from sp where the compressed forms take it (D4660), and lets the linker
+  float registers the convention does not preserve (D3696). Both then fold
+  a scratch address into its access, forward a reloaded home from the
+  register it was stored from, RV64 a word through `sext.w` where that
+  register may be wider (D5417), drop stores no load reads and reach a home
+  from sp where the compressed forms take it (D4660); RV32 lets the linker
   relax its calls and addresses (D4661). Cortex-M does the same
   over r4-r7, r3 and r1 at every level, eight-byte values keeping their
   homes (D1567), with r12, r8 and r10 at the Thumb-2 levels' speed (D1772)
@@ -1925,7 +1927,7 @@ Add `--target=darwin-arm64` for native macOS output, then open
   an editor starts as its debug adapter. It debugs Linux programs over
   GDB/MI. For macOS, FreeBSD and Windows programs it starts and relays
   `lldb-dap`, LLVM's own adapter; for a Windows program `lldb-dap.exe`,
-  which refine started in WSL reaches on Windows' search path (D2292) and speaks to over a loopback connection (D2351). It launches a program or attaches to a debugger
+  which refine started in WSL reaches on Windows' search path (D2292) and speaks to through a PowerShell relay that takes one connection, its own (D5679). It launches a program or attaches to a debugger
   stub. It shows the library's files from the installed library. With
   `--panic-map`, it shows a stop in `panic_handler` as an exception at the
   source line of its site (D1523-D1527). The gate scripts a session over

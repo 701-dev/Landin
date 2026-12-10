@@ -37,6 +37,18 @@ package Landin.Adapter.Sessions is
 
    --  Serve one editor.  Status is 0 when the editor disconnected or its
    --  input ended between messages, 1 when its framing could not be read.
+   --  The relay a Windows program's lldb-dap.exe is reached through from
+   --  WSL (D5679), a Windows PowerShell script: it starts the adapter
+   --  named by the variable LANDIN_DAP_ADAPTER on pipes of its own, reads
+   --  a token line, names a loopback port it listens on, accepts one
+   --  connection there and stops listening, and relays the connection to
+   --  the adapter once its first line is the token.
+   function Windows_Relay return String;
+
+   --  Script as `powershell.exe -EncodedCommand` takes it: its UTF-16LE
+   --  bytes in Base64.  Script is ASCII.
+   function Encoded_Command (Script : String) return String;
+
    procedure Serve
      (Client   : in out Landin.Platform.Channel'Class;
       Debugger : aliased in out Landin.Platform.Debugger_Session'Class;

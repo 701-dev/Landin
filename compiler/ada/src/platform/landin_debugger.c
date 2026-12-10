@@ -11,13 +11,17 @@
    write fail with EPIPE, which the adapter reports, rather than ending
    refine-dap.  Nothing here reads a file or reaches a target fact.
 
-   When asked to connect, the debugger is spoken to over a loopback TCP
-   connection instead of its standard streams, which are /dev/null: it is
-   started listening on a port free a moment before, and the session's
-   input and output are the connection's two ends.  LLVM's lldb-dap.exe,
-   run from WSL, deadlocks on standard streams WSL gives it, a read
-   pending on one holding a write on the other, in about half of all
-   sessions; over a socket it does not (D2351). */
+   When asked to go through a relay, the program started is one that
+   stands between refine-dap and the debugger (D5679): it reads a token
+   line on its standard input, answers with a loopback TCP port on its
+   standard output, accepts one connection there, no more, and relays
+   only a connection whose first line is the token.  The session's input
+   and output are then that connection's two ends, and the relay's
+   standard streams are closed.  LLVM's lldb-dap.exe, run from WSL,
+   deadlocks on standard streams WSL gives it, a read pending on one
+   holding a write on the other, in about half of all sessions (D2351),
+   and its own listener takes any local process's connection: the relay
+   gives it pipes of Windows' own instead. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>
@@ -44,7 +48,7 @@ enum { LANDIN_DEBUGGER_ABOVE = 10 };
 #define LANDIN_DEBUGGER_LOOPBACK 0x7f000001UL
 
 int landin_debugger_start(char *const args[], char *const settings[],
-                          int pipes, int own_group, int over_socket,
+                          int pipes, int own_group, int through_relay,
                           int *child, int descriptors[4]);
 int landin_debugger_wait(const int descriptors[4], int milliseconds,
                          int ready[5]);
@@ -87,46 +91,102 @@ static int landin_debugger_same_name(const char *entry, const char *setting)
     return strncmp(entry, setting, length) == 0 && entry[length] == '=';
 }
 
-/* A loopback port nothing listens on now, in host order; 0 when the host
-   refuses. */
-static int landin_debugger_free_port(void)
+/* TOKEN, 64 hexadecimal digits of 32 random bytes and a line feed; 0,
+   or an errno. */
+static int landin_debugger_token(char token[66])
 {
-    struct sockaddr_in address;
-    socklen_t length = sizeof address;
-    int port = 0, probe = socket(AF_INET, SOCK_STREAM, 0);
-    if (probe < 0)
-        return 0;
-    memset(&address, 0, sizeof address);
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(LANDIN_DEBUGGER_LOOPBACK);
-    if (bind(probe, (struct sockaddr *)&address, sizeof address) == 0
-        && getsockname(probe, (struct sockaddr *)&address, &length) == 0)
-        port = ntohs(address.sin_port);
-    close(probe);
-    return port;
+    static const char digits[] = "0123456789abcdef";
+    unsigned char bytes[32];
+    size_t got = 0, index;
+    int source = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (source < 0)
+        return errno != 0 ? errno : EIO;
+    while (got < sizeof bytes) {
+        ssize_t read_now = read(source, bytes + got, sizeof bytes - got);
+        if (read_now < 0 && errno == EINTR)
+            continue;
+        if (read_now <= 0) {
+            close(source);
+            return EIO;
+        }
+        got += (size_t)read_now;
+    }
+    close(source);
+    for (index = 0; index < sizeof bytes; index++) {
+        token[2 * index] = digits[bytes[index] >> 4];
+        token[2 * index + 1] = digits[bytes[index] & 15];
+    }
+    token[64] = '\n';
+    token[65] = '\0';
+    return 0;
 }
 
-/* A connection to PORT on the loopback address, tried every 50 ms for up
-   to 20 s while the debugger starts listening; -1 when none was made. */
-static int landin_debugger_connect(int port)
+/* The port the relay names on DESCRIPTOR, one line of decimal digits,
+   read within 20 s; 0 when none came. */
+static int landin_debugger_relay_port(int descriptor)
+{
+    char line[16];
+    size_t length = 0;
+    long port = 0;
+    struct timespec start, now;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        struct pollfd watched;
+        long left;
+        ssize_t got;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        left = 20000 - ((now.tv_sec - start.tv_sec) * 1000
+                        + (now.tv_nsec - start.tv_nsec) / 1000000);
+        if (left <= 0)
+            return 0;
+        watched.fd = descriptor;
+        watched.events = POLLIN;
+        watched.revents = 0;
+        if (poll(&watched, 1, (int)left) < 0) {
+            if (errno == EINTR)
+                continue;
+            return 0;
+        }
+        if (watched.revents == 0)
+            continue;
+        got = read(descriptor, line + length, 1);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got <= 0)
+            return 0;
+        if (line[length] == '\r')
+            continue;
+        if (line[length] == '\n')
+            break;
+        if (line[length] < '0' || line[length] > '9'
+            || ++length == sizeof line)
+            return 0;
+    }
+    if (length == 0)
+        return 0;
+    line[length] = '\0';
+    port = strtol(line, NULL, 10);
+    return port > 0 && port < 65536 ? (int)port : 0;
+}
+
+/* A connection to PORT on the loopback address that has said TOKEN; -1
+   when none was made. */
+static int landin_debugger_connect(int port, const char *token)
 {
     struct sockaddr_in address;
-    struct timespec pause = {0, 50000000};
-    int tries;
+    int made = socket(AF_INET, SOCK_STREAM, 0);
+    if (made < 0)
+        return -1;
     memset(&address, 0, sizeof address);
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(LANDIN_DEBUGGER_LOOPBACK);
     address.sin_port = htons((unsigned short)port);
-    for (tries = 0; tries < 400; tries++) {
-        int made = socket(AF_INET, SOCK_STREAM, 0);
-        if (made < 0)
-            return -1;
-        if (connect(made, (struct sockaddr *)&address, sizeof address) == 0)
-            return landin_debugger_lift(made);
+    if (connect(made, (struct sockaddr *)&address, sizeof address) != 0
+        || landin_debugger_write(made, token, (long)strlen(token)) != 0) {
         close(made);
-        nanosleep(&pause, NULL);
+        return -1;
     }
-    return -1;
+    return landin_debugger_lift(made);
 }
 
 /* Start ARGS[0], found on PATH when it has no slash, with ARGS, in this
@@ -134,17 +194,14 @@ static int landin_debugger_connect(int port)
    inherited one, in a process group of its own when OWN_GROUP.
    DESCRIPTORS receives the write end of its standard
    input, the read end of its standard output and, when PIPES, the read
-   ends of the pipes it holds as 3 and 4; else -1.  When OVER_SOCKET, ARGS
-   gain `--connection listen://127.0.0.1:PORT` and the first two are the
-   connection's ends instead.  0, or an errno. */
+   ends of the pipes it holds as 3 and 4; else -1.  When THROUGH_RELAY,
+   ARGS[0] is a relay as above, and the first two are the connection's
+   ends instead.  0, or an errno. */
 int landin_debugger_start(char *const args[], char *const settings[],
-                          int pipes, int own_group, int over_socket,
+                          int pipes, int own_group, int through_relay,
                           int *child, int descriptors[4])
 {
-    char listen[48];
-    char **words = NULL;
-    size_t length = 0;
-    int port = 0;
+    char token[66];
     int input[2] = {-1, -1}, output[2] = {-1, -1};
     int program[2] = {-1, -1}, errors[2] = {-1, -1};
     posix_spawn_file_actions_t actions;
@@ -175,22 +232,13 @@ int landin_debugger_start(char *const args[], char *const settings[],
         environment[count++] = settings[other];
     environment[count] = NULL;
 
-    if (over_socket) {
-        port = landin_debugger_free_port();
-        while (args[length] != NULL) length++;
-        words = calloc(length + 3, sizeof *words);
-        if (port == 0 || words == NULL) {
-            error = port == 0 ? (errno != 0 ? errno : EADDRNOTAVAIL) : ENOMEM;
+    if (through_relay) {
+        error = landin_debugger_token(token);
+        if (error != 0)
             goto failed;
-        }
-        snprintf(listen, sizeof listen, "listen://127.0.0.1:%d", port);
-        memcpy(words, args, length * sizeof *words);
-        words[length] = "--connection";
-        words[length + 1] = listen;
-        words[length + 2] = NULL;
     }
-    if ((!over_socket && (landin_debugger_pipe(input) != 0
-                      || landin_debugger_pipe(output) != 0))
+    if (landin_debugger_pipe(input) != 0
+        || landin_debugger_pipe(output) != 0
         || (pipes && (landin_debugger_pipe(program) != 0
                       || landin_debugger_pipe(errors) != 0))) {
         error = errno != 0 ? errno : EMFILE;
@@ -218,15 +266,9 @@ int landin_debugger_start(char *const args[], char *const settings[],
         error = posix_spawnattr_setflags
             (&attributes, POSIX_SPAWN_SETSIGDEF
                           | (own_group ? POSIX_SPAWN_SETPGROUP : 0));
-    if (error == 0 && over_socket)
-        error = posix_spawn_file_actions_addopen
-            (&actions, 0, "/dev/null", O_RDONLY, 0);
-    if (error == 0 && over_socket)
-        error = posix_spawn_file_actions_addopen
-            (&actions, 1, "/dev/null", O_WRONLY, 0);
-    if (error == 0 && !over_socket)
+    if (error == 0)
         error = posix_spawn_file_actions_adddup2(&actions, input[0], 0);
-    if (error == 0 && !over_socket)
+    if (error == 0)
         error = posix_spawn_file_actions_adddup2(&actions, output[1], 1);
     if (error == 0 && pipes)
         error = posix_spawn_file_actions_adddup2(&actions, program[1], 3);
@@ -234,27 +276,36 @@ int landin_debugger_start(char *const args[], char *const settings[],
         error = posix_spawn_file_actions_adddup2(&actions, errors[1], 4);
     if (error == 0)
         error = posix_spawnp(&pid, args[0], &actions, &attributes,
-                             over_socket ? words : args, environment);
+                             args, environment);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     if (error != 0)
         goto failed;
     free(environment);
-    free(words);
+    close(input[0]);
+    close(output[1]);
     if (pipes) {
         close(program[1]);
         close(errors[1]);
     }
     *child = (int)pid;
-    if (over_socket) {
-        input[1] = landin_debugger_connect(port);
-        output[0] = input[1] < 0 ? -1 : fcntl(input[1], F_DUPFD_CLOEXEC,
-                                                LANDIN_DEBUGGER_ABOVE);
-        if (output[0] < 0) {
-            /* No connection: the debugger is ended, as a session that
-               fails to start leaves nothing running. */
+    if (through_relay) {
+        /* The token to the relay, its port back, and a connection that
+           says the token: anything else ends the relay, as a session
+           that fails to start leaves nothing running. */
+        int port = landin_debugger_write(input[1], token, 65) == 0
+            ? landin_debugger_relay_port(output[0]) : 0;
+        int connection = port == 0 ? -1
+            : landin_debugger_connect(port, token);
+        int joined = connection < 0 ? -1
+            : fcntl(connection, F_DUPFD_CLOEXEC, LANDIN_DEBUGGER_ABOVE);
+        close(input[1]);
+        close(output[0]);
+        input[1] = connection;
+        output[0] = joined;
+        if (joined < 0) {
             int status;
-            if (input[1] >= 0) close(input[1]);
+            if (connection >= 0) close(connection);
             kill(pid, SIGKILL);
             waitpid(pid, &status, 0);
             *child = 0;
@@ -264,9 +315,6 @@ int landin_debugger_start(char *const args[], char *const settings[],
             }
             return ECONNREFUSED;
         }
-    } else {
-        close(input[0]);
-        close(output[1]);
     }
     descriptors[0] = input[1];
     descriptors[1] = output[0];
@@ -276,7 +324,6 @@ int landin_debugger_start(char *const args[], char *const settings[],
 
 failed:
     free(environment);
-    free(words);
     {
         int *all[4] = {input, output, program, errors};
         for (index = 0; index < 4; index++) {

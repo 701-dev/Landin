@@ -1,0 +1,547 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (870de5e1)",
+ "built_from": {
+  "revision": "870de5e1f535538688f5bf550b69b60d65419514",
+  "source_digest": "0cc429253515e328b5b9c2bb33d3ee5ce67e0d9a96543fb221390aa4d2eef41c",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 237428,
+    "text": 232276
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.308695,
+      "setup": 0.002917,
+      "per_rep": 0.01054407465412153,
+      "result": "13416508889607942412"
+     },
+     "reference_run": {
+      "seconds": 0.036752,
+      "setup": 0.002516,
+      "per_rep": 0.001180558379113289,
+      "result": "13416508889607942412"
+     },
+     "agree": true,
+     "ratio": 8.9314
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 59,
+     "landin": {
+      "seconds": 0.310266,
+      "setup": 0.034972,
+      "per_rep": 0.0046659859150877,
+      "result": "4657238657294601524"
+     },
+     "reference_run": {
+      "seconds": 0.059266,
+      "setup": 0.005518,
+      "per_rep": 0.000910987474726734,
+      "result": "4657238657294601524"
+     },
+     "agree": true,
+     "ratio": 5.1219
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.331711,
+      "setup": 0.002197,
+      "per_rep": 0.03661267788912584,
+      "result": "5540678116244506289"
+     },
+     "reference_run": {
+      "seconds": 0.028903,
+      "setup": 0.002721,
+      "per_rep": 0.002909123111749068,
+      "result": "5540678116244506289"
+     },
+     "agree": true,
+     "ratio": 12.5855
+    },
+    "map-count-bytes": {
+     "module": "core/map",
+     "stated": "100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map",
+     "reference": "klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings",
+     "reps": 18,
+     "landin": {
+      "seconds": 0.314091,
+      "setup": 0.005116,
+      "per_rep": 0.01716528366604406,
+      "result": "13016868395145411821"
+     },
+     "reference_run": {
+      "seconds": 0.128301,
+      "setup": 0.00286,
+      "per_rep": 0.006968985001246135,
+      "result": "13016868395145411821"
+     },
+     "agree": true,
+     "ratio": 2.4631
+    },
+    "cmp-hash-bytes": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB)",
+     "reference": "SipHash reference C implementation, cROUNDS 1, dROUNDS 3",
+     "reps": 120,
+     "landin": {
+      "seconds": 0.33632,
+      "setup": 0.030783,
+      "per_rep": 0.002546143666404532,
+      "result": "11935131347561099589"
+     },
+     "reference_run": {
+      "seconds": 0.111759,
+      "setup": 0.004485,
+      "per_rep": 0.0008939478332952907,
+      "result": "11935131347561099589"
+     },
+     "agree": true,
+     "ratio": 2.8482
+    },
+    "cmp-hash-word": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 1,000,000 u64 words",
+     "reference": "SipHash reference C implementation of the word's 8 little-endian bytes",
+     "reps": 41,
+     "landin": {
+      "seconds": 0.321927,
+      "setup": 0.011059,
+      "per_rep": 0.0075821670492054755,
+      "result": "15093655505976939154"
+     },
+     "reference_run": {
+      "seconds": 0.49244,
+      "setup": 0.007082,
+      "per_rep": 0.011837989048572348,
+      "result": "15093655505976939154"
+     },
+     "agree": true,
+     "ratio": 0.6405
+    },
+    "sort-u64": {
+     "module": "core/sort",
+     "stated": "100,000 u64, a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 49,
+     "landin": {
+      "seconds": 0.314432,
+      "setup": 0.003076,
+      "per_rep": 0.006354210285317837,
+      "result": "3145460496862444028"
+     },
+     "reference_run": {
+      "seconds": 0.158616,
+      "setup": 0.002499,
+      "per_rep": 0.0031860615299035776,
+      "result": "3145460496862444028"
+     },
+     "agree": true,
+     "ratio": 1.9944
+    },
+    "sort-f64": {
+     "module": "core/sort",
+     "stated": "100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.316441,
+      "setup": 0.004059,
+      "per_rep": 0.012014722998943538,
+      "result": "10894252224405213477"
+     },
+     "reference_run": {
+      "seconds": 0.112248,
+      "setup": 0.002781,
+      "per_rep": 0.004210262461968411,
+      "result": "10894252224405213477"
+     },
+     "agree": true,
+     "ratio": 2.8537
+    },
+    "sort-by-record": {
+     "module": "core/sort",
+     "stated": "100,000 records of a u32 key and index, ordered by a comparison passed by value",
+     "reference": "C qsort with a comparison function",
+     "reps": 22,
+     "landin": {
+      "seconds": 0.313631,
+      "setup": 0.00376,
+      "per_rep": 0.014085021953426556,
+      "result": "8986885356877597849"
+     },
+     "reference_run": {
+      "seconds": 0.127136,
+      "setup": 0.003039,
+      "per_rep": 0.005640747090431184,
+      "result": "8986885356877597849"
+     },
+     "agree": true,
+     "ratio": 2.497
+    },
+    "vec-push-u64": {
+     "module": "core/vec",
+     "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+     "reference": "C++ std::vector push_back without reserve",
+     "reps": 37,
+     "landin": {
+      "seconds": 0.31847,
+      "setup": 0.001744,
+      "per_rep": 0.008560150297755073,
+      "result": "7750790656957014806"
+     },
+     "reference_run": {
+      "seconds": 0.191895,
+      "setup": 0.002243,
+      "per_rep": 0.005125732162677859,
+      "result": "7750790656957014806"
+     },
+     "agree": true,
+     "ratio": 1.67
+    },
+    "vec-append-bytes": {
+     "module": "core/vec",
+     "stated": "65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB)",
+     "reference": "C++ std::vector<uint8_t>::insert at the end",
+     "reps": 174,
+     "landin": {
+      "seconds": 0.306108,
+      "setup": 0.001606,
+      "per_rep": 0.0017500107299373217,
+      "result": "8237860420745195261"
+     },
+     "reference_run": {
+      "seconds": 0.326692,
+      "setup": 0.00196,
+      "per_rep": 0.001866276494204602,
+      "result": "8237860420745195261"
+     },
+     "agree": true,
+     "ratio": 0.9377
+    },
+    "tree-build": {
+     "module": "core/tree",
+     "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+     "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+     "reps": 84,
+     "landin": {
+      "seconds": 0.293835,
+      "setup": 0.001825,
+      "per_rep": 0.0034763066308057334,
+      "result": "11660098966785491925"
+     },
+     "reference_run": {
+      "seconds": 0.175591,
+      "setup": 0.002097,
+      "per_rep": 0.002065402487850016,
+      "result": "11660098966785491925"
+     },
+     "agree": true,
+     "ratio": 1.6831
+    },
+    "bits-ones-u64": {
+     "module": "core/bits",
+     "stated": "set bits of 1,000,000 u64",
+     "reference": "__builtin_popcountll at -march=native",
+     "reps": 99,
+     "landin": {
+      "seconds": 0.323072,
+      "setup": 0.011707,
+      "per_rep": 0.003145097727555725,
+      "result": "4802066141428345230"
+     },
+     "reference_run": {
+      "seconds": 0.062383,
+      "setup": 0.006479,
+      "per_rep": 0.0005646886767330344,
+      "result": "4802066141428345230"
+     },
+     "agree": true,
+     "ratio": 5.5696
+    },
+    "bits-multiply-wide-u64": {
+     "module": "core/bits",
+     "stated": "1,000,000 128-bit products of u64 pairs",
+     "reference": "unsigned __int128 multiplication",
+     "reps": 58,
+     "landin": {
+      "seconds": 0.319657,
+      "setup": 0.011648,
+      "per_rep": 0.005310499172553356,
+      "result": "2853423568461724529"
+     },
+     "reference_run": {
+      "seconds": 0.033183,
+      "setup": 0.006512,
+      "per_rep": 0.0004598429483754946,
+      "result": "2853423568461724529"
+     },
+     "agree": true,
+     "ratio": 11.5485
+    },
+    "bits-uleb128": {
+     "module": "core/bits",
+     "stated": "1,000,000 u64 of 1 to 64 bits written as LEB128 and read back",
+     "reference": "none in a library: the plain C LEB128 loops",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.310908,
+      "setup": 0.012588,
+      "per_rep": 0.011473826653225562,
+      "result": "16947865314650960705"
+     },
+     "reference_run": {
+      "seconds": 0.127455,
+      "setup": 0.011414,
+      "per_rep": 0.004463119384196874,
+      "result": "16947865314650960705"
+     },
+     "agree": true,
+     "ratio": 2.5708
+    },
+    "bits-read-u32-big": {
+     "module": "core/bits",
+     "stated": "1,000,000 big-endian u32 read from 4 MiB of bytes",
+     "reference": "memcpy and __builtin_bswap32, as C reads one",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.328535,
+      "setup": 0.029021,
+      "per_rep": 0.0028525092949469883,
+      "result": "12691132454324511189"
+     },
+     "reference_run": {
+      "seconds": 0.034236,
+      "setup": 0.004363,
+      "per_rep": 0.0002845039907177644,
+      "result": "12691132454324511189"
+     },
+     "agree": true,
+     "ratio": 10.0263
+    },
+    "random-next": {
+     "module": "core/random",
+     "stated": "1,000,000 xoshiro256** draws",
+     "reference": "xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is",
+     "reps": 79,
+     "landin": {
+      "seconds": 0.314279,
+      "setup": 0.001616,
+      "per_rep": 0.003957749088368484,
+      "result": "16823451652612826809"
+     },
+     "reference_run": {
+      "seconds": 0.052451,
+      "setup": 0.001798,
+      "per_rep": 0.000641186151703631,
+      "result": "16823451652612826809"
+     },
+     "agree": true,
+     "ratio": 6.1725
+    },
+    "random-shuffle": {
+     "module": "core/random",
+     "stated": "Fisher-Yates shuffle of 1,000,000 u32",
+     "reference": "the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does",
+     "reps": 31,
+     "landin": {
+      "seconds": 0.320351,
+      "setup": 0.009298,
+      "per_rep": 0.010033957838576527,
+      "result": "10185815759331515591"
+     },
+     "reference_run": {
+      "seconds": 0.106758,
+      "setup": 0.002812,
+      "per_rep": 0.0033530896123979363,
+      "result": "10185815759331515591"
+     },
+     "agree": true,
+     "ratio": 2.9925
+    },
+    "random-normal": {
+     "module": "core/random",
+     "stated": "sum of 200,000 normal draws",
+     "reference": "Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it",
+     "reps": 52,
+     "landin": {
+      "seconds": 0.311442,
+      "setup": 0.001429,
+      "per_rep": 0.0059617767306358125,
+      "result": "-236.1361742417372"
+     },
+     "reference_run": {
+      "seconds": 0.09156,
+      "setup": 0.001167,
+      "per_rep": 0.0017383416343363933,
+      "result": "-236.13617424170496"
+     },
+     "agree": true,
+     "ratio": 3.4296
+    },
+    "arena-allocate": {
+     "module": "core/arena",
+     "stated": "1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once",
+     "reference": "none in a library: a plain C bump allocator over one aligned_alloc block",
+     "reps": 46,
+     "landin": {
+      "seconds": 0.223824,
+      "setup": 0.011295,
+      "per_rep": 0.004620196456570462,
+      "result": "6816956434957120385"
+     },
+     "reference_run": {
+      "seconds": 0.080002,
+      "setup": 0.007031,
+      "per_rep": 0.0015863119131055378,
+      "result": "6816956434957120385"
+     },
+     "agree": true,
+     "ratio": 2.9125
+    },
+    "zone-allocate": {
+     "module": "core/zone",
+     "stated": "1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block",
+     "reference": "none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.162171,
+      "setup": 0.011117,
+      "per_rep": 0.009440847061341628,
+      "result": "16741550316709971877"
+     },
+     "reference_run": {
+      "seconds": 0.065999,
+      "setup": 0.00751,
+      "per_rep": 0.0036555490605678642,
+      "result": "16741550316709971877"
+     },
+     "agree": true,
+     "ratio": 2.5826
+    },
+    "region-allocate": {
+     "module": "core/region",
+     "stated": "100,000 allocations of 8 to 64 bytes recorded, then all freed",
+     "reference": "glibc malloc for each, the pointers kept in a std::vector and freed at the end",
+     "reps": 93,
+     "landin": {
+      "seconds": 0.282092,
+      "setup": 0.002101,
+      "per_rep": 0.0030106525590908664,
+      "result": "5226917511789028269"
+     },
+     "reference_run": {
+      "seconds": 0.268135,
+      "setup": 0.002432,
+      "per_rep": 0.0028570178603272763,
+      "result": "5226917511789028269"
+     },
+     "agree": true,
+     "ratio": 1.0538
+    },
+    "pool-allocate-free": {
+     "module": "core/pool",
+     "stated": "1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool",
+     "reference": "none in a library: a plain C free list threaded through the free slots",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.350879,
+      "setup": 0.012466,
+      "per_rep": 0.04230164612454246,
+      "result": "14655591357223333990"
+     },
+     "reference_run": {
+      "seconds": 0.028609,
+      "setup": 0.00646,
+      "per_rep": 0.002768590253253933,
+      "result": "14655591357223333990"
+     },
+     "agree": true,
+     "ratio": 15.2791
+    },
+    "heap-allocate-free": {
+     "module": "hosted/heap",
+     "stated": "100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place",
+     "reference": "glibc malloc and free",
+     "reps": 81,
+     "landin": {
+      "seconds": 0.301035,
+      "setup": 0.002741,
+      "per_rep": 0.0036826345679367442,
+      "result": "18202541453292206185"
+     },
+     "reference_run": {
+      "seconds": 0.083491,
+      "setup": 0.00209,
+      "per_rep": 0.0010049556544407007,
+      "result": "18202541453292206185"
+     },
+     "agree": true,
+     "ratio": 3.6645
+    },
+    "cache-clean-cacheless": {
+     "module": "core/cache",
+     "stated": "100,000 cleans of a 64 KiB range of 64-byte lines",
+     "reference": "none: C has no portable cache maintenance; the operation is core/cache's range check and barrier",
+     "reps": 780,
+     "landin": {
+      "seconds": 0.306457,
+      "setup": 0.001455,
+      "per_rep": 0.0003910283269271111,
+      "result": "10492288890095565893"
+     },
+     "reference_run": null,
+     "agree": null,
+     "ratio": null
+    },
+    "map-lookup-bytes": {
+     "module": "core/map",
+     "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+     "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+     "reps": 30,
+     "landin": {
+      "seconds": 0.31836,
+      "setup": 0.051421,
+      "per_rep": 0.008897966499595593,
+      "result": "16748494774116789089"
+     },
+     "reference_run": {
+      "seconds": 0.132208,
+      "setup": 0.009996,
+      "per_rep": 0.004073740066572403,
+      "result": "16748494774116789089"
+     },
+     "agree": true,
+     "ratio": 2.1842
+    }
+   }
+  }
+ }
+}

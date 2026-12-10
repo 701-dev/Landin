@@ -74,6 +74,18 @@ public main: () -> (code: i32) =
     return when not found_at("aaaaaab", "aaab", 3)
       or not found_at("abaababab\u{2192}", "ababa", 3)
       or not absent("abaabaab", "ababa")
+    --  A start whose last sought byte is none of the sought text's is
+    --  passed over whole: matches just past such starts, at the end, after
+    --  a partial match the passing over must not cross, and by a periodic
+    --  sought text; and one sought byte, found by the byte search.
+    return when not found_at("xyzxyzabcd", "abcd", 6)
+      or not found_at("zzzzzzzab", "ab", 7)
+      or not found_at("abxab", "xab", 2)
+      or not found_at("bababcbababab", "ababab", 7)
+      or not found_at("cbcbcbcbcbca", "cbca", 8)
+      or not absent("qqqqqqqqqqqq", "pq")
+      or not found_at("abc", "c", 2) or not found_at("abc", "a", 0)
+      or not absent("abc", "d")
     code = 4
     --  The empty text is found where the search begins, the end included.
     return when not found_at(source, "", 0) or not found_at("", "", 0)

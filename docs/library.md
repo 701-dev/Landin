@@ -821,9 +821,10 @@ Four more facts about searches:
 - `occurrences` counts as Go's `strings.Count` does: "aaaa" holds "aa"
   twice, and the empty text occurs once more than the source has scalars.
 - The forward searches are the Two-Way search that `contains` uses. It is
-  linear in the two lengths, with no table and no allocation. `find_last`
-  compares each candidate from the right, which a periodic sought text
-  makes slower.
+  linear in the two lengths and allocates nothing: a 32-byte set of the
+  sought bytes on the stack lets it step past a start where no match can
+  begin. `find_last` compares each candidate from the right, which a
+  periodic sought text makes slower.
 
 ### Trimming and taking text apart
 
@@ -2966,7 +2967,8 @@ A reclaiming allocator over fixed-size slots and caller-supplied bookkeeping.
 pool allocates no backing storage of its own. Keep both payload backing
 and metadata alive while allocations exist.
 
-- It reuses the lowest free slot.
+- Its first allocations take slots 0, 1, 2 and on; after a free it
+  reuses the most recently freed slot first.
 - It rejects malformed frees without reclaiming a slot.
 - A zero-byte allocation still occupies one slot.
 - A growth and a resize keep the block in its slot, to any extent the

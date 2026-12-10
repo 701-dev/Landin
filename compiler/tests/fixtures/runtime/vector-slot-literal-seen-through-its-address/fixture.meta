@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: D5579 an array literal's element stores to a vector slot whose address is taken are not joined past a call or an in-line read that sees the slot through the pointer between them, at every objective
+constructs: 0430, 0520, 0590
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

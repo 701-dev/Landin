@@ -403,6 +403,33 @@ the heap for memory a rep. On arm64 the run of all ten gave
 reverse-complement 1.55 times its start's time; nine runs a side of it
 alone gave 0.96 (`benchmarks-runs/2026-12-10-arm64/reverse-complement/`).
 
+## `core/pool`'s free slots as a stack, 2026-12-10
+
+The pool's free indices became a stack in place of a min heap (D5537).
+The `data` part was timed at the tree before it, `53d2bb2818a9`, and at
+the change, `e230ed2f0bb8`, one after the other on one machine of each
+kind: a rented CCX33 (EPYC Milan), core 3, at the default level, and the
+arm64 workstation's Cortex-X925, core 9; release compilers, recorded as
+revisions `da7f0740` and `21dde3b4` on x86-64 and `870de5e1` and `49201919` on arm64. The runs
+are kept under `library-runs/2026-12-10-x86-64/` and
+`2026-12-10-arm64/`, `pool-start-data` and `pool-end-data`.
+
+| | x86-64 | arm64 |
+|---|---|---|
+| `pool-allocate-free`, µs, start and end | 47,141 and 13,905 | 42,302 and 10,487 |
+| as multiples of the C free list | 8.46 and 2.52 | 15.28 and 3.70 |
+| instructions of its million steps, start and end | 776,569,114 and 187,619,793 | 884,207,778 and 179,114,344 |
+
+The instructions are counted by `measure_count.py` under QEMU, x86-64 at
+`x86-64-v3`, as `pool-allocate-free 1` less `pool-allocate-free 0`.
+Every result agreed with its reference's at both ends. On x86-64 the part's other operations took 0.71 to 1.02 of their start's time. On arm64
+the part's other operations took 0.93 to 1.01 of their start's time but
+`map-lookup-bytes`, 1.06, which executes the same 80,294,612 instructions
+at both ends: the pool's smaller code moved the map's after it. The
+firmware image of `library-shared-pool` is 552 to 1,064 bytes smaller on
+the Cortex-M places, 604 to 976 on RV32 and 420 to 468 on Xtensa, at
+every profile the corpus builds.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down, from

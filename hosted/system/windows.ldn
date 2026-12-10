@@ -112,6 +112,17 @@ fixed if compiler.os == windows then
           -> (opened: io.file)
           ! io.already_exists | mem.not_found | io.no_access | io.is_a_directory
           | io.io_failed =
+        opened = try open_secured(self, path, access, disposition, 0)
+    end open
+
+    --  `open`, with `security` the address of the `SECURITY_ATTRIBUTES` a
+    --  file it creates is given, or zero for the directory's inherited
+    --  ones.
+    open_secured: (self: host, path: text.os_string, access: u32,
+                   disposition: u32, security: usize)
+                  -> (opened: io.file)
+                  ! io.already_exists | mem.not_found | io.no_access
+                  | io.is_a_directory | io.io_failed =
         keep_failure(self, 0)
         mut room: windows.path_room = zeroed
         name: ptr u16 = try path_in(self, path, room)
@@ -119,7 +130,7 @@ fixed if compiler.os == windows then
         flags: u32 = if reading then windows.flag_backup_semantics
                      else windows.attribute_normal end if
         made: windows.handle = windows.create_file(name, access,
-                                                   windows.share_all, 0,
+                                                   windows.share_all, security,
                                                    disposition, flags, 0)
         if made == windows.invalid_handle then
             code: u32 = windows.last_error()
@@ -150,7 +161,7 @@ fixed if compiler.os == windows then
             end if
         end if
         opened = file_of(made)
-    end open
+    end open_secured
 
     system_open_read: (self: host, path: text.os_string)
                       -> (opened: io.file)

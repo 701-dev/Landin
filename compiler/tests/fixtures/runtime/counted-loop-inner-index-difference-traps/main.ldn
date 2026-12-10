@@ -1,0 +1,18 @@
+--  D5577: `(i - 1) + 1` indexes the element `i`, which the bounds guards
+--  show in range, but its inner difference traps at `i` = 0.  The vector
+--  copy computes an index sum once a vector and unchecked, so it takes a
+--  checked one only as a checked access's own index; this loop stays
+--  scalar and traps where the scalar loop does, before it writes.
+
+mut cells: [32]u32 = zeroed
+
+fill: (into: []mut u32, value: u32) -> none =
+    for i in usize(0)..<lenof into do
+        into[(i - 1) + 1] = value
+    end for
+end fill
+
+public main: () -> (code: i32) =
+    fill(cells, 7)
+    code = 42
+end main

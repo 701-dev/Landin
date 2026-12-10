@@ -69,7 +69,7 @@ package body Landin.Tests.Dap_Suite is
       Settings : US.Unbounded_String;
       Pipes    : Boolean := False;
       Grouped  : Boolean := False;
-      Socket   : Boolean := False;
+      Relayed  : Boolean := False;
       Stopped  : Boolean := False;
    end record;
 
@@ -80,7 +80,7 @@ package body Landin.Tests.Dap_Suite is
       Program_Pipes : Boolean;
       Failure       : out US.Unbounded_String;
       Own_Group     : Boolean := True;
-      Over_Socket   : Boolean := False);
+      Through_Relay   : Boolean := False);
    overriding function Variable
      (Host : Fake_Debugger; Name : String) return String;
    overriding procedure Wait
@@ -152,13 +152,13 @@ package body Landin.Tests.Dap_Suite is
       Program_Pipes : Boolean;
       Failure       : out US.Unbounded_String;
       Own_Group     : Boolean := True;
-      Over_Socket   : Boolean := False) is
+      Through_Relay   : Boolean := False) is
    begin
       Host.Started := US.To_Unbounded_String (P.Joined (Arguments));
       Host.Settings := US.To_Unbounded_String (P.Joined (Settings));
       Host.Pipes := Program_Pipes;
       Host.Grouped := Own_Group;
-      Host.Socket := Over_Socket;
+      Host.Relayed := Through_Relay;
       Failure := (if Host.Refuse
                   then US.To_Unbounded_String ("no such program")
                   else US.Null_Unbounded_String);
@@ -557,8 +557,8 @@ package body Landin.Tests.Dap_Suite is
             "the program is found in its directory, and keeps the"
             & " caller's shell");
          Landin.Testing.Check
-           (Item, Contains (Sent, "-exec-arguments 'a b' 'it'\''s'"
-                            & " </dev/null >&3 2>&4"),
+           (Item, Contains (Sent, "-interpreter-exec console ""set args"
+                            & " 'a b' 'it'\\''s' </dev/null >&3 2>&4"""),
             "arguments are quoted for the shell, and the output is piped");
          Landin.Testing.Check
            (Item, Contains (Sent, "-break-insert -f"
@@ -813,8 +813,20 @@ package body Landin.Tests.Dap_Suite is
            (Item, not Debugger.Grouped,
             "a Windows program's adapter shares refine dap's process group");
          Landin.Testing.Check
-           (Item, Debugger.Socket,
-            "a Windows program's adapter is spoken to over a connection");
+           (Item, Debugger.Relayed
+            and then US.To_String (Debugger.Started)
+              = "powershell.exe" & LF & "-NoLogo" & LF & "-NoProfile" & LF
+                & "-NonInteractive" & LF & "-EncodedCommand" & LF
+                & Sessions.Encoded_Command (Sessions.Windows_Relay) & LF
+            and then not Contains (US.To_String (Debugger.Started),
+                                   "--connection"),
+            "a Windows program's adapter is reached through the relay, and"
+            & " listens on no port of its own (V3-01)");
+         Landin.Testing.Check
+           (Item, US.To_String (Debugger.Settings)
+              = "LANDIN_DAP_ADAPTER=/x/lldb-dap" & LF
+                & "WSLENV=LANDIN_DAP_ADAPTER" & LF,
+            "the relay is told the adapter in a variable WSL gives it");
          Landin.Testing.Check
            (Item, Contains (Sent, "setBreakpoints {""source"":{""path"":"
                             & """work/main.ldn""}"),
@@ -831,6 +843,82 @@ package body Landin.Tests.Dap_Suite is
             & " a path of Windows' own stays as it is");
       end;
    end A_Windows_Program_Maps_Its_Paths;
+
+   --  The review of 2026-12-10's V3-01: lldb-dap.exe listened on a
+   --  loopback port, probed free and closed before it bound it, that any
+   --  local process could connect to and debug through.
+   procedure Windows_Relay_Takes_One_Connection
+     (Item : in out Landin.Testing.Context);
+   procedure Windows_Relay_Takes_One_Connection
+     (Item : in out Landin.Testing.Context)
+   is
+      Relay : constant String := Sessions.Windows_Relay;
+      function After (Later, Earlier : String) return Boolean is
+        (Ada.Strings.Fixed.Index (Relay, Earlier) > 0
+         and then Ada.Strings.Fixed.Index (Relay, Later)
+           > Ada.Strings.Fixed.Index (Relay, Earlier));
+   begin
+      Landin.Testing.Check_Equal
+        (Item, Sessions.Encoded_Command ("ab"), "YQBiAA==",
+         "a script is encoded as its UTF-16LE bytes in Base64");
+      Landin.Testing.Check_Equal
+        (Item, Sessions.Encoded_Command ("abc"), "YQBiAGMA",
+         "a whole group needs no padding");
+      Landin.Testing.Check
+        (Item, Contains (Relay, "TcpListener ([System.Net.IPAddress]"
+                         & "::Loopback, 0)"),
+         "the relay listens on the loopback address, on a port the host"
+         & " chooses");
+      Landin.Testing.Check
+        (Item, After ("$listener.Stop()", "$listener.AcceptTcpClient()")
+         and then After ("$net.Read(", "$listener.Stop()"),
+         "it stops listening once it has one connection");
+      Landin.Testing.Check
+        (Item, After ("-cne ""$token`n"") { $client.Close();"
+                      & " $adapter.Kill(); exit 4 }", "$net.Read(")
+         and then After ("CopyToAsync", "exit 4 }"),
+         "it relays nothing until the connection has said the token");
+      Landin.Testing.Check
+        (Item, (for all C of Relay => Character'Pos (C) in 10 | 32 .. 126),
+         "the relay is ASCII");
+   end Windows_Relay_Takes_One_Connection;
+
+   procedure A_Line_Feed_Stays_In_Its_Argument
+     (Item : in out Landin.Testing.Context);
+   procedure A_Line_Feed_Stays_In_Its_Argument
+     (Item : in out Landin.Testing.Context)
+   is
+      Files : Fakes.Fake_Filesystem;
+      Debugger : aliased Fake_Debugger;
+      --  The review of 2026-12-10's V3-06: the line feed ended the
+      --  arguments' command and GDB ran the rest as one of its own.
+      Script : constant String :=
+        Request (1, "initialize")
+        & Request (2, "launch", "{""program"":""/work/app"","
+                   & """args"":[""x\nshell touch /tmp/pwned #"",""y\r""]}")
+        & Request (3, "disconnect");
+   begin
+      Fakes.Add_File (Files, "/work/app", ELF_Header);
+      declare
+         Said : constant String := Served (Script, Debugger, Files);
+         Sent : constant String := US.To_String (Debugger.Sent);
+      begin
+         Landin.Testing.Check
+           (Item, not Contains (Sent, LF & "shell")
+            and then not Contains (Sent, "" & ASCII.CR),
+            "no line GDB reads begins inside an argument");
+         Landin.Testing.Check
+           (Item, Contains (Sent, "console ""set args"
+                            & " 'x\nshell touch /tmp/pwned #' 'y\r'"
+                            & " </dev/null >&3 2>&4""" & LF),
+            "the line feed and the carriage return stay in their"
+            & " arguments, escaped in a quoted operand");
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":2,""success"":true,"
+                            & """command"":""launch"""),
+            "the launch goes ahead");
+      end;
+   end A_Line_Feed_Stays_In_Its_Argument;
 
    procedure Attach_Reaches_A_Stub (Item : in out Landin.Testing.Context);
    procedure Attach_Reaches_A_Stub (Item : in out Landin.Testing.Context) is
@@ -954,6 +1042,12 @@ package body Landin.Tests.Dap_Suite is
       Landin.Testing.Register
         (Into, "dap", "a Windows program maps its paths",
          A_Windows_Program_Maps_Its_Paths'Access);
+      Landin.Testing.Register
+        (Into, "dap", "Windows' relay takes one connection",
+         Windows_Relay_Takes_One_Connection'Access);
+      Landin.Testing.Register
+        (Into, "dap", "a line feed stays in its argument",
+         A_Line_Feed_Stays_In_Its_Argument'Access);
       Landin.Testing.Register
         (Into, "dap", "attach reaches a stub", Attach_Reaches_A_Stub'Access);
       Landin.Testing.Register

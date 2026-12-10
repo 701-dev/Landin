@@ -115,6 +115,44 @@ default_mapped: (inout into: text.utf8_builder, bytes: []u8, at: usize,
     try append_mapped(into, scalar, kind)
 end default_mapped
 
+--  Lowercase and folding map ASCII other than I, J, i and j alike in every
+--  language, since only those the Turkish, Azerbaijani and Lithuanian
+--  tailorings change (D5499).  On hosted targets a run of such bytes from
+--  `at` is lowered in a 64-byte buffer and appended whole, and `after` is
+--  where the run ends; firmware maps each scalar alone, the run's code not
+--  fitting RV32's 32 KiB at `none/off`, and `after` is `at`.
+fixed if compiler.os == freestanding then
+    ascii_run: (inout into: text.utf8_builder, bytes: []u8, at: usize)
+               -> (after: usize) ! mem.out_of_memory =
+        _ = into
+        _ = bytes
+        after = at
+    end ascii_run
+else
+    ascii_run: (inout into: text.utf8_builder, bytes: []u8, at: usize)
+               -> (after: usize) ! mem.out_of_memory =
+        mut run: [64]u8 = zeroed
+        mut fill: usize = 0
+        after = at
+        while after < lenof bytes do
+            lead: u8 = bytes[after]
+            folded: u8 = lead | 0x20
+            break when lead >= 0x80 or folded == 0x69 or folded == 0x6a
+            run[fill] = if lead >= 0x41 and lead <= 0x5a then lead + 0x20
+                        else lead end if
+            inc fill
+            inc after
+            if fill == 64 then
+                try put_bytes(into, run[0..<64])
+                fill = 0
+            end if
+        end while
+        if fill > 0 then
+            try put_bytes(into, run[0..<fill])
+        end if
+    end ascii_run
+end if
+
 --  Append each scalar of `source` mapped by kind `kind` by `mapped`, the
 --  final sigma aside, or, when `into` runs out of room, nothing.
 append_each: (inout into: text.utf8_builder, source: utf8, kind: usize,
@@ -122,8 +160,13 @@ append_each: (inout into: text.utf8_builder, source: utf8, kind: usize,
     start: usize = text.utf8_length(into)
     undo text.utf8_truncate(into, start)
     bytes: []u8 = text.bytes(source)
+    simple: bool = kind == lower_kind or kind == fold_kind
     mut at: usize = 0
     while at < lenof bytes do
+        if simple then
+            at = try ascii_run(into, bytes, at)
+            break when at >= lenof bytes
+        end if
         (scalar, after) := decoded(bytes, at)
         if kind == lower_kind and scalar == 0x3a3 and final_sigma(bytes, at)
         then
