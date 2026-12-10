@@ -2321,7 +2321,15 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "public wide_error: (a: f64, b: f64) -> (e: f64) = h := a * b "
         & "e = compiler.fused_multiply_add(a, b, -h) end wide_error "
         & "public narrow_error: (a: f32, b: f32) -> (e: f32) = h := a * b "
-        & "e = compiler.fused_multiply_add(a, b, -h) end narrow_error";
+        & "e = compiler.fused_multiply_add(a, b, -h) end narrow_error "
+        & "public spare_wide: (x: f64, y: f64, z: f64, v: [4]f64) "
+        & "-> (r: f64) = w := v * 2.0 "
+        & "m := compiler.fused_multiply_add(x, y, z) r = m + w[3] "
+        & "end spare_wide "
+        & "public lanes_wide: (x: [2]f64, y: [2]f64, z: [2]f64, "
+        & "v: [4]f64) -> (r: f64) = w := v * 2.0 "
+        & "m := compiler.fused_multiply_add(x, y, z) r = m[1] + w[3] "
+        & "end lanes_wide";
    begin
       Lower (Item, Work, Source);
       for Objective in Opt.Objective loop
@@ -2349,6 +2357,31 @@ package body Landin.Tests.X86_Optimization_Suite is
                   Contains (Bits, HT & "leaq ")
                   and then Contains (Float, HT & "leaq "),
                   "none reads the bits through the address");
+               --  With every operand in memory the multiplicand goes into
+               --  a spare XMM register kept on the stack: its XMM half
+               --  alone where no YMM register holds anything, and the
+               --  whole YMM register in a routine with 32-byte vectors,
+               --  one of which it may hold, as a scalar's spare at size
+               --  did and lost the vector's upper lanes.
+               declare
+                  Wide : constant String := Routine (Text, "spare_wide");
+                  Lanes : constant String := Routine (Text, "lanes_wide");
+               begin
+                  Check_Assembly
+                    (Item, Text,
+                     Contains (Fused, HT & "vmovdqu %xmm1, (%rsp)")
+                     and then Contains (Wide, HT & "subq $32, %rsp")
+                     and then Contains (Wide, HT & "vmovdqu %ymm1, (%rsp)")
+                     and then Contains (Wide, HT & "vmovdqu (%rsp), %ymm1")
+                     and then not Contains (Wide, "%xmm1, (%rsp)")
+                     and then Contains
+                       (Lanes, HT & "vmovdqu %ymm1, (%rsp)")
+                     and then Contains
+                       (Lanes, HT & "vmovdqu (%rsp), %ymm1")
+                     and then not Contains (Lanes, "%xmm1, (%rsp)"),
+                     "a fused multiply-add's spare is kept whole where a "
+                     & "32-byte vector may hold it");
+               end;
             else
                Check_Assembly
                  (Item, Text,
