@@ -40368,6 +40368,56 @@ inherits another thread's pipes.
 
 **Pinned by** `runtime/windows-run-programs`.
 
+### D5698 — A Windows child given no stream handle inherits no handle
+
+**From** D2271.
+
+**The discrepancy:** D2271 names a child's stream handles in the attribute
+list's `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` as the only handles it inherits,
+and asks `CreateProcessW` to inherit. A parent with no standard handles of
+its own, a detached or GUI process, gives a child that inherits its
+streams no handle at all; the list was then left out, and with no list
+Windows hands the child, and the child's children, every inheritable
+handle the parent holds (V5-03 of the review of 2026-12-10).
+
+**Chosen:** `start` asks `CreateProcessW` to inherit handles only when the
+list names one; with none to name, the child inherits nothing.
+
+**The alternative:** a list naming some other handle, a `NUL` device
+opened for the purpose, which gives the child a handle no stream asked for.
+
+**Pinned by** `runtime/windows-spawn-inherits-only-its-streams`, which
+starts a child from a parent with its standard handles put away and then
+with them back, an inheritable event of the parent's beside them.
+
+### D5699 — A Windows temporary file's access list is its owner's alone
+
+**From** D326 and D2270.
+
+**The discrepancy:** D326 makes a temporary file with mode 0600, readable
+and writable by its owner alone, as `io.file_system` promises. Windows has
+no mode: a file `CreateFileW` makes with no security descriptor takes its
+directory's inheritable entries, which outside the user's own profile, in
+a directory under a drive's root among them, let every user read it and
+often change it (V5-02 of the review of 2026-12-10).
+
+**Chosen:** `make_temporary` gives `CreateFileW` a fixed self-relative
+security descriptor whose protected access list holds one entry, every
+access for OWNER RIGHTS, S-1-3-4, the file's owner whoever that is. It
+names no owner or group, so those are the creating token's defaults, the
+user's own or, in an elevated process, the Administrators group's. The
+descriptor is constant bytes in `hosted/system`, so no program links
+`advapi32` for it.
+
+**The alternatives:** the creating user's own SID, read from the process
+token at every call, which grants the user rather than the owner and so
+does not follow a change of owner as 0600 does; and building the
+descriptor at run time from SDDL, `D:P(A;;FA;;;OW)`, which links
+`advapi32` into every hosted Windows program for bytes that never change.
+
+**Pinned by** `runtime/windows-temporary-owner-only`, which reads the
+made file's access list back with `GetFileSecurityW`.
+
 ### D2272 — The blocking provider waits a socket's limit out itself on Windows
 
 **From** D580 and D2270.

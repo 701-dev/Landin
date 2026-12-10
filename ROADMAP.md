@@ -9029,6 +9029,11 @@ Windows host's modules:
   unreadable default only when the option is absent, and traps on a
   `depth` of `usize`'s largest value.
 
+Two of the Windows defects were security defects and are fixed already,
+under Q-1107's answer: a `make_temporary` file is its owner's alone
+(D5699) and a spawn given no stream handles inherits none (D5698), each
+pinned by a Windows fixture that fails before its fix.
+
 The Windows fixes run on the Windows lanes, and a host behaviour the
 review could not settle from the code, a volume root's doubled
 separator among them, is settled by a run there first. Placed here so
