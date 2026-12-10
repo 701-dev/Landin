@@ -9306,7 +9306,7 @@ them. Multiples below are v3, v1 and arm64.
 
 ### R22.101 — `core/big`'s limbs as wide as the target's word
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Planned on Q-976's answer: `core/big`'s limbs become `u64` on the 64-bit
@@ -9361,6 +9361,54 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
 - **Firmware unchanged.** Every `core/big` and float-text fixture's image
   on Cortex-M0, RV32 and Xtensa is the same size as at the item's start.
 - **The rest.** No other workload over its own.
+
+Done: `core/big/limbs` declares `limb`, a `u64` where `compiler.word_size`
+is 64 and a `u32` elsewhere, and every routine, `big.limbs_of`,
+`set_limbs`, `read_decimal` and `read_hex` take it (D5337). The 32-bit
+forms are the start's text at the start's lines, in `fixed if` arms taking
+the blank lines around them, with the 64-bit ones in arms at each file's
+end, so no firmware image moved: an image-size probe over 41 `core/big`,
+float-text and formatting fixtures on Cortex-M0, Thumb-2, RV32 and Xtensa
+at three objectives found every size the start's, and
+`firmware_limits.py` judged every place's image, the one finding a new
+fixture's table, since cut. The thresholds of 64-bit limbs are 40, 150,
+48 and 30 limbs, swept on both machines (D5338); `big.add_product` and
+`big.subtract_product` take a product by one limb in one pass, and the
+pidigits port uses them (D5339, `SR-3433`); x86-64 takes a wrapping
+product's low half from the high product's `mulq` (D5340); a 64-bit
+limb's quotients by one limb take a reciprocal (D5341); Lehmer's steps
+apply both cofactors in one pass (D5342). The word paths of D5100 and
+D5270 are gone. `scripts/big_oracle.py` writes every `big-*` fixture for
+both widths, the 32-bit output as it was, the 64-bit records at odd and
+even lengths on each side of each threshold; its 64-bit records found
+the sign of a two's complement read at bit 31 of a 64-bit limb, fixed.
+Timed against the start on a rented CCX33's EPYC Milan core at
+`x86-64-v3` and `x86-64-v1` and on the Cortex-X925, alternated, the runs
+under `library-runs/2026-12-10-*` and `benchmarks-runs/2026-12-10-*`,
+`library-costs.md` ranked again. Multiples of GMP, v3, v1 and arm64:
+
+- **Reached.** `big-power-modulo` 6.38, 6.61, 6.30 to 3.50, 3.58, 2.78;
+  `big-decimal` 8.00, 8.15, 8.41 to 4.56, 4.56, 4.65 and `big-gcd` 5.03,
+  4.92, 5.43 to 3.85, 3.82, 3.34, both lower than their baselines.
+  Results agree with the oracle at both widths; float text is unchanged.
+- **Missed, measured.** `big-multiply` 8.26, 8.55, 8.33 to 5.55, 5.59,
+  5.12, `big-divide` 7.09, 7.14, 6.65 to 3.95, 3.87, 3.60, power modulo
+  on x86-64 3.50, and pidigits 4.08, 4.11, 3.75 to 3.58, 3.59, 3.85 times
+  C's, against 3. The kernels take 13, 18 and 20 instructions a 64-bit
+  limb on x86-64 and 11, 15 and 15 on arm64, GMP's 3.75 and 4.5 to 6.5:
+  carries by compare and increment where GMP chains the carry flag, a
+  move or two of the carried limb between a loop's blocks, no unrolling;
+  that is the backend's selection and allocation, not the limb's width.
+- **The rest.** The median operation took the start's time at every
+  level. `filter-fir-f64` 1.21 and `pde-grid-diffusion-f64` 1.10 and 1.08
+  on x86-64 have the start's code, placed elsewhere; pidigits at `speed`
+  on arm64 takes 1.025 of the start's time while `none` and `size` take
+  0.88 and 0.95; Q-1037 asks whether they stand. `scaling.sh` held.
+
+Filed: `SR-3442`
+(firmware image size follows check lines, identity conversions, import
+order and module values at `none`) and `SR-3443` (a routine of two results
+is never inlined, silently; `compiler.word_size` not readable in a body).
 
 ### R22.102 — The hosted heap's cost
 
