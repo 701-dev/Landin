@@ -117,7 +117,7 @@ fixed if compiler.word_size <> 64 then
     --- Write `left - right` into `into`'s first `lenof left` limbs, `left`
     --- being at least as long as `right`, and return the borrow out of them, 1
     --- when `right` was the greater and the limbs hold the difference plus
-    --- 2^(32 lenof left).  `into` may be either operand's own slice.
+    --- a limb's base to `lenof left`.  `into` may be either operand's slice.
     public subtract: (into: []mut limb, left: []limb, right: []limb)
                      -> (borrow: limb) =
         panic.require(lenof left >= lenof right and lenof into >= lenof left)
@@ -342,9 +342,8 @@ else
                    + (x & 0xffffffff) * (y >> 32)) >> 32)
     end high_product
 
-    --- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
-    --- limbs and return the carry out of them, 0 or 1.  `into` is at least
-    --- that long, and may be either operand's own slice.
+    --- Write `left + right` into the first `max(lenof left, lenof right)`
+    --- limbs of `into`, which may be either operand, and return the carry.
     public add: (into: []mut limb, left: []limb, right: []limb)
                 -> (carry: limb) =
         long: usize = if lenof left >= lenof right then lenof left
@@ -395,9 +394,9 @@ else
     end add_limb
 
     --- Write `left - right` into `into`'s first `lenof left` limbs, `left`
-    --- being at least as long as `right`, and return the borrow out of them,
-    --- 1 when `right` was the greater and the limbs hold the difference plus
-    --- 2^(64 lenof left).  `into` may be either operand's own slice.
+    --- being at least as long as `right`, and return the borrow out of them, 1
+    --- when `right` was the greater and the limbs hold the difference plus
+    --- a limb's base to `lenof left`.  `into` may be either operand's slice.
     public subtract: (into: []mut limb, left: []limb, right: []limb)
                      -> (borrow: limb) =
         panic.require(lenof left >= lenof right and lenof into >= lenof left)

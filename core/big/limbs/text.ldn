@@ -21,7 +21,7 @@ import core/panic
 nine_digits: u32 = 1000000000
 fixed if compiler.word_size <> 64 then
     --- The most bytes `write_decimal` writes for a number of `count` limbs:
-    --- ten a limb, since a limb has fewer than ten decimal digits, and one for
+    --- as many a limb as a limb's base has decimal digits, and one for
     --- zero.
     public decimal_length: (count: usize) -> (bytes: usize) =
         bytes = 10 * count + 1
@@ -34,7 +34,7 @@ fixed if compiler.word_size <> 64 then
     end hex_length
 
     --- The limbs `big.read_decimal` may write for `count` digits: one for
-    --- every nine, since nine digits are below 2^32, and one more.
+    --- every chunk, the most digits below a limb's base, and one more.
     public decimal_limbs: (count: usize) -> (slots: usize) =
         slots = count / 9 + 1
     end decimal_limbs
@@ -362,8 +362,8 @@ fixed if compiler.word_size == 64 then
     power_fraction: u64 = 0xfc776eda0390b50d
 
     --- The most bytes `write_decimal` writes for a number of `count` limbs:
-    --- twenty a limb, since a limb has fewer than twenty decimal digits,
-    --- and one for zero.
+    --- as many a limb as a limb's base has decimal digits, and one for
+    --- zero.
     public decimal_length: (count: usize) -> (bytes: usize) =
         bytes = 20 * count + 1
     end decimal_length
@@ -375,7 +375,7 @@ fixed if compiler.word_size == 64 then
     end hex_length
 
     --- The limbs `big.read_decimal` may write for `count` digits: one for
-    --- every nineteen, since nineteen digits are below 2^64, and one more.
+    --- every chunk, the most digits below a limb's base, and one more.
     public decimal_limbs: (count: usize) -> (slots: usize) =
         slots = count / 19 + 1
     end decimal_limbs
