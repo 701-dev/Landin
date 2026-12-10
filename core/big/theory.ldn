@@ -213,17 +213,35 @@ else
     --  The cofactors are below 2^32, so each is a limb.
     lehmer_combine: (into: []mut limbs.limb, plus: []limbs.limb, times: u64,
                      minus: []limbs.limb, by: u64) -> none =
-        limbs.clear(into)
-        into[lenof plus] = limbs.multiply_limb(into[0..<lenof plus], plus,
-                                               limbs.limb(times))
-        borrow: limbs.limb = limbs.subtract_multiply_limb(into[0..<lenof minus],
-                                                          minus, limbs.limb(by))
-        if borrow <> 0 then
-            span: usize = lenof minus
-            owed := limbs.subtract_limb(into[span..<lenof into],
-                                        into[span..<lenof into], borrow)
-            _ = owed
-        end if
+        count: usize = lenof into - 1
+        panic.require(lenof into > lenof plus and lenof into > lenof minus)
+        factor: limbs.limb = limbs.limb(times)
+        taken: limbs.limb = limbs.limb(by)
+        mut carried: limbs.limb = 0
+        mut owed: limbs.limb = 0
+        unchecked begin
+            --  One pass of both products (D5342): each limb's two products
+            --  and the high limbs carried into them fit two limbs, so the
+            --  high limb of each and the carries out of its low one go on,
+            --  and the low limbs' difference borrows at most one.
+            for at in usize(0)..<count do
+                item: limbs.limb = if at < lenof plus then plus[at] else 0 end if
+                mut upper: limbs.limb = high_limb(item, factor)
+                low: limbs.limb = item *% factor
+                sum: limbs.limb = low +% carried
+                if sum < low then upper = upper +% 1 end if
+                carried = upper
+                other: limbs.limb = if at < lenof minus then minus[at] else 0 end if
+                mut over: limbs.limb = high_limb(other, taken)
+                under: limbs.limb = other *% taken
+                less: limbs.limb = under +% owed
+                if less < under then over = over +% 1 end if
+                if sum < less then over = over +% 1 end if
+                into[at] = sum -% less
+                owed = over
+            end for
+        end unchecked
+        into[count] = carried -% owed
     end lehmer_combine
 
     --  Lehmer's form of Euclid's algorithm: the steps a pair of numbers'
@@ -300,32 +318,14 @@ else
         replace(into, memory, first)
     end gcd
 
-    --  `into` = `left` times `right`, one of which is a single limb, in one
-    --  pass, as big.ldn's firmware routine.
-    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
-                       memory: provider, left: integer, right: integer)
-                      -> none ! mem.out_of_memory =
-        long_is_left: bool = right.length == 1
-        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
-        count: usize = if long_is_left then left.length else right.length end if
-        negative: bool = left.negative <> right.negative
-        in_place: bool = if long_is_left then shares(into, left)
-                         else shares(into, right) end if
-        try reserve(into, memory, count + 1)
-        --  A resize keeps the limbs, so in place the long operand is `into`'s
-        --  own wherever its block now is.
-        long: []limbs.limb = if in_place then into.limbs[0..<count]
-                             elsif long_is_left then magnitude(left)
-                             else magnitude(right) end if
-        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
-        settle(into, count + 1, negative)
-    end multiply_by_limb
 
     --  Montgomery's helpers, which `power_modulo` takes below on hosted
-    --  targets.  They and the product by one limb above stand in this arm,
-    --  with the greatest common divisor's code, so that the routines every
-    --  target shares below keep the lines they had: a firmware image holds
-    --  each check's line, and its size follows it (D5337).
+    --  targets.  They stand in this arm, with the greatest common
+    --  divisor's code, rather than in `power_modulo`'s own, so that the
+    --  routines every target shares below, `inverse_modulo` and
+    --  `division_power`, keep the lines they had: a firmware image holds
+    --  each check's line as an immediate, and its size follows the line's
+    --  value (D5337).
     --  -1/m modulo a limb's base for an odd limb m, by Newton's iteration,
     --  each step doubling the bits that are right; m itself is right to
     --  three, so five steps make 96.
@@ -628,6 +628,27 @@ else
             try division_power(into, memory, base, exponent, modulus)
         end if
     end power_modulo
+
+    --  `into` = `left` times `right`, one of which is a single limb, in one
+    --  pass, as big.ldn's firmware routine.
+    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
+                       memory: provider, left: integer, right: integer)
+                      -> none ! mem.out_of_memory =
+        long_is_left: bool = right.length == 1
+        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        count: usize = if long_is_left then left.length else right.length end if
+        negative: bool = left.negative <> right.negative
+        in_place: bool = if long_is_left then shares(into, left)
+                         else shares(into, right) end if
+        try reserve(into, memory, count + 1)
+        --  A resize keeps the limbs, so in place the long operand is `into`'s
+        --  own wherever its block now is.
+        long: []limbs.limb = if in_place then into.limbs[0..<count]
+                             elsif long_is_left then magnitude(left)
+                             else magnitude(right) end if
+        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
+        settle(into, count + 1, negative)
+    end multiply_by_limb
 end if
 
 --  The high limb of the product of `x` and `y`, as `limbs` forms it.
