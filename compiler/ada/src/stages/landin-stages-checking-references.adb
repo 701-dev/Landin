@@ -4208,11 +4208,11 @@ package body Landin.Stages.Checking.References is
                              (if Other = Position then Syn.No_Node
                               else Runtime_Argument (Tree, Call, Other));
                         begin
+                           --  D5658: a view lent `inout` or `sink` is read
+                           --  through as one given by value is: the place it
+                           --  lends is its own binding, D149's to answer, but
+                           --  the storage it views is its source's.
                            if Beside /= Syn.No_Node
-                             and then Landin.Checking.Nth_Signature_Parameter
-                               (Types.all, Called, Other).Convention
-                                 not in Syn.Inout_Convention
-                                      | Syn.Sink_Convention
                              and then Is_View (Tree, Beside)
                              and then Views
                                (Known_Fact (Tree, Known, Beside).Value,
@@ -4732,35 +4732,19 @@ package body Landin.Stages.Checking.References is
                        Call_Signature (Tree, Node);
                      Held_Before : constant Ada.Containers.Count_Type :=
                        Unnamed_Views.Length;
-
-                     --  Whether the written argument fills an `inout` or
-                     --  `sink` parameter: it lends its place, and D149 and
-                     --  the call's own lock answer for it.
-                     function Is_Lent (Expression : Syn.Node_Id)
-                       return Boolean;
-
-                     function Is_Lent (Expression : Syn.Node_Id)
-                       return Boolean is
-                     begin
-                        if not Landin.Checking.Holds (Types.all, Called) then
-                           return False;
-                        end if;
-                        for Formal in 1 .. Landin.Checking
-                          .Signature_Parameter_Count (Types.all, Called)
-                        loop
-                           if Landin.Checking.Nth_Signature_Parameter
-                             (Types.all, Called, Formal).Convention
-                               in Syn.Inout_Convention | Syn.Sink_Convention
-                             and then Runtime_Argument (Tree, Node, Formal)
-                               = Expression
-                           then
-                              return True;
-                           end if;
-                        end loop;
-                        return False;
-                     end Is_Lent;
                   begin
                      Known (1) := (Node => Self, Fact => Fact_Of (Tree, Self));
+                     --  D5658: an `any` call's receiver is its first
+                     --  argument, read before the written ones and in use
+                     --  until the call returns.
+                     if Written > 0
+                       and then Falls_Through
+                       and then Self /= Callee
+                       and then Landin.Checking.Type_Of
+                         (Types.all, Tree, Self) = Ty.Any_Value
+                     then
+                        Hold_View (Tree, Self, Known (1).Fact.Value);
+                     end if;
                      for Position in 1 .. Written loop
                         declare
                            Raw : constant Syn.Node_Id :=
@@ -4775,14 +4759,16 @@ package body Landin.Stages.Checking.References is
                            Known (Position + 1) :=
                              (Node => Expression,
                               Fact => Fact_Of (Tree, Expression));
-                           --  D1084: a view given by value is in use until
+                           --  D1084: a view given to a call is in use until
                            --  the call returns, so while the arguments
-                           --  after it are evaluated.
+                           --  after it are evaluated, whether it is given
+                           --  by value or lent `inout` or `sink` (D5658):
+                           --  what is held is the storage it views, not its
+                           --  place.
                            if Position < Written
                              and then Falls_Through
                              and then Count
                                (Known (Position + 1).Fact.Value.Interior) > 0
-                             and then not Is_Lent (Expression)
                            then
                               Hold_View
                                 (Tree, Expression,

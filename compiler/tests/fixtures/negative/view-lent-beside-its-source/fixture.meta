@@ -1,0 +1,8 @@
+class: negative
+summary: D1084 a view lent inout or sink is in use until the call returns, so its source is not passed inout or sink beside it or while it waits
+codes: L0315, L0315, L0315, L0315, L0315
+constructs: 0410, 0570, 0800, 0830, 0900
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+expect: expected.txt
+args: --root=../.. ../tests/fixtures/negative/view-lent-beside-its-source
+status: 1

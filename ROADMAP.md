@@ -8936,14 +8936,13 @@ its element stores and one of D1827's in-place literal, and three in the gate's 
 finish` and `install.sh`; the rest are planned here, one item an area,
 R22.81 to R22.85.
 
-This item takes the backends' and the checker's:
+This item takes the backends' and the checker's. The checker's two, a
+view passed to an `inout` or `sink` formal beside its source and an `any`
+call's receiver left unheld while its arguments are evaluated, which were
+accepted where their by-value forms are L0315 and read a freed block, are
+fixed at once beside the triage, as `Q-1107`'s answer chose (D5658). What
+stays here:
 
-- **Views lent beside their source.** A view passed to an `inout` or
-  `sink` formal is not checked against the same call's other lent
-  arguments nor held while later arguments run, and an `any` call's
-  receiver is not held while its arguments are evaluated: three such
-  programs and the receiver's form are accepted where the by-value forms
-  are L0315, and each run reads a freed block.
 - **Windows' ABI and unwind edges.** A distinct `f32` or `f64` in a Win64
   variadic tail reaches only its XMM register, without the integer
   register's copy D2190 states, so a C `printf` declared with it as a
@@ -8958,9 +8957,7 @@ This item takes the backends' and the checker's:
 
 Each fix is at the root cause and looked for beside the instance the
 review named, since a reviewer reports instances rather than classes; a
-choice between real alternatives is recorded as a decision. `Q-1107` asks
-whether the accepted use-after-free programs and the security defects of
-R22.81, R22.82 and R22.84 are taken at once instead. Placed here so that
+choice between real alternatives is recorded as a decision. Placed here so that
 no phase gate waits for it; it depends on no other item.
 
 Exit evidence: each defect it takes answered by a fixture, a test-program
