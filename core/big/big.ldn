@@ -470,3 +470,69 @@ fixed if compiler.word_size == 64 then
         settle(into, 1, negative)
     end set_u64_signed
 end if
+
+--  `into` = `into` plus `value` times `factor` when `subtract` is false,
+--  less it when true, in one pass over `value`'s limbs where `into` does
+--  not share its block: GMP's `mpz_addmul_ui` and `mpz_submul_ui`
+--  (D5339).
+combine_product: (provider: type is mem.allocator, inout into: integer,
+                  memory: provider, value: integer, factor: limbs.limb,
+                  subtract: bool) -> none ! mem.out_of_memory =
+    count: usize = value.length
+    return when count == 0 or factor == 0
+    if shares(into, value) then
+        mut copied := new()
+        defer release(copied, memory)
+        try set(copied, memory, value)
+        try combine_product(into, memory, copied, factor, subtract)
+        return
+    end if
+    term_negative: bool = value.negative <> subtract
+    had: usize = into.length
+    width: usize = if had > count + 1 then had else count + 1 end if
+    try reserve(into, memory, width + 1)
+    limbs.clear(into.limbs[had..<width + 1])
+    if had == 0 or into.negative == term_negative then
+        --  The magnitudes add, and the sign is the term's.
+        carry: limbs.limb = limbs.add_multiply_limb(into.limbs[0..<count],
+                                                     magnitude(value), factor)
+        more := limbs.add_limb(into.limbs[count..<width + 1],
+                               into.limbs[count..<width + 1], carry)
+        _ = more
+        settle(into, width + 1, term_negative)
+        return
+    end if
+    --  The magnitudes subtract: a borrow out of the top means the product
+    --  was the larger, and the limbs hold its excess's two's complement.
+    borrow: limbs.limb = limbs.subtract_multiply_limb(into.limbs[0..<count],
+                                                      magnitude(value), factor)
+    owed := limbs.subtract_limb(into.limbs[count..<width],
+                                into.limbs[count..<width], borrow)
+    mut negative: bool = into.negative
+    if owed <> 0 then
+        for slot in into.limbs[0..<width] do
+            slot = ~slot
+        end for
+        carry := limbs.add_limb(into.limbs[0..<width], into.limbs[0..<width], 1)
+        _ = carry
+        negative = term_negative
+    end if
+    settle(into, width, negative)
+end combine_product
+
+--- Make `into` `into` plus `value` times the limb `factor`, in one pass
+--- over `value`'s limbs: what `multiply` and `add` give, without the
+--- product's own value.
+public add_product: (provider: type is mem.allocator, inout into: integer,
+                     memory: provider, value: integer, factor: limbs.limb)
+                    -> none ! mem.out_of_memory =
+    try combine_product(into, memory, value, factor, false)
+end add_product
+
+--- Make `into` `into` less `value` times the limb `factor`, in one pass
+--- over `value`'s limbs, as `add_product` adds.
+public subtract_product: (provider: type is mem.allocator, inout into: integer,
+                          memory: provider, value: integer, factor: limbs.limb)
+                         -> none ! mem.out_of_memory =
+    try combine_product(into, memory, value, factor, true)
+end subtract_product

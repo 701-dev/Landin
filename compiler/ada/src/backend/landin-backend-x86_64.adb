@@ -553,6 +553,21 @@ package body Landin.Backend.X86_64 is
       --  block's label: padding placed there is never executed.  Labels the
       --  debugger alone needs leave it alone, so a debug build pads alike.
       Transferred : Boolean := False;
+      --  D5340: after the `mulq` of a high product, %rax holds the low
+      --  half of the same product, which a wrapping product of the same two
+      --  registers takes rather than multiplying again, while nothing
+      --  emitted since names %rax, writes either register or is a label
+      --  or an instruction other than the plain ones Keeps_Low lists.
+      Low_In_Rax : Boolean := False;
+      Low_Left, Low_Right : Unbounded.Unbounded_String;
+      function "+" (Text : String) return Unbounded.Unbounded_String
+        renames Unbounded.To_Unbounded_String;
+      Plain_Mnemonics : constant array (Positive range <>)
+        of Unbounded.Unbounded_String :=
+        [+"mov", +"lea", +"add", +"sub", +"cmp", +"test", +"and", +"or",
+         +"xor", +"adc", +"sbb", +"shl", +"shr", +"sar", +"inc", +"dec",
+         +"neg", +"not", +"set", +"cmov"];
+
       --  The emission unit is immutable. One retained-reference traversal
       --  excludes exposed routines before final-body equality comparisons.
       Shareable : Home_Mask renames Saved.Shareable;
@@ -586,7 +601,112 @@ package body Landin.Backend.X86_64 is
             and then Line (Line'First .. Line'First + Prefix'Length - 1)
               = Prefix);
          HT : constant Character := Character'Val (9);
+
+         --  The register family a register operand names, `b` for %rbx,
+         --  %ebx, %bx and %bl, `r9` for %r9 and its parts; "" otherwise.
+         function Family (Operand : String) return String;
+         function Family (Operand : String) return String is
+            Name : constant String :=
+              (if Operand'Length > 1 and then Operand (Operand'First) = '%'
+               then Operand (Operand'First + 1 .. Operand'Last) else "");
+         begin
+            if Name'Length = 0 then
+               return "";
+            elsif Name (Name'First) = 'r' and then Name'Length > 1
+              and then Name (Name'First + 1) in '0' .. '9'
+            then
+               declare
+                  Last : Natural := Name'First + 1;
+               begin
+                  while Last < Name'Last
+                    and then Name (Last + 1) in '0' .. '9'
+                  loop
+                     Last := Last + 1;
+                  end loop;
+                  return Name (Name'First .. Last);
+               end;
+            end if;
+            declare
+               Base : constant String :=
+                 (if Name'Length >= 3
+                    and then Name (Name'First) in 'r' | 'e'
+                  then Name (Name'First + 1 .. Name'Last) else Name);
+               Head : constant String :=
+                 (if Base'Length >= 2
+                  then Base (Base'First .. Base'First + 1) else Base);
+            begin
+               if Head in "si" | "di" | "bp" | "sp" then
+                  return Head;
+               elsif Base'Length = 2
+                 and then Base (Base'Last) in 'x' | 'l' | 'h'
+               then
+                  return Base (Base'First .. Base'First);
+               end if;
+               return Name;
+            end;
+         end Family;
+
+         --  Whether the instruction LINE leaves %rax and the two registers
+         --  of the last high product as they were.
+         function Keeps_Low return Boolean;
+         function Keeps_Low return Boolean is
+            Text : constant String := Line (Line'First + 1 .. Line'Last);
+            Space : constant Natural := Ada.Strings.Fixed.Index (Text, " ");
+            Comma : constant Natural :=
+              Ada.Strings.Fixed.Index
+                (Text, ",", Going => Ada.Strings.Backward);
+            Mnemonic : constant String :=
+              (if Space = 0 then Text else Text (Text'First .. Space - 1));
+            Target : constant String :=
+              (if Space = 0 then ""
+               elsif Comma = 0 then Ada.Strings.Fixed.Trim
+                 (Text (Space + 1 .. Text'Last), Ada.Strings.Both)
+               else Ada.Strings.Fixed.Trim
+                 (Text (Comma + 1 .. Text'Last), Ada.Strings.Both));
+            Written : constant String := Family (Target);
+         begin
+            if Space = 0
+              or else Ada.Strings.Fixed.Index (Text, "%rax") > 0
+              or else Ada.Strings.Fixed.Index (Text, "%eax") > 0
+              or else Ada.Strings.Fixed.Index (Text, "%ax") > 0
+              or else Ada.Strings.Fixed.Index (Text, "%al") > 0
+              or else Ada.Strings.Fixed.Index (Text, "%ah") > 0
+            then
+               return False;
+            end if;
+            if Written'Length > 0
+              and then (Written = Family (Unbounded.To_String (Low_Left))
+                        or else Written
+                          = Family (Unbounded.To_String (Low_Right)))
+            then
+               return False;
+            end if;
+            for Plain of Plain_Mnemonics loop
+               if Mnemonic'Length >= Unbounded.Length (Plain)
+                 and then Mnemonic
+                   (Mnemonic'First
+                    .. Mnemonic'First + Unbounded.Length (Plain) - 1)
+                   = Unbounded.To_String (Plain)
+               then
+                  --  A string move names no operand and writes through
+                  --  registers it does not name.
+                  return Comma > 0
+                    or else Unbounded.To_String (Plain) /= "mov";
+               end if;
+            end loop;
+            return False;
+         end Keeps_Low;
       begin
+         if Low_In_Rax then
+            if Line'Length = 0 or else Line (Line'Last) = ':' then
+               Low_In_Rax := False;
+            elsif Line (Line'First) = HT and then Line'Length > 1
+              and then Line (Line'First + 1) /= '.'
+              and then not Keeps_Low
+            then
+               Low_In_Rax := False;
+            end if;
+         end if;
          --  D2288: CodeView keeps every line its assembly names at an
          --  address, where DWARF keeps the last, and LLDB reads the first;
          --  so a COFF object names the line of the value whose code is
@@ -2140,6 +2260,11 @@ package body Landin.Backend.X86_64 is
            (if Options.Optimize = Landin.Optimization.Speed
             then Landin.IR.Block_Count (Of_Unit, Item) else 0);
          Loop_Heads : Use_Counts renames Head_Data.Data.all;
+         --  D5340: one for each block whose one way in is the jump that
+         --  ends the block before it, when optimized.
+         Previous_Data : Use_Buffers.Buffer
+           (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
+         Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
          Current_Position : Natural := 0;
          Current_Block : Landin.IR.Block_Id := Landin.IR.No_Block;
          Next_Instruction : Landin.IR.Value_Id := Landin.IR.No_Value;
@@ -7071,6 +7196,16 @@ package body Landin.Backend.X86_64 is
                   --  scratch, so neither operand is held there.
                   Emit ("movq " & Value_Operand (Operand (1)) & ", %rax");
                   Emit ("mulq " & Value_Operand (Operand (2)));
+                  if Optimized
+                    and then Value_Operand (Operand (1)) (1) = '%'
+                    and then Value_Operand (Operand (2)) (1) = '%'
+                  then
+                     Low_In_Rax := True;
+                     Low_Left := Unbounded.To_Unbounded_String
+                       (Value_Operand (Operand (1)));
+                     Low_Right := Unbounded.To_Unbounded_String
+                       (Value_Operand (Operand (2)));
+                  end if;
                   Store_Value (Value, "%rdx");
                when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
                   --  Two rules the hardware does not give.  [0320] fills with
@@ -8813,6 +8948,23 @@ package body Landin.Backend.X86_64 is
                        Landin.IR.Result_Of (Of_Unit, Item, Value);
                      Held : constant Held_Size := Size_Of_Value (Value);
                   begin
+                     --  D5340: the low half the last high product's
+                     --  `mulq` left in %rax, when its registers are these.
+                     if Low_In_Rax and then Held = Landin.Targets.Byte_8
+                       and then
+                         ((Value_Operand (Operand (1))
+                             = Unbounded.To_String (Low_Left)
+                           and then Value_Operand (Operand (2))
+                             = Unbounded.To_String (Low_Right))
+                          or else (Value_Operand (Operand (1))
+                                     = Unbounded.To_String (Low_Right)
+                                   and then Value_Operand (Operand (2))
+                                     = Unbounded.To_String (Low_Left)))
+                     then
+                        Low_In_Rax := False;
+                        Store_Value (Value, "%rax");
+                        return;
+                     end if;
                      --  The low half is the same product at either
                      --  signedness, and `imul` has it without a high one.
                      if Optimized and then Held /= Landin.Targets.Byte_1 then
@@ -10145,10 +10297,55 @@ package body Landin.Backend.X86_64 is
          if Options.Optimize = Landin.Optimization.Speed then
             Find_Loop_Heads;
          end if;
+         --  D5340: the blocks whose one way in is the jump that ends the
+         --  block before them, across whose labels %rax keeps the low half
+         --  of a high product.
+         if Optimized then
+            Only_From_Previous := [others => 0];
+            declare
+               Ways_In : array (1 .. Only_From_Previous'Length)
+                 of Natural := [others => 0];
+            begin
+               for Index in Ways_In'Range loop
+                  declare
+                     Block : constant Landin.IR.Block_Id :=
+                       Landin.IR.Block_Id (Index);
+                     Last : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
+                       (Of_Unit, Item, Block,
+                        Landin.IR.Length (Of_Unit, Item, Block));
+                  begin
+                     case Landin.IR.Op_Of (Of_Unit, Item, Last) is
+                        when Landin.IR.Jump =>
+                           declare
+                              Into : constant Positive := Positive
+                                (Landin.IR.Target_Of (Of_Unit, Item, Last));
+                           begin
+                              Ways_In (Into) := Ways_In (Into) + 1;
+                              if Into = Index + 1 then
+                                 Only_From_Previous (Into) := 1;
+                              end if;
+                           end;
+                        when Landin.IR.Branch =>
+                           Ways_In (Positive (Landin.IR.Target_Of
+                             (Of_Unit, Item, Last))) := 2;
+                           Ways_In (Positive (Landin.IR.Alternative_Of
+                             (Of_Unit, Item, Last))) := 2;
+                        when others => null;
+                     end case;
+                  end;
+               end loop;
+               for Index in Ways_In'Range loop
+                  if Ways_In (Index) /= 1 then
+                     Only_From_Previous (Index) := 0;
+                  end if;
+               end loop;
+            end;
+         end if;
          for Index in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
             declare
                Block : constant Landin.IR.Block_Id :=
                  Landin.IR.Block_Id (Index);
+               Keeps_Rax : Boolean := False;
             begin
                Current_Block := Block;
                if Loop_Heads'Length > 0 and then Loop_Heads (Index) = 1 then
@@ -10159,7 +10356,10 @@ package body Landin.Backend.X86_64 is
                      Emit (".p2align 3");
                   end if;
                end if;
+               Keeps_Rax := Low_In_Rax and then Only_From_Previous'Length > 0
+                 and then Only_From_Previous (Index) = 1;
                Put (Label (Item, Block) & ":");
+               Low_In_Rax := Keeps_Rax;
                Transferred := False;
 
                for Position in 1 .. Landin.IR.Length

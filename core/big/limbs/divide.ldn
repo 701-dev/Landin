@@ -121,7 +121,8 @@ else
             left = rest
         end if
         while more do
-            (high: high, low: low) := wide_product(estimate, next)
+            high: limb = high_product(estimate, next)
+            low: limb = estimate *% next
             break when high < left or (high == left and low <= lower)
             estimate = estimate - 1
             before: limb = left
@@ -239,31 +240,28 @@ else
     --  first `lenof value` limbs, `minuend` at least as long as `value`,
     --  and return the limb borrowed beyond them, as
     --  `subtract_multiply_limb` does; `into` may be `minuend`'s slice.
-    --  It carries two values where that carries one: the product's high
-    --  limb, into the next product, and the borrow, 0 or 1, each one step
-    --  from the last, and the limb borrowed is their sum (D5271).
     subtract_multiple: (into: []mut limb, minuend: []limb, value: []limb,
                         factor: limb) -> (borrow: limb) =
         panic.require(lenof into >= lenof value
                       and lenof minuend >= lenof value)
-        mut carried: limb = 0
-        mut borrowed: limb = 0
+        mut owed: limb = 0
         unchecked begin
-            --  A limb times a limb plus a limb fits two limbs.  Of the two
-            --  borrows a step can make, at most one is made.
-            for item, at in value do
-                (high: high, low: low) := wide_product(item, factor)
-                taken: limb = low +% carried
-                carried = if taken < low then high +% 1 else high end if
+            --  The product and the limb owed fit two limbs; their low limb
+            --  comes off the minuend's, and their high limb, with a borrow
+            --  from each of the two steps, is owed by the next.
+            for at in usize(0)..<lenof value do
+                item: limb = value[at]
+                mut upper: limb = high_product(item, factor)
+                low: limb = item *% factor
+                taken: limb = low +% owed
+                if taken < low then upper = upper +% 1 end if
                 have: limb = minuend[at]
-                difference: limb = have -% taken
-                total: limb = difference -% borrowed
-                borrowed = if have < taken or difference < borrowed then 1
-                           else 0 end if
-                into[at] = total
+                into[at] = have -% taken
+                if have < taken then upper = upper +% 1 end if
+                owed = upper
             end for
         end unchecked
-        borrow = carried + borrowed
+        borrow = owed
     end subtract_multiple
 
     --  The one quotient limb of `numerator`, `lenof by` limbs or one more,

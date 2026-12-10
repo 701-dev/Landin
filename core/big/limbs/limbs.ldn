@@ -294,12 +294,10 @@ fixed if compiler.word_size <> 64 then
         remainder = u32(rest)
     end remainder_limb
 
-    --  The two limbs of the product of `x` and `y`.
-    wide_product: (x: limb, y: limb) -> (high: limb, low: limb) =
-        product: u64 = u64(x) * u64(y)
-        high = u32(product >> 32)
-        low = u32(product & 0xffffffff)
-    end wide_product
+    --  The high limb of the product of `x` and `y`.
+    high_product: (x: limb, y: limb) -> (high: limb) =
+        high = u32((u64(x) * u64(y)) >> 32)
+    end high_product
 
     --  What `divide_by_reciprocal` takes of a divisor whose top bit is
     --  set; a 32-bit target divides two limbs as a `u64` and needs none.
@@ -344,12 +342,6 @@ else
                    + (x & 0xffffffff) * (y >> 32)) >> 32)
     end high_product
 
-    --  The two limbs of the product of `x` and `y`.
-    wide_product: (x: limb, y: limb) -> (high: limb, low: limb) =
-        high = high_product(x, y)
-        low = x *% y
-    end wide_product
-
     --- Write `left + right` into `into`'s first `max(lenof left, lenof right)`
     --- limbs and return the carry out of them, 0 or 1.  `into` is at least
     --- that long, and may be either operand's own slice.
@@ -364,15 +356,15 @@ else
         unchecked begin
             --  Every index is below `short` or `long`, which the operands
             --  and `into` hold.  Of the two carries a step can make, at
-            --  most one is made.
+            --  most one is made: the carry in makes one only of all ones.
             for at in usize(0)..<short do
                 first: u64 = left[at]
-                sum: u64 = first +% right[at]
-                total: u64 = sum +% carried
-                carried = 0
-                if sum < first then carried = 1 end if
-                if total < sum then carried = 1 end if
+                with: u64 = first +% carried
+                mut out: u64 = if with < first then 1 else 0 end if
+                total: u64 = with +% right[at]
+                if total < with then out = out +% 1 end if
                 into[at] = total
+                carried = out
             end for
             rest: []limb = if lenof left >= lenof right then left else right end if
             for at in short..<long do
@@ -411,18 +403,17 @@ else
         panic.require(lenof left >= lenof right and lenof into >= lenof left)
         mut owed: u64 = 0
         unchecked begin
-            --  Indices stay below `lenof left`.  A step that borrows from
-            --  the limbs' difference leaves it nonzero, so it borrows
-            --  nothing more for the borrow carried in.
+            --  Indices stay below `lenof left`.  Of the two borrows a step
+            --  can make, at most one is made: the borrow in makes one only
+            --  of zero, which leaves all ones.
             for at in usize(0)..<lenof right do
                 first: u64 = left[at]
+                with: u64 = first -% owed
+                mut out: u64 = if first < owed then 1 else 0 end if
                 taken: u64 = right[at]
-                difference: u64 = first -% taken
-                total: u64 = difference -% owed
-                owed = 0
-                if first < taken then owed = 1 end if
-                if difference < total then owed = 1 end if
-                into[at] = total
+                if with < taken then out = out +% 1 end if
+                into[at] = with -% taken
+                owed = out
             end for
             for at in lenof right..<lenof left do
                 value: u64 = left[at]
@@ -462,9 +453,10 @@ else
         unchecked begin
             --  A limb times a limb plus a limb fits two limbs, so the high
             --  word and a carry out of the low one fit one.
-            for item, at in value do
-                low: u64 = item *% factor
+            for at in usize(0)..<lenof value do
+                item: u64 = value[at]
                 mut upper: u64 = high_product(item, factor)
+                low: u64 = item *% factor
                 sum: u64 = low +% carried
                 if sum < low then upper = upper +% 1 end if
                 into[at] = sum
@@ -482,9 +474,10 @@ else
         mut carried: u64 = 0
         unchecked begin
             --  A limb times a limb plus two limbs fits two limbs.
-            for item, at in value do
-                low: u64 = item *% factor
+            for at in usize(0)..<lenof value do
+                item: u64 = value[at]
                 mut upper: u64 = high_product(item, factor)
+                low: u64 = item *% factor
                 sum: u64 = low +% carried
                 if sum < low then upper = upper +% 1 end if
                 total: u64 = into[at] +% sum
@@ -506,9 +499,10 @@ else
             --  The product and the borrow carried in fit two limbs; their
             --  low limb comes off the limb of `into` and their high limb,
             --  with a borrow from each step, is carried on.
-            for item, at in value do
-                low: u64 = item *% factor
+            for at in usize(0)..<lenof value do
+                item: u64 = value[at]
                 mut upper: u64 = high_product(item, factor)
+                low: u64 = item *% factor
                 taken: u64 = low +% owed
                 if taken < low then upper = upper +% 1 end if
                 have: u64 = into[at]
@@ -664,8 +658,21 @@ else
                 below: u64 = if at > 0 then value[at - 1] else 0 end if
                 low: u64 = if shift == 0 then current
                            else (current << shift) | (below >> back) end if
-                (quotient: part, remainder: left) :=
-                    divide_by_reciprocal(rest, low, by, inverse)
+                --  `divide_by_reciprocal`'s step, written out, since a
+                --  routine of two results stays a call.
+                product_low: u64 = inverse *% rest
+                sum: u64 = product_low +% low
+                mut part: u64 = high_product(inverse, rest) +% rest +% 1
+                if sum < product_low then part = part +% 1 end if
+                mut left: u64 = low -% part *% by
+                if left > sum then
+                    part = part -% 1
+                    left = left +% by
+                end if
+                if left >= by then
+                    part = part +% 1
+                    left = left - by
+                end if
                 quotient[at] = part
                 rest = left
             end while
@@ -692,8 +699,21 @@ else
                 below: u64 = if at > 0 then value[at - 1] else 0 end if
                 low: u64 = if shift == 0 then current
                            else (current << shift) | (below >> back) end if
-                (quotient: part, remainder: left) :=
-                    divide_by_reciprocal(rest, low, by, inverse)
+                --  `divide_by_reciprocal`'s step, written out, since a
+                --  routine of two results stays a call.
+                product_low: u64 = inverse *% rest
+                sum: u64 = product_low +% low
+                mut part: u64 = high_product(inverse, rest) +% rest +% 1
+                if sum < product_low then part = part +% 1 end if
+                mut left: u64 = low -% part *% by
+                if left > sum then
+                    part = part -% 1
+                    left = left +% by
+                end if
+                if left >= by then
+                    part = part +% 1
+                    left = left - by
+                end if
                 _ = part
                 rest = left
             end while
