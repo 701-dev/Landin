@@ -531,7 +531,7 @@ fixed if compiler.word_size == 64 then
         wide: usize = length + whole + 1
         number[wide - 1] = 0
         out: limbs.limb = limbs.shift_left(number[0..<wide], number[0..<wide],
-                                    u32(shift % 64))
+                                           u32(shift % 64))
         _ = out
         count = limbs.significant(number[0..<wide])
     end moved_up
@@ -561,7 +561,7 @@ fixed if compiler.word_size == 64 then
             end for
             length = times_limb(number, length, scale)
             carry: limbs.limb = limbs.add_limb(number[0..<length], number[0..<length],
-                                        value)
+                                               value)
             if carry <> 0 then
                 number[length] = carry
                 inc length

@@ -315,8 +315,8 @@ else
         --  A resize keeps the limbs, so in place the long operand is `into`'s
         --  own wherever its block now is.
         long: []limbs.limb = if in_place then into.limbs[0..<count]
-                      elsif long_is_left then magnitude(left)
-                      else magnitude(right) end if
+                             elsif long_is_left then magnitude(left)
+                             else magnitude(right) end if
         into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
         settle(into, count + 1, negative)
     end multiply_by_limb

@@ -561,7 +561,7 @@ fixed if compiler.word_size == 64 then
                 step: i32 = if left >= 13 then 13 else left end if
                 factor: limbs.limb = limbs.limb(five_factors[usize(step)])
                 high: limbs.limb = limbs.multiply_limb(number[0..<length], number[0..<length],
-                                                factor)
+                                                       factor)
                 if high <> 0 then
                     number[length] = high
                     inc length
