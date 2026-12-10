@@ -7833,6 +7833,18 @@ returns to refine's code clears nothing and whose call to C and return to
 C clear, and the library's timing of `text-split` at both levels in
 `compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
+### D5397 — At a level with AVX an operation reads its first operand where it is
+
+**From** D4983.
+
+**The discrepancy:** D4983 wrote each SSE form in its VEX form, but selection still wrote a float operation as SSE's two-operand form needs it: a copy of the first operand into the destination, then the operation in place, `vmovapd %xmm9, %xmm12` and `vdivsd %xmm11, %xmm12, %xmm12`, where the VEX form `vdivsd %xmm11, %xmm9, %xmm12` takes both operands and writes the destination itself. So `x86-64-v3` retired the instructions `x86-64-v1` did on nine of the ten Benchmarks Game programs.
+
+**Chosen:** at a level with AVX, a copy of one whole XMM register into another (`vmovapd`, `vmovaps`) is held back until the next instruction is known. When that is one of D4983's forms that merge into their destination, writing the copy's destination, it is written in its VEX form with the copy's source as its first source, and an operand that names the destination names the source, which the copy had put there; the copy is not written. Anything else, a label, a directive, a datum or an assembly block's text included, writes the copy first, as it was. The copy's 128 bits are the operation's first source and the operation writes the whole register, so the bits are the same and nothing but the copy is gone. `x86-64-v1` and `x86-64-v2` keep the copy, their only form. Counted under QEMU on the fixtures' own arguments at `speed` (refine's own code), against the base: mandelbrot 20.65 M to 14.69 M instructions (−28.9%), n-body 790.5 k to 705.5 k (−10.8%), spectral-norm 8.91 M to 8.51 M (−4.5%); `x86-64-v1` unchanged. A Zen 2 core removes most register copies at rename, and on an EPYC Milan mandelbrot and n-body took the same time with and without them: the gain is in instructions, code size and the front end.
+
+**The alternatives:** choosing the three-operand form in each emitter that copies before an operation, the same rule written at every such place, as D4983 declined for the VEX forms themselves; and allocating the destination to the first operand's register, which the copy exists because allocation could not.
+
+**Pinned by** `x86 opt/AVX forms write their own destination`, which counts no copy followed by an operation in place on its destination at `x86-64-v3` and finds the copy at `x86-64-v1`, and the runtime corpus at the default level, `x86-64-v3`.
+
 ### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
 
 **The tour said** nothing.
