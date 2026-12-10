@@ -3,8 +3,10 @@
 --  its division of 2n limbs by n and its decimal text of n limbs, for n
 --  from one limb to MOST, each for SPEND nanoseconds and at least once,
 --  and prints a line for each n: its bits and the nanoseconds a
---  multiplication, a division and a decimal text took.  The operands are
---  drawn from core/random, the divisor's top limb kept nonzero.
+--  multiplication, a division and a decimal text took.  A limb is as wide
+--  as the target's word, and MOST 0 or left out is a million bits.  The
+--  operands are drawn from core/random, the divisor's top limb kept
+--  nonzero.
 import core/big/limbs
 import core/io
 import core/mem
@@ -27,14 +29,14 @@ end argument
 
 --  The nanoseconds one run of `step` takes, run until `spend` have passed.
 --  0 multiplies, 1 divides and 2 writes decimal text into `digits`.
-timed: (host: blocking.host, step: u32, work: []mut u32, digits: []mut u8,
+timed: (host: blocking.host, step: u32, work: []mut limbs.limb, digits: []mut u8,
         count: usize, spend: u64) -> (each: u64) =
-    numerator: []u32 = work[0..<2 * count]
-    divisor: []u32 = work[2 * count..<3 * count]
-    product: []mut u32 = work[3 * count..<5 * count]
-    quotient: []mut u32 = work[5 * count..<6 * count + 1]
-    remainder: []mut u32 = work[6 * count + 1..<7 * count + 1]
-    room: []mut u32 = work[7 * count + 1..<lenof work]
+    numerator: []limbs.limb = work[0..<2 * count]
+    divisor: []limbs.limb = work[2 * count..<3 * count]
+    product: []mut limbs.limb = work[3 * count..<5 * count]
+    quotient: []mut limbs.limb = work[5 * count..<6 * count + 1]
+    remainder: []mut limbs.limb = work[6 * count + 1..<7 * count + 1]
+    room: []mut limbs.limb = work[7 * count + 1..<lenof work]
     mut rounds: u64 = 0
     start: time.instant = time.now(host)
     mut spent: u64 = 0
@@ -57,7 +59,9 @@ public main: () -> (code: i32) =
     host := blocking.new()
     memory := heap.new()
     code = 1
-    most: usize = usize(argument(host, 0, 31250))
+    width: usize = usize(limbs.limb_bits)
+    mut most: usize = usize(argument(host, 0, 0))
+    if most == 0 then most = (1000000 + width - 1) / width end if
     spend: u64 = argument(host, 1, 200000000)
     mut room: usize = limbs.multiply_scratch(most, most)
     divide_room: usize = limbs.divide_scratch(2 * most, most)
@@ -65,7 +69,7 @@ public main: () -> (code: i32) =
     decimal_room: usize = limbs.decimal_scratch(most)
     if decimal_room > room then room = decimal_room end if
     slots: usize = 7 * most + 1 + room
-    mut block := mem.allocate_bytes(memory, 4 * slots) else (problem)
+    mut block := mem.allocate_bytes(memory, width / 8 * slots) else (problem)
         _ = problem
         return
     end
@@ -78,15 +82,16 @@ public main: () -> (code: i32) =
     defer mem.release_bytes(memory, text_block)
     digits: []mut u8 = mem.bytes(text_block)
     bytes: []mut u8 = mem.bytes(block)
-    first: ptr mut [1]u32 = ptr(usize(addr bytes[0]))
-    mut work: []mut u32 = first.val[0..<1]
+    first: ptr mut [1]limbs.limb = ptr(usize(addr bytes[0]))
+    mut work: []mut limbs.limb = first.val[0..<1]
     unchecked begin
         --  The block holds `slots` limbs.
         work = work[0..<slots]
     end unchecked
     mut source := random.new(2213)
     for slot in work do
-        slot = random.next_u32(source)
+        slot = if width == 64 then limbs.limb(random.next(source))
+               else limbs.limb(random.next_u32(source)) end if
     end for
     mut count: usize = 1
     while count <= most do
@@ -94,7 +99,7 @@ public main: () -> (code: i32) =
         multiplied: u64 = timed(host, 0, work, digits, count, spend)
         divided: u64 = timed(host, 1, work, digits, count, spend)
         decimal: u64 = timed(host, 2, work, digits, count, spend)
-        bits: usize = 32 * count
+        bits: usize = width * count
         io.write_format(host, io.out(host), "{} {} {} {}\n",
                         [any(addr bits), any(addr multiplied), any(addr divided),
                          any(addr decimal)])
