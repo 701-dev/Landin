@@ -8872,7 +8872,8 @@ This item takes the backends' and the checker's:
   are L0315, and each run reads a freed block.
 - **Windows' ABI and unwind edges.** A distinct `f32` or `f64` in a Win64
   variadic tail reaches only its XMM register, without the integer
-  register's copy D2190 states; `vzeroupper` stands between `popq %rbp`
+  register's copy D2190 states, so a C `printf` declared with it as a
+  fixed parameter prints `nan`; `vzeroupper` stands between `popq %rbp`
   and `ret`, outside the epilogue forms the x64 unwinder recognises; a
   Windows arm64 epilogue has no SEH epilogue scope; and CodeView's record
   lengths and member counts wrap at 65,536 with no `LF_INDEX`
@@ -8883,8 +8884,10 @@ This item takes the backends' and the checker's:
 
 Each fix is at the root cause and looked for beside the instance the
 review named, since a reviewer reports instances rather than classes; a
-choice between real alternatives is recorded as a decision. Placed here
-so that no phase gate waits for it; it depends on no other item.
+choice between real alternatives is recorded as a decision. `Q-1107` asks
+whether the accepted use-after-free programs and the security defects of
+R22.81, R22.82 and R22.84 are taken at once instead. Placed here so that
+no phase gate waits for it; it depends on no other item.
 
 Exit evidence: each defect it takes answered by a fixture, a test-program
 case or a script test that fails on `53d2bb281` and passes after its fix,
@@ -8932,9 +8935,16 @@ debug adapter. This item takes them, listed in
   lookup but not for `Programs_On_Path`, which itself abandons a
   directory at its first entry it cannot stat; the root anchor's
   duplicate descriptor reaches clang without `FD_CLOEXEC`.
+- **Met by the triage.** L0010 suggests binding a call's results as
+  `(i1, c1) := ...`, which L0308 then refuses, since results bind by
+  name: the suggestion should be the form that is accepted,
+  `(iterations: i1, converged: c1) := ...`.
 
-The adapter's fixes come with a session under `compiler/tests/server/`
-or a native DAP case for each, on the debugger each needs. Placed here so
+The triage reproduced every one of these it ran, on Linux with GDB and
+on Windows 11 for the relay; the relay's half of the polling fault and
+the prefix `/` were traced only. The adapter's fixes come with a session
+under `compiler/tests/server/` or a native DAP case for each, on the
+debugger each needs. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes.
