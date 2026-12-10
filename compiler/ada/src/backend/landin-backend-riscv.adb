@@ -4710,24 +4710,23 @@ package body Landin.Backend.RiscV is
             end if;
          end Align_Loop_Heads;
 
-         --  D4660: at XLEN 32, whose levels all compress, the routine's
-         --  final text is made denser, homes from sp included, unless an
-         --  assembly block's text, which is its author's, is in it.  A
-         --  store to a home stays where debug output describes the homes.
+         --  D4660, D5417: at either width the routine's final text is made
+         --  denser, homes from sp included, unless an assembly block's
+         --  text, which is its author's, is in it.  A store to a home stays
+         --  where debug output describes the homes.
          procedure Compact_Text;
          procedure Compact_Text is
          begin
-            if not Pairs
-              or else (for some Index in
-                         1 .. Landin.IR.Value_Count (Of_Unit, Item)
-                       => Landin.IR.Op_Of
-                            (Of_Unit, Item, Landin.IR.Value_Id (Index))
-                              = Landin.IR.Assembly)
+            if (for some Index in 1 .. Landin.IR.Value_Count (Of_Unit, Item)
+                => Landin.IR.Op_Of
+                     (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                       = Landin.IR.Assembly)
             then
                return;
             end if;
             RiscV_Compaction.Compact
-              (Output, Routine_Start, Keep_Stores => Debug /= null);
+              (Output, Routine_Start, Keep_Stores => Debug /= null,
+               XLEN => (if Pairs then 32 else 64));
          end Compact_Text;
 
          --  The jumps Emit wrote near while Settling stay near where the

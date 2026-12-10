@@ -26890,6 +26890,44 @@ and were not measured.
 
 **Pinned by** `backend/rv32 lowering is RV64's at XLEN 32`.
 
+### D5417 — RV64's text is compacted as RV32's is
+
+**The tour said** nothing. D4660 made RV32's text denser after selection
+and left RV64's as selection wrote it, unmeasured; a prototype of
+the same rewrites on RV64 took every hosted workload's instructions down
+with every output unchanged, but forwarded a word reloaded by `lw` from the
+register `sw` stored it from, which is exact at XLEN 32 and not at 64,
+where `lw` sign-extends and the register may be wider than the word.
+
+**Chosen:** `Landin.Backend.RiscV_Compaction` runs at both widths, told
+the machine's. At XLEN 64 a straight run knows what the register holding a
+home has of it: the doubleword `sd` stored or `ld` loaded, the word `lw`
+loaded, or only the low half of a register `sw` stored. A doubleword
+reloaded by `ld` becomes a move only from a doubleword's register; a word
+reloaded by `lw` becomes a move from a word's register and `sext.w` of the
+other two, the target being little-endian; a store's bytes end what any
+home of eight bytes below it held. `ld` and `sd` reach homes from sp up to
+504 bytes, which `c.ldsp` and `c.sdsp` take, as the float forms already
+did. Over the seventeen hosted workloads RV64's `.text` falls 7.8% to
+11.2% at `speed/auto`, 9.2% to 16.4% at `size/auto` and 8.7% to 21.4% at
+`none/off`, no other section moving and RV32's images byte for byte the
+same; their instructions at `speed/auto` fall 7.4% to 17.5% on fourteen
+of them and by less than 1% on n-body, fannkuch-redux and mandelbrot,
+every program passing its corpus row under QEMU. RV64's own selection
+reloads a word home with `lwu` and moves words through x5 and x6, so no
+program yet gives the `sext.w` case; `backend/RV64 text is compacted`
+holds it.
+
+**The alternatives:** the prototype's `lw` forwarded as a move, which a
+wider register makes wrong; `lwu` forwarded as well, whose zero-extension
+needs Zba's `zext.w` or two shifts, for a reload that is 914 of the
+largest workload's 325,628 lines at `speed`; and
+linker relaxation on RV64 (D4661), whose hosted images link with the C
+library's start files.
+
+**Pinned by** `backend/RV64 text is compacted`, `backend/RV32 text is
+compacted` and the RV64 lane's corpus.
+
 ### D1405 — RV64 jumps near within a routine whose text is provably within JAL's reach
 
 **The tour said** nothing. D678 gave RV32's firmware near jumps from its
