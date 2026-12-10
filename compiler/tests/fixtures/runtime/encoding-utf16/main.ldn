@@ -18,6 +18,20 @@ round_trip: () -> (ok: bool) =
     plain: []u16 = []u16(wide)
     return when plain[0] <> 0x61 or plain[1] <> 0xe9 or plain[2] <> 0x65e5
       or plain[3] <> 0xd83d or plain[4] <> 0xde00
+    --  Units as many as the source's bytes, which are always enough, and
+    --  exactly as many as it needs, fewer than its bytes.
+    mut roomy: [10]u16 = zeroed
+    in_roomy := encoding.utf16_from_utf8(source, roomy[0..<10]) else begin
+        return
+    end
+    roomy_units: []u16 = []u16(in_roomy)
+    return when lenof roomy_units <> 5 or roomy_units[4] <> 0xde00
+    mut snug: [5]u16 = zeroed
+    exact := encoding.utf16_from_utf8(source, snug[0..<5]) else begin
+        return
+    end
+    exact_units: []u16 = []u16(exact)
+    return when lenof exact_units <> 5 or exact_units[3] <> 0xd83d
     literal: utf16 = "a\u{e9}\u{65e5}\u{1f600}"
     mut equal: bool = lenof literal == lenof wide
     mut at: usize = 0

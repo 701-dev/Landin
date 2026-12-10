@@ -20,8 +20,11 @@ end utf16_length
 --- before anything is written.
 public utf16_from_utf8: (source: utf8, into: []mut u16)
                         -> (result: utf16 from into) ! mem.out_of_memory =
-    count: usize = utf16_length(source)
-    fail mem.out_of_memory when count > lenof into
+    --  No scalar takes more UTF-16 units than UTF-8 bytes, so a buffer
+    --  as long as the source needs no count first.
+    if lenof into < lenof source then
+        fail mem.out_of_memory when utf16_length(source) > lenof into
+    end if
     mut at: usize = 0
     for scalar in source do
         if scalar < 0x10000 then
@@ -33,7 +36,7 @@ public utf16_from_utf8: (source: utf8, into: []mut u16)
             at += 2
         end if
     end for
-    written: []u16 = into[0..<count]
+    written: []u16 = into[0..<at]
     unchecked begin
         --  Whole scalars, so well-formed by construction (D3235).
         result = compiler.utf16_unvalidated(written)

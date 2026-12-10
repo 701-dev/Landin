@@ -15,6 +15,8 @@ them.  `install.sh`, pointed there by `LANDIN_RELEASES`, then
   HOME, whose `refine run` runs the first program and prints its output;
 - installs the named version into a directory given with `--dir`, and
   replaces it when run again;
+- refuses a directory holding an earlier install among other files, such
+  as a shared prefix, and leaves every file there;
 - on Linux, installs the dynamic archive `--variant dynamic` names,
   served here as the same archive under the dynamic one's name;
 - refuses a damaged archive, saying the checksum differs, and installs
@@ -267,6 +269,22 @@ def run_checks(archive, work, version, platform=None, path=None):
                 and checks.first_program(target, what)
                 and sorted(p.name for p in target.parent.iterdir())
                 == ["landin"]):
+            checks.ok(what)
+
+        shared = work / "shared"
+        shutil.copytree(target, shared, symlinks=True)
+        (shared / "share" / "man").mkdir(parents=True)
+        (shared / "share" / "man" / "tool.1").write_text("mine\n")
+        (shared / "bin" / "tool").write_text("mine\n")
+        what = "a shared prefix holding an earlier install among other files"
+        ran = checks.install(*chosen, "--version", version, "--dir",
+                             str(shared))
+        if (checks.expect(what, ran, 1, "an install does not hold")
+                and (shared / "share" / "man" / "tool.1").exists()
+                and (shared / "bin" / "tool").exists()
+                and (shared / "bin" / "refine").exists()
+                and not any(p.name.startswith(".landin-install")
+                            for p in work.iterdir())):
             checks.ok(what)
 
         if named.endswith("-linux"):

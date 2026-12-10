@@ -321,9 +321,13 @@ fixed if compiler.os == windows then
         end if
         mut access: u32 = 0
         if options.read then access = access | windows.generic_read end if
+        --  A handle appends when it may append and not write: Windows
+        --  then sends every write to the end.
+        appending: u32 = access | windows.append_data
+                         | windows.synchronize_access
+                         | windows.file_read_attributes
         if options.append and not options.truncate then
-            access = access | windows.append_data | windows.synchronize_access
-                     | windows.file_read_attributes
+            access = appending
         elsif options.write then
             access = access | windows.generic_write
         end if
@@ -334,6 +338,23 @@ fixed if compiler.os == windows then
             elsif options.truncate then windows.truncate_existing
             else windows.open_existing end if
         opened = try open(self, path, access, disposition)
+        --  Emptying the file needs the right to write, which would keep
+        --  writes at the handle's position, so a truncating append opens
+        --  to write and then opens the same file again to append (D5638).
+        if options.append and options.truncate then
+            truncated: windows.handle = handle_of(opened)
+            again: windows.handle = windows.reopen_file(
+                truncated, appending, windows.share_all, 0)
+            if again == windows.invalid_handle then
+                code: u32 = windows.last_error()
+                _ = windows.close_handle(truncated)
+                opened = file_of(windows.no_handle)
+                record(self, code)
+                fail io.io_failed
+            end if
+            _ = windows.close_handle(truncated)
+            opened = file_of(again)
+        end if
     end system_open_file
 
     system_rename: (self: host, old: text.os_string, new: text.os_string)

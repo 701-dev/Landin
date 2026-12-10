@@ -1,0 +1,41 @@
+--  At x86-64-v3 a scalar fused multiply-add whose multiplicands are on
+--  the stack loads one into a spare XMM register, kept on the stack
+--  around the instruction.  Here eight 32-byte vectors are live across
+--  it, so the spare holds one of them: it must come back whole.
+
+--  A routine kept a call, which puts x and y on the stack.
+other: (n: i32) -> (r: f64) =
+    mut s: f64 = 0.0
+    for i in 0..<n do
+        s = s + f64(i) * 0.5
+        s = s * 1.0001
+    end for
+    r = s
+end other
+
+work: (seed: f64, n: i32) -> (code: i32) =
+    x := seed * 3.0
+    y := seed * 5.0
+    t := other(n)
+    a: [4]f64 = [seed, seed + 1.0, seed + 2.0, seed + 3.0]
+    b := a * 2.0
+    c := a * 3.0
+    d := a * 4.0
+    e := a * 5.0
+    f := a * 6.0
+    g := a * 7.0
+    h := a * 8.0
+    m := compiler.fused_multiply_add(x, y, t)
+    s := a + b + c + d + e + f + g + h
+    code = 1
+    return when s[0] <> 36.0 * seed or s[1] <> 36.0 * (seed + 1.0)
+    code = 2
+    return when s[2] <> 36.0 * (seed + 2.0) or s[3] <> 36.0 * (seed + 3.0)
+    code = 3
+    return when m <> 15.0 * seed * seed + t
+    code = 42
+end work
+
+public main: () -> (code: i32) =
+    code = work(1.0, 3)
+end main

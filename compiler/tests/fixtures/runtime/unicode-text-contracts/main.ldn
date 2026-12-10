@@ -65,6 +65,13 @@ public main: () -> (code: i32) =
     return when not check(lower, "ΣΑ Σ", "σα σ")
     return when not check(lower, "ΑΣ'", "ας'")
     return when not check(lower, "ΑΣ'Α", "ασ'α")
+    --  ASCII runs longer than the 64 bytes lowercase and folding put at
+    --  once, with I, J, i and j, which a language may tailor, among them,
+    --  and scalars beyond ASCII after them.
+    shouted: utf8 = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG; IN JUNE 0123456789 KLMNOPQRSTUVWXYZ \u{c9}T\u{c9}"
+    quiet: utf8 = "the quick brown fox jumps over the lazy dog; in june 0123456789 klmnopqrstuvwxyz \u{e9}t\u{e9}"
+    return when not check(lower, shouted, quiet)
+    return when not check(folded, shouted, quiet)
     --  Full mappings that change the length, both ways.
     return when not check(upper, "straße ﬁ", "STRASSE FI")
     return when not check(lower, "İ", "i\u{307}")

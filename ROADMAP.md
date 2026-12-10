@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -3461,7 +3461,7 @@ routine, which made emission quadratic.
 
 ### R16.75 — x86-64's AVX forms write their own destination
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 At `x86-64-v3` the backend still selects a float operation as SSE's
@@ -3486,9 +3486,26 @@ Exit evidence: mandelbrot's, n-body's and spectral-norm's x86-64
 instructions at `x86-64-v3` against the base; the x86-64 size baselines
 re-recorded smaller; no other combination over its own.
 
+Done: D5397. Emission holds a copy of one whole XMM register into another
+at a level with AVX until the next instruction is known, and writes an
+operation that merges into the copy's destination in its VEX form with the
+copy's source as its first source, the copy dropped; anything else, a
+label, directive, datum or assembly block's text included, writes the copy
+first. Counted under QEMU on the fixtures' own arguments at `x86-64-v3`
+`speed`, against the base: mandelbrot 20,650,349 to 14,686,608
+instructions (−28.9%), n-body 790,535 to 705,525 (−10.8%), spectral-norm
+8,914,480 to 8,514,480 (−4.5%), `complex-multiply-f64` 211,174 to 209,760;
+at `x86-64-v1` every one of them unchanged. Not timed again: the planning
+round's EPYC Milan runs already found the copies cost no time there.
+`x86 opt/AVX forms write their own destination` pins it, and `x86
+opt/float registers` finds its whole-register copies at the baseline,
+since the default level has none left there. No register row settled or
+filed; the activations matched none. The x86-64 size baselines shrink at
+`x86-64-v3` and above, recorded from the batch's gate.
+
 ### R16.76 — RV64's text compacted as RV32's is
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 R16.67's post-pass over RISC-V's text (D4660), which drops copies written
@@ -3511,6 +3528,30 @@ Exit evidence: the seventeen hosted workloads' RV64 instructions and the
 RV64 size baselines at `size` and `speed` against the base, and a fixture
 that holds a 32-bit value reloaded after a store of a wider register; no
 other combination over its own.
+
+Done: `Landin.Backend.RiscV_Compaction` runs at XLEN 64 as well, told
+the width, and knows what a home's register holds of it: `ld` after `sd`
+becomes a move, `lw` after `sw` or `sd` becomes `sext.w` and a move only
+after `lw`, `ld` takes nothing from a word's store or a doubleword part
+of which a later store wrote, and `ld` and `sd` reach homes from sp up to
+504 bytes (D5417). Over the seventeen hosted workloads RV64's
+instructions at `speed/auto` fall 17.5% (`library-linalg`), 15.0%
+(binary-trees), 14.6% (pidigits), 14.4% (k-nucleotide), 13.0%
+(`library-numbers`), 12.7% (`library-data`), 11.3% (fibre, thread),
+11.1% (reverse-complement), 10.1% (`library-methods`), 9.6% (fasta),
+9.1% (`library-text`), 8.4% (regex-redux), 7.4% (spectral-norm) and
+under 1% on n-body, fannkuch-redux and mandelbrot; `.text` falls 7.8% to
+11.2% at `speed/auto`, 9.2% to 16.4% at `size/auto` and 8.7% to 21.4% at
+`none/off`, no other section and no RV32 image moving. The 612 RV64 size
+and 612 instruction baselines are recorded from that measurement. RV64's
+selection reloads word homes with `lwu` and copies words through x5 and
+x6, so no source program yet reaches `lw` after a wider store:
+`backend/RV64 text is compacted` holds it, as `backend/RV32 text is
+compacted` holds RV32's, whose results are unchanged. The RV64 corpus
+under QEMU passed but for `runtime/system-preferred-locale`, which starts
+itself again and needs a binfmt_misc handler the measuring host lacked
+(SR-3483); RV64's GDB sessions and DAP session passed. Rows filed:
+SR-3482, SR-3483.
 
 ### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
 
@@ -3649,7 +3690,7 @@ against the base; no other combination over its own.
 
 ### R16.82 — The release compiler without the containers' own checks
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Planned on the maintainer's answer to Q-1042 (2026-12-10): a release
@@ -3681,6 +3722,27 @@ Benchmarks Game programs and the library fixtures against the base, the
 build-modes comparison byte-identical, and `scripts/scaling.sh` within its
 bound.
 
+Done: a release build compiles every unit under
+`compiler/ada/landin_release.adc`, which `landin_common.gpr`'s release
+switches name with `-gnatec=` beside `landin.adc`, and which suppresses
+`Tampering_Check` and `Container_Checks`; `TOOLCHAIN.md` records the file
+and what a release refine no longer checks or says, and a debug build
+keeps every check (D5477). `harness/a release build drops the
+containers' checks` runs in both builds: the debug one refuses tampering,
+the release one does not, and both refuse an element read past a
+vector's storage. Counted with `perf stat` against the base's release
+refine, the ten Benchmarks Game programs and the five library-cost
+fixtures retire 11.1% to 15.1% fewer of refine's own instructions at
+`speed`, 13.6% over the fifteen, and 8.0% to 9.5% at `none`, every
+emitted assembly file identical; the build-modes comparison of the
+item's debug and release compilers agreed on all 37,028 requests.
+`scripts/scaling.sh` needs a quiet host, which no host of the item had,
+and is left to the batch's gate. The remote build of the release compiler
+was killed at its run's memory cap, because `scripts/build.sh` read the
+root cgroup's `memory.max` and ran 64 jobs in a scope of 18 GiB; it now
+takes the lowest limit on its own cgroup's path, so a detached run's cap
+sets its job count.
+
 ### R16.83 — Loads no store reaches leave the loop
 
 Status: planned
@@ -3705,7 +3767,7 @@ Exit evidence: fasta's x86-64 and arm64 instructions and
 
 ### R16.84 — arm64's compares, branches and moves
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 arm64 retires 23% more instructions than x86-64 on k-nucleotide. Its atom
@@ -3722,6 +3784,23 @@ frame stores of k-nucleotide's probe too, its lookup's share falls by more
 Exit evidence: the arm64 instructions of the ten Benchmarks Game programs
 and the arm64 size baselines against the base; no other combination over
 its own.
+
+Done: arm64 checks a loaded atom against `cmp`'s immediate, a run of
+codes in one unsigned test of the code less its low bound, and its last
+test branches to the trap rather than over a `b` to it (D5457); a 64-bit
+`mov` that undoes or repeats the one before it is not written (D5458); a
+search's lane verdict whose one use is the branch after it is `cbnz` on
+the greatest byte (D5459); and at `size` and `speed` a value no operand
+reads is not stored to its frame home, which takes the probe's dead
+stores (D5460). Counted under QEMU's plugin at `armv8-a` `speed`, base
+53d2bb281 against the item, each program's output the same: k-nucleotide
+(input ×30) 516.2 M to 441.3 M instructions (-14.5%), binary-trees 15
+1,550.5 M to 1,518.4 M (-2.1%), pidigits 500 -1.4%, reverse-complement
+-1.2%, regex-redux -1.1%, fasta -0.3%, and fannkuch-redux, mandelbrot,
+n-body and spectral-norm within 0.01%. linux-arm64's `.text` over the
+17 workloads falls 5.35% at `speed`, 2.72% at `size` and 0.44% at
+`none`, and every one of its 306 size keys is smaller, recorded here;
+the other arm64 targets' baselines are the batch's gate's to record.
 
 ### R16.85 — An element's address formed once
 
@@ -8838,6 +8917,241 @@ which brought `core-text-builder` back under Cortex-M0's 32 KiB, and the
 batch recorded the Darwin and FreeBSD sizes and boards' cycles from those
 runs.
 
+### R22.81 — What the review of 2026-12-10 found in the backends and the checker
+
+Status: planned
+Depends on: none
+
+A defect review of `main` from `715a45e19` to `53d2bb281`, made on
+2026-12-10 by reading the code, reported 113 distinct defects across the
+backends, the checker and the IR, the driver and `refine dap`, the
+numerical libraries, the rest of the library and the project's own
+tools. Nothing was built or run in that review; the triage that followed
+reproduced the severe defects with compiled and run programs, on
+53d2bb281, and `roadmap/inputs/review-2026-12-10.md` lists every defect
+with what that showed: reproduced, traced only, or not a defect. The
+wrong-code and data-loss defects were fixed at once beside the triage,
+three x86-64 allocator and FMA faults, five of the loop vectorizer and
+its element stores and one of D1827's in-place literal, and three in the gate's keep, `item.py
+finish` and `install.sh`; the rest are planned here, one item an area,
+R22.81 to R22.85.
+
+This item takes the backends' and the checker's:
+
+- **Views lent beside their source.** A view passed to an `inout` or
+  `sink` formal is not checked against the same call's other lent
+  arguments nor held while later arguments run, and an `any` call's
+  receiver is not held while its arguments are evaluated: three such
+  programs and the receiver's form are accepted where the by-value forms
+  are L0315, and each run reads a freed block.
+- **Windows' ABI and unwind edges.** A distinct `f32` or `f64` in a Win64
+  variadic tail reaches only its XMM register, without the integer
+  register's copy D2190 states, so a C `printf` declared with it as a
+  fixed parameter prints `nan`; `vzeroupper` stands between `popq %rbp`
+  and `ret`, outside the epilogue forms the x64 unwinder recognises; a
+  Windows arm64 epilogue has no SEH epilogue scope; and CodeView's record
+  lengths and member counts wrap at 65,536 with no `LF_INDEX`
+  continuation. A 16-byte composite that reaches x7 in a Windows arm64
+  variadic call goes wholly on the stack, as clang 19 also places it; the
+  item settles it against Microsoft's `cl.exe` and changes the backend
+  only if that splits it.
+
+Each fix is at the root cause and looked for beside the instance the
+review named, since a reviewer reports instances rather than classes; a
+choice between real alternatives is recorded as a decision. `Q-1107` asks
+whether the accepted use-after-free programs and the security defects of
+R22.81, R22.82 and R22.84 are taken at once instead. Placed here so that
+no phase gate waits for it; it depends on no other item.
+
+Exit evidence: each defect it takes answered by a fixture, a test-program
+case or a script test that fails on `53d2bb281` and passes after its fix,
+or by a run showing it is none, and its row in the input brought up to
+date; the complete gate and boards of the batch that lands it.
+
+### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
+
+Status: planned
+Depends on: none
+
+The review R22.81 describes found most of its driver defects in the
+debug adapter. This item takes them, listed in
+`roadmap/inputs/review-2026-12-10.md`:
+
+- **The adapter's crashes and hangs.** `refine dap` has no exception
+  boundary: a debugger that ends, a missing answer or an exhausted host
+  escapes its serving loop, and its finish is skipped. `scopes` converts
+  a frame id to `Natural` before validating it, so a large id is a
+  `Constraint_Error`. Waiting for the debugger polls the editor's input,
+  so pending editor bytes end an LLDB wait at once and make a GDB command
+  spin. GDB runs in synchronous MI mode, so `pause` and `disconnect` sent
+  while the program runs wait 60 seconds and fail. An LLDB frame that has
+  begun to arrive is read with no deadline.
+- **What a launch configuration can do.** A line feed in an `args`
+  element runs the rest as a GDB command; a library path with a space
+  breaks `set substitute-path`; a relative `cwd` is applied twice to a
+  relative program; a launch that fails after the debugger started leaves
+  the session refusing the next one; an editor's answer to a reverse
+  request relayed from lldb-dap is dropped; frame ids alias across
+  threads from level 100,000.
+- **Windows' relay.** lldb-dap is reached over a loopback port that any
+  local process may connect to, chosen by a probe closed before lldb-dap
+  binds it; an adapter that exits at once holds `launch` for 20 seconds
+  and is reported as error 111.
+- **The driver and the commands.** `Report_Removed` reads one byte past
+  an import that ends the file; the assembly-input scan takes `/*` in a
+  line comment as a block comment, which hides a following `.incbin`;
+  `refine version` runs `--describe` on every `refine-*` on `PATH` and
+  discards it; with `refine` at prefix `/` its shipped commands are
+  refused as unlocatable; a split command is located by any path that
+  ends in its name and run before the name is checked; the `--describe`
+  probe inherits the caller's `LANDIN_REFINE`, against D1486; an empty
+  `PATH` element, or an unset `PATH`, is the current directory for tool
+  lookup but not for `Programs_On_Path`, which itself abandons a
+  directory at its first entry it cannot stat; the root anchor's
+  duplicate descriptor reaches clang without `FD_CLOEXEC`.
+- **Met by the triage.** L0010 suggests binding a call's results as
+  `(i1, c1) := ...`, which L0308 then refuses, since results bind by
+  name: the suggestion should be the form that is accepted,
+  `(iterations: i1, converged: c1) := ...`.
+
+The triage reproduced every one of these it ran, on Linux with GDB and
+on Windows 11 for the relay; the relay's half of the polling fault and
+the prefix `/` were traced only. The adapter's fixes come with a session
+under `compiler/tests/server/` or a native DAP case for each, on the
+debugger each needs. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes.
+
+### R22.83 — What the review of 2026-12-10 found in the numerical libraries
+
+Status: planned
+Depends on: none
+
+The review R22.81 describes read `numeric/*` and `core/big` closely.
+This item takes what it found there, listed in
+`roadmap/inputs/review-2026-12-10.md`; the reproductions ran on
+53d2bb281 at f64:
+
+- **Wrong for whole classes of input.** `nelder_mead` in one variable
+  divides its centroid by two: (x − 10)² from 8 with a step of 0.1
+  reports 8.8 converged with value 1.44. `solve_bicgstab` never returns
+  once `dot(r, r)` underflows or overflows, against its `limit`: the 2×2
+  identity with b = [1e-170, 1e-170] did not return in 20 seconds.
+  `complex.pow` takes pi without its low part on the negative real axis,
+  so (−1)^1000 is (1, −1.22e-13), outside the 3.44 ulp the module states;
+  adds an exponent's low parts to first order when they exceed 1, so
+  i^(2^54) is 1.435 − 0.395i; and gives (infinity, NaN) for 2^2000 by infinity times 0 in
+  `exp_times`. Weibull's density, log density and both tails are NaN once
+  (x/scale)^shape overflows: at x = 1000, shape 200.
+- **NaN, an infinity or a trap at the edges.** Naive Bayes with no smoothing and an
+  empty class; an ODE's first step under `absolute = 0`; the normal
+  distribution's log density, tails and quantile where an intermediate
+  overflows; the uniform on an interval wider than the f64 range;
+  Poisson's mass at a mean below 2^-1024; the multivariate normal's
+  square and its f32 solve; `geometric_quantile` above its 2^62 search;
+  `student_t_draw`'s gamma value in place of its logarithm; `big.root` on
+  32-bit targets; `fractional.shift` at −2^31; the fixed-step and
+  symplectic integrators over a long span.
+- **What the documentation says.** `coefficient_test`, `simple_regression`
+  with two equal xs and `moments_of`'s infinite mean disagree with their
+  doc comments.
+
+Each fix keeps the function's stated accuracy, by its oracle where the
+module has one, and the same fault is looked for in the routines beside
+it. R22.103 rewrites `numeric/complex`'s exponential for its cost; the
+two items agree on `exp_times` before either changes it. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes, with each
+module's firmware images within their limits.
+
+### R22.84 — What the review of 2026-12-10 found in the library
+
+Status: planned
+Depends on: none
+
+The rest of the library's defects from the review R22.81 describes,
+listed in `roadmap/inputs/review-2026-12-10.md`, most of them in the
+Windows host's modules:
+
+- **Windows processes and files.** A child that ends with a code of 2^31 or
+  more, as any crashed child does, stops the parent with a conversion
+  trap; `make_temporary`'s file inherits its directory's access, readable
+  by every user; a spawn given no stream handles lets the child inherit
+  every inheritable handle; `resolve` ends a host name at an embedded NUL,
+  so `localhost<NUL>.invalid` is 127.0.0.1; `append` with `truncate`
+  opens without append, so another writer's bytes are overwritten. Each
+  of these five was reproduced on Windows 11. Beside them: command lines
+  past about 16 K bytes are refused; the WTF-8 decoder accepts a surrogate
+  pair written as two three-byte forms; `status_of(not_following)` calls
+  every reparse point a link; `read_at` and `write_at` move the shared
+  position between two calls; `close_directory` can record the wrong last
+  error.
+- **Windows sockets and events.** UDP `receive_from` fails `io_failed`
+  after an ICMP port-unreachable; a handle associated with another loop's
+  port hangs its caller; the events child wait relies on a job message
+  Windows does not promise; an overlapped result is read through a closed
+  handle; socket timeouts overflow for huge durations; `scope_of` hands
+  `if_nametoindex` an unterminated zone and `address_of` ignores a
+  record's length; `set_multicast_interface` with the wrong family differs
+  from POSIX.
+- **Everywhere.** `{:#0Nb}` puts its zeros before the `0b` prefix:
+  `{:#010b}` of 5 is `000000b101`. `\b{start}` and its kin skip
+  `unicode_unavailable` under `lean` and `smallest`. A DNS server given a
+  numeric IPv6 zone never has its answer accepted, and a UDP name question
+  has no overall deadline; `/etc/hosts` reads the tail of a line past 2,048
+  bytes as a line; the static resolver's question id falls back to a
+  constant. Darwin's and FreeBSD's `accept` loses its limit when the
+  polled connection is gone. `core/args` lets an option and a positional
+  share a name, matches short options a byte at a time, refuses an
+  unreadable default only when the option is absent, and traps on a
+  `depth` of `usize`'s largest value.
+
+The Windows fixes run on the Windows lanes, and a host behaviour the
+review could not settle from the code, a volume root's doubled
+separator among them, is settled by a run there first. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes.
+
+### R22.85 — What the review of 2026-12-10 found in the project's tools
+
+Status: planned
+Depends on: none
+
+The tools' defects from the review R22.81 describes, past the three
+fixed at once, listed in `roadmap/inputs/review-2026-12-10.md`:
+
+- **The gate.** The aggregate's downloads of size, instruction and noise
+  artifacts are `continue-on-error`, so a failed transfer records no
+  unrecorded figure and no noise regression; keep's changed paths come
+  from `git diff --name-only` with `core.quotePath` on, so a quoted path
+  reaches no lane; `decide` ignores the `unreadable` sentinel and moved
+  keys absent from the downloaded figures; measure-time pipes
+  `dev-build.sh` into `tee` without `pipefail`.
+- **Batches and items.** `batch drop` hard-resets whatever branch the
+  batch's worktree has checked out; a rebuilt batch is pushed with a bare
+  `+` and no fetch or lease first; "failed in timing alone" reads only the
+  step's name; `start --adopt` and `--branch` accept `main` or an
+  integration branch; reserving identities and `register_next`'s claim
+  take no lock, and both write fixed `.tmp` names.
+- **Runs and slots.** `run_logged.py --stop` and `--wait` trust a recorded
+  pid that may have been reused; a leader that exits leaves its process
+  group running and its limit cancelled; a heavy-job slot outlives its
+  holder through an inherited descriptor; an interruption between the
+  installer's two renames lets its exit trap delete both installs.
+
+`evidence`'s waiver of the boards dispatch after `Gate: explanatory`
+commits is the documented rule, main's push running the boards when the
+declaration is wrong, but its refusal says it checks the gate key, which
+it does not: the item makes the message say what the code tests.
+A change to CI gates alone, as a batch of one. Placed here so that no
+phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes, each by a
+script test.
+
 ### R22.90 — The library's first costs
 
 Status: complete
@@ -9817,7 +10131,10 @@ time baseline, as R22.26's counting did, which is why it is an item of its own
 rather than part of the one that met it. The item records its choices
 as decisions, with `docs/capabilities.md`'s entry, and keeps the heap's
 contract: freeing still trusts a block's two header words, and
-`in_use` and its peak still count what live blocks hold. Size M.
+`in_use` and its peak still count what live blocks hold.
+The defect review of 2026-12-10 found that Windows' `resize` never
+tries to grow a mapping in place (`roadmap/inputs/review-2026-12-10.md`);
+the item answers it with the large blocks. Size M.
 
 Exit evidence: measured at the item's start on main and at its end, on
 the CCX33 at both x86-64 levels and the arm64 workstation's Cortex-X925,
@@ -9853,7 +10170,10 @@ result's bits:
   quotient written out by Smith's method as before: 39% fewer
   instructions. One division by `|gap|²` in place of Smith's would save
   12% more but moves the last bits and gives up Smith's guard against
-  overflow, so it is not taken.
+  overflow, so it is not taken. The rewritten iteration also answers
+  the defect review of 2026-12-10's finding that `roots` reports
+  `converged: true` with NaN roots
+  (`roadmap/inputs/review-2026-12-10.md`).
 - **`complex-exp-f64`** and **`-f32`**, 4.80 and 4.69, 2.78 and 5.09
   times openlibm's. `complex.exp` computes `exp_times(x, cos y, 0)` and
   `exp_times(x, sin y, 0)`, so e^x twice. Computing it once below
@@ -9978,7 +10298,7 @@ modules reach within its limit; no other workload over its own.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Five costs of the text part, each prototype keeping every result:
@@ -10016,6 +10336,41 @@ operations above lower than their baselines, `regex-ip`, `-replace` and
 `-compile` within their own; every firmware image that reaches
 `core/text`, `strings/regex`, `strings/unicode`, `strings/encoding` or
 `strings/locale` within its limit; no other workload over its own.
+
+Done: the five costs, each result the same (D5497-D5501). Timed by
+`library_costs.py` on a rented CCX33's EPYC Milan core at `x86-64-v3` and
+on the Cortex-X925, start against end on one machine each, the runs kept
+under `library-runs/2026-12-10-*`; multiples of the reference below are
+x86-64 then arm64. `text-find` 5.68, 6.37 to 1.89, 2.41 times `memmem`'s,
+`text-replace` 3.69, 5.37 to 2.20, 3.57 and `text-split` 8.60, 3.92 to
+6.86, 3.90: the Two-Way search passes over a start whose last sought byte
+is no sought byte, and one sought byte is searched for by the byte loop
+(D5497); `find_byte_from` keeps its own loop, which a call of the shared
+one cost `text-find-byte` 4.2% of its instructions. `regex-level` 8.69,
+5.86 to 6.91, 4.16 times PCRE2's JIT, skipping to the one byte its
+literals begin with (D5498); `regex-ip`, `-replace` and `-compile` took
+0.999, 1.005 and 0.983 of their start's time on x86-64 and 1.043, 1.019
+and 0.957 on arm64, where `encoding-utf16-to-utf8`, whose code did not
+change, took 1.032. `unicode-lower` and `-fold` 2.83, 3.43 and 2.76, 3.25
+to 2.25, 2.89 and 2.18, 2.74 times ICU's, ASCII runs written whole
+(D5499). `encoding-utf16-from-utf8` 3.05, 3.72 to 2.06, 2.52, counting
+first only when the caller's units are fewer than the source's bytes
+(D5500). `locale-integer-de` 2.72, 3.63 to 2.09, 2.72 and
+`locale-decimal-de` 2.26, 2.79 to 1.86, 2.35: a written number reads its
+pattern's layout once rather than three to five times and indexes ten
+ASCII digits, together 20.1% and 16.4% of the instructions, the digits
+alone 5.1% and 2.0% as prototyped; reading it once a locale would need the
+compiled patterns D3256 declined (D5501). Under QEMU every operation of the text part gave
+the start's output at both sizes, and `library-text`'s `all 1` took 4.0%
+fewer instructions. The median operation took 0.988 and 0.997 of its
+start's time; `text-parse-f64`, whose instructions did not change, took
+1.039 on x86-64. Every firmware image that reaches the changed modules is
+within its limit (`firmware_limits.py --base=53d2bb281`), the search's set
+on every target. New cases: `runtime/core-text-find` passes starts over
+whole, `runtime/unicode-text-contracts` lowers and folds runs past 64
+bytes, and `runtime/encoding-utf16` converts into units as many as the
+source's bytes and exactly as many as it needs. The ranked list
+`library-costs.md` is left to the next whole run.
 
 ### R22.107 — A float's text parsed by Eisel and Lemire's method
 

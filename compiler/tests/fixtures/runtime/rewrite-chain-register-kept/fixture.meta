@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: x86-64's rewrite chain gives its slot's register up where a call or its arguments write it after the store (D4716), and computes nowhere a narrowing kept in its operand's register still reads, nor narrows in place a value the chain's next one overwrites (D4714)
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+constructs: 0290, 0300, 0310, 1120

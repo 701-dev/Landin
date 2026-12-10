@@ -7968,6 +7968,18 @@ returns to refine's code clears nothing and whose call to C and return to
 C clear, and the library's timing of `text-split` at both levels in
 `compiler/tests/measure/library-runs/2026-12-08-x86-64`.
 
+### D5397 — At a level with AVX an operation reads its first operand where it is
+
+**From** D4983.
+
+**The discrepancy:** D4983 wrote each SSE form in its VEX form, but selection still wrote a float operation as SSE's two-operand form needs it: a copy of the first operand into the destination, then the operation in place, `vmovapd %xmm9, %xmm12` and `vdivsd %xmm11, %xmm12, %xmm12`, where the VEX form `vdivsd %xmm11, %xmm9, %xmm12` takes both operands and writes the destination itself. So `x86-64-v3` retired the instructions `x86-64-v1` did on nine of the ten Benchmarks Game programs.
+
+**Chosen:** at a level with AVX, a copy of one whole XMM register into another (`vmovapd`, `vmovaps`) is held back until the next instruction is known. When that is one of D4983's forms that merge into their destination, writing the copy's destination, it is written in its VEX form with the copy's source as its first source, and an operand that names the destination names the source, which the copy had put there; the copy is not written. Anything else, a label, a directive, a datum or an assembly block's text included, writes the copy first, as it was. The copy's 128 bits are the operation's first source and the operation writes the whole register, so the bits are the same and nothing but the copy is gone. `x86-64-v1` and `x86-64-v2` keep the copy, their only form. Counted under QEMU on the fixtures' own arguments at `speed` (refine's own code), against the base: mandelbrot 20.65 M to 14.69 M instructions (−28.9%), n-body 790.5 k to 705.5 k (−10.8%), spectral-norm 8.91 M to 8.51 M (−4.5%); `x86-64-v1` unchanged. A Zen 2 core removes most register copies at rename, and on an EPYC Milan mandelbrot and n-body took the same time with and without them: the gain is in instructions, code size and the front end.
+
+**The alternatives:** choosing the three-operand form in each emitter that copies before an operation, the same rule written at every such place, as D4983 declined for the VEX forms themselves; and allocating the destination to the first operand's register, which the copy exists because allocation could not.
+
+**Pinned by** `x86 opt/AVX forms write their own destination`, which counts no copy followed by an operation in place on its destination at `x86-64-v3` and finds the copy at `x86-64-v1`, and the runtime corpus at the default level, `x86-64-v3`.
+
 ### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
 
 **The tour said** nothing.
@@ -21715,6 +21727,16 @@ casts`.
 
 **Pinned by** `runtime/math-fma-each`, at the baseline and `x86-64-v3` on every hosted target; `runtime/dense-multiply-fused`; and `runtime/vector-routines-each`.
 
+### D5557 — x86-64 keeps a fused multiply-add's borrowed spare whole where a 32-byte vector may hold it
+
+**The tour said** nothing. D5140's scalar and D5174's lanewise fused multiply-add borrow a spare XMM register when their operands lie in memory, and kept it on the stack as 16 bytes. At `x86-64-v3` every move into it is a VEX form, which clears the YMM register's upper half, and the allocator places 32-byte vectors in those registers. A scalar fused multiply-add at `size` with eight `[4]f64` vectors live and its multiplicands spilled gave back the eighth vector with lanes 2 and 3 zero.
+
+**Chosen:** in a routine with a 32-byte vector, the spare is kept as its whole YMM register, 32 bytes on the stack; elsewhere, where no YMM register holds anything, it is kept as its XMM half, which leaves the routine's upper state clean.
+
+**The alternatives:** a spare the allocator reserves, or one no value holds at that point, which the emitter cannot see; and the YMM register in every routine, which would write upper halves in routines that have none.
+
+**Pinned by** `runtime/fused-spare-keeps-wide-vector` and `x86 opt/fused products and bits`.
+
 ### D252 — A source has one layout, and the compiler lays it out
 
 **From** [1060], [1750] and [1780].
@@ -27025,6 +27047,44 @@ and were not measured.
 
 **Pinned by** `backend/rv32 lowering is RV64's at XLEN 32`.
 
+### D5417 — RV64's text is compacted as RV32's is
+
+**The tour said** nothing. D4660 made RV32's text denser after selection
+and left RV64's as selection wrote it, unmeasured; a prototype of
+the same rewrites on RV64 took every hosted workload's instructions down
+with every output unchanged, but forwarded a word reloaded by `lw` from the
+register `sw` stored it from, which is exact at XLEN 32 and not at 64,
+where `lw` sign-extends and the register may be wider than the word.
+
+**Chosen:** `Landin.Backend.RiscV_Compaction` runs at both widths, told
+the machine's. At XLEN 64 a straight run knows what the register holding a
+home has of it: the doubleword `sd` stored or `ld` loaded, the word `lw`
+loaded, or only the low half of a register `sw` stored. A doubleword
+reloaded by `ld` becomes a move only from a doubleword's register; a word
+reloaded by `lw` becomes a move from a word's register and `sext.w` of the
+other two, the target being little-endian; a store's bytes end what any
+home of eight bytes below it held. `ld` and `sd` reach homes from sp up to
+504 bytes, which `c.ldsp` and `c.sdsp` take, as the float forms already
+did. Over the seventeen hosted workloads RV64's `.text` falls 7.8% to
+11.2% at `speed/auto`, 9.2% to 16.4% at `size/auto` and 8.7% to 21.4% at
+`none/off`, no other section moving and RV32's images byte for byte the
+same; their instructions at `speed/auto` fall 7.4% to 17.5% on fourteen
+of them and by less than 1% on n-body, fannkuch-redux and mandelbrot,
+every program passing its corpus row under QEMU. RV64's own selection
+reloads a word home with `lwu` and moves words through x5 and x6, so no
+program yet gives the `sext.w` case; `backend/RV64 text is compacted`
+holds it.
+
+**The alternatives:** the prototype's `lw` forwarded as a move, which a
+wider register makes wrong; `lwu` forwarded as well, whose zero-extension
+needs Zba's `zext.w` or two shifts, for a reload that is 914 of the
+largest workload's 325,628 lines at `speed`; and
+linker relaxation on RV64 (D4661), whose hosted images link with the C
+library's start files.
+
+**Pinned by** `backend/RV64 text is compacted`, `backend/RV32 text is
+compacted` and the RV64 lane's corpus.
+
 ### D1405 — RV64 jumps near within a routine whose text is provably within JAL's reach
 
 **The tour said** nothing. D678 gave RV32's firmware near jumps from its
@@ -28970,7 +29030,8 @@ with kept jobs is its members' exit evidence.
 FreeBSD guest's time limit the same tree then passed, a fixture near the
 emulated lane's limit. A kept job's evidence is a run of the same
 workflow, tool pins and every input its lanes declare, as far as those
-declarations are complete, which the replay checks.
+declarations are complete, which the replay checks, and for the scripts a
+job runs D5657's test.
 
 **The alternatives:** a selected gate with a daily complete gate, retired
 by D4258; keeping by a lane rather than by a job, which a job-level `if`
@@ -29009,6 +29070,39 @@ which a new directory would silently leave out of every lane.
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s
 `KeptWorkflow.test_citations_leave_the_library` and
 `Keep.test_the_corpus_leaves_out_what_it_excepts`.
+
+### D5657 — A keepable job's lanes name every script it runs
+
+**The tour said** nothing. D4318 keeps a job when no path its lanes'
+inputs name changed, which is sound only as far as those inputs are
+complete. They were not: `scripts/test.sh`, which runs the compiler shards
+and seven other jobs, was in none of their inputs, nor were
+`scripts/noise.py` and `scripts/nix_tools.py`, which the workflow's own
+actions run, nor 19 other scripts, so a fix push changing only one of them
+kept the earlier pass of every job running it, and main reused that pass.
+
+**Chosen:** the scripts the workflow's actions run join `@workflow`,
+`scripts/test.sh` joins `@test-program`, and each lane names the other
+scripts its job runs. A test holds every keepable job to it: each tracked
+`.py` or `.sh` file the job's steps, the actions it uses and the workflow
+it calls name, and each Python module one of those imports or loads by a
+literal name beside it, must be reached by the inputs of the job's lanes
+or of a job it needs, whose rerun takes the job with it.
+
+**The reason:** a declaration kept by hand drifts as scripts are added;
+the workflow already names what each job runs, so the test reads it there.
+
+**The alternatives:** following what a shell script names, which mostly
+reaches prose and usage text and would have put the whole Cortex-M
+environment in the compiler shards' inputs, while what `test.sh` and its
+peers run is in `@build-scripts`; and having `keep` read the workflow
+itself, which would hide the inputs from `item.py batch route` and local
+selection, which read the same table.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`KeptWorkflow.test_every_script_a_job_runs_reaches_its_lanes`,
+`test_the_scripts_a_job_runs_are_found` and
+`test_a_fix_changing_only_a_script_a_job_runs_runs_that_job`.
 
 ### D4338 — The version is written only where a declaration stays explanatory
 
@@ -29260,6 +29354,44 @@ half a percent.
 
 **Pinned by** `verifier/release verifies the pipeline once`, and the
 build-modes comparison, which holds the two builds to the same bytes.
+
+### D5477 — The release compiler leaves out the containers' tampering and container checks
+
+**The tour said** nothing; the release build kept every check of Ada's
+containers. Each counts a busy and a lock on every `Element`,
+`Constant_Reference`, iteration and `Find`, by atomic operations and
+controlled objects, so a container changed while a cursor or a reference
+into it is live raises `Program_Error`. Counted in a release refine's own
+instructions they were a tenth of a compile at `speed`.
+
+**Chosen**, on the maintainer's answer to a question of 2026-12-10: a
+release build compiles every unit under `compiler/ada/landin_release.adc`,
+which suppresses `Tampering_Check` and `Container_Checks`; a debug build
+keeps every check, so the test program, the lanes and the build-modes
+comparison still find a container tampered with or indexed out of its
+range. A release refine no longer refuses tampering, and an element read
+past a vector's last element is refused by the language's index check
+inside `Element` alone: past the vector's storage with `Constraint_Error`
+but without the message "Index is out of range", and not at all inside
+its storage. The emitted bytes are the same. Measured on main `53d2bb281`
+with `perf stat -e instructions:u` of refine alone, compiling the ten
+Benchmarks Game programs and the five `runtime/measure-library-*`
+fixtures for Linux x86-64: 11.1% (fasta) to 15.1%
+(`measure-library-linalg`) fewer instructions at `speed`, 13.6% over the
+fifteen, regex-redux 11.14 G to 9.64 G; 8.0% to 9.5% at `none`; every
+emitted assembly file identical. Timed on a rented dedicated host when
+the question was asked, a compile's processor time fell by up to a fifth,
+regex-redux's from 1.60 s to 1.31 s, the counts being atomic operations.
+
+**The alternatives:** suppressing `Tampering_Check` alone, which kept the
+range message for about three percentage points of the instructions and
+no measurable time; keeping every check; and removing the containers from
+the compiler's hot paths, a rewrite of most stages for what one pragma
+takes.
+
+**Pinned by** `harness/a release build drops the containers' checks`,
+which the test program runs in both builds, and the build-modes
+comparison, which holds the two builds to the same bytes.
 
 ### D4481 — The stage report's emission row says what its steps cost
 
@@ -30496,6 +30628,16 @@ interval without the last condition, which gave the register to `i` in
 
 **Pinned by** `runtime/math-log2`, `runtime/math-log10`,
 `runtime/learn-trees` and pidigits' count.
+
+### D5558 — x86-64's rewrite chain gives its register up where the register is not its own
+
+**The tour said** nothing. D4716 lets a chain's last value hold its slot's register past the store, and D4714 lets a narrowing hold its operand's register; neither asked what else wrote that register. `total = total + 7` followed by `mix(1, 2, total)` and `r + total` kept the sum in `%rsi`, which the call's argument transport overwrote; `low := u8(x)` then `x = (x + 1) * u32(low)` computed `x + 1` in the register the narrowing was still to read; and a narrowing of a chain's value read the register after the chain's next value was computed there.
+
+**Chosen:** D4716's chain ends at a store read after only when, for a caller-saved register, nothing from the store to the value's last use touches it, as every other value placed in one is asked; a chain begins in its slot's register only when no other value still holds that register, as D2157's overwrite is asked; and D4714 narrows in place only when no value of a chain computed in the operand's register lies before the narrowing's last use.
+
+**The alternatives:** reserving the register through the value's last use, which the allocator's ordered placement does not do for values placed earlier; and leaving D4716's chain to registers a call preserves, which would lose pidigits' loop.
+
+**Pinned by** `runtime/rewrite-chain-register-kept`.
 
 ### D4714 — x86-64 narrows an unchecked integer in its operand's register
 
@@ -32740,6 +32882,83 @@ leaving it, as x86-64 does, where the narrowing is one 32-bit `movl`.
 
 **Pinned by** the arm64 selection suite's `a narrowed shift moves
 nothing` and `runtime/narrowed-shift-values`.
+
+### D5457 — arm64 checks a loaded atom with immediates and branches to its trap
+
+**The tour said** nothing. A load of an atom-set value checks that the
+code is one of the set's [0640]; arm64 made each bound in x14 with `movz`
+and compared with it, `movz x14, #14; cmp x1, x14`, tested a run of codes
+by its two bounds, and ended in `b.eq` over an unconditional branch to the
+trap. k-nucleotide's probe checks `record.state`, an atom of three codes,
+four times a lookup.
+
+**Chosen:** at every objective a code is compared with `cmp`'s immediate
+where it is one, and made in x14 only where it is not. A run of codes whose
+low bound and width are immediates is one unsigned test of the code less
+its low bound, `sub x14, x1, #14; cmp x14, #2`; any other run keeps its two
+bounds, and a code below the low bound goes straight to the trap, since the
+runs ascend. The last test branches to the trap when it fails and falls
+through when it holds, so no conditional branch jumps over a `b` to the
+trap.
+
+**The alternatives:** a jump-threading pass over the emitted text, which
+would find the same branches after the fact; and leaving the check's
+layout to the removal of checks another check proves, which keeps the
+form of the one that stays.
+
+**Pinned by** the arm64 selection suite's `checks branch short`, the
+runtime fixtures' atom traps on arm64, and the arm64 size baselines under
+`compiler/tests/measure/baselines/`.
+
+### D5458 — arm64 drops a register move that changes nothing
+
+**The tour said** nothing. A value delivered into its register and read
+back through a scratch register left `mov x5, x6` followed by `mov x6,
+x5`, which moves nothing, and a copy repeated `mov x6, x7` twice; 660
+such pairs stood in k-nucleotide's image at `speed`.
+
+**Chosen:** a 64-bit `mov` between general registers is not written when
+the line before it, with no label between, is the move back of it or the
+same move. A 32-bit move is kept, since it clears the upper half.
+
+**The alternatives:** teaching each delivery where its value already is,
+the allocator's coalescing, as D1774 said for Cortex-M.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
+
+### D5459 — arm64 branches on a search's lanes without a verdict
+
+**The tour said** nothing. D4780's search tests whether any lane of a
+mask is set with `umaxv` and `umov`, then made a `bool` with `cmp` and
+`cset` and branched on it with `cbnz`.
+
+**Chosen:** at `size` and `speed`, when the verdict's one use is the
+branch right after it, as a comparison's is, the branch is `cbnz`
+or `cbz` on the greatest byte `umov` left in w9, and no `bool` is made.
+
+**The alternatives:** `cmp` and `b.ne`, one instruction longer.
+
+**Pinned by** the arm64 selection suite's `checks branch short` and the
+runtime fixtures' searches on arm64.
+
+### D5460 — arm64 does not store a value nothing reads
+
+**The tour said** nothing. A value the allocator left in its frame home
+was stored there even when no operation read it: k-nucleotide's probe
+loaded a slice's base it never used and stored it to a frame cell that
+was never loaded.
+
+**Chosen:** at `size` and `speed` a value no operand names is not stored
+to its frame home. The operation that computes it, and an atom check on
+it, still run; removing values nothing reads in the IR is what would remove
+the load itself.
+
+**The alternatives:** removing the load here too, which belongs to the
+IR, where a load's effects are known.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
 
 ### D2254 — x86-64 reads a field behind an address slot in its home at its displacement
 
@@ -39802,6 +40021,34 @@ count alone, which observes nothing the C oracle does not.
 
 **Pinned by** `abi/r440-native-varargs` on both Windows targets.
 
+### D5637 — A distinct float of a Win64 variadic call reaches both banks
+
+**From** D2190, D2472 and D2961.
+
+**The discrepancy:** D2190 puts a variadic call's float in the integer
+register of its position as well as its XMM register, and D2472 classifies
+a distinct float as the aggregate it is held as, in its base's SSE class.
+The call emitter wrote the integer copy in its scalar arm alone, so a
+distinct `f64` among a variadic C function's fixed parameters went in
+XMM only, and a callee that reads that slot as an integer, by `va_arg`
+from the integer register's home or by its own assembly, read garbage:
+`printf` declared with a distinct `f64` after its format printed `nan`.
+
+**Chosen:** the copy is the register slot's rule, not the scalar arm's:
+every SSE part of an argument in the first four slots of a Win64 variadic
+call goes in the integer register of its slot too, whether it came from a
+plain float or a distinct one. A distinct float in the tail stays refused
+(L0346), so a fixed parameter is the only place it meets this.
+
+**The alternatives:** rewriting a distinct float in a C signature to its
+base, which D2472 rejected as giving one type two representations; and
+copying in the aggregate arm only for one-scalar distincts, the same rule
+written twice.
+
+**Pinned by** `abi/r440-native-varargs`, whose assembly entry on
+windows-x86-64 compares the XMM and integer copies of a plain and of a
+distinct fixed `f64`.
+
 ### D2962 — Win64's hidden result address comes back in rax; arm64 has none to return
 
 **From** D2473 and [1600].
@@ -40433,6 +40680,35 @@ whose missing parent keeps `ERROR_PATH_NOT_FOUND`, 3,
 `runtime/buffered-writer-closed-output` and
 `runtime/word-count-closed-input`, which keep `ERROR_INVALID_HANDLE`, 6,
 and the rest of the hosted corpus on the Windows lane.
+
+### D5638 — On Windows an open that appends and truncates opens twice
+
+**From** D325 and D2270.
+
+**The discrepancy:** a Windows handle sends every write to the file's end
+when it may append and may not write, `FILE_APPEND_DATA` without
+`FILE_WRITE_DATA`, and `TRUNCATE_EXISTING`, like emptying a file at all,
+needs the right to write. `open_file` with both `append` and `truncate`,
+which `valid_options` admits and POSIX's `O_APPEND | O_TRUNC` honours,
+asked for `GENERIC_WRITE`, so its writes went at its own position and
+overwrote what another handle had appended since: `abc` from one handle
+and then `X` from it left `Xbc`, not `abcX`.
+
+**Chosen:** such an open asks for the right to write with the truncating
+disposition, which empties or makes the file, then opens the same file
+again through that handle with `ReOpenFile` and the appending rights, and
+closes the first. The second open names no path, so it reaches the file
+the first one emptied. A refused reopen closes the first handle and fails
+`io_failed` with its code kept.
+
+**The alternatives:** refusing the combination as `io_failed`, which Rust's
+standard library does but `core/io` admits on every other system; writing
+each write of such a handle at offset `0xFFFFFFFF`, which needs the
+handle to carry its mode beside its word; and opening the path a second
+time, which another process could have replaced between the two.
+
+**Pinned by** `runtime/file-append-truncate` on every hosted target, the
+two Windows ones among them.
 
 ### D2271 — A Windows child gets exactly its three streams, piped through named pipes
 
@@ -51265,7 +51541,7 @@ not have.
 `arm64-release-checks` and `darwin-host-release` jobs against each host's
 packaged compiler served from 127.0.0.1 as a release is: the newest and a
 named version installed and running the first program, a reinstall, a
-foreign directory, a damaged archive, a missing version and two unserved
+foreign directory, a shared prefix holding an install among other files, a damaged archive, a missing version and two unserved
 hosts refused; `scripts/tests/test_install_script.py` runs the same cases
 against a stand-in archive and holds the script's names to
 `release.yml`'s.
@@ -52516,6 +52792,16 @@ stands.
 
 **Pinned by** `runtime/unicode-case-scalars` and `runtime/unicode-case-title`, whose digests of every scalar's mappings are the database's, and `runtime/unicode-text-contracts`, which checks the final sigma in context and title case across words.
 
+
+### D5499 — Lowercase and folding write a run of ASCII other than I, J, i and j through a buffer
+
+**The tour said** nothing; D2619 maps case a scalar at a time, through the mapper D3258 gives a language, and the library's measurement put `unicode-lower` and `unicode-fold` at 3.32 and 3.15 times ICU's.
+
+**Chosen:** lowercase and folding map ASCII other than I, J, i and j, which the Turkish, Azerbaijani and Lithuanian tailorings change, alike in every language, so `append_each` lowers such bytes into a 64-byte buffer and appends it whole when it fills or another scalar comes; that scalar is mapped as before, reading the source around it as its conditions need, and the routine still writes whole or not at all. Uppercase and title case keep the scalar path. Both operations take 21.8% and 21.9% fewer instructions.
+
+**The alternatives:** every ASCII letter in the buffer, with the tailored routines taking I and J back, which spreads one rule over two places; and a buffer of a scalar's mapping at a time, which leaves the call a scalar.
+
+**Pinned by** `runtime/unicode-text-contracts`, whose runs pass 64 bytes with I, J, i and j among them, `runtime/unicode-case-tailored` and `runtime/unicode-case-scalars`.
 ### D2620 — Normalization holds no buffer, and passes Unicode's normalization test on every hosted target
 
 **The tour said** nothing; UAX #15 defines the four forms by decomposition, canonical ordering and composition.
@@ -52536,6 +52822,16 @@ stands.
 
 **Pinned by** `runtime/core-text-search-everyday`.
 
+
+### D5497 — Text's Two-Way search passes over a start whose last sought byte is none of the sought text's, and searches for one byte by the byte loop
+
+**The tour said** nothing; D199 made `contains` a Two-Way search with constant scratch storage, D946 and D3114 have every forward search share it, and the library's measurement put `text-find`, `text-replace` and `text-split` at 7.58, 4.58 and 10.42 times their C loops on x86-64, the search stepping one byte at a time at 34 instructions a byte against `memmem`'s 1.9.
+
+**Chosen:** the search keeps a 256-bit set of the sought bytes, 32 bytes on its stack. While no partial match is remembered, a start whose last sought position holds a byte outside the set moves on by the sought length, since no match can cover that byte; once a partial match is remembered the Two-Way step is unchanged, so the search stays linear. A sought text of one byte is searched for by `find_byte_from`'s loop, which the compiler searches by vectors. Results are the same: counted under QEMU at `x86-64-v3`, `text-find` falls from 36.0 to 8.2 million instructions an operation, 77.3% fewer, `text-replace` 48.4% and `text-split` 30.3%; what is left of `text-split` is the `for` loop's calls of its iterable through function pointers, which are the compiler's. The firmware images that reach `core/text` keep the set, each within its limit.
+
+**The alternatives:** Boyer-Moore-Horspool's table of 256 shifts, which allocates or holds 256 words where the set holds four, and whose worst case is quadratic; the set only on hosted targets by `fixed if`, which the firmware limits did not need; and `find_byte_from` calling the one-byte loop through a routine of its own, which cost `text-find-byte` 4.2%.
+
+**Pinned by** `runtime/core-text-find`, whose cases pass starts over whole beside partial and periodic matches, `runtime/core-text-search-everyday` and `runtime/measure-library-text`, whose results are unchanged.
 ### D3115 — Trimming reads White_Space from 25 scalars `core/text` writes, which the Unicode generator holds to the database
 
 **The tour said** nothing; D2615 keeps Unicode's tables out of `core/text`, so that a program that only builds and searches text checks none of them.
@@ -52686,6 +52982,16 @@ stands.
 
 **Pinned by** `runtime/encoding-utf16`.
 
+
+### D5500 — `utf16_from_utf8` counts the units first only when the caller's are fewer than the source's bytes
+
+**The tour said** nothing; D3240 has the conversion fail `mem.out_of_memory` before it writes, which it did by decoding the source twice, once to count, and the library's measurement put it at 3.17 times ICU's on x86-64.
+
+**Chosen:** no scalar takes more UTF-16 units than UTF-8 bytes, so units as many as the source's bytes always suffice, and the conversion counts first only when the caller gives fewer; it still fails before writing. `encoding-utf16-from-utf8` takes 35.3% fewer instructions.
+
+**The alternatives:** writing as it goes and undoing on running out, which breaks D3240's promise that nothing is written.
+
+**Pinned by** `runtime/encoding-utf16`, which converts into exactly as many units as needed, into as many as the source's bytes, and into too few.
 ### D3241 — The mappings are ICU's and Unicode's, not the standard's indexes, and every difference is listed and expected
 
 **From** the maintainer's answer of 2026-11-28 to the question this module's item asked: D2814 admits outside material into `core/*` only under terms whose sole condition is a notice kept with the source, and the WHATWG's indexes are under the BSD 3-Clause License, whose binary clause asks more.
@@ -52725,6 +53031,16 @@ stands.
 
 **Pinned by** the `runtime/locale-cldr-*` fixtures, which hold every row of CLDR 49's decimal test data, 8,925 numbers in 105 locales and five styles, to the text CLDR expects byte for byte; `runtime/locale-plural-samples`; and `runtime/locale-formatting`, which fills placeholders with width, fill, alignment, `+`, `0`, precision and `e`.
 
+
+### D5501 — A written number reads its pattern once, and a locale's ten ASCII digits are indexed
+
+**The tour said** nothing; D3256 keeps CLDR's patterns as CLDR's text, read each time a number is written, and the library's measurement put `locale-integer-de` at 3.20 times ICU's, each number finding the pattern's parts and its number three to five times and each digit by walking the locale's digit string.
+
+**Chosen:** preparing a number reads its pattern's layout once, where the positive and negative parts are and where their numbers begin and end, and the grouping and the text before and after the digits are taken from it. A digit string of ten bytes is ten ASCII digits, and a figure's digit is its byte. `locale-integer-de` takes 20.1% fewer instructions and `locale-decimal-de` 16.4%; results are the same, the CLDR test data's rows included.
+
+**The alternatives:** the layout read once a locale and held beside its conventions, which needs either data the generator writes for every pattern, the compiled patterns D3256 declined, or a cache a locale value has nowhere to keep.
+
+**Pinned by** `runtime/locale-cldr-decimals`, the `runtime/locale-cldr-modern-*` and `-extended-*` fixtures and `runtime/measure-library-text`.
 ### D3258 — Case for Turkish, Azerbaijani and Lithuanian is `core/unicode`'s `_in` routines, which take a locale
 
 **The tour said** nothing; D2619 left the language-specific conditions of SpecialCasing out until a locale value could select them, and the maintainer's answer of 2026-11-27 gave the tailoring to the item that brings the locale value, D3120's calls staying locale-free.
@@ -52978,6 +53294,16 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 **Pinned by** `runtime/benchmark-game-regex-redux`, whose output the watch leaves the same, and `runtime/regex-engines-agree` and `runtime/regex-linear-time`, which hold every engine to the Pike VM and each search to linear work.
 
+
+### D5498 — A literal prefilter whose literals all begin with one byte skips to it by the byte loop
+
+**The tour said** nothing; D2678 has a search skip to the next of a pattern's literals, and the library's measurement put `regex-level` at 9.48 times PCRE2's JIT, `next_literal` stepping through a 256-entry table a byte at a time.
+
+**Chosen:** when one byte begins every literal of the set, compiling the pattern records it, and the search skips to it by the loop the compiler searches by vectors; otherwise it skips through the table in a loop of its own, and either way the position it stops at is a try the watch of D2834 counts, as before. `regex-level` falls by 29.6% of its instructions; `regex-ip` and `regex-replace`, whose literals begin with many bytes, take 1.0% and 0.6% more, and `regex-compile` the same.
+
+**The alternatives:** a search for two or three first bytes, as `memchr2` and `memchr3` do, which no measured pattern needs; and ranking bytes by how often they occur, which D2834 declined.
+
+**Pinned by** `runtime/regex-engines-agree`, `runtime/regex-prefilter-watch`, `runtime/regex-rust-suite` and `runtime/measure-library-text`.
 ### D4147 — The engines beside the Pike VM are function values the options hold, so `smallest()` links none of them
 
 **The tour said** at [1000] that a function is a value; D2676 has the options hold the Unicode tables as function values so that `lean()` links none, and a program that compiled one pattern with `lean()` still linked the lazy DFA and the one-pass DFA, though a firmware search could do with the Pike VM.

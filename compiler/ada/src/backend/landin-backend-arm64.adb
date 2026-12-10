@@ -2127,8 +2127,40 @@ package body Landin.Backend.Arm64 is
             elsif Mnemonic = "cbnz" then "cbz"
             elsif Mnemonic = "tbz" then "tbnz"
             elsif Mnemonic = "tbnz" then "tbz" else "");
+         --  D5458: whether Instruction is `mov xA, xB` right after `mov xB,
+         --  xA` or after itself, with no label between them, which leaves
+         --  both registers as they are.  Only the 64-bit form: a 32-bit
+         --  move would clear xB's upper half.
+         function Undoes_Previous return Boolean;
+         function Undoes_Previous return Boolean is
+            Comma : constant Natural :=
+              Ada.Strings.Fixed.Index (Instruction, ", ");
+         begin
+            if Mnemonic /= "mov" or else Comma = 0
+              or else Lines.Is_Empty
+            then
+               return False;
+            end if;
+            declare
+               Into : constant String :=
+                 Instruction (Space + 1 .. Comma - 1);
+               From : constant String :=
+                 Instruction (Comma + 2 .. Instruction'Last);
+            begin
+               return Into'Length > 1 and then From'Length > 1
+                 and then Into (Into'First) = 'x'
+                 and then From (From'First) = 'x'
+                 and then
+                   (Unbounded.To_String (Lines.Last_Element.Text)
+                      = Character'Val (9) & "mov " & From & ", " & Into
+                    or else Unbounded.To_String (Lines.Last_Element.Text)
+                      = Character'Val (9) & Instruction);
+            end;
+         end Undoes_Previous;
       begin
-         if Inverse = "" then
+         if Undoes_Previous then
+            null;
+         elsif Inverse = "" then
             Put (Character'Val (9) & Instruction, Known => True);
          else
             --  Conditional branches have shorter reach than B.  Keep their
@@ -3806,35 +3838,88 @@ package body Landin.Backend.Arm64 is
               Landin.IR.Atom_Set_Of (Of_Unit, Item, Value);
          begin
             if Landin.IR.Validates_Atoms (Of_Unit, Item, Value) then
+               --  D5457: a code is compared with an immediate where cmp
+               --  carries one, and a run of codes is one unsigned test of
+               --  the code less its low bound.  The last test branches to
+               --  the trap on failure and falls through on success, so no
+               --  conditional branch jumps over an unconditional one.
+               --  Runs ascend, so a code below one run's low bound is in
+               --  no later run either.
                declare
                   Done : constant String := Fresh;
+                  Runs : constant Code_Runs :=
+                    Runs_Of (Of_Unit, Atoms_Ranked, Atoms);
+                  Failed : constant String :=
+                    Trap (Landin.Panics.Bad_Conversion);
+                  Reached : Boolean := False;
+
+                  function Carried (Code : Natural) return String
+                    is (Selection.Arithmetic_Immediate
+                          (Selection.Word (Code)));
+
+                  --  The flags of Register against Code, through x14
+                  --  where cmp carries no such immediate.
+                  procedure Compare (Code : Positive);
+                  procedure Compare (Code : Positive) is
+                  begin
+                     if Carried (Code) /= "" then
+                        Emit ("cmp " & Register & ", " & Carried (Code));
+                     else
+                        Immediate ("x14", Pattern (Code));
+                        Emit ("cmp " & Register & ", x14");
+                     end if;
+                  end Compare;
                begin
                   if Landin.IR.Admits_Reserved_Zero
                     (Of_Unit, Item, Value)
                   then
                      Emit ("cbz " & Register & ", " & Done);
+                     Reached := True;
                   end if;
-                  for Run of Runs_Of (Of_Unit, Atoms_Ranked, Atoms) loop
-                     if Run.Low = Run.High then
-                        Immediate ("x14", Pattern (Run.Low));
-                        Emit ("cmp " & Register & ", x14");
-                        Emit ("b.eq " & Done);
-                     else
-                        declare
-                           Next : constant String := Fresh;
-                        begin
-                           Immediate ("x14", Pattern (Run.Low));
-                           Emit ("cmp " & Register & ", x14");
-                           Emit ("b.lo " & Next);
-                           Immediate ("x14", Pattern (Run.High));
-                           Emit ("cmp " & Register & ", x14");
-                           Emit ("b.ls " & Done);
-                           Put (Next & ":");
-                        end;
-                     end if;
+                  for Index in Runs'Range loop
+                     declare
+                        Run : constant Code_Run := Runs (Index);
+                        Last : constant Boolean := Index = Runs'Last;
+                     begin
+                        if Run.Low = Run.High then
+                           Compare (Run.Low);
+                           if Last then
+                              Emit ("b.ne " & Failed);
+                           else
+                              Emit ("b.eq " & Done);
+                              Reached := True;
+                           end if;
+                        elsif Carried (Run.Low) /= ""
+                          and then Carried (Run.High - Run.Low) /= ""
+                        then
+                           Emit ("sub x14, " & Register & ", "
+                                 & Carried (Run.Low));
+                           Emit ("cmp x14, " & Carried (Run.High - Run.Low));
+                           if Last then
+                              Emit ("b.hi " & Failed);
+                           else
+                              Emit ("b.ls " & Done);
+                              Reached := True;
+                           end if;
+                        else
+                           Compare (Run.Low);
+                           Emit ("b.lo " & Failed);
+                           Compare (Run.High);
+                           if Last then
+                              Emit ("b.hi " & Failed);
+                           else
+                              Emit ("b.ls " & Done);
+                              Reached := True;
+                           end if;
+                        end if;
+                     end;
                   end loop;
-                  Emit ("b " & Trap (Landin.Panics.Bad_Conversion));
-                  Put (Done & ":");
+                  if Runs'Length = 0 then
+                     Emit ("b " & Failed);
+                  end if;
+                  if Reached then
+                     Put (Done & ":");
+                  end if;
                end;
             end if;
          end Validate_Atoms;
@@ -3850,6 +3935,10 @@ package body Landin.Backend.Arm64 is
             if Plan.Values (Positive (Value)).Register /= No_Register then
                Move_Into (Plan.Values (Positive (Value)).Register, Register,
                           Size_Of_Value (Value));
+            elsif Optimized and then Uses (Positive (Value)) = 0 then
+               --  D5460: no operand reads the value, so its frame home is
+               --  never loaded; size and speed do not store it there.
+               null;
             else
                Frame_Memory (True, Size_Of_Value (Value), Register,
                              Value_Offset (Layout, Value));
@@ -5386,14 +5475,59 @@ package body Landin.Backend.Arm64 is
                when Landin.IR.Any_Lane =>
                   --  D4780: whether some lane of a mask is set, as a
                   --  bool: the greatest of its bytes, compared with zero.
+                  --  D5459: a verdict whose one use is the branch right
+                  --  after it branches on the greatest byte itself.
                   declare
-                     Into : constant String := Target (Value);
+                     Next : constant Landin.IR.Value_Id :=
+                       (if Current_Position
+                             < Landin.IR.Length
+                                 (Of_Unit, Item, Current_Block)
+                        then Landin.IR.Nth_Value
+                          (Of_Unit, Item, Current_Block,
+                           Current_Position + 1)
+                        else Landin.IR.No_Value);
+                     Fuses : constant Boolean :=
+                       Optimized and then Uses (Positive (Value)) = 1
+                       and then Next /= Landin.IR.No_Value
+                       and then Landin.IR.Op_Of (Of_Unit, Item, Next)
+                         = Landin.IR.Branch
+                       and then Landin.IR.Nth_Operand
+                         (Of_Unit, Item, Next, 1) = Value;
                   begin
                      Emit ("umaxv b16, " & Whole (Operand (Nth (1), 16)));
                      Emit ("umov w9, v16.b[0]");
-                     Emit ("cmp w9, #0");
-                     Emit ("cset " & Short (Into) & ", ne");
-                     Deliver (Value, Into, Extended => True);
+                     if Fuses then
+                        declare
+                           Following : constant Landin.IR.Block_Id :=
+                             Current_Block + 1;
+                           Yes : constant Landin.IR.Block_Id :=
+                             Landin.IR.Target_Of (Of_Unit, Item, Next);
+                           No : constant Landin.IR.Block_Id :=
+                             Landin.IR.Alternative_Of (Of_Unit, Item, Next);
+                        begin
+                           if Yes = No then
+                              if Yes /= Following then
+                                 Emit ("b " & Label (Item, Yes));
+                              end if;
+                           elsif Yes = Following then
+                              Emit ("cbz w9, " & Label (Item, No));
+                           else
+                              Emit ("cbnz w9, " & Label (Item, Yes));
+                              if No /= Following then
+                                 Emit ("b " & Label (Item, No));
+                              end if;
+                           end if;
+                           Fused_Branch := Next;
+                        end;
+                     else
+                        declare
+                           Into : constant String := Target (Value);
+                        begin
+                           Emit ("cmp w9, #0");
+                           Emit ("cset " & Short (Into) & ", ne");
+                           Deliver (Value, Into, Extended => True);
+                        end;
+                     end if;
                   end;
                when Landin.IR.Load =>
                   declare

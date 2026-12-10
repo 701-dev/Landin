@@ -3498,6 +3498,32 @@ def promote(arguments):
     return 0
 
 
+def unlanded_tips(state, worktree, target):
+    """What `finish` would delete that its landing branch does not hold:
+    the worktree's HEAD, the branch and origin's branch, each as
+    "NAME at COMMIT".  A commit made after the promotion, pushed or not,
+    lives nowhere else once they are gone.  A tip this clone lacks counts
+    as not landed."""
+    git("fetch", "-q", "origin")
+    tips = {}
+    if worktree.exists():
+        tips["%s's HEAD" % worktree] = git("rev-parse", "HEAD", cwd=worktree,
+                                            check=False)
+    tips[state["branch"]] = git("rev-parse", "-q", "--verify", "refs/heads/%s"
+                                % state["branch"], check=False)
+    remote = git("ls-remote", "--heads", "origin", state["branch"],
+                 check=False)
+    if remote:
+        tips["origin/" + state["branch"]] = remote.split()[0]
+    out = []
+    for name, tip in tips.items():
+        if tip and not any(git("merge-base", "--is-ancestor", tip,
+                               "origin/" + branch, check=False) is not None
+                           for branch in dict.fromkeys((target, MAIN))):
+            out.append("%s at %s" % (name, tip[:12]))
+    return out
+
+
 def finish(arguments):
     item = arguments.item
     state = load(item)
@@ -3552,6 +3578,15 @@ def finish(arguments):
                     "run %s %s" % (e["run"], e.get("verdict")
                                    or e["conclusion"] or e["status"])
                     for e in main) or "no run yet"))
+    if not arguments.unpromoted:
+        unlanded = unlanded_tips(state, worktree, target)
+        if unlanded:
+            raise Refused("%s holds commits that are not in %s: %s; land"
+                          " them, or --unpromoted removes the worktree and"
+                          " branches regardless" % (
+                              item, " nor ".join(dict.fromkeys(
+                                  ("origin/" + target, "origin/" + MAIN))),
+                              "; ".join(unlanded)))
     if worktree.exists():
         if git("status", "--porcelain", cwd=worktree):
             raise Refused("%s has uncommitted changes" % worktree)
@@ -4095,7 +4130,8 @@ def main(argv=None):
                               " and branches, keep the state")
     sub.add_argument("item")
     sub.add_argument("--unpromoted", action="store_true",
-                     help="clean up an item that was never promoted")
+                     help="clean up an item that was never promoted, or"
+                     " discard commits its landing branch does not hold")
     sub.set_defaults(handler=finish)
 
     sub = commands.add_parser("stalled", help="the running items nothing has"

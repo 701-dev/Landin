@@ -122,8 +122,31 @@ append_each: (inout into: text.utf8_builder, source: utf8, kind: usize,
     start: usize = text.utf8_length(into)
     undo text.utf8_truncate(into, start)
     bytes: []u8 = text.bytes(source)
+    --  ASCII other than I, J, i and j maps alike in every language's
+    --  lowercase and folding: such runs are mapped in a buffer and
+    --  appended whole.
+    simple: bool = kind == lower_kind or kind == fold_kind
+    mut run: [64]u8 = zeroed
+    mut fill: usize = 0
     mut at: usize = 0
     while at < lenof bytes do
+        lead: u8 = bytes[at]
+        folded: u8 = lead | 0x20
+        if simple and lead < 0x80 and folded <> 0x69 and folded <> 0x6a then
+            run[fill] = if lead >= 0x41 and lead <= 0x5a then lead + 0x20
+                        else lead end if
+            inc fill
+            inc at
+            if fill == 64 then
+                try put_bytes(into, run[0..<64])
+                fill = 0
+            end if
+            continue
+        end if
+        if fill > 0 then
+            try put_bytes(into, run[0..<fill])
+            fill = 0
+        end if
         (scalar, after) := decoded(bytes, at)
         if kind == lower_kind and scalar == 0x3a3 and final_sigma(bytes, at)
         then
@@ -133,6 +156,9 @@ append_each: (inout into: text.utf8_builder, source: utf8, kind: usize,
         end if
         at = after
     end while
+    if fill > 0 then
+        try put_bytes(into, run[0..<fill])
+    end if
 end append_each
 
 --  Whether the capital sigma at `at` ends a word, Unicode's Final_Sigma:

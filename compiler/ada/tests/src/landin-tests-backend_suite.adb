@@ -10109,10 +10109,21 @@ package body Landin.Tests.Backend_Suite is
          return (if Last = 0 then "" else Text (First .. Last));
       end Routine;
 
-      --  How many lines of Text reach the frame through x8, the frame
-      --  record's return address aside.
+      --  How many lines of Text reach the frame through x8 or, since D5417
+      --  reaches a home from sp where the compressed forms take it,
+      --  through sp: the frame record and the callee-saved registers'
+      --  saves and restores, which every routine that uses them makes,
+      --  aside.
       function Homes (Text : String) return Natural;
       function Homes (Text : String) return Natural is
+         --  Whether Line moves ra, x8 or a callee-saved register.
+         function Kept (Line : String) return Boolean is
+           (Has (Line, " ra, ") or else Has (Line, " x8, ")
+            or else Has (Line, " x9, ")
+            or else (for some Number in 18 .. 27 =>
+                       Has (Line, " x" & Ada.Strings.Fixed.Trim
+                                  (Integer'Image (Number),
+                                   Ada.Strings.Left) & ", ")));
          Start : Positive := Text'First;
          Count : Natural := 0;
       begin
@@ -10121,7 +10132,9 @@ package body Landin.Tests.Backend_Suite is
                declare
                   Line : constant String := Text (Start .. Index - 1);
                begin
-                  if Has (Line, "(x8)") and then not Has (Line, "ra, -") then
+                  if (Has (Line, "(x8)") or else Has (Line, "(sp)"))
+                    and then not Kept (Line)
+                  then
                      Count := Count + 1;
                   end if;
                end;
@@ -10469,19 +10482,28 @@ package body Landin.Tests.Backend_Suite is
                      declare
                         Save : constant Natural := Ada.Strings.Fixed.Index
                           (Routine, ":" & LF & HT & "sd x", From);
-                        Close : constant Natural :=
+                        Line_End : constant Natural :=
                           (if Save = 0 then 0
                            else Ada.Strings.Fixed.Index
-                             (Routine, "(x8)" & LF, Save));
+                             (Routine, "" & LF, Save + 2));
+                        --  The cell's base, x8 or, since D5417 reaches a
+                        --  home from sp where the compressed forms take
+                        --  it, sp.
+                        Close : constant Natural :=
+                          (if Line_End = 0
+                             or else Line_End - 4 < Save + 6
+                             or else Routine (Line_End - 4 .. Line_End - 1)
+                                       not in "(x8)" | "(sp)"
+                           then 0 else Line_End - 4);
                      begin
-                        exit when Save = 0 or else Close = 0;
-                        if Ada.Strings.Fixed.Index
+                        exit when Save = 0 or else Line_End = 0;
+                        if Close /= 0 and then Ada.Strings.Fixed.Index
                             (Routine, ":" & LF & HT & "ld "
                              & Routine (Save + 6 .. Close + 4), Close) /= 0
                         then
                            Gapped := True;
                         end if;
-                        From := Close;
+                        From := Line_End;
                      end;
                   end loop;
                   Landin.Testing.Check
@@ -10699,7 +10721,7 @@ package body Landin.Tests.Backend_Suite is
 
    procedure RV32_Text_Is_Compacted (Item : in out Landin.Testing.Context) is
       function Compact (Text : String; Keep_Stores : Boolean) return String
-        renames Landin.Backend.RiscV_Compaction.Compact;
+        is (Landin.Backend.RiscV_Compaction.Compact (Text, Keep_Stores, 32));
       function L (Text : String) return String is (HT & Text & LF);
       Prologue : constant String :=
         "f:" & LF & L ("addi sp, sp, -16") & L ("sw x8, 8(sp)")
@@ -10770,6 +10792,58 @@ package body Landin.Tests.Backend_Suite is
         (Item, Compact (Taken, Keep_Stores => False), Taken,
          "a routine with a label's address taken is left as it is");
    end RV32_Text_Is_Compacted;
+
+   --  D5417: an RV64 routine's text after selection.  A doubleword
+   --  reloaded from the register `sd` stored it from becomes a move, but
+   --  a word reloaded by `lw`, which sign-extends, becomes `sext.w` of
+   --  the register a word or a doubleword was stored from, which may be
+   --  wider than the word; `ld` takes nothing from a word's store, nor
+   --  from a doubleword part of which a later store wrote.  `ld` and `sd`
+   --  reach homes from sp up to 504 bytes, words up to 252.
+   procedure RV64_Text_Is_Compacted (Item : in out Landin.Testing.Context);
+
+   procedure RV64_Text_Is_Compacted (Item : in out Landin.Testing.Context) is
+      function Compact (Text : String; Keep_Stores : Boolean) return String
+        is (Landin.Backend.RiscV_Compaction.Compact (Text, Keep_Stores, 64));
+      function L (Text : String) return String is (HT & Text & LF);
+      function Prologue (Frame : String) return String is
+        ("f:" & LF & L ("addi sp, sp, -16") & L ("sd x8, 0(sp)")
+         & L ("sd ra, 8(sp)") & L ("addi x8, sp, 16")
+         & L ("addi sp, sp, -" & Frame));
+      Epilogue : constant String :=
+        L ("ld ra, -8(x8)") & L ("addi sp, x8, -16") & L ("ld x8, 0(sp)")
+        & L ("addi sp, sp, 16") & L ("ret");
+      function Kept_Epilogue (Depth : String) return String is
+        (L ("ld ra, " & Depth & "(sp)") & L ("addi sp, x8, -16")
+         & L ("ld x8, 0(sp)") & L ("addi sp, sp, 16") & L ("ret"));
+      Routine : constant String :=
+        Prologue ("32") & L ("sd x11, -24(x8)") & L ("ld x12, -24(x8)")
+        & L ("sw x13, -28(x8)") & L ("lw x14, -28(x8)")
+        & L ("lw x15, -24(x8)") & L ("sw x16, -40(x8)")
+        & L ("ld x17, -40(x8)") & L ("sd x18, -48(x8)")
+        & L ("sw x19, -44(x8)") & L ("ld x20, -48(x8)")
+        & L ("lw x21, -36(x8)") & L ("lw x22, -36(x8)")
+        & L ("call g") & Epilogue;
+      Far : constant String :=
+        Prologue ("480") & L ("sd x11, -24(x8)") & L ("sw x12, -28(x8)")
+        & L ("call g") & Epilogue;
+   begin
+      Landin.Testing.Check_Equal
+        (Item, Compact (Routine, Keep_Stores => True),
+         Prologue ("32") & L ("sd x11, 24(sp)") & L ("mv x12, x11")
+         & L ("sw x13, 20(sp)") & L ("sext.w x14, x13")
+         & L ("sext.w x15, x11") & L ("sw x16, 8(sp)")
+         & L ("ld x17, 8(sp)") & L ("sd x18, 0(sp)")
+         & L ("sw x19, 4(sp)") & L ("ld x20, 0(sp)")
+         & L ("lw x21, 12(sp)") & L ("mv x22, x21")
+         & L ("call g") & Kept_Epilogue ("40"),
+         "doublewords forwarded, words sign-extended, homes from sp");
+      Landin.Testing.Check_Equal
+        (Item, Compact (Far, Keep_Stores => True),
+         Prologue ("480") & L ("sd x11, 472(sp)") & L ("sw x12, -28(x8)")
+         & L ("call g") & Kept_Epilogue ("488"),
+         "a doubleword reaches 504 bytes from sp, a word 252");
+   end RV64_Text_Is_Compacted;
 
    --  D4098: at speed an element's address, stored into the
    --  address slot of each field a statement names, is held in one
@@ -13108,6 +13182,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RV32 text is compacted",
          RV32_Text_Is_Compacted'Access);
+      Landin.Testing.Register
+        (Into, "backend", "RV64 text is compacted",
+         RV64_Text_Is_Compacted'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V address slots hold their register",
          RISCV_Address_Slots_Hold_Their_Register'Access);
