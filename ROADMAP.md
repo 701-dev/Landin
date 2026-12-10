@@ -3488,7 +3488,7 @@ re-recorded smaller; no other combination over its own.
 
 ### R16.76 — RV64's text compacted as RV32's is
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 R16.67's post-pass over RISC-V's text (D4660), which drops copies written
