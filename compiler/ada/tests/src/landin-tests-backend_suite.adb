@@ -10109,10 +10109,21 @@ package body Landin.Tests.Backend_Suite is
          return (if Last = 0 then "" else Text (First .. Last));
       end Routine;
 
-      --  How many lines of Text reach the frame through x8, the frame
-      --  record's return address aside.
+      --  How many lines of Text reach the frame through x8 or, since D5417
+      --  reaches a home from sp where the compressed forms take it,
+      --  through sp: the frame record and the callee-saved registers'
+      --  saves and restores, which every routine that uses them makes,
+      --  aside.
       function Homes (Text : String) return Natural;
       function Homes (Text : String) return Natural is
+         --  Whether Line moves ra, x8 or a callee-saved register.
+         function Kept (Line : String) return Boolean is
+           (Has (Line, " ra, ") or else Has (Line, " x8, ")
+            or else Has (Line, " x9, ")
+            or else (for some Number in 18 .. 27 =>
+                       Has (Line, " x" & Ada.Strings.Fixed.Trim
+                                  (Integer'Image (Number),
+                                   Ada.Strings.Left) & ", ")));
          Start : Positive := Text'First;
          Count : Natural := 0;
       begin
@@ -10121,7 +10132,9 @@ package body Landin.Tests.Backend_Suite is
                declare
                   Line : constant String := Text (Start .. Index - 1);
                begin
-                  if Has (Line, "(x8)") and then not Has (Line, "ra, -") then
+                  if (Has (Line, "(x8)") or else Has (Line, "(sp)"))
+                    and then not Kept (Line)
+                  then
                      Count := Count + 1;
                   end if;
                end;
@@ -10469,19 +10482,28 @@ package body Landin.Tests.Backend_Suite is
                      declare
                         Save : constant Natural := Ada.Strings.Fixed.Index
                           (Routine, ":" & LF & HT & "sd x", From);
-                        Close : constant Natural :=
+                        Line_End : constant Natural :=
                           (if Save = 0 then 0
                            else Ada.Strings.Fixed.Index
-                             (Routine, "(x8)" & LF, Save));
+                             (Routine, "" & LF, Save + 2));
+                        --  The cell's base, x8 or, since D5417 reaches a
+                        --  home from sp where the compressed forms take
+                        --  it, sp.
+                        Close : constant Natural :=
+                          (if Line_End = 0
+                             or else Line_End - 4 < Save + 6
+                             or else Routine (Line_End - 4 .. Line_End - 1)
+                                       not in "(x8)" | "(sp)"
+                           then 0 else Line_End - 4);
                      begin
-                        exit when Save = 0 or else Close = 0;
-                        if Ada.Strings.Fixed.Index
+                        exit when Save = 0 or else Line_End = 0;
+                        if Close /= 0 and then Ada.Strings.Fixed.Index
                             (Routine, ":" & LF & HT & "ld "
                              & Routine (Save + 6 .. Close + 4), Close) /= 0
                         then
                            Gapped := True;
                         end if;
-                        From := Close;
+                        From := Line_End;
                      end;
                   end loop;
                   Landin.Testing.Check
