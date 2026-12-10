@@ -126,6 +126,19 @@ time at both ends. Those runs are kept with their reports, for
 and [arm64](../compiler/tests/measure/benchmarks-runs/2026-12-09-arm64/report.md),
 the Landin labelled `base` and `mine`.
 
+All ten were timed again on 2026-12-10, on another CCX33 at both levels
+and on the Cortex-X925, after `hosted/heap` began keeping freed pages for
+reuse (D5377). None of the programs asks the heap for memory over and
+over, and each took its earlier time and memory within 4 per cent;
+binary-trees' peak grew by 2 MB of its 130. Each image that uses the heap
+is 3 to 6 KB larger, its code for the kept pages. Those runs are kept
+with their reports, for
+[x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/report.md)
+and [arm64](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/report.md),
+with reverse-complement timed again alone on arm64
+([its report](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/reverse-complement/report.md)),
+the Landin labelled `base` and `mine`.
+
 ### arm64
 
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten

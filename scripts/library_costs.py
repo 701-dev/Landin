@@ -451,9 +451,10 @@ def report(runs: list[dict]) -> str:
 
 
 def per_rep(value) -> str:
+    """A figure a rep; one below zero is the noise of two runs' difference."""
     if value is None:
         return "—"
-    return "0" if abs(value) < 0.0005 else f"{value:.3g}"
+    return "0" if value < 0.0005 else f"{value:.3g}"
 
 
 def system_report(run: dict, ranked: list) -> str:
