@@ -15,6 +15,7 @@
 --  `u` in [0, 1) the generator's top 53 bits, scaled as numbers.json says.
 --  REPS may be 0: the inputs are made and nothing is run.
 import core/big
+import core/big/limbs as layer
 import numeric/complex
 import core/io
 import core/math
@@ -52,7 +53,7 @@ mut zn: [100000]complex.number(f32) = zeroed
 mut series: [64]f64 = zeroed
 mut scratch: [64]f64 = zeroed
 mut found: [20]complex.number(f64) = zeroed
-mut words: [4096]u32 = zeroed
+mut words: [4096]layer.limb = zeroed
 mut digits: [48000]u8 = zeroed
 
 --  splitmix64.
@@ -82,16 +83,16 @@ fold_word: (inout hash: u64, word: u64) -> none =
     end for
 end fold_word
 
---  The low 64 bits of a value's magnitude.
+--  The low 64 bits of a value's magnitude, from its limbs of either width.
 low_word: (value: big.integer) -> (word: u64) =
     limbs := big.limbs_of(value)
     word = 0
-    if lenof limbs > 0 then
-        word = u64(limbs[0])
-    end if
-    if lenof limbs > 1 then
-        word = word | (u64(limbs[1]) << 32)
-    end if
+    for limb, at in limbs do
+        place: usize = usize(layer.limb_bits) * at
+        if place < 64 then
+            word = word | (u64(limb) << u64(place))
+        end if
+    end for
 end low_word
 
 --  Every byte of a value's magnitude, least significant first, with no
@@ -100,7 +101,7 @@ fold_value: (inout hash: u64, value: big.integer) -> none =
     limbs := big.limbs_of(value)
     for limb, at in limbs do
         mut left := limb
-        for k in 0..<u32(4) do
+        for k in 0..<layer.limb_bits / 8 do
             if at + 1 == lenof limbs and left == 0 then
                 return
             end if
@@ -110,33 +111,45 @@ fold_value: (inout hash: u64, value: big.integer) -> none =
     end for
 end fold_value
 
---  An integer of `count` u32 limbs from the generator: each draw is two
---  limbs, its low half first.
+--  Draw `count` 32-bit halves from the generator into `words`, each draw
+--  two of them, its low half first, the last draw's high half left out
+--  when `count` is odd, and return the limbs of the target's width they
+--  fill.
+draw_words: (inout state: u64, count: usize) -> (length: usize) =
+    bits: usize = usize(layer.limb_bits)
+    length = (32 * count + bits - 1) / bits
+    mut i: usize = 0
+    while i < count do
+        word := next(state)
+        if layer.limb_bits == 64 then
+            words[i / 2] = layer.limb(word)
+        else
+            words[i] = layer.limb(word & 0xffffffff)
+            words[i + 1] = layer.limb(word >> 32)
+        end if
+        i = i + 2
+    end while
+    if count % 2 == 1 and bits == 64 then
+        words[length - 1] = words[length - 1] & 0xffffffff
+    end if
+end draw_words
+
+--  An integer of `count` 32-bit halves from the generator.
 draw_integer: (memory: memory_of, inout into: big.integer, inout state: u64,
                count: usize) -> none ! mem.out_of_memory =
-    mut i: usize = 0
-    while i < count do
-        word := next(state)
-        words[i] = u32(word & 0xffffffff)
-        words[i + 1] = u32(word >> 32)
-        i = i + 2
-    end while
-    try big.set_limbs(into, memory, words[0..<count], false)
+    length: usize = draw_words(state, count)
+    try big.set_limbs(into, memory, words[0..<length], false)
 end draw_integer
 
---  An integer of `count` limbs whose top bit and lowest bit are set.
+--  An integer of `count` 32-bit halves whose top bit and lowest bit are
+--  set.
 draw_odd_full: (memory: memory_of, inout into: big.integer, inout state: u64,
                 count: usize) -> none ! mem.out_of_memory =
-    mut i: usize = 0
-    while i < count do
-        word := next(state)
-        words[i] = u32(word & 0xffffffff)
-        words[i + 1] = u32(word >> 32)
-        i = i + 2
-    end while
+    length: usize = draw_words(state, count)
     words[0] = words[0] | 1
-    words[count - 1] = words[count - 1] | 0x80000000
-    try big.set_limbs(into, memory, words[0..<count], false)
+    top: usize = (32 * count - 1) % usize(layer.limb_bits)
+    words[length - 1] = words[length - 1] | (layer.limb(1) << layer.limb(top))
+    try big.set_limbs(into, memory, words[0..<length], false)
 end draw_odd_full
 
 --  The elementary functions.
@@ -389,7 +402,8 @@ chebyshev_fit_f64: (count: usize, reps: usize) -> (total: f64) =
     end for
 end chebyshev_fit_f64
 
---  Integers: `limbs` is each operand's size in u32 limbs.
+--  Integers: `limbs` is each operand's size in 32-bit halves, as many as
+--  a target of 32-bit limbs has limbs.
 
 multiply_big: (memory: memory_of, limbs: usize, reps: usize)
               -> (hash: u64) ! mem.out_of_memory =
