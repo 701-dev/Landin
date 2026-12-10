@@ -9354,6 +9354,56 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
   on Cortex-M0, RV32 and Xtensa is the same size as at the item's start.
 - **The rest.** No other workload over its own.
 
+### R22.102 — The hosted heap's cost
+
+Status: planned
+Depends on: R22.80
+
+Planned on the maintainer's word of 2026-12-09 that the allocator is an
+item of its own. `hosted/heap` keeps eight size classes, of 32 to 4096
+bytes, in chunks it never unmaps; any block larger than 4 KiB is a
+mapping of its own, made when it is allocated and unmapped when it is
+freed. A program that allocates and frees large blocks over and over
+pays for a mapping, the fault on its first page and an unmapping each
+time. glibc's `malloc` keeps such mappings for reuse. R22.100's regex stream
+found every mapping of `regex-compile` to be a lazy DFA's cache: 5.5
+mappings and unmappings a compile, with the system's share about half
+its time. Once it had put both caches in one block, about one a compile
+was left, the system's share was 26%, and the mapping, its first-page
+fault and the unmapping were still about 40% of a compile's time.
+
+The item first measures where allocation costs across the library's
+hosted workloads: the system calls and page faults each makes, and the
+share of its time they take. It then fixes what that measurement shows.
+The expected fixes are keeping freed large blocks for reuse and size
+classes wider than 4 KiB, not an allocator after jemalloc's design.
+Arenas stay the idiom; the item makes the heap cheaper under them and
+under programs that use it directly. It changes `heap.ldn`, which serves
+every hosted system, and leaves firmware untouched, since no firmware
+image links `hosted/heap`. A heap change moves every hosted size and
+time baseline, as R22.26's counting did, which is why it is an item of its own
+rather than part of the one that met it. The item records its choices
+as decisions, with `docs/capabilities.md`'s entry, and keeps the heap's
+contract: freeing still trusts a block's two header words, and
+`in_use` and its peak still count what live blocks hold. Size M.
+
+Exit evidence: measured at the item's start on main and at its end, on
+the CCX33 at both x86-64 levels and the arm64 workstation's Cortex-X925,
+by `library_costs.py` and the Benchmarks Game script, the runs kept under
+`library-runs/` and `benchmarks-runs/`:
+
+- **The measurement.** For each hosted workload, its mappings, unmappings
+  and page faults per repetition and the system's share of its time,
+  recorded in `compiler/tests/measure/library-costs.md` before and after.
+- **The workloads.** `regex-compile` lower than its baseline, with its
+  mappings per repetition counted; every workload the measurement found
+  paying for the heap lower than its own; no other workload over its own.
+- **Memory held.** What the heap keeps after a block is freed is bounded,
+  stated, and measured on a workload that frees large blocks.
+- **The baselines.** The hosted size and time baselines re-recorded once,
+  with what moved them explained; every firmware image the same size as at
+  the item's start.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
