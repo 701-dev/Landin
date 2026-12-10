@@ -4034,8 +4034,10 @@ package body Landin.Stages.Lowering is
       --  is built apart already.
       --
       --  What may reach the destination depends on how it is reached.  A
-      --  local binding or named return whose address its routine never
-      --  takes is reached only by its own name: a frame address cannot
+      --  local binding or named return whose storage its routine never
+      --  lends, by `addr`, a range, an `any` or a call (D5578), here said
+      --  to have its address taken, is reached only by its own name: a
+      --  frame address cannot
       --  outlive the frame in other storage, a named result is its own
       --  slot until an exit commits it (D116), and a parameter taken by
       --  value is the callee's own copy (D95).  Module storage, and a
@@ -4085,9 +4087,156 @@ package body Landin.Stages.Lowering is
                         when IR.Module_Datum => Left.Datum = Right.Datum,
                         when IR.Runtime_Address => True)));
 
-         --  Whether the routine declaring a local takes its address,
-         --  which lets a pointer reach it.  Its uses follow it in
-         --  post-order up to the routine that encloses it.
+         --  Whether a call runs code: a conversion to a type, written or
+         --  named, and a construction run none.
+         function Runs_Code_In
+           (Tree : Syn.Tree; Call : Syn.Node_Id) return Boolean;
+
+         function Runs_Code_In
+           (Tree : Syn.Tree; Call : Syn.Node_Id) return Boolean
+         is
+            Callee : constant Syn.Node_Id := Syn.Callee_Of (Tree, Call);
+         begin
+            return Conversion_Scalar (Tree, Call) not in Ty.Scalar_Name
+              and then not Is_Struct_Construction (Tree, Call)
+              and then not Is_Case_Construction (Tree, Call)
+              and then not Is_Code_Conversion (Tree, Call)
+              and then not Is_Written_Head (Tree, Callee)
+              and then not
+                (Syn.Kind (Tree, Callee)
+                   in Syn.Name_Reference | Syn.Member_Selection
+                 and then Res.Verdict_Of (Meanings.all, Tree, Callee)
+                   = Res.Bound
+                 and then Res.Sort_Of
+                   (Meanings.all, Res.Bound_To (Meanings.all, Tree, Callee))
+                     = Res.Module_Type);
+         end Runs_Code_In;
+
+         --  The signature a call is checked against, as the reference
+         --  checker finds it, or No_Signature.
+         function Call_Signature
+           (Tree : Syn.Tree; Call : Syn.Node_Id)
+            return Landin.Checking.Signature_Id;
+
+         function Call_Signature
+           (Tree : Syn.Tree; Call : Syn.Node_Id)
+            return Landin.Checking.Signature_Id
+         is
+            Callee : constant Syn.Node_Id := Syn.Callee_Of (Tree, Call);
+            Target : constant Landin.Checking.Routine_Instance_Id :=
+              Landin.Checking.Routine_Target_Of (Types.all, Tree, Call);
+            Node_Signature : constant Landin.Checking.Signature_Id :=
+              Landin.Checking.Signature_Of (Types.all, Tree, Callee);
+         begin
+            if Target /= Landin.Checking.No_Routine_Instance then
+               return Landin.Checking.Routine_Signature_Of
+                 (Types.all, Target);
+            elsif Node_Signature /= Landin.Checking.No_Signature then
+               return Node_Signature;
+            elsif Res.Verdict_Of (Meanings.all, Tree, Callee) = Res.Bound
+            then
+               return Landin.Checking.Signature_Of
+                 (Types.all, Res.Bound_To (Meanings.all, Tree, Callee));
+            end if;
+            return Landin.Checking.No_Signature;
+         end Call_Signature;
+
+         --  Whether a call may leave a view of its WRITTEN-th argument,
+         --  ARGUMENT, behind it (D5578).  Only an argument the callee
+         --  reaches in the caller's storage can be viewed: one taken
+         --  `inout` or `sink`, or an array lent to a slice parameter; one
+         --  taken by value is the callee's own copy (D95).  The view is
+         --  left in the result, which may be `from` that parameter, unless
+         --  the result is a scalar, an atom or nothing, or wherever the
+         --  callee keeps it when that parameter is declared `escaping`.
+         --  An argument another parameter escapes into keeps a view of
+         --  that one, not of itself.  A call whose formals cannot be read
+         --  may keep one.
+         function Keeps_View
+           (Tree     : Syn.Tree;
+            Call     : Syn.Node_Id;
+            Written  : Positive;
+            Raw      : Syn.Node_Id;
+            Argument : Syn.Node_Id) return Boolean;
+
+         function Keeps_View
+           (Tree     : Syn.Tree;
+            Call     : Syn.Node_Id;
+            Written  : Positive;
+            Raw      : Syn.Node_Id;
+            Argument : Syn.Node_Id) return Boolean
+         is
+            Called : constant Landin.Checking.Signature_Id :=
+              Call_Signature (Tree, Call);
+            Callee : constant Syn.Node_Id := Syn.Callee_Of (Tree, Call);
+            Erased_Self : constant Boolean :=
+              Syn.Kind (Tree, Callee) = Syn.Member_Selection
+              and then Type_At (Tree, Syn.Target_Of (Tree, Callee))
+                = Ty.Any_Value;
+            Count : Natural;
+            Position : Natural := 0;
+            By_Reference : Boolean;
+         begin
+            if Called = Landin.Checking.No_Signature
+              or else not Landin.Checking.Holds (Types.all, Called)
+            then
+               return True;
+            end if;
+            Count := Landin.Checking.Signature_Parameter_Count
+              (Types.all, Called);
+            if Syn.Kind (Tree, Raw) = Syn.Call_Argument then
+               if Res.Role_Of (Meanings.all, Tree, Raw)
+                 /= Res.Runtime_Argument
+               then
+                  return False;
+               end if;
+               Position := Landin.Checking.Position_Of
+                 (Types.all, Meanings.all, Tree, Raw);
+            else
+               declare
+                  Seen : Natural := 0;
+               begin
+                  for Formal in (if Erased_Self then 2 else 1) .. Count loop
+                     if not Landin.Checking.Nth_Signature_Parameter
+                       (Types.all, Called, Formal).Caller
+                     then
+                        Seen := Seen + 1;
+                        if Seen = Written then
+                           Position := Formal;
+                           exit;
+                        end if;
+                     end if;
+                  end loop;
+               end;
+            end if;
+            if Position = 0 or else Position > Count then
+               return True;
+            end if;
+            declare
+               Part : constant Landin.Checking.Signature_Part :=
+                 Landin.Checking.Nth_Signature_Parameter
+                   (Types.all, Called, Position);
+            begin
+               By_Reference :=
+                 Part.Convention
+                   in Syn.Inout_Convention | Syn.Sink_Convention
+                 or else Landin.Checking.Is_Lent_Array
+                   (Types.all, Tree, Argument);
+               return By_Reference
+                 and then
+                   (Type_At (Tree, Call)
+                      not in Ty.Scalar_Name | Ty.Atom_Value | Ty.No_Value
+                    or else Part.Escaping
+                    or else Part.Escaping_Into /= 0);
+            end;
+         end Keeps_View;
+
+         --  Whether the routine declaring a local lends its storage, so
+         --  that a name other than its own may reach it (D5578): it
+         --  takes its address, takes a range of it, makes an `any` of
+         --  it, or gives a place in it to a call that may keep a view of
+         --  it.  Its uses follow it in post-order up to the routine that
+         --  encloses it.
          function Address_Taken (Local : Res.Declaration_Id) return Boolean;
 
          function Address_Taken (Local : Res.Declaration_Id) return Boolean
@@ -4098,34 +4247,70 @@ package body Landin.Stages.Lowering is
               Res.Node_Of (Meanings.all, Local);
             Declared_Span : constant Landin.Source.Span :=
               Syn.Where (Their_Tree.all, Declared_At);
+
+            --  Whether a place selects from the local by fields, indexes
+            --  and ranges.
+            function Rooted_Here (Place : Syn.Node_Id) return Boolean;
+
+            function Rooted_Here (Place : Syn.Node_Id) return Boolean is
+               Taken : Syn.Node_Id := Place;
+            begin
+               while Syn.Kind (Their_Tree.all, Taken)
+                   in Syn.Member_Selection | Syn.Element_Index
+                        | Syn.Inclusive_Slice
+                        | Syn.Half_Open_Slice
+               loop
+                  Taken := Syn.Target_Of (Their_Tree.all, Taken);
+               end loop;
+               return Syn.Kind (Their_Tree.all, Taken)
+                    = Syn.Name_Reference
+                 and then Res.Verdict_Of
+                   (Meanings.all, Their_Tree.all, Taken) = Res.Bound
+                 and then Res.Bound_To
+                   (Meanings.all, Their_Tree.all, Taken) = Local;
+            end Rooted_Here;
          begin
             for Node in Declared_At .. Syn.Last_Node (Their_Tree.all) loop
                case Syn.Kind (Their_Tree.all, Node) is
                   when Syn.Function_Declaration =>
                      exit when Landin.Source.Contains
                        (Syn.Where (Their_Tree.all, Node), Declared_Span);
-                  when Syn.Address_Of =>
-                     declare
-                        Taken : Syn.Node_Id :=
-                          Syn.Operand_Of (Their_Tree.all, Node);
-                     begin
-                        while Syn.Kind (Their_Tree.all, Taken)
-                            in Syn.Member_Selection | Syn.Element_Index
-                                 | Syn.Inclusive_Slice
-                                 | Syn.Half_Open_Slice
+                  when Syn.Address_Of | Syn.Any_Construction =>
+                     if Rooted_Here (Syn.Operand_Of (Their_Tree.all, Node))
+                     then
+                        return True;
+                     end if;
+                  when Syn.Inclusive_Slice | Syn.Half_Open_Slice =>
+                     if Rooted_Here (Node) then
+                        return True;
+                     end if;
+                  when Syn.Call | Syn.Labeled_Application =>
+                     if Runs_Code_In (Their_Tree.all, Node) then
+                        for Written in 1 .. Syn.Argument_Count
+                          (Their_Tree.all, Node)
                         loop
-                           Taken := Syn.Target_Of (Their_Tree.all, Taken);
+                           declare
+                              Raw : constant Syn.Node_Id :=
+                                Syn.Nth_Argument
+                                  (Their_Tree.all, Node, Written);
+                              Argument : constant Syn.Node_Id :=
+                                (if Syn.Kind (Their_Tree.all, Raw)
+                                      = Syn.Call_Argument
+                                 then Syn.Expression_Projection
+                                   (Their_Tree.all, Raw)
+                                 else Raw);
+                           begin
+                              if Argument /= Syn.No_Node
+                                and then Rooted_Here (Argument)
+                                and then Keeps_View
+                                  (Their_Tree.all, Node, Written, Raw,
+                                   Argument)
+                              then
+                                 return True;
+                              end if;
+                           end;
                         end loop;
-                        if Syn.Kind (Their_Tree.all, Taken)
-                             = Syn.Name_Reference
-                          and then Res.Verdict_Of
-                            (Meanings.all, Their_Tree.all, Taken) = Res.Bound
-                          and then Res.Bound_To
-                            (Meanings.all, Their_Tree.all, Taken) = Local
-                        then
-                           return True;
-                        end if;
-                     end;
+                     end if;
                   when others =>
                      null;
                end case;
@@ -4217,27 +4402,8 @@ package body Landin.Stages.Lowering is
             return False;
          end Dereferences;
 
-         --  Whether a call runs code: a conversion to a type, written or
-         --  named, and a construction run none.
-         function Runs_Code (Call : Syn.Node_Id) return Boolean;
-
-         function Runs_Code (Call : Syn.Node_Id) return Boolean is
-            Callee : constant Syn.Node_Id := Syn.Callee_Of (Of_Tree, Call);
-         begin
-            return Conversion_Scalar (Of_Tree, Call) not in Ty.Scalar_Name
-              and then not Is_Struct_Construction (Of_Tree, Call)
-              and then not Is_Case_Construction (Of_Tree, Call)
-              and then not Is_Code_Conversion (Of_Tree, Call)
-              and then not Is_Written_Head (Of_Tree, Callee)
-              and then not
-                (Syn.Kind (Of_Tree, Callee)
-                   in Syn.Name_Reference | Syn.Member_Selection
-                 and then Res.Verdict_Of (Meanings.all, Of_Tree, Callee)
-                   = Res.Bound
-                 and then Res.Sort_Of
-                   (Meanings.all, Res.Bound_To (Meanings.all, Of_Tree, Callee))
-                     = Res.Module_Type);
-         end Runs_Code;
+         function Runs_Code (Call : Syn.Node_Id) return Boolean
+           is (Runs_Code_In (Of_Tree, Call));
 
          Literal : constant Boolean :=
            Syn.Kind (Of_Tree, Value)

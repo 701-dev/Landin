@@ -1,0 +1,69 @@
+--  D5577: a counted loop whose other slot steps by something the loop
+--  changes, or steps only on some iterations, gives the scalar loop's
+--  answer at the speed objective.  The vector copy steps each such slot
+--  by a vector at its latch, so it may run only for a slot stepped on
+--  every path through an iteration by an amount the loop never changes;
+--  these stay scalar.  The flag is a module value, so the branch is not
+--  folded away.
+
+mut source_bytes: [40]u8 = zeroed
+mut into_bytes: [40]u8 = zeroed
+mut gate: bool = false
+
+--  `sum` steps by the counter, which the loop changes: 1 + 2 + ... + 39.
+counter_sum: (into: []mut u8, source: []u8) -> (total: usize) =
+    mut sum: usize = 0
+    mut at: usize = 1
+    while at < lenof source do
+        into[at] = source[at]
+        sum += at
+        inc at
+    end while
+    total = sum
+end counter_sum
+
+--  `j` steps by another stepped slot, which is one only at the start.
+stepped_sum: (into: []mut u8, source: []u8) -> (total: usize) =
+    mut j: usize = 0
+    mut k: usize = 1
+    for i in usize(0)..<lenof into do
+        into[i] = source[i]
+        j = j + k
+        k += 1
+    end for
+    total = j
+end stepped_sum
+
+--  `j` steps only where the flag holds, with the element copied.
+copied_where: (into: []mut u8, source: []u8, flag: bool) -> (taken: usize) =
+    mut j: usize = 0
+    for i in usize(0)..<lenof into do
+        if flag then
+            into[i] = source[i]
+            j += 1
+        end if
+    end for
+    taken = j
+end copied_where
+
+public main: () -> (code: i32) =
+    for i in usize(0)..<40 do
+        source_bytes[i] = u8(i)
+    end for
+    code = 0
+    if counter_sum(into_bytes, source_bytes) == 780 then
+        code = code + 10
+    end if
+    if stepped_sum(into_bytes, source_bytes) == 820 then
+        code = code + 10
+    end if
+    if copied_where(into_bytes, source_bytes, gate) == 0 then
+        code = code + 10
+    end if
+    gate = true
+    if copied_where(into_bytes, source_bytes, gate) == 40
+      and into_bytes[39] == 39
+    then
+        code = code + 12
+    end if
+end main
