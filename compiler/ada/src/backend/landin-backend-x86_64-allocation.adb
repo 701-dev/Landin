@@ -1271,6 +1271,10 @@ package body Landin.Backend.X86_64.Allocation is
                  or else Landin.IR.Is_Address
                    (Of_Unit, Item, Landin.IR.Slot_Id (Slot))
                  or else Read_Until (Slot) > Starts (Value)
+                 --  D5558: no other value still holds the register: D4714's
+                 --  narrowing in place reads it after this one begins,
+                 --  as may a value stored into the slot earlier.
+                 or else Value_Until (Register) > Starts (Value)
                then
                   return 0;
                end if;
@@ -1309,6 +1313,12 @@ package body Landin.Backend.X86_64.Allocation is
                     --  then: the slot's own may end at the store.
                     and then Reserved_After
                       (Upcoming (Register), Lasts (Current))
+                    --  D5558: nor does a call or selection's own use change it
+                    --  from the store on, where the slot's interval may
+                    --  have ended, as Clear asks of any value.
+                    and then (Register not in Caller_Saved
+                              or else Untouched
+                                (Register, Next, Lasts (Current)))
                     and then
                       (for all P in Next + 1 .. Lasts (Current) =>
                          Landin.IR.Op_Of
@@ -1906,6 +1916,17 @@ package body Landin.Backend.X86_64.Allocation is
                          (Of_Unit, Item, Between))).Kind = GP
                        and then Result.Slot (Positive (Landin.IR.Slot_Of
                          (Of_Unit, Item, Between))).Register = Register
+                     then
+                        return False;
+                     end if;
+                     --  D5558: nor is a value of a rewrite chain computed
+                     --  there, whose register is its slot's: marked when
+                     --  the chain began, it reads no Busy_Until.
+                     if Chained (Positive (Between)) /= 0
+                       and then Result.Slot
+                         (Chained (Positive (Between))).Kind = GP
+                       and then Result.Slot
+                         (Chained (Positive (Between))).Register = Register
                      then
                         return False;
                      end if;

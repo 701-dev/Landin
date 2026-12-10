@@ -21580,6 +21580,16 @@ casts`.
 
 **Pinned by** `runtime/math-fma-each`, at the baseline and `x86-64-v3` on every hosted target; `runtime/dense-multiply-fused`; and `runtime/vector-routines-each`.
 
+### D5557 — x86-64 keeps a fused multiply-add's borrowed spare whole where a 32-byte vector may hold it
+
+**The tour said** nothing. D5140's scalar and D5174's lanewise fused multiply-add borrow a spare XMM register when their operands lie in memory, and kept it on the stack as 16 bytes. At `x86-64-v3` every move into it is a VEX form, which clears the YMM register's upper half, and the allocator places 32-byte vectors in those registers. A scalar fused multiply-add at `size` with eight `[4]f64` vectors live and its multiplicands spilled gave back the eighth vector with lanes 2 and 3 zero.
+
+**Chosen:** in a routine with a 32-byte vector, the spare is kept as its whole YMM register, 32 bytes on the stack; elsewhere, where no YMM register holds anything, it is kept as its XMM half, which leaves the routine's upper state clean.
+
+**The alternatives:** a spare the allocator reserves, or one no value holds at that point, which the emitter cannot see; and the YMM register in every routine, which would write upper halves in routines that have none.
+
+**Pinned by** `runtime/fused-spare-keeps-wide-vector` and `x86 opt/fused products and bits`.
+
 ### D252 — A source has one layout, and the compiler lays it out
 
 **From** [1060], [1750] and [1780].
@@ -30361,6 +30371,16 @@ interval without the last condition, which gave the register to `i` in
 
 **Pinned by** `runtime/math-log2`, `runtime/math-log10`,
 `runtime/learn-trees` and pidigits' count.
+
+### D5558 — x86-64's rewrite chain gives its register up where the register is not its own
+
+**The tour said** nothing. D4716 lets a chain's last value hold its slot's register past the store, and D4714 lets a narrowing hold its operand's register; neither asked what else wrote that register. `total = total + 7` followed by `mix(1, 2, total)` and `r + total` kept the sum in `%rsi`, which the call's argument transport overwrote; `low := u8(x)` then `x = (x + 1) * u32(low)` computed `x + 1` in the register the narrowing was still to read; and a narrowing of a chain's value read the register after the chain's next value was computed there.
+
+**Chosen:** D4716's chain ends at a store read after only when, for a caller-saved register, nothing from the store to the value's last use touches it, as every other value placed in one is asked; a chain begins in its slot's register only when no other value still holds that register, as D2157's overwrite is asked; and D4714 narrows in place only when no value of a chain computed in the operand's register lies before the narrowing's last use.
+
+**The alternatives:** reserving the register through the value's last use, which the allocator's ordered placement does not do for values placed earlier; and leaving D4716's chain to registers a call preserves, which would lose pidigits' loop.
+
+**Pinned by** `runtime/rewrite-chain-register-kept`.
 
 ### D4714 — x86-64 narrows an unchecked integer in its operand's register
 

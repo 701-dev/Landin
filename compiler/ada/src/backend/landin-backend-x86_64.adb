@@ -4321,13 +4321,20 @@ package body Landin.Backend.X86_64 is
                   declare
                      Held : constant String :=
                        (if Spare = Into then Other else Spare);
+                     --  D5557: kept whole in a routine with 32-byte vectors: a
+                     --  16-byte operation's spare may hold one, whose
+                     --  upper half the VEX move into its XMM half clears.
+                     Whole : constant String :=
+                       (if Upper_Written
+                        then "%ymm" & Held (Held'First + 4 .. Held'Last)
+                        else Held);
                   begin
                      Emit ("subq $32, %rsp");
-                     Emit ("vmovdqu " & Held & ", (%rsp)");
+                     Emit ("vmovdqu " & Whole & ", (%rsp)");
                      Move (Y, Held);
                      Emit ("vfmadd231" & Kind & X & ", " & Held & ", "
                            & Into);
-                     Emit ("vmovdqu (%rsp), " & Held);
+                     Emit ("vmovdqu (%rsp), " & Whole);
                      Emit ("addq $32, %rsp");
                   end;
                end if;
@@ -7408,6 +7415,18 @@ package body Landin.Backend.X86_64 is
                      function Trim (Name : String) return String
                        is (Name (Name'First .. Name'First + 4));
 
+                     --  D5557: what the spare is kept as on the stack: its YMM
+                     --  register whole in a routine with 32-byte vectors,
+                     --  one of which it may hold, since the VEX forms that
+                     --  write its XMM half clear the rest.
+                     Kept_Bytes : constant String :=
+                       (if Upper_Written then "$32" else "$16");
+                     function Kept (Name : String) return String
+                       is (if Upper_Written then "%ymm" & Name (Name'First + 4)
+                           else Trim (Name));
+                     Keep : constant String :=
+                       (if Upper_Written then "vmovdqu " else "movdqu ");
+
                      function Spare return String;
                      function Spare return String is
                      begin
@@ -7420,8 +7439,8 @@ package body Landin.Backend.X86_64 is
                            then
                               Taken := Taken + 1;
                               Spares (Taken) := Name;
-                              Emit ("subq $16, %rsp");
-                              Emit ("movdqu " & Trim (Name) & ", (%rsp)");
+                              Emit ("subq " & Kept_Bytes & ", %rsp");
+                              Emit (Keep & Kept (Name) & ", (%rsp)");
                               return Trim (Name);
                            end if;
                         end loop;
@@ -7467,8 +7486,8 @@ package body Landin.Backend.X86_64 is
                         end;
                      end;
                      for Index in reverse 1 .. Taken loop
-                        Emit ("movdqu (%rsp), " & Trim (Spares (Index)));
-                        Emit ("addq $16, %rsp");
+                        Emit (Keep & "(%rsp), " & Kept (Spares (Index)));
+                        Emit ("addq " & Kept_Bytes & ", %rsp");
                      end loop;
                      if Sum = Into then
                         null;

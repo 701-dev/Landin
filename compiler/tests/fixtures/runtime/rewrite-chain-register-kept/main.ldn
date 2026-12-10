@@ -1,0 +1,75 @@
+--  A rewrite chain computes in its slot's register: x86-64's D4716
+--  keeps the chain's last value there after the store, and D4714 keeps
+--  a narrowing of a value in its operand's register.  Neither may hold
+--  the register where a call, the call's arguments or another value
+--  write it.
+
+--  A routine kept a call at speed: copying it would weigh more than
+--  D339 allows.
+mix: (a: u64, b: u64, c: u64) -> (r: u64) =
+    mut s: u64 = a
+    for i in 0..<b do
+        s = (s *% 0x9e3779b97f4a7c15 +% c) ^ (s >> 29)
+        s = (s *% 0xbf58476d1ce4e5b9 +% i) ^ (s >> 31)
+        s = (s *% 0x94d049bb133111eb +% c) ^ (s >> 27)
+        s = (s *% 0x2545f4914f6cdd1d +% i) ^ (s >> 33)
+        s = (s *% 0x9e3779b97f4a7c15 +% c) ^ (s >> 29)
+        s = (s *% 0xbf58476d1ce4e5b9 +% i) ^ (s >> 31)
+        s = (s *% 0x94d049bb133111eb +% c) ^ (s >> 27)
+        s = (s *% 0x2545f4914f6cdd1d +% i) ^ (s >> 33)
+    end for
+    r = s
+end mix
+
+--  The sum stays the variable's after the store, and the call between
+--  must not change it, nor its arguments' transport.
+across_call: (seed: u64) -> (code: u64) =
+    mut total: u64 = seed
+    if seed > 3 then
+        total = total *% 3
+    end if
+    total = total +% 7
+    r := mix(1, 2, total)
+    code = r +% total
+end across_call
+
+--  The narrowing reads the variable's register, which the chain
+--  `x = (x + 1) * ...` would compute in before the narrowing's use.
+beside_narrowing: (seed: u32) -> (code: u32) =
+    mut x: u32 = seed
+    if seed > 3 then
+        x = x *% 3
+    end if
+    unchecked begin
+        low := u8(x)
+        x = (x +% 1) *% u32(low)
+    end unchecked
+    code = x
+end beside_narrowing
+
+--  The narrowing reads a value of the chain, whose next value is
+--  computed in the same register.
+of_chain_value: (seed: u32) -> (code: u32) =
+    mut x: u32 = seed
+    if seed > 3 then
+        x = x *% 3
+    end if
+    unchecked begin
+        t := x +% 1
+        low := u8(t)
+        x = t *% 5 +% u32(low)
+    end unchecked
+    code = x
+end of_chain_value
+
+public main: () -> (code: i32) =
+    code = 1
+    t: u64 = 0x1234 *% 3 +% 7
+    return when across_call(0x1234) <> mix(1, 2, t) +% t
+    code = 2
+    x: u32 = 0x1234 *% 3
+    return when beside_narrowing(0x1234) <> (x +% 1) *% (x & 0xff)
+    code = 3
+    return when of_chain_value(0x1234) <> (x +% 1) *% 5 +% ((x +% 1) & 0xff)
+    code = 42
+end main
