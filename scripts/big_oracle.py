@@ -536,7 +536,7 @@ class LimbShapes:
         self.quotients = [(1, 1), (2, 1), (2, 2), (3, 2), (5, 3), (10, 3),
                           (2 * s - 2, s - 1), (2 * s - 1, s), (2 * s - 2, s),
                           (2 * s, s), (2 * s + 1, s + 1), (2 * s + 3, s + 2),
-                          (5 * s, 2 * s + 1), (8 * s, 4 * s), (2 * t + 1, t),
+                          (5 * s, 2 * s + 1), (6 * s, 3 * s), (2 * t + 1, t),
                           (2 * t, 1), (4 * s, 4 * s - 1), (4 * s + 1, 2 * s + 1),
                           (2 * t, 2 * t), (t + 1, t), (s + 1, s), (2 * t, s - 1),
                           (100, 2)]
@@ -1004,11 +1004,13 @@ def integer_seeded(width=W32):
         shapes = [(160, 151), (151, 160), (96, 50), (60, 60), (64, 1), (1, 151), (65, 1)]
         first = 3000
     else:
-        #  On each side of the Karatsuba and Toom-3 thresholds, at odd and
-        #  even lengths, and products by one limb.
+        #  On each side of the Karatsuba threshold, at odd and even
+        #  lengths, and products by one limb; Toom-3's operands of 64-bit
+        #  limbs outgrow the program's arena, which the 32-bit records size,
+        #  and big-limbs-products takes them on each side of it.
         k, t = width.thresholds()
-        shapes = [(t + 5, t + 1), (t + 1, t + 5), (2 * k, k + 1), (k, k), (k - 1, k),
-                  (k + 1, k + 1), (t, t - 1), (1, t + 1), (k + 9, 1)]
+        shapes = [(k + 5, k + 1), (k + 1, k + 5), (2 * k, k + 1), (k, k), (k - 1, k),
+                  (k + 1, k + 1), (2 * k + 1, 2 * k - 1), (1, t + 1), (k + 9, 1)]
         first = 13000
     for at, (la, lb) in enumerate(shapes):
         seed = first + at
@@ -2103,6 +2105,11 @@ def programs():
     limb = {width.bits: limb_cases(draws[width.bits], width) for width in WIDTHS}
     seeded = {width.bits: seeded_cases(width) for width in WIDTHS}
     room = limb_room(W32)
+    longest = max(max(pair) for pair in LimbShapes(W64).products
+                  + LimbShapes(W64).quotients + LimbShapes(W64).shifted)
+    if longest > 320:
+        raise Failure('a 64-bit shape of %d limbs is longer than the fixture\'s 320'
+                      % longest)
     if limb_room(W64) > room:
         raise Failure('64-bit limbs need %d limbs of scratch, the fixture %d'
                       % (limb_room(W64), room))
