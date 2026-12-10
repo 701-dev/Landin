@@ -39701,6 +39701,34 @@ count alone, which observes nothing the C oracle does not.
 
 **Pinned by** `abi/r440-native-varargs` on both Windows targets.
 
+### D5637 — A distinct float of a Win64 variadic call reaches both banks
+
+**From** D2190, D2472 and D2961.
+
+**The discrepancy:** D2190 puts a variadic call's float in the integer
+register of its position as well as its XMM register, and D2472 classifies
+a distinct float as the aggregate it is held as, in its base's SSE class.
+The call emitter wrote the integer copy in its scalar arm alone, so a
+distinct `f64` among a variadic C function's fixed parameters went in
+XMM only, and a callee that reads that slot as an integer, by `va_arg`
+from the integer register's home or by its own assembly, read garbage:
+`printf` declared with a distinct `f64` after its format printed `nan`.
+
+**Chosen:** the copy is the register slot's rule, not the scalar arm's:
+every SSE part of an argument in the first four slots of a Win64 variadic
+call goes in the integer register of its slot too, whether it came from a
+plain float or a distinct one. A distinct float in the tail stays refused
+(L0346), so a fixed parameter is the only place it meets this.
+
+**The alternatives:** rewriting a distinct float in a C signature to its
+base, which D2472 rejected as giving one type two representations; and
+copying in the aggregate arm only for one-scalar distincts, the same rule
+written twice.
+
+**Pinned by** `abi/r440-native-varargs`, whose assembly entry on
+windows-x86-64 compares the XMM and integer copies of a plain and of a
+distinct fixed `f64`.
+
 ### D2962 — Win64's hidden result address comes back in rax; arm64 has none to return
 
 **From** D2473 and [1600].
@@ -40332,6 +40360,35 @@ whose missing parent keeps `ERROR_PATH_NOT_FOUND`, 3,
 `runtime/buffered-writer-closed-output` and
 `runtime/word-count-closed-input`, which keep `ERROR_INVALID_HANDLE`, 6,
 and the rest of the hosted corpus on the Windows lane.
+
+### D5638 — On Windows an open that appends and truncates opens twice
+
+**From** D325 and D2270.
+
+**The discrepancy:** a Windows handle sends every write to the file's end
+when it may append and may not write, `FILE_APPEND_DATA` without
+`FILE_WRITE_DATA`, and `TRUNCATE_EXISTING`, like emptying a file at all,
+needs the right to write. `open_file` with both `append` and `truncate`,
+which `valid_options` admits and POSIX's `O_APPEND | O_TRUNC` honours,
+asked for `GENERIC_WRITE`, so its writes went at its own position and
+overwrote what another handle had appended since: `abc` from one handle
+and then `X` from it left `Xbc`, not `abcX`.
+
+**Chosen:** such an open asks for the right to write with the truncating
+disposition, which empties or makes the file, then opens the same file
+again through that handle with `ReOpenFile` and the appending rights, and
+closes the first. The second open names no path, so it reaches the file
+the first one emptied. A refused reopen closes the first handle and fails
+`io_failed` with its code kept.
+
+**The alternatives:** refusing the combination as `io_failed`, which Rust's
+standard library does but `core/io` admits on every other system; writing
+each write of such a handle at offset `0xFFFFFFFF`, which needs the
+handle to carry its mode beside its word; and opening the path a second
+time, which another process could have replaced between the two.
+
+**Pinned by** `runtime/file-append-truncate` on every hosted target, the
+two Windows ones among them.
 
 ### D2271 — A Windows child gets exactly its three streams, piped through named pipes
 

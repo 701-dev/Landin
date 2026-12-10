@@ -62,6 +62,13 @@ fixed if compiler.os == windows then
         (name: ptr u16, access: u32, share: u32, security: usize,
          disposition: u32, flags: u32, template: usize) -> (result: handle)
 
+    --- Open the file `original` holds again with other `access`,
+    --- `ReOpenFile`: the new handle, or `invalid_handle` with the reason in
+    --- `last_error`.  `flags` holds no attributes.
+    public extern(c) link(symbol: "ReOpenFile") reopen_file:
+        (original: handle, access: u32, share: u32, flags: u32)
+        -> (result: handle)
+
     --- A time as Windows keeps it: hundreds of nanoseconds since 1601,
     --- `FILETIME`'s two halves.
     public file_time: type = struct

@@ -4,6 +4,10 @@ fixed_collector: type = extern(c) (bias: f64, count: i32, ...) -> (result: i32)
 extern(c) c_collect: (count: i32, ...) -> (result: i32)
 extern(c) c_fixed: (bias: f64, count: i32, ...) -> (result: i32)
 extern(c) probe_al: (count: i32, ...) -> (result: i32)
+--  A distinct float is held to both Win64 banks as a plain one is (D5637).
+real: type = distinct f64
+extern(c) fixed_float: (count: i32, bias: f64, ...) -> (result: i32)
+extern(c) fixed_distinct: (count: i32, bias: real, ...) -> (result: i32)
 
 public extern(c) landin_check: () -> (result: i32) =
     signed_byte: i8 = -7
@@ -34,6 +38,7 @@ public extern(c) landin_check: () -> (result: i32) =
       and probe_al(1, single) == 1 and probe(1, single) == 1
       and probe_al(9, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5) == 8
       and probe(9, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5) == 8
+      and fixed_distinct(2, real(25.25)) == 1 and fixed_float(1, 12.5) == 1
     then
         result = 42
     end if

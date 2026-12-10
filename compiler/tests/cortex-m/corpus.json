@@ -3805,6 +3805,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/file-append-truncate": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/file-system-firmware": {
       "mode": "execute"
     },
