@@ -10097,20 +10097,22 @@ own.
 Status: planned
 Depends on: R22.80
 
-Starts with Q-1046. A `core/map` bucket is 32 bytes, its state, the dense
+Planned on the maintainer's answer to Q-1046 (2026-12-10): a map holds
+at most 2^32 entries on every target. A `core/map` bucket is 32 bytes, its state, the dense
 index and two links of the insertion-order walk, so 100,000 keys take
 262,144 buckets and 8 MiB, against khash's 12 bytes a bucket. With the
 index and links as `u32`, a bucket is 16 bytes: the same instructions,
 38% fewer last-level cache misses on `map-remove-u64`, and on a rented
 CCX33, five interleaved rounds, `map-remove-u64` 24.6% and `map-count-u64`
 20.1% less time beyond R22.108's rebuild (28.4% and 24.2% from the base).
-`map-lookup-u64` did not move beyond its spread. A map then holds at most
-2^32 entries on a 64-bit host, a limit the module does not have today. A
+`map-lookup-u64` did not move beyond its spread. Inserting past 2^32
+entries fails as running out of memory does, and the module says so; the
+32-bit targets have that limit already. A
 layout after CPython's compact dictionary, indices into the dense arrays
 and no links, would go further and was not prototyped. Taken after R22.108,
 which changes the same file. Size M.
 
-Exit evidence: the answer to Q-1046; by `library_costs.py` on one machine
+Exit evidence: by `library_costs.py` on one machine
 of each kind, the map operations lower than their baselines, k-nucleotide
 timed; the stated limit refused as the module says; every firmware image
 that reaches `core/map` the same size or within its limit; no other
@@ -10135,8 +10137,8 @@ on main at `b097f4094`, each remedy a prototype that kept its results.
 By measured gain against effort it ranks R22.105, R22.106, R22.104,
 R22.103, R22.108, R22.109, R22.110 and R22.107. Each touches its own
 modules, so all may run side by side but R22.110, which follows R22.108
-in `core/map`; R22.109 is planned on Q-1045's answer and R22.110 starts
-with Q-1046. Together
+in `core/map`; R22.109 and R22.110 are planned on the answers to Q-1045
+and Q-1046. Together
 their prototypes took `library-data`'s instructions 11.2% lower,
 `library-text`'s 8.5% and `library-numbers`' 8.3%, and the methods
 part's mean an estimated 3.53 to 2.9 times its references on x86-64.
