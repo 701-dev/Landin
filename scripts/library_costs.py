@@ -194,7 +194,11 @@ def strace_program() -> str:
     found = shutil.which("strace")
     if found:
         return found
-    return str(nix_paths(["strace"])[0] / "bin/strace")
+    #  The attribute's outputs include its manual, which holds no program.
+    found = [path / "bin/strace" for path in nix_paths(["strace"])
+             if (path / "bin/strace").exists()]
+    require(found, "nixpkgs' strace has no bin/strace")
+    return str(found[0])
 
 
 def memory_calls(strace, image, operation, reps, core, scratch, env=None) -> dict:
