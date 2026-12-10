@@ -9364,7 +9364,7 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
 
 ### R22.102 — The hosted heap's cost
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Planned on the maintainer's word of 2026-12-09 that the allocator is an
