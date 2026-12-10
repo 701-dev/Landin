@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -8838,6 +8838,241 @@ which brought `core-text-builder` back under Cortex-M0's 32 KiB, and the
 batch recorded the Darwin and FreeBSD sizes and boards' cycles from those
 runs.
 
+### R22.81 — What the review of 2026-12-10 found in the backends and the checker
+
+Status: planned
+Depends on: none
+
+A defect review of `main` from `715a45e19` to `53d2bb281`, made on
+2026-12-10 by reading the code, reported 113 distinct defects across the
+backends, the checker and the IR, the driver and `refine dap`, the
+numerical libraries, the rest of the library and the project's own
+tools. Nothing was built or run in that review; the triage that followed
+reproduced the severe defects with compiled and run programs, on
+53d2bb281, and `roadmap/inputs/review-2026-12-10.md` lists every defect
+with what that showed: reproduced, traced only, or not a defect. The
+wrong-code and data-loss defects were fixed at once beside the triage,
+three x86-64 allocator and FMA faults, five of the loop vectorizer and
+its element stores and one of D1827's in-place literal, and three in the gate's keep, `item.py
+finish` and `install.sh`; the rest are planned here, one item an area,
+R22.81 to R22.85.
+
+This item takes the backends' and the checker's:
+
+- **Views lent beside their source.** A view passed to an `inout` or
+  `sink` formal is not checked against the same call's other lent
+  arguments nor held while later arguments run, and an `any` call's
+  receiver is not held while its arguments are evaluated: three such
+  programs and the receiver's form are accepted where the by-value forms
+  are L0315, and each run reads a freed block.
+- **Windows' ABI and unwind edges.** A distinct `f32` or `f64` in a Win64
+  variadic tail reaches only its XMM register, without the integer
+  register's copy D2190 states, so a C `printf` declared with it as a
+  fixed parameter prints `nan`; `vzeroupper` stands between `popq %rbp`
+  and `ret`, outside the epilogue forms the x64 unwinder recognises; a
+  Windows arm64 epilogue has no SEH epilogue scope; and CodeView's record
+  lengths and member counts wrap at 65,536 with no `LF_INDEX`
+  continuation. A 16-byte composite that reaches x7 in a Windows arm64
+  variadic call goes wholly on the stack, as clang 19 also places it; the
+  item settles it against Microsoft's `cl.exe` and changes the backend
+  only if that splits it.
+
+Each fix is at the root cause and looked for beside the instance the
+review named, since a reviewer reports instances rather than classes; a
+choice between real alternatives is recorded as a decision. `Q-1107` asks
+whether the accepted use-after-free programs and the security defects of
+R22.81, R22.82 and R22.84 are taken at once instead. Placed here so that
+no phase gate waits for it; it depends on no other item.
+
+Exit evidence: each defect it takes answered by a fixture, a test-program
+case or a script test that fails on `53d2bb281` and passes after its fix,
+or by a run showing it is none, and its row in the input brought up to
+date; the complete gate and boards of the batch that lands it.
+
+### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
+
+Status: planned
+Depends on: none
+
+The review R22.81 describes found most of its driver defects in the
+debug adapter. This item takes them, listed in
+`roadmap/inputs/review-2026-12-10.md`:
+
+- **The adapter's crashes and hangs.** `refine dap` has no exception
+  boundary: a debugger that ends, a missing answer or an exhausted host
+  escapes its serving loop, and its finish is skipped. `scopes` converts
+  a frame id to `Natural` before validating it, so a large id is a
+  `Constraint_Error`. Waiting for the debugger polls the editor's input,
+  so pending editor bytes end an LLDB wait at once and make a GDB command
+  spin. GDB runs in synchronous MI mode, so `pause` and `disconnect` sent
+  while the program runs wait 60 seconds and fail. An LLDB frame that has
+  begun to arrive is read with no deadline.
+- **What a launch configuration can do.** A line feed in an `args`
+  element runs the rest as a GDB command; a library path with a space
+  breaks `set substitute-path`; a relative `cwd` is applied twice to a
+  relative program; a launch that fails after the debugger started leaves
+  the session refusing the next one; an editor's answer to a reverse
+  request relayed from lldb-dap is dropped; frame ids alias across
+  threads from level 100,000.
+- **Windows' relay.** lldb-dap is reached over a loopback port that any
+  local process may connect to, chosen by a probe closed before lldb-dap
+  binds it; an adapter that exits at once holds `launch` for 20 seconds
+  and is reported as error 111.
+- **The driver and the commands.** `Report_Removed` reads one byte past
+  an import that ends the file; the assembly-input scan takes `/*` in a
+  line comment as a block comment, which hides a following `.incbin`;
+  `refine version` runs `--describe` on every `refine-*` on `PATH` and
+  discards it; with `refine` at prefix `/` its shipped commands are
+  refused as unlocatable; a split command is located by any path that
+  ends in its name and run before the name is checked; the `--describe`
+  probe inherits the caller's `LANDIN_REFINE`, against D1486; an empty
+  `PATH` element, or an unset `PATH`, is the current directory for tool
+  lookup but not for `Programs_On_Path`, which itself abandons a
+  directory at its first entry it cannot stat; the root anchor's
+  duplicate descriptor reaches clang without `FD_CLOEXEC`.
+- **Met by the triage.** L0010 suggests binding a call's results as
+  `(i1, c1) := ...`, which L0308 then refuses, since results bind by
+  name: the suggestion should be the form that is accepted,
+  `(iterations: i1, converged: c1) := ...`.
+
+The triage reproduced every one of these it ran, on Linux with GDB and
+on Windows 11 for the relay; the relay's half of the polling fault and
+the prefix `/` were traced only. The adapter's fixes come with a session
+under `compiler/tests/server/` or a native DAP case for each, on the
+debugger each needs. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes.
+
+### R22.83 — What the review of 2026-12-10 found in the numerical libraries
+
+Status: planned
+Depends on: none
+
+The review R22.81 describes read `numeric/*` and `core/big` closely.
+This item takes what it found there, listed in
+`roadmap/inputs/review-2026-12-10.md`; the reproductions ran on
+53d2bb281 at f64:
+
+- **Wrong for whole classes of input.** `nelder_mead` in one variable
+  divides its centroid by two: (x − 10)² from 8 with a step of 0.1
+  reports 8.8 converged with value 1.44. `solve_bicgstab` never returns
+  once `dot(r, r)` underflows or overflows, against its `limit`: the 2×2
+  identity with b = [1e-170, 1e-170] did not return in 20 seconds.
+  `complex.pow` takes pi without its low part on the negative real axis,
+  so (−1)^1000 is (1, −1.22e-13), outside the 3.44 ulp the module states;
+  adds an exponent's low parts to first order when they exceed 1, so
+  i^(2^54) is 1.435 − 0.395i; and gives (infinity, NaN) for 2^2000 by infinity times 0 in
+  `exp_times`. Weibull's density, log density and both tails are NaN once
+  (x/scale)^shape overflows: at x = 1000, shape 200.
+- **NaN, an infinity or a trap at the edges.** Naive Bayes with no smoothing and an
+  empty class; an ODE's first step under `absolute = 0`; the normal
+  distribution's log density, tails and quantile where an intermediate
+  overflows; the uniform on an interval wider than the f64 range;
+  Poisson's mass at a mean below 2^-1024; the multivariate normal's
+  square and its f32 solve; `geometric_quantile` above its 2^62 search;
+  `student_t_draw`'s gamma value in place of its logarithm; `big.root` on
+  32-bit targets; `fractional.shift` at −2^31; the fixed-step and
+  symplectic integrators over a long span.
+- **What the documentation says.** `coefficient_test`, `simple_regression`
+  with two equal xs and `moments_of`'s infinite mean disagree with their
+  doc comments.
+
+Each fix keeps the function's stated accuracy, by its oracle where the
+module has one, and the same fault is looked for in the routines beside
+it. R22.103 rewrites `numeric/complex`'s exponential for its cost; the
+two items agree on `exp_times` before either changes it. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes, with each
+module's firmware images within their limits.
+
+### R22.84 — What the review of 2026-12-10 found in the library
+
+Status: planned
+Depends on: none
+
+The rest of the library's defects from the review R22.81 describes,
+listed in `roadmap/inputs/review-2026-12-10.md`, most of them in the
+Windows host's modules:
+
+- **Windows processes and files.** A child that ends with a code of 2^31 or
+  more, as any crashed child does, stops the parent with a conversion
+  trap; `make_temporary`'s file inherits its directory's access, readable
+  by every user; a spawn given no stream handles lets the child inherit
+  every inheritable handle; `resolve` ends a host name at an embedded NUL,
+  so `localhost<NUL>.invalid` is 127.0.0.1; `append` with `truncate`
+  opens without append, so another writer's bytes are overwritten. Each
+  of these five was reproduced on Windows 11. Beside them: command lines
+  past about 16 K bytes are refused; the WTF-8 decoder accepts a surrogate
+  pair written as two three-byte forms; `status_of(not_following)` calls
+  every reparse point a link; `read_at` and `write_at` move the shared
+  position between two calls; `close_directory` can record the wrong last
+  error.
+- **Windows sockets and events.** UDP `receive_from` fails `io_failed`
+  after an ICMP port-unreachable; a handle associated with another loop's
+  port hangs its caller; the events child wait relies on a job message
+  Windows does not promise; an overlapped result is read through a closed
+  handle; socket timeouts overflow for huge durations; `scope_of` hands
+  `if_nametoindex` an unterminated zone and `address_of` ignores a
+  record's length; `set_multicast_interface` with the wrong family differs
+  from POSIX.
+- **Everywhere.** `{:#0Nb}` puts its zeros before the `0b` prefix:
+  `{:#010b}` of 5 is `000000b101`. `\b{start}` and its kin skip
+  `unicode_unavailable` under `lean` and `smallest`. A DNS server given a
+  numeric IPv6 zone never has its answer accepted, and a UDP name question
+  has no overall deadline; `/etc/hosts` reads the tail of a line past 2,048
+  bytes as a line; the static resolver's question id falls back to a
+  constant. Darwin's and FreeBSD's `accept` loses its limit when the
+  polled connection is gone. `core/args` lets an option and a positional
+  share a name, matches short options a byte at a time, refuses an
+  unreadable default only when the option is absent, and traps on a
+  `depth` of `usize`'s largest value.
+
+The Windows fixes run on the Windows lanes, and a host behaviour the
+review could not settle from the code, a volume root's doubled
+separator among them, is settled by a run there first. Placed here so
+that no phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes.
+
+### R22.85 — What the review of 2026-12-10 found in the project's tools
+
+Status: planned
+Depends on: none
+
+The tools' defects from the review R22.81 describes, past the three
+fixed at once, listed in `roadmap/inputs/review-2026-12-10.md`:
+
+- **The gate.** The aggregate's downloads of size, instruction and noise
+  artifacts are `continue-on-error`, so a failed transfer records no
+  unrecorded figure and no noise regression; keep's changed paths come
+  from `git diff --name-only` with `core.quotePath` on, so a quoted path
+  reaches no lane; `decide` ignores the `unreadable` sentinel and moved
+  keys absent from the downloaded figures; measure-time pipes
+  `dev-build.sh` into `tee` without `pipefail`.
+- **Batches and items.** `batch drop` hard-resets whatever branch the
+  batch's worktree has checked out; a rebuilt batch is pushed with a bare
+  `+` and no fetch or lease first; "failed in timing alone" reads only the
+  step's name; `start --adopt` and `--branch` accept `main` or an
+  integration branch; reserving identities and `register_next`'s claim
+  take no lock, and both write fixed `.tmp` names.
+- **Runs and slots.** `run_logged.py --stop` and `--wait` trust a recorded
+  pid that may have been reused; a leader that exits leaves its process
+  group running and its limit cancelled; a heavy-job slot outlives its
+  holder through an inherited descriptor; an interruption between the
+  installer's two renames lets its exit trap delete both installs.
+
+`evidence`'s waiver of the boards dispatch after `Gate: explanatory`
+commits is the documented rule, main's push running the boards when the
+declaration is wrong, but its refusal says it checks the gate key, which
+it does not: the item makes the message say what the code tests.
+A change to CI gates alone, as a batch of one. Placed here so that no
+phase gate waits for it; it depends on no other item.
+
+Exit evidence: as R22.81's, for the defects this item takes, each by a
+script test.
+
 ### R22.90 — The library's first costs
 
 Status: complete
@@ -9817,7 +10052,10 @@ time baseline, as R22.26's counting did, which is why it is an item of its own
 rather than part of the one that met it. The item records its choices
 as decisions, with `docs/capabilities.md`'s entry, and keeps the heap's
 contract: freeing still trusts a block's two header words, and
-`in_use` and its peak still count what live blocks hold. Size M.
+`in_use` and its peak still count what live blocks hold.
+The defect review of 2026-12-10 found that Windows' `resize` never
+tries to grow a mapping in place (`roadmap/inputs/review-2026-12-10.md`);
+the item answers it with the large blocks. Size M.
 
 Exit evidence: measured at the item's start on main and at its end, on
 the CCX33 at both x86-64 levels and the arm64 workstation's Cortex-X925,
@@ -9853,7 +10091,10 @@ result's bits:
   quotient written out by Smith's method as before: 39% fewer
   instructions. One division by `|gap|²` in place of Smith's would save
   12% more but moves the last bits and gives up Smith's guard against
-  overflow, so it is not taken.
+  overflow, so it is not taken. The rewritten iteration also answers
+  the defect review of 2026-12-10's finding that `roots` reports
+  `converged: true` with NaN roots
+  (`roadmap/inputs/review-2026-12-10.md`).
 - **`complex-exp-f64`** and **`-f32`**, 4.80 and 4.69, 2.78 and 5.09
   times openlibm's. `complex.exp` computes `exp_times(x, cos y, 0)` and
   `exp_times(x, sin y, 0)`, so e^x twice. Computing it once below
