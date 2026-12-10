@@ -4168,8 +4168,14 @@
       "codes": [
         "L0700"
       ],
+      "lanes": {
+        "mps2-an500": {
+          "mode": "execute",
+          "reason": "The AN500's lane description selects FPv5-D16, whose vfma.f64 compiler.fused_multiply_add is at f64 (D5140)."
+        }
+      },
       "mode": "refuse",
-      "reason": "Cortex-M0 has no float unit, so compiler.fused_multiply_add is refused there (D5140); the fixture holds x86-64's borrowed spare, which the hosted lanes run, and core/math's fma is what firmware calls instead."
+      "reason": "Cortex-M0 and an M33 without a float unit have no fused multiply-add instruction, so compiler.fused_multiply_add is refused there (D5140); the fixture holds x86-64's borrowed spare, which the hosted lanes run, and core/math's fma is what firmware calls instead."
     },
     "runtime/generic-any-construction-evidence": {
       "mode": "execute"
