@@ -29126,6 +29126,44 @@ half a percent.
 **Pinned by** `verifier/release verifies the pipeline once`, and the
 build-modes comparison, which holds the two builds to the same bytes.
 
+### D5477 — The release compiler leaves out the containers' tampering and container checks
+
+**The tour said** nothing; the release build kept every check of Ada's
+containers. Each counts a busy and a lock on every `Element`,
+`Constant_Reference`, iteration and `Find`, by atomic operations and
+controlled objects, so a container changed while a cursor or a reference
+into it is live raises `Program_Error`. Counted in a release refine's own
+instructions they were a tenth of a compile at `speed`.
+
+**Chosen**, on the maintainer's answer to a question of 2026-12-10: a
+release build compiles every unit under `compiler/ada/landin_release.adc`,
+which suppresses `Tampering_Check` and `Container_Checks`; a debug build
+keeps every check, so the test program, the lanes and the build-modes
+comparison still find a container tampered with or indexed out of its
+range. A release refine no longer refuses tampering, and an element read
+past a vector's last element is refused by the language's index check
+inside `Element` alone: past the vector's storage with `Constraint_Error`
+but without the message "Index is out of range", and not at all inside
+its storage. The emitted bytes are the same. Measured on main `53d2bb281`
+with `perf stat -e instructions:u` of refine alone, compiling the ten
+Benchmarks Game programs and the five `runtime/measure-library-*`
+fixtures for Linux x86-64: 11.1% (fasta) to 15.1%
+(`measure-library-linalg`) fewer instructions at `speed`, 13.6% over the
+fifteen, regex-redux 11.14 G to 9.64 G; 8.0% to 9.5% at `none`; every
+emitted assembly file identical. Timed on a rented dedicated host when
+the question was asked, a compile's processor time fell by up to a fifth,
+regex-redux's from 1.60 s to 1.31 s, the counts being atomic operations.
+
+**The alternatives:** suppressing `Tampering_Check` alone, which kept the
+range message for about three percentage points of the instructions and
+no measurable time; keeping every check; and removing the containers from
+the compiler's hot paths, a rewrite of most stages for what one pragma
+takes.
+
+**Pinned by** `harness/a release build drops the containers' checks`,
+which the test program runs in both builds, and the build-modes
+comparison, which holds the two builds to the same bytes.
+
 ### D4481 — The stage report's emission row says what its steps cost
 
 **The tour said** nothing; the `emission` row held the optimization

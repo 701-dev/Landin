@@ -3649,7 +3649,7 @@ against the base; no other combination over its own.
 
 ### R16.82 — The release compiler without the containers' own checks
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Planned on the maintainer's answer to Q-1042 (2026-12-10): a release
@@ -3680,6 +3680,27 @@ Exit evidence: refine's instructions on the ten
 Benchmarks Game programs and the library fixtures against the base, the
 build-modes comparison byte-identical, and `scripts/scaling.sh` within its
 bound.
+
+Done: a release build compiles every unit under
+`compiler/ada/landin_release.adc`, which `landin_common.gpr`'s release
+switches name with `-gnatec=` beside `landin.adc`, and which suppresses
+`Tampering_Check` and `Container_Checks`; `TOOLCHAIN.md` records the file
+and what a release refine no longer checks or says, and a debug build
+keeps every check (D5477). `harness/a release build drops the
+containers' checks` runs in both builds: the debug one refuses tampering,
+the release one does not, and both refuse an element read past a
+vector's storage. Counted with `perf stat` against the base's release
+refine, the ten Benchmarks Game programs and the five library-cost
+fixtures retire 11.1% to 15.1% fewer of refine's own instructions at
+`speed`, 13.6% over the fifteen, and 8.0% to 9.5% at `none`, every
+emitted assembly file identical; the build-modes comparison of the
+item's debug and release compilers agreed on all 37,028 requests.
+`scripts/scaling.sh` needs a quiet host, which no host of the item had,
+and is left to the batch's gate. The remote build of the release compiler
+was killed at its run's memory cap, because `scripts/build.sh` read the
+root cgroup's `memory.max` and ran 64 jobs in a scope of 18 GiB; it now
+takes the lowest limit on its own cgroup's path, so a detached run's cap
+sets its job count.
 
 ### R16.83 — Loads no store reaches leave the loop
 
