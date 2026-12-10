@@ -7,7 +7,6 @@
 --  before the call returns.
 
 import core/big/limbs
-import core/bits
 import core/cmp
 import core/mem
 import core/panic
@@ -300,6 +299,122 @@ else
         end while
         replace(into, memory, first)
     end gcd
+
+    --  `into` = `left` times `right`, one of which is a single limb, in one
+    --  pass, as big.ldn's firmware routine.
+    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
+                       memory: provider, left: integer, right: integer)
+                      -> none ! mem.out_of_memory =
+        long_is_left: bool = right.length == 1
+        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
+        count: usize = if long_is_left then left.length else right.length end if
+        negative: bool = left.negative <> right.negative
+        in_place: bool = if long_is_left then shares(into, left)
+                         else shares(into, right) end if
+        try reserve(into, memory, count + 1)
+        --  A resize keeps the limbs, so in place the long operand is `into`'s
+        --  own wherever its block now is.
+        long: []limbs.limb = if in_place then into.limbs[0..<count]
+                      elsif long_is_left then magnitude(left)
+                      else magnitude(right) end if
+        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
+        settle(into, count + 1, negative)
+    end multiply_by_limb
+
+    --  Montgomery's helpers, which `power_modulo` takes below on hosted
+    --  targets.  They and the product by one limb above stand in this arm,
+    --  with the greatest common divisor's code, so that the routines every
+    --  target shares below keep the lines they had: a firmware image holds
+    --  each check's line, and its size follows it (D5337).
+    --  -1/m modulo a limb's base for an odd limb m, by Newton's iteration,
+    --  each step doubling the bits that are right; m itself is right to
+    --  three, so five steps make 96.
+    negated_inverse: (low: limbs.limb) -> (inverse: limbs.limb) =
+        mut x: limbs.limb = low
+        for step in usize(0)..<5 do
+            _ = step
+            x = x *% (2 -% low *% x)
+        end for
+        inverse = 0 -% x
+    end negated_inverse
+
+    --  `into[0..<n]` = `wide[0..<2n]` over B^n modulo `modulus`, of n limbs
+    --  and odd, `wide` below the modulus times B^n: Montgomery's reduction,
+    --  a row of the modulus per limb, each row's carry kept in the limb the
+    --  row cleared and added once at the end.
+    montgomery_reduce: (into: []mut limbs.limb, modulus: []limbs.limb, inverse: limbs.limb,
+                        wide: []mut limbs.limb) -> none =
+        n: usize = lenof modulus
+        for at in usize(0)..<n do
+            factor: limbs.limb = wide[at] *% inverse
+            wide[at] = limbs.add_multiply_limb(wide[at..<at + n], modulus, factor)
+        end for
+        carry: limbs.limb = limbs.add(into[0..<n], wide[n..<2 * n], wide[0..<n])
+        if carry <> 0 or limbs.compare(into[0..<n], modulus) <> cmp.less then
+            borrow := limbs.subtract(into[0..<n], into[0..<n], modulus)
+            _ = borrow
+        end if
+    end montgomery_reduce
+
+    --  `into[0..<n]` = left times right over B^n modulo `modulus`, every
+    --  operand below it.  `wide` is 2n limbs, `scratch` the product's.
+    --  `into` may be either operand.
+    montgomery_multiply: (into: []mut limbs.limb, left: []limbs.limb, right: []limbs.limb,
+                          modulus: []limbs.limb, inverse: limbs.limb, wide: []mut limbs.limb,
+                          scratch: []mut limbs.limb) -> none =
+        n: usize = lenof modulus
+        limbs.multiply(wide[0..<2 * n], left, right, scratch)
+        montgomery_reduce(into, modulus, inverse, wide)
+    end montgomery_multiply
+
+    --  `into[0..<2n]` = `value` squared, `value` n limbs, n at least two:
+    --  each product of two different limbs once, doubled, and the squares of
+    --  the limbs added along the diagonal.
+    square_schoolbook: (into: []mut limbs.limb, value: []limbs.limb) -> none =
+        n: usize = lenof value
+        limbs.clear(into[0..<2 * n])
+        for at in usize(0)..<n - 1 do
+            into[at + n] = limbs.add_multiply_limb(into[2 * at + 1..<at + n],
+                                                   value[at + 1..<n], value[at])
+        end for
+        out := limbs.shift_left(into[0..<2 * n], into[0..<2 * n], 1)
+        _ = out
+        mut carry: limbs.limb = 0
+        unchecked begin
+            --  Every index is below 2n.  A square and two limbs fit two
+            --  limbs, so each of the two sums carries at most one.
+            for at in usize(0)..<n do
+                upper: limbs.limb = high_limb(value[at], value[at])
+                lower: limbs.limb = value[at] *% value[at]
+                have: limbs.limb = into[2 * at]
+                part: limbs.limb = have +% lower
+                low: limbs.limb = part +% carry
+                mut over: limbs.limb = upper
+                if part < have then over = over +% 1 end if
+                if low < part then over = over +% 1 end if
+                top: limbs.limb = into[2 * at + 1]
+                high: limbs.limb = top +% over
+                into[2 * at] = low
+                into[2 * at + 1] = high
+                carry = if high < top then 1 else 0 end if
+            end for
+        end unchecked
+    end square_schoolbook
+
+    --  `montgomery_multiply` of `value` by itself, squaring by rows below
+    --  the length, 48 limbs, at which core/big/limbs starts Karatsuba's
+    --  method, and by that method from it.
+    montgomery_square: (into: []mut limbs.limb, value: []limbs.limb, modulus: []limbs.limb,
+                        inverse: limbs.limb, wide: []mut limbs.limb, scratch: []mut limbs.limb)
+                       -> none =
+        n: usize = lenof modulus
+        if n >= 48 then
+            montgomery_multiply(into, value, value, modulus, inverse, wide, scratch)
+            return
+        end if
+        square_schoolbook(wide[0..<2 * n], value)
+        montgomery_reduce(into, modulus, inverse, wide)
+    end montgomery_square
 end if
 
 --- Make `into` the inverse of `value` modulo `modulus`: the integer from
@@ -403,94 +518,6 @@ fixed if compiler.os == freestanding then
         try division_power(into, memory, base, exponent, modulus)
     end power_modulo
 else
-    --  -1/m modulo a limb's base for an odd limb m, by Newton's iteration,
-    --  each step doubling the bits that are right; m itself is right to
-    --  three, so five steps make 96.
-    negated_inverse: (low: limbs.limb) -> (inverse: limbs.limb) =
-        mut x: limbs.limb = low
-        for step in usize(0)..<5 do
-            _ = step
-            x = x *% (2 -% low *% x)
-        end for
-        inverse = 0 -% x
-    end negated_inverse
-
-    --  `into[0..<n]` = `wide[0..<2n]` over B^n modulo `modulus`, of n limbs
-    --  and odd, `wide` below the modulus times B^n: Montgomery's reduction,
-    --  a row of the modulus per limb, each row's carry kept in the limb the
-    --  row cleared and added once at the end.
-    montgomery_reduce: (into: []mut limbs.limb, modulus: []limbs.limb, inverse: limbs.limb,
-                        wide: []mut limbs.limb) -> none =
-        n: usize = lenof modulus
-        for at in usize(0)..<n do
-            factor: limbs.limb = wide[at] *% inverse
-            wide[at] = limbs.add_multiply_limb(wide[at..<at + n], modulus, factor)
-        end for
-        carry: limbs.limb = limbs.add(into[0..<n], wide[n..<2 * n], wide[0..<n])
-        if carry <> 0 or limbs.compare(into[0..<n], modulus) <> cmp.less then
-            borrow := limbs.subtract(into[0..<n], into[0..<n], modulus)
-            _ = borrow
-        end if
-    end montgomery_reduce
-
-    --  `into[0..<n]` = left times right over B^n modulo `modulus`, every
-    --  operand below it.  `wide` is 2n limbs, `scratch` the product's.
-    --  `into` may be either operand.
-    montgomery_multiply: (into: []mut limbs.limb, left: []limbs.limb, right: []limbs.limb,
-                          modulus: []limbs.limb, inverse: limbs.limb, wide: []mut limbs.limb,
-                          scratch: []mut limbs.limb) -> none =
-        n: usize = lenof modulus
-        limbs.multiply(wide[0..<2 * n], left, right, scratch)
-        montgomery_reduce(into, modulus, inverse, wide)
-    end montgomery_multiply
-
-    --  `into[0..<2n]` = `value` squared, `value` n limbs, n at least two:
-    --  each product of two different limbs once, doubled, and the squares of
-    --  the limbs added along the diagonal.
-    square_schoolbook: (into: []mut limbs.limb, value: []limbs.limb) -> none =
-        n: usize = lenof value
-        limbs.clear(into[0..<2 * n])
-        for at in usize(0)..<n - 1 do
-            into[at + n] = limbs.add_multiply_limb(into[2 * at + 1..<at + n],
-                                                   value[at + 1..<n], value[at])
-        end for
-        out := limbs.shift_left(into[0..<2 * n], into[0..<2 * n], 1)
-        _ = out
-        mut carry: limbs.limb = 0
-        unchecked begin
-            --  Every index is below 2n.  A square and two limbs fit two
-            --  limbs, so each of the two sums carries at most one.
-            for at in usize(0)..<n do
-                (high: upper, low: lower) := bits.multiply_wide(value[at], value[at])
-                have: limbs.limb = into[2 * at]
-                part: limbs.limb = have +% lower
-                low: limbs.limb = part +% carry
-                mut over: limbs.limb = upper
-                if part < have then over = over +% 1 end if
-                if low < part then over = over +% 1 end if
-                top: limbs.limb = into[2 * at + 1]
-                high: limbs.limb = top +% over
-                into[2 * at] = low
-                into[2 * at + 1] = high
-                carry = if high < top then 1 else 0 end if
-            end for
-        end unchecked
-    end square_schoolbook
-
-    --  `montgomery_multiply` of `value` by itself, squaring by rows below
-    --  the length, 48 limbs, at which core/big/limbs starts Karatsuba's
-    --  method, and by that method from it.
-    montgomery_square: (into: []mut limbs.limb, value: []limbs.limb, modulus: []limbs.limb,
-                        inverse: limbs.limb, wide: []mut limbs.limb, scratch: []mut limbs.limb)
-                       -> none =
-        n: usize = lenof modulus
-        if n >= 48 then
-            montgomery_multiply(into, value, value, modulus, inverse, wide, scratch)
-            return
-        end if
-        square_schoolbook(wide[0..<2 * n], value)
-        montgomery_reduce(into, modulus, inverse, wide)
-    end montgomery_square
 
     --  `power_modulo` for an odd modulus and a nonzero exponent: Montgomery's
     --  form, and the exponent's bits taken in windows of up to `width` that
@@ -601,25 +628,21 @@ else
             try division_power(into, memory, base, exponent, modulus)
         end if
     end power_modulo
+end if
 
-    --  `into` = `left` times `right`, one of which is a single limb, in one
-    --  pass, as big.ldn's firmware routine.
-    multiply_by_limb: (provider: type is mem.allocator, inout into: integer,
-                       memory: provider, left: integer, right: integer)
-                      -> none ! mem.out_of_memory =
-        long_is_left: bool = right.length == 1
-        factor: limbs.limb = if long_is_left then right.limbs[0] else left.limbs[0] end if
-        count: usize = if long_is_left then left.length else right.length end if
-        negative: bool = left.negative <> right.negative
-        in_place: bool = if long_is_left then shares(into, left)
-                         else shares(into, right) end if
-        try reserve(into, memory, count + 1)
-        --  A resize keeps the limbs, so in place the long operand is `into`'s
-        --  own wherever its block now is.
-        long: []limbs.limb = if in_place then into.limbs[0..<count]
-                      elsif long_is_left then magnitude(left)
-                      else magnitude(right) end if
-        into.limbs[count] = limbs.multiply_limb(into.limbs[0..<count], long, factor)
-        settle(into, count + 1, negative)
-    end multiply_by_limb
+--  The high limb of the product of `x` and `y`, as `limbs` forms it.
+fixed if compiler.word_size == 64 then
+    high_limb: (x: u64, y: u64) -> (high: u64) =
+        high = (x >> 32) * (y >> 32)
+               + (((x >> 32) * (y & 0xffffffff)
+                   + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32)) >> 32)
+               + (((((x >> 32) * (y & 0xffffffff)
+                     + (((x & 0xffffffff) * (y & 0xffffffff)) >> 32))
+                    & 0xffffffff)
+                   + (x & 0xffffffff) * (y >> 32)) >> 32)
+    end high_limb
+else
+    high_limb: (x: u32, y: u32) -> (high: u32) =
+        high = u32((u64(x) * u64(y)) >> 32)
+    end high_limb
 end if

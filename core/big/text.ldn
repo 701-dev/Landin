@@ -104,7 +104,6 @@ public read_decimal: (into: []mut limbs.limb, digits: []u8)
         take = 9
     end while
 end read_decimal
-
 fixed if compiler.word_size <> 64 then
     --- Read nonempty ASCII hexadecimal digits, of either case, into `into`,
     --- as `read_decimal` reads decimal ones: `into` is at least
@@ -131,34 +130,7 @@ fixed if compiler.word_size <> 64 then
         end while
         count = limbs.significant(into[0..<length])
     end read_hex
-else
-    --- Read nonempty ASCII hexadecimal digits, of either case, into `into`,
-    --- as `read_decimal` reads decimal ones: `into` is at least
-    --- `limbs.hex_limbs(lenof digits)` limbs, and anything but a hexadecimal
-    --- digit is `text.invalid_number`.
-    public read_hex: (into: []mut limbs.limb, digits: []u8)
-                     -> (count: usize) ! text.invalid_number =
-        panic.require(lenof into >= limbs.hex_limbs(lenof digits))
-        fail text.invalid_number when lenof digits == 0
-        for byte in digits do
-            fail text.invalid_number when hex_value(byte) > 15
-        end for
-        mut length: usize = 0
-        mut at: usize = lenof digits
-        while at > 0 do
-            start: usize = if at >= 16 then at - 16 else 0 end if
-            mut word: u64 = 0
-            for byte in digits[start..<at] do
-                word = (word << 4) | u64(hex_value(byte))
-            end for
-            into[length] = word
-            inc length
-            at = start
-        end while
-        count = limbs.significant(into[0..<length])
-    end read_hex
 end if
-
 --  A hexadecimal digit's value, or 16 for any other byte.
 hex_value: (byte: u8) -> (value: u32) =
     value = 16
@@ -201,3 +173,31 @@ public parse_hex: (provider: type is mem.allocator, inout into: integer,
     settle(fresh, count, negative)
     replace(into, memory, fresh)
 end parse_hex
+
+fixed if compiler.word_size == 64 then
+    --- Read nonempty ASCII hexadecimal digits, of either case, into `into`,
+    --- as `read_decimal` reads decimal ones: `into` is at least
+    --- `limbs.hex_limbs(lenof digits)` limbs, and anything but a hexadecimal
+    --- digit is `text.invalid_number`.
+    public read_hex: (into: []mut limbs.limb, digits: []u8)
+                     -> (count: usize) ! text.invalid_number =
+        panic.require(lenof into >= limbs.hex_limbs(lenof digits))
+        fail text.invalid_number when lenof digits == 0
+        for byte in digits do
+            fail text.invalid_number when hex_value(byte) > 15
+        end for
+        mut length: usize = 0
+        mut at: usize = lenof digits
+        while at > 0 do
+            start: usize = if at >= 16 then at - 16 else 0 end if
+            mut word: u64 = 0
+            for byte in digits[start..<at] do
+                word = (word << 4) | u64(hex_value(byte))
+            end for
+            into[length] = word
+            inc length
+            at = start
+        end while
+        count = limbs.significant(into[0..<length])
+    end read_hex
+end if

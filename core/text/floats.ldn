@@ -218,13 +218,13 @@ shortest_text: (inout into: builder, parts: parts_value, plus: bool,
     try append(into, line[0..<at])
 end shortest_text
 
---  A float's exact decimal digits: `count` of them, the first not zero, at
---  the start of the caller's bytes, `point` of them before the point.
+--  A float's exact decimal digits: `count` of them, the first not zero,
+--  at the start of the caller's bytes, with `point` of them before the
+--  decimal point.
 exact_value: type = struct
     count: usize
     point: i32
 end exact_value
-
 fixed if compiler.word_size <> 64 then
     --  The exact digits of the finite, nonzero `significand` times
     --  2^`power` into `digits`, through `number`, limbs enough for the whole
@@ -292,7 +292,6 @@ fixed if compiler.word_size <> 64 then
         result = (count: count, point: i32(count) - fraction)
     end exact_digits
 end if
-
 --  Round the `count` exact digits in `digits` to their first `keep`, to
 --  nearest with ties to even, and say how many digits are left and
 --  whether a carry out of the first added one before them, in which case

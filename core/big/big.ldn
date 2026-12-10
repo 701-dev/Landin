@@ -1,9 +1,11 @@
 --  Integers and rationals of any size, grown through the caller's
---  allocator, over the limbs of `core/big/limbs`.  A value is a handle to a
---  block of limbs and a sign; every routine that makes one writes it into a
---  destination the caller passes `inout`, growing its block as it needs to,
---  so a loop computing into the same values allocates only while they grow.
---  A destination may be an operand.  `release` gives a block back.
+--  allocator: the upper of `core/big`'s two layers, over the limbs of
+--  `core/big/limbs`.  A value is a handle to a block of limbs and a sign;
+--  every routine that makes one writes it into a destination the caller
+--  passes `inout`, growing its block as it needs to, so a loop that keeps
+--  computing into the same values allocates only while they grow.  A
+--  destination may be one of the operands.  Each value's block is given
+--  back with `release`.
 
 import core/big/limbs
 import core/cmp
@@ -155,7 +157,6 @@ public set_u64: (provider: type is mem.allocator, inout into: integer,
                  memory: provider, value: u64) -> none ! mem.out_of_memory =
     try set_u64_signed(into, memory, value, false)
 end set_u64
-
 fixed if compiler.word_size <> 64 then
     set_u64_signed: (provider: type is mem.allocator, inout into: integer,
                      memory: provider, size: u64, negative: bool)
@@ -166,7 +167,6 @@ fixed if compiler.word_size <> 64 then
         settle(into, 2, negative)
     end set_u64_signed
 end if
-
 --- -1, 0 or 1 as `value` is negative, zero or positive.
 public sign: (value: integer) -> (result: i32) =
     result = if value.length == 0 then 0

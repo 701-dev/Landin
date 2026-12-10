@@ -1,7 +1,8 @@
---  Conversion between integers and the machine's integers and floats.  A
---  float is made from bits rounded here, to nearest with ties to even, from
---  the number's top 64 bits and whether any below are set, so a subnormal
---  result is rounded once, as an exact operation would, on every target.
+--  Conversion between integers and the machine's integers and floats.
+--  A float is made from bits rounded here, to nearest with ties to even,
+--  from the number's top 64 bits and whether any below them are set, so a
+--  result in the subnormal range is rounded once, as an exact operation
+--  would round it, on every target.
 
 import core/big/limbs
 import core/bits
@@ -29,7 +30,6 @@ public to_u64: (value: integer) -> (result: u64) ! text.number_overflow =
     fail text.number_overflow when value.negative
     result = try to_u64_magnitude(value)
 end to_u64
-
 fixed if compiler.word_size <> 64 then
     to_u64_magnitude: (value: integer) -> (size: u64) ! text.number_overflow =
         fail text.number_overflow when value.length > 2
@@ -83,7 +83,6 @@ fixed if compiler.word_size <> 64 then
         end if
     end any_below
 end if
-
 --  The format of a float: its significand's bits with the hidden one,
 --  and its least and greatest normal exponents.
 format_value: type = struct
@@ -143,7 +142,6 @@ rounded: (top: u64, sticky: bool, power: i64, format: format_value)
     bits = (u64(exponent - format.least + 1) << u64(format.precision - 1))
            | (mantissa - hidden)
 end rounded
-
 fixed if compiler.word_size <> 64 then
     --  The bit pattern of the float of `format` nearest the magnitude
     --  `digits` times 2^`power`, a little more when `sticky`.
@@ -164,7 +162,6 @@ fixed if compiler.word_size <> 64 then
         end if
     end rounded_digits
 end if
-
 float_64: (bits: u64) -> (value: f64) =
     view: ptr f64 = ptr(usize(addr bits))
     value = view.val
@@ -194,15 +191,17 @@ public to_f64: (value: integer) -> (result: f64) =
     result = float_64(bits)
 end to_f64
 
---- The `f32` nearest `value`, ties to even, or an infinity of its sign past
---- the greatest finite `f32`: rounded once, never through an `f64`.
+--- The `f32` nearest `value`, ties to even, and an infinity of its sign
+--- beyond the greatest finite `f32`: rounded once from the integer, never
+--- through an `f64`.
 public to_f32: (value: integer) -> (result: f32) =
     mut bits: u64 = rounded_digits(magnitude(value), false, 0, single)
     if value.negative then bits = bits | 0x80000000 end if
     result = float_32(u32(bits))
 end to_f32
 
---  A finite float's sign, significand and power of two; or `not_finite`.
+--  A finite float's parts: its sign, and a significand and a power of two
+--  whose product is its magnitude; `not_finite` for an infinity or NaN.
 parts_64: (value: f64)
           -> (negative: bool, significand: u64, power: i64) ! not_finite =
     bits: u64 = bits_64(value)

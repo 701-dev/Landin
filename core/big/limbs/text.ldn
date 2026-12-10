@@ -19,7 +19,6 @@ import core/bits
 import core/panic
 
 nine_digits: u32 = 1000000000
-
 fixed if compiler.word_size <> 64 then
     --- The most bytes `write_decimal` writes for a number of `count` limbs:
     --- ten a limb, since a limb has fewer than ten decimal digits, and one for
@@ -46,7 +45,6 @@ fixed if compiler.word_size <> 64 then
         slots = count / 8 + 1
     end hex_limbs
 end if
-
 --  Move the `count` bytes that end `into` to its start.
 move_down: (into: []mut u8, count: usize) -> none =
     start: usize = lenof into - count
@@ -101,34 +99,29 @@ fixed if compiler.os == freestanding then
         move_down(into, count)
     end write_decimal
 else
-    --  The length from which writing by halves beats the passes of a
-    --  chunk, in limbs, measured on x86-64 and arm64 hosts.
+    --  The limbs from which writing by halves beats a chunk's passes.
     fixed if compiler.word_size == 64 then
         convert_from: usize = 10
     else
         convert_from: usize = 20
     end if
 
-    --  The most levels of powers there can be: 10^(9 2^64) has more limbs
-    --  than any slice.
+    --  The most levels of powers: 10^(9 2^64) is longer than any slice.
     most_levels: usize = 64
 
     --  The decimal digits any number of `count` limbs fits in: at least
-    --  `limb_bits` log10(2) a limb, `digits_whole` and `digits_part`
-    --  thousandths.
+    --  `limb_bits` log10(2) a limb, `digits_whole` and thousandths.
     digit_bound: (count: usize) -> (digits: usize) =
         digits = usize(digits_whole * u64(count) + digits_part * u64(count) / 1000 + 1)
     end digit_bound
 
-    --  The limbs any number below 10^`digits` fits in: at least
-    --  log2(10) / `limb_bits`, `limbs_part` ten-thousandths, a digit.
+    --  The limbs a number below 10^`digits` fits: log2(10) / `limb_bits`.
     limb_bound: (digits: usize) -> (count: usize) =
         count = usize(limbs_part * u64(digits) / 10000 + 1)
     end limb_bound
 
-    --  The limbs of 10^(c 2^`level`) for a chunk of c digits,
-    --  floor(2^level c log2(10) / `limb_bits`) + 1: the bits of
-    --  `power_fraction` after the point, as many as `level`, and one.
+    --  The limbs of 10^(c 2^`level`), c a chunk's digits: the top `level`
+    --  bits of `power_fraction`, c log2(10) / `limb_bits`, and one.
     power_length: (level: usize) -> (count: usize) =
         count = 1
         return when level == 0
@@ -324,7 +317,6 @@ else
         count = without_zeros(into[0..<digits])
     end write_decimal
 end if
-
 fixed if compiler.word_size <> 64 then
     --- Write `value`'s hexadecimal digits into the start of `into`, most
     --- significant first with no leading zero, in lower case, `0` for zero,
@@ -356,7 +348,6 @@ fixed if compiler.word_size <> 64 then
         end while
     end write_hex
 end if
-
 --  A chunk of decimal digits, the most below a limb's base, and its power
 --  of ten; the bounds on digits and limbs `digit_bound` and `limb_bound`
 --  take; and log2(10) times a chunk's digits over a limb's bits, the

@@ -166,7 +166,6 @@ powers_of_ten_64: [23]f64 = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
 
 powers_of_ten_32: [11]f32 = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6,
                              1.0e7, 1.0e8, 1.0e9, 1.0e10]
-
 fixed if compiler.word_size <> 64 then
     --  The 64 bits of `digits` from bit `offset` up, those past its end zero.
     bits_from: (digits: []u32, offset: usize) -> (bits: u64) =
@@ -202,7 +201,6 @@ fixed if compiler.word_size <> 64 then
         end if
     end set_below
 end if
-
 --  The bits of the float of `format` nearest `top` times 2^`power`, ties
 --  to even, its sign clear: `top` has its high bit set, and `sticky` says
 --  whether the exact value is a little above it.
@@ -251,7 +249,6 @@ nearest: (top: u64, sticky: bool, power: i64, format: target_value)
     bits = (u64(exponent - format.least + 1) << u64(format.precision - 1))
            | (mantissa - hidden)
 end nearest
-
 fixed if compiler.word_size <> 64 then
     --  The bit pattern of the float of `format` nearest the integer
     --  `digits` times 2^`power`, a little more when `sticky`.
@@ -375,7 +372,6 @@ fixed if compiler.word_size <> 64 then
         pattern = nearest_of(quotient[0..<count], sticky, scale - shift, format)
     end exactly
 end if
-
 --  The bits of the `f64` nearest the decimal `source`, its sign included,
 --  or a refusal: what `parse_f64` returns.
 f64_bits: (source: []u8) -> (bits: u64) ! invalid_number | number_overflow =

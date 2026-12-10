@@ -5,7 +5,6 @@
 
 import core/big/limbs
 import core/mem
-
 fixed if compiler.word_size <> 64 then
     --- Whether bit `index` of `value` is set, counting from the least
     --- significant as 0, in its two's complement.
@@ -100,7 +99,85 @@ fixed if compiler.word_size <> 64 then
         end if
         settle(into, kept + 1, negative)
     end shift_right
-else
+end if
+--  The `count` limbs of `value`'s two's complement into `into`.
+complement_of: (into: []mut limbs.limb, value: integer) -> none =
+    limbs.clear(into)
+    limbs.copy(into, value.limbs[0..<value.length])
+    if value.negative then
+        for slot in into do
+            slot = ~slot
+        end for
+        carry := limbs.add_limb(into, into, 1)
+        _ = carry
+    end if
+end complement_of
+
+and_kind: u32 = 0
+or_kind: u32 = 1
+xor_kind: u32 = 2
+
+--  `into` = `left` op `right` in two's complement.
+combine: (provider: type is mem.allocator, inout into: integer,
+          memory: provider, left: integer, right: integer, kind: u32)
+         -> none ! mem.out_of_memory =
+    width: usize = 1 + (if left.length >= right.length then left.length
+                        else right.length end if)
+    mut room := try scratch(memory, 2 * width)
+    defer release(room, memory)
+    first: []mut limbs.limb = room.limbs[0..<width]
+    second: []mut limbs.limb = room.limbs[width..<2 * width]
+    complement_of(first, left)
+    complement_of(second, right)
+    for slot, at in first do
+        slot = if kind == and_kind then slot & second[at]
+               elsif kind == or_kind then slot | second[at]
+               else slot ^ second[at] end if
+    end for
+    negative: bool = first[width - 1] >> 31 == 1
+    if negative then
+        for slot in first do
+            slot = ~slot
+        end for
+        carry := limbs.add_limb(first, first, 1)
+        _ = carry
+    end if
+    try set_limbs(into, memory, first, negative)
+end combine
+
+--- Make `into` the bitwise and of `left` and `right`.
+public and_bits: (provider: type is mem.allocator, inout into: integer,
+                  memory: provider, left: integer, right: integer)
+                 -> none ! mem.out_of_memory =
+    try combine(into, memory, left, right, and_kind)
+end and_bits
+
+--- Make `into` the bitwise inclusive or of `left` and `right`.
+public or_bits: (provider: type is mem.allocator, inout into: integer,
+                 memory: provider, left: integer, right: integer)
+                -> none ! mem.out_of_memory =
+    try combine(into, memory, left, right, or_kind)
+end or_bits
+
+--- Make `into` the bitwise exclusive or of `left` and `right`.
+public xor_bits: (provider: type is mem.allocator, inout into: integer,
+                  memory: provider, left: integer, right: integer)
+                 -> none ! mem.out_of_memory =
+    try combine(into, memory, left, right, xor_kind)
+end xor_bits
+
+--- Make `into` the complement of every bit of `value`, which is
+--- `-value - 1`.
+public complement: (provider: type is mem.allocator, inout into: integer,
+                    memory: provider, value: integer)
+                   -> none ! mem.out_of_memory =
+    mut one := new()
+    defer release(one, memory)
+    try set_i64(one, memory, -1)
+    try subtract(into, memory, one, value)
+end complement
+
+fixed if compiler.word_size == 64 then
     --- Whether bit `index` of `value` is set, counting from the least
     --- significant as 0, in its two's complement.
     public bit: (value: integer, index: usize) -> (set: bool) =
@@ -195,80 +272,3 @@ else
         settle(into, kept + 1, negative)
     end shift_right
 end if
-
---  The `count` limbs of `value`'s two's complement into `into`.
-complement_of: (into: []mut limbs.limb, value: integer) -> none =
-    limbs.clear(into)
-    limbs.copy(into, value.limbs[0..<value.length])
-    if value.negative then
-        for slot in into do
-            slot = ~slot
-        end for
-        carry := limbs.add_limb(into, into, 1)
-        _ = carry
-    end if
-end complement_of
-
-and_kind: u32 = 0
-or_kind: u32 = 1
-xor_kind: u32 = 2
-
---  `into` = `left` op `right` in two's complement.
-combine: (provider: type is mem.allocator, inout into: integer,
-          memory: provider, left: integer, right: integer, kind: u32)
-         -> none ! mem.out_of_memory =
-    width: usize = 1 + (if left.length >= right.length then left.length
-                        else right.length end if)
-    mut room := try scratch(memory, 2 * width)
-    defer release(room, memory)
-    first: []mut limbs.limb = room.limbs[0..<width]
-    second: []mut limbs.limb = room.limbs[width..<2 * width]
-    complement_of(first, left)
-    complement_of(second, right)
-    for slot, at in first do
-        slot = if kind == and_kind then slot & second[at]
-               elsif kind == or_kind then slot | second[at]
-               else slot ^ second[at] end if
-    end for
-    negative: bool = first[width - 1] >> 31 == 1
-    if negative then
-        for slot in first do
-            slot = ~slot
-        end for
-        carry := limbs.add_limb(first, first, 1)
-        _ = carry
-    end if
-    try set_limbs(into, memory, first, negative)
-end combine
-
---- Make `into` the bitwise and of `left` and `right`.
-public and_bits: (provider: type is mem.allocator, inout into: integer,
-                  memory: provider, left: integer, right: integer)
-                 -> none ! mem.out_of_memory =
-    try combine(into, memory, left, right, and_kind)
-end and_bits
-
---- Make `into` the bitwise inclusive or of `left` and `right`.
-public or_bits: (provider: type is mem.allocator, inout into: integer,
-                 memory: provider, left: integer, right: integer)
-                -> none ! mem.out_of_memory =
-    try combine(into, memory, left, right, or_kind)
-end or_bits
-
---- Make `into` the bitwise exclusive or of `left` and `right`.
-public xor_bits: (provider: type is mem.allocator, inout into: integer,
-                  memory: provider, left: integer, right: integer)
-                 -> none ! mem.out_of_memory =
-    try combine(into, memory, left, right, xor_kind)
-end xor_bits
-
---- Make `into` the complement of every bit of `value`, which is
---- `-value - 1`.
-public complement: (provider: type is mem.allocator, inout into: integer,
-                    memory: provider, value: integer)
-                   -> none ! mem.out_of_memory =
-    mut one := new()
-    defer release(one, memory)
-    try set_i64(one, memory, -1)
-    try subtract(into, memory, one, value)
-end complement
