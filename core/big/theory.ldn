@@ -402,13 +402,13 @@ else
     end square_schoolbook
 
     --  `montgomery_multiply` of `value` by itself, squaring by rows below
-    --  the length, 48 limbs, at which core/big/limbs starts Karatsuba's
+    --  `square_rows_below` limbs, where core/big/limbs starts Karatsuba's
     --  method, and by that method from it.
     montgomery_square: (into: []mut limbs.limb, value: []limbs.limb, modulus: []limbs.limb,
                         inverse: limbs.limb, wide: []mut limbs.limb, scratch: []mut limbs.limb)
                        -> none =
         n: usize = lenof modulus
-        if n >= 48 then
+        if n >= square_rows_below then
             montgomery_multiply(into, value, value, modulus, inverse, wide, scratch)
             return
         end if
@@ -632,6 +632,7 @@ end if
 
 --  The high limb of the product of `x` and `y`, as `limbs` forms it.
 fixed if compiler.word_size == 64 then
+    square_rows_below: usize = 40
     high_limb: (x: u64, y: u64) -> (high: u64) =
         high = (x >> 32) * (y >> 32)
                + (((x >> 32) * (y & 0xffffffff)
@@ -642,6 +643,7 @@ fixed if compiler.word_size == 64 then
                    + (x & 0xffffffff) * (y >> 32)) >> 32)
     end high_limb
 else
+    square_rows_below: usize = 48
     high_limb: (x: u32, y: u32) -> (high: u32) =
         high = u32((u64(x) * u64(y)) >> 32)
     end high_limb

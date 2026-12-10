@@ -420,8 +420,8 @@ end if
 
 --  The thresholds by a limb's width (D5338).
 fixed if compiler.word_size == 64 then
-    karatsuba_from: usize = 24
-    toom_from: usize = 75
+    karatsuba_from: usize = 40
+    toom_from: usize = 150
 else
     karatsuba_from: usize = 48
     toom_from: usize = 150

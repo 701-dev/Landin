@@ -101,7 +101,7 @@ fixed if compiler.os == freestanding then
 else
     --  The limbs from which writing by halves beats a chunk's passes.
     fixed if compiler.word_size == 64 then
-        convert_from: usize = 10
+        convert_from: usize = 30
     else
         convert_from: usize = 20
     end if

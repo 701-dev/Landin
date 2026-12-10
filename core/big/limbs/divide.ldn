@@ -292,7 +292,7 @@ else
     --  and Ziegler's recursion starts to beat Algorithm D, measured on
     --  x86-64 and arm64 hosts as the multiplication's thresholds were.
     fixed if compiler.word_size == 64 then
-        split_from: usize = 8
+        split_from: usize = 48
     else
         split_from: usize = 16
     end if

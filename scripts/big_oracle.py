@@ -536,7 +536,7 @@ class LimbShapes:
         self.quotients = [(1, 1), (2, 1), (2, 2), (3, 2), (5, 3), (10, 3),
                           (2 * s - 2, s - 1), (2 * s - 1, s), (2 * s - 2, s),
                           (2 * s, s), (2 * s + 1, s + 1), (2 * s + 3, s + 2),
-                          (5 * s, 2 * s + 1), (10 * s, 5 * s), (2 * t + 1, t),
+                          (5 * s, 2 * s + 1), (8 * s, 4 * s), (2 * t + 1, t),
                           (2 * t, 1), (4 * s, 4 * s - 1), (4 * s + 1, 2 * s + 1),
                           (2 * t, 2 * t), (t + 1, t), (s + 1, s), (2 * t, s - 1),
                           (100, 2)]
@@ -544,7 +544,7 @@ class LimbShapes:
                         (t + 1, t), (s + 1, s), (2 * t, s - 1), (100, 2),
                         (5 * s, 2 * s + 1), (2 * t + 1, t)]
         self.decimals = [c - 2, c - 1, c, c + 1, 2 * c - 1, 2 * c, 2 * c + 1,
-                         64, 4 * c + 1, 80]
+                         64, 79, 80]
         self.seeds = 10000
 
 
@@ -966,6 +966,30 @@ def integer_cases(draw, width=W32):
         q, rest = truncating(a, b)
         record(4, a, b, r=q, s=rest)
         record(5, -a, b, r=-a // b, s=-a % b)
+    # A product by one limb added or taken off in one pass (D5339), of
+    # either sign and with the destination longer, shorter or zero, the
+    # product the larger or not, and in place, the value the destination.
+    #  From a draw of their own, which leaves every other table's draws
+    #  as they were.
+    own = random.Random(5339 + bits)
+
+    def fused_value(count):
+        if count == 0:
+            return 0
+        value = own.getrandbits(bits * count) | 1
+        if own.randrange(3) == 0:
+            value = (1 << (bits * count)) - 1
+        return -value if own.randrange(2) else value
+
+    top = (1 << bits) - 1
+    for la in (0, 1, 2, 5):
+        for lb in (1, 2, 4, 6):
+            for p in (0, 1, 10, top, own.getrandbits(bits) | 1):
+                a, b = fused_value(la), fused_value(lb)
+                record(0x30, a, b, p=p, r=a + b * p)
+                record(0x31, a, b, p=p, r=a - b * p)
+                record(0x130, a, p=p, r=a + a * p)
+                record(0x131, a, p=p, r=a - a * p)
     return records
 
 
@@ -1411,6 +1435,12 @@ INTEGER_ARMS = {
        '    end match\n'
        'end',
     10: 'try big.power_modulo(r, memory, a, b, c)',
+    0x30: 'try big.set(r, memory, a)\ntry big.add_product(r, memory, b, limbs.limb(p))',
+    0x31: 'try big.set(r, memory, a)\n'
+          'try big.subtract_product(r, memory, b, limbs.limb(p))',
+    0x130: 'try big.set(r, memory, a)\ntry big.add_product(r, memory, r, limbs.limb(p))',
+    0x131: 'try big.set(r, memory, a)\n'
+           'try big.subtract_product(r, memory, r, limbs.limb(p))',
     11: 'try big.and_bits(r, memory, a, b)',
     12: 'try big.or_bits(r, memory, a, b)',
     13: 'try big.xor_bits(r, memory, a, b)',
@@ -1990,6 +2020,10 @@ INTEGER_GROUPS = {
                              "core/big's integers against Python's: products, and "
                              "products of drawn operands across the multiplication "
                              "thresholds"),
+    'big-integer-fused-products': ({0x30, 0x31, 0x130, 0x131}, set(), False,
+                                   "core/big's integers against Python's: a product "
+                                   "by one limb added or taken off in one pass, of "
+                                   "either sign and in place"),
     'big-integer-quotients': ({4, 5, 0x104, 0x105}, {2}, False,
                               "core/big's integers against Python's: quotients and "
                               "remainders rounded toward zero and down, and those of "
