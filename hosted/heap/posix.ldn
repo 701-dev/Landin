@@ -13,22 +13,18 @@ fixed if compiler.os <> windows then
         address = usize(base)
     end map_pages
 
-    --  Unmap the mapping of `length` bytes at `origin`; a refusal keeps it.
-    release_pages: (origin: usize, length: usize) -> none =
-        base: ptr mut u8 = ptr(origin)
-        posix.unmap(base, length) else none
-    end release_pages
-
-    --  Unmap the `length` bytes at `tail`, the end of a mapping, and say
-    --  whether the system did.
-    return_tail: (tail: usize, length: usize) -> (returned: bool) =
-        base: ptr mut u8 = ptr(tail)
+    --  Unmap the `length` bytes at `at`, a whole mapping or the tail of
+    --  one, which POSIX's unmapping does not tell apart, and say whether
+    --  the system did.
+    return_pages: (at: usize, length: usize, whole: bool) -> (returned: bool) =
+        _ = whole
+        base: ptr mut u8 = ptr(at)
         returned = true
         posix.unmap(base, length) else (problem)
             _ = problem
             returned = false
         end
-    end return_tail
+    end return_pages
 
     --  Grow the mapping of `length` bytes at `origin` where it is to
     --  `wanted`, and say whether the system did.
@@ -54,6 +50,10 @@ fixed if compiler.os <> windows then
         end
         moved = usize(made)
     end remap_pages
+
+    --  A POSIX system unmaps any run of whole pages, part of a mapping or
+    --  several beside each other, so the heap's kept runs split and join.
+    runs_split: bool = true
 
     page_bytes: () -> (bytes: usize) =
         bytes = posix.page_size()

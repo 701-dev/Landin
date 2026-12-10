@@ -48,6 +48,7 @@ import argparse
 import json
 import math
 import os
+import resource
 from pathlib import Path
 import shutil
 import subprocess
@@ -150,22 +151,70 @@ def build_reference(part: dict, out: Path, cc: str, cxx: str) -> tuple[Path, str
 
 # --- running -----------------------------------------------------------------
 
+#  What the system did for the last `run`: the user and system seconds and
+#  the page faults of the run's process, read from the children's resource
+#  usage around it, which counts the process `taskset` becomes.
+last_usage: dict = {}
+
+
 def run(image: Path, arguments: list[str], core: int | None, scratch: Path,
-        env: dict | None = None) -> tuple[float, str]:
-    """One run of a fresh copy of IMAGE: (wall seconds, standard output)."""
+        env: dict | None = None, prefix: list[str] = ()) -> tuple[float, str]:
+    """One run of a fresh copy of IMAGE: (wall seconds, standard output).
+    PREFIX, such as strace's command, runs it."""
     fresh = Path(tempfile.mkdtemp(dir=scratch)) / image.name
     shutil.copy2(image, fresh)
     command = [*(["taskset", "-c", str(core)] if core is not None else []),
-               str(fresh), *arguments]
+               *prefix, str(fresh), *arguments]
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
     start = time.perf_counter()
     done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           stdin=subprocess.DEVNULL, timeout=RUN_LIMIT,
                           env=env or {**os.environ, "LC_ALL": "C"})
     seconds = time.perf_counter() - start
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    last_usage.update(user=after.ru_utime - before.ru_utime,
+                      system=after.ru_stime - before.ru_stime,
+                      faults=(after.ru_minflt - before.ru_minflt
+                              + after.ru_majflt - before.ru_majflt))
     shutil.rmtree(fresh.parent)
     require(done.returncode == 0, f"{image.name} {' '.join(arguments)} returned"
             f" {done.returncode}: {done.stderr[-400:]!r}")
     return seconds, done.stdout.decode(errors="replace")
+
+
+# --- what the system does for an operation -----------------------------------
+
+#  The system calls that give a process memory and take it back, which
+#  strace counts for one run of `OP R` and one of `OP 0`.
+MEMORY_CALLS = ("mmap", "munmap", "mremap", "brk")
+
+
+def strace_program() -> str:
+    """strace from the PATH, or nixpkgs' at flake.lock's revision."""
+    found = shutil.which("strace")
+    if found:
+        return found
+    return str(nix_paths(["strace"])[0] / "bin/strace")
+
+
+def memory_calls(strace, image, operation, reps, core, scratch, env=None) -> dict:
+    """Each of MEMORY_CALLS' count in `OP REPS` less that in `OP 0`, over
+    REPS: what one rep asks of the system."""
+    counts = []
+    for count in (reps, 0):
+        report = Path(tempfile.mkdtemp(dir=scratch)) / "strace.txt"
+        run(image, [operation, str(count)], core, scratch, env,
+            [strace, "-f", "-qq", "--seccomp-bpf", "-c", "-U", "calls,name",
+             "-e", "trace=" + ",".join(MEMORY_CALLS), "-o", str(report)])
+        found = dict.fromkeys(MEMORY_CALLS, 0)
+        for line in report.read_text().splitlines():
+            fields = line.split()
+            if len(fields) == 2 and fields[0].isdigit() and fields[1] in found:
+                found[fields[1]] = int(fields[0])
+        shutil.rmtree(report.parent)
+        counts.append(found)
+    return {name: round((counts[0][name] - counts[1][name]) / reps, 3)
+            for name in MEMORY_CALLS}
 
 
 def result_of(output: str, operation: str) -> str:
@@ -196,17 +245,32 @@ def agree(rule: str, landin: str, reference: str) -> bool | None:
 
 
 def cost(image, operation, reps, runs, core, scratch, env=None):
-    """Median seconds of `OP REPS` and of `OP 0`, and the output of the last."""
+    """Median seconds of `OP REPS` and of `OP 0`, the output of the last, and
+    what the system did a rep (`system_share`)."""
     full, empty = [], []
+    usage = {reps: [], 0: []}
     output = ""
     for index in range(runs):
         order = ((reps, full), (0, empty)) if index % 2 == 0 else ((0, empty), (reps, full))
         for count, into in order:
             seconds, text = run(image, [operation, str(count)], core, scratch, env)
             into.append(seconds)
+            usage[count].append(dict(last_usage))
             if count == reps:
                 output = text
-    return median(full), median(empty), output
+    return median(full), median(empty), output, system_share(usage, reps)
+
+
+def system_share(usage: dict, reps: int) -> dict:
+    """Page faults a rep, and the system's share of a rep's processor time,
+    from the medians of the runs' resource usage at REPS and at 0."""
+    def middle(count, key):
+        return median([u[key] for u in usage[count]])
+    faults = (middle(reps, "faults") - middle(0, "faults")) / reps
+    system = middle(reps, "system") - middle(0, "system")
+    spent = system + middle(reps, "user") - middle(0, "user")
+    return {"faults": round(faults, 3),
+            "system_share": None if spent <= 0 else round(max(0.0, system) / spent, 4)}
 
 
 def calibrated(image, operation, seconds, core, scratch) -> int:
@@ -217,7 +281,7 @@ def calibrated(image, operation, seconds, core, scratch) -> int:
     0.3 s once made one rep look free and R three million)."""
     reps = 1
     while True:
-        full, empty, _ = cost(image, operation, reps, 1, core, scratch)
+        full, empty, _, _ = cost(image, operation, reps, 1, core, scratch)
         spent = full - empty
         if spent >= seconds / 10 or reps >= 10_000_000:
             return max(1, min(10_000_000, math.ceil(reps * seconds / max(spent, 1e-9))))
@@ -236,6 +300,9 @@ def run_command(args) -> int:
                "level": args.level or "default", "options": args.option,
                "runs": args.runs, "seconds": args.seconds, "parts": {}}
     differ = []
+    #  The memory calls are counted apart from the timed runs, under strace,
+    #  which slows the runs it traces.
+    strace = None if args.no_calls else strace_program()
     for part in parts(args.part):
         name = part["part"]
         print(f"{name}: building", flush=True)
@@ -258,11 +325,14 @@ def run_command(args) -> int:
             #  about --seconds; both sides run the same R.
             reps = args.reps or calibrated(landin, operation, args.seconds,
                                            args.core, scratch)
-            full, empty, output = cost(landin, operation, reps, args.runs,
-                                       args.core, scratch)
+            full, empty, output, system = cost(landin, operation, reps, args.runs,
+                                               args.core, scratch)
             mine = {"seconds": round(full, 6), "setup": round(empty, 6),
                     "per_rep": (full - empty) / reps,
-                    "result": result_of(output, operation)}
+                    "result": result_of(output, operation), **system}
+            if strace:
+                mine["calls"] = memory_calls(strace, landin, operation, reps,
+                                             args.core, scratch)
             #  An operation may have a second reference, PCRE2 beside RE2,
             #  which the reference program answers as `OP@NAME`.
             compared = [(operation, op.get("reference"), op.get("compare", "none"))]
@@ -271,11 +341,14 @@ def run_command(args) -> int:
                 compared.append((second["name"], second.get("reference"),
                                  second.get("compare", "none")))
             for asked, described, rule in compared:
-                full, empty, output = cost(reference, asked, reps, args.runs,
-                                           args.core, scratch, env)
+                full, empty, output, system = cost(reference, asked, reps, args.runs,
+                                                   args.core, scratch, env)
                 theirs = {"seconds": round(full, 6), "setup": round(empty, 6),
                           "per_rep": (full - empty) / reps,
-                          "result": result_of(output, asked)}
+                          "result": result_of(output, asked), **system}
+                if strace and theirs["result"] != "-":
+                    theirs["calls"] = memory_calls(strace, reference, asked, reps,
+                                                   args.core, scratch, env)
                 agreed = agree(rule, mine["result"], theirs["result"])
                 no_reference = theirs["result"] == "-"
                 ratio = (None if no_reference or theirs["per_rep"] <= 0
@@ -370,7 +443,40 @@ def report(runs: list[dict]) -> str:
     return ("# The library's operations against their references\n\n"
             "Written by `scripts/library_costs.py report`. A multiple is Landin's"
             " time for one operation over the reference's, on one core.\n\n"
-            f"{hosts}\n\n" + "\n".join(lines) + "\n")
+            f"{hosts}\n\n" + "\n".join(lines) + "\n" + system_report(first, ranked))
+
+
+def per_rep(value) -> str:
+    if value is None:
+        return "—"
+    return "0" if abs(value) < 0.0005 else f"{value:.3g}"
+
+
+def system_report(run: dict, ranked: list) -> str:
+    """What the system did for each operation of RUN, a rep at a time: the
+    mappings made and given back, the page faults and the system's share of
+    the processor time, Landin's and the reference's, in RANKED's order.
+    Empty for a run from before they were counted."""
+    if not any("faults" in figure["landin"] for _, _, figure in ranked):
+        return ""
+    lines = ["| part | operation | mmap | munmap | mremap | faults | system |"
+             " ref. mmap | ref. munmap | ref. brk | ref. faults | ref. system |",
+             "|---|---|" + "---:|" * 10]
+    for name, operation, figure in ranked:
+        cells = []
+        for side, keys in ((figure["landin"], ("mmap", "munmap", "mremap")),
+                           (figure["reference_run"], ("mmap", "munmap", "brk"))):
+            calls = (side or {}).get("calls", {})
+            cells += [per_rep(calls.get(key)) for key in keys]
+            cells.append(per_rep((side or {}).get("faults")))
+            share = (side or {}).get("system_share")
+            cells.append("—" if share is None else f"{share:.0%}")
+        lines.append(f"| {name} | `{operation}` | " + " | ".join(cells) + " |")
+    return ("\n## What the system does a rep\n\n"
+            "On the first run: each operation's memory calls a rep, counted under"
+            " strace in `OP R` less `OP 0`; its page faults a rep and the system's"
+            " share of its processor time, from the timed runs' resource usage;"
+            " Landin's and then the reference's.\n\n" + "\n".join(lines) + "\n")
 
 
 def report_command(args) -> int:
@@ -401,6 +507,8 @@ def main(argv=None) -> int:
                      " programs at (default refine's, x86-64-v3 on x86-64)")
     one.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",
                      help="a build option for the Landin programs, as refine's --option")
+    one.add_argument("--no-calls", action="store_true",
+                     help="count no system calls under strace")
     one.add_argument("--cc", default="gcc")
     one.add_argument("--cxx", default="g++")
     two = sub.add_parser("report", help="write the ranked list from result directories")

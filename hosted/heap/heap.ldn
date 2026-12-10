@@ -28,7 +28,8 @@ end system_value
 --- thread through hosted/thread, one lock guards its size classes, and a
 --- program that has started none never takes it. A block larger than the
 --- largest class is a mapping of its own, made and unmapped without the
---- lock, which it takes only to count its bytes in `in_use`. A C thread
+--- lock, which it takes only to count its bytes in `in_use` and to keep a
+--- freed mapping for reuse or take one kept. A C thread
 --- calling in under `--link=libc` is no thread of the program's, and two of
 --- them may not use it at once.
 ---
@@ -45,9 +46,9 @@ end system_value
 --- block this heap did not give, freeing one twice, or writing below a block's
 --- first byte is undefined, as it is with C's `free`; nothing here can tell
 --- such a block from one of its own. A block larger than the largest class is
---- unmapped when it is freed, and a refusal to unmap, which the system gives
---- only for an address or a length it never mapped, keeps the pages, costing
---- their memory and nothing else.
+--- kept for reuse when it is freed, as `kept` says, or unmapped, and a
+--- refusal to unmap, which the system gives only for an address or a length
+--- it never mapped, keeps the pages, costing their memory and nothing else.
 public heap: type = system_value
 
 word: usize = sizeof usize
@@ -108,6 +109,30 @@ chunk: usize = 65536
 --  storage, which `class_lock` serialises once a thread has started.
 mut free_slots: [8]usize
 
+--  Freed pages kept for reuse (D5377): runs of whole pages, each a
+--  mapping or part of one, oldest first, at most `kept_most` of them and
+--  together at most `kept_budget` bytes.  A block larger than the largest
+--  class takes its pages from the smallest run that holds them, and maps
+--  them only when none does; a mapping grows in place into a run that
+--  starts where it ends; a freed mapping, or the tail a shrunk one gives
+--  up, is kept, joined to a run beside it, and the oldest runs are given
+--  back once either bound is passed.  Where the system unmaps only whole
+--  mappings, `runs_split` is false: a run is then a whole mapping, taken
+--  whole by a block it holds with at most twice its pages, and never
+--  joined or grown into.  The arrays hold one more than `kept_most`, so
+--  that a freed run is kept before the oldest is shed.  Like the lists,
+--  they are serialised by `class_lock`.
+kept_most: usize = 8
+kept_budget: usize = 33554432
+mut kept_origin: [9]usize
+mut kept_length: [9]usize
+mut kept_count: usize
+mut kept_bytes: usize
+
+--  The bytes the heap has mapped that hold no live block: its classes'
+--  free slots and its kept mappings.
+mut idle_bytes: usize
+
 --  The bytes the heap holds for blocks not yet freed, each block's slot or
 --  mapping counted whole, and the most it has held at once.  Both are
 --  changed and read under `class_lock` once a thread has started.
@@ -152,6 +177,133 @@ give_classes: (locked: bool) -> none =
     end if
 end give_classes
 
+--  Pages for a block of `wanted` bytes, a multiple of the page, taken
+--  from the smallest kept run that holds them: their start and length, or
+--  zero for both when no run does.  Where runs split, the block takes the
+--  run's first `wanted` bytes and the rest stays kept; elsewhere it takes
+--  a whole run of at most twice `wanted`.  The caller holds the classes'
+--  lock when a thread has started.
+take_kept: (wanted: usize) -> (origin: usize, length: usize) =
+    origin = 0
+    length = 0
+    mut best: usize = kept_count
+    for index in usize(0)..<kept_count do
+        have: usize = kept_length[index]
+        if have >= wanted and (runs_split or have - wanted <= wanted)
+          and (best == kept_count or have < kept_length[best])
+        then
+            best = index
+        end if
+    end for
+    return when best == kept_count
+    origin = kept_origin[best]
+    length = if runs_split then wanted else kept_length[best] end if
+    take_head(best, length)
+end take_kept
+
+--  Take the first `length` bytes of the kept run at `index`, and the run
+--  out of the list when that is all of it.
+take_head: (index: usize, length: usize) -> none =
+    kept_bytes -= length
+    idle_bytes -= length
+    if length < kept_length[index] then
+        kept_origin[index] += length
+        kept_length[index] -= length
+        return
+    end if
+    forget_run(index)
+end take_head
+
+--  Take the kept run at `index` out of the list, the younger ones moving
+--  down, counting its bytes nowhere.
+forget_run: (index: usize) -> none =
+    mut at: usize = index
+    while at + 1 < kept_count do
+        kept_origin[at] = kept_origin[at + 1]
+        kept_length[at] = kept_length[at + 1]
+        inc at
+    end while
+    kept_count -= 1
+end forget_run
+
+--  Grow the mapping of `length` bytes at `origin` in place to `wanted`
+--  with the pages of a kept run that starts where it ends, and say
+--  whether it did.  The caller holds the classes' lock when a thread has
+--  started.
+take_after: (origin: usize, length: usize, wanted: usize) -> (grown: bool) =
+    grown = false
+    return when not runs_split
+    for index in usize(0)..<kept_count do
+        if kept_origin[index] == origin + length
+          and kept_length[index] >= wanted - length
+        then
+            take_head(index, wanted - length)
+            grown = true
+            return
+        end if
+    end for
+end take_after
+
+--  Keep the `length` bytes at `origin`, a freed mapping or a shrunk one's
+--  tail, joined to the kept runs beside them where runs split, unless
+--  they are more than every run may be together; and say whether they
+--  were kept.  The caller holds the classes' lock when a thread has
+--  started.
+keep: (origin: usize, length: usize) -> (kept: bool) =
+    kept = length <= kept_budget
+    return when not kept
+    kept_bytes += length
+    idle_bytes += length
+    if runs_split then
+        mut joined: usize = kept_count
+        for index in usize(0)..<kept_count do
+            if kept_origin[index] + kept_length[index] == origin then
+                kept_length[index] += length
+                joined = index
+            end if
+        end for
+        for index in usize(0)..<kept_count do
+            if kept_origin[index] == origin + length then
+                if joined == kept_count then
+                    kept_origin[index] = origin
+                    kept_length[index] += length
+                else
+                    --  Both neighbours: the run after joins the one
+                    --  before, and leaves the list.
+                    kept_length[joined] += kept_length[index]
+                    forget_run(index)
+                end if
+                return
+            end if
+        end for
+        return when joined <> kept_count
+    end if
+    kept_origin[kept_count] = origin
+    kept_length[kept_count] = length
+    inc kept_count
+end keep
+
+--  Give back the oldest kept runs while more are kept than either bound
+--  allows, each unmapped without the lock.
+shed_kept: () -> none =
+    loop do
+        locked: bool = lock.threads_started()
+        take_classes(locked)
+        mut origin: usize = 0
+        mut length: usize = 0
+        if kept_count > kept_most or kept_bytes > kept_budget then
+            origin = kept_origin[0]
+            length = kept_length[0]
+            take_head(0, length)
+        end if
+        give_classes(locked)
+        return when origin == 0
+        --  A refusal keeps the pages, costing their memory and nothing
+        --  else.
+        _ = return_pages(origin, length, true)
+    end loop
+end shed_kept
+
 --  The smallest class holding `extent` bytes, which is at most the largest
 --  class: its index and its size.
 class_of: (extent: usize) -> (index: usize, size: usize) =
@@ -181,10 +333,12 @@ take_slot: (index: usize, size: usize) -> (slot: usize) =
             at += size
         end while
         free_slots[index] = base
+        idle_bytes += chunk
     end if
     slot = free_slots[index]
     link: ptr usize = ptr(slot)
     free_slots[index] = link.val
+    idle_bytes -= size
 end take_slot
 
 --  Slots and mappings start at multiples of the smallest class, so a unit
@@ -208,10 +362,19 @@ host_alloc: (size: usize, unit: usize) -> (block: usize) =
         give_classes(locked)
         held = class_size
     else
-        page: usize = page_bytes()
-        held = align_up(extent, page)
-        origin = map_pages(held)
-        if origin <> 0 then account(held, 0) end if
+        held = align_up(extent, page_bytes())
+        locked: bool = lock.threads_started()
+        take_classes(locked)
+        (origin: found, length) := take_kept(held)
+        if found <> 0 then note_held(length, 0) end if
+        give_classes(locked)
+        if found <> 0 then
+            origin = found
+            held = length
+        else
+            origin = map_pages(held)
+            if origin <> 0 then account(held, 0) end if
+        end if
     end if
     if origin == 0 then
         block = 0
@@ -236,14 +399,23 @@ host_free: (block: usize) -> none =
         link: ptr mut usize = ptr(origin)
         link.val = free_slots[index]
         free_slots[index] = origin
+        idle_bytes += held
         note_held(0, held)
         give_classes(locked)
     else
-        account(0, held)
-        --  A refusal means the header no longer holds a mapping of this
-        --  heap's, and free has no failure to report it by: the pages, if
-        --  any, stay mapped.
-        release_pages(origin, held)
+        locked: bool = lock.threads_started()
+        take_classes(locked)
+        note_held(0, held)
+        kept: bool = keep(origin, held)
+        give_classes(locked)
+        if kept then
+            shed_kept()
+        else
+            --  A refusal means the header no longer holds a mapping of
+            --  this heap's, and free has no failure to report it by: the
+            --  pages, if any, stay mapped.
+            _ = return_pages(origin, held, true)
+        end if
     end if
 end host_free
 
@@ -301,12 +473,29 @@ end place_of
 extend_mapping: (where: place, ends: usize) -> (grown: bool) =
     grown = false
     return when where.held <= largest_class
+    grown = grow_into_kept(where, ends)
+    return when grown
     wanted: usize = align_up(ends, page_bytes())
     return when not extend_pages(where.origin, where.held, wanted)
     store_word(where.at + word, wanted)
     account(wanted, where.held)
     grown = true
 end extend_mapping
+
+--  Grow the mapping `where` describes in place to hold `ends` bytes from
+--  its start with the pages of the kept run that starts where it ends,
+--  asking the system nothing, and say whether it did.
+grow_into_kept: (where: place, ends: usize) -> (grown: bool) =
+    grown = false
+    return when not runs_split
+    wanted: usize = align_up(ends, page_bytes())
+    locked: bool = lock.threads_started()
+    take_classes(locked)
+    grown = take_after(where.origin, where.held, wanted)
+    if grown then note_held(wanted, where.held) end if
+    give_classes(locked)
+    if grown then store_word(where.at + word, wanted) end if
+end grow_into_kept
 
 --  Make the mapping `where` describes, which holds the block at `block`,
 --  hold `ends` bytes from its start, in place or with its pages moved where
@@ -333,9 +522,27 @@ trim_mapping: (where: place, ends: usize) -> none =
                    end if
     kept: usize = align_up(least, page_bytes())
     return when kept >= where.held
-    return when not return_tail(where.origin + kept, where.held - kept)
+    tail: usize = where.origin + kept
+    length: usize = where.held - kept
+    if runs_split then
+        --  The tail is kept like a freed mapping, or given back when it is
+        --  larger than every run may be.
+        locked: bool = lock.threads_started()
+        take_classes(locked)
+        note_held(0, length)
+        held_on: bool = keep(tail, length)
+        give_classes(locked)
+        store_word(where.at + word, kept)
+        if held_on then
+            shed_kept()
+        else
+            _ = return_pages(tail, length, false)
+        end if
+        return
+    end if
+    return when not return_pages(tail, length, false)
     store_word(where.at + word, kept)
-    account(0, where.held - kept)
+    account(0, length)
 end trim_mapping
 
 --  Whether the block at `block` can hold `size` bytes where it is: in its
@@ -361,6 +568,7 @@ host_resize: (block: usize, new_size: usize, unit: usize)
         return
     end if
     if where.held > largest_class then
+        return when grow_into_kept(where, ends)
         if page_bytes() % unit == 0 then
             resized = remap_mapping(block, where, ends)
             return when resized <> 0
@@ -420,6 +628,22 @@ public peak_in_use: (memory: heap) -> (bytes: usize) =
     bytes = held_most
     give_classes(locked)
 end peak_in_use
+
+--- The bytes the heap has mapped and holds no block in: the free slots of
+--- its size classes, which it never gives back, and the freed mappings it
+--- keeps for reuse, at most eight of them and together at most 32 MiB. A
+--- block larger than the largest class takes a kept mapping that holds it
+--- with at most twice its pages, rather than mapping its own, and a freed
+--- one is kept while the newest eight fit in 32 MiB, the oldest given back
+--- to the system once they do not. With `in_use` it is everything the heap
+--- has mapped.
+public kept: (memory: heap) -> (bytes: usize) =
+    _ = memory.reserved
+    locked: bool = lock.threads_started()
+    take_classes(locked)
+    bytes = idle_bytes
+    give_classes(locked)
+end kept
 
 --- The most memory the process has held resident at once since it
 --- started, in bytes, as the system counts it: every page it touched, the

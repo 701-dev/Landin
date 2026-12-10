@@ -22,19 +22,16 @@ fixed if compiler.os == windows then
         end if
     end map_pages
 
-    --  Release the reservation at `origin`, whatever it holds; a refusal
-    --  keeps it.
-    release_pages: (origin: usize, length: usize) -> none =
-        _ = length
-        _ = windows.virtual_free(origin, 0, windows.mem_release)
-    end release_pages
-
-    --  Decommit the `length` bytes at `tail`, the end of a mapping, which
-    --  its reservation keeps for growing, and say whether the system did.
-    return_tail: (tail: usize, length: usize) -> (returned: bool) =
-        returned = windows.virtual_free(tail, length, windows.mem_decommit)
-                   <> 0
-    end return_tail
+    --  Release the reservation at `at` when `whole`, whatever it holds,
+    --  or else decommit the `length` bytes at `at`, the end of a mapping,
+    --  which its reservation keeps for growing; and say whether the system
+    --  did.
+    return_pages: (at: usize, length: usize, whole: bool) -> (returned: bool) =
+        freed: i32 = if whole then windows.virtual_free(at, 0, windows.mem_release)
+                     else windows.virtual_free(at, length, windows.mem_decommit)
+                     end if
+        returned = freed <> 0
+    end return_pages
 
     --  Commit the reserved pages after the mapping of `length` bytes at
     --  `origin` up to `wanted`, when its own reservation holds them
@@ -62,6 +59,10 @@ fixed if compiler.os == windows then
         _ = wanted
         moved = 0
     end remap_pages
+
+    --  Windows releases only a whole reservation, so the heap keeps whole
+    --  mappings and splits and joins none.
+    runs_split: bool = false
 
     page_bytes: () -> (bytes: usize) =
         bytes = windows.page_bytes
