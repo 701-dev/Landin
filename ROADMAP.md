@@ -3488,7 +3488,7 @@ re-recorded smaller; no other combination over its own.
 
 ### R16.76 — RV64's text compacted as RV32's is
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 R16.67's post-pass over RISC-V's text (D4660), which drops copies written
@@ -3511,6 +3511,30 @@ Exit evidence: the seventeen hosted workloads' RV64 instructions and the
 RV64 size baselines at `size` and `speed` against the base, and a fixture
 that holds a 32-bit value reloaded after a store of a wider register; no
 other combination over its own.
+
+Done: `Landin.Backend.RiscV_Compaction` runs at XLEN 64 as well, told
+the width, and knows what a home's register holds of it: `ld` after `sd`
+becomes a move, `lw` after `sw` or `sd` becomes `sext.w` and a move only
+after `lw`, `ld` takes nothing from a word's store or a doubleword part
+of which a later store wrote, and `ld` and `sd` reach homes from sp up to
+504 bytes (D5417). Over the seventeen hosted workloads RV64's
+instructions at `speed/auto` fall 17.5% (`library-linalg`), 15.0%
+(binary-trees), 14.6% (pidigits), 14.4% (k-nucleotide), 13.0%
+(`library-numbers`), 12.7% (`library-data`), 11.3% (fibre, thread),
+11.1% (reverse-complement), 10.1% (`library-methods`), 9.6% (fasta),
+9.1% (`library-text`), 8.4% (regex-redux), 7.4% (spectral-norm) and
+under 1% on n-body, fannkuch-redux and mandelbrot; `.text` falls 7.8% to
+11.2% at `speed/auto`, 9.2% to 16.4% at `size/auto` and 8.7% to 21.4% at
+`none/off`, no other section and no RV32 image moving. The 612 RV64 size
+and 612 instruction baselines are recorded from that measurement. RV64's
+selection reloads word homes with `lwu` and copies words through x5 and
+x6, so no source program yet reaches `lw` after a wider store:
+`backend/RV64 text is compacted` holds it, as `backend/RV32 text is
+compacted` holds RV32's, whose results are unchanged. The RV64 corpus
+under QEMU passed but for `runtime/system-preferred-locale`, which starts
+itself again and needs a binfmt_misc handler the measuring host lacked
+(SR-3483); RV64's GDB sessions and DAP session passed. Rows filed:
+SR-3482, SR-3483.
 
 ### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
 
