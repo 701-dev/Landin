@@ -3608,7 +3608,7 @@ RV32 boards' cycles against the base; no other combination over its own.
 
 ### R16.80 — Cortex-M reaches an element through a register offset
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 fannkuch-redux's swap loop on Cortex-M forms each element's address by
