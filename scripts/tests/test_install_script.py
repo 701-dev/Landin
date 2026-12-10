@@ -57,9 +57,9 @@ class Installs(unittest.TestCase):
             #  The dynamic archive's case runs for a Linux one alone.
             try:
                 named = install_check.host_platform()
-                platform, cases = None, 10 + named.endswith("-linux")
+                platform, cases = None, 11 + named.endswith("-linux")
             except SystemExit:
-                platform, cases = "x86_64-linux", 9
+                platform, cases = "x86_64-linux", 10
             passed, failures = install_check.run_checks(
                 archive, Path(scratch) / "work", "0.0.0",
                 platform=platform)
