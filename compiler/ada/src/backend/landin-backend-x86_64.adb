@@ -580,6 +580,35 @@ package body Landin.Backend.X86_64 is
 
       procedure Put (Line : String);
 
+      --  D5397: a copy of one whole XMM register into another at a level
+      --  with AVX, held back until the next instruction is known.  When
+      --  that instruction merges into the copy's destination, as SSE's
+      --  two-operand forms do, its VEX form reads the copy's source in
+      --  the copy's place and writes the destination itself: the copy's
+      --  128 bits are that operation's first source, so dropping it is
+      --  exact.  Anything else written first writes the copy as it was.
+      Held_Move : Unbounded.Unbounded_String;
+      --  The held copy's source and destination registers, and the body
+      --  whose machine evidence it belongs to.
+      Held_From, Held_Into : Unbounded.Unbounded_String;
+      Held_Body : Landin.IR.Item_Id := Landin.IR.No_Item;
+
+      --  Write the held copy, if there is one, where it was emitted.
+      procedure Flush_Held;
+
+      procedure Flush_Held is
+         Text : constant String := Unbounded.To_String (Held_Move);
+      begin
+         if Text'Length = 0 then
+            return;
+         end if;
+         Held_Move := Unbounded.Null_Unbounded_String;
+         if Held_Body /= Landin.IR.No_Item then
+            Machine.Instruction (Streams (Positive (Held_Body)), Text);
+         end if;
+         Put (Character'Val (9) & Text);
+      end Flush_Held;
+
       procedure Put (Line : String) is
          function Starts (Prefix : String) return Boolean is
            (Line'Length > Prefix'Length
@@ -587,6 +616,7 @@ package body Landin.Backend.X86_64 is
               = Prefix);
          HT : constant Character := Character'Val (9);
       begin
+         Flush_Held;
          --  D2288: CodeView keeps every line its assembly names at an
          --  address, where DWARF keeps the last, and LLDB reads the first;
          --  so a COFF object names the line of the value whose code is
@@ -631,6 +661,7 @@ package body Landin.Backend.X86_64 is
       --  the moves around it are: the assembler reads what was written.
       procedure Emit_Verbatim (Instruction : String) is
       begin
+         Flush_Held;
          if Capturing /= Landin.IR.No_Item then
             Machine.Instruction (Streams (Positive (Capturing)), Instruction);
          end if;
@@ -660,6 +691,79 @@ package body Landin.Backend.X86_64 is
             Emit_Verbatim (Text (First .. Text'Last));
          end if;
       end Emit_Naked_Text;
+
+      --  The SSE forms that merge into their destination, which is their
+      --  first source too, and whose VEX form names that source apart.
+      Merging : constant String :=
+        " addsd addss subsd subss mulsd mulss divsd divss"
+        & " minsd minss maxsd maxss sqrtsd sqrtss"
+        & " cvtss2sd cvtsd2ss cvtsi2sd cvtsi2sdl cvtsi2sdq"
+        & " cvtsi2ss cvtsi2ssl cvtsi2ssq roundsd roundss"
+        & " unpcklpd unpcklps unpckhpd unpckhps"
+        & " xorpd xorps andpd andps andnpd andnps orpd orps"
+        & " shufps shufpd insertps pxor pand pandn por"
+        & " pinsrw pinsrb pinsrd pinsrq ";
+
+      --  D5397: the VEX form of Instruction, one of the Merging forms
+      --  into the held copy's destination, that reads the copy's source
+      --  as its first source and so writes that destination without the
+      --  copy; an operand naming the destination names the source, which
+      --  the copy had put there.  Empty when Instruction is no such form.
+      function Fused_Form (Instruction : String) return String;
+
+      function Fused_Form (Instruction : String) return String is
+         From : constant String := Unbounded.To_String (Held_From);
+         Into : constant String := Unbounded.To_String (Held_Into);
+         Space : constant Natural :=
+           Ada.Strings.Fixed.Index (Instruction, " ");
+         Result : Unbounded.Unbounded_String;
+         Depth : Natural := 0;
+         First : Positive;
+         Operands : Natural := 0;
+      begin
+         if Unbounded.Length (Held_Move) = 0 or else Space = 0
+           or else Ada.Strings.Fixed.Index
+             (Merging, " " & Instruction (Instruction'First .. Space - 1)
+                       & " ") = 0
+         then
+            return "";
+         end if;
+         Unbounded.Append
+           (Result, "v" & Instruction (Instruction'First .. Space));
+         First := Space + 1;
+         for Index in Space + 1 .. Instruction'Last + 1 loop
+            if Index > Instruction'Last
+              or else (Depth = 0 and then Instruction (Index) = ',')
+            then
+               declare
+                  Operand : constant String :=
+                    Ada.Strings.Fixed.Trim
+                      (Instruction (First .. Index - 1), Ada.Strings.Both);
+               begin
+                  if Index > Instruction'Last then
+                     --  The destination, the last operand.
+                     if Operand /= Into or else Operands = 0 then
+                        return "";
+                     end if;
+                     Unbounded.Append
+                       (Result, ", " & From & ", " & Into);
+                  else
+                     Unbounded.Append
+                       (Result,
+                        (if Operands > 0 then ", " else "")
+                        & (if Operand = Into then From else Operand));
+                     Operands := Operands + 1;
+                  end if;
+               end;
+               First := Index + 1;
+            elsif Instruction (Index) = '(' then
+               Depth := Depth + 1;
+            elsif Instruction (Index) = ')' then
+               Depth := Depth - 1;
+            end if;
+         end loop;
+         return Unbounded.To_String (Result);
+      end Fused_Form;
 
       --  At a level with AVX, Instruction in its VEX form when it is one of
       --  the older SSE forms selection writes for scalars and moves: a
@@ -730,15 +834,6 @@ package body Landin.Backend.X86_64 is
                 (Destination'First .. Destination'First + 3) = "%xmm";
             function Is_One_Of (Names : String) return Boolean
               is (Ada.Strings.Fixed.Index (Names, " " & Mnemonic & " ") > 0);
-            Merging : constant String :=
-              " addsd addss subsd subss mulsd mulss divsd divss"
-              & " minsd minss maxsd maxss sqrtsd sqrtss"
-              & " cvtss2sd cvtsd2ss cvtsi2sd cvtsi2sdl cvtsi2sdq"
-              & " cvtsi2ss cvtsi2ssl cvtsi2ssq roundsd roundss"
-              & " unpcklpd unpcklps unpckhpd unpckhps"
-              & " xorpd xorps andpd andps andnpd andnps orpd orps"
-              & " shufps shufpd insertps pxor pand pandn por"
-              & " pinsrw pinsrb pinsrd pinsrq ";
             Plain : constant String :=
               " movapd movaps movupd movups movdqa movdqu movq movd"
               & " ucomisd ucomiss comisd comiss cvttsd2si cvttsd2siq"
@@ -774,9 +869,58 @@ package body Landin.Backend.X86_64 is
          Selected : constant String :=
            (if Has_AVX2 and then Chosen'Length > 0
             then VEX_Form (Chosen) else Chosen);
+         function Starts_With (Text, Prefix : String) return Boolean
+           is (Text'Length > Prefix'Length
+               and then Text (Text'First .. Text'First + Prefix'Length - 1)
+                 = Prefix);
       begin
          if Selected'Length = 0 then
             return;
+         end if;
+         if Has_AVX2 and then Unbounded.Length (Held_Move) > 0 then
+            declare
+               Fused : constant String := Fused_Form (Chosen);
+            begin
+               if Fused /= "" then
+                  Held_Move := Unbounded.Null_Unbounded_String;
+                  if Capturing /= Landin.IR.No_Item then
+                     Machine.Instruction
+                       (Streams (Positive (Capturing)), Fused);
+                  end if;
+                  Transferred := False;
+                  Put (Character'Val (9) & Fused);
+                  return;
+               end if;
+            end;
+         end if;
+         Flush_Held;
+         if Has_AVX2
+           and then (Starts_With (Selected, "vmovapd %xmm")
+                     or else Starts_With (Selected, "vmovaps %xmm"))
+         then
+            declare
+               Comma : constant Natural :=
+                 Ada.Strings.Fixed.Index (Selected, ", ");
+               From : constant String :=
+                 (if Comma = 0 then ""
+                  else Selected (Selected'First + 8 .. Comma - 1));
+               Into : constant String :=
+                 (if Comma = 0 then ""
+                  else Selected (Comma + 2 .. Selected'Last));
+            begin
+               if Comma > 0 and then From /= Into
+                 and then Into'Length > 4
+                 and then Into (Into'First .. Into'First + 3) = "%xmm"
+                 and then Ada.Strings.Fixed.Index (Into, ",") = 0
+               then
+                  Held_Move := Unbounded.To_Unbounded_String (Selected);
+                  Held_From := Unbounded.To_Unbounded_String (From);
+                  Held_Into := Unbounded.To_Unbounded_String (Into);
+                  Held_Body := Capturing;
+                  Transferred := False;
+                  return;
+               end if;
+            end;
          end if;
          if Upper_Written
            and then ((Selected = "ret" and then Returns_To_Foreign)
@@ -808,6 +952,7 @@ package body Landin.Backend.X86_64 is
 
       procedure Emit_Datum (Text : String) is
       begin
+         Flush_Held;
          if Capturing /= Landin.IR.No_Item then
             Machine.Datum (Streams (Positive (Capturing)), Text);
          end if;
@@ -9791,6 +9936,7 @@ package body Landin.Backend.X86_64 is
                   Emit (".cfi_endproc");
                end if;
             end if;
+            Flush_Held;
             Capturing := Landin.IR.No_Item;
             Statistics (Positive (Item)) :=
               (Item => Item, Naked => True, others => <>);
@@ -10226,6 +10372,7 @@ package body Landin.Backend.X86_64 is
                Emit (".cfi_endproc");
             end if;
          end if;
+         Flush_Held;
          Capturing := Landin.IR.No_Item;
          if Shareable (Positive (Item)) then
             Machine.Seal (Streams (Positive (Item)));
@@ -11703,6 +11850,7 @@ package body Landin.Backend.X86_64 is
                     (Item, Saved.Plans (Index).all, Saved.Frames (Index).all);
                   Upper_Written := False;
                end if;
+               Flush_Held;
                Bodies (Index) := Out_Text;
             end if;
          end;

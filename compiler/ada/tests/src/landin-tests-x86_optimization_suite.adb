@@ -205,6 +205,8 @@ package body Landin.Tests.X86_Optimization_Suite is
 
    procedure Vector_Copies_And_VEX_Forms
      (Item : in out Landin.Testing.Context);
+   procedure AVX_Forms_Write_Their_Destination
+     (Item : in out Landin.Testing.Context);
    procedure Speed_Unrolls_Transfers (Item : in out Landin.Testing.Context);
    procedure Slice_Elements_Check_Once
      (Item : in out Landin.Testing.Context);
@@ -894,9 +896,26 @@ package body Landin.Tests.X86_Optimization_Suite is
                "float allocation reduces measured stack traffic and frame");
             Check_Assembly
               (Item, US.To_String (After),
-               Contains (US.To_String (After), "movapd %xmm")
-               and then Merging_Moves (US.To_String (After)) = 0,
+               Merging_Moves (US.To_String (After)) = 0,
                "register float copies move whole registers, not merging");
+         end;
+         --  D5397: x86-64-v3, the default, reads a copy's source in its
+         --  place, so the copies are seen at the baseline.
+         declare
+            Baseline : US.Unbounded_String;
+            Baseline_Report : Reports.Report;
+         begin
+            X86.Emit
+              (Code, Landin.Stages.Meanings (Work).all,
+               Landin.Stages.Identities (Work).all, Facts,
+               Speed, Baseline, Baseline_Report,
+               Level => Landin.Targets.Levels.Level_Named
+                 (Facts, "x86-64-v1"));
+            Check_Assembly
+              (Item, US.To_String (Baseline),
+               Contains (US.To_String (Baseline), "movapd %xmm")
+               and then Merging_Moves (US.To_String (Baseline)) = 0,
+               "baseline float copies move whole registers, not merging");
          end;
          declare
             Info : aliased Landin.Debugging.Information
@@ -1331,6 +1350,118 @@ package body Landin.Tests.X86_Optimization_Suite is
          end;
       end loop;
    end Vector_Copies_And_VEX_Forms;
+
+   --  D5397: at x86-64-v3 an operation that SSE writes as a copy of its
+   --  first operand into the destination and then an operation in place
+   --  is one VEX form reading that operand where it is; x86-64-v1 keeps
+   --  the copy, its only form.  `x * x` reads the copy's source twice.
+   procedure AVX_Forms_Write_Their_Destination
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public escape: (cx: f64, cy: f64, n: u32) -> (r: u32) =" & LF
+        & "    mut x: f64 = 0.0" & LF
+        & "    mut y: f64 = 0.0" & LF
+        & "    mut i: u32 = 0" & LF
+        & "    while i < n and x * x + y * y < 4.0 do" & LF
+        & "        t := x * x - y * y + cx" & LF
+        & "        y = 2.0 * x * y + cy" & LF
+        & "        x = t" & LF
+        & "        i = i + 1" & LF
+        & "    end while" & LF
+        & "    r = i" & LF
+        & "end escape" & LF;
+      Facts : constant Landin.Targets.Target_Facts :=
+        Landin.Targets.Linux_X86_64;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String;
+
+      function At_Level
+        (Name : String; Objective : Opt.Objective) return String
+      is
+         Level : constant Landin.Targets.Levels.Feature_Level :=
+           Landin.Targets.Levels.Level_Named (Facts, Name);
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Facts, Level);
+         Assembly : US.Unbounded_String;
+         Report : Reports.Report;
+      begin
+         Lower (Item, Work, Source, (Objective, Opt.Off));
+         X86.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all, Facts,
+            (Objective, Opt.Off), Assembly, Report, Level => Level);
+         return US.To_String (Assembly);
+      end At_Level;
+
+      --  How many whole-register copies Text holds that the next line
+      --  then operates on in place, `movapd A, B` and then an operation
+      --  whose last operand, and first source, is B.
+      function Copies_Then_In_Place (Text : String) return Natural;
+
+      function Copies_Then_In_Place (Text : String) return Natural is
+         Count : Natural := 0;
+         Start : Positive := Text'First;
+         Previous_Into : US.Unbounded_String;
+      begin
+         while Start <= Text'Last loop
+            declare
+               Stop : constant Natural :=
+                 Ada.Strings.Fixed.Index (Text (Start .. Text'Last), "" & LF);
+               Last : constant Natural :=
+                 (if Stop = 0 then Text'Last else Stop - 1);
+               Line : constant String :=
+                 Ada.Strings.Fixed.Trim
+                   (Text (Start .. Last), Ada.Strings.Both);
+               Into : constant String := US.To_String (Previous_Into);
+               Comma : constant Natural :=
+                 Ada.Strings.Fixed.Index
+                   (Line, ", ", Going => Ada.Strings.Backward);
+            begin
+               if Into /= ""
+                 and then Line'Length > Into'Length * 2 + 2
+                 and then Line (Line'Last - Into'Length * 2 - 1 .. Line'Last)
+                   = Into & ", " & Into
+               then
+                  Count := Count + 1;
+               end if;
+               Previous_Into := US.Null_Unbounded_String;
+               if Comma > 0
+                 and then
+                   (Ada.Strings.Fixed.Index (Line, "movapd %xmm") = Line'First
+                    or else Ada.Strings.Fixed.Index (Line, "vmovapd %xmm")
+                      = Line'First)
+               then
+                  Previous_Into := US.To_Unbounded_String
+                    (Line (Comma + 2 .. Line'Last));
+               end if;
+               exit when Stop = 0;
+               Start := Stop + 1;
+            end;
+         end loop;
+         return Count;
+      end Copies_Then_In_Place;
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Base : constant String := At_Level ("x86-64-v1", Objective);
+            Three : constant String := At_Level ("x86-64-v3", Objective);
+         begin
+            Check_Assembly
+              (Item, Base,
+               Contains (Base, ASCII.HT & "movapd %xmm")
+               and then Contains (Base, ASCII.HT & "mulsd "),
+               "x86-64-v1 copies a first operand and multiplies in place");
+            Check_Assembly
+              (Item, Three,
+               Contains (Three, ASCII.HT & "vmulsd ")
+               and then Copies_Then_In_Place (Three) = 0,
+               "x86-64-v3's VEX forms read a copy's source in its place");
+         end;
+      end loop;
+   end AVX_Forms_Write_Their_Destination;
 
    procedure Level_Selects_Shifts (Item : in out Landin.Testing.Context) is
       Source : constant String :=
@@ -3536,6 +3667,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "vector copies, VEX forms and broadcasts",
          Vector_Copies_And_VEX_Forms'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "AVX forms write their own destination",
+         AVX_Forms_Write_Their_Destination'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "speed unrolls small transfers",
          Speed_Unrolls_Transfers'Access);
