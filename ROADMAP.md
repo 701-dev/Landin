@@ -3459,6 +3459,407 @@ script, debugging-lane, scaling and FreeBSD-host failures that commit
 fixed, the scaling one a visit of every address exposure for each
 routine, which made emission quadratic.
 
+### R16.75 — x86-64's AVX forms write their own destination
+
+Status: planned
+Depends on: R16.10
+
+At `x86-64-v3` the backend still selects a float operation as SSE's
+two-operand form does: it copies the first operand into the destination
+with `vmovapd` and then operates in place, `vmovapd %xmm9, %xmm12; vdivsd
+%xmm11, %xmm12, %xmm12`, where the AVX form `vdivsd %xmm11, %xmm9, %xmm12`
+takes both operands and writes a third register. The copy is exact to
+drop, since its 128 bits are the operation's first source. A rewrite of
+that pattern across whole images, each program relinked and its output
+unchanged, retired 29.0% fewer instructions on mandelbrot, 11.0% on
+n-body, 7.8% on `complex-multiply-f64` and 4.5% on spectral-norm (the
+planning round of 2026-12-10, on main `b097f4094`). It is one reason
+`x86-64-v3` and `x86-64-v1` retire the same instructions on nine of the
+ten Benchmarks Game programs. Zen 2 removes most register moves at
+rename, so cycles moved about 1% on the shared host, and on a rented CCX33's EPYC
+Milan mandelbrot and n-body took the same time with and without the copies
+(0.1% and 0.4%, five interleaved rounds): the gain is in instructions,
+code size and the front end. `x86-64-v1` keeps the two-operand form, its
+only one. Size S.
+
+Exit evidence: mandelbrot's, n-body's and spectral-norm's x86-64
+instructions at `x86-64-v3` against the base; the x86-64 size baselines
+re-recorded smaller; no other combination over its own.
+
+### R16.76 — RV64's text compacted as RV32's is
+
+Status: planned
+Depends on: R16.10
+
+R16.67's post-pass over RISC-V's text (D4660), which drops copies written
+over, stores nothing reads and reloads of a value still in its register,
+and folds addresses into their accesses, returns at once unless the target
+is RV32. Run on RV64 as well, it took every hosted workload's RV64
+instructions down at `speed`: `library-linalg` 17.3%, binary-trees 15.0%,
+k-nucleotide 14.4%, pidigits 14.2%, `library-numbers` 12.8%,
+`library-data` 12.2%, fibre and thread 11.3%, reverse-complement 10.8%,
+fasta 9.5%, spectral-norm 7.4%, and n-body, fannkuch-redux and mandelbrot
+by less than 1%; `.text` fell 6.4% to 8.6% on all seventeen. Every output
+was unchanged. The prototype forwarded a word reloaded by `lw` from the
+register `sw` stored it from, which is exact at XLEN 32 but not at 64,
+where `lw` sign-extends and the register may hold a wider value. The item
+forwards `ld` after `sd` and treats `lw` after `sw` as `sext.w`, so its
+own figures may be a little smaller. The compressed stack forms reach 504
+bytes on RV64 (`c.ldsp`, `c.sdsp`). Size S-M.
+
+Exit evidence: the seventeen hosted workloads' RV64 instructions and the
+RV64 size baselines at `size` and `speed` against the base, and a fixture
+that holds a 32-bit value reloaded after a store of a wider register; no
+other combination over its own.
+
+### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
+
+Status: planned
+Depends on: R16.10
+
+Firmware without a float unit links libgcc's soft float, whose
+subtraction on armv6-m and RV32 is a routine of its own beside addition
+and whose multiplication handles every case on one path. Three routines
+of the project's own, linked ahead of libgcc, each checked bit for bit
+against the host's arithmetic over hundreds of millions of operand pairs:
+
+- Subtraction as addition of the negated operand, a few instructions
+  before a tail call of libgcc's addition: every program that subtracts
+  floats saves 1,196 (f32) and 2,080 (f64) bytes on Cortex-M0 and 1,700
+  and 2,816 on RV32. mandelbrot's `.text` falls 21.0% on Cortex-M0 at
+  `size/auto` and 23.2% on rv32imc; fractional-angle-f32 17.1% and 18.7%,
+  fractional-f32 12.1% and 14.1%, library-float 11.3% and 12.9%. A NaN's
+  sign bit from subtraction may differ from libgcc's, which no fixture
+  pins.
+- A multiply whose normal operands give a normal product takes a short
+  path, four 16-bit partial products a word on armv6-m and `mul` with
+  `mulhu` on RV32, and every other case calls libgcc's routine: mandelbrot
+  18.7% fewer instructions on Cortex-M0 and 34.7% on rv32imc, the
+  `f32` workloads 7.5% to 16.5%. The slow routine stays, so `.text` grows
+  by 170 to 492 bytes, which subtraction more than gives back. mandelbrot
+  is 75% to 80% of the RP2040's, ESP32-C3's, ESP32-C5's and RP2350
+  Hazard3's summed board cycles. The same try on addition was slower than
+  libgcc's and is left out.
+- `f32(u64)` and `f32(i64)` rounded directly, without double: a test
+  program's text fell from 6,272 to 2,492 bytes on Cortex-M0 and its
+  instructions 76%. This is `SR-2756`'s conversion clause.
+
+The routines are written in assembly or in Landin and live in the
+firmware runtime, chosen by the target's float unit; Thumb-2 levels, whose
+libgcc already falls through, and targets with the instructions do not
+change. No result's bits change. Size M.
+
+Exit evidence: the firmware size baselines and Cortex-M0 counts against
+the base at every profile, rv32imc counts of mandelbrot and the `f32`
+workloads, a fixture converting 64-bit integers to `f32` at the rounding
+edges on Cortex-M0 and RV32, the boards re-recorded under the rig's lock;
+no other combination over its own.
+
+### R16.78 — A lookup's checks made once
+
+Status: planned
+Depends on: R16.10
+
+Takes `SR-3070`'s checks and `SR-3170`'s first clause. k-nucleotide's
+probe still checks twice what one check proves: `core/mem`'s `get` fails
+when `index >= length(store)` and then indexes `store.prefix[index]`, a
+range check against the same length, each with a dead load of the slice's
+base before it, twice a probe; `record.state`, an atom of `{14..16}`, is
+validated four times a probe, reloaded at each comparison. Measured again
+on main `b097f4094` after R16.61 and R16.64 changed the lookup: the
+dominated check and its loads removed and the atom validated once a load
+take k-nucleotide 14.9% fewer instructions on x86-64 and 13.7% on arm64.
+With the values nothing reads that copies and specialization leave behind
+removed too, a routine's or an evidence table's address formed in a
+register and the callee-saved registers saved only for them, and a
+`sete; movzbl; cmpb; jne` folded into `je`, x86-64 falls 18.1%. The same
+removal takes `random-next` 35.3% fewer instructions, whose "quarter of
+its time" in `library-costs.md` was these leftovers and not calls. The
+removal is one pass after inlining and specialization, into which R16.66's
+own removal of the products it replaced folds. Size M.
+
+The row's other part, counting through `map.at_or_insert` at no more
+than `at` and `insert`, is not taken: moving the new-key path into a
+routine of its own brings it from 19.6% over to 7.9%, and the rest needs
+the inliner to weigh a routine on its common path (`SR-3301`).
+
+Exit evidence: k-nucleotide's x86-64 and arm64 instructions and
+`library-data`'s against the base; runtime fixtures that still trap at
+each check's edge; no other combination over its own.
+
+### R16.79 — RV64 forms a slice element's address and a comparison's value in registers
+
+Status: planned
+Depends on: R16.10
+
+fasta takes 2.53 times x86-64's instructions on RV64, most of it in
+`write_random`. Each element's address is formed by `li` and `mul` with
+copies through the frame, a multiply by one for bytes, and a float
+comparison's `bool` from `fle.d` makes two round trips through the frame
+before it is added. With the offset formed by a shift and the copies
+dropped, and the `bool` added from its register, fasta's RV64
+instructions fall 33.8% (21.5% and 12.3% apart). The same `li; mul`
+address is in reverse-complement's hot loop, and it is a 3- to 5-cycle
+`mul` on the boards' in-order RISC-V cores. Taken after R16.76, which
+takes 9.5% of fasta by removing some of the same copies. Size M.
+
+Exit evidence: fasta's and reverse-complement's RV64 instructions and the
+RV32 boards' cycles against the base; no other combination over its own.
+
+### R16.80 — Cortex-M reaches an element through a register offset
+
+Status: planned
+Depends on: R16.10
+
+fannkuch-redux's swap loop on Cortex-M forms each element's address by
+an addition and three copies before a zero-offset access, and on armv6-m
+stores each loaded byte to a frame slot and reloads and extends it: 22
+instructions a round on armv7e-m and 28 on armv6-m, where 12 and 10 do
+with the register-offset forms `ldrb r6, [ip, r3]` and `strb r8, [ip, r3]`,
+both checks kept. Hand-patched in that one loop of `reverse_prefix`,
+fannkuch-redux falls 16.4% on armv7e-m (the STM32H753's level, where it
+is a quarter of the board's cycles) and 22.2% on armv6-m. This is what
+R16.40 (D2573) did on x86-64 and R16.68 on RISC-V. fannkuch's own loop and
+the fourier fixtures' butterflies likely pay the same and were not
+patched. Size M.
+
+Exit evidence: the Cortex-M counts and size baselines against the base,
+the boards re-recorded under the rig's lock; no other combination over
+its own.
+
+### R16.81 — x86-64 keeps a loop's straight path straight
+
+Status: planned
+Depends on: R16.10
+
+spectral-norm's inner step on x86-64 takes a `jmp` every iteration,
+because the unsigned conversion's rare path for the denominator is laid
+between the step and its join, and executes a `nopl` every iteration,
+because the loop test's label is aligned by `.p2align 4,,10` inside the
+loop where control falls through to it; fasta's and n-body's loops have
+the same padding. With the rare path out of line and the alignment
+before the loop, on top of R16.75's forms, spectral-norm retires 14.3%
+fewer instructions (721 M against 841 M; the alignment alone is 4.5% of
+the base). The step stays bound by the divider, so its time on a CCX33
+did not move (1.7% more, within the runs' spread); R16.89 takes that.
+Taken after R16.75. Size S.
+
+Exit evidence: spectral-norm's, fasta's and n-body's x86-64 instructions
+against the base; no other combination over its own.
+
+### R16.82 — The release compiler without the containers' tampering checks
+
+Status: planned
+Depends on: R16.10
+
+Starts with Q-1042. Ada's containers count a "busy" and a "lock" on
+every `Element`, `Constant_Reference`, iteration and `Find`, by atomic
+increments and controlled objects, to detect a container changed while a
+cursor into it is live; the release build keeps every such check. With
+`pragma Suppress (Tampering_Check)` in a release-only configuration file,
+refine retires 6.0% to 12.6% fewer instructions over twenty compiles at
+`speed`, 10.6% on average: fasta 8.0%, pidigits 10.0%, regex-redux 10.6%,
+`measure-library-linalg` 12.6%; at `none` every Benchmarks Game program
+5.4% to 6.2%. Suppressing `Container_Checks` too gives 13.4% on average,
+and drops the containers' own range message; the index check inside
+`Element` stays either way. Every emitted assembly file was identical.
+Timed on a rented CCX33, seven interleaved rounds, the compile's
+processor time fell more than its instructions, the counts being atomic:
+regex-redux 1.60 to 1.31 s, `measure-library-linalg` 2.84 to 2.23 s,
+`measure-library-text` 2.48 to 2.02 s, pidigits 16% and fasta 11% less;
+`Container_Checks` suppressed as well took no further time off.
+Debug builds keep every check, so the lanes and the build-modes comparison
+still detect tampering. Whether a release refine gives that detection up
+is the maintainer's. The item records the switch in `TOOLCHAIN.md`'s
+warning and check policy. Size S.
+
+Exit evidence: the answer to Q-1042; refine's instructions on the ten
+Benchmarks Game programs and the library fixtures against the base, the
+build-modes comparison byte-identical, and `scripts/scaling.sh` within its
+bound.
+
+### R16.83 — Loads no store reaches leave the loop
+
+Status: planned
+Depends on: R16.10
+
+Takes the part of `SR-2543` left after R16.65: loads that no store in the
+loop reaches are not moved out of it, and a value the loop reads every
+iteration stays in the frame. In fasta's `write_random`, the copied
+`select_symbol`'s slice parameters, four 8-byte homes, and `lenof
+cumulative - 1` with its overflow check are reloaded and recomputed every
+symbol, and the line's bound and the divisor 139968.0 come from the
+frame. Moved to each line, x86-64 fasta retires 8.6% fewer instructions;
+with the bound and divisor in registers 11.9%. `Landin.IR.Hoisting` moves
+loads of private slots, but a copied body's parameter homes come back each
+iteration. `numeric/sparse`'s product by a vector reloads six slice fields
+for each stored element; loaded once a row into free registers, its
+instructions fall 15.3% (27.8% with the library's contiguous path of
+R22.104). Size M.
+
+Exit evidence: fasta's x86-64 and arm64 instructions and
+`library-linalg`'s against the base; no other combination over its own.
+
+### R16.84 — arm64's compares, branches and moves
+
+Status: planned
+Depends on: R16.10
+
+arm64 retires 23% more instructions than x86-64 on k-nucleotide. Its atom
+checks compare through a constant in a register, `movz x14, #14; cmp x1,
+x14`, where `cmp x1, #14` does; a conditional branch jumps over an
+unconditional one to every trap, and `cset` with `cbnz` stands for
+`b.eq`; moves come in pairs that undo each other, `mov x5, x6; mov x6,
+x5`; and the probe stores dead loads to a frame cell it never reads.
+Rewritten across whole images, the compares, branches and moves take
+k-nucleotide 7.0% fewer instructions and binary-trees 1.7%; with the dead
+frame stores of k-nucleotide's probe too, its lookup's share falls by more
+(R16.78's figure on arm64, 29.8% with both). Size S.
+
+Exit evidence: the arm64 instructions of the ten Benchmarks Game programs
+and the arm64 size baselines against the base; no other combination over
+its own.
+
+### R16.85 — An element's address formed once
+
+Status: planned
+Depends on: R16.10
+
+n-body's `advance` on arm64 forms each body's address by `movz x14, #56;
+mul; add` four times a pair, where body i's address does not change in
+the inner loop and body j's is needed once. Hoisted and formed once with
+`madd`, arm64's instructions fall 7.8%; x86-64's `imulq $56; leaq`
+likewise, a further 2.9% after R16.75. This is address reuse within a
+block and an invariant index product moved out of a loop, which R16.40
+and R16.68 did for a single access. Size M.
+
+Exit evidence: n-body's arm64 and x86-64 instructions against the base;
+no other combination over its own.
+
+### R16.86 — Branch reach measured by the lines that hold code
+
+Status: planned
+Depends on: R16.10
+
+Takes `SR-3290`, a defect. arm64's `Put` tests each line's prefix at
+position 1 of a line that still has its leading tab, so `.cfi_`, `.loc`,
+`.cv_loc` and the other directives never match and each ends a
+branch-reach region as an unknown instruction would; R16.62 fixed its own
+two prefixes. A compiler with every prefix matched past the tab emits the
+same text for an ordinary image, whose directives lie outside the regions
+that matter, but at `--debug=full` it leaves 90% fewer far branch forms:
+`.text` falls 5.6% to 6.7% and instructions 2.6% to 8.6% on k-nucleotide,
+n-body, spectral-norm and fasta, so that a debug image retires what the
+ordinary one does. The COFF test then drops `.cfi_` lines on Windows arm64
+as it was written to. Cortex-M's branch shortening bounds every line as
+four bytes; bounded by each line's own bytes, 193 of armv6-m's 493 long
+conditional forms over the eighteen firmware workloads become short,
+`.text` 0.9% smaller (merge-sort 2.7%) and sieve-of-eratosthenes 2.6%
+fewer instructions. Size S.
+
+Exit evidence: a driver case that a `.loc` and a `.cfi_` line end no
+region; arm64 `--debug=full` sizes and instructions of the four programs,
+and the Cortex-M0 size baselines and counts, against the base; the
+boards re-recorded under the rig's lock; no other combination over its
+own.
+
+### R16.87 — A named local's stores at `speed`
+
+Status: planned
+Depends on: R16.10
+
+Starts with Q-1043. Takes `SR-3170`'s second clause. At `speed` a named
+local keeps every store to its slot for the debugger, as at `none`, so a
+step written as its own binding pays for a store nothing reads. Removing
+the stores no load reads, as a temporary's are, takes Cortex-M0's
+fannkuch-redux 5.5% fewer instructions at `speed` and `size`, its
+library-integer and fourier-q31 about 1%, and `.text` 0.5% over the
+eighteen firmware workloads (Thumb-2 0.6%, RV32 up to 0.4%). It gives up
+the debugger's view of such a local at `speed` where its value is kept
+nowhere else; whether an optimized build may do that, or keeps the stores
+whenever `--debug` asks for locals, is the maintainer's. Either way the
+rule is stated in `docs/ir.md` and the guide that explains optimization,
+which the row also asks for. Size S.
+
+Exit evidence: the answer to Q-1043; the Cortex-M counts and the firmware
+and hosted size baselines against the base; a debugging case naming what
+a `speed` build shows of such a local; the boards re-recorded under the
+rig's lock.
+
+### R16.88 — Another system's files not compiled
+
+Status: planned
+Depends on: R16.10
+
+Starts with Q-1044. A hosted Linux compile reads, scans, parses,
+configures and resolves twenty library files, 283 KB and a fifth of its
+source, that are wholly one `fixed if compiler.os == windows`, `darwin` or
+`freebsd` arm after their imports. Compiled against a library without
+them, refine retires 9.9% fewer instructions on the first program, 8.5%
+on fasta, 7.5% on fannkuch-redux, 6.5% on reverse-complement, 6.0% on
+mandelbrot, 5.7% on binary-trees and 3.6% to 4.6% on the larger
+programs, the emitted code the same but for the source table. A file whose
+top level is one arm the target makes false would be scanned only to that
+arm's end, or named by a file-level clause or by the `windows*.ldn` names
+D2270's files carry, for about 1.5 points less than that bound. Each way a syntax
+error in another system's file is no longer reported on this one, though
+that system's own check still reports it: a language and library-layout
+choice, which is the maintainer's. Size M.
+
+Exit evidence: the answer to Q-1044; refine's instructions on the first
+program and the ten Benchmarks Game programs against the base, emitted
+code unchanged; `commands/every library module checks whole` still
+reporting a fault in each system's files on its own target.
+
+### R16.89 — Independent divisions in one instruction
+
+Status: planned
+Depends on: R16.10
+
+spectral-norm's step is bound by the scalar divider, one `vdivsd` an
+element, where C's compiler divides four at once. Four steps' divisions
+made one `vdivpd`, the sum still added in source order and the bits
+unchanged, retire 27.2% fewer instructions than the base and 11.1% fewer
+than R16.81's layout, and took 27.6% less time on a rented CCX33 (1.026 s
+against 1.418 s at 5,500, five interleaved rounds). The same image with
+the integer-to-float conversion still writing into the register the last
+division wrote, a false dependency the base has too, took 78% more time,
+so the item clears the conversion's destination first. This is straight-line
+vectorization of independent operations within a loop's unrolled steps,
+beside R16.71's counted loops (`Landin.IR.Loop_Vectors`). Taken after
+R16.81. Size M-L.
+
+Exit evidence: spectral-norm's x86-64 instructions and its time on a
+rented CCX33 against the base; results bit for bit; no other combination
+over its own.
+
+### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
+
+Status: planned
+Depends on: R16.10
+
+At `speed` x86-64 unrolls a copy of known length only up to 64 bytes
+(`Speed_Transfer`) and copies anything longer with `rep movsb`, whose
+start-up costs tens of cycles and which waits on the stores that just made
+its source. `numeric/geometry`'s 72- and 128-byte matrices, the methods
+part's records and the by-value parameters copied at a routine's entry
+pay it. With fixed copies up to 256 bytes unrolled into moves, retiring
+1.4% to 1.8% more instructions, `library-methods` took 10.8% less time
+and `library-linalg` 7.5% less on a rented CCX33's EPYC Milan, which has
+the fast short `rep movsb`, five interleaved rounds, outputs identical.
+regex-redux's `dfa_forward` copies a 328-byte and an 80-byte parameter at
+its entry, about 8% of its cycles by profile, which the item measures
+with its bound. The x86-64 size baselines grow; the item states the bound
+it takes and why. Copying each piece no wider than the stores that made
+it (`SR-3432`) halved `geometry-rotate-f32`'s time but made
+`library-linalg` 3% slower when applied to every copy, and is not taken
+here. Taken after R16.75. Size S.
+
+Exit evidence: `library-methods`' and `library-linalg`'s time on a
+rented CCX33 against the base, and regex-redux's; the x86-64 size
+baselines re-recorded with the growth stated; no other combination over
+its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -3479,6 +3880,22 @@ driver), R16.58 (`platform/posix`), R16.69 (Xtensa) and R16.53 beside
 one item a backend at a time, RISC-V and Cortex-M from R16.54, x86-64
 from R16.59, arm64 from R16.60 and the inliner from R16.61; an item
 whose text says it is taken after another waits for that one.
+
+R16.75 to R16.90 are the round planned on 2026-12-10 from measurements
+of main at `b097f4094`, every candidate of the register, of the round of
+2026-12-05's leftovers and of a fresh profile of every backend and of
+refine's own compile measured again; ranked by measured gain against
+effort: R16.82, R16.76, R16.90, R16.77, R16.75, R16.89, R16.78, R16.79,
+R16.80, R16.81, R16.86, R16.84, R16.87, R16.83, R16.88, R16.85; where
+only time could show a gain, it was timed on a rented CCX33. R16.82,
+R16.87 and R16.88 start with the maintainer's answer to their question. Items on
+different files run side by side: R16.77 (the firmware runtime), R16.82
+(the release build's configuration), R16.88 (loading and syntax), R16.83
+(`Landin.IR.Hoisting`) and R16.78 (the simplification and a pass after
+inlining), beside one item a backend at a time, x86-64 from R16.75 then
+R16.90, R16.81 and R16.89, RISC-V from R16.76 then R16.79, Cortex-M R16.80, and
+arm64 R16.84; R16.85 and R16.86 touch two backends each and wait for
+the items before them on both, and R16.87 waits for R16.78.
 
 An item is planned only for a measured gain of at least 5% on one
 recorded workload's instructions, cycles or time, or on one size
@@ -9414,6 +9831,285 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
   with what moved them explained; every firmware image the same size as at
   the item's start.
 
+### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
+
+Status: planned
+Depends on: R22.80
+
+Three costs of the numbers part, each measured apart on main `b097f4094`
+by the planning round of 2026-12-10, each prototype keeping every
+result's bits:
+
+- **`polynomial-roots-f64`**, 5.41 and 6.61 times GSL's. Aberth's
+  iteration keeps `p` and `p′` of its Horner loops as `complex.number`
+  records in the frame, so every step stores the new value to a temporary
+  and copies its 16 bytes back, and the sum calls `z_divide(one, gap)` n²
+  times a sweep. The Horner loops and the sum on scalar parts, with that
+  quotient written out by Smith's method as before: 39% fewer
+  instructions. One division by `|gap|²` in place of Smith's would save
+  12% more but moves the last bits and gives up Smith's guard against
+  overflow, so it is not taken.
+- **`complex-exp-f64`** and **`-f32`**, 4.80 and 4.69, 2.78 and 5.09
+  times openlibm's. `complex.exp` computes `exp_times(x, cos y, 0)` and
+  `exp_times(x, sin y, 0)`, so e^x twice. Computing it once below
+  `exp_times`' edge and scaling each part as that routine does: 25.7% and
+  27.0% fewer instructions. One reduction for sine and cosine together
+  would need a public `math.sin_cos`, a new form not proposed here.
+- **`complex.multiply` and `complex.divide` on firmware without the fused
+  instruction at their width**, past the 32 KiB reference (the `SR-2756`
+  `f32` clause, in part). There `math.fma` at `f32` computes in double
+  and links 5.8 to 7.3 KB of soft double; Dekker's product, which
+  x86-64-v1 already takes, gives the same bits. On Cortex-M0 at
+  `size/auto` complex-multiply-f32 falls from 23,180 to 14,712 bytes of
+  flash and complex-divide-f32 from 25,332 to 16,864, complex-divide-f64
+  comes under 32 KiB at three profiles and complex-multiply-f64 at
+  `none/off`; on rv32imc both `f32` fixtures come under the lanes' limit.
+  The choice is the float unit's instruction at that width, not the
+  architecture: filter-butterworth, which links `math.fma` itself, would
+  grow 680 bytes under an architecture rule.
+
+The corpus records the limits that go. Size S.
+
+Exit evidence: by `library_costs.py` on one machine of each kind as
+R22.100's were, `polynomial-roots-f64`, `complex-exp-f64` and
+`complex-exp-f32` lower than their baselines, results against their
+oracles; the complex fixtures' Cortex-M0 and RV32 images against the
+start, the limits that go removed from `compiler/tests/cortex-m/corpus.json`;
+every other firmware image within its limit and no larger; no other
+workload over its own.
+
+### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
+
+Status: planned
+Depends on: R22.80
+
+Three costs of the linear-algebra part, each prototype keeping every
+result's bits:
+
+- **`geometry-rotate-f32`**, 18.50 and 11.68 times a plain C loop, the
+  list's largest multiple outside `bits`, and `geometry-multiply4-f64`,
+  5.36 and 3.53, and `geometry-inverse4-f64`, 2.52. Each helper of
+  `rotate` returns a `vector3` through the frame, copied into its named
+  local, six such copies a rotation; `multiply_matrices4` calls
+  `multiply_vector4` four times and copies each result out. Written by
+  element with the same roundings: `rotate` 45% fewer instructions and
+  72% fewer cycles, `multiply4-f64` 40% fewer instructions, `inverse4-f64`
+  49% fewer cycles. What is left of the product is C's vector code, for
+  R22.97's arrays.
+- **`sparse-cg-f64`**, 3.00 and 3.05. `sparse.multiply_vector` is 64% of
+  it: per stored element it reloads six slice fields, checks three bounds
+  and multiplies the index by `x.step`. A path for `x.step == 1` with its
+  slices in locals: 10.6% fewer instructions on the solver, 14.8% on the
+  product, `sparse-gmres-f64` 5.8%. R16.83's loads moved out of the loop
+  take the product to 27.8%.
+- **`dense-lu-solve-f32`**, 4.11 and 4.00, and `-f64`, 2.99 and 3.91. The
+  panel's lower solve inside `factor_lu` reads L along rows with a
+  column's length as stride. By columns, the same products subtracted in
+  the same order: 9.6% and 8.4% fewer instructions.
+
+Size S.
+
+Exit evidence: by `library_costs.py` on one machine of each kind,
+`geometry-rotate-f32`, `geometry-multiply4-f64` and `-f32`,
+`geometry-inverse4-f64`, `sparse-cg-f64`, `sparse-multiply-vector-f64`
+and `dense-lu-solve-f32` and `-f64` lower than their baselines, results
+bit for bit; every firmware image these modules reach within its limit and
+no larger than at the start, or the path hosted only by `fixed if`; no
+other workload over its own.
+
+### R22.105 — The methods part's loops
+
+Status: planned
+Depends on: R22.80
+
+Seven costs of the methods part, each prototype keeping every result's
+bits, together an estimated fall of the part's geometric mean from 3.53
+to about 2.9 on x86-64 and from 2.12 to about 1.8 on arm64:
+
+- **`fourier-prepare-f64`**, 9.43 and 9.11 times FFTW's plan. `prepare`
+  evaluates an 11-step series with 22 divisions for every one of 65,536
+  points, though `turn` folds every angle into the first octant, so only
+  8,193 pairs differ. Computing those and filling the rest by the octants'
+  symmetries, copies and negations that commute with rounding: 83% fewer
+  instructions, every table entry checked against the old for lengths 1
+  to 600 and 1,200 to 38,400.
+- **`fourier-real-f64`**, 2.32 and 3.82. `forward_real`'s post-pass forms
+  every `complex.number` temporary on the stack, about 228 instructions
+  an output for ten operations; on parts, 12% fewer instructions and 23%
+  fewer cycles. At `f32` that also avoids the store-forwarding stall of
+  `SR-3432`. `inverse_real` has the same shape.
+- **`filter-fir-f64`** and **`filter-cascade-f64`**, 1.81 and 1.78. The
+  FIR selects input or state under `if` on every tap; each output's taps
+  split into the two ranges, in the same order, take 47% fewer
+  instructions. The cascade copies each section's record every sample;
+  two sections a pass with their state in locals take 64% fewer. The
+  two-section form adds about 1 KB to `library-shared-filter` on firmware,
+  far under 32 KiB.
+- **`pde-grid-diffusion-f64`**, 3.95 and 3.66. Each node finds its place
+  along each axis by a 64-bit division and remainder; counted as the
+  nodes go by, 13% fewer instructions but 51% fewer cycles, the ones
+  removed being divisions.
+- **`learn-kmeans-f64`**, 8.04 and 3.76. The distance reloads the
+  matrix's fields and checks each index; with them in locals, stepped by
+  addition and checked once at the call, 35% fewer instructions. A
+  malformed matrix then stops the program at the call rather than at the
+  first bad index.
+- **`optimize-bfgs-f64`**, 5.56 and 8.84. The three rank-one updates of
+  the inverse Hessian fused into one pass, each element taking them in the
+  same order: 23% fewer instructions. The rest of the multiple is GSL's
+  method, which keeps no dense inverse; the routine states its own.
+- **`distribution-normal-below-f64`**, 6.37 and 7.63. With unit
+  deviation the standardization skips its division and Dekker product,
+  which give back what they were given: 11% fewer instructions, results
+  identical over 400,000 inputs.
+
+Every firmware image these modules reach stays within its limit; the
+prototypes measured 812 of them under every recorded limit. Size S.
+
+Exit evidence: by `library_costs.py` on one machine of each kind, the
+eight operations lower than their baselines, results against their
+oracles and `fourier-vector-passes`' record; every firmware image these
+modules reach within its limit; no other workload over its own.
+
+### R22.106 — Text's searches, case mapping and conversions
+
+Status: planned
+Depends on: R22.80
+
+Five costs of the text part, each prototype keeping every result:
+
+- **`text-find`**, **`text-replace`** and **`text-split`**, 7.58, 4.58
+  and 10.42 times their C loops on x86-64. `text.occurrences`, `replace`
+  and `split` search by Two-Way one byte a step, 34 instructions a byte
+  for `text-find` against `memmem`'s 1.9. A 256-bit set of the sought
+  bytes, skipping a start whose last sought position holds a byte outside
+  it while no partial match is remembered, and a one-byte search by
+  `find_byte_from`'s vectorized loop: 77.3%, 48.4% and 30.3% fewer
+  instructions. What is left of `text-split` is the `for` loop's calls of
+  its iterable through function pointers.
+- **`regex-level`**, 9.48 times PCRE2's JIT: when every literal of the
+  prefilter begins with one byte, skip to it by that loop: 29.4% fewer
+  instructions, the other regex operations 0.8% to 1.3% more.
+- **`unicode-lower`** and **`unicode-fold`**, 3.32 and 3.15 times ICU's:
+  ASCII other than I, J, i and j, which tailorings change, mapped in a
+  64-byte buffer appended whole: 21.8% and 21.9%.
+- **`encoding-utf16-from-utf8`**, 3.17 and 3.69: no scalar takes more
+  UTF-16 units than UTF-8 bytes, so a buffer as long as the source skips
+  the counting pass, and the conversion still fails before it writes:
+  35.3%.
+- **`locale-integer-de`**, 3.20 and 3.64: digit strings of ten bytes
+  index their digit directly, 5.1%. Parsing the pattern once a
+  conventions value, about 30% of the operation by profile, was not
+  prototyped and the item measures it.
+
+The search's set adds 0.5 to 1.6 KB to firmware images that reach
+`core/text`; each is checked against its lane or the set is hosted only.
+Size S.
+
+Exit evidence: by `library_costs.py` on one machine of each kind, the
+operations above lower than their baselines, `regex-ip`, `-replace` and
+`-compile` within their own; every firmware image that reaches
+`core/text`, `strings/regex`, `strings/unicode`, `strings/encoding` or
+`strings/locale` within its limit; no other workload over its own.
+
+### R22.107 — A float's text parsed by Eisel and Lemire's method
+
+Status: planned
+Depends on: R22.80
+
+**`text-parse-f64`**, 3.72 and 6.47 times glibc's `strtod`. Only
+Clinger's fast path, at most 15 digits and a power of ten up to 22,
+avoids the exact path through `core/big`, and the workload's 17-digit
+values never take it. Eisel and Lemire's method, as Go's
+`eiselLemire64`, between the two for up to 19 digits, falling back to the
+exact path when it cannot decide: 65.5% fewer instructions, the
+benchmark's 100,000 values identical to glibc's and the float-text
+fixtures passing. Its table of 1,392 64-bit words, generated by a script
+and held by a check as the other tables are, adds 12.7 to 20 KB, so it is
+hosted only by `fixed if` and firmware keeps the exact parse. `f32`
+parsing can take the same path. The item runs the Rust suite and
+`scripts/big_oracle.py`'s float cases before it lands. Size M.
+
+Exit evidence: by `library_costs.py` on one machine of each kind,
+`text-parse-f64` lower than its baseline; the Rust suite of float parsing
+and every float-text fixture passing on every hosted target; every
+firmware image the same size as at the start; no other workload over its
+own.
+
+### R22.108 — `core/sort`'s quicksort, `core/map`'s rebuild and `core/bits`' count
+
+Status: planned
+Depends on: R22.80
+
+Three costs of the data part, each prototype keeping every result the
+contract fixes:
+
+- **`sort-f64`** and **`sort-u64`**, 1.86 and 1.75 times `std::sort` on
+  x86-64 and 2.86 and 1.99 on arm64. `sort.sort` is heapsort, `sift_down`
+  96% of it. Introsort, with the same contract of `O(n log n)` at worst,
+  no allocation, bounded depth and no stability: 50.7% and 61.7% fewer
+  instructions. Equal items may come out in another order, which
+  `sort.sort` allows. It adds 1.5 to 5.1 KB, so firmware keeps heapsort by
+  `fixed if`. `sort_by` takes the same.
+- **`map-remove-u64`** and **`map-count-u64`**, 7.66 and 7.27. `rehash`
+  is 31% of the first and admits each new bucket by a call of
+  `mem.admit`; filled by R22.100's `mem.admit_copies`, 9.6% and 5.2%
+  fewer instructions.
+- **`bits-ones-u64`**, 7.82 and 5.63. `ones` on `u64` counts two 32-bit
+  halves; one 64-bit count by the same method on 64-bit hosted targets:
+  43.7% fewer instructions. A population count selected as `popcnt` or
+  `cnt` would take 75%, but is under R16's bar on its recorded workload.
+
+Size S.
+
+Exit evidence: by `library_costs.py` on one machine of each kind, the
+operations above lower than their baselines; every firmware image these
+modules reach the same size as at the start or within its limit; no other
+workload over its own.
+
+### R22.109 — `core/pool`'s free slots kept as a stack
+
+Status: planned
+Depends on: R22.80
+
+Starts with Q-1045. **`pool-allocate-free`**, 9.98 and 15.29 times a C
+free list: 58% of it is the heap of free indices that keeps the pool's
+promise to reuse the lowest free index. Kept as a stack, initialised so
+the first allocations still take slots 0, 1, 2 and on, the same steps
+take 74.8% fewer instructions and the firmware image of
+`library-shared-pool` 372 to 852 bytes less; it reuses the most recently
+freed slot instead. A two-level bitmap searched by trailing zeros would
+keep the promise and was not measured. Size S.
+
+Exit evidence: the answer to Q-1045; by `library_costs.py` on one machine
+of each kind, `pool-allocate-free` lower than its baseline, the pool's
+fixtures and documentation stating its order; no other workload over its
+own.
+
+### R22.110 — `core/map`'s buckets in 16 bytes
+
+Status: planned
+Depends on: R22.80
+
+Starts with Q-1046. A `core/map` bucket is 32 bytes, its state, the dense
+index and two links of the insertion-order walk, so 100,000 keys take
+262,144 buckets and 8 MiB, against khash's 12 bytes a bucket. With the
+index and links as `u32`, a bucket is 16 bytes: the same instructions,
+38% fewer last-level cache misses on `map-remove-u64`, and on a rented
+CCX33, five interleaved rounds, `map-remove-u64` 24.6% and `map-count-u64`
+20.1% less time beyond R22.108's rebuild (28.4% and 24.2% from the base).
+`map-lookup-u64` did not move beyond its spread. A map then holds at most
+2^32 entries on a 64-bit host, a limit the module does not have today. A
+layout after CPython's compact dictionary, indices into the dense arrays
+and no links, would go further and was not prototyped. Taken after R22.108,
+which changes the same file. Size M.
+
+Exit evidence: the answer to Q-1046; by `library_costs.py` on one machine
+of each kind, the map operations lower than their baselines, k-nucleotide
+timed; the stated limit refused as the module says; every firmware image
+that reaches `core/map` the same size or within its limit; no other
+workload over its own.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
@@ -9425,6 +10121,18 @@ and `numeric/dense` and may run side by side; R22.97 replaces R22.96's
 blocks, and R22.97 and R22.98 wait on R16's items. Each takes one cost from R22.80's ranked list, in any part of the
 library. Exit evidence: the cost measured lower against its R22.80
 baseline, and no other workload over its own.
+
+R22.103 to R22.110 are the round planned on 2026-12-10 from
+`library-costs.md` as R22.100 ranked it on 2026-12-09, every operation
+above about three times its reference that no item held measured again
+on main at `b097f4094`, each remedy a prototype that kept its results.
+By measured gain against effort it ranks R22.105, R22.106, R22.104,
+R22.103, R22.108, R22.109, R22.110 and R22.107. Each touches its own
+modules, so all may run side by side but R22.110, which follows R22.108
+in `core/map`; R22.109 and R22.110 start with their questions. Together
+their prototypes took `library-data`'s instructions 11.2% lower,
+`library-text`'s 8.5% and `library-numbers`' 8.3%, and the methods
+part's mean an estimated 3.53 to 2.9 times its references on x86-64.
 
 ### R22 gate
 Each addition on every target its namespace admits, with its oracle; each
