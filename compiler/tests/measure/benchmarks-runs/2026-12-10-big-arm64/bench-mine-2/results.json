@@ -1,0 +1,254 @@
+{
+ "size": "performance",
+ "runs": 5,
+ "core": 9,
+ "repeat_below": 60,
+ "run_limit": 900,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "versions": {
+  "mine": "refine dev (d5149014)",
+  "C": "gcc (GNAT-FSF-builds) 16.1.0 -pipe -Wall -O3 -fomit-frame-pointer -march=native"
+ },
+ "implementations": [
+  "mine",
+  "C"
+ ],
+ "languages": {
+  "C": {
+   "kind": "c",
+   "flags": [
+    "-pipe",
+    "-Wall",
+    "-O3",
+    "-fomit-frame-pointer",
+    "-march=native"
+   ],
+   "libraries": [
+    "gmp",
+    "pcre2"
+   ],
+   "env": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "link": [
+    "-lm"
+   ]
+  }
+ },
+ "programs": [
+  {
+   "name": "pidigits",
+   "fixture": "runtime/benchmark-game-pidigits",
+   "args": [
+    "10000"
+   ],
+   "sources": {
+    "C": {
+     "member": "pidigits/pidigits.gcc",
+     "number": 1,
+     "sha256": "f719dddd30aad201aa3ce385b80d48ef3befce29b22c3a12a5aa7e7d743f948e",
+     "libraries": [
+      "gmp"
+     ]
+    },
+    "Ada": {
+     "member": "pidigits/pidigits.gnat-2.gnat",
+     "number": 2,
+     "sha256": "2172298cfd6b4a05fd2726298af74d6e56f4fbdd2bbc1a2131b83456863ea430",
+     "libraries": [
+      "gmp"
+     ]
+    },
+    "Rust": {
+     "member": "pidigits/pidigits.rust-2.rust",
+     "number": 2,
+     "sha256": "036b3b6e088f68374f15a85ed92578302654431e57c9835de55727f0c5e5e8ad",
+     "libraries": [
+      "gmp"
+     ]
+    },
+    "Go": {
+     "member": "pidigits/pidigits.go-3.go",
+     "number": 3,
+     "sha256": "a4ebc375e1192bd7e4bbe84340eeafff06e28bbb960e095352bd9458d9e86899"
+    },
+    "Node.js": {
+     "member": "pidigits/pidigits.node-2.node",
+     "number": 2,
+     "sha256": "a09dfca0aaedb8f4a15a1fbbf2d437a39cfe05c938b71eb61057331560e0cb4d"
+    },
+    "Python 3": {
+     "member": "pidigits/pidigits.python3-4.python3",
+     "number": 4,
+     "sha256": "cdfff9f6ad7154f1b7020ff7fae2027653cd113a4913074431a7e9af7f800795"
+    }
+   }
+  }
+ ],
+ "load_before": [
+  1.0751953125,
+  1.06640625,
+  1.1923828125
+ ],
+ "time": {
+  "mine": {
+   "pidigits": 1.344680491980398
+  },
+  "C": {
+   "pidigits": 0.3490892540139612
+  }
+ },
+ "timed_out": {},
+ "failed": {},
+ "max_rss_kb": {
+  "mine": {
+   "pidigits": 1168
+  },
+  "C": {
+   "pidigits": 2528
+  }
+ },
+ "allocated": {
+  "mine": {
+   "pidigits": 128931
+  },
+  "C": {
+   "pidigits": 5087
+  }
+ },
+ "text": {
+  "mine": {
+   "pidigits": 126288
+  },
+  "C": {
+   "pidigits": 1016
+  }
+ },
+ "compile": {
+  "mine": {
+   "pidigits": 0.5438094899873249
+  },
+  "C": {
+   "pidigits": 0.15919118098099716
+  }
+ },
+ "compile_runs": {
+  "mine": {
+   "pidigits": [
+    0.5294256720226258,
+    0.5240468980045989,
+    0.6031382010260131,
+    0.5594722940004431,
+    0.5438094899873249
+   ]
+  },
+  "C": {
+   "pidigits": [
+    0.1366659229970537,
+    0.15132192999590188,
+    0.15919118098099716,
+    0.17085504799615592,
+    0.18819607398472726
+   ]
+  }
+ },
+ "runs_seen": {
+  "mine": {
+   "pidigits": [
+    {
+     "seconds": 1.3444133720186073,
+     "max_rss_kb": 1116,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 1.3463729590002913,
+     "max_rss_kb": 1120,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 1.3462651879817713,
+     "max_rss_kb": 1120,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 1.344680491980398,
+     "max_rss_kb": 1168,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.0576171875
+    },
+    {
+     "seconds": 1.344251729984535,
+     "max_rss_kb": 1120,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.0576171875
+    }
+   ]
+  },
+  "C": {
+   "pidigits": [
+    {
+     "seconds": 0.3490892540139612,
+     "max_rss_kb": 2464,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 0.34939565300010145,
+     "max_rss_kb": 2464,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 0.3494251430092845,
+     "max_rss_kb": 2456,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 0.34868856801767834,
+     "max_rss_kb": 2528,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.06298828125
+    },
+    {
+     "seconds": 0.3487112759903539,
+     "max_rss_kb": 2524,
+     "status": 0,
+     "digest": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "timed_out": false,
+     "load": 1.0576171875
+    }
+   ]
+  }
+ },
+ "load_after": [
+  1.0576171875,
+  1.06201171875,
+  1.18798828125
+ ]
+}

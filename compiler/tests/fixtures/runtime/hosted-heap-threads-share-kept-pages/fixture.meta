@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: four threads of hosted/thread allocate, grow and free blocks of 8 KiB to a mebibyte at once, sharing the hosted heap's kept pages behind its lock, each block keeping the bytes its thread wrote while live, and the heap's bytes in use back where they were once every thread has joined
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0960, 1030, 1150, 1660, 1675
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

@@ -30,59 +30,59 @@ public to_u64: (value: integer) -> (result: u64) ! text.number_overflow =
     fail text.number_overflow when value.negative
     result = try to_u64_magnitude(value)
 end to_u64
+fixed if compiler.word_size <> 64 then
+    to_u64_magnitude: (value: integer) -> (size: u64) ! text.number_overflow =
+        fail text.number_overflow when value.length > 2
+        size = 0
+        if value.length > 0 then size = u64(value.limbs[0]) end if
+        if value.length > 1 then size = size | (u64(value.limbs[1]) << 32) end if
+    end to_u64_magnitude
 
-to_u64_magnitude: (value: integer) -> (size: u64) ! text.number_overflow =
-    fail text.number_overflow when value.length > 2
-    size = 0
-    if value.length > 0 then size = u64(value.limbs[0]) end if
-    if value.length > 1 then size = size | (u64(value.limbs[1]) << 32) end if
-end to_u64_magnitude
+    --- The number of bits of `value`'s magnitude, zero for zero: one more
+    --- than the place of its highest set bit.
+    public bit_length: (value: integer) -> (count: usize) =
+        count = 0
+        return when value.length == 0
+        top: u32 = value.limbs[value.length - 1]
+        count = 32 * value.length - usize(bits.leading_zeros(top))
+    end bit_length
 
---- The number of bits of `value`'s magnitude, zero for zero: one more
---- than the place of its highest set bit.
-public bit_length: (value: integer) -> (count: usize) =
-    count = 0
-    return when value.length == 0
-    top: u32 = value.limbs[value.length - 1]
-    count = 32 * value.length - usize(bits.leading_zeros(top))
-end bit_length
-
---  The 64 bits of the magnitude `digits` from bit `offset` up, those
---  past its end zero.
-bits_at: (digits: []u32, offset: usize) -> (bits: u64) =
-    bits = 0
-    first: usize = offset / 32
-    shift: u64 = u64(offset % 32)
-    for step in usize(0)..<3 do
-        at: usize = first + step
-        if at < lenof digits then
-            limb: u64 = u64(digits[at])
-            if step == 0 then
-                bits = limb >> shift
-            else
-                place: u64 = 32 * u64(step) - shift
-                bits = bits | (limb << place)
+    --  The 64 bits of the magnitude `digits` from bit `offset` up, those
+    --  past its end zero.
+    bits_at: (digits: []u32, offset: usize) -> (bits: u64) =
+        bits = 0
+        first: usize = offset / 32
+        shift: u64 = u64(offset % 32)
+        for step in usize(0)..<3 do
+            at: usize = first + step
+            if at < lenof digits then
+                limb: u64 = u64(digits[at])
+                if step == 0 then
+                    bits = limb >> shift
+                else
+                    place: u64 = 32 * u64(step) - shift
+                    bits = bits | (limb << place)
+                end if
             end if
-        end if
-    end for
-end bits_at
+        end for
+    end bits_at
 
---  Whether any bit of `digits` below bit `offset` is set.
-any_below: (digits: []u32, offset: usize) -> (yes: bool) =
-    yes = false
-    whole: usize = offset / 32
-    for at in usize(0)..<whole do
-        if at < lenof digits and digits[at] <> 0 then
-            yes = true
-            return
+    --  Whether any bit of `digits` below bit `offset` is set.
+    any_below: (digits: []u32, offset: usize) -> (yes: bool) =
+        yes = false
+        whole: usize = offset / 32
+        for at in usize(0)..<whole do
+            if at < lenof digits and digits[at] <> 0 then
+                yes = true
+                return
+            end if
+        end for
+        part: u32 = u32(offset % 32)
+        if part > 0 and whole < lenof digits then
+            yes = digits[whole] & ((u32(1) << part) - 1) <> 0
         end if
-    end for
-    part: u32 = u32(offset % 32)
-    if part > 0 and whole < lenof digits then
-        yes = digits[whole] & ((u32(1) << part) - 1) <> 0
-    end if
-end any_below
-
+    end any_below
+end if
 --  The format of a float: its significand's bits with the hidden one,
 --  and its least and greatest normal exponents.
 format_value: type = struct
@@ -142,26 +142,26 @@ rounded: (top: u64, sticky: bool, power: i64, format: format_value)
     bits = (u64(exponent - format.least + 1) << u64(format.precision - 1))
            | (mantissa - hidden)
 end rounded
-
---  The bit pattern of the float of `format` nearest the magnitude
---  `digits` times 2^`power`, a little more when `sticky`.
-rounded_digits: (digits: []u32, sticky: bool, power: i64,
-                 format: format_value) -> (pattern: u64) =
-    count: usize = limbs.significant(digits)
-    pattern = 0
-    return when count == 0
-    length: usize = 32 * count - usize(bits.leading_zeros(digits[count - 1]))
-    if length <= 64 then
-        top: u64 = bits_at(digits, 0) << u64(64 - length)
-        pattern = rounded(top, sticky, power - i64(64 - length), format)
-    else
-        offset: usize = length - 64
-        below: bool = sticky or any_below(digits, offset)
-        pattern = rounded(bits_at(digits, offset), below, power + i64(offset),
-                          format)
-    end if
-end rounded_digits
-
+fixed if compiler.word_size <> 64 then
+    --  The bit pattern of the float of `format` nearest the magnitude
+    --  `digits` times 2^`power`, a little more when `sticky`.
+    rounded_digits: (digits: []u32, sticky: bool, power: i64,
+                     format: format_value) -> (pattern: u64) =
+        count: usize = limbs.significant(digits)
+        pattern = 0
+        return when count == 0
+        length: usize = 32 * count - usize(bits.leading_zeros(digits[count - 1]))
+        if length <= 64 then
+            top: u64 = bits_at(digits, 0) << u64(64 - length)
+            pattern = rounded(top, sticky, power - i64(64 - length), format)
+        else
+            offset: usize = length - 64
+            below: bool = sticky or any_below(digits, offset)
+            pattern = rounded(bits_at(digits, offset), below, power + i64(offset),
+                              format)
+        end if
+    end rounded_digits
+end if
 float_64: (bits: u64) -> (value: f64) =
     view: ptr f64 = ptr(usize(addr bits))
     value = view.val
@@ -266,3 +266,66 @@ public set_f32: (provider: type is mem.allocator, inout into: integer,
         try parts_32(value)
     try set_scaled(into, memory, negative, significand, power)
 end set_f32
+
+fixed if compiler.word_size == 64 then
+    to_u64_magnitude: (value: integer) -> (size: u64) ! text.number_overflow =
+        fail text.number_overflow when value.length > 1
+        size = if value.length > 0 then value.limbs[0] else 0 end if
+    end to_u64_magnitude
+
+    --- The number of bits of `value`'s magnitude, zero for zero: one more
+    --- than the place of its highest set bit.
+    public bit_length: (value: integer) -> (count: usize) =
+        count = 0
+        return when value.length == 0
+        top: u64 = value.limbs[value.length - 1]
+        count = 64 * value.length - usize(bits.leading_zeros(top))
+    end bit_length
+
+    --  The 64 bits of the magnitude `digits` from bit `offset` up, those
+    --  past its end zero.
+    bits_at: (digits: []limbs.limb, offset: usize) -> (bits: u64) =
+        bits = 0
+        first: usize = offset / 64
+        shift: u64 = u64(offset % 64)
+        if first < lenof digits then bits = digits[first] >> shift end if
+        if shift > 0 and first + 1 < lenof digits then
+            bits = bits | (digits[first + 1] << (64 - shift))
+        end if
+    end bits_at
+
+    --  Whether any bit of `digits` below bit `offset` is set.
+    any_below: (digits: []limbs.limb, offset: usize) -> (yes: bool) =
+        yes = false
+        whole: usize = offset / 64
+        for at in usize(0)..<whole do
+            if at < lenof digits and digits[at] <> 0 then
+                yes = true
+                return
+            end if
+        end for
+        part: u64 = u64(offset % 64)
+        if part > 0 and whole < lenof digits then
+            yes = digits[whole] & ((u64(1) << part) - 1) <> 0
+        end if
+    end any_below
+
+    --  The bit pattern of the float of `format` nearest the magnitude
+    --  `digits` times 2^`power`, a little more when `sticky`.
+    rounded_digits: (digits: []limbs.limb, sticky: bool, power: i64,
+                     format: format_value) -> (pattern: u64) =
+        count: usize = limbs.significant(digits)
+        pattern = 0
+        return when count == 0
+        length: usize = 64 * count - usize(bits.leading_zeros(digits[count - 1]))
+        if length <= 64 then
+            top: u64 = bits_at(digits, 0) << u64(64 - length)
+            pattern = rounded(top, sticky, power - i64(64 - length), format)
+        else
+            offset: usize = length - 64
+            below: bool = sticky or any_below(digits, offset)
+            pattern = rounded(bits_at(digits, offset), below, power + i64(offset),
+                              format)
+        end if
+    end rounded_digits
+end if

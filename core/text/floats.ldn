@@ -225,73 +225,73 @@ exact_value: type = struct
     count: usize
     point: i32
 end exact_value
-
---  The exact digits of the finite, nonzero `significand` times
---  2^`power` into `digits`, through `number`, limbs enough for the whole
---  number, which the digits are divided out of.
-exact_digits: (significand: u64, power: i32, number: []mut u32,
-               digits: []mut u8) -> (result: exact_value) =
-    limbs.clear(number)
-    number[0] = u32(significand & 0xffffffff)
-    number[1] = u32(significand >> 32)
-    mut length: usize = 2
-    mut fraction: i32 = 0
-    if power >= 0 then
-        --  A whole number: the significand moved up by whole limbs, then
-        --  by the bits left.
-        whole: usize = usize(power) / 32
-        bits: u32 = u32(power) % 32
-        if whole > 0 then
-            mut at: usize = length
-            while at > 0 do
-                dec at
-                number[at + whole] = number[at]
-                number[at] = 0
-            end while
-            length += whole
-        end if
-        out: u32 = limbs.shift_left(number[0..<length], number[0..<length], bits)
-        number[length] = out
-        inc length
-    else
-        --  significand / 2^n is significand times 5^n over 10^n.
-        fraction = 0 - power
-        mut left: i32 = fraction
-        while left > 0 do
-            step: i32 = if left >= 13 then 13 else left end if
-            factor: u32 = u32(five_factors[usize(step)])
-            high: u32 = limbs.multiply_limb(number[0..<length], number[0..<length],
-                                            factor)
-            if high <> 0 then
-                number[length] = high
-                inc length
+fixed if compiler.word_size <> 64 then
+    --  The exact digits of the finite, nonzero `significand` times
+    --  2^`power` into `digits`, through `number`, limbs enough for the whole
+    --  number, which the digits are divided out of.
+    exact_digits: (significand: u64, power: i32, number: []mut u32,
+                   digits: []mut u8) -> (result: exact_value) =
+        limbs.clear(number)
+        number[0] = u32(significand & 0xffffffff)
+        number[1] = u32(significand >> 32)
+        mut length: usize = 2
+        mut fraction: i32 = 0
+        if power >= 0 then
+            --  A whole number: the significand moved up by whole limbs, then
+            --  by the bits left.
+            whole: usize = usize(power) / 32
+            bits: u32 = u32(power) % 32
+            if whole > 0 then
+                mut at: usize = length
+                while at > 0 do
+                    dec at
+                    number[at + whole] = number[at]
+                    number[at] = 0
+                end while
+                length += whole
             end if
-            left -= step
+            out: u32 = limbs.shift_left(number[0..<length], number[0..<length], bits)
+            number[length] = out
+            inc length
+        else
+            --  significand / 2^n is significand times 5^n over 10^n.
+            fraction = 0 - power
+            mut left: i32 = fraction
+            while left > 0 do
+                step: i32 = if left >= 13 then 13 else left end if
+                factor: u32 = u32(five_factors[usize(step)])
+                high: u32 = limbs.multiply_limb(number[0..<length], number[0..<length],
+                                                factor)
+                if high <> 0 then
+                    number[length] = high
+                    inc length
+                end if
+                left -= step
+            end while
+        end if
+        --  Nine digits at a time from the last, divided out of the number in
+        --  place, then moved to the front.
+        mut left: usize = limbs.significant(number[0..<length])
+        mut end_at: usize = lenof digits
+        while left > 0 do
+            mut chunk: u32 = limbs.divide_limb(number[0..<left], number[0..<left],
+                                               1000000000)
+            left = limbs.significant(number[0..<left])
+            mut place: usize = 0
+            while place < 9 and (left > 0 or chunk > 0) do
+                dec end_at
+                digits[end_at] = u8('0') + u8(chunk % 10)
+                chunk /= 10
+                inc place
+            end while
         end while
-    end if
-    --  Nine digits at a time from the last, divided out of the number in
-    --  place, then moved to the front.
-    mut left: usize = limbs.significant(number[0..<length])
-    mut end_at: usize = lenof digits
-    while left > 0 do
-        mut chunk: u32 = limbs.divide_limb(number[0..<left], number[0..<left],
-                                           1000000000)
-        left = limbs.significant(number[0..<left])
-        mut place: usize = 0
-        while place < 9 and (left > 0 or chunk > 0) do
-            dec end_at
-            digits[end_at] = u8('0') + u8(chunk % 10)
-            chunk /= 10
-            inc place
-        end while
-    end while
-    count: usize = lenof digits - end_at
-    for at in usize(0)..<count do
-        digits[at] = digits[end_at + at]
-    end for
-    result = (count: count, point: i32(count) - fraction)
-end exact_digits
-
+        count: usize = lenof digits - end_at
+        for at in usize(0)..<count do
+            digits[at] = digits[end_at + at]
+        end for
+        result = (count: count, point: i32(count) - fraction)
+    end exact_digits
+end if
 --  Round the `count` exact digits in `digits` to their first `keep`, to
 --  nearest with ties to even, and say how many digits are left and
 --  whether a carry out of the first added one before them, in which case
@@ -375,7 +375,7 @@ end run_of
 --  point for `fixed_form`, after the first digit for `places_form`.
 exact_text: (inout into: builder, parts: parts_value, plus: bool,
              form: float_form, places: usize, letter: u8,
-             number: []mut u32, digits: []mut u8)
+             number: []mut limbs.limb, digits: []mut u8)
             -> none ! mem.out_of_memory =
     if parts.not_a_number or not parts.finite then
         try nonfinite_text(into, parts, plus)
@@ -427,7 +427,7 @@ end exact_text
 --  caller's, enough for the width's exact value.
 rounded_text: (inout into: builder, parts: parts_value, plus: bool,
                form: float_form, places: usize, letter: u8,
-               number: []mut u32, digits: []mut u8)
+               number: []mut limbs.limb, digits: []mut u8)
               -> none ! mem.out_of_memory =
     start: usize = length(into)
     exact_text(into, parts, plus, form, places, letter, number, digits)
@@ -445,7 +445,7 @@ end rounded_text
 --  and 172 for an `f32`.
 rounded_64: (inout into: builder, value: f64, plus: bool, form: float_form,
              places: usize, letter: u8) -> none ! mem.out_of_memory =
-    mut number: [82]u32 = zeroed
+    mut number: [82]limbs.limb = zeroed
     mut digits: [780]u8 = zeroed
     try rounded_text(into, parts_64(value), plus, form, places, letter,
                      number[0..<82], digits[0..<780])
@@ -453,7 +453,7 @@ end rounded_64
 
 rounded_32: (inout into: builder, value: f32, plus: bool, form: float_form,
              places: usize, letter: u8) -> none ! mem.out_of_memory =
-    mut number: [13]u32 = zeroed
+    mut number: [13]limbs.limb = zeroed
     mut digits: [120]u8 = zeroed
     try rounded_text(into, parts_32(value), plus, form, places, letter,
                      number[0..<13], digits[0..<120])
@@ -525,3 +525,70 @@ public append_f32_exponent: (inout into: builder, value: f32, places: usize)
                             -> none ! mem.out_of_memory =
     try rounded_32(into, value, false, places_form, places, u8('e'))
 end append_f32_exponent
+
+fixed if compiler.word_size == 64 then
+    --  The exact digits of the finite, nonzero `significand` times
+    --  2^`power` into `digits`, through `number`, limbs enough for the whole
+    --  number, which the digits are divided out of.
+    exact_digits: (significand: u64, power: i32, number: []mut limbs.limb,
+                   digits: []mut u8) -> (result: exact_value) =
+        limbs.clear(number)
+        number[0] = significand
+        mut length: usize = 1
+        mut fraction: i32 = 0
+        if power >= 0 then
+            --  A whole number: the significand moved up by whole limbs, then
+            --  by the bits left.
+            whole: usize = usize(power) / 64
+            bits: u32 = u32(power) % 64
+            if whole > 0 then
+                mut at: usize = length
+                while at > 0 do
+                    dec at
+                    number[at + whole] = number[at]
+                    number[at] = 0
+                end while
+                length += whole
+            end if
+            out: limbs.limb = limbs.shift_left(number[0..<length], number[0..<length], bits)
+            number[length] = out
+            inc length
+        else
+            --  significand / 2^n is significand times 5^n over 10^n.
+            fraction = 0 - power
+            mut left: i32 = fraction
+            while left > 0 do
+                step: i32 = if left >= 13 then 13 else left end if
+                factor: limbs.limb = limbs.limb(five_factors[usize(step)])
+                high: limbs.limb = limbs.multiply_limb(number[0..<length], number[0..<length],
+                                                       factor)
+                if high <> 0 then
+                    number[length] = high
+                    inc length
+                end if
+                left -= step
+            end while
+        end if
+        --  Nineteen digits at a time from the last, divided out of the number
+        --  in place, then moved to the front.
+        mut left: usize = limbs.significant(number[0..<length])
+        mut end_at: usize = lenof digits
+        while left > 0 do
+            mut chunk: limbs.limb = limbs.divide_limb(number[0..<left], number[0..<left],
+                                                      10000000000000000000)
+            left = limbs.significant(number[0..<left])
+            mut place: usize = 0
+            while place < 19 and (left > 0 or chunk > 0) do
+                dec end_at
+                digits[end_at] = u8('0') + u8(chunk % 10)
+                chunk /= 10
+                inc place
+            end while
+        end while
+        count: usize = lenof digits - end_at
+        for at in usize(0)..<count do
+            digits[at] = digits[end_at + at]
+        end for
+        result = (count: count, point: i32(count) - fraction)
+    end exact_digits
+end if

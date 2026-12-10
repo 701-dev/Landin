@@ -5,7 +5,7 @@
 import core/big/limbs
 import core/text
 
-mut number: [4]u32 = zeroed
+mut number: [4]limbs.limb = zeroed
 decimal: []u8 = "4294967296"
 hex: []u8 = "1f"
 

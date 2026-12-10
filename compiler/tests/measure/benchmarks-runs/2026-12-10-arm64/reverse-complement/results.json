@@ -1,0 +1,418 @@
+{
+ "size": "performance",
+ "runs": 9,
+ "core": 9,
+ "repeat_below": 60,
+ "run_limit": 900,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "versions": {
+  "base": "refine dev (6e547e17)",
+  "mine": "refine dev (9f2845c6)",
+  "C": "gcc (GNAT-FSF-builds) 16.1.0 -pipe -Wall -O3 -fomit-frame-pointer -march=native"
+ },
+ "implementations": [
+  "base",
+  "mine",
+  "C"
+ ],
+ "languages": {
+  "C": {
+   "kind": "c",
+   "flags": [
+    "-pipe",
+    "-Wall",
+    "-O3",
+    "-fomit-frame-pointer",
+    "-march=native"
+   ],
+   "libraries": [
+    "gmp",
+    "pcre2"
+   ],
+   "env": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "link": [
+    "-lm"
+   ]
+  }
+ },
+ "programs": [
+  {
+   "name": "reverse-complement",
+   "fixture": "runtime/benchmark-game-reverse-complement",
+   "args": [],
+   "stdin_from": {
+    "program": "fasta",
+    "args": [
+     "25000000"
+    ]
+   },
+   "sources": {
+    "C": {
+     "member": "revcomp/revcomp.gcc-4.gcc",
+     "number": 4,
+     "sha256": "beb1c4453f68c5d84eca8dfd4187d128057716eeb5d5d6fefff8b97597825b0f"
+    },
+    "Ada": {
+     "member": "revcomp/revcomp.gnat",
+     "number": 1,
+     "sha256": "0dd75b06fdf5cc6c1afc4b1e3f4288c2b17751ca950ae21caeb573713ec36dd7"
+    },
+    "Rust": {
+     "member": "revcomp/revcomp.rust-3.rust",
+     "number": 3,
+     "sha256": "5fe81e6638c98cb6c735964247590331dd7e7d30bfad95b79fc537b0f0b040ee",
+     "cargo": {
+      "rayon": "1.12.0"
+     }
+    },
+    "Go": {
+     "member": "revcomp/revcomp.go",
+     "number": 1,
+     "sha256": "1135567a25268c66c22cb0edb2e97d6e883c66befc326c96200032b55da2a27b"
+    },
+    "Node.js": {
+     "member": "revcomp/revcomp.node-2.node",
+     "number": 2,
+     "sha256": "82714ddef156ebaee52c6804c5c5e214d39c8dd9a72d60cd9cf8a40082c09850"
+    },
+    "Python 3": {
+     "member": "revcomp/revcomp.python3-3.python3",
+     "number": 3,
+     "sha256": "841fb06eb5079de04ad1e36b5e24a851ae94d174434e504cfe3b755a3b07f123"
+    }
+   }
+  }
+ ],
+ "load_before": [
+  0.947265625,
+  1.056640625,
+  1.166015625
+ ],
+ "time": {
+  "base": {
+   "reverse-complement": 0.5173263970063999
+  },
+  "mine": {
+   "reverse-complement": 0.4982196199998725
+  },
+  "C": {
+   "reverse-complement": 0.593221799004823
+  }
+ },
+ "timed_out": {},
+ "failed": {},
+ "max_rss_kb": {
+  "base": {
+   "reverse-complement": 248800
+  },
+  "mine": {
+   "reverse-complement": 248800
+  },
+  "C": {
+   "reverse-complement": 126132
+  }
+ },
+ "allocated": {
+  "base": {
+   "reverse-complement": 47028
+  },
+  "mine": {
+   "reverse-complement": 51224
+  },
+  "C": {
+   "reverse-complement": 4675
+  }
+ },
+ "text": {
+  "base": {
+   "reverse-complement": 44652
+  },
+  "mine": {
+   "reverse-complement": 48680
+  },
+  "C": {
+   "reverse-complement": 1168
+  }
+ },
+ "compile": {
+  "base": {
+   "reverse-complement": 0.3170665299985558
+  },
+  "mine": {
+   "reverse-complement": 0.3146479110000655
+  },
+  "C": {
+   "reverse-complement": 0.1883176119881682
+  }
+ },
+ "compile_runs": {
+  "base": {
+   "reverse-complement": [
+    0.32602323399623856,
+    0.28997608297504485,
+    0.31294421799248084,
+    0.32339879000210203,
+    0.3170665299985558
+   ]
+  },
+  "mine": {
+   "reverse-complement": [
+    0.3122237070056144,
+    0.3146479110000655,
+    0.3153422620089259,
+    0.3033439160208218,
+    0.322009066992905
+   ]
+  },
+  "C": {
+   "reverse-complement": [
+    0.17050214001210406,
+    0.19075415100087412,
+    0.1821412229910493,
+    0.1883176119881682,
+    0.19300920300884172
+   ]
+  }
+ },
+ "runs_seen": {
+  "base": {
+   "reverse-complement": [
+    {
+     "seconds": 0.5269016739912331,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.03173828125
+    },
+    {
+     "seconds": 0.5293796390178613,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.5173263970063999,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.5435435989929829,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.5161366579995956,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.5149244689964689,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.58068068799912,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.4648105449741706,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    },
+    {
+     "seconds": 0.46969949797494337,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    }
+   ]
+  },
+  "mine": {
+   "reverse-complement": [
+    {
+     "seconds": 0.5180857219966128,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.03173828125
+    },
+    {
+     "seconds": 0.49663580901687965,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.5032218800042756,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.4801509129756596,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.510325371986255,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.4982196199998725,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.5218802180024795,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.4623912530078087,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    },
+    {
+     "seconds": 0.46107202500570565,
+     "max_rss_kb": 248800,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    }
+   ]
+  },
+  "C": {
+   "reverse-complement": [
+    {
+     "seconds": 0.5865894549933728,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.03173828125
+    },
+    {
+     "seconds": 0.6000972879992332,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.6057331819902174,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.6004437379888259,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.02880859375
+    },
+    {
+     "seconds": 0.593221799004823,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.5835153060033917,
+     "max_rss_kb": 126124,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.5578779460047372,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.10693359375
+    },
+    {
+     "seconds": 0.6050370469747577,
+     "max_rss_kb": 126132,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    },
+    {
+     "seconds": 0.5118974689976312,
+     "max_rss_kb": 126116,
+     "status": 0,
+     "digest": "e5730d4fd55c464f276e5c6062c80f46e0a735281de15d8c957e2731a9baf70e",
+     "timed_out": false,
+     "load": 1.1787109375
+    }
+   ]
+  }
+ },
+ "load_after": [
+  1.1787109375,
+  1.1025390625,
+  1.1796875
+ ]
+}

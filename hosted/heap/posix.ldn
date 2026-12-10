@@ -1,5 +1,9 @@
---  The heap's pages on a POSIX system: mappings of platform/posix.
+--  The heap's pages on a POSIX system: mappings of platform/posix, given
+--  back by the system's own unmapping, Linux's system call through
+--  platform/linux or the C library's through platform/libc.
 
+import platform/libc
+import platform/linux
 import platform/posix
 
 fixed if compiler.os <> windows then
@@ -13,22 +17,27 @@ fixed if compiler.os <> windows then
         address = usize(base)
     end map_pages
 
-    --  Unmap the mapping of `length` bytes at `origin`; a refusal keeps it.
-    release_pages: (origin: usize, length: usize) -> none =
-        base: ptr mut u8 = ptr(origin)
-        posix.unmap(base, length) else none
-    end release_pages
+    --  Unmap the mapping of `length` bytes at `origin`, or the `length`
+    --  bytes at `tail`, the end of one: zero, or nonzero when the system
+    --  refused.  Each is the system's own call, so that at `size` a call
+    --  of either is a call of it (D3218, D5379).
+    fixed if compiler.os == linux then
+        release_pages: (origin: usize, length: usize) -> (status: i32) =
+            status = linux.munmap(origin, length)
+        end release_pages
 
-    --  Unmap the `length` bytes at `tail`, the end of a mapping, and say
-    --  whether the system did.
-    return_tail: (tail: usize, length: usize) -> (returned: bool) =
-        base: ptr mut u8 = ptr(tail)
-        returned = true
-        posix.unmap(base, length) else (problem)
-            _ = problem
-            returned = false
-        end
-    end return_tail
+        return_tail: (tail: usize, length: usize) -> (status: i32) =
+            status = linux.munmap(tail, length)
+        end return_tail
+    else
+        release_pages: (origin: usize, length: usize) -> (status: i32) =
+            status = libc.munmap(origin, length)
+        end release_pages
+
+        return_tail: (tail: usize, length: usize) -> (status: i32) =
+            status = libc.munmap(tail, length)
+        end return_tail
+    end if
 
     --  Grow the mapping of `length` bytes at `origin` where it is to
     --  `wanted`, and say whether the system did.
@@ -54,6 +63,10 @@ fixed if compiler.os <> windows then
         end
         moved = usize(made)
     end remap_pages
+
+    --  A POSIX system unmaps any run of whole pages, part of a mapping or
+    --  several beside each other, so the heap's kept runs split and join.
+    runs_split: bool = true
 
     page_bytes: () -> (bytes: usize) =
         bytes = posix.page_size()

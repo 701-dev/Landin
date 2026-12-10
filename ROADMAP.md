@@ -10084,7 +10084,7 @@ them. Multiples below are v3, v1 and arm64.
 
 ### R22.101 — `core/big`'s limbs as wide as the target's word
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned on Q-976's answer: `core/big`'s limbs become `u64` on the 64-bit
@@ -10115,7 +10115,7 @@ then re-times the thresholds of Karatsuba's method, Toom-3,
 Burnikel-Ziegler's division and the decimal text, whose limb counts
 halve. It also gives `core/big` a fused add-multiply and subtract-multiply
 by a limb, which pidigits' port wants where GMP's program calls
-`mpz_addmul_ui` (SR-3433). D4152's firmware forms stay as they are. The item records the
+`mpz_addmul_ui` (`SR-3433`). D4152's firmware forms stay as they are. The item records the
 public form's change as a decision, with `docs/capabilities.md`'s entry.
 Size L.
 
@@ -10140,9 +10140,58 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
   on Cortex-M0, RV32 and Xtensa is the same size as at the item's start.
 - **The rest.** No other workload over its own.
 
+Done: `core/big/limbs` declares `limb`, a `u64` where `compiler.word_size`
+is 64 and a `u32` elsewhere, and every routine, `big.limbs_of`,
+`set_limbs`, `read_decimal` and `read_hex` take it (D5337). The 32-bit
+forms are the start's text at the start's lines, in `fixed if` arms taking
+the blank lines around them, with the 64-bit ones in arms at each file's
+end, so no firmware image moved: an image-size probe over 41 `core/big`,
+float-text and formatting fixtures on Cortex-M0, Thumb-2, RV32 and Xtensa
+at three objectives found every size the start's, and
+`firmware_limits.py` judged every place's image, the one finding a new
+fixture's table, since cut. The thresholds of 64-bit limbs are 40, 150,
+48 and 30 limbs, swept on both machines (D5338); `big.add_product` and
+`big.subtract_product` take a product by one limb in one pass, and the
+pidigits port uses them (D5339, `SR-3433`); x86-64 takes a wrapping
+product's low half from the high product's `mulq` (D5340); a 64-bit
+limb's quotients by one limb take a reciprocal (D5341); Lehmer's steps
+apply both cofactors in one pass (D5342). The word paths of D5100 and
+D5270 are gone. `scripts/big_oracle.py` writes every `big-*` fixture for
+both widths, the 32-bit output as it was, the 64-bit records at odd and
+even lengths on each side of each threshold; its 64-bit records found
+the sign of a two's complement read at bit 31 of a 64-bit limb, fixed.
+Timed against the start on a rented CCX33's EPYC Milan core at
+`x86-64-v3` and `x86-64-v1` and on the Cortex-X925, alternated, the runs
+under `library-runs/2026-12-10-big-*` and `benchmarks-runs/2026-12-10-big-*`,
+with a section of `library-costs.md`. Multiples of GMP, v3, v1 and arm64:
+
+- **Reached.** `big-power-modulo` 6.38, 6.61, 6.30 to 3.50, 3.58, 2.78;
+  `big-decimal` 8.00, 8.15, 8.41 to 4.56, 4.56, 4.65 and `big-gcd` 5.03,
+  4.92, 5.43 to 3.85, 3.82, 3.34, both lower than their baselines.
+  Results agree with the oracle at both widths; float text is unchanged.
+- **Missed, measured.** `big-multiply` 8.26, 8.55, 8.33 to 5.55, 5.59,
+  5.12, `big-divide` 7.09, 7.14, 6.65 to 3.95, 3.87, 3.60, power modulo
+  on x86-64 3.50, and pidigits 4.08, 4.11, 3.75 to 3.58, 3.59, 3.85 times
+  C's, against 3. The kernels take 13, 18 and 20 instructions a 64-bit
+  limb on x86-64 and 11, 15 and 15 on arm64, GMP's 3.75 and 4.5 to 6.5:
+  carries by compare and increment where GMP chains the carry flag, a
+  move or two of the carried limb between a loop's blocks, no unrolling;
+  that is the backend's selection and allocation, not the limb's width.
+- **The rest.** The median operation took the start's time at every
+  level. `filter-fir-f64` 1.21 and `pde-grid-diffusion-f64` 1.10 and 1.08
+  on x86-64 have the start's code, placed elsewhere; pidigits at `speed`
+  on arm64 takes 1.025 of the start's time while `none` and `size` take
+  0.88 and 0.95; the maintainer accepted all three as measured (Q-1037). `scaling.sh` held.
+
+Findings merged into rows, the register at its cap: into `SR-2746`, a
+firmware image's size following check lines, identity conversions, import
+order and module values at `none`; into `SR-3301`, a routine of two
+results never inlined, silently, and `compiler.word_size` not readable in
+a body.
+
 ### R22.102 — The hosted heap's cost
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Planned on the maintainer's word of 2026-12-09 that the allocator is an
@@ -10167,7 +10216,7 @@ Arenas stay the idiom; the item makes the heap cheaper under them and
 under programs that use it directly. It changes `heap.ldn`, which serves
 every hosted system, and leaves firmware untouched, since no firmware
 image links `hosted/heap`. Since it changes how blocks are unmapped, it
-also makes `release_pages` cost no frame or call at `size` (SR-2248).
+also makes `release_pages` cost no frame or call at `size` (`SR-2248`).
 A heap change moves every hosted size and
 time baseline, as R22.26's counting did, which is why it is an item of its own
 rather than part of the one that met it. The item records its choices
@@ -10194,6 +10243,53 @@ by `library_costs.py` and the Benchmarks Game script, the runs kept under
 - **The baselines.** The hosted size and time baselines re-recorded once,
   with what moved them explained; every firmware image the same size as at
   the item's start.
+
+
+Done: the heap keeps a freed large block's pages as runs, at most eight
+and 32 MiB, which a later block takes before it maps any; on POSIX
+systems a run splits for a block, joins the run beside it, and a mapping
+grows in place into the run after it, and Windows keeps whole mappings
+(D5377). `heap.kept` says what the heap has mapped and holds no block in
+(D5378); the size classes stay at 4 KiB, which the measurement did not
+call to widen (D5381). On POSIX systems `release_pages` and `return_tail`
+are the system's own unmapping, so at `size` neither has a frame or a
+call (D5379), which settles `SR-2248`. `library_costs.py` now records each
+operation's memory calls under strace, its page faults and the system's
+share of its time (D5380), and `library-costs.md` tables them for every
+operation. Timed at the start and the end on a rented CCX33 at
+`x86-64-v3` and `x86-64-v1` and on the Cortex-X925, the runs kept under
+`library-runs/2026-12-10-*` and `benchmarks-runs/2026-12-10-*`; multiples
+below are v3, v1 and arm64.
+
+- **The measurement.** Nine operations asked the system for memory every
+  rep at the start. `regex-compile` made five mappings and five
+  unmappings a rep, the system 40% of its time on x86-64; it now makes
+  none, and takes 8.62, 8.45, 7.10 to 4.45, 4.10, 5.06 times RE2's time.
+  End over start, from the interleaved second CCX33 run where it timed
+  them: `tree-build` 0.35, 0.39, 0.47; `vec-push-u64` 0.66, 0.72, 0.77;
+  `vec-append-bytes` 0.56, 0.52, 0.75; `map-count-u64` 0.76, 0.78, 0.87;
+  `map-count-bytes` 0.84, 0.82, 0.91; `map-remove-u64` 0.75, 0.80, 0.84;
+  `big-multiply` and `big-decimal` 0.93 to 0.98, their one or two
+  mappings a rep gone. The system's share of each is 0 to 3%.
+- **The rest.** The median operation took 1.007, 0.972 and 0.998 of its
+  start's time; the operations above 1.05 in the first run took 0.97 to
+  1.01 in the interleaved one but `map-lookup-bytes`, whose start alone
+  varies by twice from run to run (`SR-2895`). The Benchmarks Game's
+  programs took their start's time within 4 per cent.
+- **Memory held.** At most 32 MiB in eight runs, stated in
+  `heap.kept`'s text and held by `runtime/hosted-heap-kept`;
+  `zone-allocate`, which frees 64 MiB of blocks each rep and does not take
+  them again, peaks 32 MiB higher, the maps 0.6 to 2.5 MB, binary-trees
+  2 MB of its 130. `runtime/hosted-heap-threads-share-kept-pages` found
+  a run kept while other threads had filled the list overrunning it; one
+  kept then is given back at once.
+- **The baselines.** Every hosted image that frees a large block grows
+  by the kept runs' code: binary-trees on x86-64 by 1,790 bytes of
+  `.text` at `size` and 3,456 at `speed`, the Benchmarks Game's images by
+  3 to 6 KB at `speed`. The batch's gate re-records the hosted size and
+  time baselines from its run. No firmware image links `hosted/heap`:
+  `firmware_limits.py --base=b097f4094` judged 9,072 images, every limit
+  holding.
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 

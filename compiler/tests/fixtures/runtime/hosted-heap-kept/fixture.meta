@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: the hosted heap keeps freed large blocks' pages for reuse within its stated bounds, at most eight runs and 32 MiB, which `kept` reports: a freed mebibyte is reused at its own address with `in_use` back where it was, ten freed 4 MiB blocks leave at most 32 MiB kept, a block larger than that is given back at once, and on POSIX systems a smaller block takes the head of a kept run and grows in place into the rest
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0310, 0600, 1000, 1410, 1420, 1480, 1950

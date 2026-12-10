@@ -2,49 +2,49 @@
 --  significant first into the caller's bytes, and the limbs digits read
 --  back take.  `core/big` reads them, failing `text.invalid_number`, so
 --  that the limbs import no `core/text`, which imports them (D5060).
---  Decimal goes nine digits at a time, the most whole digits below 2^32,
---  and each step is one pass over the limbs, so the work grows with the
---  square of the length.
+--  Decimal goes a chunk of digits at a time, the most whole digits below
+--  a limb's base, nine or nineteen, and each step is one pass over the
+--  limbs, so the work grows with the square of the length.
 --
 --  On hosted targets a number of `convert_from` limbs or more is written
---  by halves instead: divided by 10^(9 2^j), the power with the most
---  digits below the number's, its quotient's digits come before its
---  remainder's, each written the same way, down to numbers short enough
---  for the nine-digit passes.  Over `divide`'s recursive division the
---  work is about that of a multiplication times the square of the
---  logarithm of the length.  On firmware, where a product is schoolbook,
---  the passes write every number.
+--  by halves instead: divided by the power of ten of a chunk times 2^j
+--  digits with the most digits below the number's, its quotient's digits
+--  come before its remainder's, each written the same way, down to
+--  numbers short enough for the passes.  Over `divide`'s recursive
+--  division the work is about that of a multiplication times the square
+--  of the logarithm of the length.  On firmware, where a product is
+--  schoolbook, the passes write every number.
 
 import core/bits
 import core/panic
 
 nine_digits: u32 = 1000000000
+fixed if compiler.word_size <> 64 then
+    --- The most bytes `write_decimal` writes for a number of `count` limbs:
+    --- as many a limb as a limb's base has decimal digits, and one for
+    --- zero.
+    public decimal_length: (count: usize) -> (bytes: usize) =
+        bytes = 10 * count + 1
+    end decimal_length
 
---- The most bytes `write_decimal` writes for a number of `count` limbs:
---- ten a limb, since a limb has fewer than ten decimal digits, and one for
---- zero.
-public decimal_length: (count: usize) -> (bytes: usize) =
-    bytes = 10 * count + 1
-end decimal_length
+    --- The most bytes `write_hex` writes for a number of `count` limbs: eight
+    --- a limb, and one for zero.
+    public hex_length: (count: usize) -> (bytes: usize) =
+        bytes = 8 * count + 1
+    end hex_length
 
---- The most bytes `write_hex` writes for a number of `count` limbs: eight
---- a limb, and one for zero.
-public hex_length: (count: usize) -> (bytes: usize) =
-    bytes = 8 * count + 1
-end hex_length
+    --- The limbs `big.read_decimal` may write for `count` digits: one for
+    --- every chunk, the most digits below a limb's base, and one more.
+    public decimal_limbs: (count: usize) -> (slots: usize) =
+        slots = count / 9 + 1
+    end decimal_limbs
 
---- The limbs `big.read_decimal` may write for `count` digits: one for every
---- nine, since nine digits are below 2^32, and one more.
-public decimal_limbs: (count: usize) -> (slots: usize) =
-    slots = count / 9 + 1
-end decimal_limbs
-
---- The limbs `big.read_hex` may write for `count` digits: one for every
---- eight, and one more.
-public hex_limbs: (count: usize) -> (slots: usize) =
-    slots = count / 8 + 1
-end hex_limbs
-
+    --- The limbs `big.read_hex` may write for `count` digits: one for every
+    --- eight, and one more.
+    public hex_limbs: (count: usize) -> (slots: usize) =
+        slots = count / 8 + 1
+    end hex_limbs
+end if
 --  Move the `count` bytes that end `into` to its start.
 move_down: (into: []mut u8, count: usize) -> none =
     start: usize = lenof into - count
@@ -68,7 +68,7 @@ fixed if compiler.os == freestanding then
     --- `scratch`, which the digits are divided out of, and on hosted
     --- targets holds the powers of ten as well, at least
     --- `decimal_scratch(lenof value)` limbs.
-    public write_decimal: (into: []mut u8, value: []u32, scratch: []mut u32)
+    public write_decimal: (into: []mut u8, value: []limb, scratch: []mut limb)
                           -> (count: usize) =
         mut length: usize = significant(value)
         panic.require(lenof into >= decimal_length(length))
@@ -99,49 +99,49 @@ fixed if compiler.os == freestanding then
         move_down(into, count)
     end write_decimal
 else
-    --  The length from which writing by halves beats the nine-digit
-    --  passes, in limbs, measured on x86-64 and arm64 hosts.
-    convert_from: usize = 20
+    --  The limbs from which writing by halves beats a chunk's passes.
+    fixed if compiler.word_size == 64 then
+        convert_from: usize = 30
+    else
+        convert_from: usize = 20
+    end if
 
-    --  The most levels of powers there can be: 10^(9 2^64) has more limbs
-    --  than any slice.
+    --  The most levels of powers: 10^(9 2^64) is longer than any slice.
     most_levels: usize = 64
 
     --  The decimal digits any number of `count` limbs fits in: at least
-    --  32 log10(2) = 9.633 a limb.
+    --  `limb_bits` log10(2) a limb, `digits_whole` and thousandths.
     digit_bound: (count: usize) -> (digits: usize) =
-        digits = usize(9 * u64(count) + 633 * u64(count) / 1000 + 1)
+        digits = usize(digits_whole * u64(count) + digits_part * u64(count) / 1000 + 1)
     end digit_bound
 
-    --  The limbs any number below 10^`digits` fits in: at least
-    --  log2(10) / 32 = 0.10381 a digit.
+    --  The limbs a number below 10^`digits` fits: log2(10) / `limb_bits`.
     limb_bound: (digits: usize) -> (count: usize) =
-        count = usize(1039 * u64(digits) / 10000 + 1)
+        count = usize(limbs_part * u64(digits) / 10000 + 1)
     end limb_bound
 
-    --  The limbs of 10^(9 2^`level`), floor(2^level 9 log2(10) / 32) + 1:
-    --  the bits of 9 log2(10) / 32 after the point, as many as `level`,
-    --  and one.
+    --  The limbs of 10^(c 2^`level`), c a chunk's digits: the top `level`
+    --  bits of `power_fraction`, c log2(10) / `limb_bits`, and one.
     power_length: (level: usize) -> (count: usize) =
         count = 1
         return when level == 0
-        fraction: u64 = 0xef2dc75546befc5e
-        count = usize(fraction >> u64(64 - level)) + 1
+        count = usize(power_fraction >> u64(64 - level)) + 1
     end power_length
 
     --  The level of the power that splits `digits` digits: the highest
-    --  whose 9 2^level digits are fewer.
+    --  whose c 2^level digits are fewer.
     level_of: (digits: usize) -> (level: usize) =
         level = 0
-        while level + 1 < most_levels and (u64(9) << u64(level + 1)) < u64(digits) do
+        while level + 1 < most_levels
+          and (u64(chunk_digits) << u64(level + 1)) < u64(digits) do
             inc level
         end while
     end level_of
 
     --  Whether `write_padded` writes `digits` digits of `length` limbs by
-    --  the nine-digit passes.
+    --  the passes of a chunk.
     short: (digits: usize, length: usize) -> (yes: bool) =
-        yes = length < convert_from or digits <= 18
+        yes = length < convert_from or digits <= 2 * chunk_digits
     end short
 
     --  The scratch `write_padded` takes for `digits` digits of a number in
@@ -150,7 +150,7 @@ else
         slots = length
         return when short(digits, length)
         level: usize = level_of(digits)
-        low: usize = 9 << level
+        low: usize = chunk_digits << level
         size: usize = power_length(level)
         if length < size then
             slots = padded_scratch(low, length)
@@ -196,22 +196,22 @@ else
     end decimal_scratch
 
     --  Write exactly `lenof into` digits of `value`, which is below
-    --  10^lenof into, leading zeros included, by the nine-digit passes,
+    --  10^lenof into, leading zeros included, by the passes of a chunk,
     --  dividing them out of `scratch`, at least `lenof value` limbs.
-    write_chunks: (into: []mut u8, value: []u32, scratch: []mut u32) -> none =
+    write_chunks: (into: []mut u8, value: []limb, scratch: []mut limb) -> none =
         mut length: usize = significant(value)
-        rest: []mut u32 = scratch[0..<length]
+        rest: []mut limb = scratch[0..<length]
         copy(rest, value[0..<length])
         mut end_at: usize = lenof into
         while end_at > 0 do
-            mut chunk: u32 = 0
+            mut chunk: limb = 0
             if length > 0 then
                 chunk = divide_limb(rest[0..<length], rest[0..<length],
-                                    nine_digits)
+                                    chunk_power)
                 length = significant(rest[0..<length])
             end if
             mut digits: usize = 0
-            while digits < 9 and end_at > 0 do
+            while digits < chunk_digits and end_at > 0 do
                 dec end_at
                 into[end_at] = u8('0') + u8(chunk % 10)
                 chunk = chunk / 10
@@ -225,9 +225,9 @@ else
     --  by the power that splits them, then those of its remainder, each
     --  written the same way, taking room from `scratch`, at least
     --  `padded_scratch(lenof into, lenof value)` limbs.  `powers` holds
-    --  10^(9 2^j) from `starts[j]` to `starts[j + 1]`.
-    write_padded: (into: []mut u8, value: []u32, powers: []u32,
-                   starts: []usize, scratch: []mut u32) -> none =
+    --  10^(c 2^j) from `starts[j]` to `starts[j + 1]`.
+    write_padded: (into: []mut u8, value: []limb, powers: []limb,
+                   starts: []usize, scratch: []mut limb) -> none =
         digits: usize = lenof into
         length: usize = lenof value
         if short(digits, length) then
@@ -235,9 +235,9 @@ else
             return
         end if
         level: usize = level_of(digits)
-        low: usize = 9 << level
+        low: usize = chunk_digits << level
         high: usize = digits - low
-        power: []u32 = powers[starts[level]..<starts[level + 1]]
+        power: []limb = powers[starts[level]..<starts[level + 1]]
         size: usize = lenof power
         if length < size then
             --  Below the power: its high digits are zeros.
@@ -250,9 +250,9 @@ else
         whole: usize = length - size + 1
         kept: usize = if whole < limb_bound(high) then whole
                       else limb_bound(high) end if
-        quotient: []mut u32 = scratch[0..<whole]
-        remainder: []mut u32 = scratch[whole..<whole + size]
-        deeper: []mut u32 = scratch[whole + size..<lenof scratch]
+        quotient: []mut limb = scratch[0..<whole]
+        remainder: []mut limb = scratch[whole..<whole + size]
+        deeper: []mut limb = scratch[whole + size..<lenof scratch]
         divide(quotient, remainder, value, power, deeper)
         write_padded(into[0..<high], quotient[0..<kept], powers, starts, deeper)
         write_padded(into[high..<digits], remainder, powers, starts, deeper)
@@ -275,7 +275,7 @@ else
     --- `scratch`, which the digits are divided out of, and on hosted
     --- targets holds the powers of ten as well, at least
     --- `decimal_scratch(lenof value)` limbs.
-    public write_decimal: (into: []mut u8, value: []u32, scratch: []mut u32)
+    public write_decimal: (into: []mut u8, value: []limb, scratch: []mut limb)
                           -> (count: usize) =
         mut length: usize = lenof value
         panic.require(lenof into >= decimal_length(length))
@@ -287,7 +287,7 @@ else
             return
         end if
         if significant(value) < convert_from then
-            --  The nine-digit passes over the digits the significant limbs
+            --  The passes of a chunk over the digits the significant limbs
             --  allow.
             length = significant(value)
             digits: usize = digit_bound(length)
@@ -297,53 +297,129 @@ else
         end if
         digits: usize = digit_bound(length)
         top: usize = level_of(digits)
-        --  10^9, then each power the square of the one before.
+        --  A chunk's power, then each power the square of the one before.
         mut starts: [65]usize = zeroed
         starts[1] = 1
-        scratch[0] = nine_digits
+        scratch[0] = chunk_power
         for level in usize(1)..<top + 1 do
             below: usize = starts[level] - starts[level - 1]
             size: usize = power_length(level)
             starts[level + 1] = starts[level] + size
-            last: []u32 = scratch[starts[level - 1]..<starts[level]]
-            square: []mut u32 = scratch[starts[level]..<starts[level] + 2 * below]
+            last: []limb = scratch[starts[level - 1]..<starts[level]]
+            square: []mut limb = scratch[starts[level]..<starts[level] + 2 * below]
             room: usize = starts[level] + 2 * below
             multiply(square, last, last, scratch[room..<lenof scratch])
             panic.require(significant(square) == size)
         end for
-        powers: []u32 = scratch[0..<starts[top + 1]]
+        powers: []limb = scratch[0..<starts[top + 1]]
         write_padded(into[0..<digits], value, powers, starts[0..<top + 2],
                      scratch[starts[top + 1] + 1..<lenof scratch])
         count = without_zeros(into[0..<digits])
     end write_decimal
 end if
-
---- Write `value`'s hexadecimal digits into the start of `into`, most
---- significant first with no leading zero, in lower case, `0` for zero,
---- and return how many.  `into` is at least `hex_length(lenof value)`
---- bytes.
-public write_hex: (into: []mut u8, value: []u32) -> (count: usize) =
-    length: usize = significant(value)
-    panic.require(lenof into >= hex_length(length))
-    count = 0
-    if length == 0 then
-        into[0] = u8('0')
-        count = 1
-        return
-    end if
-    top: u32 = value[length - 1]
-    mut digits: u32 = 8 - bits.leading_zeros(top) / 4
-    mut at: usize = length
-    while at > 0 do
-        dec at
-        limb: u32 = value[at]
-        while digits > 0 do
-            dec digits
-            nibble: u32 = (limb >> (4 * digits)) & 0xf
-            into[count] = if nibble < 10 then u8('0') + u8(nibble)
-                          else u8('a') + u8(nibble - 10) end if
-            inc count
+fixed if compiler.word_size <> 64 then
+    --- Write `value`'s hexadecimal digits into the start of `into`, most
+    --- significant first with no leading zero, in lower case, `0` for zero,
+    --- and return how many.  `into` is at least `hex_length(lenof value)`
+    --- bytes.
+    public write_hex: (into: []mut u8, value: []limb) -> (count: usize) =
+        length: usize = significant(value)
+        panic.require(lenof into >= hex_length(length))
+        count = 0
+        if length == 0 then
+            into[0] = u8('0')
+            count = 1
+            return
+        end if
+        top: u32 = value[length - 1]
+        mut digits: u32 = 8 - bits.leading_zeros(top) / 4
+        mut at: usize = length
+        while at > 0 do
+            dec at
+            limb: u32 = value[at]
+            while digits > 0 do
+                dec digits
+                nibble: u32 = (limb >> (4 * digits)) & 0xf
+                into[count] = if nibble < 10 then u8('0') + u8(nibble)
+                              else u8('a') + u8(nibble - 10) end if
+                inc count
+            end while
+            digits = 8
         end while
-        digits = 8
-    end while
-end write_hex
+    end write_hex
+end if
+--  A chunk of decimal digits, the most below a limb's base, and its power
+--  of ten; the bounds on digits and limbs `digit_bound` and `limb_bound`
+--  take; and log2(10) times a chunk's digits over a limb's bits, the
+--  fraction's 64 bits, from which `power_length` counts the limbs of each
+--  power of ten.
+fixed if compiler.word_size == 64 then
+    chunk_digits: usize = 19
+    chunk_power: limb = 10000000000000000000
+    digits_whole: u64 = 19
+    digits_part: u64 = 266
+    limbs_part: u64 = 520
+    power_fraction: u64 = 0xfc776eda0390b50d
+
+    --- The most bytes `write_decimal` writes for a number of `count` limbs:
+    --- as many a limb as a limb's base has decimal digits, and one for
+    --- zero.
+    public decimal_length: (count: usize) -> (bytes: usize) =
+        bytes = 20 * count + 1
+    end decimal_length
+
+    --- The most bytes `write_hex` writes for a number of `count` limbs:
+    --- sixteen a limb, and one for zero.
+    public hex_length: (count: usize) -> (bytes: usize) =
+        bytes = 16 * count + 1
+    end hex_length
+
+    --- The limbs `big.read_decimal` may write for `count` digits: one for
+    --- every chunk, the most digits below a limb's base, and one more.
+    public decimal_limbs: (count: usize) -> (slots: usize) =
+        slots = count / 19 + 1
+    end decimal_limbs
+
+    --- The limbs `big.read_hex` may write for `count` digits: one for every
+    --- sixteen, and one more.
+    public hex_limbs: (count: usize) -> (slots: usize) =
+        slots = count / 16 + 1
+    end hex_limbs
+
+    --- Write `value`'s hexadecimal digits into the start of `into`, most
+    --- significant first with no leading zero, in lower case, `0` for zero,
+    --- and return how many.  `into` is at least `hex_length(lenof value)`
+    --- bytes.
+    public write_hex: (into: []mut u8, value: []limb) -> (count: usize) =
+        length: usize = significant(value)
+        panic.require(lenof into >= hex_length(length))
+        count = 0
+        if length == 0 then
+            into[0] = u8('0')
+            count = 1
+            return
+        end if
+        top: u64 = value[length - 1]
+        mut digits: u64 = 16 - u64(bits.leading_zeros(top) / 4)
+        mut at: usize = length
+        while at > 0 do
+            dec at
+            word: u64 = value[at]
+            while digits > 0 do
+                dec digits
+                nibble: u64 = (word >> (4 * digits)) & 0xf
+                into[count] = if nibble < 10 then u8('0') + u8(nibble)
+                              else u8('a') + u8(nibble - 10) end if
+                inc count
+            end while
+            digits = 16
+        end while
+    end write_hex
+else
+    chunk_digits: usize = 9
+    chunk_power: limb = 1000000000
+    digits_whole: u64 = 9
+    digits_part: u64 = 633
+    limbs_part: u64 = 1039
+    power_fraction: u64 = 0xef2dc75546befc5e
+end if

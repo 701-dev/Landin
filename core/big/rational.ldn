@@ -35,7 +35,7 @@ end rational_release
 
 --  The denominator, `one` standing for the empty one of a value no
 --  routine has written.
-denominator_of: (value: rational, one: []mut u32)
+denominator_of: (value: rational, one: []mut limbs.limb)
                 -> (result: integer from value, one) =
     result = value.bottom
     if result.length == 0 then
@@ -96,7 +96,7 @@ end rational_set_integer
 public rational_set: (provider: type is mem.allocator, inout into: rational,
                       memory: provider, value: rational)
                      -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     try settle_ratio(into, memory, value.top, denominator_of(value, one))
 end rational_set
 
@@ -111,7 +111,7 @@ end rational_numerator
 public rational_denominator: (provider: type is mem.allocator, inout into: integer,
                               memory: provider, value: rational)
                              -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     try set(into, memory, denominator_of(value, one))
 end rational_denominator
 
@@ -135,8 +135,8 @@ public rational_compare: (provider: type is mem.allocator, left: rational,
                  else cmp.greater end if
         return
     end if
-    mut one: [1]u32 = [1]
-    mut other: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
+    mut other: [1]limbs.limb = [1]
     mut first := new()
     defer release(first, memory)
     mut second := new()
@@ -150,8 +150,8 @@ end rational_compare
 add_ratio: (provider: type is mem.allocator, inout into: rational,
             memory: provider, left: rational, right: rational, minus: bool)
            -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
-    mut other: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
+    mut other: [1]limbs.limb = [1]
     left_bottom: integer = denominator_of(left, one)
     right_bottom: integer = denominator_of(right, other)
     mut first := new()
@@ -191,8 +191,8 @@ public rational_multiply: (provider: type is mem.allocator,
                            inout into: rational, memory: provider,
                            left: rational, right: rational)
                           -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
-    mut other: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
+    mut other: [1]limbs.limb = [1]
     mut top := new()
     defer release(top, memory)
     mut bottom := new()
@@ -210,8 +210,8 @@ public rational_divide: (provider: type is mem.allocator,
                          left: rational, right: rational)
                         -> none ! mem.out_of_memory =
     panic.require(right.top.length > 0)
-    mut one: [1]u32 = [1]
-    mut other: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
+    mut other: [1]limbs.limb = [1]
     mut top := new()
     defer release(top, memory)
     mut bottom := new()
@@ -231,7 +231,7 @@ public rational_power: (provider: type is mem.allocator,
     inverted: bool = exponent < 0
     panic.require(not inverted or base.top.length > 0)
     size: u64 = if inverted then u64(-(exponent + 1)) + 1 else u64(exponent) end if
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     mut top := new()
     defer release(top, memory)
     mut bottom := new()
@@ -250,7 +250,7 @@ end rational_power
 rational_whole: (provider: type is mem.allocator, inout into: integer,
                  memory: provider, value: rational, floor: bool)
                 -> none ! mem.out_of_memory =
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     mut rest := new()
     defer release(rest, memory)
     try divide_either(into, rest, memory, value.top, denominator_of(value, one),
@@ -318,7 +318,7 @@ rational_bits: (provider: type is mem.allocator, value: rational,
                -> (bits: u64) ! mem.out_of_memory =
     bits = 0
     return when value.top.length == 0
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     bottom: integer = denominator_of(value, one)
     scale: i64 = 65 + i64(bit_length(bottom)) - i64(bit_length(value.top))
     mut top := new()
@@ -368,7 +368,7 @@ public rational_append: (provider: type is mem.allocator,
                          inout into: text.builder, memory: provider,
                          value: rational) -> none ! mem.out_of_memory =
     try append_decimal(into, memory, value.top)
-    mut one: [1]u32 = [1]
+    mut one: [1]limbs.limb = [1]
     bottom: integer = denominator_of(value, one)
     return when bottom.length == 1 and bottom.limbs[0] == 1
     try text.append(into, "/")
