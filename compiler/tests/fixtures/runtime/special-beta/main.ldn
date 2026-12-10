@@ -796,6 +796,30 @@ run_64_3: (cases: []u64, routine: (x: f64, y: f64, z: f64) -> (result: f64),
     end while
 end run_64_3
 
+--  beta_lower at f64: firmware keeps the former form, within 16
+--  floats, and a hosted target's is within 8.
+fixed if compiler.os == freestanding then
+    bound_3: () -> (bound: u64) =
+        bound = 16
+    end bound_3
+else
+    bound_3: () -> (bound: u64) =
+        bound = 8
+    end bound_3
+end if
+
+--  beta_upper at f64: firmware keeps the former form, within 16
+--  floats, and a hosted target's is within 5.
+fixed if compiler.os == freestanding then
+    bound_5: () -> (bound: u64) =
+        bound = 16
+    end bound_5
+else
+    bound_5: () -> (bound: u64) =
+        bound = 5
+    end bound_5
+end if
+
 public main: () -> (code: i32) =
     code = 42
     if run_64_2(cases_1, call_1, 16) <> 0 and code == 42 then
@@ -804,13 +828,13 @@ public main: () -> (code: i32) =
     if run_32_2(cases_2, call_2, 1) <> 0 and code == 42 then
         code = 2
     end if
-    if run_64_3(cases_3, call_3, 8) <> 0 and code == 42 then
+    if run_64_3(cases_3, call_3, bound_3()) <> 0 and code == 42 then
         code = 3
     end if
     if run_32_3(cases_4, call_4, 1) <> 0 and code == 42 then
         code = 4
     end if
-    if run_64_3(cases_5, call_5, 5) <> 0 and code == 42 then
+    if run_64_3(cases_5, call_5, bound_5()) <> 0 and code == 42 then
         code = 5
     end if
     if run_32_3(cases_6, call_6, 1) <> 0 and code == 42 then

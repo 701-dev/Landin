@@ -1,7 +1,7 @@
 {
  "fixtures": {
   "special-beta": {
-   "summary": "numeric/special's log_beta, beta_lower and beta_upper, the regularized incomplete beta function and its complement, and their inverses in x, are within sixteen floats of Arb's correctly rounded result at f64, eight for beta_lower and five for beta_upper (D5260), and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
+   "summary": "numeric/special's log_beta, beta_lower and beta_upper, the regularized incomplete beta function and its complement, and their inverses in x, are within sixteen floats of Arb's correctly rounded result at f64, eight for beta_lower and five for beta_upper on a hosted target (D5260), and one at f32, for each table's specials, random inputs and hardest-to-round inputs",
    "targets": "linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64",
    "tables": [
     {
@@ -248,6 +248,7 @@
      "fn": "beta_lower",
      "width": 64,
      "bound": 8,
+     "firmware_bound": 16,
      "random": 16,
      "hard": 8,
      "pool": 500,
@@ -586,6 +587,7 @@
      "fn": "beta_upper",
      "width": 64,
      "bound": 5,
+     "firmware_bound": 16,
      "random": 16,
      "hard": 8,
      "pool": 500,

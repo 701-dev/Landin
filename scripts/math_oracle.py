@@ -667,10 +667,19 @@ import core/math
                                               bool(table.get('envelope'))))
     for key in sorted(seen):
         parts.append(runner(*seen[key]))
+    #  A table with a `firmware_bound` holds a hosted form's tighter bound,
+    #  where firmware keeps a former form (D5260): its bound is chosen by
+    #  the target.
+    for index, table in enumerate(tables, start=1):
+        if 'firmware_bound' in table:
+            parts.append(FIRMWARE_BOUND.format(i=index, width=table['width'], fn=table['fn'],
+                                               firmware=table['firmware_bound'],
+                                               hosted=table['bound']))
     calls = '\n'.join('''\
     if {run}(cases_{i}, call_{i}, {bound}) <> 0 and code == 42 then
         code = {status}
-    end if'''.format(i=i, run=table_runner(t), bound=t['bound'],
+    end if'''.format(i=i, run=table_runner(t),
+                 bound=('bound_%d()' % i) if 'firmware_bound' in t else t['bound'],
                  status=i if i < 42 else i + 1)
                       for i, t in enumerate(tables, start=1))
     parts.append('''\
@@ -680,6 +689,21 @@ public main: () -> (code: i32) =
 end main
 '''.format(calls=calls))
     return '\n'.join(parts)
+
+
+FIRMWARE_BOUND = '''\
+--  {fn} at f{width}: firmware keeps the former form, within {firmware}
+--  floats, and a hosted target's is within {hosted}.
+fixed if compiler.os == freestanding then
+    bound_{i}: () -> (bound: u{width}) =
+        bound = {firmware}
+    end bound_{i}
+else
+    bound_{i}: () -> (bound: u{width}) =
+        bound = {hosted}
+    end bound_{i}
+end if
+'''
 
 
 def write_fixture(name, fixture, oracle, refine):
