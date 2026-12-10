@@ -32698,6 +32698,83 @@ leaving it, as x86-64 does, where the narrowing is one 32-bit `movl`.
 **Pinned by** the arm64 selection suite's `a narrowed shift moves
 nothing` and `runtime/narrowed-shift-values`.
 
+### D5457 — arm64 checks a loaded atom with immediates and branches to its trap
+
+**The tour said** nothing. A load of an atom-set value checks that the
+code is one of the set's [0640]; arm64 made each bound in x14 with `movz`
+and compared with it, `movz x14, #14; cmp x1, x14`, tested a run of codes
+by its two bounds, and ended in `b.eq` over an unconditional branch to the
+trap. k-nucleotide's probe checks `record.state`, an atom of three codes,
+four times a lookup.
+
+**Chosen:** at every objective a code is compared with `cmp`'s immediate
+where it is one, and made in x14 only where it is not. A run of codes whose
+low bound and width are immediates is one unsigned test of the code less
+its low bound, `sub x14, x1, #14; cmp x14, #2`; any other run keeps its two
+bounds, and a code below the low bound goes straight to the trap, since the
+runs ascend. The last test branches to the trap when it fails and falls
+through when it holds, so no conditional branch jumps over a `b` to the
+trap.
+
+**The alternatives:** a jump-threading pass over the emitted text, which
+would find the same branches after the fact; and leaving the check's
+layout to the removal of checks another check proves, which keeps the
+form of the one that stays.
+
+**Pinned by** the arm64 selection suite's `checks branch short`, the
+runtime fixtures' atom traps on arm64, and the arm64 size baselines under
+`compiler/tests/measure/baselines/`.
+
+### D5458 — arm64 drops a register move that changes nothing
+
+**The tour said** nothing. A value delivered into its register and read
+back through a scratch register left `mov x5, x6` followed by `mov x6,
+x5`, which moves nothing, and a copy repeated `mov x6, x7` twice; 660
+such pairs stood in k-nucleotide's image at `speed`.
+
+**Chosen:** a 64-bit `mov` between general registers is not written when
+the line before it, with no label between, is the move back of it or the
+same move. A 32-bit move is kept, since it clears the upper half.
+
+**The alternatives:** teaching each delivery where its value already is,
+the allocator's coalescing, as D1774 said for Cortex-M.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
+
+### D5459 — arm64 branches on a search's lanes without a verdict
+
+**The tour said** nothing. D4780's search tests whether any lane of a
+mask is set with `umaxv` and `umov`, then made a `bool` with `cmp` and
+`cset` and branched on it with `cbnz`.
+
+**Chosen:** at `size` and `speed`, when the verdict's one use is the
+branch right after it, as a comparison's is, the branch is `cbnz`
+or `cbz` on the greatest byte `umov` left in w9, and no `bool` is made.
+
+**The alternatives:** `cmp` and `b.ne`, one instruction longer.
+
+**Pinned by** the arm64 selection suite's `checks branch short` and the
+runtime fixtures' searches on arm64.
+
+### D5460 — arm64 does not store a value nothing reads
+
+**The tour said** nothing. A value the allocator left in its frame home
+was stored there even when no operation read it: k-nucleotide's probe
+loaded a slice's base it never used and stored it to a frame cell that
+was never loaded.
+
+**Chosen:** at `size` and `speed` a value no operand names is not stored
+to its frame home. The operation that computes it, and an atom check on
+it, still run; removing values nothing reads in the IR is what would remove
+the load itself.
+
+**The alternatives:** removing the load here too, which belongs to the
+IR, where a load's effects are known.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
+
 ### D2254 — x86-64 reads a field behind an address slot in its home at its displacement
 
 **The tour said** nothing. A field or constant element behind an address

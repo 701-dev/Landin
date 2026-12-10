@@ -94,6 +94,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Results_In_Dying_Registers
      (Item : in out Landin.Testing.Context);
+   procedure Checks_Branch_Short (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective, as the
    --  driver does, then emitted.
@@ -1167,6 +1168,68 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end loop;
    end Slice_Elements_Check_Once;
 
+   --  D5457: an atom check compares with immediates, a run of codes in
+   --  one unsigned test, and its last test branches to the trap rather
+   --  than over a jump to it.  D5459: a search's verdict, whose one use is
+   --  the branch after it, is that branch on the greatest byte.
+   procedure Checks_Branch_Short (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "a: atom b: atom c: atom d: atom e: atom "
+        & "three: type = b | c | d two: type = a | e "
+        & "public probe: (cells: []three, i: usize) -> (r: bool) = "
+        & "r = cells[i] == c end probe "
+        & "public pick: (cells: []two, i: usize) -> (r: bool) = "
+        & "r = cells[i] == a end pick "
+        & "public find: (s: []u8, b: u8) -> (at: usize) = at = 0 "
+        & "while at < lenof s do return when s[at] == b inc at end while "
+        & "end find";
+
+      function Laid_Out (Objective : Opt.Objective) return String;
+      function Laid_Out (Objective : Opt.Objective) return String is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_Arm64);
+         Report : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Source);
+         Landin.IR.Pipeline.Run_On_Verified
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_Arm64,
+            (Objective, Opt.Off), Report);
+         return Emitted (Work, Objective);
+      end Laid_Out;
+   begin
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Laid_Out (Objective);
+            Probe : constant String := Routine (Text, "probe");
+            Pick : constant String := Routine (Text, "pick");
+            Find : constant String := Routine (Text, "find");
+            Where : constant String :=
+              " at " & Opt.Objective'Image (Objective);
+         begin
+            Landin.Testing.Check
+              (Item, Probe /= "" and then Pick /= ""
+               and then not Contains (Probe & Pick, "movz x14")
+               and then Contains (Probe, ", #2" & LF & HT & "b.hi ")
+               and then Contains (Probe, HT & "sub x14, x")
+               and then not Contains (Probe, "b.lo")
+               and then Contains (Pick, HT & "b.eq ")
+               and then Contains (Pick, HT & "b.ne "),
+               "an atom check compares with immediates and branches to"
+               & " its trap" & Where);
+            if Objective = Opt.Speed then
+               Landin.Testing.Check
+                 (Item, Contains (Find, HT & "umaxv ")
+                  and then (Contains (Find, "umov w9, v16.b[0]" & LF & HT
+                                      & "cbnz w9, ")
+                            or else Contains
+                              (Find, "umov w9, v16.b[0]" & LF & HT
+                               & "cbz w9, ")),
+                  "a search branches on its lanes' greatest byte");
+            end if;
+         end;
+      end loop;
+   end Checks_Branch_Short;
+
    function Converted
      (Item : in out Landin.Testing.Context;
       Source : String;
@@ -1801,6 +1864,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "slice elements check once",
          Slice_Elements_Check_Once'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "checks branch short",
+         Checks_Branch_Short'Access);
    end Register;
 
 end Landin.Tests.Arm64_Selection_Suite;
