@@ -31,6 +31,7 @@
 --  method its comment names.
 import numeric/complex
 import core/math
+import core/mem
 
 --  Where a call was written, the struct a `caller` parameter takes
 --  ([1560]): a mistaken call stops the program and is reported there.
@@ -279,35 +280,356 @@ minus: (item: type is math.floating, z: complex.number(item), w: complex.number(
     result = (real: z.real - w.real, imaginary: z.imaginary - w.imaginary)
 end minus
 
+--  The elements of `item` in the arrays a pass at stride `s` runs on: the
+--  most a vector register holds, or half or a quarter of that, that
+--  divides `s` and fills at least 16 bytes; 0 where the pass runs on
+--  single complex numbers.
+lanes_for: (item: type is math.floating, s: usize) -> (lanes: usize) =
+    lanes = 0
+    mut l := mem.vector_bytes / sizeof item
+    while l > 0 and l * sizeof item >= 16 do
+        if s % l == 0 then
+            lanes = l
+            return
+        end if
+        l = l / 2
+    end while
+end lanes_for
+
 --  The forward transform of `data`, `p.size` long, by Stockham's passes,
 --  each from one of `data` and `work` into the other, the result left in
 --  `data`.  A pass of radix r over sub-transforms of length n at stride s
 --  takes, for each p below m = n/r and q below s, the r inputs
 --  x[q + s·(p + j·m)], their transform of length r, and writes its k-th
 --  value times e^(-2πi·pk/n) to y[q + s·(r·p + k)].
-mixed: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
-        work: []mut complex.number(item)) -> none =
-    size := p.size
-    mut n := size
-    mut stride: usize = 1
-    mut into_work := true
-    for pass in 0..<p.passes do
-        r := usize(p.radices[pass])
-        if into_work then
-            stage(p, data, work[0..<size], n, stride, r)
-        else
-            stage(p, work[0..<size], data, n, stride, r)
+--
+--  Where the level's vector registers serve, the passes of radix 4 and 2,
+--  which come first, run on the data taken apart, the real parts and
+--  then the imaginary ones, so that no complex number is built and
+--  copied between them: the first pass, at stride 1, takes the data
+--  apart as it reads it, and each later one computes as many of its q
+--  side by side as an array of the level's lanes holds.  Every operation
+--  is the one the scalar pass does on each value, in the same order, so
+--  the result is the same to the bit.
+fixed if library_kernels and (compiler.arch == x86_64 or compiler.arch == arm64) then
+    mixed: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+            work: []mut complex.number(item)) -> none =
+        size := p.size
+        mut n := size
+        mut stride: usize = 1
+        mut into_work := true
+        mut pass: usize = 0
+        --  The leading passes of radix 4 and 2, and the stride of the last.
+        mut last: usize = 0
+        mut widest: usize = 1
+        while last < p.passes and (p.radices[last] == 4 or p.radices[last] == 2) do
+            if last > 0 then
+                widest = widest * usize(p.radices[last - 1])
+            end if
+            last = last + 1
+        end while
+        if last > 0 and lanes_for(item: item, s: widest) > 0 then
+            r := usize(p.radices[0])
+            first(p, data, work[0..<size], r)
+            n = n / r
+            stride = r
+            pass = 1
+            into_work = false
+            while pass < last do
+                r := usize(p.radices[pass])
+                if into_work then
+                    apart(p, data, work[0..<size], n, stride, r)
+                else
+                    apart(p, work[0..<size], data, n, stride, r)
+                end if
+                n = n / r
+                stride = stride * r
+                pass = pass + 1
+                into_work = not into_work
+            end while
+            --  Put back together into `data`, from `work`, where a copy
+            --  whole takes the parts first when the last pass left them in
+            --  `data`.
+            if into_work then
+                copy_apart(p, data, work[0..<size], widest)
+            end if
+            join(work[0..<size], data)
+            into_work = true
         end if
-        n = n / r
-        stride = stride * r
-        into_work = not into_work
-    end for
-    if not into_work then
-        for k in 0..<size do
-            data[k] = work[k]
+        while pass < p.passes do
+            r := usize(p.radices[pass])
+            if into_work then
+                stage(p, data, work[0..<size], n, stride, r)
+            else
+                stage(p, work[0..<size], data, n, stride, r)
+            end if
+            n = n / r
+            stride = stride * r
+            into_work = not into_work
+            pass = pass + 1
+        end while
+        if not into_work then
+            for k in 0..<size do
+                data[k] = work[k]
+            end for
+        end if
+    end mixed
+else
+    mixed: (item: type is math.floating, p: plan(item), data: []mut complex.number(item),
+            work: []mut complex.number(item)) -> none =
+        size := p.size
+        mut n := size
+        mut stride: usize = 1
+        mut into_work := true
+        for pass in 0..<p.passes do
+            r := usize(p.radices[pass])
+            if into_work then
+                stage(p, data, work[0..<size], n, stride, r)
+            else
+                stage(p, work[0..<size], data, n, stride, r)
+            end if
+            n = n / r
+            stride = stride * r
+            into_work = not into_work
         end for
+        if not into_work then
+            for k in 0..<size do
+                data[k] = work[k]
+            end for
+        end if
+    end mixed
+end if
+
+--  `x`, taken apart, copied into `y` whole, as arrays of the lanes the
+--  stride `s` takes.
+copy_apart: (item: type is math.floating, p: plan(item), x: []complex.number(item),
+             y: []mut complex.number(item), s: usize) -> none =
+    lanes := lanes_for(item: item, s: s)
+    if lanes == 8 then
+        copy_lanes(item: item, lanes: 8, x: x, y: y, size: p.size)
+    elsif lanes == 4 then
+        copy_lanes(item: item, lanes: 4, x: x, y: y, size: p.size)
+    else
+        copy_lanes(item: item, lanes: 2, x: x, y: y, size: p.size)
     end if
-end mixed
+end copy_apart
+
+copy_lanes: (item: type is math.floating, fixed lanes: usize, x: []complex.number(item),
+             y: []mut complex.number(item), size: usize) -> none =
+    _ = addr x[size - 1]
+    _ = addr y[size - 1]
+    source: ptr [1][lanes]item = ptr(usize(addr x[0]))
+    target: ptr mut [1][lanes]item = ptr(usize(addr y[0]))
+    mut xv: [][lanes]item = source.val[0..<1]
+    mut yv: []mut [lanes]item = target.val[0..<1]
+    count := 2 * size / lanes
+    unchecked begin
+        xv = xv[0..<count]
+        yv = yv[0..<count]
+        for k in 0..<count do
+            yv[k] = xv[k]
+        end for
+    end unchecked
+end copy_lanes
+
+--  `x`, taken apart by the passes, put back together into `y`.
+join: (item: type is math.floating, x: []complex.number(item),
+       y: []mut complex.number(item)) -> none =
+    size := lenof y
+    _ = addr x[size - 1]
+    first_part: ptr [1]item = ptr(usize(addr x[0]))
+    mut flat: []item = first_part.val[0..<1]
+    unchecked begin
+        flat = flat[0..<2 * size]
+        for k in 0..<size do
+            y[k].real = flat[k]
+            y[k].imaginary = flat[size + k]
+        end for
+    end unchecked
+end join
+
+--  The first pass, at stride 1 and of radix 4 or 2, from `x` into `y`
+--  taken apart.
+first: (item: type is math.floating, p: plan(item), x: []complex.number(item),
+        y: []mut complex.number(item), r: usize) -> none =
+    size := p.size
+    _ = addr x[size - 1]
+    _ = addr y[size - 1]
+    target: ptr mut [1]item = ptr(usize(addr y[0]))
+    mut yv: []mut item = target.val[0..<1]
+    m := size / r
+    unchecked begin
+        yv = yv[0..<2 * size]
+        if r == 4 then
+            for j in 0..<m do
+                x0 := x[j]
+                x1 := x[j + m]
+                x2 := x[j + 2 * m]
+                x3 := x[j + 3 * m]
+                w1 := p.turns[j]
+                w2 := p.turns[2 * j]
+                w3 := p.turns[3 * j]
+                base := 4 * j
+                t0r := x0.real + x2.real
+                t0i := x0.imaginary + x2.imaginary
+                t1r := x0.real - x2.real
+                t1i := x0.imaginary - x2.imaginary
+                t2r := x1.real + x3.real
+                t2i := x1.imaginary + x3.imaginary
+                t3r := x1.imaginary - x3.imaginary
+                t3i := -(x1.real - x3.real)
+                yv[base] = t0r + t2r
+                yv[size + base] = t0i + t2i
+                u1r := t1r + t3r
+                u1i := t1i + t3i
+                u2r := t0r - t2r
+                u2i := t0i - t2i
+                u3r := t1r - t3r
+                u3i := t1i - t3i
+                if j <> 0 then
+                    yv[base + 1] = u1r * w1.real - u1i * w1.imaginary
+                    yv[size + base + 1] = u1r * w1.imaginary + u1i * w1.real
+                    yv[base + 2] = u2r * w2.real - u2i * w2.imaginary
+                    yv[size + base + 2] = u2r * w2.imaginary + u2i * w2.real
+                    yv[base + 3] = u3r * w3.real - u3i * w3.imaginary
+                    yv[size + base + 3] = u3r * w3.imaginary + u3i * w3.real
+                else
+                    yv[base + 1] = u1r
+                    yv[size + base + 1] = u1i
+                    yv[base + 2] = u2r
+                    yv[size + base + 2] = u2i
+                    yv[base + 3] = u3r
+                    yv[size + base + 3] = u3i
+                end if
+            end for
+        else
+            for j in 0..<m do
+                a0 := x[j]
+                a1 := x[j + m]
+                base := 2 * j
+                yv[base] = a0.real + a1.real
+                yv[size + base] = a0.imaginary + a1.imaginary
+                dr := a0.real - a1.real
+                di := a0.imaginary - a1.imaginary
+                if j == 0 then
+                    yv[base + 1] = dr
+                    yv[size + base + 1] = di
+                else
+                    w := p.turns[j]
+                    yv[base + 1] = dr * w.real - di * w.imaginary
+                    yv[size + base + 1] = dr * w.imaginary + di * w.real
+                end if
+            end for
+        end if
+    end unchecked
+end first
+
+--  `stage`'s pass of radix 4 or 2 on data taken apart, `lanes` of its q
+--  side by side: `x` and `y` are read as arrays of `lanes` items, the
+--  real parts' arrays first, and each array operation is the scalar
+--  pass's on each lane.
+lanes_once: (item: type is math.floating, fixed lanes: usize, p: plan(item),
+             x: []complex.number(item), y: []mut complex.number(item),
+             n: usize, s: usize, r: usize) -> none =
+    size := p.size
+    _ = addr x[size - 1]
+    _ = addr y[size - 1]
+    source: ptr [1][lanes]item = ptr(usize(addr x[0]))
+    target: ptr mut [1][lanes]item = ptr(usize(addr y[0]))
+    mut xv: [][lanes]item = source.val[0..<1]
+    mut yv: []mut [lanes]item = target.val[0..<1]
+    --  The imaginary parts' first array.
+    half := size / lanes
+    m := n / r
+    step := size / n
+    across := s / lanes
+    span := across * m
+    unchecked begin
+        --  `size` is a multiple of the stride and the stride of `lanes`,
+        --  so each part is a whole number of arrays.
+        xv = xv[0..<2 * half]
+        yv = yv[0..<2 * half]
+        if r == 4 then
+            for j in 0..<m do
+                w1 := p.turns[j * step]
+                w2 := p.turns[2 * j * step]
+                w3 := p.turns[3 * j * step]
+                for q in 0..<across do
+                    at := q + across * j
+                    base := q + across * 4 * j
+                    t0r := xv[at] + xv[at + 2 * span]
+                    t0i := xv[half + at] + xv[half + at + 2 * span]
+                    t1r := xv[at] - xv[at + 2 * span]
+                    t1i := xv[half + at] - xv[half + at + 2 * span]
+                    t2r := xv[at + span] + xv[at + 3 * span]
+                    t2i := xv[half + at + span] + xv[half + at + 3 * span]
+                    t3r := xv[half + at + span] - xv[half + at + 3 * span]
+                    t3i := -(xv[at + span] - xv[at + 3 * span])
+                    yv[base] = t0r + t2r
+                    yv[half + base] = t0i + t2i
+                    u1r := t1r + t3r
+                    u1i := t1i + t3i
+                    u2r := t0r - t2r
+                    u2i := t0i - t2i
+                    u3r := t1r - t3r
+                    u3i := t1i - t3i
+                    if j <> 0 then
+                        yv[base + across] = u1r * w1.real - u1i * w1.imaginary
+                        yv[half + base + across] = u1r * w1.imaginary + u1i * w1.real
+                        yv[base + 2 * across] = u2r * w2.real - u2i * w2.imaginary
+                        yv[half + base + 2 * across] = u2r * w2.imaginary + u2i * w2.real
+                        yv[base + 3 * across] = u3r * w3.real - u3i * w3.imaginary
+                        yv[half + base + 3 * across] = u3r * w3.imaginary + u3i * w3.real
+                    else
+                        yv[base + across] = u1r
+                        yv[half + base + across] = u1i
+                        yv[base + 2 * across] = u2r
+                        yv[half + base + 2 * across] = u2i
+                        yv[base + 3 * across] = u3r
+                        yv[half + base + 3 * across] = u3i
+                    end if
+                end for
+            end for
+        else
+            for j in 0..<m do
+                w := p.turns[j * step]
+                for q in 0..<across do
+                    at := q + across * j
+                    a0r := xv[at]
+                    a0i := xv[half + at]
+                    a1r := xv[at + span]
+                    a1i := xv[half + at + span]
+                    base := q + across * 2 * j
+                    yv[base] = a0r + a1r
+                    yv[half + base] = a0i + a1i
+                    dr := a0r - a1r
+                    di := a0i - a1i
+                    if j == 0 then
+                        yv[base + across] = dr
+                        yv[half + base + across] = di
+                    else
+                        yv[base + across] = dr * w.real - di * w.imaginary
+                        yv[half + base + across] = dr * w.imaginary + di * w.real
+                    end if
+                end for
+            end for
+        end if
+    end unchecked
+end lanes_once
+
+--  A pass of radix 4 or 2 on data taken apart, on arrays of the lanes
+--  chosen for the stride.
+apart: (item: type is math.floating, p: plan(item), x: []complex.number(item),
+        y: []mut complex.number(item), n: usize, s: usize, r: usize) -> none =
+    lanes := lanes_for(item: item, s: s)
+    if lanes == 8 then
+        lanes_once(item: item, lanes: 8, p: p, x: x, y: y, n: n, s: s, r: r)
+    elsif lanes == 4 then
+        lanes_once(item: item, lanes: 4, p: p, x: x, y: y, n: n, s: s, r: r)
+    else
+        lanes_once(item: item, lanes: 2, p: p, x: x, y: y, n: n, s: s, r: r)
+    end if
+end apart
 
 stage: (item: type is math.floating, p: plan(item), x: []complex.number(item),
         y: []mut complex.number(item), n: usize, s: usize, r: usize) -> none =

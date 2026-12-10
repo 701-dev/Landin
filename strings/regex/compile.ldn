@@ -77,13 +77,14 @@ byte_sequence: type = struct
 end byte_sequence
 
 --  What compiling needs beside the program: the tree, the direction, the
---  size limit, a scratch list of sequences and the trie's node cache.
+--  size limit, a scratch list of sequences and the trie's node cache,
+--  each slot of which is a node's instruction and one, or zero for none.
 builder: type = struct
     reverse: bool
     captures: bool
     limit: usize
     sequences: vec.list(byte_sequence)
-    cache: vec.list(u32)
+    cache: [64]u32
     pending: vec.list(edge)
 end builder
 
@@ -98,17 +99,11 @@ compile_program: (provider: type is mem.allocator, inout code: program,
                  -> none ! build_failure =
     mut c: builder = (reverse: reverse, captures: not reverse, limit: limit,
                       sequences: vec.new(item: byte_sequence),
-                      cache: vec.new(item: u32), pending: vec.new(item: edge))
+                      cache: zeroed, pending: vec.new(item: edge))
     defer vec.release(c.sequences, memory)
     defer vec.release(c.pending, memory)
-    defer vec.release(c.cache, memory)
-    try vec.reserve(c.cache, memory, cache_size)
-    for index in usize(0)..<cache_size do
-        _ = index
-        try vec.push(c.cache, memory, nothing)
-    end for
     body: fragment = try compile_node(code, memory, c, tree, tree.root)
-    done: u32 = try emit(code, memory, c, inst_match, 0, 0, 0, 0)
+    done: u32 = try emit(code, memory, c.limit, inst_match, 0, 0, 0, 0)
     patch(code, body.exit, done)
     code.start = body.start
     code.unanchored = body.start
@@ -116,15 +111,10 @@ compile_program: (provider: type is mem.allocator, inout code: program,
         --  `(?s:.)*?` before the pattern, for the DFA's unanchored search:
         --  it prefers the pattern, and steps a whole scalar at a time, so
         --  that a match begins only at a scalar's start.
-        mut any_tree: hir = new_hir()
-        defer release_hir(any_tree, memory)
-        everything: scalar_range = (low: 0, high: scalar_limit)
-        try vec.push(any_tree.ranges, memory, everything)
-        whole: hir_node = (kind: node_class, greedy: true, value: 0, child: 0,
-                           sibling: nothing, count: 1, low: 0, high: 0)
-        try vec.push(any_tree.nodes, memory, whole)
-        step: fragment = try compile_node(code, memory, c, any_tree, 0)
-        prefix: u32 = try emit(code, memory, c, inst_split, 0, 0, body.start,
+        exit: u32 = try hole(code, memory, c.limit)
+        step: fragment = (start: try compile_any(code, memory, c, exit),
+                          exit: exit)
+        prefix: u32 = try emit(code, memory, c.limit, inst_split, 0, 0, body.start,
                                step.start)
         patch(code, step.exit, prefix)
         code.unanchored = prefix
@@ -133,12 +123,62 @@ compile_program: (provider: type is mem.allocator, inout code: program,
     try drop_gotos(code, memory)
 end compile_program
 
+--  The UTF-8 sequences of every scalar but the surrogates, each its
+--  length and then its ranges' first and last bytes, four a sequence, in
+--  the order `add_sequences` gives them for 0 to 0x10ffff.
+any_counts: [9]u8 = [1, 2, 3, 3, 3, 3, 4, 4, 4]
+any_lows: [36]u8 = [0x00, 0, 0, 0, 0xc2, 0x80, 0, 0, 0xe0, 0xa0, 0x80, 0,
+                    0xe1, 0x80, 0x80, 0, 0xed, 0x80, 0x80, 0,
+                    0xee, 0x80, 0x80, 0, 0xf0, 0x90, 0x80, 0x80,
+                    0xf1, 0x80, 0x80, 0x80, 0xf4, 0x80, 0x80, 0x80]
+any_highs: [36]u8 = [0x7f, 0, 0, 0, 0xdf, 0xbf, 0, 0, 0xe0, 0xbf, 0xbf, 0,
+                     0xec, 0xbf, 0xbf, 0, 0xed, 0x9f, 0xbf, 0,
+                     0xef, 0xbf, 0xbf, 0, 0xf0, 0xbf, 0xbf, 0xbf,
+                     0xf3, 0xbf, 0xbf, 0xbf, 0xf4, 0x8f, 0xbf, 0xbf]
+
+--  The class of every scalar, `(?s:.)`, to `exit`: the trie
+--  `compile_class` builds from those sequences, its nodes asked of the
+--  cache in the order `compile_trie` asks, each sequence's from its last
+--  byte back, so that the program is the one that builds, without
+--  working the sequences out and walking them for every pattern (D5264).
+compile_any: (provider: type is mem.allocator, inout code: program,
+              memory: provider, inout c: builder, exit: u32)
+             -> (state: u32) ! build_failure =
+    base: usize = vec.length(c.pending)
+    for count, index in any_counts do
+        at: usize = index * 4
+        mut next: u32 = exit
+        mut depth: usize = usize(count)
+        while depth > 1 do
+            dec depth
+            inner: usize = vec.length(c.pending)
+            link: edge = (low: any_lows[at + depth],
+                          high: any_highs[at + depth], next: next)
+            try vec.push(c.pending, memory, link)
+            next = try cached_node(code, memory, c, inner)
+            _ = vec.pop(c.pending) else (problem)
+                _ = problem
+                fail pattern_too_large
+            end
+        end while
+        first: edge = (low: any_lows[at], high: any_highs[at], next: next)
+        try vec.push(c.pending, memory, first)
+    end for
+    state = try cached_node(code, memory, c, base)
+    while vec.length(c.pending) > base do
+        _ = vec.pop(c.pending) else (problem)
+            _ = problem
+            break
+        end
+    end while
+end compile_any
+
 --  Append an instruction and give its index.
 emit: (provider: type is mem.allocator, inout code: program,
-       memory: provider, c: builder, kind: u8, low: u8, high: u8,
+       memory: provider, limit: usize, kind: u8, low: u8, high: u8,
        next: u32, arg: u32) -> (index: u32) ! build_failure =
     count: usize = vec.length(code.insts)
-    fail pattern_too_large when count + vec.length(code.edges) >= c.limit
+    fail pattern_too_large when count + vec.length(code.edges) >= limit
     index = u32(count)
     added: inst = (kind: kind, low: low, high: high, next: next, arg: arg)
     try vec.push(code.insts, memory, added)
@@ -146,8 +186,8 @@ end emit
 
 --  A goto whose target is patched later.
 hole: (provider: type is mem.allocator, inout code: program,
-       memory: provider, c: builder) -> (index: u32) ! build_failure =
-    index = try emit(code, memory, c, inst_goto, 0, 0, nothing, 0)
+       memory: provider, limit: usize) -> (index: u32) ! build_failure =
+    index = try emit(code, memory, limit, inst_goto, 0, 0, nothing, 0)
 end hole
 
 --  Point instruction `from`'s `next` at `to`.
@@ -181,7 +221,7 @@ compile_node: (provider: type is mem.allocator, inout code: program,
     node: hir_node = node_at(tree, index)
     kind: u8 = node.kind
     if kind == node_empty then
-        exit: u32 = try hole(code, memory, c)
+        exit: u32 = try hole(code, memory, c.limit)
         piece = (start: exit, exit: exit)
     elsif kind == node_literal then
         piece = try compile_literal(code, memory, c, node.value)
@@ -191,17 +231,17 @@ compile_node: (provider: type is mem.allocator, inout code: program,
         look: u8 = if c.reverse then reversed_look(u8(node.value))
                    else u8(node.value) end if
         code.looks = code.looks | u32(1) << u32(look)
-        exit: u32 = try hole(code, memory, c)
-        start: u32 = try emit(code, memory, c, inst_look, 0, 0, exit,
+        exit: u32 = try hole(code, memory, c.limit)
+        start: u32 = try emit(code, memory, c.limit, inst_look, 0, 0, exit,
                               u32(look))
         piece = (start: start, exit: exit)
     elsif kind == node_capture then
         inner: fragment = try compile_node(code, memory, c, tree, node.child)
         if c.captures then
-            exit: u32 = try hole(code, memory, c)
-            close: u32 = try emit(code, memory, c, inst_save, 0, 0, exit,
+            exit: u32 = try hole(code, memory, c.limit)
+            close: u32 = try emit(code, memory, c.limit, inst_save, 0, 0, exit,
                                   node.value * 2 + 1)
-            open: u32 = try emit(code, memory, c, inst_save, 0, 0,
+            open: u32 = try emit(code, memory, c.limit, inst_save, 0, 0,
                                  inner.start, node.value * 2)
             patch(code, inner.exit, close)
             piece = (start: open, exit: exit)
@@ -310,7 +350,7 @@ end compile_concat
 compile_alternate: (provider: type is mem.allocator, inout code: program,
                     memory: provider, inout c: builder, tree: hir,
                     first: u32) -> (piece: fragment) ! build_failure =
-    exit: u32 = try hole(code, memory, c)
+    exit: u32 = try hole(code, memory, c.limit)
     mut previous_split: u32 = nothing
     mut start: u32 = nothing
     mut at: u32 = first
@@ -320,7 +360,7 @@ compile_alternate: (provider: type is mem.allocator, inout code: program,
         patch(code, branch.exit, exit)
         mut entry: u32 = branch.start
         if node.sibling <> nothing then
-            entry = try emit(code, memory, c, inst_split, 0, 0, branch.start,
+            entry = try emit(code, memory, c.limit, inst_split, 0, 0, branch.start,
                              nothing)
         end if
         if previous_split == nothing then
@@ -340,7 +380,7 @@ end compile_alternate
 compile_repeat: (provider: type is mem.allocator, inout code: program,
                  memory: provider, inout c: builder, tree: hir,
                  node: hir_node) -> (piece: fragment) ! build_failure =
-    exit: u32 = try hole(code, memory, c)
+    exit: u32 = try hole(code, memory, c.limit)
     piece = (start: exit, exit: exit)
     mut started: bool = false
     mut copies: u32 = node.low
@@ -358,8 +398,8 @@ compile_repeat: (provider: type is mem.allocator, inout code: program,
     end for
     if node.high == nothing then
         body: fragment = try compile_node(code, memory, c, tree, node.child)
-        tail: u32 = try hole(code, memory, c)
-        loop_split: u32 = try emit(code, memory, c, inst_split, 0, 0, nothing,
+        tail: u32 = try hole(code, memory, c.limit)
+        loop_split: u32 = try emit(code, memory, c.limit, inst_split, 0, 0, nothing,
                                    nothing)
         if node.greedy then
             patch(code, loop_split, body.start)
@@ -376,7 +416,7 @@ compile_repeat: (provider: type is mem.allocator, inout code: program,
         mut entry: u32 = if node.low == 0 then loop_split else body.start
                          end if
         if node.low == 0 and matches_empty(tree, node.child) then
-            entry = try emit(code, memory, c, inst_split, 0, 0, nothing,
+            entry = try emit(code, memory, c.limit, inst_split, 0, 0, nothing,
                              nothing)
             if node.greedy then
                 patch(code, entry, body.start)
@@ -393,14 +433,14 @@ compile_repeat: (provider: type is mem.allocator, inout code: program,
         end if
         piece.exit = tail
     elsif node.high > node.low then
-        optional_exit: u32 = try hole(code, memory, c)
+        optional_exit: u32 = try hole(code, memory, c.limit)
         mut first_split: u32 = nothing
         mut previous_exit: u32 = nothing
         for count in node.low..<node.high do
             _ = count
             body: fragment = try compile_node(code, memory, c, tree,
                                               node.child)
-            option: u32 = try emit(code, memory, c, inst_split, 0, 0,
+            option: u32 = try emit(code, memory, c.limit, inst_split, 0, 0,
                                    nothing, nothing)
             if node.greedy then
                 patch(code, option, body.start)
@@ -430,13 +470,13 @@ compile_literal: (provider: type is mem.allocator, inout code: program,
                   memory: provider, inout c: builder, scalar: u32)
                  -> (piece: fragment) ! build_failure =
     sequence: byte_sequence = encoded_sequence(scalar)
-    exit: u32 = try hole(code, memory, c)
+    exit: u32 = try hole(code, memory, c.limit)
     mut target: u32 = exit
     for step in usize(0)..<sequence.count do
         --  Built from the last byte read to the first.
         at: usize = if c.reverse then step else sequence.count - 1 - step end if
         byte: u8 = sequence.low[at]
-        target = try emit(code, memory, c, inst_range, byte, byte, target, 0)
+        target = try emit(code, memory, c.limit, inst_range, byte, byte, target, 0)
     end for
     piece = (start: target, exit: exit)
 end compile_literal
@@ -471,7 +511,7 @@ end encoded_sequence
 compile_class: (provider: type is mem.allocator, inout code: program,
                 memory: provider, inout c: builder, tree: hir,
                 node: hir_node) -> (piece: fragment) ! build_failure =
-    exit: u32 = try hole(code, memory, c)
+    exit: u32 = try hole(code, memory, c.limit)
     vec.clear(c.sequences)
     ranges: []scalar_range = vec.used(tree.ranges)
     first: usize = usize(node.child)
@@ -479,7 +519,7 @@ compile_class: (provider: type is mem.allocator, inout code: program,
         try add_sequences(c, memory, ranges[piece_index])
     end for
     if vec.length(c.sequences) == 0 then
-        never: u32 = try emit(code, memory, c, inst_fail, 0, 0, 0, 0)
+        never: u32 = try emit(code, memory, c.limit, inst_fail, 0, 0, 0, 0)
         piece = (start: never, exit: exit)
         return
     end if
@@ -631,7 +671,7 @@ compile_trie: (provider: type is mem.allocator, inout code: program,
             continue
         end if
         mut run_end: usize = at + 1
-        while run_end < to and same_range(c, run_end, head, depth) do
+        while run_end < to and same_range(c.sequences, run_end, head, depth) do
             inc run_end
         end while
         target: u32 = if head.count == depth + 1 then exit
@@ -642,40 +682,20 @@ compile_trie: (provider: type is mem.allocator, inout code: program,
         try vec.push(c.pending, memory, added)
         at = run_end
     end while
-    --  The node's edges leave the shared list before it is built: in a
-    --  buffer of the frame's when they are few, as nearly every node's
-    --  are, so that an arena is not spent on them.
-    count: usize = vec.length(c.pending) - base
-    mut few: [32]edge = zeroed
-    mut many: vec.list(edge) = vec.new(item: edge)
-    defer vec.release(many, memory)
-    for index in base..<vec.length(c.pending) do
-        item: edge = vec.get(c.pending, index) else (problem)
-            _ = problem
-            fail pattern_too_large
-        end
-        if count <= lenof few then
-            few[index - base] = item
-        else
-            try vec.push(many, memory, item)
-        end if
-    end for
+    --  The node is built from its edges where they lie, at the end of the
+    --  shared list, and they leave it afterwards.
+    state = try cached_node(code, memory, c, base)
     while vec.length(c.pending) > base do
         _ = vec.pop(c.pending) else (problem)
             _ = problem
             break
         end
     end while
-    if count <= lenof few then
-        state = try cached_node(code, memory, c, few[0..<count])
-    else
-        state = try cached_node(code, memory, c, vec.used(many))
-    end if
 end compile_trie
 
-same_range: (c: builder, index: usize, head: byte_sequence, depth: usize)
-            -> (yes: bool) =
-    other: byte_sequence = vec.get(c.sequences, index) else (problem)
+same_range: (sequences: vec.list(byte_sequence), index: usize,
+             head: byte_sequence, depth: usize) -> (yes: bool) =
+    other: byte_sequence = vec.get(sequences, index) else (problem)
         _ = problem
         yes = false
         return
@@ -688,8 +708,10 @@ end same_range
 --  edges before, or a new range instruction for one edge and a sparse one
 --  for more.
 cached_node: (provider: type is mem.allocator, inout code: program,
-              memory: provider, inout c: builder, edges: []edge)
+              memory: provider, inout c: builder, base: usize)
              -> (state: u32) ! build_failure =
+    pending: []edge = vec.used(c.pending)
+    edges: []edge = pending[base..<lenof pending]
     mut hash: u32 = 2166136261
     for item in edges do
         hash = (hash ^ u32(item.low)) *% 16777619
@@ -697,13 +719,13 @@ cached_node: (provider: type is mem.allocator, inout code: program,
         hash = (hash ^ item.next) *% 16777619
     end for
     slot: usize = usize(hash) % cache_size
-    held: u32 = vec.get(c.cache, slot) else nothing
-    if held <> nothing and node_equals(code, held, edges) then
-        state = held
+    held: u32 = c.cache[slot]
+    if held <> 0 and node_equals(code, held - 1, edges) then
+        state = held - 1
         return
     end if
     if lenof edges == 1 then
-        state = try emit(code, memory, c, inst_range, edges[0].low,
+        state = try emit(code, memory, c.limit, inst_range, edges[0].low,
                          edges[0].high, edges[0].next, 0)
     else
         first: usize = vec.length(code.edges)
@@ -711,14 +733,10 @@ cached_node: (provider: type is mem.allocator, inout code: program,
         for item in edges do
             try vec.push(code.edges, memory, item)
         end for
-        state = try emit(code, memory, c, inst_sparse, 0, 0, u32(first),
+        state = try emit(code, memory, c.limit, inst_sparse, 0, 0, u32(first),
                          u32(lenof edges))
     end if
-    entry := vec.at(c.cache, slot) else (problem)
-        _ = problem
-        return
-    end
-    entry.val = state
+    c.cache[slot] = state + 1
 end cached_node
 
 node_equals: (code: program, state: u32, edges: []edge) -> (yes: bool) =

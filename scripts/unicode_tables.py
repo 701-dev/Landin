@@ -219,10 +219,15 @@ class Database:
                     for scalar in range(first, last + 1):
                         self.flags[scalar] |= 1 << bit
         self.exclusions = set()
+        self.unsettled = {}
         for first, last, fields in records(
                 members["DerivedNormalizationProps.txt"]):
             if fields[0] == "Full_Composition_Exclusion":
                 self.exclusions.update(range(first, last + 1))
+            elif fields[0] in ("NFC_QC", "NFD_QC"):
+                #  The scalars whose quick check answers no or maybe.
+                self.unsettled.setdefault(fields[0], set()).update(
+                    range(first, last + 1))
         self.soft_dotted = []
         for first, last, fields in records(members["PropList.txt"]):
             if fields[0] == "Soft_Dotted":
@@ -532,6 +537,16 @@ class Sparse:
                 self.pool.append(len(entry))
                 self.pool.extend(entry)
             self.masks.append(mask)
+        #  For each block and each eighth of it, where the entry of the
+        #  eighth's first mapped scalar, or of the next one, begins.
+        self.steps = []
+        for number, mask in enumerate(self.masks):
+            place = self.bases[number]
+            for bit in range(64):
+                if bit % 8 == 0:
+                    self.steps.append(place)
+                if mask >> bit & 1:
+                    place += 1 + self.pool[place]
         self.blocks = Trie(numbers, width(len(self.masks)))
         if len(self.pool) > 65535:
             raise GeneratorError("a pool of %d bytes, past a u16 base"
@@ -676,6 +691,10 @@ def stage_name(name, level, top):
     return "%s_stage%d" % (name, level)
 
 
+#  The scalars the `_settled_low` bits cover: those of one and two UTF-8
+#  bytes.
+SETTLED_LOW = 0x800
+
 #  A block's value in a `_uniform` array when its keys' values differ.
 UNIFORM = 255
 
@@ -772,14 +791,21 @@ def render_trie(name, comment, trie, result, runs=False):
     return lines
 
 
-def render_sparse(name, comment, sparse):
-    """A Sparse map's arrays and its block lookup, named NAME."""
+def render_sparse(name, comment, sparse, steps=False):
+    """A Sparse map's arrays and its block lookup, named NAME, and with
+    STEPS where each eighth of each block's entries begins."""
     lines = render_trie(name + "_block", comment + "; its blocks",
                         sparse.blocks, "usize")
     lines += array(name + "_masks", "u64", sparse.masks, hexadecimal=True)
     lines += array(name + "_bases", unsigned(sparse.base_width),
                    sparse.bases)
     lines += array(name + "_pool", "u8", sparse.pool)
+    if steps:
+        lines += ["", "--  Where the entries of each eighth of each block"
+                  " begin in `%s_pool`,\n--  eight a block: the hosted"
+                  " forms' lookup walks past at most seven." % name]
+        lines += array(name + "_steps", unsigned(sparse.base_width),
+                       sparse.steps)
     return lines
 
 
@@ -881,7 +907,7 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
     canonical, compatibility = decompositions(database)
     lines += render_sparse("canonical",
                            "Each scalar's full canonical decomposition,"
-                           " Hangul's aside", Sparse(canonical))
+                           " Hangul's aside", Sparse(canonical), steps=True)
     lines += render_sparse("compatible",
                            "Each scalar's full compatibility decomposition"
                            " where it is not its\n--  canonical one",
@@ -890,7 +916,8 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
     lines += render_sparse("composite",
                            "The primary composites each first scalar"
                            " begins, as pairs of the second\n--  and the"
-                           " composite, Hangul's aside", Sparse(composed))
+                           " composite, Hangul's aside", Sparse(composed),
+                           steps=True)
     starters = [second for seconds in database.composites().values()
                 for second, _ in seconds if database.combining[second] == 0]
     lines += ["", "--  The least second of a primary composite, Hangul's aside,"
@@ -898,6 +925,30 @@ def render(database, version=VERSION, url=URL, sha256=SHA256):
               " composes with nothing before it."]
     lines += ["composite_starter_least: u32 = 0x%x"
               % min(starters, default=LIMIT)]
+    jamo = list(range(0x1161, 0x1161 + 21)) + list(range(0x11a8, 0x11a8 + 27))
+    lines += ["", "--  The greatest second of a primary composite below U+10000,"
+              " Hangul's jamo\n--  included, whose combining class is zero:"
+              " a starter of three UTF-8 bytes\n--  above it composes with"
+              " nothing before it either."]
+    lines += ["composite_starter_most_bmp: u32 = 0x%x"
+              % max(second for second in starters + jamo if second < 0x10000)]
+    lines += ["", "--  The greatest such second of all: a starter of four"
+              " UTF-8 bytes above it\n--  composes with nothing before it."]
+    lines += ["composite_starter_most: u32 = 0x%x" % max(starters + jamo)]
+    for form in ("NFC", "NFD"):
+        unsettled = database.unsettled.get(form + "_QC", set())
+        words = [0] * (SETTLED_LOW // 64)
+        for scalar in range(SETTLED_LOW):
+            if database.combining[scalar] == 0 and scalar not in unsettled:
+                words[scalar // 64] |= 1 << (scalar % 64)
+        lines += ["", "--  A bit for each scalar below U+%04X, set when its"
+                  " class is zero and\n--  %s's quick check answers yes for it:"
+                  " a run of such scalars is in %s\n--  already%s." % (
+                      SETTLED_LOW, form, form,
+                      ", but for its last, which the scalar after it can"
+                      "\n--  combine with" if form == "NFC" else "")]
+        lines += array(form.lower() + "_settled_low", "u64", words,
+                       hexadecimal=True)
 
     lines += constants("grapheme", GRAPHEME,
                        "The grapheme cluster break classes, the low four"

@@ -9140,7 +9140,7 @@ cycle moved.
 
 ### R22.100 — The library's largest costs left against its references
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 The maintainer asked on 2026-12-08 to bring the library closer to GMP,
@@ -9233,6 +9233,70 @@ Exit evidence: nine workloads, timed at the item's start on main and at its end:
   and the direct transform.
 - **The rest.** `compiler/tests/measure/library-costs.md` ranked again,
   the firmware images as above, and no other workload over its own.
+
+Done: six streams, one per module, and a seventh for what they slowed
+(D5257-D5276); every result keeps its oracle's bits or, for the beta,
+grows more accurate. Timed on a rented CCX33's EPYC Milan core at
+`x86-64-v3` and `x86-64-v1` and on the Cortex-X925, start against end on one
+machine each, the runs kept under `library-runs/2026-12-09-*` and
+`benchmarks-runs/2026-12-09-*`, with `library-costs.md` ranked again from
+them. Multiples below are v3, v1 and arm64.
+
+- **Reached.** NFC 13.3, 13.2, 12.3 to 2.19, 2.18, 2.38 times ICU's and
+  NFD 5.67, 5.23, 4.95 to 2.02, 2.01, 2.12: on hosted targets a run the
+  quick check passes is copied whole and every other scalar decomposed
+  once into a segment of 32 on the stack (D5273-D5275). The f32 transform
+  19.1, 19.0, 7.7 to 1.41, 1.73, 2.23, under the f64 transform's 1.71,
+  2.65, 2.71 (from 5.25, 5.19, 6.85): an 8-byte `complex(f32)` copied by
+  one load after two 4-byte stores stalled every copy on x86-64, and the
+  radix-4 and radix-2 passes now keep real and imaginary parts apart on
+  vector arrays, unfused (D5266). `regex-compile` 20.6, 19.9, 17.4 to
+  7.48, 7.44, 6.99 times RE2's (5.1, 5.0, 5.0 times PCRE2's with its JIT):
+  half its time was the kernel mapping 22 blocks a compile's caches took,
+  now one (D5263), and the any-scalar class, the trie's node cache and
+  literal sets pushed a byte at a time were the rest (D5264, D5265, with
+  `mem.admit_copies` and `vec.push_copies`); what is left of the heap's
+  mapping, about 40%, is R22.102's. pidigits 5.69, 6.18, 5.95 to 4.09,
+  4.09, 3.76 times C's: Algorithm D below the recursion no longer
+  normalizes, reading shifted limbs from unshifted ones, a one-limb
+  product over 64 limbs or more runs two limbs at a time on x86-64 and
+  arm64, and the hosted division subtracts its multiples with the carry
+  and borrow apart (D5269-D5271); x86-64 stays 2% over 4, the products
+  being 32-bit limbs.
+- **Reached at `x86-64-v3` and on arm64.** `special-beta-lower-f64`
+  15.5, 14.8, 12.3 to 3.79, 5.76, 3.10 times GSL's and Student's t
+  quantile 14.5, 14.0, 10.0 to 3.78, 5.43, 2.83: the continued fraction
+  evaluated from its last term back replaces DiDonato and Morris's steps
+  and BGRAT above a, b of 1 and the longer series, the power terms are
+  formed as one pair by `fma`, and the 1-less-a-tail case comes from the
+  tail's logarithm (D5260-D5262, D3575 amended); `beta_lower`'s largest
+  error fell from 14.2 to 8.9 ulp and `beta_upper`'s from 19.9 to 9.9
+  (`SR-2289`). At `x86-64-v1`, without `fma`, each pair product is
+  Dekker's split, the measured reason for 5.8 and 5.4.
+- **Not reached.** `complex-multiply-f64` 30.7, 32.0, 28.2 to 9.56, 16.8,
+  12.0 times C's: the exact errors are `fma` where the target has it, the
+  range test reads the parts' bits, and x86-64 negates a float in its
+  register (D5257-D5259, `SR-2756`). What stays is D4138's exact form, 13
+  float operations a part against C's 3 for the 1-ulp contract (D2636),
+  the range test, and the call: the benchmark passes array elements,
+  whose calls the inliner keeps; a sound rule for reading them in place
+  was written and moved the cost to an inner routine the inliner then
+  weighs before simplification, so it was not kept. `big-divide` 5.52,
+  5.58, 6.93 to 5.42, 5.40, 6.76 times GMP's: 55% of it is
+  `add_multiply_limb` and 10% the recursion's block products at 32-bit
+  limbs, which R22.101's word-wide limbs take.
+- **The rest.** Every firmware image these modules reach is within its
+  limit (`firmware_limits.py --base=ac162d547 --all`, 35,528 images) and
+  none is larger than at the start, each module's images compared with
+  the start's; a path that would grow one is hosted only by `fixed if`;
+  `big-limbs-products` records a sifive-e `none/off` limit for its added
+  records. The median operation took its start's time at every level.
+  On x86-64 a negated float kept the XMM registers
+  `geometry.inverse4`'s products needed, 1.29 times its start's time,
+  until the allocator gave one back (D5276); `distribution-normal-below-f64`
+  stays 1.09 and `locale-decimal-de` 1.06 at `x86-64-v3`, with their
+  measured causes and Q-1021's question. Two roadmap controls that
+  needed two planned items take any unfinished one.
 
 ### R22.101 — `core/big`'s limbs as wide as the target's word
 

@@ -1111,7 +1111,10 @@ module, and no `core` module is in an import cycle or reaches half of
   Karatsuba and Toom-3 by size on hosted targets and schoolbook alone on
   firmware, and division Knuth's Algorithm D, with Burnikel and Ziegler's
   recursion above 16 limbs on hosted targets, where decimal text of 20
-  limbs or more is written by halves over it (D2601, D4152, D4400); the
+  limbs or more is written by halves over it (D2601, D4152, D4400) and
+  Algorithm D shifts neither operand, a quotient of one limb taking one
+  pass (D5269); on x86-64 and arm64 a product by one limb over 64 limbs
+  or more takes two limbs at a time (D5270); the
   greatest common divisor is Lehmer's (D4151), and a power modulo an odd
   modulus of two limbs or more is taken in Montgomery's form over a
   sliding window on hosted targets (D4860); the integers add powers,
@@ -1217,7 +1220,10 @@ buffer, as `core`'s is.
   space the caller gives (D3818): Stockham's mixed-radix passes where the
   length's prime factors are at most 31 and Bluestein's method otherwise,
   from tables whose angles are reduced exactly in whole numbers, so that
-  the relative error grows with log n (D3819). Real data are transformed
+  the relative error grows with log n (D3819). On x86-64 and arm64 the
+  passes of radix 4 and 2 run on the real and imaginary parts apart, as
+  arrays of the level's vector registers, with the scalar passes' bits
+  (D5266). Real data are transformed
   into half their spectrum and back, and both kinds in two dimensions
   (D3820); the cosine transforms of types II and III are scaled as FFTW's
   (D3821); and real sequences are convolved and correlated directly or by

@@ -2786,6 +2786,15 @@ UNSTARTED = [work for work, status
              in checker.roadmap_statuses(real_roadmap()).items()
              if status == "planned"]
 PLANNED = UNSTARTED[0]
+#  Items not yet complete, planned first: a control that needs two of
+#  them must not depend on how many the roadmap plans today (starting
+#  an item left one planned, and two controls failed for it).
+UNFINISHED = UNSTARTED + [work for work, status
+                          in checker.roadmap_statuses(real_roadmap()).items()
+                          if status == "active"]
+FINISHED = [work for work, status
+            in checker.roadmap_statuses(real_roadmap()).items()
+            if status == "complete"]
 OPEN_ROW = next(name for name, text in real_rows().items()
                 if "\nstatus: open\n" in text)
 SCHEDULED_ROW, SCHEDULED = next(
@@ -3010,11 +3019,11 @@ class RoadmapStructure(unittest.TestCase):
         if early is not None:
             edit = restate(early, "planned", "active")
         else:
-            #  No planned item waits today: make the first wait on the
-            #  second, which is planned and so not complete.
-            early, waited = UNSTARTED[0], UNSTARTED[1]
+            #  No planned item waits today: make a complete item active
+            #  and wait on the first planned one, which is not complete.
+            early, waited = FINISHED[-1], UNSTARTED[0]
             edit = then(restate_depends(early, waited),
-                        restate(early, "planned", "active"))
+                        restate(early, "complete", "active"))
         said = roadmap_faults(edit)
         self.assertTrue(any("%s is active but dependency" % early in why
                             for why in said), said)
@@ -3166,7 +3175,7 @@ class RoadmapStructure(unittest.TestCase):
                             for why in said))
 
     def test_a_row_scheduled_on_an_item_that_does_not_name_it(self):
-        later = next(work for work in UNSTARTED if work != SCHEDULED)
+        later = next(work for work in UNFINISHED if work != SCHEDULED)
         said = register_faults(rows={SCHEDULED_ROW: lambda text: text.replace(
             "status: scheduled " + SCHEDULED,
             "status: scheduled %s, %s" % (SCHEDULED, later))})

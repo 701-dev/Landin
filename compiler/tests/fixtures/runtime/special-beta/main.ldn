@@ -804,13 +804,13 @@ public main: () -> (code: i32) =
     if run_32_2(cases_2, call_2, 1) <> 0 and code == 42 then
         code = 2
     end if
-    if run_64_3(cases_3, call_3, 16) <> 0 and code == 42 then
+    if run_64_3(cases_3, call_3, 8) <> 0 and code == 42 then
         code = 3
     end if
     if run_32_3(cases_4, call_4, 1) <> 0 and code == 42 then
         code = 4
     end if
-    if run_64_3(cases_5, call_5, 16) <> 0 and code == 42 then
+    if run_64_3(cases_5, call_5, 5) <> 0 and code == 42 then
         code = 5
     end if
     if run_32_3(cases_6, call_6, 1) <> 0 and code == 42 then

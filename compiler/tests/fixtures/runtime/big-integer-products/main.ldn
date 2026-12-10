@@ -5,7 +5,7 @@
 --  parameter and the results Python's integers give; an operation numbered
 --  from 0x100 writes its result over its first operand's own value.  Every
 --  record runs in an arena that starts empty, and the program exits 42
---  when every result agrees, 1 when a record does not, 2 when a drawn product or quotient does not.
+--  when every result agrees, 1 when a record does not, 2 when a drawn result does not.
 import core/arena
 import core/big
 import core/cmp
@@ -118,12 +118,16 @@ cases: [484]u32 = [
     0x00000001, 0x00000000, 0x00000000, 0x00000000, 0xfffffffe, 0xffffffff,
     0xffffffff, 0xffffffff, 0x00000000, 0x00000000]
 
-seeded: [32]u32 = [
+seeded: [56]u32 = [
     0x00000001, 0x00000bb8, 0x000000a0, 0x00000097, 0x4f717561, 0x39d3a5c9,
     0x00000000, 0x00000000, 0x00000001, 0x00000bb9, 0x00000097, 0x000000a0,
     0x0298dc2e, 0xd79e827a, 0x00000000, 0x00000000, 0x00000001, 0x00000bba,
     0x00000060, 0x00000032, 0xd15b1493, 0x0db7fc86, 0x00000000, 0x00000000,
     0x00000001, 0x00000bbb, 0x0000003c, 0x0000003c, 0x01782620, 0xae1acf9f,
+    0x00000000, 0x00000000, 0x00000001, 0x00000bbc, 0x00000040, 0x00000001,
+    0x52bd9b83, 0xb252d9f8, 0x00000000, 0x00000000, 0x00000001, 0x00000bbd,
+    0x00000001, 0x00000097, 0x9340e95b, 0xdb64fcb7, 0x00000000, 0x00000000,
+    0x00000001, 0x00000bbe, 0x00000041, 0x00000001, 0x894aff0c, 0x62bbfc60,
     0x00000000, 0x00000000]
 
 --  A signed number from `table` at `at` into `into`, `at` moved past it.

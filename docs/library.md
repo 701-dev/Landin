@@ -456,6 +456,7 @@ A growable contiguous list with explicit allocation and rollback on failed growt
 |---|---|
 | `vec.new` | Start an empty list; nothing is allocated. |
 | `vec.reserve`, `vec.push` | Grow the list, through the provider's handle. |
+| `vec.push_copies` | Append many copies of one value, making the room for all of them at once. |
 | `vec.get`, `vec.last`, `vec.pop` | Copy an item out; what it refers to is what the list held, not a view of the list. |
 | `vec.at` | Lend a writable pointer to an item. |
 | `vec.used` | Lend the initialized slice. |
@@ -1269,8 +1270,12 @@ match "ss" there. To search by full folding, fold both texts with
 | `append_nfkc(into, source)` | Append the NFKC form: compatibility decomposed and canonically composed again. It is the form to match identifiers and search terms in. |
 | `append_nfkd(into, source)` | Append the NFKD form: decomposed by the compatibility mappings too, so "ﬁ" gives "fi" and "²" gives "2". That loses formatting a reader may have meant. |
 
-The routines keep no buffer of their own. Each takes time linear in the
-text, except over a run of combining marks that is out of canonical
+The routines allocate nothing. On a hosted target, NFC and NFD copy a
+run of text that is already in the form whole, as ICU does, and put each
+base's marks in order in a buffer of 32 scalars on the stack. A longer
+run of marks, the compatibility forms, and every form on a
+microcontroller read the text in place instead. Each takes time linear in
+the text, except over a run of combining marks that is out of canonical
 order, which takes the run's length times the number of combining
 classes it holds.
 

@@ -30114,6 +30114,16 @@ and bits`; `arm64 selection/fused products and bits`; and
 `runtime/math-fma-sqrt-edges-f32`, which read every result's
 bits so.
 
+### D5259 — x86-64 negates a float in its XMM register
+
+**The tour said** nothing; [1890] gives unary minus its operand's type. x86-64 negated a float through `%rax`: a move to the general register, `btcq $63` or `xorl $2147483648` on its sign bit, and a move back, so the allocator kept every float negation's operand and result in the frame. `complex.multiply` stored and reloaded each product for the negation its fused error takes, `fma(a, b, -h)`.
+
+**Chosen:** at `size` and `speed` a float negation's result may have an XMM register, and its operand is read there; where the result has one, the negation is `xorpd` or `xorps` of D4560's sign mask into it, the operand moved there first when it lies elsewhere. A result in memory or a general register keeps the general register's form. Either flips the sign bit alone, NaN's payload kept.
+
+**The alternatives:** `vfmsub231sd` for a negated addend of a fused multiply-add, which would save the exclusive or there but no other negation; and a mask made in `%xmm0` by `pcmpeqd` and a shift, two instructions where the mask's load is one.
+
+**Pinned by** `x86 opt/fused products and bits`, whose negated addends are one exclusive or at `size` and `speed`, and D5257's fixtures.
+
 ### D1625 — x86-64 keeps floats in XMM registers at `size`
 
 **The tour said** nothing. x86-64 offered XMM8 to XMM15 at `speed` alone,
@@ -30474,6 +30484,41 @@ need a C call's argument moves made in parallel.
 
 **Pinned by** `x86 opt/floats stored from their XMM registers`, whose
 `dot4` holds eight sums, two loads and a product at once.
+
+### D5276 — An x86-64 float value gives its XMM register to one that finds none free
+
+**The tour said** nothing. The scan gave each float value the first XMM
+register free from its operation through its last use and never took one
+back, so values defined early and read late held the registers through
+everything between. D5259 let a negation's operand have one, and
+`geometry.inverse4` then put fourteen of its sixteen loaded elements,
+each read until near the end, in the registers its determinant left:
+every product and sum of its cofactors went to a frame cell and back,
+64.2 million instructions for 100,000 f32 inverses where there had been
+57.5 million.
+
+**Chosen:** at `size` and `speed`, a float value that finds no XMM
+register free takes the one the scan gave a float value still live past
+its own last use, the one read last, as linear scan spills the interval
+that ends last; that value then lives in a frame cell of its own from
+its operation on. Only a register the scan chose for the value itself
+is taken, not one a slot's span holds or one given for a slot's sake,
+and at `speed` never from a value read in a deeper loop. The f32
+inverses fell to 55.7 million instructions and the f64 from 51.4 to 42.9
+million, below the 44.7 million before D5259; no other operation of
+`library_costs.py` moved its count by as much as a thousandth at either
+x86-64 level.
+
+**The alternatives:** keeping a negation's operand in the frame, as
+before D5259, which would give back `complex.multiply`'s gain and leave
+any routine with more long-lived floats than registers as it was; and
+offering slot intervals fewer XMM registers where the scan's own values
+are many, which this routine did not need, its registers being the
+scan's.
+
+**Pinned by** `x86 opt/a long-lived float gives its register back`,
+whose sixteen elements stored no product or sum to the frame at `size`
+and `speed`.
 
 ### D3738 — An x86-64 float slot stored once holds its value's register
 
@@ -52016,6 +52061,8 @@ stands.
 
 ### D3575 — Below a = 1 the incomplete gamma and beta inverses refine the root in log x, carried in pairs
 
+**Amended by D5261.** On hosted targets the beta inverse takes the refinement where its error is the smaller, as below, from b = 1; it had taken it wherever its series was short.
+
 **The tour said** nothing; D3300 and D3303 ported Boost's inverses, whose Halley iteration on P or I leaves the forward function's rounding over a in the root where it moves as p^(1/a), some 1,000 ulp near a = 10^-3.
 
 **Chosen:** below a = 1, where the root is small enough for the series, the inverse ends with Newton's method on log P(a, e^u) - log P*, or log I_x(a, b) - log I*, in u = log x carried as a pair. log P* is a pair, p or 1 - q, held exactly; a u is an exact product; the rest of the logarithm, log Gamma(1 + a), and for the beta functions log(a B(a, b)), whose log Gamma(b + a) - log Gamma(b) is found by Gauss-Legendre quadrature of digamma, and the series' departure from e^x or (1 - x)^-b, summed as terms of the order of a, are each of the order of a, so their rounding no longer grows by 1/a. Each inverse takes the refinement where its estimated error, some 3 e^x ulp for the gamma functions and 3 (|digamma(b)| + 1) for the beta functions, is below the iteration's.
@@ -52023,6 +52070,36 @@ stands.
 **The alternatives:** Halley's iteration as it stood, whose error grows as 1/a; and evaluating P and I themselves in pairs everywhere, which would double the forward functions' cost for the inverses' sake.
 
 **Pinned by** `runtime/special-gamma`'s and `runtime/special-beta`'s inverse tables at small a, bound to 16 and 24 floats at `f64`.
+
+### D5260 — On hosted targets the incomplete beta's continued fraction is evaluated from its tail
+
+**The tour said** nothing; D3303 took Boost's `ibeta_fraction2`, evaluated forward by Lentz's method.
+
+**Chosen:** on every hosted target the continued fraction of I_x(a, b) runs forward by Lentz's method only to learn how many terms it takes, keeping the first 64, and is then evaluated from its last term back to its first, any term past the kept ones computed again, since each is a closed form in m. Its first level, b_0 + a_1 / t, takes b_0 and a_1 as pairs from x and y as pairs, and the power terms, a pair (D5262), are divided by the fraction as a pair. Forward, every term's ratio puts a rounding into the product, some 6 ulp of the fraction after a few dozen terms; from the tail each rounding is damped by the levels above it, and the fraction measured within 0.8 ulp against mpmath. Firmware keeps the forward form, which has no array of terms and no second pass: Cortex-M0 has no room for them.
+
+**The alternatives:** the whole fraction in pairs, several times the backward pass's work for a few tenths of an ulp more; Wallis's recurrence forward, its convergence judged by the determinant |a_1 ... a_m| against |A_m B_(m-1)|, which takes no division but measured 12% slower than Lentz's on the beta's measured operation; and Lentz's value wherever the fraction takes more terms than are kept, which left `beta_above(1/3, 1000, 2000)`, 66 terms, 13.6 floats out.
+
+**Pinned by** `runtime/special-beta`, whose `f64` `beta_lower` and `beta_upper` tables are bound to 8 and 5 floats, where the forward form reached 13 and 6, and `runtime/distribution-continuous-beta`'s `beta_above` at a = 1000 and b = 2000, bound to 13 floats.
+
+### D5261 — On hosted targets the continued fraction replaces DiDonato and Morris's steps and the long series, a small parameter's complement comes from its logarithm, and the inverse refines where D3575 says
+
+**The tour said** nothing; D3303 took Boost's `ibeta_imp`, DiDonato and Morris's choice of method (TOMS 708), with this module's own step that finds the smaller tail directly where min(a, b) <= 1, and D3575 its inverse's refinement.
+
+**Chosen:** on every hosted target, four departures. First, where a and b are above 1 with b below 40, b x above 0.7 and not both whole, Boost steps b down by as many as 39 pair steps (DiDonato and Morris's BUP) and finishes with BGRAT; x lies below the mean there once a and b are ordered by DiDonato and Morris's lambda, and the continued fraction (D5260) takes some ten terms instead. It was 74% of `special-beta-lower-f64`'s inputs, a and b in [0.5, 50.5]. Second, where min(a, b) <= 1, every series the module's step and Boost's choice call, and BGRAT where b <= 1 < a, is the continued fraction instead wherever x < (a + 1)/(a + b + 2): within a few dozen terms, where the series as pairs takes some 26 terms at x = 1/4 and 350 at 0.9 (Student's t at a = 1/2 took 172 on average where it was the upper tail); where b <= 1 < a that bound is below the mean and the median, so the fraction gives the smaller tail. Third, where the result is 1 less the tail I_x(a, b) of a parameter a of at most 1/8 at an x below 1/10, I can lie near x^a / (a B(a, b)), near 1, and its complement loses to the subtraction what I's rounding is against it: 12.2 ulp at a = 0.019, b = 0.34 and x = 1.5e-5. There the result is -expm1(log I), log I = a log x - log(a B(a, b)) + log1p(T) from D3575's pieces, each of the order of a, wherever |log I| is at least half the sum of its terms' magnitudes, so that its relative error stays within some 2 ulp; elsewhere the complement is small beside the terms and the other tail, found directly, serves. Fourth, the inverse takes D3575's refinement where D3575 says, its error the smaller: from b = 1 only where 3 (digamma(b) + 1) ulp is below 2/a ulp, Halley's ulp or two over a; below b = 1 always, as before. It had taken it wherever its series was short, and at a = 0.63, b = 1016 and p = 0.175 it moved a root Halley's iteration had within 3 ulp to 19. Firmware keeps Boost's choice, BUP and BGRAT, the series and the refinement wherever its series is short: Cortex-M0 has no room for the fraction's kept terms.
+
+**The alternatives:** DiDonato and Morris's BPSER and APSER for small a, which the roadmap's register proposed for this error. BPSER is the series this module had, Boost's `ibeta_series`; TOMS 708 also takes the complement above as 1 less BPSER's I, and APSER serves only a below the float epsilon, so neither removes that error, and the measured time was not in small a but in BUP and BGRAT for a and b above 1 and in the series' length. The fraction past (a + 1)/(a + b + 2) where b <= 1 < a, toward the mean: some hundreds of terms there, so BGRAT stays, 9.9 ulp at a = 70.6 and b = 0.001, unchanged. The refinement's comparison below b = 1 too, where digamma(b) is about -1/b: it overstates the refinement's error there, and the inverse's largest at a and b near 0.002 went from 470 to 860 ulp without it.
+
+**Pinned by** `runtime/special-beta`'s tables as D5260's and its `f64` inverse tables, whose largest at small a went from 11 floats to 4, `runtime/distribution-continuous-student-t`, and `runtime/measure-library-numbers` and `measure-library-methods`, whose results are unchanged.
+
+### D5262 — On hosted targets the beta's power terms are rounded once, and its Lanczos sums and pairs take fused multiply-adds
+
+**The tour said** nothing; D3303 kept the power terms' bases, exponents and Lanczos sums as pairs.
+
+**Chosen:** on every hosted target x^a y^b / B(a, b) is a pair: L(c) / (L(a) L(b)) as (T_c B_a B_b) / (B_c T_a T_b) from each Lanczos sum's numerator T and denominator B as pairs, one division of pairs where there were five, times sqrt(agh bgh / (e cgh)) as a pair, times the powers, so that the Lanczos ratio, the root and their products are rounded once, where the firmware form rounds each, its relative error up to 4.4 ulp against 3.5. Each sum's two polynomials are evaluated by Horner's rule compensated (Graillat, Langlois and Louvet, 2005), each product's and sum's rounding error carried beside it; their coefficients are positive, so the sum is as accurate as the pairs' Horner steps in about half the operations. Where the float unit fuses a multiply and an add, at `x86-64-v3`, on arm64 and on RV64, the pair product's error is `fma(a, b, -ab)`, and pair multiplication, pair division, the Lanczos sums and the series' sum take it in place, with each pair two floats of their own: the same operations in the same order, so the same bits as the forms with Dekker's product at x86-64's baseline, which 200,000 inputs of each function confirmed at both levels. Firmware keeps every form: Cortex-M0 has no room for a larger incomplete beta.
+
+**The alternatives:** the three Lanczos sums in one loop side by side, the same bits, which measured 54% slower where the backend spilled their values; and the log-gamma form of GSL's `gsl_sf_beta_inc`, whose error grows with a and b as the exponent's does.
+
+**Pinned by** `runtime/special-beta`, `runtime/special-gamma`, whose pair arithmetic it shares and whose results are unchanged, and `runtime/measure-library-numbers` and `measure-library-methods`.
 
 ### D2594 — `core/big` keeps a number in 32-bit limbs on every target, in two layers
 
@@ -52134,6 +52211,26 @@ stands.
 
 **Pinned by** `runtime/big-integer-gcd`, whose records of 13 to 17 limbs take the word passes at odd and even lengths on every hosted target, with its earlier records of three to eight, held to `scripts/big_oracle.py`'s Python integers.
 
+### D5270 — A product by one limb over 64 limbs takes two limbs at a time on x86-64 and arm64
+
+**The tour said** nothing; D2735 made `big.multiply` by an integer of one limb one pass of `limbs.multiply_limb`, and D5100 kept the limb kernels a limb at a time for the rows of 24 to 48 limbs Karatsuba's method and Montgomery's reduction leave them.
+
+**Chosen:** on hosted x86-64 and arm64, `big.multiply` of a value of 64 limbs or more by one limb takes the value two limbs at a time as one `u64` word through D5100's word product, which Lehmer's steps take too, and below 64 the limb kernel; pidigits' products are of this kind over thousands of limbs. The odd limb of an odd length is taken first, at the bottom, so that nothing but the words is live in the loop. Taken last, as D5100 first had it, it kept the slices live across the loop, x86-64 kept the running sum in the frame across the multiply's fixed registers, and pidigits ran 5.6 per cent more instructions and 9 per cent more cycles with the word path than without it. Taken first, the loop is 14 instructions a word on x86-64 against the limb kernel's 8 a limb, and on the EPYC 7302 1.94 cycles a limb against 2.47 at 1,000 limbs, 2.72 against 2.94 at 48, the same at 32 and slower below; on arm64, at 12 instructions a word, it was 22 per cent quicker than the limb kernel at 64 limbs and 30 at 1,000 on a Cortex-X925. `big-gcd` is unchanged within either host's noise, and firmware, which has no word path, keeps `big.multiply` by one limb as it was.
+
+**The alternatives:** a word path for the division's subtraction of a multiple and for `limbs.add`, which on the same host took 3.39 cycles a limb against 3.54 and 4.74 against 2.20, since x86-64's code for both is bound by its count of instructions rather than by a carry; the word path in the limb kernels themselves, which D5100 measured as a loss on the rows of products and reductions; and a threshold of 32 or 128 limbs. All were declined.
+
+**Pinned by** `runtime/big-integer-products`, whose drawn products now include 64 and 65 limbs by one and one by 151; `runtime/big-integer-in-place`, which multiplies a hundred-limb value by one limb in place; and `runtime/big-integer-gcd`'s records of 13 to 17 limbs at odd and even lengths, held to `scripts/big_oracle.py`'s Python integers.
+
+### D5271 — The hosted division takes off each multiple of the divisor with its product and its borrow carried apart
+
+**The tour said** nothing; D2601's Algorithm D subtracted each multiple of the divisor through `limbs.subtract_multiply_limb`, which carries one value from limb to limb, the product's high limb and a borrow found by a comparison.
+
+**Chosen:** on hosted targets `limbs.divide`'s Algorithm D, below the recursion's lengths and in its blocks, and the one pass of D5269 take off each multiple through a routine of their own that carries two values: the product's high limb, which goes into the next product, and the subtraction's borrow, 0 or 1, the top bit of the wrapped difference of a limb, the product's low limb and the borrow before it; what is borrowed beyond the limbs is their sum, the same limb. Each carry is two dependent steps a limb where the one carry was about five, and the low limb is taken through a `u32` rather than a mask, which x86-64 kept in the frame. On the EPYC 7302 a pass over 4,000 limbs went from 22 instructions and 7.4 cycles a limb to 15 and 3.4, and over 12 from 32 to 27 and 9 to 6 cycles; on arm64 from 17 instructions a limb to 16, and on a Cortex-X925 25 per cent quicker at 12 limbs and 52 at 1,000. `limbs.subtract_multiply_limb` itself, which firmware's Algorithm D and the hosted targets' Lehmer steps without a word path call, stays as it was.
+
+**The alternatives:** the two carries in `limbs.subtract_multiply_limb` on every target, which moved firmware images by -32 to +72 bytes, and, kept to hosted targets by `fixed if` in that file, still grew 228 firmware images by 4 to 36 bytes, since the lines it added carried the line numbers `panic.require` records past 255, which Cortex-M0 loads from a literal pool rather than takes as an immediate, so the hosted code of this decision and of D5269 and D5270 adds no line above any firmware routine and every firmware image is the size it was; one carry with the borrow taken from the difference's top bit rather than a comparison, 5.4 cycles a limb at 4,000; and leaving the kernel to the backend's selection, which D5100 bounded for the other kernels. All were declined.
+
+**Pinned by** every quotient of the `big-*` fixtures on every hosted target, `runtime/big-integer-quotients`' quotients that add the divisor back above all, held to Python's integers.
+
 ### D4152 — On firmware `core/big` multiplies by schoolbook alone and finds a gcd by division
 
 **The tour said** at [1500] that `fixed if` chooses declarations by target, as `core/mem`'s byte blocks do on firmware; D2601 kept the multiplication's thresholds on every target.
@@ -52163,6 +52260,16 @@ stands.
 **The alternatives:** Newton's iteration for a reciprocal, which needs a product of the full length per step and pays at greater lengths than the recursion here; a conversion by a scaled remainder tree, multiplying by reciprocals of the powers rather than dividing, which is faster still at great lengths but takes a reciprocal routine and its error analysis that nothing else in the module needs; and dividing by the powers through Algorithm D alone, which wrote a value of 1,000 limbs 3.5 times as fast as the passes on that host but stays quadratic. All were declined.
 
 **Pinned by** `runtime/big-limbs-products`, whose drawn quotients sit on either side of the recursion's threshold, with shapes whose quotient is many blocks or a part block and operands of all one bits, and whose drawn decimal texts of 19 to 160 limbs, all ones and powers of two among them, sit on either side of the halving's, held to Python's digits by digest and count; and `runtime/measure-library-numbers`, whose `big-decimal` text is held to its digest.
+
+### D5269 — On hosted targets Algorithm D shifts neither operand, and a quotient of one limb takes one pass
+
+**The tour said** nothing; D2601 divided by Knuth's Algorithm D, which shifts the divisor until its top bit is set, the numerator with it, and the remainder back, and D4400 kept it below Burnikel and Ziegler's lengths.
+
+**Chosen:** on hosted targets, where the divisor or the quotient is shorter than 16 limbs, `limbs.divide` shifts nothing. Each quotient limb is estimated from the top three limbs of what remains and the top two of the divisor as they would read shifted, each made from two unshifted limbs; a window and a divisor shifted alike have the quotient the unshifted ones have, so the estimate, its correction and the one possible add-back are Algorithm D's, and the divisor is taken off and added back as it is. A quotient of one limb, or of two whose top one the numerator's top limbs show by one comparison to be zero, is taken in one pass that writes the remainder from the numerator, with no copy of either operand. A profile of pidigits had found 56 per cent of it in the passes this removes, for quotients of a limb or two by divisors of thousands; with D5270 and D5271 pidigits' 10,000 digits went from 29.6 to 22.8 billion instructions at `x86-64-v3` and from 33.9 to 22.8 at `x86-64-v1`, and the Benchmarks Game script took them from 5.27 to 3.50 times C's time over GMP on an EPYC 7302 shared with other work, and from 5.95 to 3.75 on an arm64 workstation's Cortex-X925. The recursion still shifts, since its blocks divide by the divisor's top limbs, and firmware keeps Algorithm D as it was (D4152).
+
+**The alternatives:** an unshifted Algorithm D that copies the numerator in and the remainder out, R16's measured form of 5 December, which left two passes a division; GMP's precomputed reciprocal of the divisor's top limbs in place of the machine's division, which is one division a quotient limb here and no measurable part of a quotient of a limb or two; and the shift on firmware too, where D4152 keeps every image as it was. All were declined.
+
+**Pinned by** `runtime/big-limbs-products`, whose drawn quotients now include 300 by 300, 161 by 160, 17 by 16, 320 by 15 and 100 by 2 limbs, quotients of one and two limbs among them with a top limb zero and not, and eleven shapes drawn again with the divisor's top limb cut to three bits, a shift of 29 to 31; and `runtime/big-integer-quotients`, whose seven quotients Algorithm D estimates one too large, of one limb, of two whose top is zero and at lower limbs of longer ones, with a shift and without, found by a search over limbs near 0, 2^31 and 2^32, each with both roundings; all held to Python's integers.
 
 ### D4860 — On hosted targets `core/big` takes a power modulo an odd modulus by Montgomery's reduction and a sliding window
 
@@ -52223,6 +52330,36 @@ stands.
 **The alternatives:** a run of ASCII bytes appended whole, which took NFC a further 7% lower but linked the builder's text append into every image that normalizes, about 1.3 KB on Cortex-M0, past the 32 KiB reference for `runtime/unicode-normalization-canonical`; each first scalar's composition pairs ordered by their second, so a lookup could stop early, 1.3% for a reordered table; and a segment decomposed into the caller's builder and reordered and composed there, as ICU does, which the builder's interface does not allow outside `core/text` and which a bounded buffer would cap at the stream-safe format's 30 marks. All were declined.
 
 **Pinned by** `runtime/unicode-normalization-canonical`, `-compatible` and `-sequences`, whose digests are those of Unicode's normalization test file, `runtime/unicode-text-contracts`'s long run of marks out of order, the caseless fixtures that read the same reader, and `runtime/measure-library-text`'s checksums of the two forms.
+
+### D5273 — On a hosted target NFC and NFD copy a run already in the form whole and order a segment's marks in a buffer of their own
+
+**The tour said** nothing; D2620 has the normalizer hold no buffer, D5194 declined a segment ordered and composed in a buffer, and Cortex-M0 holds the canonical forms at `size/auto` within 1.8 KB of its 32 KiB.
+
+**Chosen:** on a hosted target `append_nfc` and `append_nfd` work as ICU's normalizer does. A run of scalars whose combining class is zero and for which the form's quick check, NFC_QC or NFD_QC, answers yes is copied to the builder whole; in NFC the run's last scalar is held back, since the scalar after it may combine with it. Every other scalar is decomposed once, from the table entry or Hangul's arithmetic, into a segment on the stack: a starter and the marks after it, each mark put in its place by insertion, which is stable. NFC composes the segment by D117's rule before writing it, and tries a starter that could be a composite's second, a Hangul vowel or trailing consonant among them, against the segment's starter when no mark was left. A firmware target keeps D5194's reader for every scalar, with `fixed if compiler.os` choosing between the two, so a firmware image links neither the segment nor the tables only it reads. NFKC and NFKD keep the reader everywhere. Every form's output is what it was. On x86-64 the library-text workload's 1 MiB of mixed scripts took 0.76 G instructions to NFC and 0.42 G to NFD, and takes 0.15 G and 0.19 G, at `x86-64-v3` and `-v1` alike; ICU's `normalizeUTF8` takes 0.07 G and 0.11 G for the same text. On a Cortex-X925 core `unicode-nfc` went from 45.6 ms to 8.8 ms, 12.2 to 2.4 times ICU's, and `unicode-nfd` from 22.8 ms to 9.7 ms, 5.0 to 2.1 times. No other operation of the text part moved by more than 0.01% in instructions.
+
+**The alternatives:** the quick check alone, in front of D5194's reader, which took NFC to 0.35 G but NFD only to 0.37 G, since most of what NFD writes is decomposed and every part was still looked up again for each question the reader asked; the segment decomposed into the caller's builder and reordered there, which D5194 declined because the builder's interface allows it only inside `core/text`; and the same path on firmware, which the segment and its tables would put past Cortex-M0's 32 KiB for `runtime/unicode-normalization-canonical`. All were declined.
+
+**Pinned by** `runtime/unicode-normalization-canonical`, `-compatible` and `-sequences`, whose digests are those of Unicode's normalization test file, `runtime/unicode-text-contracts`, and `runtime/measure-library-text`'s checksums of the two forms.
+
+### D5274 — The hosted segment holds 32 scalars, and the reader takes over a run of marks longer than that
+
+**The tour said** nothing; D5194 declined a bounded buffer because it would cap a run at the stream-safe format's 30 marks, and UAX #15 bounds no run.
+
+**Chosen:** D5273's segment holds a starter and 31 marks, a little over a stream-safe text's 30, in arrays of 32 values and 32 classes on the stack. A mark that finds it full ends the segment without writing it: the reader starts at the place the segment's first scalar came from, as D5194 reads it, writes up to the next starter that begins a source scalar, and the segment takes over from there. So no run is capped, and a run of any length costs what D5194's reader costs it. With the segment cut to one scalar and to two, which sends nearly every mark to the reader, the normalization fixtures and the library-text checksums were unchanged.
+
+**The alternatives:** a segment as long as the text, which needs an allocator the routines do not take (D2616); refusing a run longer than the segment, which UAX #15 does not allow; and a larger segment, which costs every call its stack for runs no real text holds. All were declined.
+
+**Pinned by** `runtime/unicode-text-contracts`, whose forty marks out of order, after a base and with none before them, are longer than the segment, and the normalization fixtures.
+
+### D5275 — The hosted forms read quick-check bits, a lookup's eighth-block steps and the last composite seconds from the generated tables
+
+**The tour said** nothing; `scripts/unicode_tables.py` writes every table strings/unicode reads from the pinned database.
+
+**Chosen:** the generator writes, from DerivedNormalizationProps, a bit for each scalar below U+0800 per form, `nfc_settled_low` and `nfd_settled_low`, set when the scalar's class is zero and the quick check answers yes, so a scalar of two bytes costs one load; `composite_starter_most_bmp` and `composite_starter_most`, the greatest combining-class-0 composite seconds below U+10000 and of all, Hangul's jamo included (U+1B35 and U+16D67 in Unicode 18.0), so that above them a starter with no decomposition is settled without a table; and, for the canonical decomposition and composite maps, `_steps`, where each eighth of each 64-scalar block's entries begins, so the hosted lookup walks past at most seven entries where `entry_of` walks past up to 63. Only the hosted path reads them, so no firmware image holds them; they add 2,832 bytes to a hosted image that normalizes.
+
+**The alternatives:** a quick-check trie over every scalar, as ICU has, which the workload's scripts do not need below U+0800 and three-byte scalars answer from the tables already read; an offset for every scalar below U+0800 in each map, 8 KiB where the steps take 2.3; and the composite pairs scanned by `composite_of`'s decoding, which spent a third of NFC's instructions. All were declined.
+
+**Pinned by** `python3 scripts/unicode_tables.py --check`, which `script_tests.py`'s `test_unicode_tables` runs, and the normalization fixtures, which hold every scalar of the database.
 
 ### D2618 — Segmentation steps from a boundary to the next, and its walks conform to `iter.iterable`
 
@@ -52725,6 +52862,36 @@ each atom's doc comment begins with its phrase. What follows is history.
 **The alternatives:** clearing the caches at compile but faster, which still costs a compile the whole cache whatever the searches use; growing the caches during a search, which needs the allocator at every call (D2677); and sizing them to the pattern alone, which they already are, at most 16n + 64 states. All were declined.
 
 **Pinned by** `runtime/regex-engines-agree`, whose small caches are cleared mid-search, and `runtime/regex-linear-time`, which holds each search's work linear, and both firmware fixtures, which search from an arena with no allocator.
+
+### D5263 — A pattern's two lazy DFA caches are one block, their classes on its first page
+
+**The tour said** nothing; D4148 has `compile` reserve each cache's table, states, list pool, hash, working sets and stack, each list a block of its own.
+
+**Chosen:** `compile` works out both caches' sizes first, the backward program compiled only when the forward cache is usable, as before, and takes one block for both. The forward cache holds the block and gives it back; the backward cache is a part of it. The two caches' byte classes, the only part `compile` writes, come first, so that the block's other pages stay untouched until a search uses them. Each list is still a storage over its part of the block, at the size D4148 reserved, so the memory a pattern holds and what a search does are what they were. Measured with `perf` over the library measurement's `regex-compile`, a hosted heap made every one of a cache's ten lists past its largest class a mapping of its own, mapped, faulted on and unmapped each time a pattern was compiled, and the kernel's share of the workload was half its time; one block a pattern leaves one mapping where there were five or six, and one or two page faults where there were six.
+
+**The alternatives:** one block a cache, which still maps twice a pattern and faults on both; keeping a hosted heap's freed mappings for the next large block, as glibc's allocator does, which is `hosted/heap`'s choice and would help every program that allocates large blocks repeatedly, not this module's; and laying the caches out at the first search, which D2677 and D4148 decline because a search has no allocator.
+
+**Pinned by** `runtime/regex-engines-agree`, whose small caches are cleared mid-search, `runtime/regex-linear-time` and the Rust suite of `runtime/regex-rust-suite`, which run both caches, and the firmware fixtures, which compile from an arena.
+
+### D5264 — `(?s:.)*?`'s class is compiled from a table of its sequences, and the trie's node cache is an array
+
+**The tour said** nothing; every pattern's forward program begins with `(?s:.)*?` for the unanchored search, and `compile_program` built its class from the range of every scalar, as any class is built.
+
+**Chosen:** the class of every scalar but the surrogates is the same nine UTF-8 sequences in every pattern, so `compile_any` reads them from a table and asks the trie's node cache for the same nodes, with the same edges, in the order `compile_trie` asks, from each sequence's last byte back. The program is therefore the one the general path builds, node for node, a collision in the cache included. The cache is a fixed array of 64 slots in the builder, each a node's instruction and one or zero for none, rather than a list allocated and filled with 64 pushes for each program, and `emit` takes the builder's size limit rather than the builder. Measured with Callgrind, the prefix's class was 30,000 instructions of every compile, a fifth of `[0-9]+`'s.
+
+**The alternatives:** copying a fragment built once, which would share nodes differently where the cache collides and change `program_size`; keeping the fragment between patterns, which needs storage no compile owns; and dropping the prefix for the unanchored search, which the lazy DFA's leftmost-first search relies on.
+
+**Pinned by** `runtime/regex-rust-suite` and `runtime/regex-engines-agree`, whose matches go through the prefix, and `runtime/regex-linear-time`, whose work bound reads `program_size`.
+
+### D5265 — `compile` takes its working lists in few steps, and the Pike VM's lists are laid out by its first search
+
+**The tour said** nothing; D2677 has `compile` allocate everything a search uses, and a list grew only a `push` at a time.
+
+**Chosen:** `core/mem` gains `admit_copies`, which appends a number of copies of a value to a storage in one pass, and `core/vec` gains `push_copies`, which makes the room for them first; the one-pass table and the lists `compile` sizes take their blank slots through them. The literal extractor reserves each set it builds before filling it, and a set built from another takes its lists over rather than copying them. An alternation whose set of branch literals is already full stops before working out the next branch, whose literals could only overflow it or be empty, either of which gives the answer it gives now. The one-pass table grows by half again when a state needs a row, rather than by the row. The Pike VM's thread lists and stack are reserved by `compile`, as D4148 reserves the lazy DFA's, and laid out by the first search the Pike VM makes, so that a pattern whose searches the other engines answer never fills them; the capture slots other engines write stay filled at `compile`. A search still allocates nothing. A `push` cost about a hundred and fifty instructions, so filling a list a slot at a time was about a quarter of a compile.
+
+**The alternatives:** each module writing its own loop of `admit`, about half a `push`'s cost and every module's code; a list of bytes viewed as other items, which the language does not let a list's storage be; and building the one-pass table at its first search, which D4148 declined because its size is known only by building it.
+
+**Pinned by** `runtime/core-mem-initialized-prefix`, which appends copies past and up to a storage's spare slots and to a list, `runtime/regex-prefilter-watch`, whose prefilter is the literal set, `runtime/regex-api`, which searches with each engine and the Pike VM alone, and `runtime/library-shared-regex`, whose `smallest()` pattern is searched by the Pike VM from an arena.
 
 ### D2694 — `core/dense` is a vector and a matrix view over the caller's storage, generic over `math.floating`
 
@@ -53411,6 +53578,8 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 ### D4138 — `core/complex`'s `multiply` tests its operands' range once and forms each part in Kahan's form from exact product errors, without an fma call
 
+**Partly superseded.** Its form of each part stands, and the operands its one test accepts. Where the float unit has the fused multiply-add, the exact errors are that instruction's (D5257), and on the 64-bit targets the test reads the operands' bits (D5258); what follows is history.
+
 **The tour said** nothing; D2636 stated `multiply` within 1.0 unit in each part, and the library's measurement (D4057) put it at 723 times C's `double complex *` on x86-64 and 102 on arm64, from four `math.fma` calls a product, software on x86-64's default level, and a range check of each operand through `math.scale` and `greatest_exponent`.
 
 **Chosen:** one test of the four parts, each zero or with its square within [2^-496, 2^496] at f64 and [2^-62, 2^62] at f32, bounds formed from constants an f32 holds, chooses the common case; Annex G's recovery and the scaled path of D2636 lie beyond it. Each part `a·b - c·d` is Kahan's, `(a·b - k) - m` with the first difference fused, for the rounded products h and k and their exact errors l and m, but the fused difference is formed without an fma: h - k is rounded to s and its own error found exactly by Knuth's sum, and that error and l are added to s. Where the part may cancel, h and k have one sign within a factor of 2, h - k is exact and the value is Kahan's own; elsewhere the added terms lie far below s's last place. An exact error is Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, where `math.fma` is software or an out-of-line call and the dozen operations of the float unit inline are cheaper, and `math.fma` on firmware; both give the same value, so a result has the same bits on every target, as D2634 promises, and a build at x86-64-v3 prints the same as one at the default level. The scaled path sums its significands the same way, the smaller term's scaling stopped at 2^-(2p + 2) for precision p, below which only its sign moves the sum's rounding, so that its products' errors are exact too. A million random inputs per width give 0.9995 units at f64 and at f32.
@@ -53428,6 +53597,26 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 **The alternatives:** Smith's quotient, `(a + b·r)/(c + d·r)` with `r = d/c`, and Baudin and Smith's scaled form of it, which round `r` before a sum that can cancel and so have no bound in units of a part that cancels; C's `__divdc3` is a form of Smith's. Each would save two multiplications, which are cheap beside the exact errors that keep each part's bound.
 
 **Pinned by** `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bound stays 4 units, `runtime/measure-library-numbers`, and compiler/tests/math/README.md's measurements.
+
+### D5257 — `core/complex`'s exact product errors are the fused multiply-add's where the float unit has it
+
+**The tour said** nothing; D4138 formed each exact product error by Dekker's product of Veltkamp's halves on x86-64, arm64 and RV64, since `math.fma` was then software at x86-64's default level and a call elsewhere. D5140 made `compiler.fused_multiply_add` the float unit's instruction at `x86-64-v3`, on arm64 and RV64, and `x86-64-v3` is now the default level; the library's measurement put `complex-multiply-f64` at 31.9 times C's `double complex *` on x86-64 and 28.6 on arm64.
+
+**Chosen:** where the float unit has the fused multiply-add at both widths, from `x86-64-v3` and on arm64 and RV64, each exact error is `compiler.fused_multiply_add(a, b, -h)`, one instruction. x86-64 below `x86-64-v3` keeps Dekker's product, its splitting constant written as a float literal so that no integer is converted at each call, and firmware keeps `math.fma`. An exact error is one value however it is formed, so every result keeps its bits on every target and level. On the 64-bit targets `multiply` and `divide` keep only their common case, the range test and the two parts, and hand the rest to `multiply_beyond` and `divide_beyond`, so that the inliner copies the test into them; firmware, which copies nothing, keeps one routine each, as before; at `x86-64-v3` the measuring program's loop of products fell from 240 instructions a product to 179 and of quotients from 308 to 197, and at `x86-64-v1` from 318 to 276 and 473 to 290, with D5258 and D5259.
+
+**The alternatives:** Kahan's own form, `fma(a, b, -k) - m`, one product and two operations fewer a part, which rounds `a·b - k` once where D4138's form sums its parts, and so need not give the bits every other target keeps; `math.fma`, which reaches the same instruction through one more routine and its weight; the fused instruction at `x86-64-v1`, which that level lacks; and the split on every target, which grew each firmware image reaching `multiply` or `divide` by 48 to 292 bytes and put `runtime/complex-divide-f32` at `none/off` 132 bytes past Cortex-M0's 32 KiB.
+
+**Pinned by** `runtime/complex-multiply-f64`, `runtime/complex-multiply-f32`, `runtime/complex-divide-f64` and `runtime/complex-divide-f32`, whose bounds against MPC stay 1 and 4 units, and `runtime/measure-library-numbers`, whose results are unchanged. Two million random products and quotients at each width, a third of them nearly cancelling, and every combination of four parts from eighteen values at and beside the range test's bounds, the zeros, a subnormal, the infinities and a NaN, gave the same bits at `x86-64-v1` and `x86-64-v3` before and after.
+
+### D5258 — `core/complex`'s range test reads its operands' bits on the 64-bit targets
+
+**The tour said** nothing; D4138's one test squared each part, compared the square with bounds multiplied out at each call, and found a zero as the one number equal to its negation: at `x86-64-v3` a dozen comparisons, each a flag set, stored and tested, and the bounds formed through the stack.
+
+**Chosen:** on x86-64, arm64 and RV64 a part's bits without its sign, read as an unsigned integer below 2^63, order as the magnitudes order, so the part is zero or within [2^-q, 2^q] exactly when those bits are zero or within the bounds' bits: q is 248 at f64 and 31 at f32, as before. `outside` gives a word whose top bit is set exactly where its part lies outside, `(high -% bits) | ((bits -% low) & (0 -% bits))`, since a wrapping difference of two numbers below 2^63 is negative exactly where the second is larger and `0 -% bits` exactly where the bits are not zero, and one test of the four words or'd together decides. The test accepts exactly the operands the squares accepted, since a square rounds past its bound exactly when its operand lies outside, with no float comparison, branch or formed constant. Firmware keeps the squares, so its images do not change.
+
+**The alternatives:** the largest and smallest key of the four by selections, which the inliner left a call at its weight; constants written as float literals for the squares, which left the comparisons; and a sum of the squares tested once, which accepts fewer operands and so sends some to the scaled path, whose bits may differ.
+
+**Pinned by** D5257's fixtures and measurement, whose combinations put parts at, just inside and just outside each bound at both widths.
 
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
@@ -53448,6 +53637,22 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 **The alternatives:** radix 2 alone with Bluestein for every other length, which costs a factor of six or more for lengths such as 360 or 1000; a recursive decimation, which needs a bit-reversal or a second buffer anyway; Rader's algorithm for prime lengths, which still needs an arbitrary-length convolution; and tables from `math.cos` and `math.sin` of a rounded angle, whose image does not fit firmware.
 
 **Pinned by** `runtime/fourier-complex-f64` and `-f32`, which try every length from 1 to 36 and others to 128, four of them Bluestein's, and `runtime/fourier-real-f64` and `-f32`, to 256, against a direct transform summed to twice f64's precision, within 1.5 units times log2 n.
+
+### D5266 — The passes of radix 4 and 2 run on the data taken apart, as arrays of the level's lanes, with the scalar passes' bits
+
+**From** the library's measured costs: `fourier-forward-f32` was 20.7 times FFTW's on an EPYC 7302 core at `x86-64-v3` where the `f64` transform was 6.9, and 7.8 against 6.9 on the arm64 workstation's Cortex-X925; the maintainer set on 2026-12-08 the `f32` transform's multiple at most the `f64` one's, and answered on 2026-12-07 that a kernel on arrays may fuse on every target alike, and otherwise keeps the scalar form's bits.
+
+**The tour said** nothing; D3819 chose Stockham's passes, each butterfly built of `complex.number` values.
+
+**Measured apart:** 94 per cent of the `f32` transform's time was in `stage`, and the most of it on the moves that copy a complex value just built: `x86-64`'s backend copies an 8-byte struct as one 8-byte integer load and store, and a load of 8 bytes cannot be served from the two 4-byte float stores that wrote its parts a few instructions before, so each copy waits for them to reach the cache. The `f32` transform retired 11 per cent fewer instructions than the `f64` one and took 1.8 times its cycles. A 16-byte `f64` value is copied as two 8-byte moves, each matching one store. Writing the parts separately in `stage` does not avoid it, since an inlined call copies its struct arguments the same way.
+
+**Chosen:** on x86-64 and arm64, where refine holds an array in a vector register, and while `mem.library_kernels` is true, the leading passes of radix 4 and 2 run on the data taken apart, the real parts and then the imaginary ones in the same storage, whenever the last of them has a stride the lanes divide. The first pass, at stride 1, reads the complex values and writes their butterflies' parts apart; each later pass reads and writes `[lanes]item` arrays through a view of the storage, `lanes` the most elements a register holds that divides the stride and fills 16 bytes or more: `[8]f32` and `[4]f64` at `x86-64-v3`, `[4]f32` from a stride of 4, and `[4]f32` and `[2]f64` at x86-64's baseline and on arm64. The arrays are the q of one butterfly side by side, and a twiddle is one value for them all, so every operation is lanewise, with no lane moved across, and is the scalar pass's own: `plus`, `minus` and `times` written out part by part in their order, `(a1 - a3)·(-i)` as its negation, and the butterfly at p = 0 left unmultiplied as the scalar one is. The parts are then put back together. Where the last pass leaves them in `data`, they are first copied whole into `work`, so the result lands in `data` with no element-wise copy. Each value is the scalar passes' to the bit, signed zeros included. The other passes keep `stage`, and so do the other targets and a build with `library_kernels` false, the choice being made by `fixed if`, so that their images hold none of the passes on arrays: a test at run time left the Cortex-M7 lane's float transforms 2.4 times their size. The butterflies are written out in each pass, since `Landin.IR.Inlining` leaves a routine of one butterfly a call and a call keeps no array in a register.
+
+Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, on an EPYC 7302 core shared with other work: `fourier-forward-f32` took 0.995 ms against 12.70 ms before at `x86-64-v3`, 1.61 times FFTW's where it was 20.7, and 1.24 ms against 13.49 ms at the baseline, 1.98 times where it was 20.9; `fourier-forward-f64` 1.64 ms against 6.88 ms, 1.98 times where it was 6.9, and 2.47 ms against 7.06 ms, 3.00 where it was 7.1; `fourier-real-f64` 2.54 ms against 8.27 ms and 2.96 ms against 8.59 ms; `fourier-prepare-f64`, which reaches no pass for its length, 42,896,722 instructions a call before and after. On the Cortex-X925, core 9: `f32` 0.543 ms against 1.88 ms, 2.2 times FFTW's where it was 7.8; `f64` 0.877 ms against 2.23 ms, 2.7 where it was 6.9; real 1.27 ms against 2.61 ms; prepare 2.40 ms either way. At `none` and `size` the transforms retire 40 to 80 per cent fewer instructions than before.
+
+**The alternatives:** the arrays holding complex values as they lie, real and imaginary parts alternating, which needs each pair's parts exchanged for a product, an exchange refine gives only as each lane extracted and replaced; two passes of radix 4 run as one, each block sixteen values in registers, which halves the passes over memory, but measured slower than two single passes on arrays, 5.4 against 3.4 million cycles for the `f32` transform at `x86-64-v3`, and slower in single parts for the first pass, its 32 values spilled; the first pass on arrays too, across p rather than q, whose values go to every fourth place and would be stored a lane at a time; the copy fixed in the backend, every small struct copied in moves no wider than its alignment, which would serve every `f32` complex value in the library but changes every hosted image and is the backend's to decide; and the passes fused, which the maintainer's answer allows on arrays but which changes the bits on every target.
+
+**Pinned by** `runtime/fourier-vector-passes`, which holds the bits of `forward` and `inverse` at every length from 1 to 72 and at 96 to 4096, and of `forward_real` and `inverse_real` at 1 to 40, 64, 256 and 1024, at both widths and of drawn data and signed zeros, to one record made by the scalar passes before this change, at `x86-64-v3` and the baseline, on every hosted target, and with `library_kernels` false (`fixture execution/the library's kernels can be switched off`); and `runtime/fourier-complex-f64` and `-f32`, `fourier-real-*`, `fourier-cosine-*` and `fourier-convolution` against their direct transforms.
 
 ### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
 

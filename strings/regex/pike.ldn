@@ -15,9 +15,9 @@ unset: usize = 0xffff_ffff
 --  The threads at one position: a sparse set of instructions, in the
 --  order they were reached, and the capture slots of each.
 thread_list: type = struct
-    dense: vec.list(u32)
-    sparse: vec.list(u32)
-    slots: vec.list(usize)
+    dense: mem.storage(u32)
+    sparse: mem.storage(u32)
+    slots: mem.storage(usize)
 end thread_list
 
 explore_frame: u8 = 0
@@ -30,77 +30,95 @@ frame: type = struct
     value: usize
 end frame
 
---  The Pike VM's storage for one program, sized when it is compiled, so
---  that a search allocates nothing.
+--  The Pike VM's storage for one program, reserved when it is compiled,
+--  so that a search allocates nothing.  The thread lists and the stack
+--  are laid out by the first search the Pike VM makes (`ready`), as the
+--  lazy DFA's lists are, so that a pattern whose searches the other
+--  engines answer never pays for them (D5265).
 pike_cache: type = struct
     current: thread_list
     following: thread_list
-    stack: vec.list(frame)
+    stack: mem.storage(frame)
     scratch: vec.list(usize)
     found: vec.list(usize)
     slot_count: usize
     work: u64
+    ready: bool
 end pike_cache
 
 new_thread_list: () -> (result: thread_list) =
-    result = (dense: vec.new(item: u32), sparse: vec.new(item: u32),
-              slots: vec.new(item: usize))
+    result = (dense: mem.empty_storage(item: u32),
+              sparse: mem.empty_storage(item: u32),
+              slots: mem.empty_storage(item: usize))
 end new_thread_list
 
 new_pike_cache: () -> (result: pike_cache) =
     result = (current: new_thread_list(), following: new_thread_list(),
-              stack: vec.new(item: frame), scratch: vec.new(item: usize),
-              found: vec.new(item: usize), slot_count: 0, work: 0)
+              stack: mem.empty_storage(item: frame),
+              scratch: vec.new(item: usize), found: vec.new(item: usize),
+              slot_count: 0, work: 0, ready: false)
 end new_pike_cache
 
 release_thread_list: (provider: type is mem.allocator,
                       inout list: thread_list, memory: provider) -> none =
-    vec.release(list.dense, memory)
-    vec.release(list.sparse, memory)
-    vec.release(list.slots, memory)
+    mem.release_storage(list.dense, memory)
+    mem.release_storage(list.sparse, memory)
+    mem.release_storage(list.slots, memory)
 end release_thread_list
 
 release_pike_cache: (provider: type is mem.allocator,
                      inout cache: pike_cache, memory: provider) -> none =
     release_thread_list(cache.current, memory)
     release_thread_list(cache.following, memory)
-    vec.release(cache.stack, memory)
+    mem.release_storage(cache.stack, memory)
     vec.release(cache.scratch, memory)
     vec.release(cache.found, memory)
+    cache.ready = false
 end release_pike_cache
 
---  Push `value` `count` times.
-fill: (item: type, provider: type is mem.allocator,
-       inout list: vec.list(item), memory: provider, count: usize,
-       value: item) -> none ! mem.out_of_memory =
-    try vec.reserve(list, memory, vec.length(list) + count)
-    for index in usize(0)..<count do
-        _ = index
-        try vec.push(list, memory, value)
-    end for
-end fill
+--  Append `value` to `store` until it is full: what it reserved is there.
+admit_full: (item: type, inout store: mem.storage(item), value: item)
+            -> none =
+    while mem.length(store) < mem.capacity(store) do
+        _ = mem.admit(store, value) else 0
+    end while
+end admit_full
 
-size_thread_list: (provider: type is mem.allocator, inout list: thread_list,
-                   memory: provider, states: usize, slot_count: usize)
-                  -> none ! mem.out_of_memory =
-    try fill(list.dense, memory, states, u32(0))
-    try fill(list.sparse, memory, states, u32(0))
-    try fill(list.slots, memory, states * slot_count, unset)
-end size_thread_list
+reserve_thread_list: (provider: type is mem.allocator,
+                      inout list: thread_list, memory: provider,
+                      states: usize, slot_count: usize)
+                     -> none ! mem.out_of_memory =
+    try mem.reserve_storage(list.dense, memory, states)
+    try mem.reserve_storage(list.sparse, memory, states)
+    try mem.reserve_storage(list.slots, memory, states * slot_count)
+end reserve_thread_list
 
 --  Size the cache for a program of `states` instructions and searches
 --  that keep `slot_count` slots.
 size_pike_cache: (provider: type is mem.allocator, inout cache: pike_cache,
                   memory: provider, states: usize, slot_count: usize)
                  -> none ! mem.out_of_memory =
-    try size_thread_list(cache.current, memory, states, slot_count)
-    try size_thread_list(cache.following, memory, states, slot_count)
-    blank: frame = (kind: explore_frame, id: 0, slot: 0, value: 0)
-    try fill(cache.stack, memory, 2 * states + 2, blank)
-    try fill(cache.scratch, memory, slot_count, unset)
-    try fill(cache.found, memory, slot_count, unset)
+    try reserve_thread_list(cache.current, memory, states, slot_count)
+    try reserve_thread_list(cache.following, memory, states, slot_count)
+    try mem.reserve_storage(cache.stack, memory, 2 * states + 2)
+    try vec.push_copies(cache.scratch, memory, slot_count, unset)
+    try vec.push_copies(cache.found, memory, slot_count, unset)
     cache.slot_count = slot_count
+    cache.ready = false
 end size_pike_cache
+
+--  Lay out what `size_pike_cache` reserved, on the first search.
+prepare_pike: (inout cache: pike_cache) -> none =
+    admit_full(cache.current.dense, u32(0))
+    admit_full(cache.current.sparse, u32(0))
+    admit_full(cache.current.slots, unset)
+    admit_full(cache.following.dense, u32(0))
+    admit_full(cache.following.sparse, u32(0))
+    admit_full(cache.following.slots, unset)
+    blank: frame = (kind: explore_frame, id: 0, slot: 0, value: 0)
+    admit_full(cache.stack, blank)
+    cache.ready = true
+end prepare_pike
 
 --  The working views of one thread list: its sparse set and its slots,
 --  and how many instructions it holds.
@@ -121,19 +139,20 @@ pike_search: (inout cache: pike_cache, code: program, source: unicode_source,
               bytes: []u8, origin: usize, stop: usize, anchored: bool,
               earliest: bool, wanted: usize) -> (matched: bool) =
     matched = false
+    if not cache.ready then prepare_pike(cache) end if
     insts: []inst = vec.used(code.insts)
     edges: []edge = vec.used(code.edges)
     stride: usize = cache.slot_count
     width: usize = if wanted < stride then wanted else stride end if
     found: []mut usize = vec.used(cache.found)
-    stack: []mut frame = vec.used(cache.stack)
+    stack: []mut frame = mem.used(cache.stack)
     scratch: []mut usize = vec.used(cache.scratch)
-    mut now: thread_views = (dense: vec.used(cache.current.dense),
-                             sparse: vec.used(cache.current.sparse),
-                             slots: vec.used(cache.current.slots), count: 0)
-    mut later: thread_views = (dense: vec.used(cache.following.dense),
-                               sparse: vec.used(cache.following.sparse),
-                               slots: vec.used(cache.following.slots),
+    mut now: thread_views = (dense: mem.used(cache.current.dense),
+                             sparse: mem.used(cache.current.sparse),
+                             slots: mem.used(cache.current.slots), count: 0)
+    mut later: thread_views = (dense: mem.used(cache.following.dense),
+                               sparse: mem.used(cache.following.sparse),
+                               slots: mem.used(cache.following.slots),
                                count: 0)
     mut at: usize = origin
     loop do

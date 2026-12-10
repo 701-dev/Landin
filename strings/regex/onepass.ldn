@@ -77,11 +77,11 @@ build_one_pass: (provider: type is mem.allocator, inout table: one_pass,
     table.stride = stride
     try mem.reserve_storage(table.classes, memory, lenof classes)
     try mem.admit_copy(table.classes, classes)
-    try fill(table.state_of, memory, count, nothing)
-    try fill(table.visited, memory, count, nothing)
+    try vec.push_copies(table.state_of, memory, count, nothing)
+    try vec.push_copies(table.visited, memory, count, nothing)
     blank: pass_step = (next: nothing, slots: 0, looks: 0)
-    try fill(table.stack, memory, 2 * count + 2, blank)
-    try fill(table.slots, memory, slot_count, unset)
+    try vec.push_copies(table.stack, memory, 2 * count + 2, blank)
+    try vec.push_copies(table.slots, memory, slot_count, unset)
     _ = try add_pass_state(table, memory, code.start)
     insts: []inst = vec.used(code.insts)
     edges: []edge = vec.used(code.edges)
@@ -107,7 +107,13 @@ add_pass_state: (provider: type is mem.allocator, inout table: one_pass,
     state = u32(vec.length(table.seeds))
     try vec.push(table.seeds, memory, id)
     blank: pass_step = (next: nothing, slots: 0, looks: 0)
-    try fill(table.table, memory, table.stride, blank)
+    --  The table grows by half again or more, as a push grows a list,
+    --  rather than by one row a state, which moved it every state (D5265).
+    held: usize = vec.length(table.table)
+    if vec.capacity(table.table) < held + table.stride then
+        try vec.reserve(table.table, memory, held + held / 2 + table.stride)
+    end if
+    try vec.push_copies(table.table, memory, table.stride, blank)
     try vec.push(table.accepting, memory, blank)
     slot := vec.at(table.state_of, usize(id)) else (problem)
         _ = problem

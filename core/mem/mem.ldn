@@ -448,6 +448,29 @@ public admit: (item: type, inout store: storage(item),
     end if
 end admit
 
+--- Append `count` copies of `value` after the initialized prefix, as
+--- `count` calls of `admit` would, in one pass over the slots.  Reports
+--- `out_of_memory`, changing nothing, when fewer than `count` slots are
+--- spare; a `count` of zero changes nothing.
+public admit_copies: (item: type, inout store: storage(item),
+                      escaping into store value: item, count: usize)
+                     -> none ! out_of_memory =
+    index: usize = length(store)
+    fail out_of_memory when count > store.capacity_count - index
+    return when count == 0
+    _ = try admit(store, value)
+    wanted: usize = index + count
+    unchecked begin
+        --  The block holds `wanted` slots and its prefix is a view of its
+        --  first: each copy is written before the prefix that covers it
+        --  is published, as `admit` writes its one.
+        for at in index + 1..<wanted do
+            store.prefix[at] = value
+        end for
+        store.prefix = store.prefix[0..<wanted]
+    end unchecked
+end admit_copies
+
 --- Copy the item at `index`. Reports `out_of_bounds` before reading outside
 --- the initialized prefix; references inside the copy retain their origin.
 public get: (item: type, store: storage(item), index: usize)

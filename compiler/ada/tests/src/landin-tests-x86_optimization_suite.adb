@@ -219,6 +219,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Operands_In_Place (Item : in out Landin.Testing.Context);
    procedure Low_Float_Slots (Item : in out Landin.Testing.Context);
    procedure Floats_Stored_From_XMM (Item : in out Landin.Testing.Context);
+   procedure Floats_Give_Back_Registers
+     (Item : in out Landin.Testing.Context);
    procedure Fields_At_Their_Offsets
      (Item : in out Landin.Testing.Context);
    procedure Element_Addressing (Item : in out Landin.Testing.Context);
@@ -2315,7 +2317,11 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "public bits: (x: f64) -> (b: u64) = "
         & "view: ptr u64 = ptr(usize(addr x)) b = view.val end bits "
         & "public float: (b: u32) -> (x: f32) = "
-        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float";
+        & "view: ptr f32 = ptr(usize(addr b)) x = view.val end float "
+        & "public wide_error: (a: f64, b: f64) -> (e: f64) = h := a * b "
+        & "e = compiler.fused_multiply_add(a, b, -h) end wide_error "
+        & "public narrow_error: (a: f32, b: f32) -> (e: f32) = h := a * b "
+        & "e = compiler.fused_multiply_add(a, b, -h) end narrow_error";
    begin
       Lower (Item, Work, Source);
       for Objective in Opt.Objective loop
@@ -2325,6 +2331,9 @@ package body Landin.Tests.X86_Optimization_Suite is
             Single : constant String := Routine (Text, "single");
             Bits : constant String := Routine (Text, "bits");
             Float : constant String := Routine (Text, "float");
+            Wide_Error : constant String := Routine (Text, "wide_error");
+            Narrow_Error : constant String :=
+              Routine (Text, "narrow_error");
          begin
             Check_Assembly
               (Item, Text,
@@ -2350,6 +2359,18 @@ package body Landin.Tests.X86_Optimization_Suite is
                   and then not Contains (Bits, "trap")
                   and then not Contains (Float, "trap"),
                   "the bits are one move between banks at "
+                  & Opt.Objective'Image (Objective));
+               --  D5259: a float negation flips the sign bit in its XMM
+               --  register, with no trip through a general one.
+               Check_Assembly
+                 (Item, Text,
+                  Contains
+                    (Wide_Error, HT & "vxorpd .Llandin_vector_sign_f64")
+                  and then Contains
+                    (Narrow_Error, HT & "vxorps .Llandin_vector_sign_f32")
+                  and then not Contains (Wide_Error, "btcq")
+                  and then not Contains (Narrow_Error, "$2147483648"),
+                  "a float negation is one exclusive or in its register at "
                   & Opt.Objective'Image (Objective));
             end if;
          end;
@@ -2581,6 +2602,80 @@ package body Landin.Tests.X86_Optimization_Suite is
          end;
       end loop;
    end Floats_Stored_From_XMM;
+
+   --  D5276: at size and speed a float the scan gave a register, live
+   --  past the last read of a float that finds none free, gives its
+   --  register up to that one and lives in the frame instead.  Sixteen
+   --  loaded elements, each read until near the end, outnumber the XMM
+   --  registers; without it every product and sum between them went to
+   --  the frame and back, 48 stores at speed and 63 at size.  At speed no
+   --  float is stored to the frame; at size only the variables are.
+   procedure Floats_Give_Back_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      use type Opt.Objective;
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+
+      --  Lines of Text that store a float from an XMM register to a
+      --  frame cell.
+      function Frame_Stores (Text : String) return Natural;
+      function Frame_Stores (Text : String) return Natural is
+         Count : Natural := 0;
+         First : Positive := Text'First;
+      begin
+         for Index in Text'Range loop
+            if Text (Index) = LF then
+               declare
+                  Line : constant String := Text (First .. Index - 1);
+               begin
+                  if Contains (Line, "sd %xmm")
+                    and then Contains (Line, ", -")
+                    and then Contains (Line, "(%rbp)")
+                  then
+                     Count := Count + 1;
+                  end if;
+               end;
+               First := Index + 1;
+            end if;
+         end loop;
+         return Count;
+      end Frame_Stores;
+   begin
+      Lower
+        (Item, Work,
+         "public spread: (v: [16]f64, inout w: [8]f64) -> none ="
+         & " a0 := v[0] a1 := v[1] a2 := v[2] a3 := v[3] a4 := v[4]"
+         & " a5 := v[5] a6 := v[6] a7 := v[7] a8 := v[8] a9 := v[9]"
+         & " a10 := v[10] a11 := v[11] a12 := v[12] a13 := v[13]"
+         & " a14 := v[14] a15 := v[15]"
+         & " w[0] = (a0 * a5 - a5 * a11 + a11 * a0) / a7"
+         & " w[1] = (a3 * a8 - a8 * a14 + a14 * a3) / a8"
+         & " w[2] = (a6 * a11 - a11 * a1 + a1 * a6) / a9"
+         & " w[3] = (a9 * a14 - a14 * a4 + a4 * a9) / a10"
+         & " w[4] = (a12 * a1 - a1 * a7 + a7 * a12) / a11"
+         & " w[5] = (a15 * a4 - a4 * a10 + a10 * a15) / a12"
+         & " w[6] = (a2 * a7 - a7 * a13 + a13 * a2) / a13"
+         & " w[7] = (a5 * a10 - a10 * a0 + a0 * a5) / a14"
+         & " w[0] = w[0] + a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7"
+         & " + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 end spread");
+      for Objective in Opt.Objective loop
+         if Objective /= Opt.None then
+            declare
+               Text : constant String :=
+                 Emitted (Work, (Objective, Opt.Off));
+               Spread : constant String := Routine (Text, "spread");
+            begin
+               Check_Assembly
+                 (Item, Text,
+                  (if Objective = Opt.Speed then Frame_Stores (Spread) = 0
+                   else Frame_Stores (Spread) <= 16),
+                  "a long-lived float gives its register to a product at "
+                  & Opt.Objective'Image (Objective));
+            end;
+         end if;
+      end loop;
+   end Floats_Give_Back_Registers;
 
    --  D4097: at size and speed a field an element's address reaches,
    --  read and written back by a compound assignment, is read and
@@ -3480,6 +3575,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "floats stored from their XMM registers",
          Floats_Stored_From_XMM'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "a long-lived float gives its register back",
+         Floats_Give_Back_Registers'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "fields at their offsets",
          Fields_At_Their_Offsets'Access);

@@ -14,6 +14,12 @@
 --  when some did not.  So every form takes time linear in the text, but
 --  for a run of marks out of canonical order, which takes time in its
 --  length times the classes it holds.
+--
+--  On a hosted target NFC and NFD take ICU's way instead, below: a run
+--  that is in the form already is copied whole, and the rest goes a
+--  starter and its marks at a time through a segment of 32 scalars on
+--  the stack, the reader taking over only a run of marks longer than
+--  that.
 
 import core/mem
 import core/text
@@ -379,26 +385,398 @@ compose: (inout into: text.utf8_builder, bytes: []u8, parts: decomposition)
     end while
 end compose
 
---- Append the NFD form of `source` to `into`: every scalar canonically
---- decomposed, its marks in canonical order.  On `mem.out_of_memory` the
---- builder holds what it held.
-public append_nfd: (inout into: text.utf8_builder, source: utf8)
-                   -> none ! mem.out_of_memory =
-    start: usize = text.utf8_length(into)
-    undo text.utf8_truncate(into, start)
-    try decompose(into, text.bytes(source), canonical_part)
-end append_nfd
+--  The canonical forms as ICU writes them, on hosted targets: a run of
+--  scalars the form's quick check passes is copied whole, and every
+--  other scalar is decomposed from the table once into a segment, a
+--  starter and the marks after it, where its marks are put in order by
+--  insertion and composed.  A run of marks too long for a segment is
+--  left to the reader.  The segment and the tables only this path reads
+--  would grow a firmware image past Cortex-M0's 32 KiB, so firmware
+--  keeps the reader for every scalar (D5273, D5274).
+fixed if compiler.os <> freestanding then
+    --  Whether `scalar`, of three or four bytes, stands as it is in NFC,
+    --  with `composing`, or else in NFD, before a scalar that does too:
+    --  a Hangul syllable does in NFC, and any other scalar does whose
+    --  class is zero, that has no decomposition and that, in NFC, is the
+    --  second of no composite.
+    settled_scalar: (scalar: u32, composing: bool) -> (yes: bool) =
+        if scalar >= s_base and scalar < s_base + s_count then
+            yes = composing
+            return
+        end if
+        yes = false
+        if composing then
+            return when scalar >= composite_starter_least
+              and scalar <= composite_starter_most_bmp
+            return when scalar >= 0x10000 and scalar <= composite_starter_most
+        end if
+        return when combining_class(scalar) <> 0
+        mask: u64 = canonical_masks[canonical_block(scalar >> 6)]
+        yes = (mask >> u64(scalar & 63)) & 1 == 0
+    end settled_scalar
 
---- Append the NFC form of `source` to `into`: canonically decomposed and
---- composed again, so "e" and U+0301 give "é", U+00E9, as a text written
---- precomposed already has it.  The form to store and compare text in.
---- On `mem.out_of_memory` the builder holds what it held.
-public append_nfc: (inout into: text.utf8_builder, source: utf8)
-                   -> none ! mem.out_of_memory =
-    start: usize = text.utf8_length(into)
-    undo text.utf8_truncate(into, start)
-    try compose(into, text.bytes(source), canonical_part)
-end append_nfc
+    --  The run of scalars of `bytes` from `at` that stand as they are in
+    --  NFC, with `composing`, or else in NFD: it ends at `stop`, and its
+    --  last scalar begins at `last`, which is `at` when the run is empty.
+    --  A scalar of two bytes is the form's `_settled_low` bit.
+    settled: (bytes: []u8, at: usize, composing: bool)
+             -> (stop: usize, last: usize) =
+        --  Locals rather than the results, which live in memory.
+        mut next: usize = at
+        mut begun: usize = at
+        while next < lenof bytes do
+            lead: u8 = bytes[next]
+            if lead < 0x80 then
+                begun = next
+                next += 1
+                continue
+            end if
+            if lead < 0xe0 then
+                scalar: u32 = (u32(lead & 0x1f) << 6)
+                              | u32(bytes[next + 1] & 0x3f)
+                word: u64 = if composing then
+                                nfc_settled_low[usize(scalar >> 6)]
+                            else
+                                nfd_settled_low[usize(scalar >> 6)]
+                            end if
+                break when (word >> u64(scalar & 63)) & 1 == 0
+                begun = next
+                next += 2
+                continue
+            end if
+            (scalar, after) := decoded(bytes, next)
+            break when not settled_scalar(scalar, composing)
+            begun = next
+            next = after
+        end while
+        stop = next
+        last = begun
+    end settled
+
+    --  Where the entry of `scalar` begins in a sparse map's pool, and its
+    --  length, as `entry_of` answers, from the map's steps: the walk
+    --  starts at the eighth of the block that holds the scalar.
+    entry_near: (block: usize, masks: []u64, steps: []u16, pool: []u8,
+                 scalar: u32) -> (at: usize, count: usize) =
+        at = 0
+        count = 0
+        mask: u64 = masks[block]
+        bit: u64 = u64(scalar & 63)
+        return when (mask >> bit) & 1 == 0
+        eighth: u64 = bit >> 3
+        mut place: usize = usize(steps[block * 8 + usize(eighth)])
+        mut below: u64 = mask & ((u64(1) << bit) - 1)
+                         & ~((u64(1) << (eighth * 8)) - 1)
+        while below <> 0 do
+            place += 1 + usize(pool[place])
+            below = below & (below - 1)
+        end while
+        at = place + 1
+        count = usize(pool[place])
+    end entry_near
+
+    --  The primary composite of `first` and `second`, or zero, as
+    --  `composite_of` answers, from the steps and with the pairs read a
+    --  byte at a time where a scalar has two.
+    composite_near: (first: u32, second: u32) -> (result: u32) =
+        result = 0
+        if first >= l_base and first < s_base + s_count then
+            result = composite_of(first, second)
+            return
+        end if
+        found := entry_near(composite_block(first >> 6), composite_masks,
+                            composite_steps, composite_pool, first)
+        pairs: []u8 = composite_pool[found.at..<found.at + found.count]
+        mut at: usize = 0
+        while at < lenof pairs do
+            lead: u8 = pairs[at]
+            mut partner: u32 = 0
+            mut past: usize = 0
+            if lead >= 0xc0 and lead < 0xe0 then
+                partner = (u32(lead & 0x1f) << 6) | u32(pairs[at + 1] & 0x3f)
+                past = at + 2
+            else
+                (scalar, after) := decoded(pairs, at)
+                partner = scalar
+                past = after
+            end if
+            if partner == second then
+                (scalar: made, after: _) := decoded(pairs, past)
+                result = made
+                return
+            end if
+            made: u8 = pairs[past]
+            at = past + (if made < 0x80 then 1
+                         elsif made < 0xe0 then 2
+                         elsif made < 0xf0 then 3
+                         else 4 end if)
+        end while
+    end composite_near
+
+    --  A starter and the marks after it, as the hosted canonical forms
+    --  hold them before writing them: `count` scalars from `values[0]`,
+    --  each with its class in `classes`, the marks in canonical order.
+    --  `values[0]` is a starter unless marks open the text, or in NFD
+    --  follow a span written already; `at` is the place it came from.
+    gathered: type = struct
+        values: [32]u32
+        classes: [32]u8
+        count: usize
+        at: place
+    end gathered
+
+    --  Add `value`, a mark of class `class` from place `at`, to the
+    --  segment after its marks of that class or lower: false, adding
+    --  nothing, when the segment is full.
+    added: (inout s: gathered, value: u32, class: u8, at: place)
+           -> (yes: bool) =
+        yes = false
+        return when s.count == lenof s.values
+        if s.count == 0 then
+            s.at = at
+        end if
+        mut to: usize = s.count
+        while to > 0 and s.classes[to - 1] > class do
+            s.values[to] = s.values[to - 1]
+            s.classes[to] = s.classes[to - 1]
+            dec to
+        end while
+        s.values[to] = value
+        s.classes[to] = class
+        inc s.count
+        yes = true
+    end added
+
+    --  Compose the segment's marks with its starter as `stretch` does,
+    --  leaving what the starter became first and the marks that did not
+    --  combine after it, in order.
+    combined: (inout s: gathered) -> none =
+        return when s.count < 2 or s.classes[0] <> 0
+        mut starter: u32 = s.values[0]
+        mut kept: usize = 1
+        mut highest: u8 = 0
+        for index in usize(1)..<s.count do
+            class: u8 = s.classes[index]
+            if kept == 1 or highest < class then
+                made: u32 = composite_near(starter, s.values[index])
+                if made <> 0 then
+                    starter = made
+                    continue
+                end if
+            end if
+            s.values[kept] = s.values[index]
+            s.classes[kept] = class
+            inc kept
+            highest = class
+        end for
+        s.values[0] = starter
+        s.count = kept
+    end combined
+
+    --  Append the segment, composed with `composing`, and empty it.
+    written: (inout into: text.utf8_builder, inout s: gathered,
+              composing: bool) -> none ! mem.out_of_memory =
+        if composing then
+            combined(s)
+        end if
+        for index in usize(0)..<s.count do
+            try put(into, s.values[index])
+        end for
+        s.count = 0
+    end written
+
+    --  Add `value`, part `part` of the decomposition of the scalar at
+    --  byte `source`, of class `class`, to the segment: a mark after the
+    --  segment's starter, a starter as the next segment's, once the
+    --  segment is written, unless in NFC it composes with the segment's
+    --  starter, as Hangul's vowels and trailing consonants do.  False,
+    --  writing nothing, when there is no room for a mark.
+    taken: (inout into: text.utf8_builder, inout s: gathered, value: u32,
+            class: u8, source: usize, part: usize, composing: bool)
+           -> (yes: bool) ! mem.out_of_memory =
+        yes = true
+        at: place = (source: source, part: part)
+        if class <> 0 then
+            yes = added(s, value, class, at)
+            return
+        end if
+        if composing and s.count > 0 and value >= composite_starter_least
+        then
+            combined(s)
+            if s.count == 1 and s.classes[0] == 0 then
+                made: u32 = composite_near(s.values[0], value)
+                if made <> 0 then
+                    s.values[0] = made
+                    return
+                end if
+            end if
+        end if
+        try written(into, s, composing)
+        s.values[0] = value
+        s.classes[0] = 0
+        s.count = 1
+        s.at = at
+    end taken
+
+    --  Add the canonical decomposition of `scalar`, at byte `source`, to
+    --  the segment a part at a time, as `taken` does: false when a mark
+    --  found no room.
+    decomposed: (inout into: text.utf8_builder, inout s: gathered,
+                 scalar: u32, source: usize, composing: bool)
+                -> (yes: bool) ! mem.out_of_memory =
+        yes = true
+        if scalar >= s_base and scalar < s_base + s_count then
+            index: u32 = scalar - s_base
+            _ = try taken(into, s, l_base + index / n_count, 0, source, 0,
+                          composing)
+            _ = try taken(into, s, v_base + (index % n_count) / t_count, 0,
+                          source, 1, composing)
+            if index % t_count <> 0 then
+                _ = try taken(into, s, t_base + index % t_count, 0, source,
+                              2, composing)
+            end if
+            return
+        end if
+        exact := entry_near(canonical_block(scalar >> 6), canonical_masks,
+                            canonical_steps, canonical_pool, scalar)
+        if exact.count == 0 then
+            yes = try taken(into, s, scalar, combining_class(scalar), source,
+                            0, composing)
+            return
+        end if
+        parts: []u8 = canonical_pool[exact.at..<exact.at + exact.count]
+        mut at: usize = 0
+        mut part: usize = 0
+        while at < lenof parts do
+            (scalar: value, after) := decoded(parts, at)
+            yes = try taken(into, s, value, combining_class(value), source,
+                            part, composing)
+            return when not yes
+            inc part
+            at = after
+        end while
+    end decomposed
+
+    --  Append the canonical form of `bytes` from the place `origin`, where a
+    --  segment that found no room began, with a reader, as `decompose` or
+    --  `compose` does, up to a starter that begins a scalar: the byte
+    --  where that scalar begins, or the end.
+    overflowed: (inout into: text.utf8_builder, bytes: []u8, origin: place,
+                 composing: bool) -> (resume: usize) ! mem.out_of_memory =
+        mut r: reader = reading(bytes, canonical_part)
+        move(r, origin)
+        enter(r)
+        if not composing then
+            try put(into, current(r))
+            advance(r)
+            while not finished(r)
+              and not (r.at.part == 0 and r.pass == 0 and r.class == 0)
+            do
+                try put(into, current(r))
+                advance(r)
+            end while
+        else
+            while not finished(r) and r.class <> 0 do
+                try put(into, current(r))
+                advance(r)
+            end while
+            mut first: bool = true
+            while not finished(r) and (first or r.at.part <> 0) do
+                first = false
+                starter: u32 = current(r)
+                advance(r)
+                mut ahead: reader = r
+                (result: final, left: mixed) := try stretch(into, ahead,
+                                                            starter, false)
+                try put(into, final)
+                if mixed then
+                    _ = try stretch(into, r, starter, true)
+                else
+                    r = ahead
+                end if
+            end while
+        end if
+        resume = if finished(r) then lenof bytes else r.at.source end if
+    end overflowed
+
+    --  Append the canonical form of `bytes`, NFC's with `composing` and
+    --  NFD's without, as ICU does: a span `settled` finds is copied
+    --  whole, but in NFC for its last scalar, which could combine with
+    --  what follows; every other scalar is decomposed from the table
+    --  once, its marks put in order and composed in a segment, and a run
+    --  of marks too long for one is left to the reader.
+    normalized: (inout into: text.utf8_builder, bytes: []u8,
+                 composing: bool) -> none ! mem.out_of_memory =
+        mut s: gathered = zeroed
+        mut at: usize = 0
+        while at < lenof bytes do
+            (stop, last) := settled(bytes, at, composing)
+            if stop > at then
+                try written(into, s, composing)
+                if not composing or stop == lenof bytes then
+                    try put_bytes(into, bytes[at..<stop])
+                    at = stop
+                    continue
+                end if
+                try put_bytes(into, bytes[at..<last])
+                at = last
+            end if
+            (scalar, after) := decoded(bytes, at)
+            if try decomposed(into, s, scalar, at, composing) then
+                at = after
+            else
+                origin: place = s.at
+                s.count = 0
+                at = try overflowed(into, bytes, origin, composing)
+            end if
+        end while
+        try written(into, s, composing)
+    end normalized
+end if
+
+fixed if compiler.os == freestanding then
+    --- Append the NFD form of `source` to `into`: every scalar canonically
+    --- decomposed, its marks in canonical order.  On `mem.out_of_memory` the
+    --- builder holds what it held.
+    public append_nfd: (inout into: text.utf8_builder, source: utf8)
+                       -> none ! mem.out_of_memory =
+        start: usize = text.utf8_length(into)
+        undo text.utf8_truncate(into, start)
+        try decompose(into, text.bytes(source), canonical_part)
+    end append_nfd
+
+    --- Append the NFC form of `source` to `into`: canonically decomposed and
+    --- composed again, so "e" and U+0301 give "é", U+00E9, as a text written
+    --- precomposed already has it.  The form to store and compare text in.
+    --- On `mem.out_of_memory` the builder holds what it held.
+    public append_nfc: (inout into: text.utf8_builder, source: utf8)
+                       -> none ! mem.out_of_memory =
+        start: usize = text.utf8_length(into)
+        undo text.utf8_truncate(into, start)
+        try compose(into, text.bytes(source), canonical_part)
+    end append_nfc
+else
+    --- Append the NFD form of `source` to `into`: every scalar canonically
+    --- decomposed, its marks in canonical order.  On `mem.out_of_memory` the
+    --- builder holds what it held.
+    public append_nfd: (inout into: text.utf8_builder, source: utf8)
+                       -> none ! mem.out_of_memory =
+        start: usize = text.utf8_length(into)
+        undo text.utf8_truncate(into, start)
+        try normalized(into, text.bytes(source), false)
+    end append_nfd
+
+    --- Append the NFC form of `source` to `into`: canonically decomposed and
+    --- composed again, so "e" and U+0301 give "é", U+00E9, as a text written
+    --- precomposed already has it.  The form to store and compare text in.
+    --- On `mem.out_of_memory` the builder holds what it held.
+    public append_nfc: (inout into: text.utf8_builder, source: utf8)
+                       -> none ! mem.out_of_memory =
+        start: usize = text.utf8_length(into)
+        undo text.utf8_truncate(into, start)
+        try normalized(into, text.bytes(source), true)
+    end append_nfc
+end if
 
 --- Append the NFKD form of `source` to `into`: decomposed by the
 --- compatibility mappings too, so "ﬁ" gives "fi" and "²" gives "2", which

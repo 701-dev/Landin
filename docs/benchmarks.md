@@ -116,6 +116,16 @@ by the items between, at both levels alike. The run is kept with
 [its report](../compiler/tests/measure/benchmarks-runs/2026-12-08-x86-64/report.md),
 its Landin labelled `default` and `baseline`.
 
+pidigits and regex-redux were timed again on 2026-12-09, on another CCX33
+and on the Cortex-X925 below, after `core/big`'s short quotients and long
+one-limb products got faster (D5269-D5271). pidigits went from 1.96 to
+1.41 s against C's 0.344 s on x86-64, 5.69 to 4.09 times, and from 2.08 to
+1.31 s against 0.349 s on arm64, 5.95 to 3.76; regex-redux took the same
+time at both ends. Those runs are kept with their reports, for
+[x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-09-x86-64/report.md)
+and [arm64](../compiler/tests/measure/benchmarks-runs/2026-12-09-arm64/report.md),
+the Landin labelled `base` and `mine`.
+
 ### arm64
 
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
