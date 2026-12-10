@@ -7972,6 +7972,18 @@
       ],
       "mode": "refuse"
     },
+    "runtime/windows-spawn-inherits-only-its-streams": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/windows-temporary-owner-only": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/word-count": {
       "codes": [
         "L0015"
