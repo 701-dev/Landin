@@ -3999,6 +3999,11 @@
       "profile_limit": "selected-image",
       "reason": "Its table of 130 edge values at two precisions, each with both rounded texts, many of them hundreds of digits long, takes the image to 58,852 bytes of flash at size/off, over the 32 KiB profile by 26,084, and 92,836 at none/off; the rounded writers alone are about 12 KiB at size/auto (compiler/tests/float-text/README.md). Each profile still attempts execution; the mps2-an500 lane and the Xtensa lanes execute it; this image limit is not runtime evidence."
     },
+    "runtime/float-text-rust-suite": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "Its table of Rust's float-parsing inputs, regression decimals over 1,000 digits long among them, with the parser's exact path for both widths, takes the image to 51,248 bytes of flash at size/off, over the 32 KiB profile by 18,480, and 70,208 at none/off. Each profile still attempts execution; the mps2-an500 lane and the Xtensa lanes execute it; this image limit is not runtime evidence."
+    },
     "runtime/float-text-shortest": {
       "mode": "execute",
       "profile_limit": "selected-image",
