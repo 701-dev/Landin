@@ -821,9 +821,10 @@ Four more facts about searches:
 - `occurrences` counts as Go's `strings.Count` does: "aaaa" holds "aa"
   twice, and the empty text occurs once more than the source has scalars.
 - The forward searches are the Two-Way search that `contains` uses. It is
-  linear in the two lengths, with no table and no allocation. `find_last`
-  compares each candidate from the right, which a periodic sought text
-  makes slower.
+  linear in the two lengths and allocates nothing: a 32-byte set of the
+  sought bytes on the stack lets it step past a start where no match can
+  begin. `find_last` compares each candidate from the right, which a
+  periodic sought text makes slower.
 
 ### Trimming and taking text apart
 

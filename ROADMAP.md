@@ -10298,7 +10298,7 @@ modules reach within its limit; no other workload over its own.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Five costs of the text part, each prototype keeping every result:
@@ -10336,6 +10336,41 @@ operations above lower than their baselines, `regex-ip`, `-replace` and
 `-compile` within their own; every firmware image that reaches
 `core/text`, `strings/regex`, `strings/unicode`, `strings/encoding` or
 `strings/locale` within its limit; no other workload over its own.
+
+Done: the five costs, each result the same (D5497-D5501). Timed by
+`library_costs.py` on a rented CCX33's EPYC Milan core at `x86-64-v3` and
+on the Cortex-X925, start against end on one machine each, the runs kept
+under `library-runs/2026-12-10-*`; multiples of the reference below are
+x86-64 then arm64. `text-find` 5.68, 6.37 to 1.89, 2.41 times `memmem`'s,
+`text-replace` 3.69, 5.37 to 2.20, 3.57 and `text-split` 8.60, 3.92 to
+6.86, 3.90: the Two-Way search passes over a start whose last sought byte
+is no sought byte, and one sought byte is searched for by the byte loop
+(D5497); `find_byte_from` keeps its own loop, which a call of the shared
+one cost `text-find-byte` 4.2% of its instructions. `regex-level` 8.69,
+5.86 to 6.91, 4.16 times PCRE2's JIT, skipping to the one byte its
+literals begin with (D5498); `regex-ip`, `-replace` and `-compile` took
+0.999, 1.005 and 0.983 of their start's time on x86-64 and 1.043, 1.019
+and 0.957 on arm64, where `encoding-utf16-to-utf8`, whose code did not
+change, took 1.032. `unicode-lower` and `-fold` 2.83, 3.43 and 2.76, 3.25
+to 2.25, 2.89 and 2.18, 2.74 times ICU's, ASCII runs written whole
+(D5499). `encoding-utf16-from-utf8` 3.05, 3.72 to 2.06, 2.52, counting
+first only when the caller's units are fewer than the source's bytes
+(D5500). `locale-integer-de` 2.72, 3.63 to 2.09, 2.72 and
+`locale-decimal-de` 2.26, 2.79 to 1.86, 2.35: a written number reads its
+pattern's layout once rather than three to five times and indexes ten
+ASCII digits, together 20.1% and 16.4% of the instructions, the digits
+alone 5.1% and 2.0% as prototyped; reading it once a locale would need the
+compiled patterns D3256 declined (D5501). Under QEMU every operation of the text part gave
+the start's output at both sizes, and `library-text`'s `all 1` took 4.0%
+fewer instructions. The median operation took 0.988 and 0.997 of its
+start's time; `text-parse-f64`, whose instructions did not change, took
+1.039 on x86-64. Every firmware image that reaches the changed modules is
+within its limit (`firmware_limits.py --base=53d2bb281`), the search's set
+on every target. New cases: `runtime/core-text-find` passes starts over
+whole, `runtime/unicode-text-contracts` lowers and folds runs past 64
+bytes, and `runtime/encoding-utf16` converts into units as many as the
+source's bytes and exactly as many as it needs. The ranked list
+`library-costs.md` is left to the next whole run.
 
 ### R22.107 — A float's text parsed by Eisel and Lemire's method
 

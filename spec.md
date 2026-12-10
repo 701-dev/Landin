@@ -52657,6 +52657,16 @@ stands.
 
 **Pinned by** `runtime/unicode-case-scalars` and `runtime/unicode-case-title`, whose digests of every scalar's mappings are the database's, and `runtime/unicode-text-contracts`, which checks the final sigma in context and title case across words.
 
+
+### D5499 — Lowercase and folding write a run of ASCII other than I, J, i and j through a buffer
+
+**The tour said** nothing; D2619 maps case a scalar at a time, through the mapper D3258 gives a language, and the library's measurement put `unicode-lower` and `unicode-fold` at 3.32 and 3.15 times ICU's.
+
+**Chosen:** lowercase and folding map ASCII other than I, J, i and j, which the Turkish, Azerbaijani and Lithuanian tailorings change, alike in every language, so `append_each` lowers such bytes into a 64-byte buffer and appends it whole when it fills or another scalar comes; that scalar is mapped as before, reading the source around it as its conditions need, and the routine still writes whole or not at all. Uppercase and title case keep the scalar path. Both operations take 21.8% and 21.9% fewer instructions.
+
+**The alternatives:** every ASCII letter in the buffer, with the tailored routines taking I and J back, which spreads one rule over two places; and a buffer of a scalar's mapping at a time, which leaves the call a scalar.
+
+**Pinned by** `runtime/unicode-text-contracts`, whose runs pass 64 bytes with I, J, i and j among them, `runtime/unicode-case-tailored` and `runtime/unicode-case-scalars`.
 ### D2620 — Normalization holds no buffer, and passes Unicode's normalization test on every hosted target
 
 **The tour said** nothing; UAX #15 defines the four forms by decomposition, canonical ordering and composition.
@@ -52677,6 +52687,16 @@ stands.
 
 **Pinned by** `runtime/core-text-search-everyday`.
 
+
+### D5497 — Text's Two-Way search passes over a start whose last sought byte is none of the sought text's, and searches for one byte by the byte loop
+
+**The tour said** nothing; D199 made `contains` a Two-Way search with constant scratch storage, D946 and D3114 have every forward search share it, and the library's measurement put `text-find`, `text-replace` and `text-split` at 7.58, 4.58 and 10.42 times their C loops on x86-64, the search stepping one byte at a time at 34 instructions a byte against `memmem`'s 1.9.
+
+**Chosen:** the search keeps a 256-bit set of the sought bytes, 32 bytes on its stack. While no partial match is remembered, a start whose last sought position holds a byte outside the set moves on by the sought length, since no match can cover that byte; once a partial match is remembered the Two-Way step is unchanged, so the search stays linear. A sought text of one byte is searched for by `find_byte_from`'s loop, which the compiler searches by vectors. Results are the same: counted under QEMU at `x86-64-v3`, `text-find` falls from 36.0 to 8.2 million instructions an operation, 77.3% fewer, `text-replace` 48.4% and `text-split` 30.3%; what is left of `text-split` is the `for` loop's calls of its iterable through function pointers, which are the compiler's. The firmware images that reach `core/text` keep the set, each within its limit.
+
+**The alternatives:** Boyer-Moore-Horspool's table of 256 shifts, which allocates or holds 256 words where the set holds four, and whose worst case is quadratic; the set only on hosted targets by `fixed if`, which the firmware limits did not need; and `find_byte_from` calling the one-byte loop through a routine of its own, which cost `text-find-byte` 4.2%.
+
+**Pinned by** `runtime/core-text-find`, whose cases pass starts over whole beside partial and periodic matches, `runtime/core-text-search-everyday` and `runtime/measure-library-text`, whose results are unchanged.
 ### D3115 — Trimming reads White_Space from 25 scalars `core/text` writes, which the Unicode generator holds to the database
 
 **The tour said** nothing; D2615 keeps Unicode's tables out of `core/text`, so that a program that only builds and searches text checks none of them.
@@ -52827,6 +52847,16 @@ stands.
 
 **Pinned by** `runtime/encoding-utf16`.
 
+
+### D5500 — `utf16_from_utf8` counts the units first only when the caller's are fewer than the source's bytes
+
+**The tour said** nothing; D3240 has the conversion fail `mem.out_of_memory` before it writes, which it did by decoding the source twice, once to count, and the library's measurement put it at 3.17 times ICU's on x86-64.
+
+**Chosen:** no scalar takes more UTF-16 units than UTF-8 bytes, so units as many as the source's bytes always suffice, and the conversion counts first only when the caller gives fewer; it still fails before writing. `encoding-utf16-from-utf8` takes 35.3% fewer instructions.
+
+**The alternatives:** writing as it goes and undoing on running out, which breaks D3240's promise that nothing is written.
+
+**Pinned by** `runtime/encoding-utf16`, which converts into exactly as many units as needed, into as many as the source's bytes, and into too few.
 ### D3241 — The mappings are ICU's and Unicode's, not the standard's indexes, and every difference is listed and expected
 
 **From** the maintainer's answer of 2026-11-28 to the question this module's item asked: D2814 admits outside material into `core/*` only under terms whose sole condition is a notice kept with the source, and the WHATWG's indexes are under the BSD 3-Clause License, whose binary clause asks more.
@@ -52866,6 +52896,16 @@ stands.
 
 **Pinned by** the `runtime/locale-cldr-*` fixtures, which hold every row of CLDR 49's decimal test data, 8,925 numbers in 105 locales and five styles, to the text CLDR expects byte for byte; `runtime/locale-plural-samples`; and `runtime/locale-formatting`, which fills placeholders with width, fill, alignment, `+`, `0`, precision and `e`.
 
+
+### D5501 — A written number reads its pattern once, and a locale's ten ASCII digits are indexed
+
+**The tour said** nothing; D3256 keeps CLDR's patterns as CLDR's text, read each time a number is written, and the library's measurement put `locale-integer-de` at 3.20 times ICU's, each number finding the pattern's parts and its number three to five times and each digit by walking the locale's digit string.
+
+**Chosen:** preparing a number reads its pattern's layout once, where the positive and negative parts are and where their numbers begin and end, and the grouping and the text before and after the digits are taken from it. A digit string of ten bytes is ten ASCII digits, and a figure's digit is its byte. `locale-integer-de` takes 20.1% fewer instructions and `locale-decimal-de` 16.4%; results are the same, the CLDR test data's rows included.
+
+**The alternatives:** the layout read once a locale and held beside its conventions, which needs either data the generator writes for every pattern, the compiled patterns D3256 declined, or a cache a locale value has nowhere to keep.
+
+**Pinned by** `runtime/locale-cldr-decimals`, the `runtime/locale-cldr-modern-*` and `-extended-*` fixtures and `runtime/measure-library-text`.
 ### D3258 — Case for Turkish, Azerbaijani and Lithuanian is `core/unicode`'s `_in` routines, which take a locale
 
 **The tour said** nothing; D2619 left the language-specific conditions of SpecialCasing out until a locale value could select them, and the maintainer's answer of 2026-11-27 gave the tailoring to the item that brings the locale value, D3120's calls staying locale-free.
@@ -53119,6 +53159,16 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 **Pinned by** `runtime/benchmark-game-regex-redux`, whose output the watch leaves the same, and `runtime/regex-engines-agree` and `runtime/regex-linear-time`, which hold every engine to the Pike VM and each search to linear work.
 
+
+### D5498 — A literal prefilter whose literals all begin with one byte skips to it by the byte loop
+
+**The tour said** nothing; D2678 has a search skip to the next of a pattern's literals, and the library's measurement put `regex-level` at 9.48 times PCRE2's JIT, `next_literal` stepping through a 256-entry table a byte at a time.
+
+**Chosen:** when one byte begins every literal of the set, compiling the pattern records it, and the search skips to it by the loop the compiler searches by vectors; otherwise it skips through the table in a loop of its own, and either way the position it stops at is a try the watch of D2834 counts, as before. `regex-level` falls by 29.6% of its instructions; `regex-ip` and `regex-replace`, whose literals begin with many bytes, take 1.0% and 0.6% more, and `regex-compile` the same.
+
+**The alternatives:** a search for two or three first bytes, as `memchr2` and `memchr3` do, which no measured pattern needs; and ranking bytes by how often they occur, which D2834 declined.
+
+**Pinned by** `runtime/regex-engines-agree`, `runtime/regex-prefilter-watch`, `runtime/regex-rust-suite` and `runtime/measure-library-text`.
 ### D4147 — The engines beside the Pike VM are function values the options hold, so `smallest()` links none of them
 
 **The tour said** at [1000] that a function is a value; D2676 has the options hold the Unicode tables as function values so that `lean()` links none, and a program that compiled one pattern with `lean()` still linked the lazy DFA and the one-pass DFA, though a firmware search could do with the Pike VM.
