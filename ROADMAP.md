@@ -9297,6 +9297,12 @@ them. Multiples below are v3, v1 and arm64.
   stays 1.09 and `locale-decimal-de` 1.06 at `x86-64-v3`, with their
   measured causes and Q-1021's question. Two roadmap controls that
   needed two planned items take any unfinished one.
+- **The batch.** Batch 26's gate 48473699063 passed and its boards run
+  48473723004 passed every board leg. Its first gate found the beta's
+  tightened f64 bounds wrong on firmware, which keeps the beta's former
+  forms (D5260): the fixture holds firmware to 16 again. pidigits at
+  `none` on arm64 is 1.15 to 1.17 times its start's time, while `size`
+  and `speed` are faster; it is in Q-1021's question.
 
 ### R22.101 — `core/big`'s limbs as wide as the target's word
 
