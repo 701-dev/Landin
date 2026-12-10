@@ -27,6 +27,23 @@ int32_t c_fixed(double bias, int32_t count, ...) {
     return bias == 12.5 ? result : 3;
 }
 
+/* A fixed float of a variadic callee, which C reads from its own bank; on
+   Win64 the assembly entry below first holds it to both banks, as it does
+   the probe's variadic floats. */
+#if defined(_WIN32) && defined(__x86_64__)
+#define FIXED_FLOAT fixed_float_value
+#define FIXED_DISTINCT fixed_distinct_value
+#else
+#define FIXED_FLOAT fixed_float
+#define FIXED_DISTINCT fixed_distinct
+#endif
+int32_t FIXED_FLOAT(int32_t count, double bias, ...) {
+    return count == 1 && bias == 12.5 ? 1 : -1;
+}
+int32_t FIXED_DISTINCT(int32_t count, double bias, ...) {
+    return count == 2 && bias == 25.25 ? 1 : -1;
+}
+
 #if defined(_WIN32)
 /* Windows has no vector count: Win64 puts each variadic double in the
    first four slots in both banks, the integer register and the XMM
@@ -70,6 +87,24 @@ __asm__(".text\n"
         "jne 2f\n"
         "1: jmp probe_count\n"
         "2: movl $-1, %eax\n"
+        "ret\n");
+__asm__(".text\n"
+        ".globl fixed_float\n"
+        "fixed_float:\n"
+        "movq %xmm1, %rax\n"
+        "cmpq %rax, %rdx\n"
+        "jne 1f\n"
+        "jmp fixed_float_value\n"
+        "1: movl $-1, %eax\n"
+        "ret\n");
+__asm__(".text\n"
+        ".globl fixed_distinct\n"
+        "fixed_distinct:\n"
+        "movq %xmm1, %rax\n"
+        "cmpq %rax, %rdx\n"
+        "jne 1f\n"
+        "jmp fixed_distinct_value\n"
+        "1: movl $-1, %eax\n"
         "ret\n");
 #endif
 #else

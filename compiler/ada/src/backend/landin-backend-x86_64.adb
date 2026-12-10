@@ -3330,6 +3330,24 @@ package body Landin.Backend.X86_64 is
             function Argument (Index : Positive) return Landin.IR.Value_Id
               is (Landin.IR.Nth_Operand
                     (Of_Unit, Item, Value, Index + Offset + Hidden));
+
+            --  Windows x64 passes a variadic call's float in the integer
+            --  register of its position as well, for a callee that reads it
+            --  as an integer (D2190).  The float is in %r10 here; a distinct
+            --  float, which Win64 classifies as an aggregate in SSE (D2472),
+            --  is copied the same way as a plain one (D5637).
+            procedure Duplicate_Float
+              (Place : C_ABI.Location; Chunk : Positive);
+            procedure Duplicate_Float
+              (Place : C_ABI.Location; Chunk : Positive) is
+            begin
+               if Win64
+                 and then Landin.IR.Signature_Is_Variadic (Of_Unit, Signature)
+                 and then Place.Shape.Classes (Chunk) = C_ABI.SSE_Class
+               then
+                  Emit ("movq %r10, " & C_Argument (Place.Registers (Chunk)));
+               end if;
+            end Duplicate_Float;
          begin
             Reserve_Stack
               (Plan.Stack_Bytes, "call_"
@@ -3412,22 +3430,13 @@ package body Landin.Backend.X86_64 is
                                  Chunk_Bytes (Place.Shape, Chunk));
                               Emit ("movq %r10, "
                                     & C_Register (Place, Chunk));
+                              Duplicate_Float (Place, Chunk);
                            end if;
                         end loop;
                      else
                         Load_C_Scalar (Argument (Index));
                         Emit ("movq %r10, " & C_Register (Place, 1));
-                        --  Windows x64 passes a variadic call's float in
-                        --  the integer register of its position as well,
-                        --  for a callee that reads it as an integer.
-                        if Win64
-                          and then Landin.IR.Signature_Is_Variadic
-                            (Of_Unit, Signature)
-                          and then Place.Shape.Classes (1) = C_ABI.SSE_Class
-                        then
-                           Emit ("movq %r10, "
-                                 & C_Argument (Place.Registers (1)));
-                        end if;
+                        Duplicate_Float (Place, 1);
                      end if;
                   end if;
                end;

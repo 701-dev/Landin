@@ -1,6 +1,6 @@
 class: abi
 profiles: standard
-summary: Promoted scalar C varargs exhaust both banks and pin al directly and indirectly
+summary: Promoted scalar C varargs exhaust both banks and pin al directly and indirectly; a fixed float, distinct or not, reaches both Win64 banks
 program: program.ldn
 c-sources: peer.c
 c-args: -O2
