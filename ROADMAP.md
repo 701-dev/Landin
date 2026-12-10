@@ -3473,10 +3473,10 @@ drop, since its 128 bits are the operation's first source. A rewrite of
 that pattern across whole images, each program relinked and its output
 unchanged, retired 29.0% fewer instructions on mandelbrot, 11.0% on
 n-body, 7.8% on `complex-multiply-f64` and 4.5% on spectral-norm (the
-planning round of 2026-12-10, on main `b097f4094`). It is also why
+planning round of 2026-12-10, on main `b097f4094`). It is one reason
 `x86-64-v3` and `x86-64-v1` retire the same instructions on nine of the
 ten Benchmarks Game programs. Zen 2 removes most register moves at
-rename, so cycles moved about 1% there, and on a rented CCX33's EPYC
+rename, so cycles moved about 1% on the shared host, and on a rented CCX33's EPYC
 Milan mandelbrot and n-body took the same time with and without the copies
 (0.1% and 0.4%, five interleaved rounds): the gain is in instructions,
 code size and the front end. `x86-64-v1` keeps the two-operand form, its
