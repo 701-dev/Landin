@@ -33509,6 +33509,9 @@ as D1484 refused; and the unknown-command refusal of D1463, which offered
 
 ### D1524 — A launched program writes to the editor; an attached one is reached through its stub
 
+**Amended by D5678.** GDB is given a launched program's arguments as a
+console command's quoted operand.
+
 **The tour said** nothing.
 
 **Chosen:** `launch` takes `program`, its `args`, its `cwd` and `stopOnEntry`. Under GDB the program is started through `/bin/sh`, which GDB runs with the shell set back to the caller's for the program itself: its arguments are quoted for that shell, its input is `/dev/null` and its output and error go to two pipes of the adapter's, which become `output` events of category `stdout` and `stderr`; GDB's own input is the adapter's commands, which a program reading its input would otherwise take. `lldb-dap` starts the program on a terminal of its own and sends what it writes as events itself. `attach` takes `program` and `remote`, where a debugger stub serves it: GDB's `target remote` takes `HOST:PORT` or a socket's path, as QEMU's user emulation opens one, and LLDB's adapter `HOST:PORT`, as `lldb-server gdbserver` listens. A `disconnect` ends a launched program and leaves an attached one running, unless `terminateDebuggee` says otherwise, and then ends the debugger and `refine-dap`.
@@ -33516,6 +33519,34 @@ as D1484 refused; and the unknown-command refusal of D1463, which offered
 **The alternatives:** leaving GDB's program on GDB's own input and output, where its writes would be read as GDB's records and its reads would take GDB's commands; a pseudo-terminal, which rewrites the program's line ends; and starting QEMU or `lldb-server` from the adapter, which would put each target's emulator and transport into it rather than in the lanes that already start them.
 
 **Pinned by** the dap suite's `a GDB session` and `attach reaches a stub`, and `compiler/tests/dap/session.py`'s launched and attached sessions.
+
+### D5678 — GDB takes a launched program's arguments as a quoted operand
+
+**From** D1524.
+
+**The discrepancy:** D1524 quotes a launched program's arguments for the
+shell GDB starts it through, and `refine dap` gave them to GDB as
+`-exec-arguments`, which takes the rest of its line as it is written. A
+line feed in an argument ended that line, and GDB ran what followed as a
+command of its own: `"args": ["x\nshell touch FILE #"]` made the file
+(the review of 2026-12-10, V3-06).
+
+**Chosen:** the arguments, the shell's redirections after them, are the
+operand of `-interpreter-exec console "set args ..."`, written as GDB/MI's
+C string as every other operand from the editor is, so a line feed or a
+carriage return is `\n` or `\r` there and stays in its argument, which the
+shell then reads whole within its single quotes. A command `refine dap`
+would send that spans lines is not sent: it is answered as GDB answers a
+command it refuses, since every operand from the editor is quoted and only
+a defect of the adapter's could write one.
+
+**The alternatives:** refusing an argument with a line break, which a
+program may be given from a shell; and `-exec-arguments` with GDB/MI's own
+quoting, which a CLI command's operand does not get.
+
+**Pinned by** the dap suite's `a line feed stays in its argument` and `a
+GDB session`, and `compiler/tests/dap/session.py`'s `arguments.stay`,
+whose launch argument would make a file if it ran.
 
 ### D1525 — The library's files are shown from the library `refine` was shipped with, one namespace at a time
 
@@ -40026,6 +40057,9 @@ runs.
 
 ### D2351 — `refine dap` speaks to a Windows adapter over a loopback connection
 
+**Amended by D5679.** The connection is to a relay that takes one
+connection and wants a token, not to the adapter's own listener.
+
 **From** D1523 and D2292.
 
 **The discrepancy:** D2292 relays `lldb-dap.exe` over its standard
@@ -40057,6 +40091,49 @@ holds the adapter to a connection, and the gate's `windows-debugger` and
 `windows-arm64-debugger` jobs; on the probe runs 45364098012 to
 45366912659 four of six sessions over the streams stalled and none of six
 over a connection.
+
+### D5679 — A Windows adapter is reached through a relay that takes one connection with a token
+
+**From** D2351.
+
+**The discrepancy:** D2351 starts `lldb-dap.exe` listening on a loopback
+port probed free a moment before, and connects to it. The adapter serves
+every connection made to that port as a session of its own, so any local
+process could connect while a session ran and launch what it liked; and
+the port was free when probed, not when the adapter bound it (the review
+of 2026-12-10, V3-01, reproduced: a second process got an `initialize`
+answer). The adapter has no option to authenticate a connection or take
+only one, and over the standard streams WSL gives it, it still deadlocks:
+in a run of 40 sessions on Windows 11 from WSL 1 on 2026-12-10, 8 stalled
+over pipes, and a TCP pair handed to it as its streams stalled too.
+
+**Chosen:** for a Windows program's LLDB, `refine dap` starts
+`powershell.exe -EncodedCommand` with a relay of its own, a script Windows
+PowerShell runs on every Windows: it starts the adapter, named by the
+variable `LANDIN_DAP_ADAPTER` that WSLENV passes, on pipes of Windows' own,
+reads a token line, listens on the loopback address on a port the host
+chooses, names it on its standard output, accepts one connection and stops
+listening, and relays that connection to the adapter only once its first
+line is the token. `refine dap` writes 32 random bytes as the token to the
+relay's standard input, connects to the port within twenty seconds and
+says the token; anything else ends the relay, and the request fails as a
+debugger that did not start does. A process that connects first takes
+the relay's one connection and, without the token, reaches no adapter;
+the session then fails rather than being shared. The relay keeps
+`refine dap`'s process group (D2292). In the run above, 40 sessions over the
+relay, and 15 over the adapter's own listener, stalled none.
+
+**The alternatives:** the adapter's own listener on a random loopback
+address, from which LLDB accepts only connections made from that address,
+which any process can read from the host's table of listening sockets and
+bind to; the standard streams, which
+stall; a relay compiled for Windows and shipped beside `refine`, a program
+of the release's own to build for two architectures where Windows already
+has PowerShell; and a Unix socket, which LLDB on Windows does not build.
+
+**Pinned by** the dap suite's `Windows' relay takes one connection` and `a
+Windows program maps its paths`, and the gate's `windows-debugger` and
+`windows-arm64-debugger` jobs.
 
 ### D2479 — A Windows stack switch carries the TEB's stack bounds
 

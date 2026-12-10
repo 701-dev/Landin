@@ -498,7 +498,10 @@ finds on Windows' search path and starts as a Windows program. It gives
 that adapter the program's, the working directory's and the library's
 paths as Windows names them, and shows a path the adapter names as WSL
 mounts it, so an editor whose adapter runs in WSL debugs the program as
-any other (D2292); the paths it sends are WSL's. Two keys override this: `"debugger"`, `"gdb"` or
+any other (D2292); the paths it sends are WSL's. It starts the adapter
+through Windows PowerShell, `powershell.exe`, which relays one connection
+that only `refine dap` can make, so no other process on the machine can
+reach the session (D5679). Two keys override this: `"debugger"`, `"gdb"` or
 `"lldb"`, chooses the debugger, and `"debuggerPath"` names the executable
 to start.
 

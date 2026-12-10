@@ -8907,17 +8907,16 @@ debug adapter. This item takes them, listed in
   spin. GDB runs in synchronous MI mode, so `pause` and `disconnect` sent
   while the program runs wait 60 seconds and fail. An LLDB frame that has
   begun to arrive is read with no deadline.
-- **What a launch configuration can do.** A line feed in an `args`
-  element runs the rest as a GDB command; a library path with a space
+- **What a launch configuration can do.** A library path with a space
   breaks `set substitute-path`; a relative `cwd` is applied twice to a
   relative program; a launch that fails after the debugger started leaves
   the session refusing the next one; an editor's answer to a reverse
   request relayed from lldb-dap is dropped; frame ids alias across
   threads from level 100,000.
-- **Windows' relay.** lldb-dap is reached over a loopback port that any
-  local process may connect to, chosen by a probe closed before lldb-dap
-  binds it; an adapter that exits at once holds `launch` for 20 seconds
-  and is reported as error 111.
+- **Windows' relay.** An adapter that exits at once holds `launch` for
+  20 seconds and is reported as error 111; since D5679 the relay stands
+  where the cited connection loop was, and the item checks what an
+  adapter that exits at once now gives.
 - **The driver and the commands.** `Report_Removed` reads one byte past
   an import that ends the file; the assembly-input scan takes `/*` in a
   line comment as a block comment, which hides a following `.incbin`;
@@ -8934,6 +8933,13 @@ debug adapter. This item takes them, listed in
   `(i1, c1) := ...`, which L0308 then refuses, since results bind by
   name: the suggestion should be the form that is accepted,
   `(iterations: i1, converged: c1) := ...`.
+
+Its two security defects are fixed already, by the answer to `Q-1107`:
+a line feed in a launch `args` element no longer runs the rest as a GDB
+command (V3-06, D5678), and a Windows adapter is no longer reached over
+a loopback port any local process may connect to, chosen by a probe
+closed before the adapter bound it (V3-01, D5679), but through a relay
+that takes one connection and wants a token.
 
 The triage reproduced every one of these it ran, on Linux with GDB and
 on Windows 11 for the relay; the relay's half of the polling fault and
