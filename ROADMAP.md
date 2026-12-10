@@ -9403,7 +9403,7 @@ under `library-runs/2026-12-10-*` and `benchmarks-runs/2026-12-10-*`,
   level. `filter-fir-f64` 1.21 and `pde-grid-diffusion-f64` 1.10 and 1.08
   on x86-64 have the start's code, placed elsewhere; pidigits at `speed`
   on arm64 takes 1.025 of the start's time while `none` and `size` take
-  0.88 and 0.95; Q-1037 asks whether they stand. `scaling.sh` held.
+  0.88 and 0.95; the maintainer accepted all three as measured (Q-1037). `scaling.sh` held.
 
 Filed: `SR-3442`
 (firmware image size follows check lines, identity conversions, import

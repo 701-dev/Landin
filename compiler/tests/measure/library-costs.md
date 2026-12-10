@@ -370,8 +370,8 @@ the start's code byte for byte: `filter-fir-f64` 1.21 and
 which moved because the float conversions it links have 64-bit forms;
 on a Zen 2 core both take the start's time. The rows above 1.05 at
 `x86-64-v1` alone moved with their references, and those of one arm64
-round alone did not repeat in the other. The maintainer is asked whether
-these and pidigits at `speed` on arm64 stand.
+round alone did not repeat in the other. The maintainer accepted these
+and pidigits at `speed` on arm64 as measured.
 
 ## Every operation
 
