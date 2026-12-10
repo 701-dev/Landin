@@ -8957,9 +8957,11 @@ reproduced the severe defects with compiled and run programs, on
 53d2bb281, and `roadmap/inputs/review-2026-12-10.md` lists every defect
 with what that showed: reproduced, traced only, or not a defect. The
 wrong-code and data-loss defects were fixed at once beside the triage,
-three x86-64 allocator and FMA faults, five of the loop vectorizer and
-its element stores and one of D1827's in-place literal, and three in the gate's keep, `item.py
-finish` and `install.sh`; the rest are planned here, one item an area,
+three x86-64 allocator and FMA faults (V1-01 to V1-03, D5557, D5558),
+five of the loop vectorizer and its element stores and one of D1827's
+in-place literal (V2-01 to V2-05 and V2-08, D5577 to D5579), and three
+in the gate's keep (V6-01, D5657), `item.py finish` (V6-03) and
+`install.sh` (V6-04); the rest are planned here, one item an area,
 R22.81 to R22.85.
 
 This item takes the backends' and the checker's. The checker's two, a
@@ -8969,10 +8971,7 @@ accepted where their by-value forms are L0315 and read a freed block, are
 fixed at once beside the triage, as `Q-1107`'s answer chose (D5658). What
 stays here:
 
-- **Windows' ABI and unwind edges.** A distinct `f32` or `f64` in a Win64
-  variadic tail reaches only its XMM register, without the integer
-  register's copy D2190 states, so a C `printf` declared with it as a
-  fixed parameter prints `nan`; `vzeroupper` stands between `popq %rbp`
+- **Windows' ABI and unwind edges.** `vzeroupper` stands between `popq %rbp`
   and `ret`, outside the epilogue forms the x64 unwinder recognises; a
   Windows arm64 epilogue has no SEH epilogue scope; and CodeView's record
   lengths and member counts wrap at 65,536 with no `LF_INDEX`
@@ -8980,6 +8979,12 @@ stays here:
   variadic call goes wholly on the stack, as clang 19 also places it; the
   item settles it against Microsoft's `cl.exe` and changes the backend
   only if that splits it.
+
+A distinct `f32` or `f64` passed to a Win64 variadic function reached
+only its XMM register, without the integer register's copy D2190
+states, so a C `printf` declared with it as a fixed parameter printed
+`nan`; that is fixed already, the copy written for every SSE part
+(V1-06, D5637).
 
 Each fix is at the root cause and looked for beside the instance the
 review named, since a reviewer reports instances rather than classes; a
@@ -9109,9 +9114,8 @@ Windows host's modules:
   trap; `make_temporary`'s file inherits its directory's access, readable
   by every user; a spawn given no stream handles lets the child inherit
   every inheritable handle; `resolve` ends a host name at an embedded NUL,
-  so `localhost<NUL>.invalid` is 127.0.0.1; `append` with `truncate`
-  opens without append, so another writer's bytes are overwritten. Each
-  of these five was reproduced on Windows 11. Beside them: command lines
+  so `localhost<NUL>.invalid` is 127.0.0.1. Each
+  of these four was reproduced on Windows 11. Beside them: command lines
   past about 16 K bytes are refused; the WTF-8 decoder accepts a surrogate
   pair written as two three-byte forms; `status_of(not_following)` calls
   every reparse point a link; `read_at` and `write_at` move the shared
@@ -9140,7 +9144,11 @@ Windows host's modules:
 Two of the Windows defects were security defects and are fixed already,
 under Q-1107's answer: a `make_temporary` file is its owner's alone
 (D5699) and a spawn given no stream handles inherits none (D5698), each
-pinned by a Windows fixture that fails before its fix.
+pinned by a Windows fixture that fails before its fix. A third,
+reproduced on Windows 11 too, is fixed beside them: `append` with
+`truncate` opened without append, so another writer's bytes were
+overwritten, and now reopens the truncated file with the appending
+rights (V5-05, D5638), pinned by `runtime/file-append-truncate`.
 
 The Windows fixes run on the Windows lanes, and a host behaviour the
 review could not settle from the code, a volume root's doubled
@@ -9155,7 +9163,7 @@ Status: planned
 Depends on: none
 
 The tools' defects from the review R22.81 describes, past the three
-fixed at once, listed in `roadmap/inputs/review-2026-12-10.md`:
+fixed at once (V6-01, D5657; V6-03; V6-04), listed in `roadmap/inputs/review-2026-12-10.md`:
 
 - **The gate.** The aggregate's downloads of size, instruction and noise
   artifacts are `continue-on-error`, so a failed transfer records no
