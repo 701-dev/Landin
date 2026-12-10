@@ -51164,7 +51164,7 @@ not have.
 `arm64-release-checks` and `darwin-host-release` jobs against each host's
 packaged compiler served from 127.0.0.1 as a release is: the newest and a
 named version installed and running the first program, a reinstall, a
-foreign directory, a damaged archive, a missing version and two unserved
+foreign directory, a shared prefix holding an install among other files, a damaged archive, a missing version and two unserved
 hosts refused; `scripts/tests/test_install_script.py` runs the same cases
 against a stand-in archive and holds the script's names to
 `release.yml`'s.
