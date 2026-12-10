@@ -1557,7 +1557,9 @@ done with it (D1084). The source of a `for` is in use while the loop runs:
 passing what it views `inout` or `sink` in the body is refused when a path
 from the call reaches another iteration, or reads the loop's element where
 that names the walked storage in place [1160]. An argument is in use until
-its call returns, so what it views is passed `inout` or `sink` neither to
+its call returns, whether it is given by value or lent `inout` or `sink`,
+and an `any` call's receiver is its first argument (D5658), so what it
+views is passed `inout` or `sink` neither to
 that call, in either order, nor to a call nested in a later argument; an
 operand of any other expression is held the same way while the operands
 after it are evaluated. What such a view views is the storage under it: a
@@ -13774,6 +13776,37 @@ passed beside the address of its neighbour. All five are declined.
 `negative/view-argument-beside-its-source` and
 `negative/qualified-module-binding-is-one-place`, with
 `runtime/unnamed-view-finished-or-apart` for what is accepted.
+
+### D5658 — A view lent `inout` or `sink`, and an `any` call's receiver, are arguments D1084 holds
+
+**The tour said** at [0900] that `inout` lends a place and `sink` hands
+it over, and D1084 that an argument is in use until its call returns.
+The check held only an argument given by value: one filling an `inout` or
+`sink` formal was left to D149, which compares places, and an `any`
+call's receiver, written before the call's name, was not among the
+arguments held at all. So `after(r, s)`, with `s` a slice of `r` lent
+`inout` or `sink` beside `r` lent `inout`, `taken_sum(s, reset_rec(r))`,
+and `w.read_plus(grow(list, memory))`, with `w` an `any` built over an
+element of `list`, were accepted where their by-value forms are L0315,
+and each run read a block the growth had freed (the review of 2026-12-10,
+V2-06 and V2-07).
+
+**Chosen:** an argument lent `inout` or `sink` holds the storage it views
+as one given by value does, beside the same call's other arguments and
+while the arguments after it are evaluated; and an `any` call's receiver
+is its first argument, held while the written ones are evaluated. What a
+lent argument holds is what it views, not its own place, so a list lent
+`inout` to `vec.push` may still be grown by a call in a later argument:
+the routine is handed the place, which holds the list's new storage when
+it runs.
+
+**The alternative** was to hold a lent argument's place as well, which
+refuses `vec.push(numbers, memory, try one_more(numbers, memory))`,
+where nothing is read from storage the nested call freed. It was declined.
+
+**Pinned by** `negative/view-lent-beside-its-source` and
+`negative/any-receiver-held-while-arguments-run`, each with lines it
+accepts.
 
 ### D1369 — A result may be what its source holds, apart from a view of it
 

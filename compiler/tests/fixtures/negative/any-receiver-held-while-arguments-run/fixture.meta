@@ -1,0 +1,8 @@
+class: negative
+summary: D1084 an any call's receiver is in use while its arguments are evaluated, so what it views is not passed inout or sink in them
+codes: L0315, L0315
+constructs: 0410, 0830, 0900, 1370, 1380
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+expect: expected.txt
+args: --root=../.. ../tests/fixtures/negative/any-receiver-held-while-arguments-run
+status: 1
