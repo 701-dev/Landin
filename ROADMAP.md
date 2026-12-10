@@ -3705,7 +3705,7 @@ Exit evidence: fasta's x86-64 and arm64 instructions and
 
 ### R16.84 — arm64's compares, branches and moves
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 arm64 retires 23% more instructions than x86-64 on k-nucleotide. Its atom
@@ -3722,6 +3722,23 @@ frame stores of k-nucleotide's probe too, its lookup's share falls by more
 Exit evidence: the arm64 instructions of the ten Benchmarks Game programs
 and the arm64 size baselines against the base; no other combination over
 its own.
+
+Done: arm64 checks a loaded atom against `cmp`'s immediate, a run of
+codes in one unsigned test of the code less its low bound, and its last
+test branches to the trap rather than over a `b` to it (D5457); a 64-bit
+`mov` that undoes or repeats the one before it is not written (D5458); a
+search's lane verdict whose one use is the branch after it is `cbnz` on
+the greatest byte (D5459); and at `size` and `speed` a value no operand
+reads is not stored to its frame home, which takes the probe's dead
+stores (D5460). Counted under QEMU's plugin at `armv8-a` `speed`, base
+53d2bb281 against the item, each program's output the same: k-nucleotide
+(input ×30) 516.2 M to 441.3 M instructions (-14.5%), binary-trees 15
+1,550.5 M to 1,518.4 M (-2.1%), pidigits 500 -1.4%, reverse-complement
+-1.2%, regex-redux -1.1%, fasta -0.3%, and fannkuch-redux, mandelbrot,
+n-body and spectral-norm within 0.01%. linux-arm64's `.text` over the
+17 workloads falls 5.35% at `speed`, 2.72% at `size` and 0.44% at
+`none`, and every one of its 306 size keys is smaller, recorded here;
+the other arm64 targets' baselines are the batch's gate's to record.
 
 ### R16.85 — An element's address formed once
 
