@@ -45,10 +45,11 @@ end system_value
 --- the extent they hold and does not read the `size` passed. So freeing a
 --- block this heap did not give, freeing one twice, or writing below a block's
 --- first byte is undefined, as it is with C's `free`; nothing here can tell
---- such a block from one of its own. A block larger than the largest class is
---- kept for reuse when it is freed, as `kept` says, or unmapped, and a
---- refusal to unmap, which the system gives only for an address or a length
---- it never mapped, keeps the pages, costing their memory and nothing else.
+--- such a block from one of its own. A block larger than the largest class
+--- has its pages kept for reuse when it is freed, as `kept` says, or
+--- unmapped, and a refusal to unmap, which the system gives only for an
+--- address or a length it never mapped, keeps the pages, costing their
+--- memory and nothing else.
 public heap: type = system_value
 
 word: usize = sizeof usize
@@ -120,12 +121,14 @@ mut free_slots: [8]usize
 --  mappings, `runs_split` is false: a run is then a whole mapping, taken
 --  whole by a block it holds with at most twice its pages, and never
 --  joined or grown into.  The arrays hold one more than `kept_most`, so
---  that a freed run is kept before the oldest is shed.  Like the lists,
---  they are serialised by `class_lock`.
+--  that a freed run is kept before the oldest is shed; when threads have
+--  filled them before either has shed, a freed run is given back at once.
+--  Like the lists, they are serialised by `class_lock`.
 kept_most: usize = 8
+kept_room: usize = 9
 kept_budget: usize = 33554432
-mut kept_origin: [9]usize
-mut kept_length: [9]usize
+mut kept_origin: [kept_room]usize
+mut kept_length: [kept_room]usize
 mut kept_count: usize
 mut kept_bytes: usize
 
@@ -278,6 +281,14 @@ keep: (origin: usize, length: usize) -> (kept: bool) =
         end for
         return when joined <> kept_count
     end if
+    if kept_count == kept_room then
+        --  Other threads kept runs before this one's shed the oldest: the
+        --  run is given back by the caller instead.
+        kept_bytes -= length
+        idle_bytes -= length
+        kept = false
+        return
+    end if
     kept_origin[kept_count] = origin
     kept_length[kept_count] = length
     inc kept_count
@@ -406,9 +417,9 @@ host_free: (block: usize) -> none =
         locked: bool = lock.threads_started()
         take_classes(locked)
         note_held(0, held)
-        kept: bool = keep(origin, held)
+        held_on: bool = keep(origin, held)
         give_classes(locked)
-        if kept then
+        if held_on then
             shed_kept()
         else
             --  A refusal means the header no longer holds a mapping of
@@ -512,27 +523,27 @@ remap_mapping: (block: usize, where: place, ends: usize) -> (moved: usize) =
     account(wanted, where.held)
 end remap_mapping
 
---  Give the pages of the mapping `where` describes past `ends` bytes from
---  its start back, keeping it larger than the largest class so that it is
---  still freed as a mapping.  A refusal keeps them, which costs memory and
+--  Give up the pages of the mapping `where` describes past `ends` bytes
+--  from its start, keeping it larger than the largest class so that it is
+--  still freed as a mapping: to the kept runs where they split, or else
+--  back to the system.  A refusal keeps them, which costs memory and
 --  nothing else.
 trim_mapping: (where: place, ends: usize) -> none =
     return when where.held <= largest_class
     least: usize = if ends > largest_class then ends else largest_class + 1
                    end if
-    kept: usize = align_up(least, page_bytes())
-    return when kept >= where.held
-    tail: usize = where.origin + kept
-    length: usize = where.held - kept
-    if runs_split then
-        --  The tail is kept like a freed mapping, or given back when it is
-        --  larger than every run may be.
+    remains: usize = align_up(least, page_bytes())
+    return when remains >= where.held
+    tail: usize = where.origin + remains
+    length: usize = where.held - remains
+    if runs_split and length <= kept_budget then
+        --  The tail is kept like a freed mapping's pages.
         locked: bool = lock.threads_started()
         take_classes(locked)
         note_held(0, length)
         held_on: bool = keep(tail, length)
         give_classes(locked)
-        store_word(where.at + word, kept)
+        store_word(where.at + word, remains)
         if held_on then
             shed_kept()
         else
@@ -541,7 +552,7 @@ trim_mapping: (where: place, ends: usize) -> none =
         return
     end if
     return when not return_pages(tail, length, false)
-    store_word(where.at + word, kept)
+    store_word(where.at + word, remains)
     account(0, length)
 end trim_mapping
 
@@ -630,13 +641,13 @@ public peak_in_use: (memory: heap) -> (bytes: usize) =
 end peak_in_use
 
 --- The bytes the heap has mapped and holds no block in: the free slots of
---- its size classes, which it never gives back, and the freed mappings it
---- keeps for reuse, at most eight of them and together at most 32 MiB. A
---- block larger than the largest class takes a kept mapping that holds it
---- with at most twice its pages, rather than mapping its own, and a freed
---- one is kept while the newest eight fit in 32 MiB, the oldest given back
---- to the system once they do not. With `in_use` it is everything the heap
---- has mapped.
+--- its size classes, which it never gives back, and the freed pages it
+--- keeps for reuse, at most eight runs of them and together at most 32 MiB,
+--- the oldest given back to the system once either bound is passed. A block
+--- larger than the largest class takes its pages from a kept run that holds
+--- them before it maps any: on POSIX systems the run's first pages, and on
+--- Windows, which keeps whole mappings, one with at most twice its pages.
+--- With `in_use` it is everything the heap has mapped.
 public kept: (memory: heap) -> (bytes: usize) =
     _ = memory.reserved
     locked: bool = lock.threads_started()
