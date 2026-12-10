@@ -3705,7 +3705,7 @@ Exit evidence: fasta's x86-64 and arm64 instructions and
 
 ### R16.84 — arm64's compares, branches and moves
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 arm64 retires 23% more instructions than x86-64 on k-nucleotide. Its atom
