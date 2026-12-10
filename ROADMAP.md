@@ -9978,7 +9978,7 @@ modules reach within its limit; no other workload over its own.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Five costs of the text part, each prototype keeping every result:
