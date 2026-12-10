@@ -1,0 +1,91 @@
+--  The hosted heap keeps the pages of freed large blocks for reuse, within
+--  bounds it states: at most eight runs of pages, together at most 32 MiB.
+--  `kept` reports them, beside the free slots of its size classes, and
+--  `in_use` does not count them.  A freed mebibyte is the next block of
+--  its size, at its own address; ten freed blocks of 4 MiB leave at most
+--  32 MiB kept, the oldest given back; a block larger than 32 MiB is
+--  given back when it is freed.  On a POSIX system a run splits and
+--  grows: a smaller block takes a kept run's first pages, and grows where
+--  it is into the rest.  Windows keeps whole mappings, so there the
+--  smaller block is a mapping of its own.
+import core/mem
+import hosted/heap
+
+mebibyte: usize = 1048576
+budget: usize = 33554432
+
+--  Whether the system's kept runs split and grow.
+runs_split: bool = compiler.os <> windows
+
+mut blocks: [10]usize
+
+public main: () -> (code: i32) =
+    memory := heap.new()
+    code = 1
+    in_use: usize = heap.in_use(memory)
+    before: usize = heap.kept(memory)
+    first: ptr mut u8 = mem.allocate(memory, mebibyte, usize(16)) else (problem)
+        _ = problem
+        return
+    end
+    filled: ptr mut [1048576]u8 = ptr(usize(first))
+    mem.fill(filled.val[0..<mebibyte], 1)
+    code = 2
+    mem.release(memory, first, mebibyte)
+    return when heap.in_use(memory) <> in_use
+    return when heap.kept(memory) < before + mebibyte
+    code = 3
+    again: ptr mut u8 = mem.allocate(memory, mebibyte, usize(16)) else (problem)
+        _ = problem
+        return
+    end
+    return when usize(again) <> usize(first)
+    return when heap.kept(memory) <> before
+    mem.release(memory, again, mebibyte)
+
+    --  Ten blocks of 4 MiB, freed: at most the budget stays kept.
+    code = 4
+    for index in usize(0)..<10 do
+        block: ptr mut u8 = mem.allocate(memory, 4 * mebibyte, usize(16)) else (problem)
+            _ = problem
+            return
+        end
+        blocks[index] = usize(block)
+    end for
+    for index in usize(0)..<10 do
+        mem.release(memory, ptr(blocks[index]), 4 * mebibyte)
+    end for
+    return when heap.in_use(memory) <> in_use
+    return when heap.kept(memory) > before + budget
+
+    --  A block larger than the budget is given back when it is freed.
+    code = 5
+    settled: usize = heap.kept(memory)
+    huge: ptr mut u8 = mem.allocate(memory, 2 * budget, usize(16)) else (problem)
+        _ = problem
+        return
+    end
+    mem.release(memory, huge, 2 * budget)
+    return when heap.kept(memory) > settled
+
+    --  A smaller block takes a kept run's first pages and grows into the
+    --  rest where runs split.
+    if runs_split then
+        code = 6
+        wide: ptr mut u8 = mem.allocate(memory, mebibyte, usize(16)) else (problem)
+            _ = problem
+            return
+        end
+        mem.release(memory, wide, mebibyte)
+        narrow: ptr mut u8 = mem.allocate(memory, 65536, usize(16)) else (problem)
+            _ = problem
+            return
+        end
+        return when usize(narrow) <> usize(wide)
+        code = 7
+        return when not mem.grow(memory, narrow, 65536, 524288, usize(16))
+        mem.release(memory, narrow, 524288)
+        return when heap.in_use(memory) <> in_use
+    end if
+    code = 42
+end main

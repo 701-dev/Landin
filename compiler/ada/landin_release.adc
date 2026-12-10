@@ -1,0 +1,28 @@
+--  Configuration pragmas for every Landin unit in the release build.
+--
+--  The restrictions are landin.adc's, which the debug build takes alone:
+--  GPRbuild takes one local configuration file per project, and a second
+--  named by -gnatec= had it compile the shared units again for every
+--  project it builds.  scripts/tests/test_static_archive.py holds this
+--  file to every pragma of landin.adc.  compiler/ada/TOOLCHAIN.md says
+--  why each is here.
+
+--  No task is ever aborted, so finalizing a controlled object, which every
+--  container reference and tampering lock is, need not defer abort.
+pragma Restrictions (No_Abort_Statements);
+pragma Restrictions (Max_Asynchronous_Select_Nesting => 0);
+
+--  Nothing maps an external tag back to a type, so a tagged type need not
+--  enter the runtime's tag table when its unit is elaborated.
+pragma Restrictions (No_Tagged_Type_Registration);
+
+--  Ada's containers count a busy and a lock on every element read,
+--  reference, iteration and search, by atomic operations and controlled
+--  objects, so that a container changed while a cursor into it is live
+--  raises Program_Error.  A release refine leaves those counts out, and
+--  the containers' own checks on a cursor or an index with them: the
+--  index check inside Element stays.  Debug builds keep every check, so
+--  the test lanes and the build-modes comparison still detect tampering
+--  and an index out of a container's range (D5477).
+pragma Suppress (Tampering_Check);
+pragma Suppress (Container_Checks);

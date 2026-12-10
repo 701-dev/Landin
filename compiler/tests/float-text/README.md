@@ -23,6 +23,7 @@ implementation that shares no code with it:
   | `float-text-rounded` | `append_f64_fixed` and `append_f64_exponent` at two and seventeen places over 130 of the edge values, and `{:.N}`, `{:.Ne}` and `{:+.NE}` over sixty drawn values and precisions |
   | `float-text-parse` | `parse_f64` over halfway decimals and their neighbours, long digit strings, refusals and limits, 5,000 drawn decimals, and the shortest text of 5,000 drawn `f64`s read back |
   | `float-text-single` | the same for `f32`: shortest and rounded text over 58 edge values, parsing rounded once from the decimal, and 8,000 drawn `f32`s |
+  | `float-text-rust-suite` | `parse_f64` and `parse_f32` over every input of Rust's own float-parsing tests, the `coretests` dec2flt module of Rust 1.99.1 pinned by SHA-256, on the hosted targets and the firmware lanes with room for it (D5518) |
 
 - **The drawn run** of a million `f64`s, `drawn.ldn`: each one's shortest
   text against Python's `repr`, its text rounded to a drawn number of
@@ -50,7 +51,7 @@ value of a subnormal is 80 limbs worked a limb at a time.
 
 | file | what it is |
 |---|---|
-| `scripts/float_text.py` | the generator: `core/text/powers.ldn`, each fixture's program and its oracle's texts and digests, and the exhaustive run |
+| `scripts/float_text.py` | the generator: `core/text/powers.ldn` and `tens.ldn`, each fixture's program and its oracle's texts and digests, and the exhaustive run; `scripts/tests/test_float_text.py` holds the tables current |
 | `drawn.ldn` | the program the drawn run compiles at `--optimize speed`, which prints a line a value |
 | `exhaustive.ldn` | the program the exhaustive run compiles at `--optimize speed` and runs in slices |
 | `probes/` | the Cortex-M0 size probes, one routine each |

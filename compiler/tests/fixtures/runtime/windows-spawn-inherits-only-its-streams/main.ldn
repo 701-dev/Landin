@@ -1,0 +1,113 @@
+--  A Windows child inherits its three stream handles and no other.  The
+--  parent makes an inheritable event, puts away its own standard handles,
+--  so that a child inheriting its streams is given none, and starts itself
+--  with the event's handle value as its argument.  The child signals the
+--  handle of that value: it can only when it inherited the event, which
+--  is what Windows does with every inheritable handle when a process
+--  inherits handles and no list names them.  The event must stay
+--  unsignalled, and the child end with 7.  The same holds again with the
+--  parent's standard handles back, when the child inherits those three.
+import core/io
+import core/text
+import hosted/blocking
+import platform/windows
+
+extern(c) link(symbol: "SetStdHandle") set_std_handle:
+    (which: u32, value: windows.handle) -> (done: i32)
+extern(c) link(symbol: "SetEvent") set_event: (event: windows.handle) -> (done: i32)
+extern(c) link(symbol: "GetModuleFileNameW") module_file_name:
+    (module: usize, into: ptr mut u16, size: u32) -> (count: u32)
+
+--  What the child does: signal the handle its argument names, ending with
+--  8 when it could and 7 when it could not.
+child: (host: blocking.host) -> (code: i32) =
+    code = 1
+    given: []u8 = text.os_string_bytes(io.argument(host, 0) else (problem)
+        _ = problem
+        return
+    end)
+    mut value: u64 = 0
+    for byte in given do
+        return when byte < u8('0') or byte > u8('9')
+        value = value * 10 + u64(byte - u8('0'))
+    end for
+    code = if set_event(windows.handle(value)) <> 0 then 8 else 7 end if
+end child
+
+--  Put `value`'s decimal digits at the start of `into`; their count.
+decimal: (value: u64, into: []mut u8) -> (length: usize) =
+    mut digits: [20]u8 = zeroed
+    mut count: usize = 0
+    mut left: u64 = value
+    loop do
+        digits[count] = u8('0') + u8(left % 10)
+        inc count
+        left = left / 10
+        break when left == 0
+    end loop
+    length = count
+    for at in usize(0)..<count do into[at] = digits[count - 1 - at] end for
+end decimal
+
+--  Start this program with `argument` and every stream inherited; whether
+--  it ended with 7.
+ran: (host: blocking.host, program: []u8, argument: []u8) -> (good: bool) ! ... =
+    arguments: [1]text.os_string = [text.os_string_over(argument)]
+    started: io.child = try io.spawn(host, text.os_string_over(program),
+                                     arguments[0..<1], [], io.inheriting)
+    ended: io.ending = try io.wait(host, started)
+    good = false
+    match ended.how
+        io.exited(code): good = code == 7
+        io.signalled: good = false
+    end match
+end ran
+
+parent: (host: blocking.host) -> (code: i32) ! ... =
+    code = 1
+    mut wide: [1024]u16 = zeroed
+    units: u32 = module_file_name(0, addr wide[0], 1024)
+    return when units == 0 or units >= 1024
+    mut program_room: [4096]u8 = zeroed
+    program_length: usize = windows.to_host(wide[0..<usize(units)], program_room)
+    program: []u8 = program_room[0..<program_length]
+    code = 2
+    security: windows.security_attributes =
+        (length: u32(sizeof windows.security_attributes), descriptor: 0,
+         inherit: 1)
+    event: windows.handle = windows.create_event(usize(addr security), 1, 0, 0)
+    return when event == windows.no_handle
+    mut digits: [20]u8 = zeroed
+    length: usize = decimal(u64(event), digits)
+    code = 3
+    which: [3]u32 = [windows.std_input, windows.std_output, windows.std_error]
+    mut kept: [3]windows.handle = zeroed
+    for at in usize(0)..<3 do
+        kept[at] = windows.get_std_handle(which[at])
+        return when set_std_handle(which[at], windows.no_handle) == 0
+    end for
+    alone: bool = try ran(host, program, digits[0..<length])
+    for at in usize(0)..<3 do
+        _ = set_std_handle(which[at], kept[at])
+    end for
+    return when not alone
+    code = 4
+    return when windows.wait_for(event, 0) == windows.wait_object_0
+    code = 5
+    beside: bool = try ran(host, program, digits[0..<length])
+    return when not beside
+    return when windows.wait_for(event, 0) == windows.wait_object_0
+    code = 42
+end parent
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    if io.arguments_length(host) > 0 then
+        code = child(host)
+        return
+    end if
+    code = parent(host) else (problem)
+        _ = problem
+        99
+    end
+end main

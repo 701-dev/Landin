@@ -15,7 +15,9 @@ and holds what every debugger must show alike:
   line its site resolves to, `exceptionInfo` naming the check, and the
   frames `panic_handler` then `crash`;
 * the exit status 42 the handler gives, what the program wrote when it was
-  launched, and a disconnect that ends the adapter with status 0.
+  launched, and a disconnect that ends the adapter with status 0;
+* an argument holding a line feed, given at a launch, kept whole: what
+  follows the line feed is not run as a debugger command.
 
 Every message is kept in OUTPUT/LABEL.dap.jsonl.  The lines come from the
 `-- @NAME` markers in main.ldn.  The Linux lanes run it over GDB and over
@@ -177,6 +179,9 @@ def run_session(adapter_argv, program, source, output, label, debugger=None,
     adapter = Adapter(adapter_argv, output / (label + '.dap.jsonl'), limit)
     checks = []
     name = Path(source).name
+    marker = output / (label + '.argument-ran')
+    if marker.exists():
+        marker.unlink()
     try:
         capabilities = adapter.require(
             'initialize', clientID='landin-session', adapterID='landin',
@@ -191,6 +196,11 @@ def run_session(adapter_argv, program, source, output, label, debugger=None,
             start['debuggerPath'] = debugger_path
         if remote:
             start['remote'] = remote
+        else:
+            #  A line feed in an argument is the argument's: through GDB
+            #  it once ended the arguments' command, and the rest ran as
+            #  GDB's own (D5678), here a shell command making MARKER.
+            start['args'] = ['a b', 'x\nshell touch %s #' % marker]
         #  An adapter may answer launch or attach only once the
         #  configuration is done, as the protocol allows and LLVM's
         #  lldb-dap does from release 21: the answer is collected then.
@@ -269,6 +279,7 @@ def run_session(adapter_argv, program, source, output, label, debugger=None,
             check('program.output', 'started' in written, True, checks)
         adapter.require('disconnect')
         check('adapter.status', adapter.process.wait(timeout=30), 0, checks)
+        check('arguments.stay', marker.exists(), False, checks)
         return checks
     finally:
         adapter.close()

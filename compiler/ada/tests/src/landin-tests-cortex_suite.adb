@@ -758,6 +758,173 @@ package body Landin.Tests.Cortex_Suite is
    --  moves nothing into its slots, where size still moves each; D2308:
    --  at speed Thumb-2 starts the loop's head, which the guard's return
    --  does not fall into, on a word, and Armv6-M pads nothing.
+   --  D5437: a swap through an inout array reaches each element at a
+   --  register offset from the array's register, its address not formed;
+   --  a word element on Thumb-2 at a scaled one; and a frame array's
+   --  element at one from the array's address.
+   procedure Elements_Use_Register_Offsets
+     (Item : in out Landin.Testing.Context);
+
+   procedure Elements_Use_Register_Offsets
+     (Item : in out Landin.Testing.Context)
+   is
+      package Opt renames Landin.Optimization;
+      use type Opt.Objective;
+      function Emitted
+        (Objective : Opt.Objective; Level : String) return String;
+
+      function Emitted
+        (Objective : Opt.Objective; Level : String) return String
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (T.Cortex_M);
+         Order : Landin.Stages.Pipeline;
+         Written : constant Landin.Source.Source_Id := Landin.Stages.Add_Source
+           (Work, "swap.ldn",
+            "rev: (inout values: [16]u8) -> none =" & LF
+            & "    mut left: usize = 0" & LF
+            & "    mut right: usize = usize(values[0])" & LF
+            & "    while left < right do" & LF
+            & "        saved: u8 = values[left]" & LF
+            & "        values[left] = values[right]" & LF
+            & "        values[right] = saved" & LF
+            & "        inc left" & LF
+            & "        dec right" & LF
+            & "    end while" & LF
+            & "end rev" & LF & LF
+            & "rot: (inout words: [8]u32, at: usize) -> none =" & LF
+            & "    first: u32 = words[at]" & LF
+            & "    words[at] = words[7 - at]" & LF
+            & "    words[7 - at] = first" & LF
+            & "end rot" & LF & LF
+            & "last: (n: usize) -> (s: u32) =" & LF
+            & "    mut halves: [8]u16 = zeroed" & LF
+            & "    first: usize = 0" & LF
+            & "    for at in first..<n do" & LF
+            & "        halves[at] = u16(at)" & LF
+            & "    end for" & LF
+            & "    s = u32(halves[n - 1])" & LF
+            & "end last" & LF);
+         Assembly : U.Unbounded_String;
+         Report : Landin.Build_Reports.Report;
+      begin
+         pragma Unreferenced (Written);
+         Landin.Stages.Append (Order, Frontend'Access);
+         Landin.Stages.Append (Order, Configurer'Access);
+         Landin.Stages.Append (Order, Resolver'Access);
+         Landin.Stages.Append (Order, Checker'Access);
+         Landin.Stages.Append (Order, Lowerer'Access);
+         Landin.Testing.Check_Equal
+           (Item, Landin.Stages.Run (Order, Work), 5,
+            "the swaps reach IR: " & Landin.Stages.Rendered_Report (Work));
+         if Landin.Stages.Failed (Work) then
+            return "";
+         end if;
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, T.Cortex_M, Objective);
+         Landin.Backend.Cortex_M.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all, T.Cortex_M,
+            (Objective, Opt.Off), Assembly, Report,
+            Level => Landin.Targets.Levels.Level_Named (T.Cortex_M, Level));
+         return U.To_String (Assembly);
+      end Emitted;
+
+      --  A routine's text, from its label through its size directive.
+      function Routine (Text, Name : String) return String;
+      function Routine (Text, Name : String) return String is
+         First : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF & Name & ":" & LF);
+         Last : constant Natural :=
+           (if First = 0 then 0
+            else Ada.Strings.Fixed.Index (Text, ".size " & Name, First));
+      begin
+         return (if Last = 0 then "" else Text (First .. Last));
+      end Routine;
+
+      --  How many lines of Text are Op through a register offset ending
+      --  as Tail says: "]" unscaled, ", lsl #2]" scaled.
+      function Offsets (Text, Op, Tail : String) return Natural;
+      function Offsets (Text, Op, Tail : String) return Natural is
+         Count : Natural := 0;
+         Start : Positive := Text'First;
+      begin
+         for Index in Text'Range loop
+            if Text (Index) = LF then
+               declare
+                  Line : constant String := Text (Start .. Index - 1);
+                  Open : constant Natural :=
+                    Ada.Strings.Fixed.Index (Line, "[");
+               begin
+                  if Line'Length > Op'Length + 1
+                    and then Line (Line'First .. Line'First + Op'Length)
+                      = HT & Op
+                    and then Line (Line'First + Op'Length + 1) = ' '
+                    and then Open > 0
+                    and then Ada.Strings.Fixed.Index
+                      (Line (Open .. Line'Last), ", r") > 0
+                    and then Line'Length >= Tail'Length
+                    and then Line (Line'Last - Tail'Length + 1 .. Line'Last)
+                      = Tail
+                  then
+                     Count := Count + 1;
+                  end if;
+               end;
+               Start := Index + 1;
+            end if;
+         end loop;
+         return Count;
+      end Offsets;
+
+      type Level_List is array (1 .. 2) of U.Unbounded_String;
+      Levels : constant Level_List :=
+        [U.To_Unbounded_String ("armv7e-m"),
+         U.To_Unbounded_String ("armv6-m")];
+      type Objective_List is array (1 .. 2) of Opt.Objective;
+      Objectives : constant Objective_List := [Opt.Speed, Opt.Size];
+   begin
+      for Level of Levels loop
+         for Objective of Objectives loop
+            declare
+               Name : constant String := U.To_String (Level) & " at "
+                 & (if Objective = Opt.Speed then "speed" else "size");
+               Text : constant String :=
+                 Emitted (Objective, U.To_String (Level));
+               Bytes : constant String := Routine (Text, "rev");
+               Words : constant String := Routine (Text, "rot");
+               Halves : constant String := Routine (Text, "last");
+            begin
+               Landin.Testing.Check
+                 (Item, Offsets (Bytes, "ldrb", "]") = 2
+                    and then Offsets (Bytes, "strb", "]") = 2
+                    and then Ada.Strings.Fixed.Index (Bytes, "adds r2, r2, r")
+                      = 0,
+                  Name & ": each byte of the swap is reached at a register "
+                  & "offset, its address not formed" & LF & Bytes);
+               Landin.Testing.Check
+                 (Item, Ada.Strings.Fixed.Count (Bytes, "_trap" & LF) = 2,
+                  Name & ": both indices are still checked" & LF & Bytes);
+               Landin.Testing.Check
+                 (Item,
+                  (if U.To_String (Level) = "armv7e-m"
+                   then Offsets (Halves, "strh", ", lsl #1]") = 1
+                     and then Offsets (Halves, "ldrh", ", lsl #1]") = 1
+                   else Offsets (Halves, "strh", ", r4]") = 1
+                     and then Offsets (Halves, "ldrh", ", r4]") = 1),
+                  Name & ": a frame array's halfwords are reached at a "
+                  & "register offset from its address" & LF & Halves);
+               if U.To_String (Level) = "armv7e-m" then
+                  Landin.Testing.Check
+                    (Item, Offsets (Words, "ldr", ", lsl #2]") = 2
+                       and then Offsets (Words, "str", ", lsl #2]") = 2,
+                     Name & ": each word is reached at a scaled register "
+                     & "offset" & LF & Words);
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Elements_Use_Register_Offsets;
+
    procedure Stores_Into_Slot_Registers
      (Item : in out Landin.Testing.Context);
 
@@ -5537,6 +5704,9 @@ package body Landin.Tests.Cortex_Suite is
       Landin.Testing.Register
         (Into, "cortex ABI", "stored values are made in slot registers",
          Stores_Into_Slot_Registers'Access);
+      Landin.Testing.Register
+        (Into, "cortex ABI", "elements use register offsets",
+         Elements_Use_Register_Offsets'Access);
       Landin.Testing.Register
         (Into, "cortex ABI", "RAM custom scripts validate allocated sections",
          RAM_Section_Contract'Access);

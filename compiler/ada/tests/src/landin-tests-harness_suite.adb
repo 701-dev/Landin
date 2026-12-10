@@ -1,3 +1,4 @@
+with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Landin.Tests.Fixture_Execution_Suite;
@@ -633,8 +634,71 @@ package body Landin.Tests.Harness_Suite is
          "a failed fixture's line says FAIL");
    end Progress_Reports_Each_Suite;
 
+   procedure Release_Drops_Container_Checks
+     (Item : in out Landin.Testing.Context);
+
+   --  D5477: a release build compiles every unit, this one among them,
+   --  under compiler/ada/landin_release.adc, which suppresses the
+   --  containers' tampering and container checks, and a debug build keeps
+   --  them.  Whether this unit checks its assertions tells the two builds
+   --  apart, as the verifier's Each_Pass does (D4480).  An element read
+   --  past a container's storage is refused in both.
+   procedure Release_Drops_Container_Checks
+     (Item : in out Landin.Testing.Context)
+   is
+      package Numbers is new Ada.Containers.Vectors (Positive, Integer);
+      List : Numbers.Vector := Numbers.To_Vector (1, 2);
+      Debug : Boolean := False;
+      Tampering_Refused : Boolean := False;
+      Index_Refused : Boolean := False;
+
+      function Note return Boolean;
+      function Note return Boolean is
+      begin
+         Debug := True;
+         return True;
+      end Note;
+
+      --  Replacing an element while Query_Element holds it tampers with
+      --  the vector's elements.
+      procedure Replace (Element : Integer);
+      procedure Replace (Element : Integer) is
+      begin
+         List.Replace_Element (1, Element + 1);
+      end Replace;
+   begin
+      pragma Assert (Note);
+      begin
+         List.Query_Element (1, Replace'Access);
+      exception
+         when Program_Error =>
+            Tampering_Refused := True;
+      end;
+      Landin.Testing.Check
+        (Item, Tampering_Refused = Debug,
+         (if Debug then "a debug build refuses tampering"
+          else "a release build does not check tampering"));
+      Landin.Testing.Check
+        (Item, Debug or else List.Element (1) = 2,
+         "the release build's replacement took effect");
+      begin
+         Landin.Testing.Check
+           (Item, List.Element (Positive (List.Capacity) + 1) = 0,
+            "unreachable: an element past the vector's storage");
+      exception
+         when Constraint_Error =>
+            Index_Refused := True;
+      end;
+      Landin.Testing.Check
+        (Item, Index_Refused,
+         "an element read past the vector's storage is refused");
+   end Release_Drops_Container_Checks;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
+      Landin.Testing.Register
+        (Into, "harness", "a release build drops the containers' checks",
+         Release_Drops_Container_Checks'Access);
       Landin.Testing.Register
         (Into, "harness", "progress reports each suite",
          Progress_Reports_Each_Suite'Access);

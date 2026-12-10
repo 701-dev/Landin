@@ -1,0 +1,40 @@
+--  D5579: `v` is a vector slot, written by whole-array arithmetic, whose
+--  address is taken.  Its four element stores look like an array literal
+--  written whole, but between the first and the rest element 0 is read
+--  through the pointer, by a call and in line.  Each read sees 42; joining
+--  the stores into one after the read would show the old 3 + 4.
+
+mut left: [4]f32 = [3.0, 0.0, 0.0, 0.0]
+mut right: [4]f32 = [4.0, 0.0, 0.0, 0.0]
+
+peek: (p: ptr [4]f32) -> (x: f32) =
+    x = p.val[0]
+end peek
+
+by_call: (a: [4]f32, b: [4]f32) -> (seen: f32) =
+    mut v: [4]f32 = a + b
+    p := addr v
+    v[0] = 42.0
+    seen = peek(p)
+    v[1] = 1.0
+    v[2] = 2.0
+    v[3] = 3.0
+    seen = seen + v[1] * 0.0 + v[2] * 0.0 + v[3] * 0.0
+end by_call
+
+in_line: (a: [4]f32, b: [4]f32) -> (seen: f32) =
+    mut v: [4]f32 = a + b
+    p := addr v
+    v[0] = 42.0
+    seen = p.val[0]
+    v[1] = 1.0
+    v[2] = 2.0
+    v[3] = 3.0
+    seen = seen + v[1] * 0.0 + v[2] * 0.0 + v[3] * 0.0
+end in_line
+
+public main: () -> (code: i32) =
+    code = 0
+    if by_call(left, right) == 42.0 then code = code + 20 end if
+    if in_line(left, right) == 42.0 then code = code + 22 end if
+end main

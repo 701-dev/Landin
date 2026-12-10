@@ -136,5 +136,46 @@ class Report(unittest.TestCase):
         self.assertIn("--option=library_kernels=false", seen["command"])
 
 
+class SystemCosts(unittest.TestCase):
+    def test_a_reps_faults_and_system_share_are_differences_of_medians(self):
+        usage = {10: [{"user": 0.9, "system": 0.3, "faults": 120},
+                      {"user": 1.0, "system": 0.4, "faults": 130},
+                      {"user": 5.0, "system": 0.5, "faults": 900}],
+                 0: [{"user": 0.1, "system": 0.1, "faults": 20}] * 3}
+        found = library_costs.system_share(usage, 10)
+        self.assertEqual(found["faults"], 11.0)
+        self.assertAlmostEqual(found["system_share"], 0.3 / 1.2, places=4)
+
+    def test_memory_calls_counts_what_one_rep_adds(self):
+        tables = {"10": "    calls syscall\n------\n      52 mmap\n      50 munmap\n"
+                        "------\n     102 total\n",
+                  "0": "    calls syscall\n------\n       2 mmap\n------\n"
+                       "       2 total\n"}
+
+        def traced(image, arguments, core, scratch, env=None, prefix=()):
+            Path(prefix[prefix.index("-o") + 1]).write_text(tables[arguments[1]])
+            return 0.0, ""
+        with tempfile.TemporaryDirectory() as scratch, \
+                mock.patch.object(library_costs, "run", traced):
+            found = library_costs.memory_calls("strace", Path("image"), "op", 10,
+                                               None, Path(scratch))
+        self.assertEqual(found, {"mmap": 5.0, "munmap": 5.0, "mremap": 0.0, "brk": 0.0})
+
+    def test_the_report_tables_what_the_system_did(self):
+        landin = {"per_rep": 1e-3, "faults": 6.0, "system_share": 0.26,
+                  "calls": {"mmap": 5.0, "munmap": 5.0, "mremap": 0.0, "brk": 0.0}}
+        reference = {"per_rep": 1e-4, "faults": 0.0, "system_share": 0.0,
+                     "calls": {"mmap": 0.0, "munmap": 0.0, "mremap": 0.0, "brk": 0.0}}
+        run = {"host": {"cpu": "cpu", "system": "Linux"}, "core": 3, "runs": 5,
+               "refine": "refine", "parts": {"text": {"operations": {"regex-compile": {
+                   "stated": "s", "reference": "r", "landin": landin,
+                   "reference_run": reference, "ratio": 10.0}}}}}
+        text = library_costs.report([run])
+        self.assertIn("| text | `regex-compile` | 5 | 5 | 0 | 6 | 26% | 0 | 0 | 0 | 0 | 0% |",
+                      text)
+        del landin["faults"], landin["calls"]
+        self.assertNotIn("What the system does", library_costs.report([run]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D5577 a checked index difference inside an index sum traps at the first iteration at every objective, though the sum's net index is in bounds: the vector copy takes a checked index sum only as a checked access's own index
+constructs: 0300, 0570, 1150, 1960
+program: main.ldn
+traps: yes
+trap_report: main.ldn:11:15: trap: overflow
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

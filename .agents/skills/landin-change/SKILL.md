@@ -131,8 +131,8 @@ what a successor needs is never only in the conversation.
    Main's push takes the boards of the candidate's passed dispatch, so its
    gate is short. A failure there is investigated, never rerun blindly.
 8. **Finish**: `item.py finish NAME` for the batch and for each member,
-   from anywhere in the clone, refuses until main's gate passed, then
-   removes the worktree, the local and remote branch, and moves the state
+   from anywhere in the clone, refuses until main's gate passed, and while
+   the branch holds a commit main does not, then removes the worktree, the local and remote branch, and moves the state
    to `landin-items/done/`, where it stays. The session's shell is then
    in a removed directory; `cd` to the clone's main checkout.
 9. **Report** in [the report form](report.md); `item.py report ITEM`

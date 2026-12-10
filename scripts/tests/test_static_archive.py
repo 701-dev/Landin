@@ -50,6 +50,27 @@ class Link(unittest.TestCase):
         build = (ROOT / "scripts/build.sh").read_text()
         self.assertIn('if [ "${LANDIN_LINK:-dynamic}" = static ]; then', build)
 
+    def test_the_release_configuration_keeps_every_restriction(self):
+        """landin_common.gpr names one configuration file per mode, and
+        the release one repeats every pragma of the debug one (D5477)."""
+        common = (ROOT / "compiler/ada/landin_common.gpr").read_text()
+        self.assertIn('for Local_Configuration_Pragmas use "landin.adc"',
+                      common)
+        self.assertIn(
+            'for Local_Configuration_Pragmas use "landin_release.adc"',
+            common)
+        self.assertNotIn("\"-gnatec", common)
+
+        def pragmas(name):
+            text = (ROOT / "compiler/ada" / name).read_text()
+            return [line for line in text.splitlines()
+                    if line.startswith("pragma ")]
+        debug, release = pragmas("landin.adc"), pragmas("landin_release.adc")
+        self.assertEqual(release[:len(debug)], debug)
+        self.assertEqual(release[len(debug):],
+                         ["pragma Suppress (Tampering_Check);",
+                          "pragma Suppress (Container_Checks);"])
+
     def link(self, system, mode, asked=None):
         """What env.sh chooses on SYSTEM in MODE when the caller ASKED for
         a link, or the refusal."""

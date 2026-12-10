@@ -1,0 +1,672 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "AMD EPYC-Milan Processor",
+  "system": "Linux 6.12.118+deb13-cloud-amd64",
+  "cores": 8
+ },
+ "core": 3,
+ "refine": "refine dev (8de0fdf2)",
+ "built_from": {
+  "revision": "8de0fdf252017866b5d8e4c559b0fa7778d000e1",
+  "source_digest": "0cc429253515e328b5b9c2bb33d3ee5ce67e0d9a96543fb221390aa4d2eef41c",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "text": {
+   "fixture": "runtime/measure-library-text",
+   "reference": "text.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 686068,
+    "text": 568429
+   },
+   "operations": {
+    "text-find": {
+     "module": "core/text",
+     "stated": "count 'status=500' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "glibc memmem, in a loop",
+     "reps": 150,
+     "landin": {
+      "seconds": 0.305703,
+      "setup": 0.006919,
+      "per_rep": 0.00199189196666642,
+      "result": "4251058557517412053"
+     },
+     "reference_run": {
+      "seconds": 0.068864,
+      "setup": 0.016234,
+      "per_rep": 0.0003508681799993004,
+      "result": "4251058557517412053"
+     },
+     "agree": true,
+     "ratio": 5.677
+    },
+    "text-find-byte": {
+     "module": "core/text",
+     "stated": "count the lines of a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, a newline search at a time",
+     "reference": "glibc memchr, in a loop",
+     "reps": 1810,
+     "landin": {
+      "seconds": 0.302595,
+      "setup": 0.006634,
+      "per_rep": 0.00016351393314923085,
+      "result": "15945217939301702289"
+     },
+     "reference_run": {
+      "seconds": 0.16304,
+      "setup": 0.01611,
+      "per_rep": 8.11773121546335e-05,
+      "result": "15945217939301702289"
+     },
+     "agree": true,
+     "ratio": 2.0143
+    },
+    "text-split": {
+     "module": "core/text",
+     "stated": "split a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c at ' ', counting the parts and summing their lengths",
+     "reference": "none in libc (strtok skips empty parts): a memchr loop, as a C programmer writes it",
+     "reps": 66,
+     "landin": {
+      "seconds": 0.308529,
+      "setup": 0.006939,
+      "per_rep": 0.004569543090908748,
+      "result": "14328478248748474345"
+     },
+     "reference_run": {
+      "seconds": 0.051129,
+      "setup": 0.016081,
+      "per_rep": 0.0005310398484832122,
+      "result": "14328478248748474345"
+     },
+     "agree": true,
+     "ratio": 8.6049
+    },
+    "text-replace": {
+     "module": "core/text",
+     "stated": "replace every 'status=' by 'code=' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "none in libc: a memmem and memcpy loop into a buffer made once",
+     "reps": 116,
+     "landin": {
+      "seconds": 0.287671,
+      "setup": 0.006952,
+      "per_rep": 0.002419996698275272,
+      "result": "5749176623163652433"
+     },
+     "reference_run": {
+      "seconds": 0.09184,
+      "setup": 0.015688,
+      "per_rep": 0.0006564832931034964,
+      "result": "5749176623163652433"
+     },
+     "agree": true,
+     "ratio": 3.6863
+    },
+    "text-parse-i64": {
+     "module": "core/text",
+     "stated": "parse 100,000 decimal integers of every length, signed, one a line (magnitude splitmix64 >> (r & 63) >> 1, sign bit 6 of r; seed 0x1640)",
+     "reference": "glibc strtoll",
+     "reps": 95,
+     "landin": {
+      "seconds": 0.311246,
+      "setup": 0.008873,
+      "per_rep": 0.0031828709263149184,
+      "result": "977457078386751181"
+     },
+     "reference_run": {
+      "seconds": 0.254041,
+      "setup": 0.019382,
+      "per_rep": 0.0024700976842101036,
+      "result": "977457078386751181"
+     },
+     "agree": true,
+     "ratio": 1.2886
+    },
+    "text-format-i64": {
+     "module": "core/text",
+     "stated": "write 100,000 integers, as text-parse-i64 draws them (seed 0x1641), each with a newline",
+     "reference": "glibc snprintf \"%lld\\n\"",
+     "reps": 72,
+     "landin": {
+      "seconds": 0.298221,
+      "setup": 0.004175,
+      "per_rep": 0.004083978416667201,
+      "result": "11659887477993792069"
+     },
+     "reference_run": {
+      "seconds": 0.415041,
+      "setup": 0.011281,
+      "per_rep": 0.0056077699722215536,
+      "result": "11659887477993792069"
+     },
+     "agree": true,
+     "ratio": 0.7283
+    },
+    "text-parse-f64": {
+     "module": "core/text",
+     "stated": "parse 100,000 f64 written to 17 significant digits, '1.2345678901234567e-5' ((splitmix64 >> 11) * 2^-53 * 2^k, k = (r & 0x3ff) % 61 - 30, sign bit 10 of r; seed 0xf64)",
+     "reference": "glibc strtod",
+     "reps": 8,
+     "landin": {
+      "seconds": 0.348869,
+      "setup": 0.045696,
+      "per_rep": 0.03789664137499926,
+      "result": "17019885735463065109"
+     },
+     "reference_run": {
+      "seconds": 0.133728,
+      "setup": 0.043457,
+      "per_rep": 0.011283953375013311,
+      "result": "17019885735463065109"
+     },
+     "agree": true,
+     "ratio": 3.3585
+    },
+    "text-format-f64": {
+     "module": "core/text",
+     "stated": "write 100,000 f64, as text-parse-f64 draws them, each with a newline",
+     "reference": "glibc snprintf \"%.17g\\n\"",
+     "reps": 18,
+     "landin": {
+      "seconds": 0.304343,
+      "setup": 0.003822,
+      "per_rep": 0.016695632500001365,
+      "result": "17480021521287893617"
+     },
+     "reference_run": {
+      "seconds": 0.454521,
+      "setup": 0.013012,
+      "per_rep": 0.02452824577777493,
+      "result": "884927013536920805"
+     },
+     "agree": null,
+     "ratio": 0.6807
+    },
+    "unicode-nfc": {
+     "module": "strings/unicode",
+     "stated": "NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de",
+     "reference": "ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.327042,
+      "setup": 0.015295,
+      "per_rep": 0.011990262000000921,
+      "result": "14808840000401328957"
+     },
+     "reference_run": {
+      "seconds": 0.161254,
+      "setup": 0.018928,
+      "per_rep": 0.005474076923077904,
+      "result": "14808840000401328957"
+     },
+     "agree": true,
+     "ratio": 2.1904
+    },
+    "unicode-nfd": {
+     "module": "strings/unicode",
+     "stated": "NFD of the text unicode-nfc takes",
+     "reference": "ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8",
+     "reps": 21,
+     "landin": {
+      "seconds": 0.319026,
+      "setup": 0.015229,
+      "per_rep": 0.014466486619047222,
+      "result": "1457800665476345854"
+     },
+     "reference_run": {
+      "seconds": 0.165492,
+      "setup": 0.017865,
+      "per_rep": 0.007029862761907593,
+      "result": "1457800665476345854"
+     },
+     "agree": true,
+     "ratio": 2.0579
+    },
+    "unicode-lower": {
+     "module": "strings/unicode",
+     "stated": "full lowercase of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8ToLower, root locale",
+     "reps": 21,
+     "landin": {
+      "seconds": 0.31936,
+      "setup": 0.015221,
+      "per_rep": 0.014482812999999407,
+      "result": "14035149824033161126"
+     },
+     "reference_run": {
+      "seconds": 0.126189,
+      "setup": 0.018798,
+      "per_rep": 0.005113820428575656,
+      "result": "14035149824033161126"
+     },
+     "agree": true,
+     "ratio": 2.8321
+    },
+    "unicode-fold": {
+     "module": "strings/unicode",
+     "stated": "full case folding of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT",
+     "reps": 21,
+     "landin": {
+      "seconds": 0.325888,
+      "setup": 0.015524,
+      "per_rep": 0.014779236333332673,
+      "result": "11314558341383684932"
+     },
+     "reference_run": {
+      "seconds": 0.131256,
+      "setup": 0.018739,
+      "per_rep": 0.005357945190472232,
+      "result": "11314558341383684932"
+     },
+     "agree": true,
+     "ratio": 2.7584
+    },
+    "unicode-graphemes": {
+     "module": "strings/unicode",
+     "stated": "count the extended grapheme clusters of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.332362,
+      "setup": 0.01358,
+      "per_rep": 0.03187823490000028,
+      "result": "16757579068667984061"
+     },
+     "reference_run": {
+      "seconds": 0.18534,
+      "setup": 0.017674,
+      "per_rep": 0.01676657970000406,
+      "result": "16757579068667984061"
+     },
+     "agree": true,
+     "ratio": 1.9013
+    },
+    "unicode-words": {
+     "module": "strings/unicode",
+     "stated": "count the UAX #29 word segments of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8",
+     "reps": 12,
+     "landin": {
+      "seconds": 0.320258,
+      "setup": 0.013674,
+      "per_rep": 0.0255487012499979,
+      "result": "15344539678535669893"
+     },
+     "reference_run": {
+      "seconds": 0.197828,
+      "setup": 0.01755,
+      "per_rep": 0.015023150250006742,
+      "result": "15344539678535669893"
+     },
+     "agree": true,
+     "ratio": 1.7006
+    },
+    "encoding-utf16-from-utf8": {
+     "module": "strings/encoding",
+     "stated": "the text unicode-nfc takes in UTF-16, into a buffer made once",
+     "reference": "ICU 78 u_strFromUTF8",
+     "reps": 41,
+     "landin": {
+      "seconds": 0.327204,
+      "setup": 0.023325,
+      "per_rep": 0.00741169690243945,
+      "result": "4020977442920413548"
+     },
+     "reference_run": {
+      "seconds": 0.120418,
+      "setup": 0.020767,
+      "per_rep": 0.0024305251707329905,
+      "result": "4020977442920413548"
+     },
+     "agree": true,
+     "ratio": 3.0494
+    },
+    "encoding-utf16-to-utf8": {
+     "module": "strings/encoding",
+     "stated": "that UTF-16 back in UTF-8, into a buffer made once",
+     "reference": "ICU 78 u_strToUTF8",
+     "reps": 80,
+     "landin": {
+      "seconds": 0.336553,
+      "setup": 0.031403,
+      "per_rep": 0.0038143656250014145,
+      "result": "13263770957410790005"
+     },
+     "reference_run": {
+      "seconds": 0.182404,
+      "setup": 0.021354,
+      "per_rep": 0.0020131328000005055,
+      "result": "13263770957410790005"
+     },
+     "agree": true,
+     "ratio": 1.8947
+    },
+    "encoding-decode-windows-1252": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"windows-1252\" converter)",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.320803,
+      "setup": 0.011966,
+      "per_rep": 0.011878358038459807,
+      "result": "6891861672560020477"
+     },
+     "reference_run": {
+      "seconds": 0.171073,
+      "setup": 0.020938,
+      "per_rep": 0.005774431384614113,
+      "result": "6891861672560020477"
+     },
+     "agree": true,
+     "ratio": 2.0571
+    },
+    "encoding-decode-shift-jis": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"Shift_JIS\" converter)",
+     "reps": 23,
+     "landin": {
+      "seconds": 0.310728,
+      "setup": 0.010643,
+      "per_rep": 0.013047197869562533,
+      "result": "17843571286499764010"
+     },
+     "reference_run": {
+      "seconds": 0.16142,
+      "setup": 0.020636,
+      "per_rep": 0.006121045782606416,
+      "result": "17843571286499764010"
+     },
+     "agree": true,
+     "ratio": 2.1315
+    },
+    "regex-compile": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "RE2 2025-11-05, the RE2 constructor",
+     "reps": 2777,
+     "landin": {
+      "seconds": 0.299335,
+      "setup": 0.001751,
+      "per_rep": 0.00010716011991355669,
+      "result": "1058522311240451110"
+     },
+     "reference_run": {
+      "seconds": 0.046691,
+      "setup": 0.011347,
+      "per_rep": 1.2727400792214643e-05,
+      "result": "1058522311240451110"
+     },
+     "agree": true,
+     "ratio": 8.4196
+    },
+    "regex-compile@pcre2": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile",
+     "reps": 2777,
+     "landin": {
+      "seconds": 0.299335,
+      "setup": 0.001751,
+      "per_rep": 0.00010716011991355669,
+      "result": "1058522311240451110"
+     },
+     "reference_run": {
+      "seconds": 0.06392,
+      "setup": 0.011245,
+      "per_rep": 1.896861001080242e-05,
+      "result": "1058522311240451110"
+     },
+     "agree": true,
+     "ratio": 5.6493
+    },
+    "regex-variants": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.260753,
+      "setup": 0.005072,
+      "per_rep": 0.025568106700006865,
+      "result": "10908651858006507749"
+     },
+     "reference_run": {
+      "seconds": 0.1525,
+      "setup": 0.014135,
+      "per_rep": 0.013836520999996082,
+      "result": "10908651858006507749"
+     },
+     "agree": true,
+     "ratio": 1.8479
+    },
+    "regex-variants@pcre2": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.260753,
+      "setup": 0.005072,
+      "per_rep": 0.025568106700006865,
+      "result": "10908651858006507749"
+     },
+     "reference_run": {
+      "seconds": 0.456981,
+      "setup": 0.014767,
+      "per_rep": 0.044221385599996665,
+      "result": "10908651858006507749"
+     },
+     "agree": true,
+     "ratio": 0.5782
+    },
+    "regex-ip": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 47,
+     "landin": {
+      "seconds": 0.309286,
+      "setup": 0.006998,
+      "per_rep": 0.006431662361703584,
+      "result": "2965846519702147446"
+     },
+     "reference_run": {
+      "seconds": 0.159137,
+      "setup": 0.016123,
+      "per_rep": 0.0030428484042542858,
+      "result": "2965846519702147446"
+     },
+     "agree": true,
+     "ratio": 2.1137
+    },
+    "regex-ip@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 47,
+     "landin": {
+      "seconds": 0.309286,
+      "setup": 0.006998,
+      "per_rep": 0.006431662361703584,
+      "result": "2965846519702147446"
+     },
+     "reference_run": {
+      "seconds": 0.067878,
+      "setup": 0.017541,
+      "per_rep": 0.0010709979148941784,
+      "result": "2965846519702147446"
+     },
+     "agree": true,
+     "ratio": 6.0053
+    },
+    "regex-captures": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "RE2 2025-11-05 RE2::Match with three submatches, in a loop",
+     "reps": 30,
+     "landin": {
+      "seconds": 0.307182,
+      "setup": 0.00709,
+      "per_rep": 0.010003088033333067,
+      "result": "9883439877149227205"
+     },
+     "reference_run": {
+      "seconds": 0.153883,
+      "setup": 0.016066,
+      "per_rep": 0.004593904033337519,
+      "result": "9883439877149227205"
+     },
+     "agree": true,
+     "ratio": 2.1775
+    },
+    "regex-captures@pcre2": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, the ovector",
+     "reps": 30,
+     "landin": {
+      "seconds": 0.307182,
+      "setup": 0.00709,
+      "per_rep": 0.010003088033333067,
+      "result": "9883439877149227205"
+     },
+     "reference_run": {
+      "seconds": 0.062805,
+      "setup": 0.017319,
+      "per_rep": 0.0015162051000023288,
+      "result": "9883439877149227205"
+     },
+     "agree": true,
+     "ratio": 6.5975
+    },
+    "regex-level": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 133,
+     "landin": {
+      "seconds": 0.309168,
+      "setup": 0.006958,
+      "per_rep": 0.002272258864661324,
+      "result": "8367346855585306502"
+     },
+     "reference_run": {
+      "seconds": 0.160018,
+      "setup": 0.016182,
+      "per_rep": 0.001081477413533451,
+      "result": "8367346855585306502"
+     },
+     "agree": true,
+     "ratio": 2.1011
+    },
+    "regex-level@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 133,
+     "landin": {
+      "seconds": 0.309168,
+      "setup": 0.006958,
+      "per_rep": 0.002272258864661324,
+      "result": "8367346855585306502"
+     },
+     "reference_run": {
+      "seconds": 0.051954,
+      "setup": 0.017195,
+      "per_rep": 0.00026134591729359293,
+      "result": "8367346855585306502"
+     },
+     "agree": true,
+     "ratio": 8.6944
+    },
+    "regex-replace": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::GlobalReplace on a copy of the log",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.323388,
+      "setup": 0.007011,
+      "per_rep": 0.022598340285721212,
+      "result": "7659462139251865661"
+     },
+     "reference_run": {
+      "seconds": 0.198846,
+      "setup": 0.015832,
+      "per_rep": 0.013072418785717283,
+      "result": "7659462139251865661"
+     },
+     "agree": true,
+     "ratio": 1.7287
+    },
+    "regex-replace@pcre2": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.323388,
+      "setup": 0.007011,
+      "per_rep": 0.022598340285721212,
+      "result": "7659462139251865661"
+     },
+     "reference_run": {
+      "seconds": 0.064366,
+      "setup": 0.017606,
+      "per_rep": 0.003339976571429101,
+      "result": "7659462139251865661"
+     },
+     "agree": true,
+     "ratio": 6.766
+    },
+    "locale-integer-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline",
+     "reference": "ICU 78 unum_formatInt64, UNUM_DECIMAL, \"de\"",
+     "reps": 24,
+     "landin": {
+      "seconds": 0.310974,
+      "setup": 0.002498,
+      "per_rep": 0.012853131458333186,
+      "result": "11358786124269869525"
+     },
+     "reference_run": {
+      "seconds": 0.125933,
+      "setup": 0.012706,
+      "per_rep": 0.004717823249999735,
+      "result": "11358786124269869525"
+     },
+     "agree": true,
+     "ratio": 2.7244
+    },
+    "locale-decimal-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline",
+     "reference": "ICU 78 unum_formatDouble, UNUM_DECIMAL, \"de\", minimum and maximum fraction digits 3",
+     "reps": 21,
+     "landin": {
+      "seconds": 0.303886,
+      "setup": 0.002468,
+      "per_rep": 0.014353233428572648,
+      "result": "3133822332460499601"
+     },
+     "reference_run": {
+      "seconds": 0.146404,
+      "setup": 0.012789,
+      "per_rep": 0.006362618571431865,
+      "result": "3133822332460499601"
+     },
+     "agree": true,
+     "ratio": 2.2559
+    }
+   }
+  }
+ }
+}

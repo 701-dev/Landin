@@ -3404,6 +3404,35 @@ class LocalApi(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)
 
 
+def scripts_run(text, tracked, read=None):
+    """The tracked scripts TEXT, a job's steps, names, and every Python
+    module those import or load from a literal name beside them, resolved
+    beside the importer and in scripts/, where the lane programs find them."""
+    read = read or (lambda path: (ROOT / path).read_text(errors="replace"))
+    named = re.compile(r"(?<![\w./-])(?:\./)?((?:[\w.-]+/)*[\w.-]+\.(?:py|sh))\b")
+    stack = [match[1] for match in named.finditer(text) if match[1] in tracked]
+    found = set()
+    while stack:
+        path = stack.pop()
+        if path in found:
+            continue
+        found.add(path)
+        if not path.endswith(".py"):
+            continue
+        source, here = read(path), str(Path(path).parent)
+        names = re.findall(r"""["']([\w.-]+)\.py["']""", source)
+        for match in re.finditer(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))",
+                                 source, re.M):
+            names += [match[1]] if match[1] else \
+                [name.strip().split(" ")[0] for name in match[2].split(",")]
+        for name in names:
+            for base in (here, "scripts"):
+                module = "%s/%s.py" % (base, name.split(".")[0])
+                if module in tracked:
+                    stack.append(module)
+    return found
+
+
 class KeptWorkflow(unittest.TestCase):
     """Every job a lane names is the workflow's job holding its legs, and
     every job that may be kept says so in its `if`, the rest do not."""
@@ -3454,6 +3483,71 @@ class KeptWorkflow(unittest.TestCase):
             self.assertTrue(history.reaches(["citations.txt"], globs), lane)
         globs = history.expand(table["lanes"]["cortex-m-corpus"]["inputs"], table["sets"])
         self.assertFalse(history.reaches(["citations.txt"], globs))
+
+    def test_a_fix_changing_only_a_script_a_job_runs_runs_that_job(self):
+        #  A fix push changing only scripts/test.sh, which runs the compiler
+        #  shards, kept their earlier pass, and main reused it.
+        units = gate_inputs.units(json.loads(gate_inputs.LANES.read_text()))
+        names = sorted(name for unit in units.values() for name in unit["names"])
+        listing = {"total_count": len(names),
+                   "jobs": [{"name": name, "conclusion": "success"} for name in names]}
+        for path, job in (("scripts/test.sh", "compiler"),
+                          ("scripts/noise.py", "cortex-m"),
+                          ("scripts/scaling.py", "darwin-host"),
+                          ("scripts/library_roots.py", "build-modes")):
+            with self.subTest(path=path):
+                kept, why = gate_inputs.plan_keep(units, [({"id": 1, "head_sha": "a"}, listing)],
+                                                  lambda sha: [path])
+                self.assertNotIn(job, kept)
+                self.assertIn(job, why)
+
+    def test_every_script_a_job_runs_reaches_its_lanes(self):
+        """Every tracked script a keepable job's steps, the actions it uses
+        and the workflow it calls name, and every Python module one of them
+        imports or loads beside it, is reached by the inputs of the job's
+        lanes or of a job it needs, whose rerun runs it again (`closed`).
+        A script missing there lets a fix push changing only it keep the
+        job's earlier pass, and main reuse it."""
+        table = json.loads(gate_inputs.LANES.read_text())
+        units = gate_inputs.units(table)
+        history = gate_inputs.gate_history()
+        jobs = workflow_jobs(GATE.read_text())
+        tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
+                                     capture_output=True, text=True,
+                                     timeout=HANG).stdout.split("\0"))
+        for identity, unit in sorted(units.items()):
+            if unit["always"] or identity in gate_inputs.NEVER_KEPT:
+                continue
+            with self.subTest(job=identity):
+                text = "\n".join(jobs[identity])
+                for used in re.findall(r"uses:\s*\./(\.github/[\w./-]+)", text):
+                    path = ROOT / used
+                    text += "\n" + ((path / "action.yml") if path.is_dir() else path).read_text()
+                globs, stack, seen = list(unit["globs"]), list(unit["needs"]), set()
+                while stack:
+                    need = stack.pop()
+                    if need not in seen:
+                        seen.add(need)
+                        globs.extend(units[need]["globs"])
+                        stack.extend(units[need]["needs"])
+                missing = sorted(path for path in scripts_run(text, tracked)
+                                 if not history.reaches([path], globs))
+                self.assertEqual(missing, [], "add them to the lane's inputs in "
+                                 ".github/gate-lanes.json")
+
+    def test_the_scripts_a_job_runs_are_found(self):
+        tracked = {"scripts/a.py", "scripts/b.py", "scripts/c.py", "scripts/d.py",
+                   "scripts/e.sh", "scripts/f.sh", "tools/g.py", "tools/h.py"}
+        files = {"scripts/a.py": "import b, os\nfrom c import x\n",
+                 "scripts/b.py": "spec_from_file_location('d', HERE / 'd.py')\n",
+                 "scripts/c.py": "", "scripts/d.py": "",
+                 "scripts/e.sh": "./scripts/f.sh\n", "scripts/f.sh": "",
+                 "tools/g.py": "import h\n", "tools/h.py": ""}
+        found = scripts_run("run: python3 scripts/a.py && ./scripts/e.sh tools/g.py",
+                            tracked, files.__getitem__)
+        #  A shell script's own text is not followed: what it names is
+        #  mostly prose, and what it runs is in @build-scripts.
+        self.assertEqual(sorted(found), sorted(tracked - {"scripts/f.sh"}))
 
 
 RELEASE = "Move the flake to the published archives\n\nGate: release hashes\n"

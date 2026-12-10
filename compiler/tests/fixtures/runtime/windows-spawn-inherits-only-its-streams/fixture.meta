@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D2271 D5698 on Windows a child inherits only its three stream handles: started from a parent with no standard handles, so that no stream is named, it inherits none of the parent's inheritable handles, where Windows would give it every one
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030, 1660
+targets: windows-x86-64, windows-arm64

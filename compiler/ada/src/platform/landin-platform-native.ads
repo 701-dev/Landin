@@ -199,7 +199,7 @@ package Landin.Platform.Native is
       Program_Pipes : Boolean;
       Failure       : out Ada.Strings.Unbounded.Unbounded_String;
       Own_Group     : Boolean := True;
-      Over_Socket   : Boolean := False);
+      Through_Relay   : Boolean := False);
 
    overriding function Variable
      (Host : Native_Debugger_Session; Name : String) return String;

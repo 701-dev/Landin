@@ -1,9 +1,12 @@
 --  Decimal text read as a float, rounded once to nearest with ties to
 --  even.  A short decimal of a moderate exponent is an exact integer and
 --  an exact power of ten, which one float multiplication or division
---  rounds correctly (Clinger's fast path); every other is computed exactly
---  in big/limbs, as a quotient of integers whose top bits are rounded,
---  as core/big rounds a conversion (D2598).  The digits kept are enough
+--  rounds correctly (Clinger's fast path).  On hosted targets one of at
+--  most nineteen digits is next tried by Eisel and Lemire's method, a
+--  128-bit product with a power of ten, which decides almost every one.
+--  Every other is computed exactly in big/limbs, as a quotient of
+--  integers whose top bits are rounded, as core/big rounds a conversion
+--  (D2598).  The digits kept are enough
 --  that no halfway point between two floats falls among those dropped, so
 --  the dropped ones count only as "a little more".
 
@@ -372,79 +375,229 @@ fixed if compiler.word_size <> 64 then
         pattern = nearest_of(quotient[0..<count], sticky, scale - shift, format)
     end exactly
 end if
---  The bits of the `f64` nearest the decimal `source`, its sign included,
---  or a refusal: what `parse_f64` returns.
-f64_bits: (source: []u8) -> (bits: u64) ! invalid_number | number_overflow =
-    found: scan_value = try scanned(source)
-    sign: u64 = if found.negative then 0x8000000000000000 else 0 end if
-    if found.not_a_number then
-        bits = 0x7ff8000000000000
-        return
-    end if
-    if found.infinite then
-        bits = sign | 0x7ff0000000000000
-        return
-    end if
-    bits = sign
-    return when found.count == 0 or found.place <= double_target.lowest
-    fail number_overflow when found.place >= double_target.highest
-    scale: i64 = found.place - i64(found.count)
-    if found.count <= 15 and scale >= -22 and scale <= 22 then
-        whole: f64 = f64(digits_value(source, found, 0, found.count))
-        value: f64 = if scale >= 0 then whole * powers_of_ten_64[usize(scale)]
-                     else whole / powers_of_ten_64[usize(0 - scale)] end if
-        view: ptr u64 = ptr(usize(addr value))
-        bits = sign | view.val
-        return
-    end if
-    mut number: [86]limbs.limb = zeroed
-    mut divisor: [86]limbs.limb = zeroed
-    mut quotient: [4]limbs.limb = zeroed
-    mut remainder: [86]limbs.limb = zeroed
-    mut scratch: [173]limbs.limb = zeroed
-    magnitude: u64 = exactly(source, found, double_target, number[0..<86],
-                             divisor[0..<86], quotient[0..<4],
-                             remainder[0..<86], scratch[0..<173])
-    fail number_overflow when magnitude == 0x7ff0000000000000
-    bits = sign | magnitude
-end f64_bits
+--  Firmware reads every decimal Clinger's way or the exact way: Eisel
+--  and Lemire's step between them needs tens.ldn's table of about 10 KiB,
+--  a third of a small part's flash (D5517).
+fixed if compiler.os == freestanding then
+    --  The bits of the `f64` nearest the decimal `source`, its sign included,
+    --  or a refusal: what `parse_f64` returns.
+    f64_bits: (source: []u8) -> (bits: u64) ! invalid_number | number_overflow =
+        found: scan_value = try scanned(source)
+        sign: u64 = if found.negative then 0x8000000000000000 else 0 end if
+        if found.not_a_number then
+            bits = 0x7ff8000000000000
+            return
+        end if
+        if found.infinite then
+            bits = sign | 0x7ff0000000000000
+            return
+        end if
+        bits = sign
+        return when found.count == 0 or found.place <= double_target.lowest
+        fail number_overflow when found.place >= double_target.highest
+        scale: i64 = found.place - i64(found.count)
+        if found.count <= 15 and scale >= -22 and scale <= 22 then
+            whole: f64 = f64(digits_value(source, found, 0, found.count))
+            value: f64 = if scale >= 0 then whole * powers_of_ten_64[usize(scale)]
+                         else whole / powers_of_ten_64[usize(0 - scale)] end if
+            view: ptr u64 = ptr(usize(addr value))
+            bits = sign | view.val
+            return
+        end if
+        mut number: [86]limbs.limb = zeroed
+        mut divisor: [86]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [86]limbs.limb = zeroed
+        mut scratch: [173]limbs.limb = zeroed
+        magnitude: u64 = exactly(source, found, double_target, number[0..<86],
+                                 divisor[0..<86], quotient[0..<4],
+                                 remainder[0..<86], scratch[0..<173])
+        fail number_overflow when magnitude == 0x7ff0000000000000
+        bits = sign | magnitude
+    end f64_bits
 
---  The bits of the `f32` nearest the decimal `source`, rounded once from
---  the decimal, never through an `f64`.
-f32_bits: (source: []u8) -> (bits: u32) ! invalid_number | number_overflow =
-    found: scan_value = try scanned(source)
-    sign: u32 = if found.negative then 0x80000000 else 0 end if
-    if found.not_a_number then
-        bits = 0x7fc00000
-        return
-    end if
-    if found.infinite then
-        bits = sign | 0x7f800000
-        return
-    end if
-    bits = sign
-    return when found.count == 0 or found.place <= single_target.lowest
-    fail number_overflow when found.place >= single_target.highest
-    scale: i64 = found.place - i64(found.count)
-    if found.count <= 7 and scale >= -10 and scale <= 10 then
-        whole: f32 = f32(u32(digits_value(source, found, 0, found.count)))
-        value: f32 = if scale >= 0 then whole * powers_of_ten_32[usize(scale)]
-                     else whole / powers_of_ten_32[usize(0 - scale)] end if
-        view: ptr u32 = ptr(usize(addr value))
-        bits = sign | view.val
-        return
-    end if
-    mut number: [17]limbs.limb = zeroed
-    mut divisor: [17]limbs.limb = zeroed
-    mut quotient: [4]limbs.limb = zeroed
-    mut remainder: [17]limbs.limb = zeroed
-    mut scratch: [35]limbs.limb = zeroed
-    magnitude: u64 = exactly(source, found, single_target, number[0..<17],
-                             divisor[0..<17], quotient[0..<4],
-                             remainder[0..<17], scratch[0..<35])
-    fail number_overflow when magnitude == 0x7f800000
-    bits = sign | u32(magnitude)
-end f32_bits
+    --  The bits of the `f32` nearest the decimal `source`, rounded once from
+    --  the decimal, never through an `f64`.
+    f32_bits: (source: []u8) -> (bits: u32) ! invalid_number | number_overflow =
+        found: scan_value = try scanned(source)
+        sign: u32 = if found.negative then 0x80000000 else 0 end if
+        if found.not_a_number then
+            bits = 0x7fc00000
+            return
+        end if
+        if found.infinite then
+            bits = sign | 0x7f800000
+            return
+        end if
+        bits = sign
+        return when found.count == 0 or found.place <= single_target.lowest
+        fail number_overflow when found.place >= single_target.highest
+        scale: i64 = found.place - i64(found.count)
+        if found.count <= 7 and scale >= -10 and scale <= 10 then
+            whole: f32 = f32(u32(digits_value(source, found, 0, found.count)))
+            value: f32 = if scale >= 0 then whole * powers_of_ten_32[usize(scale)]
+                         else whole / powers_of_ten_32[usize(0 - scale)] end if
+            view: ptr u32 = ptr(usize(addr value))
+            bits = sign | view.val
+            return
+        end if
+        mut number: [17]limbs.limb = zeroed
+        mut divisor: [17]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [17]limbs.limb = zeroed
+        mut scratch: [35]limbs.limb = zeroed
+        magnitude: u64 = exactly(source, found, single_target, number[0..<17],
+                                 divisor[0..<17], quotient[0..<4],
+                                 remainder[0..<17], scratch[0..<35])
+        fail number_overflow when magnitude == 0x7f800000
+        bits = sign | u32(magnitude)
+    end f32_bits
+else
+    --  Eisel and Lemire's conversion (Daniel Lemire, "Number parsing at a
+    --  gigabyte per second", 2021), as Go's strconv takes it: the
+    --  significand, moved up to its top bit, times the top 128 bits of
+    --  10^`exponent` from tens.ldn, rounded down, is rounded to the
+    --  format's precision unless the bits it drops could hide a halfway
+    --  point.  It gives the bit pattern of the nearest float, sign clear,
+    --  or zero where it cannot decide, a subnormal or an overflow among
+    --  those: the exact path then does.  `significand` has at most
+    --  nineteen digits and is not zero (D5517).
+    eisel_lemire: (significand: u64, exponent: i64, format: target_value)
+                  -> (pattern: u64) =
+        pattern = 0
+        return when exponent < -342 or exponent > 308
+        --  The low bits of the high word below the significand and its
+        --  rounding bit, which say a product may lie at a halfway point.
+        halfway: u64 = (u64(1) << u64(62 - format.precision)) - 1
+        zeros: u32 = bits.leading_zeros(significand)
+        moved: u64 = significand << u64(zeros)
+        --  217706 / 2^16 is just above log2(10): its product rounded down is
+        --  the power of two of 10^`exponent`, and the division rounds toward
+        --  negative infinity as Go's arithmetic shift does.
+        product: i64 = 217706 * exponent
+        power: i64 = if product >= 0 then product / 65536
+                     else 0 - ((65535 - product) / 65536) end if
+        mut biased: i64 = power + 64 + format.most - i64(zeros)
+        index: usize = 2 * usize(exponent + 342)
+        (high: first_high, low: first_low) := bits.multiply_wide(moved, ten_powers[index])
+        mut high: u64 = first_high
+        mut low: u64 = first_low
+        if high & halfway == halfway and low +% moved < moved then
+            --  The low word of the power may carry into the bits that decide.
+            following: u64 = ten_powers[index + 1]
+            (high: next_high, low: next_low) := bits.multiply_wide(moved, following)
+            mut merged_high: u64 = high
+            merged_low: u64 = low +% next_high
+            if merged_low < low then inc merged_high end if
+            open: bool = merged_high & halfway == halfway and merged_low +% 1 == 0
+            return when open and next_low +% moved < moved
+            high = merged_high
+            low = merged_low
+        end if
+        top: u64 = high >> 63
+        mut mantissa: u64 = high >> (top + u64(62 - format.precision))
+        biased -= i64(1 ^ top)
+        return when low == 0 and high & halfway == 0 and mantissa & 3 == 1
+        mantissa = (mantissa + (mantissa & 1)) >> 1
+        if mantissa >> u64(format.precision) > 0 then
+            mantissa = mantissa >> 1
+            inc biased
+        end if
+        return when biased < 1 or biased >= 2 * format.most + 1
+        pattern = (u64(biased) << u64(format.precision - 1))
+                  | (mantissa & ((u64(1) << u64(format.precision - 1)) - 1))
+    end eisel_lemire
+
+    --  The bits of the `f64` nearest the decimal `source`, its sign included,
+    --  or a refusal: what `parse_f64` returns.
+    f64_bits: (source: []u8) -> (bits: u64) ! invalid_number | number_overflow =
+        found: scan_value = try scanned(source)
+        sign: u64 = if found.negative then 0x8000000000000000 else 0 end if
+        if found.not_a_number then
+            bits = 0x7ff8000000000000
+            return
+        end if
+        if found.infinite then
+            bits = sign | 0x7ff0000000000000
+            return
+        end if
+        bits = sign
+        return when found.count == 0 or found.place <= double_target.lowest
+        fail number_overflow when found.place >= double_target.highest
+        scale: i64 = found.place - i64(found.count)
+        if found.count <= 15 and scale >= -22 and scale <= 22 then
+            whole: f64 = f64(digits_value(source, found, 0, found.count))
+            value: f64 = if scale >= 0 then whole * powers_of_ten_64[usize(scale)]
+                         else whole / powers_of_ten_64[usize(0 - scale)] end if
+            view: ptr u64 = ptr(usize(addr value))
+            bits = sign | view.val
+            return
+        end if
+        if found.count <= 19 then
+            quick: u64 = eisel_lemire(digits_value(source, found, 0, found.count),
+                                      scale, double_target)
+            if quick <> 0 then
+                bits = sign | quick
+                return
+            end if
+        end if
+        mut number: [86]limbs.limb = zeroed
+        mut divisor: [86]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [86]limbs.limb = zeroed
+        mut scratch: [173]limbs.limb = zeroed
+        magnitude: u64 = exactly(source, found, double_target, number[0..<86],
+                                 divisor[0..<86], quotient[0..<4],
+                                 remainder[0..<86], scratch[0..<173])
+        fail number_overflow when magnitude == 0x7ff0000000000000
+        bits = sign | magnitude
+    end f64_bits
+
+    --  The bits of the `f32` nearest the decimal `source`, rounded once from
+    --  the decimal, never through an `f64`.
+    f32_bits: (source: []u8) -> (bits: u32) ! invalid_number | number_overflow =
+        found: scan_value = try scanned(source)
+        sign: u32 = if found.negative then 0x80000000 else 0 end if
+        if found.not_a_number then
+            bits = 0x7fc00000
+            return
+        end if
+        if found.infinite then
+            bits = sign | 0x7f800000
+            return
+        end if
+        bits = sign
+        return when found.count == 0 or found.place <= single_target.lowest
+        fail number_overflow when found.place >= single_target.highest
+        scale: i64 = found.place - i64(found.count)
+        if found.count <= 7 and scale >= -10 and scale <= 10 then
+            whole: f32 = f32(u32(digits_value(source, found, 0, found.count)))
+            value: f32 = if scale >= 0 then whole * powers_of_ten_32[usize(scale)]
+                         else whole / powers_of_ten_32[usize(0 - scale)] end if
+            view: ptr u32 = ptr(usize(addr value))
+            bits = sign | view.val
+            return
+        end if
+        if found.count <= 19 then
+            quick: u64 = eisel_lemire(digits_value(source, found, 0, found.count),
+                                      scale, single_target)
+            if quick <> 0 then
+                bits = sign | u32(quick)
+                return
+            end if
+        end if
+        mut number: [17]limbs.limb = zeroed
+        mut divisor: [17]limbs.limb = zeroed
+        mut quotient: [4]limbs.limb = zeroed
+        mut remainder: [17]limbs.limb = zeroed
+        mut scratch: [35]limbs.limb = zeroed
+        magnitude: u64 = exactly(source, found, single_target, number[0..<17],
+                                 divisor[0..<17], quotient[0..<4],
+                                 remainder[0..<17], scratch[0..<35])
+        fail number_overflow when magnitude == 0x7f800000
+        bits = sign | u32(magnitude)
+    end f32_bits
+end if
 
 fixed if compiler.word_size == 64 then
     --  The 64 bits of `digits` from bit `offset` up, those past its end zero.

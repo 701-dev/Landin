@@ -1557,7 +1557,9 @@ done with it (D1084). The source of a `for` is in use while the loop runs:
 passing what it views `inout` or `sink` in the body is refused when a path
 from the call reaches another iteration, or reads the loop's element where
 that names the walked storage in place [1160]. An argument is in use until
-its call returns, so what it views is passed `inout` or `sink` neither to
+its call returns, whether it is given by value or lent `inout` or `sink`,
+and an `any` call's receiver is its first argument (D5658), so what it
+views is passed `inout` or `sink` neither to
 that call, in either order, nor to a call nested in a later argument; an
 operand of any other expression is held the same way while the operands
 after it are evaluated. What such a view views is the storage under it: a
@@ -5997,8 +5999,10 @@ a name of the destination's root in the value, except inside an `addr` that
 selects without an index or a pointer; by a match or destructuring alias that
 may hold the destination's storage; by an exit or `try` inside the value;
 and, by how the destination is reached, by further reads. A local binding
-or a named return whose address its routine never takes is reached only by
-its name: a frame address cannot be kept in storage that outlives the frame
+or a named return whose storage its routine never lends, by taking its
+address or a range of it, making an `any` of it or passing a place in it
+by reference to a call that may keep a view of it (D5578), is reached only
+by its name: a frame address cannot be kept in storage that outlives the frame
 ([0770]), a named result is its own slot until an exit commits it (D116),
 and a parameter taken by value is the callee's own copy (D95). Module
 storage, and a local or named return whose address is taken, are reached as
@@ -6008,7 +6012,8 @@ parameter among them, may also be any other module binding, or any local or
 named return whose address is taken, of aggregate or array type. A
 construction or a conversion to a type is not a call. The temporary is
 visible in the frame and its copy is one compact operation, as D209's
-snapshots are.
+snapshots are. Elsewhere here a local "whose address is taken" is one
+whose storage its routine lends in any of those ways.
 
 **The alternatives:** D29's immediate writes, which make a literal that
 reads its destination mean something no reader expects and differ from
@@ -6030,6 +6035,57 @@ program swaps through a pointer, an inout parameter aliasing a module
 binding, a by-value argument that is also the inout destination, and a
 struct, and
 leaves a loop from an element's `else`.
+
+### D5578 — A local its routine lends is reached through the loan as well
+
+**From** D1827.
+
+**The discrepancy:** D1827 writes an assigned literal straight into a
+local when nothing in the value can observe the local, and held that a
+local whose address its routine never takes is reached only by its name.
+A routine reaches its local by other names without `addr`:
+
+- through a range of it, `view := a[0..<2]` ([0570]);
+- through a call's result `from` a parameter the local was lent to as a
+  slice (D309), `v := first_two(a)`;
+- through a call's result `from` an `inout` parameter given the local or a
+  field of it, [0830]'s `r := slot(t.reads)` ([0790]);
+- through an `any` made of it.
+
+Lowering counted only `addr`, so `a = [view[1], view[0]]` wrote `a[0]`
+before it read `view[0]` and left `[2, 2]`, where D1827 gives `[2, 1]`,
+at every objective and on every target.
+
+**Chosen:** a local or named return is reached only by its name when its
+routine takes neither its address nor a range of it, makes no `any` of it,
+and passes no place in it, a field, an element or the whole, by reference
+to a call that may keep a view of it. A call takes an argument by
+reference when its parameter is `inout` or `sink`, or is a slice parameter
+the array is lent to (D309); one taken by value is the callee's own copy (D95). It may keep a
+view in its result, unless that is a scalar, an atom or nothing, and,
+when the parameter that takes the argument is declared `escaping`,
+wherever the callee keeps it; a call whose parameters cannot be read may
+do either. An `inout` argument another parameter escapes into, as
+`vec.push`'s list, keeps a view of that one, not of itself. Otherwise the local is
+reached as D1827's local whose address is taken is: a read through a
+pointer, a slice or an `inout` parameter in the value, or a call, builds
+the value apart and copies it once. As with `addr`, the question is asked
+of the local, not of whether a view of it is alive at the assignment.
+
+**The alternatives:** asking whether a view of the local is alive at the
+assignment, which the reference checker knows from each view's origin but
+lowering does not have; and counting every argument of every call, which
+built values apart where nothing can overlap: `core/args`'s `read_value`
+result, filled afterwards by an `inout` call that returns nothing,
+`hosted/thread`'s `group_over` result, passed by value to a call that
+returns a pointer into the storage it describes, and
+`strings/regex`'s `compile_with` result, whose fields `vec.push` fills.
+
+**Pinned by** `runtime/aggregate-assignment-reads-old-value-through-views`,
+whose program swaps through a range, a slice parameter's `from` result and
+an `inout` field's `from` result, and the lowering case `lent locals form
+apart`, whose local passed `inout` to a call that keeps nothing is still
+written in place.
 
 ### D30 — Zeroed assignment clears one complete array place
 
@@ -7520,6 +7576,34 @@ lanes`, the recorded lowering of `positive/r450-array-arithmetic-source`,
 and the GDB stop `lanes-ready` in `compiler/tests/debugging/registers.ldn`,
 which reads a `[2]f64` from its XMM register.
 
+### D5579 — A literal's element stores are not joined past what can see its slot
+
+**From** D4560.
+
+**The discrepancy:** `Landin.IR.Vector_Slots` joins an array literal's
+element stores into one whole store at the last element's place when
+nothing between them names the slot. A slot whose address is taken stays
+in its frame cell, and a call or a read through the pointer names no slot,
+so the element stores after the first were delayed past code that reads
+the cell. With `p := addr v`, `v[0] = 42.0`, a read of `p.val[0]` and
+then `v[1]`, `v[2]` and `v[3]` written, the read saw the old element,
+7 where the program gives 42, at the default `size` and at `speed` on
+x86-64.
+
+**Chosen:** for a slot whose address the routine takes, the stores are
+joined only when no call, indirect call, access through an address,
+storage operation at a runtime address or assembly run lies between them.
+A slot whose address is never taken is joined as before: nothing but its
+name reaches it.
+
+**The alternatives:** never joining an addressed slot's stores, which
+costs the same where nothing lies between them; and asking which pointer
+may reach the slot, which the IR does not record.
+
+**Pinned by** `runtime/vector-slot-literal-seen-through-its-address`,
+whose program reads the slot between the stores through a call and in
+line.
+
 ### D4720 — arm64 holds a 16-byte array in a V register
 
 **The tour said** nothing. D4560 held an array of a vector register's
@@ -7592,9 +7676,11 @@ above. Its body is at most twelve blocks with no loop of their own and no
 way in but the head. Every value of the body is uniform, the same in every
 iteration a vector covers or differing only by an element's position, or
 holds one value per lane. Uniform values are constants, slots the loop
-never writes, the counter, other `usize` slots stepped by an amount the
-loop never changes, read before their step, and an element address of a
-slice at one of those plus or minus a constant. Lane values are read
+never writes, the counter, other `usize` slots stepped on every path
+through an iteration by an amount the loop never changes, read before
+their step, and an element address of a slice at one of those plus or
+minus a constant, which, checked, is read only as a checked access's index
+or a step (D5577). Lane values are read
 through such an address or computed from lane values and uniform ones by
 an operation each lane computes as the scalar one does: float `+`, `-`,
 `*`, `/` and negation, wrapping integer arithmetic and an unchecked one,
@@ -7614,7 +7700,8 @@ alone.
 
 The copy runs only when guards before it pass, and otherwise the original
 loop runs every iteration: the loop runs at all; at least one vector's
-worth of iterations remain; every other stepped slot steps by exactly one;
+worth of iterations remain; every other stepped slot steps by exactly one,
+and one whose step is checked does not overflow in the copy (D5577);
 each checked element access is in bounds over every iteration the copy
 will run; the slice written does not start just above a slice read, going
 up, or just below it, going down, by less than a vector, where an
@@ -7711,6 +7798,56 @@ lanes kept for searches over long input, which no measured search has.
 at the default and at `x86-64-v1`, and the library's timing of
 `text-find-byte` at both levels in
 `compiler/tests/measure/library-runs/2026-12-08-x86-64`.
+
+### D5577 — D4780's copy takes only what its guards prove
+
+**From** D4780.
+
+**The discrepancy:** D4780 lets the copy step a slot other than the
+counter by an amount the loop never changes, step it by a vector at the
+latch, and compute its index sums unchecked, and says no trap moves. The
+analysis held a loop to less, and each gap gave a wrong answer at `speed`
+on x86-64 and arm64:
+
+- It took any amount, and its guard compared the amount with one once
+  before the copy, so `sum += at` passed as a step of one: the copy summed
+  284 where the loop sums 780.
+- It took a slot stepped under a branch on a uniform condition as stepped
+  every iteration, so `if flag then into[i] = source[i]; j += 1 end if`
+  counted 32 with `flag` false.
+- It stepped a slot whose step is a checked sum with a wrapping one, so
+  `count += 1` from three below the largest `usize` wrapped where the loop
+  traps.
+- It computed every index sum unchecked though the guards bound only the
+  index an access reads, so `into[(i - 1) + 1] = value` filled the slice
+  where the loop traps at `i - 1`.
+
+**Chosen:** the analysis takes only what the guards prove.
+
+- A stepped slot's amount is invariant: a constant or a value of slots
+  the loop never writes. The counter and another stepped slot are not.
+- A stepped slot is stepped on every path through an iteration.
+- A stepped slot whose step is a checked sum has a guard of its own: the
+  slot plus the iterations the copy runs does not wrap. Where it would,
+  the original loop runs and traps at the iteration it always did. A
+  checked access at the slot, or a constant ahead of it, already shows
+  this, since its guard holds the last index the copy reads within the
+  slice's length, and then no guard is made.
+- A checked index sum is one constant from a stepped slot's read and is
+  read only as the index of a checked access, whose guards bound it over
+  every iteration the copy runs, or as a step. A sum of sums with a
+  checked link, and a checked sum read any other way, keeps the loop
+  scalar.
+
+**The alternatives:** guards that bound each link of an index chain over
+the copy's iterations, which no loop of the library or the benchmarks
+needs; and re-reading the amount each vector, which is another copy than
+D4780's.
+
+**Pinned by** `runtime/counted-loops-step-as-the-scalar-loop-does`,
+`runtime/counted-loop-inner-index-difference-traps` and
+`runtime/counted-loop-stepped-slot-overflow-traps`, and
+`runtime/counted-loops-on-lanes`, whose loops still run on lanes.
 
 ### D4782 — x86-64 and arm64 select D4780's lanes
 
@@ -7832,6 +7969,18 @@ the backend does not keep past selection.
 returns to refine's code clears nothing and whose call to C and return to
 C clear, and the library's timing of `text-split` at both levels in
 `compiler/tests/measure/library-runs/2026-12-08-x86-64`.
+
+### D5397 — At a level with AVX an operation reads its first operand where it is
+
+**From** D4983.
+
+**The discrepancy:** D4983 wrote each SSE form in its VEX form, but selection still wrote a float operation as SSE's two-operand form needs it: a copy of the first operand into the destination, then the operation in place, `vmovapd %xmm9, %xmm12` and `vdivsd %xmm11, %xmm12, %xmm12`, where the VEX form `vdivsd %xmm11, %xmm9, %xmm12` takes both operands and writes the destination itself. So `x86-64-v3` retired the instructions `x86-64-v1` did on nine of the ten Benchmarks Game programs.
+
+**Chosen:** at a level with AVX, a copy of one whole XMM register into another (`vmovapd`, `vmovaps`) is held back until the next instruction is known. When that is one of D4983's forms that merge into their destination, writing the copy's destination, it is written in its VEX form with the copy's source as its first source, and an operand that names the destination names the source, which the copy had put there; the copy is not written. Anything else, a label, a directive, a datum or an assembly block's text included, writes the copy first, as it was. The copy's 128 bits are the operation's first source and the operation writes the whole register, so the bits are the same and nothing but the copy is gone. `x86-64-v1` and `x86-64-v2` keep the copy, their only form. Counted under QEMU on the fixtures' own arguments at `speed` (refine's own code), against the base: mandelbrot 20.65 M to 14.69 M instructions (−28.9%), n-body 790.5 k to 705.5 k (−10.8%), spectral-norm 8.91 M to 8.51 M (−4.5%); `x86-64-v1` unchanged. A Zen 2 core removes most register copies at rename, and on an EPYC Milan mandelbrot and n-body took the same time with and without them: the gain is in instructions, code size and the front end.
+
+**The alternatives:** choosing the three-operand form in each emitter that copies before an operation, the same rule written at every such place, as D4983 declined for the VEX forms themselves; and allocating the destination to the first operand's register, which the copy exists because allocation could not.
+
+**Pinned by** `x86 opt/AVX forms write their own destination`, which counts no copy followed by an operation in place on its destination at `x86-64-v3` and finds the copy at `x86-64-v1`, and the runtime corpus at the default level, `x86-64-v3`.
 
 ### D4984 — A broadcast is numbered, and a vector-sized element's address is scaled in its operand
 
@@ -13775,6 +13924,37 @@ passed beside the address of its neighbour. All five are declined.
 `negative/qualified-module-binding-is-one-place`, with
 `runtime/unnamed-view-finished-or-apart` for what is accepted.
 
+### D5658 — A view lent `inout` or `sink`, and an `any` call's receiver, are arguments D1084 holds
+
+**The tour said** at [0900] that `inout` lends a place and `sink` hands
+it over, and D1084 that an argument is in use until its call returns.
+The check held only an argument given by value: one filling an `inout` or
+`sink` formal was left to D149, which compares places, and an `any`
+call's receiver, written before the call's name, was not among the
+arguments held at all. So `after(r, s)`, with `s` a slice of `r` lent
+`inout` or `sink` beside `r` lent `inout`, `taken_sum(s, reset_rec(r))`,
+and `w.read_plus(grow(list, memory))`, with `w` an `any` built over an
+element of `list`, were accepted where their by-value forms are L0315,
+and each run read a block the growth had freed (the review of 2026-12-10,
+V2-06 and V2-07).
+
+**Chosen:** an argument lent `inout` or `sink` holds the storage it views
+as one given by value does, beside the same call's other arguments and
+while the arguments after it are evaluated; and an `any` call's receiver
+is its first argument, held while the written ones are evaluated. What a
+lent argument holds is what it views, not its own place, so a list lent
+`inout` to `vec.push` may still be grown by a call in a later argument:
+the routine is handed the place, which holds the list's new storage when
+it runs.
+
+**The alternative** was to hold a lent argument's place as well, which
+refuses `vec.push(numbers, memory, try one_more(numbers, memory))`,
+where nothing is read from storage the nested call freed. It was declined.
+
+**Pinned by** `negative/view-lent-beside-its-source` and
+`negative/any-receiver-held-while-arguments-run`, each with lines it
+accepts.
+
 ### D1369 — A result may be what its source holds, apart from a view of it
 
 **The tour said** at [0790] that `from` names the parameters a returned
@@ -16349,7 +16529,7 @@ classified failure boundary before the repository gate can pass.
 | `raw.backing` | outside | 0430, 0470, 0510, 1720 | non-guarantee: the supplied byte pointer may be invalid, misaligned or smaller than the declared capacity | `runtime/core-mem-raw-storage` |
 | `allocation.failure` | static | 0300, 0940, 1230, 1280, 1290, 1310, 1360, 1975 | allocators report `core/mem.out_of_memory`, which a caller must handle or declare; arenas reject exhaustion and unrepresentable request arithmetic before mutation, vectors check extents and growth before provider calls and preserve the old list on failure, and heap refusal, finite pool exhaustion, injected refusal and delegated inner refusal use the same channel | `runtime/core-mem-allocators`, `runtime/core-mem-arena-boundaries`, `runtime/core-vec-pointer-storage`, `runtime/r420-vec-capacity-boundaries`, `runtime/r420-vec-growth-boundary`, `runtime/r420-vec-growth-transaction`, `runtime/derived-parser`, `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
 | `allocation.backing` | outside | 0430, 0470, 0770, 0820, 1360, 1720 | non-guarantee: backing validity and exact capacities remain the caller's responsibility; checked arena constructors refuse tracked frame backing with L0314 and private representations prevent ordinary construction around that check; their unchecked constructors expose the lifetime opt-out; tracked pool base and bookkeeping origins join, but one untracked constituent makes the whole provider untracked; D212 preserves independent direct, helper and side-effect allocator results | `runtime/r480-arena-independent-results`, `runtime/r480-arena-nested-exhaustion`, `runtime/core-mem-allocators`, `runtime/core-mem-arena-boundaries`, `runtime/r420-pool-provider`, `negative/core-arena-frame-escape`, `negative/core-arena-private-representation`, `negative/core-pool-frame-escape`, `negative/core-pool-bookkeeping-frame-escape` |
-| `allocation.reclamation` | static | 0430, 0470, 0790, 1360 | heap release and a pool free of a currently occupied exact address and extent return real live storage; pool reuse is lowest-index first, stale same-address/same-size identity is outside the guarantee, and counted free delegates once with a live count exact only for valid-free use | `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
+| `allocation.reclamation` | static | 0430, 0470, 0790, 1360 | heap release and a pool free of a currently occupied exact address and extent return real live storage; pool reuse takes the most recently freed slot first (D5537), stale same-address/same-size identity is outside the guarantee, and counted free delegates once with a live count exact only for valid-free use | `runtime/hosted-heap-provider`, `runtime/r420-pool-provider`, `runtime/r420-failing-providers` |
 | `slices.bounds-known` | static | 0570, 0580, 1950 | L0300 or L0306 | `negative/index-outside-the-length`, `negative/readonly-slice-write` |
 | `slices.bounds-runtime` | trap | 0570, 0580, 1120, 1950, 1960 | trap, outside [1120]'s region | `runtime/computed-array-index-traps`, `runtime/local-array-computed-store-traps`, `runtime/slice-index-read-traps`, `runtime/slice-index-write-traps`, `runtime/slice-half-open-upper-traps`, `runtime/slice-inclusive-upper-traps`, `runtime/slice-lower-after-upper-traps` |
 | `atoms.sets` | static | 0630, 0640 | L0301 or L0312; equality compares declaration identities without requiring set inclusion, while ordering and atom/numeric mixing remain refused | `negative/atom-match-not-exhaustive`, `runtime/atom-values-cross-the-abi`, `runtime/r490-generic-atom-identity`, `runtime/r490-generic-atom-arrays`, `runtime/r490-generic-atom-fields`, `runtime/r490-generic-atom-storage`, `negative/r490-atom-array-wrong-member`, `negative/r490-generic-atom-field-member` |
@@ -21579,6 +21759,16 @@ casts`.
 **The alternatives:** a builtin of its own name, `fused_multiply_add_each`, a second spelling of one operation; the fused operation formed by `Landin.IR.Loop_Vectors` from a loop of scalar ones, which no library kernel writes; the vector operation only for an array that fills a register, refused at other lengths, where the loop of the scalar operation gives the same elements; and an emulation selected by the backend below `x86-64-v3`, which `core/math` writes in Landin instead (D5175).
 
 **Pinned by** `runtime/math-fma-each`, at the baseline and `x86-64-v3` on every hosted target; `runtime/dense-multiply-fused`; and `runtime/vector-routines-each`.
+
+### D5557 — x86-64 keeps a fused multiply-add's borrowed spare whole where a 32-byte vector may hold it
+
+**The tour said** nothing. D5140's scalar and D5174's lanewise fused multiply-add borrow a spare XMM register when their operands lie in memory, and kept it on the stack as 16 bytes. At `x86-64-v3` every move into it is a VEX form, which clears the YMM register's upper half, and the allocator places 32-byte vectors in those registers. A scalar fused multiply-add at `size` with eight `[4]f64` vectors live and its multiplicands spilled gave back the eighth vector with lanes 2 and 3 zero.
+
+**Chosen:** in a routine with a 32-byte vector, the spare is kept as its whole YMM register, 32 bytes on the stack; elsewhere, where no YMM register holds anything, it is kept as its XMM half, which leaves the routine's upper state clean.
+
+**The alternatives:** a spare the allocator reserves, or one no value holds at that point, which the emitter cannot see; and the YMM register in every routine, which would write upper halves in routines that have none.
+
+**Pinned by** `runtime/fused-spare-keeps-wide-vector` and `x86 opt/fused products and bits`.
 
 ### D252 — A source has one layout, and the compiler lays it out
 
@@ -26890,6 +27080,44 @@ and were not measured.
 
 **Pinned by** `backend/rv32 lowering is RV64's at XLEN 32`.
 
+### D5417 — RV64's text is compacted as RV32's is
+
+**The tour said** nothing. D4660 made RV32's text denser after selection
+and left RV64's as selection wrote it, unmeasured; a prototype of
+the same rewrites on RV64 took every hosted workload's instructions down
+with every output unchanged, but forwarded a word reloaded by `lw` from the
+register `sw` stored it from, which is exact at XLEN 32 and not at 64,
+where `lw` sign-extends and the register may be wider than the word.
+
+**Chosen:** `Landin.Backend.RiscV_Compaction` runs at both widths, told
+the machine's. At XLEN 64 a straight run knows what the register holding a
+home has of it: the doubleword `sd` stored or `ld` loaded, the word `lw`
+loaded, or only the low half of a register `sw` stored. A doubleword
+reloaded by `ld` becomes a move only from a doubleword's register; a word
+reloaded by `lw` becomes a move from a word's register and `sext.w` of the
+other two, the target being little-endian; a store's bytes end what any
+home of eight bytes below it held. `ld` and `sd` reach homes from sp up to
+504 bytes, which `c.ldsp` and `c.sdsp` take, as the float forms already
+did. Over the seventeen hosted workloads RV64's `.text` falls 7.8% to
+11.2% at `speed/auto`, 9.2% to 16.4% at `size/auto` and 8.7% to 21.4% at
+`none/off`, no other section moving and RV32's images byte for byte the
+same; their instructions at `speed/auto` fall 7.4% to 17.5% on fourteen
+of them and by less than 1% on n-body, fannkuch-redux and mandelbrot,
+every program passing its corpus row under QEMU. RV64's own selection
+reloads a word home with `lwu` and moves words through x5 and x6, so no
+program yet gives the `sext.w` case; `backend/RV64 text is compacted`
+holds it.
+
+**The alternatives:** the prototype's `lw` forwarded as a move, which a
+wider register makes wrong; `lwu` forwarded as well, whose zero-extension
+needs Zba's `zext.w` or two shifts, for a reload that is 914 of the
+largest workload's 325,628 lines at `speed`; and
+linker relaxation on RV64 (D4661), whose hosted images link with the C
+library's start files.
+
+**Pinned by** `backend/RV64 text is compacted`, `backend/RV32 text is
+compacted` and the RV64 lane's corpus.
+
 ### D1405 — RV64 jumps near within a routine whose text is provably within JAL's reach
 
 **The tour said** nothing. D678 gave RV32's firmware near jumps from its
@@ -28835,7 +29063,8 @@ with kept jobs is its members' exit evidence.
 FreeBSD guest's time limit the same tree then passed, a fixture near the
 emulated lane's limit. A kept job's evidence is a run of the same
 workflow, tool pins and every input its lanes declare, as far as those
-declarations are complete, which the replay checks.
+declarations are complete, which the replay checks, and for the scripts a
+job runs D5657's test.
 
 **The alternatives:** a selected gate with a daily complete gate, retired
 by D4258; keeping by a lane rather than by a job, which a job-level `if`
@@ -28874,6 +29103,39 @@ which a new directory would silently leave out of every lane.
 **Pinned by** `scripts/tests/test_gate_inputs.py`'s
 `KeptWorkflow.test_citations_leave_the_library` and
 `Keep.test_the_corpus_leaves_out_what_it_excepts`.
+
+### D5657 — A keepable job's lanes name every script it runs
+
+**The tour said** nothing. D4318 keeps a job when no path its lanes'
+inputs name changed, which is sound only as far as those inputs are
+complete. They were not: `scripts/test.sh`, which runs the compiler shards
+and seven other jobs, was in none of their inputs, nor were
+`scripts/noise.py` and `scripts/nix_tools.py`, which the workflow's own
+actions run, nor 19 other scripts, so a fix push changing only one of them
+kept the earlier pass of every job running it, and main reused that pass.
+
+**Chosen:** the scripts the workflow's actions run join `@workflow`,
+`scripts/test.sh` joins `@test-program`, and each lane names the other
+scripts its job runs. A test holds every keepable job to it: each tracked
+`.py` or `.sh` file the job's steps, the actions it uses and the workflow
+it calls name, and each Python module one of those imports or loads by a
+literal name beside it, must be reached by the inputs of the job's lanes
+or of a job it needs, whose rerun takes the job with it.
+
+**The reason:** a declaration kept by hand drifts as scripts are added;
+the workflow already names what each job runs, so the test reads it there.
+
+**The alternatives:** following what a shell script names, which mostly
+reaches prose and usage text and would have put the whole Cortex-M
+environment in the compiler shards' inputs, while what `test.sh` and its
+peers run is in `@build-scripts`; and having `keep` read the workflow
+itself, which would hide the inputs from `item.py batch route` and local
+selection, which read the same table.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`KeptWorkflow.test_every_script_a_job_runs_reaches_its_lanes`,
+`test_the_scripts_a_job_runs_are_found` and
+`test_a_fix_changing_only_a_script_a_job_runs_runs_that_job`.
 
 ### D4338 — The version is written only where a declaration stays explanatory
 
@@ -29126,6 +29388,44 @@ half a percent.
 **Pinned by** `verifier/release verifies the pipeline once`, and the
 build-modes comparison, which holds the two builds to the same bytes.
 
+### D5477 — The release compiler leaves out the containers' tampering and container checks
+
+**The tour said** nothing; the release build kept every check of Ada's
+containers. Each counts a busy and a lock on every `Element`,
+`Constant_Reference`, iteration and `Find`, by atomic operations and
+controlled objects, so a container changed while a cursor or a reference
+into it is live raises `Program_Error`. Counted in a release refine's own
+instructions they were a tenth of a compile at `speed`.
+
+**Chosen**, on the maintainer's answer to a question of 2026-12-10: a
+release build compiles every unit under `compiler/ada/landin_release.adc`,
+which suppresses `Tampering_Check` and `Container_Checks`; a debug build
+keeps every check, so the test program, the lanes and the build-modes
+comparison still find a container tampered with or indexed out of its
+range. A release refine no longer refuses tampering, and an element read
+past a vector's last element is refused by the language's index check
+inside `Element` alone: past the vector's storage with `Constraint_Error`
+but without the message "Index is out of range", and not at all inside
+its storage. The emitted bytes are the same. Measured on main `53d2bb281`
+with `perf stat -e instructions:u` of refine alone, compiling the ten
+Benchmarks Game programs and the five `runtime/measure-library-*`
+fixtures for Linux x86-64: 11.1% (fasta) to 15.1%
+(`measure-library-linalg`) fewer instructions at `speed`, 13.6% over the
+fifteen, regex-redux 11.14 G to 9.64 G; 8.0% to 9.5% at `none`; every
+emitted assembly file identical. Timed on a rented dedicated host when
+the question was asked, a compile's processor time fell by up to a fifth,
+regex-redux's from 1.60 s to 1.31 s, the counts being atomic operations.
+
+**The alternatives:** suppressing `Tampering_Check` alone, which kept the
+range message for about three percentage points of the instructions and
+no measurable time; keeping every check; and removing the containers from
+the compiler's hot paths, a rewrite of most stages for what one pragma
+takes.
+
+**Pinned by** `harness/a release build drops the containers' checks`,
+which the test program runs in both builds, and the build-modes
+comparison, which holds the two builds to the same bytes.
+
 ### D4481 — The stage report's emission row says what its steps cost
 
 **The tour said** nothing; the `emission` row held the optimization
@@ -29245,6 +29545,29 @@ buffers out of the controllers' reach.
 **The alternatives:** ranking without attribution, which would leave the library's items to measure again what this list measured; and attributing by module, which would give the compiler's costs in `core/complex` to the library.
 
 **Pinned by** compiler/tests/measure/library-costs.md.
+
+### D5380 — The library's measurement says what the system does for each operation
+
+**The tour said** nothing. D4058 times an operation against its
+reference, and a cost the system pays, a mapping, a fault, an unmapping,
+was found only by a stream that traced one operation by hand.
+
+**Chosen:** `scripts/library_costs.py` records, for each operation of
+both programs, its memory calls a rep, `mmap`, `munmap`, `mremap` and
+`brk` counted under strace in one run of `OP R` and one of `OP 0` apart
+from the timed runs, and its page faults a rep and the system's share of
+its processor time from the timed runs' resource usage, each the median
+at R less the median at 0; the report tables them beside the ranked list.
+A first rep's warm-up is spread over R in these as in the time.
+`--no-calls` leaves strace out.
+
+**The alternatives:** perf's trace points, which need privileges the
+measurement hosts do not grant a container; counting inside the heap,
+which says nothing of the reference's C library; and tracing the timed
+runs, which would slow what is timed.
+
+**Pinned by** `scripts/tests/test_library_costs.py` and
+compiler/tests/measure/library-costs.md.
 
 ### D1403 — Each backend places its own values over one liveness analysis
 
@@ -30005,6 +30328,50 @@ a load, its cost above and a write of r7 the allocator must avoid.
 **Pinned by** the firmware lane's leaf and trap cases and the Cortex-M
 corpus at `armv6-m`.
 
+### D5437 — Cortex-M reaches an element through a register offset
+
+**The tour said** nothing. D2573 let x86-64 and arm64 read an element
+through the memory operand its address would have been formed from, and
+D5040 let RISC-V form it once. Cortex-M formed `values[left]`'s address
+with an addition, copied it into its value's register and each compiler
+temporary carrying it, and accessed the element at offset zero from a
+copy; at ARMv6-M the loaded byte also went through a frame slot.
+fannkuch-redux's swap loop, `reverse_prefix`, spent 22 instructions a
+round at ARMv7E-M and 28 at ARMv6-M, and an element of a frame array was
+reached by an addition to its formed address, then loaded into r0 and
+moved.
+
+**Chosen:** at `size` and `speed`, an element address of an array an
+address slot reaches, the element at offset zero and its stride one byte,
+or at the Thumb-2 levels two, four or eight, whose every use is an aligned
+indirect load or store of at most a word that `Landin.Backend.Reach_Of`
+finds as D2573 takes them, with no call, assembly block or stack switch
+before the last of them and no store to the slot, is not formed. Its
+bounds check stays where it is; each access reads or writes at the
+register offset `[base, index]`, or `[base, index, lsl #n]`, the base the
+slot's register or its cell loaded into r2 and the index its register or
+its home, and the temporaries' stores and loads move nothing and hold no
+location. Register placement keeps the index and the slot live through the
+last access. ARMv6-M's register-offset forms name low registers only,
+which are all it places in.
+
+An element of a frame slot's or a module value's array, read or written
+by one element operation of at most a word, aligned and at offset zero in
+its element, with a stride of one, two, four or eight bytes, is reached the
+same way from the storage's address formed in r2: the index scaled by
+`lsl` at the Thumb-2 levels, and at ARMv6-M shifted into r4 first. Its
+bounds check is where it was, a loaded value is made in its own register
+and a stored one is stored from its register. `none` emits what it did.
+
+**The alternatives:** forming the address once in a register, D5040's
+choice, which costs the addition Thumb's register offset makes free; and
+holding a frame array's address in a register across a loop, which
+D2150's hoisting would have to give firmware first.
+
+**Pinned by** `cortex ABI/elements use register offsets` at `armv7e-m`
+and `armv6-m`, `size` and `speed`, and the Cortex-M baselines under
+`compiler/tests/measure/baselines/`.
+
 ### D1624 — Two shifts that rotate are one rotate on x86-64 and arm64
 
 **The tour said** nothing; [0320] has shifts and no rotate. A rotate written
@@ -30361,6 +30728,16 @@ interval without the last condition, which gave the register to `i` in
 
 **Pinned by** `runtime/math-log2`, `runtime/math-log10`,
 `runtime/learn-trees` and pidigits' count.
+
+### D5558 — x86-64's rewrite chain gives its register up where the register is not its own
+
+**The tour said** nothing. D4716 lets a chain's last value hold its slot's register past the store, and D4714 lets a narrowing hold its operand's register; neither asked what else wrote that register. `total = total + 7` followed by `mix(1, 2, total)` and `r + total` kept the sum in `%rsi`, which the call's argument transport overwrote; `low := u8(x)` then `x = (x + 1) * u32(low)` computed `x + 1` in the register the narrowing was still to read; and a narrowing of a chain's value read the register after the chain's next value was computed there.
+
+**Chosen:** D4716's chain ends at a store read after only when, for a caller-saved register, nothing from the store to the value's last use touches it, as every other value placed in one is asked; a chain begins in its slot's register only when no other value still holds that register, as D2157's overwrite is asked; and D4714 narrows in place only when no value of a chain computed in the operand's register lies before the narrowing's last use.
+
+**The alternatives:** reserving the register through the value's last use, which the allocator's ordered placement does not do for values placed earlier; and leaving D4716's chain to registers a call preserves, which would lose pidigits' loop.
+
+**Pinned by** `runtime/rewrite-chain-register-kept`.
 
 ### D4714 — x86-64 narrows an unchecked integer in its operand's register
 
@@ -32245,7 +32622,8 @@ switch or an assembly block, and none writes one as selection's scratch.
 arm64 folds a scaled index only when every access moves the element's
 bytes. Every bounds check stays where the address was made, so each
 access traps, reads and writes exactly as before. RISC-V has no register
-plus register address, and Cortex-M and Xtensa still form theirs.
+plus register address, Xtensa still forms its own, and Cortex-M reaches
+an element through a register offset by D5437.
 
 **The alternatives:** rewriting the IR to make the address again at each
 access, which would put a second, unchecked address operation beside
@@ -32605,6 +32983,83 @@ leaving it, as x86-64 does, where the narrowing is one 32-bit `movl`.
 
 **Pinned by** the arm64 selection suite's `a narrowed shift moves
 nothing` and `runtime/narrowed-shift-values`.
+
+### D5457 — arm64 checks a loaded atom with immediates and branches to its trap
+
+**The tour said** nothing. A load of an atom-set value checks that the
+code is one of the set's [0640]; arm64 made each bound in x14 with `movz`
+and compared with it, `movz x14, #14; cmp x1, x14`, tested a run of codes
+by its two bounds, and ended in `b.eq` over an unconditional branch to the
+trap. k-nucleotide's probe checks `record.state`, an atom of three codes,
+four times a lookup.
+
+**Chosen:** at every objective a code is compared with `cmp`'s immediate
+where it is one, and made in x14 only where it is not. A run of codes whose
+low bound and width are immediates is one unsigned test of the code less
+its low bound, `sub x14, x1, #14; cmp x14, #2`; any other run keeps its two
+bounds, and a code below the low bound goes straight to the trap, since the
+runs ascend. The last test branches to the trap when it fails and falls
+through when it holds, so no conditional branch jumps over a `b` to the
+trap.
+
+**The alternatives:** a jump-threading pass over the emitted text, which
+would find the same branches after the fact; and leaving the check's
+layout to the removal of checks another check proves, which keeps the
+form of the one that stays.
+
+**Pinned by** the arm64 selection suite's `checks branch short`, the
+runtime fixtures' atom traps on arm64, and the arm64 size baselines under
+`compiler/tests/measure/baselines/`.
+
+### D5458 — arm64 drops a register move that changes nothing
+
+**The tour said** nothing. A value delivered into its register and read
+back through a scratch register left `mov x5, x6` followed by `mov x6,
+x5`, which moves nothing, and a copy repeated `mov x6, x7` twice; 660
+such pairs stood in k-nucleotide's image at `speed`.
+
+**Chosen:** a 64-bit `mov` between general registers is not written when
+the line before it, with no label between, is the move back of it or the
+same move. A 32-bit move is kept, since it clears the upper half.
+
+**The alternatives:** teaching each delivery where its value already is,
+the allocator's coalescing, as D1774 said for Cortex-M.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
+
+### D5459 — arm64 branches on a search's lanes without a verdict
+
+**The tour said** nothing. D4780's search tests whether any lane of a
+mask is set with `umaxv` and `umov`, then made a `bool` with `cmp` and
+`cset` and branched on it with `cbnz`.
+
+**Chosen:** at `size` and `speed`, when the verdict's one use is the
+branch right after it, as a comparison's is, the branch is `cbnz`
+or `cbz` on the greatest byte `umov` left in w9, and no `bool` is made.
+
+**The alternatives:** `cmp` and `b.ne`, one instruction longer.
+
+**Pinned by** the arm64 selection suite's `checks branch short` and the
+runtime fixtures' searches on arm64.
+
+### D5460 — arm64 does not store a value nothing reads
+
+**The tour said** nothing. A value the allocator left in its frame home
+was stored there even when no operation read it: k-nucleotide's probe
+loaded a slice's base it never used and stored it to a frame cell that
+was never loaded.
+
+**Chosen:** at `size` and `speed` a value no operand names is not stored
+to its frame home. The operation that computes it, and an atom check on
+it, still run; removing values nothing reads in the IR is what would remove
+the load itself.
+
+**The alternatives:** removing the load here too, which belongs to the
+IR, where a load's effects are known.
+
+**Pinned by** the measured hosted programs on arm64 and the arm64 size
+baselines.
 
 ### D2254 — x86-64 reads a field behind an address slot in its home at its displacement
 
@@ -33475,6 +33930,9 @@ as D1484 refused; and the unknown-command refusal of D1463, which offered
 
 ### D1524 — A launched program writes to the editor; an attached one is reached through its stub
 
+**Amended by D5678.** GDB is given a launched program's arguments as a
+console command's quoted operand.
+
 **The tour said** nothing.
 
 **Chosen:** `launch` takes `program`, its `args`, its `cwd` and `stopOnEntry`. Under GDB the program is started through `/bin/sh`, which GDB runs with the shell set back to the caller's for the program itself: its arguments are quoted for that shell, its input is `/dev/null` and its output and error go to two pipes of the adapter's, which become `output` events of category `stdout` and `stderr`; GDB's own input is the adapter's commands, which a program reading its input would otherwise take. `lldb-dap` starts the program on a terminal of its own and sends what it writes as events itself. `attach` takes `program` and `remote`, where a debugger stub serves it: GDB's `target remote` takes `HOST:PORT` or a socket's path, as QEMU's user emulation opens one, and LLDB's adapter `HOST:PORT`, as `lldb-server gdbserver` listens. A `disconnect` ends a launched program and leaves an attached one running, unless `terminateDebuggee` says otherwise, and then ends the debugger and `refine-dap`.
@@ -33482,6 +33940,34 @@ as D1484 refused; and the unknown-command refusal of D1463, which offered
 **The alternatives:** leaving GDB's program on GDB's own input and output, where its writes would be read as GDB's records and its reads would take GDB's commands; a pseudo-terminal, which rewrites the program's line ends; and starting QEMU or `lldb-server` from the adapter, which would put each target's emulator and transport into it rather than in the lanes that already start them.
 
 **Pinned by** the dap suite's `a GDB session` and `attach reaches a stub`, and `compiler/tests/dap/session.py`'s launched and attached sessions.
+
+### D5678 — GDB takes a launched program's arguments as a quoted operand
+
+**From** D1524.
+
+**The discrepancy:** D1524 quotes a launched program's arguments for the
+shell GDB starts it through, and `refine dap` gave them to GDB as
+`-exec-arguments`, which takes the rest of its line as it is written. A
+line feed in an argument ended that line, and GDB ran what followed as a
+command of its own: `"args": ["x\nshell touch FILE #"]` made the file
+(the review of 2026-12-10, V3-06).
+
+**Chosen:** the arguments, the shell's redirections after them, are the
+operand of `-interpreter-exec console "set args ..."`, written as GDB/MI's
+C string as every other operand from the editor is, so a line feed or a
+carriage return is `\n` or `\r` there and stays in its argument, which the
+shell then reads whole within its single quotes. A command `refine dap`
+would send that spans lines is not sent: it is answered as GDB answers a
+command it refuses, since every operand from the editor is quoted and only
+a defect of the adapter's could write one.
+
+**The alternatives:** refusing an argument with a line break, which a
+program may be given from a shell; and `-exec-arguments` with GDB/MI's own
+quoting, which a CLI command's operand does not get.
+
+**Pinned by** the dap suite's `a line feed stays in its argument` and `a
+GDB session`, and `compiler/tests/dap/session.py`'s `arguments.stay`,
+whose launch argument would make a file if it ran.
 
 ### D1525 — The library's files are shown from the library `refine` was shipped with, one namespace at a time
 
@@ -39667,6 +40153,34 @@ count alone, which observes nothing the C oracle does not.
 
 **Pinned by** `abi/r440-native-varargs` on both Windows targets.
 
+### D5637 — A distinct float of a Win64 variadic call reaches both banks
+
+**From** D2190, D2472 and D2961.
+
+**The discrepancy:** D2190 puts a variadic call's float in the integer
+register of its position as well as its XMM register, and D2472 classifies
+a distinct float as the aggregate it is held as, in its base's SSE class.
+The call emitter wrote the integer copy in its scalar arm alone, so a
+distinct `f64` among a variadic C function's fixed parameters went in
+XMM only, and a callee that reads that slot as an integer, by `va_arg`
+from the integer register's home or by its own assembly, read garbage:
+`printf` declared with a distinct `f64` after its format printed `nan`.
+
+**Chosen:** the copy is the register slot's rule, not the scalar arm's:
+every SSE part of an argument in the first four slots of a Win64 variadic
+call goes in the integer register of its slot too, whether it came from a
+plain float or a distinct one. A distinct float in the tail stays refused
+(L0346), so a fixed parameter is the only place it meets this.
+
+**The alternatives:** rewriting a distinct float in a C signature to its
+base, which D2472 rejected as giving one type two representations; and
+copying in the aggregate arm only for one-scalar distincts, the same rule
+written twice.
+
+**Pinned by** `abi/r440-native-varargs`, whose assembly entry on
+windows-x86-64 compares the XMM and integer copies of a plain and of a
+distinct fixed `f64`.
+
 ### D2962 — Win64's hidden result address comes back in rax; arm64 has none to return
 
 **From** D2473 and [1600].
@@ -39992,6 +40506,9 @@ runs.
 
 ### D2351 — `refine dap` speaks to a Windows adapter over a loopback connection
 
+**Amended by D5679.** The connection is to a relay that takes one
+connection and wants a token, not to the adapter's own listener.
+
 **From** D1523 and D2292.
 
 **The discrepancy:** D2292 relays `lldb-dap.exe` over its standard
@@ -40023,6 +40540,49 @@ holds the adapter to a connection, and the gate's `windows-debugger` and
 `windows-arm64-debugger` jobs; on the probe runs 45364098012 to
 45366912659 four of six sessions over the streams stalled and none of six
 over a connection.
+
+### D5679 — A Windows adapter is reached through a relay that takes one connection with a token
+
+**From** D2351.
+
+**The discrepancy:** D2351 starts `lldb-dap.exe` listening on a loopback
+port probed free a moment before, and connects to it. The adapter serves
+every connection made to that port as a session of its own, so any local
+process could connect while a session ran and launch what it liked; and
+the port was free when probed, not when the adapter bound it (the review
+of 2026-12-10, V3-01, reproduced: a second process got an `initialize`
+answer). The adapter has no option to authenticate a connection or take
+only one, and over the standard streams WSL gives it, it still deadlocks:
+in a run of 40 sessions on Windows 11 from WSL 1 on 2026-12-10, 8 stalled
+over pipes, and a TCP pair handed to it as its streams stalled too.
+
+**Chosen:** for a Windows program's LLDB, `refine dap` starts
+`powershell.exe -EncodedCommand` with a relay of its own, a script Windows
+PowerShell runs on every Windows: it starts the adapter, named by the
+variable `LANDIN_DAP_ADAPTER` that WSLENV passes, on pipes of Windows' own,
+reads a token line, listens on the loopback address on a port the host
+chooses, names it on its standard output, accepts one connection and stops
+listening, and relays that connection to the adapter only once its first
+line is the token. `refine dap` writes 32 random bytes as the token to the
+relay's standard input, connects to the port within twenty seconds and
+says the token; anything else ends the relay, and the request fails as a
+debugger that did not start does. A process that connects first takes
+the relay's one connection and, without the token, reaches no adapter;
+the session then fails rather than being shared. The relay keeps
+`refine dap`'s process group (D2292). In the run above, 40 sessions over the
+relay, and 15 over the adapter's own listener, stalled none.
+
+**The alternatives:** the adapter's own listener on a random loopback
+address, from which LLDB accepts only connections made from that address,
+which any process can read from the host's table of listening sockets and
+bind to; the standard streams, which
+stall; a relay compiled for Windows and shipped beside `refine`, a program
+of the release's own to build for two architectures where Windows already
+has PowerShell; and a Unix socket, which LLDB on Windows does not build.
+
+**Pinned by** the dap suite's `Windows' relay takes one connection` and `a
+Windows program maps its paths`, and the gate's `windows-debugger` and
+`windows-arm64-debugger` jobs.
 
 ### D2479 — A Windows stack switch carries the TEB's stack bounds
 
@@ -40299,6 +40859,35 @@ whose missing parent keeps `ERROR_PATH_NOT_FOUND`, 3,
 `runtime/word-count-closed-input`, which keep `ERROR_INVALID_HANDLE`, 6,
 and the rest of the hosted corpus on the Windows lane.
 
+### D5638 — On Windows an open that appends and truncates opens twice
+
+**From** D325 and D2270.
+
+**The discrepancy:** a Windows handle sends every write to the file's end
+when it may append and may not write, `FILE_APPEND_DATA` without
+`FILE_WRITE_DATA`, and `TRUNCATE_EXISTING`, like emptying a file at all,
+needs the right to write. `open_file` with both `append` and `truncate`,
+which `valid_options` admits and POSIX's `O_APPEND | O_TRUNC` honours,
+asked for `GENERIC_WRITE`, so its writes went at its own position and
+overwrote what another handle had appended since: `abc` from one handle
+and then `X` from it left `Xbc`, not `abcX`.
+
+**Chosen:** such an open asks for the right to write with the truncating
+disposition, which empties or makes the file, then opens the same file
+again through that handle with `ReOpenFile` and the appending rights, and
+closes the first. The second open names no path, so it reaches the file
+the first one emptied. A refused reopen closes the first handle and fails
+`io_failed` with its code kept.
+
+**The alternatives:** refusing the combination as `io_failed`, which Rust's
+standard library does but `core/io` admits on every other system; writing
+each write of such a handle at offset `0xFFFFFFFF`, which needs the
+handle to carry its mode beside its word; and opening the path a second
+time, which another process could have replaced between the two.
+
+**Pinned by** `runtime/file-append-truncate` on every hosted target, the
+two Windows ones among them.
+
 ### D2271 — A Windows child gets exactly its three streams, piped through named pipes
 
 **From** D479 and D2270.
@@ -40333,6 +40922,56 @@ as `exited`; Windows ends a process with a code and no signal, so
 inherits another thread's pipes.
 
 **Pinned by** `runtime/windows-run-programs`.
+
+### D5698 — A Windows child given no stream handle inherits no handle
+
+**From** D2271.
+
+**The discrepancy:** D2271 names a child's stream handles in the attribute
+list's `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` as the only handles it inherits,
+and asks `CreateProcessW` to inherit. A parent with no standard handles of
+its own, a detached or GUI process, gives a child that inherits its
+streams no handle at all; the list was then left out, and with no list
+Windows hands the child, and the child's children, every inheritable
+handle the parent holds (V5-03 of the review of 2026-12-10).
+
+**Chosen:** `start` asks `CreateProcessW` to inherit handles only when the
+list names one; with none to name, the child inherits nothing.
+
+**The alternative:** a list naming some other handle, a `NUL` device
+opened for the purpose, which gives the child a handle no stream asked for.
+
+**Pinned by** `runtime/windows-spawn-inherits-only-its-streams`, which
+starts a child from a parent with its standard handles put away and then
+with them back, an inheritable event of the parent's beside them.
+
+### D5699 — A Windows temporary file's access list is its owner's alone
+
+**From** D326 and D2270.
+
+**The discrepancy:** D326 makes a temporary file with mode 0600, readable
+and writable by its owner alone, as `io.file_system` promises. Windows has
+no mode: a file `CreateFileW` makes with no security descriptor takes its
+directory's inheritable entries, which outside the user's own profile, in
+a directory under a drive's root among them, let every user read it and
+often change it (V5-02 of the review of 2026-12-10).
+
+**Chosen:** `make_temporary` gives `CreateFileW` a fixed self-relative
+security descriptor whose protected access list holds one entry, every
+access for OWNER RIGHTS, S-1-3-4, the file's owner whoever that is. It
+names no owner or group, so those are the creating token's defaults, the
+user's own or, in an elevated process, the Administrators group's. The
+descriptor is constant bytes in `hosted/system`, so no program links
+`advapi32` for it.
+
+**The alternatives:** the creating user's own SID, read from the process
+token at every call, which grants the user rather than the owner and so
+does not follow a change of owner as 0600 does; and building the
+descriptor at run time from SDDL, `D:P(A;;FA;;;OW)`, which links
+`advapi32` into every hosted Windows program for bytes that never change.
+
+**Pinned by** `runtime/windows-temporary-owner-only`, which reads the
+made file's access list back with `GetFileSecurityW`.
 
 ### D2272 — The blocking provider waits a socket's limit out itself on Windows
 
@@ -41627,6 +42266,8 @@ hosted application; the working allocator fixtures provide no claim about lexica
 
 ### D197 — Fixed slots use caller metadata and failure injection wraps a provider
 
+**Partly superseded by D5537.** Its caller metadata, exact frees and failure injection stand. Its order of reuse does not: the free indices are a stack, and the pool reuses the most recently freed slot, where this decision kept a min heap for the lowest free slot; what it says of the heap is history.
+
 **The tour and prototype said** that one allocator concept serves a fixed
 buffer as well as a heap or arena [1360], that allocators are threaded rather
 than stored in containers, and that deterministic allocation failure exposes
@@ -41747,6 +42388,16 @@ rows. Runtime evidence covers zero and one delegation budgets, finite
 exhaustion, six simultaneous live slots, exact-alignment writes, exact
 free/reuse, inner and injected failure counts, and failed pointer-vector growth
 followed by retry and complete release.
+
+### D5537 — The pool reuses the most recently freed slot
+
+**The tour said** that one allocator concept serves a fixed buffer as well as a heap or arena [1360]; it says nothing of the order in which a pool reuses its slots. D197 chose lowest-index reuse and kept a min heap of free indices for it.
+
+**Chosen:** the free indices are a stack in the records' `free_index` fields, its top at the pool's free count less one. A free pushes its slot and an allocation pops the most recently freed one, each in constant time where the heap took logarithmic time. `pool.over` stacks the slots from the highest down, so the first allocations still take slots 0, 1, 2 and on. The order is part of the module's contract: `provider`'s comment and the library guide state it, and `runtime/r420-pool-provider` holds slots freed in one order coming back in the reverse. The maintainer chose it: the heap was 58% of `pool-allocate-free`, 9.98 times a C free list on x86-64 and 15.29 on arm64, and the stack is what a free list does. A program that wants the lowest free slot keeps its own order.
+
+**The alternatives:** keeping the lowest-index promise by a two-level bitmap searched by trailing zeros, which was not measured and adds a second record array or a wider record; keeping the heap; and a free list threaded through the free slots' own bytes, as the C reference does, which would write into payload storage the caller supplied and make a slot smaller than a `usize` unusable.
+
+**Pinned by** `runtime/r420-pool-provider` and its Cortex-M0 counterpart, the `allocation.reclamation` guarantee row, and `pool-allocate-free` in `compiler/tests/measure/library-costs.md`.
 
 ### D198 — Map buckets are initialized records over dense key and value prefixes
 
@@ -50138,6 +50789,113 @@ in `core/io`, which a firmware image would carry.
 
 **Pinned by** `runtime/heap-in-use` on every hosted target.
 
+### D5377 — The heap keeps freed pages for reuse, at most eight runs and 32 MiB
+
+**The tour said** nothing. `hosted/heap` mapped every block larger than
+4 KiB on its own and unmapped it when it was freed, so a program that
+allocated and freed large blocks over and over paid for a mapping, the
+fault on each page it touched and an unmapping each time. Every mapping
+of `regex-compile` was a lazy DFA's cache, the system's share a quarter
+of its time once the caches were one block (D5263), and the
+library's measurement (D5380) found the same in `core/map`'s growth, the
+growing `core/vec` and `core/tree` and `core/big`'s scratch.
+
+**Chosen:** a freed mapping's pages are kept, as a run of whole pages,
+oldest first: at most eight runs, together at most 32 MiB. Once either
+bound is passed the oldest runs are unmapped, without the classes' lock;
+a run larger than 32 MiB is unmapped at once, and so is one freed while
+other threads have filled the list before either has shed. A block
+larger than the largest class takes its pages from the smallest run that
+holds them before it maps any. Where the system unmaps any run of pages,
+every POSIX system, a run splits and joins: the block takes the run's
+first pages and the rest stays kept, a freed run beside a kept one joins
+it, a mapping grows in place into a kept run that starts where it ends,
+and the tail a shrunk mapping gives up is kept like a freed one. Windows
+releases only a whole reservation, so there a run is a whole mapping,
+taken whole by a block it holds with at most twice its pages. The lists
+are module storage under the classes' lock (D502), which a program that
+has started no thread never takes. `in_use` counts as before only what
+live blocks hold, and `kept` reports the rest (D5378). In
+`compiler/tests/measure/library-costs.md`'s measurement `regex-compile`
+makes no mapping a rep where it made five, the growing list, the tree
+and the maps no longer fault their pages in again each rep, and none of
+the library's operations asks the system for memory a rep but for a first
+rep's warm-up and blocks larger than the budget.
+
+**The alternatives:** size classes wider than 4 KiB, which the
+measurement did not call for once kept runs served blocks above 4 KiB
+without a system call after their first use, and which would keep every
+freed block of up to their size forever, as the classes' chunks are
+(D5381); keeping whole mappings everywhere, which leaves a growing block
+mapping and faulting its pages afresh each time, since the run a doubling
+list freed is always larger than twice its next request; a bound in
+proportion to the heap's peak, which a reader cannot state before the
+program runs; glibc's dynamic threshold and trimmed top, which keep more
+for longer; and an allocator after jemalloc's, which the roadmap ruled out.
+
+**Pinned by** `runtime/hosted-heap-kept` and
+`runtime/hosted-heap-threads-share-kept-pages` on the hosted targets,
+`runtime/hosted-heap-resize` and `runtime/heap-in-use`, and
+compiler/tests/measure/library-costs.md.
+
+### D5378 — The heap says what it has mapped and holds no block in
+
+**The tour said** nothing. D2533's `in_use` counts the blocks the heap
+holds for a program, and once the heap keeps freed pages (D5377) what it
+keeps is no longer what the system says either.
+
+**Chosen:** `heap.kept(memory)` is the bytes the heap has mapped that
+hold no live block: its size classes' free slots, which it never gives
+back, and the pages of its kept runs. With `in_use` it is everything the
+heap has mapped. It is read under the classes' lock as `in_use` is.
+
+**The alternatives:** the kept runs alone, which hides the classes'
+chunks, the heap's other memory a program cannot give back; and no
+counter, which would leave the bound D5377 states unmeasured by any
+program.
+
+**Pinned by** `runtime/hosted-heap-kept`.
+
+### D5379 — The POSIX heap gives pages back through the system's own unmapping
+
+**The tour said** nothing. At `size` `hosted/heap`'s `release_pages`
+converted an address and called `platform/posix`'s `unmap` with
+`else none`, so it was no forwarder for D3218 and cost every hosted
+Linux image a frame and a call, 78 bytes of binary-trees on x86-64.
+
+**Chosen:** on POSIX systems `release_pages` and `return_tail` return
+the system's status and are each one call of the system's own unmapping,
+`platform/linux`'s `munmap` on Linux and `platform/libc`'s on Darwin and
+FreeBSD, so at `size` a call of either is a call of it and neither is
+emitted; the portable heap reads a nonzero status as a refusal. Windows
+keeps its two helpers, which release and decommit.
+
+**The alternatives:** a size rule copying a routine called once, which
+would give every such routine of every image at `size` a copy's debugger
+description, as D3218's alternatives say of copying at `size`; and one helper taking whether a mapping is whole, which on POSIX
+ignored the flag and so was no forwarder.
+
+**Pinned by** `compiler/tests/measure/baselines/` and
+`runtime/hosted-heap-resize`.
+
+### D5381 — The heap's size classes stay at 4 KiB
+
+**The tour said** nothing; the roadmap expected wider classes beside kept
+pages.
+
+**Chosen:** eight classes of 32 to 4096 bytes, as before. With kept runs
+(D5377) a block above 4 KiB costs no system call once a run has served
+one, and the library's measurement found no operation paying for blocks
+of 4 to 64 KiB that the runs did not serve.
+
+**The alternatives:** classes to 32 or 64 KiB over larger chunks, which
+keep every freed block of up to that size in its class forever, since a
+class's chunks are never unmapped, and waste up to half a block in a
+power-of-two class where a run wastes less than a page.
+
+**Pinned by** `runtime/linux-heap-size-classes` and
+compiler/tests/measure/library-costs.md.
+
 ### D503 — The process's own state beside threads
 
 **The tour said** nothing. D207 and D288 keep the last error by ownership
@@ -51130,7 +51888,7 @@ not have.
 `arm64-release-checks` and `darwin-host-release` jobs against each host's
 packaged compiler served from 127.0.0.1 as a release is: the newest and a
 named version installed and running the first program, a reinstall, a
-foreign directory, a damaged archive, a missing version and two unserved
+foreign directory, a shared prefix holding an install among other files, a damaged archive, a missing version and two unserved
 hosts refused; `scripts/tests/test_install_script.py` runs the same cases
 against a stand-in archive and holds the script's names to
 `release.yml`'s.
@@ -52447,6 +53205,16 @@ stands.
 
 **Pinned by** `runtime/unicode-case-scalars` and `runtime/unicode-case-title`, whose digests of every scalar's mappings are the database's, and `runtime/unicode-text-contracts`, which checks the final sigma in context and title case across words.
 
+
+### D5499 — Lowercase and folding write a run of ASCII other than I, J, i and j through a buffer
+
+**The tour said** nothing; D2619 maps case a scalar at a time, through the mapper D3258 gives a language, and the library's measurement put `unicode-lower` and `unicode-fold` at 3.32 and 3.15 times ICU's.
+
+**Chosen:** lowercase and folding map ASCII other than I, J, i and j, which the Turkish, Azerbaijani and Lithuanian tailorings change, alike in every language, so on hosted targets `append_each` lowers such bytes into a 64-byte buffer and appends it whole when it fills or another scalar comes; that scalar is mapped as before, reading the source around it as its conditions need, and the routine still writes whole or not at all. Uppercase and title case keep the scalar path, and so does firmware, by `fixed if` on the system: the run took `runtime/unicode-case-scalars` 660 bytes past 32 KiB on RV32 at `none/off`. Both operations take 21.8% and 21.9% fewer instructions.
+
+**The alternatives:** every ASCII letter in the buffer, with the tailored routines taking I and J back, which spreads one rule over two places; and a buffer of a scalar's mapping at a time, which leaves the call a scalar.
+
+**Pinned by** `runtime/unicode-text-contracts`, whose runs pass 64 bytes with I, J, i and j among them, `runtime/unicode-case-tailored` and `runtime/unicode-case-scalars`.
 ### D2620 — Normalization holds no buffer, and passes Unicode's normalization test on every hosted target
 
 **The tour said** nothing; UAX #15 defines the four forms by decomposition, canonical ordering and composition.
@@ -52467,6 +53235,16 @@ stands.
 
 **Pinned by** `runtime/core-text-search-everyday`.
 
+
+### D5497 — Text's Two-Way search passes over a start whose last sought byte is none of the sought text's, and searches for one byte by the byte loop
+
+**The tour said** nothing; D199 made `contains` a Two-Way search with constant scratch storage, D946 and D3114 have every forward search share it, and the library's measurement put `text-find`, `text-replace` and `text-split` at 7.58, 4.58 and 10.42 times their C loops on x86-64, the search stepping one byte at a time at 34 instructions a byte against `memmem`'s 1.9.
+
+**Chosen:** the search keeps a 256-bit set of the sought bytes, 32 bytes on its stack. While no partial match is remembered, a start whose last sought position holds a byte outside the set moves on by the sought length, since no match can cover that byte; once a partial match is remembered the Two-Way step is unchanged, so the search stays linear. A sought text of one byte is searched for by `find_byte_from`'s loop, which the compiler searches by vectors. Results are the same: counted under QEMU at `x86-64-v3`, `text-find` falls from 36.0 to 8.2 million instructions an operation, 77.3% fewer, `text-replace` 48.4% and `text-split` 30.3%; what is left of `text-split` is the `for` loop's calls of its iterable through function pointers, which are the compiler's. Both additions are hosted only, by `fixed if` on the system: at `none/off` they took `runtime/core-text-parts` 852 bytes past 32 KiB on RV32, which recorded no limit there, so firmware keeps Two-Way alone, the critical factorization being one routine both forms call.
+
+**The alternatives:** Boyer-Moore-Horspool's table of 256 shifts, which allocates or holds 256 words where the set holds four, and whose worst case is quadratic; the set on firmware too, as stubs a hosted form fills in, which still cost 844 bytes there at `none/off`; and `find_byte_from` calling the one-byte loop through a routine of its own, which cost `text-find-byte` 4.2%.
+
+**Pinned by** `runtime/core-text-find`, whose cases pass starts over whole beside partial and periodic matches, `runtime/core-text-search-everyday` and `runtime/measure-library-text`, whose results are unchanged.
 ### D3115 — Trimming reads White_Space from 25 scalars `core/text` writes, which the Unicode generator holds to the database
 
 **The tour said** nothing; D2615 keeps Unicode's tables out of `core/text`, so that a program that only builds and searches text checks none of them.
@@ -52617,6 +53395,16 @@ stands.
 
 **Pinned by** `runtime/encoding-utf16`.
 
+
+### D5500 — `utf16_from_utf8` counts the units first only when the caller's are fewer than the source's bytes
+
+**The tour said** nothing; D3240 has the conversion fail `mem.out_of_memory` before it writes, which it did by decoding the source twice, once to count, and the library's measurement put it at 3.17 times ICU's on x86-64.
+
+**Chosen:** no scalar takes more UTF-16 units than UTF-8 bytes, so units as many as the source's bytes always suffice, and the conversion counts first only when the caller gives fewer; it still fails before writing. `encoding-utf16-from-utf8` takes 35.3% fewer instructions.
+
+**The alternatives:** writing as it goes and undoing on running out, which breaks D3240's promise that nothing is written.
+
+**Pinned by** `runtime/encoding-utf16`, which converts into exactly as many units as needed, into as many as the source's bytes, and into too few.
 ### D3241 — The mappings are ICU's and Unicode's, not the standard's indexes, and every difference is listed and expected
 
 **From** the maintainer's answer of 2026-11-28 to the question this module's item asked: D2814 admits outside material into `core/*` only under terms whose sole condition is a notice kept with the source, and the WHATWG's indexes are under the BSD 3-Clause License, whose binary clause asks more.
@@ -52656,6 +53444,16 @@ stands.
 
 **Pinned by** the `runtime/locale-cldr-*` fixtures, which hold every row of CLDR 49's decimal test data, 8,925 numbers in 105 locales and five styles, to the text CLDR expects byte for byte; `runtime/locale-plural-samples`; and `runtime/locale-formatting`, which fills placeholders with width, fill, alignment, `+`, `0`, precision and `e`.
 
+
+### D5501 — A written number reads its pattern once, and a locale's ten ASCII digits are indexed
+
+**The tour said** nothing; D3256 keeps CLDR's patterns as CLDR's text, read each time a number is written, and the library's measurement put `locale-integer-de` at 3.20 times ICU's, each number finding the pattern's parts and its number three to five times and each digit by walking the locale's digit string.
+
+**Chosen:** preparing a number reads its pattern's layout once, where the positive and negative parts are and where their numbers begin and end, and the grouping and the text before and after the digits are taken from it. A digit string of ten bytes is ten ASCII digits, and a figure's digit is its byte. `locale-integer-de` takes 20.1% fewer instructions and `locale-decimal-de` 16.4%; results are the same, the CLDR test data's rows included.
+
+**The alternatives:** the layout read once a locale and held beside its conventions, which needs either data the generator writes for every pattern, the compiled patterns D3256 declined, or a cache a locale value has nowhere to keep.
+
+**Pinned by** `runtime/locale-cldr-decimals`, the `runtime/locale-cldr-modern-*` and `-extended-*` fixtures and `runtime/measure-library-text`.
 ### D3258 — Case for Turkish, Azerbaijani and Lithuanian is `core/unicode`'s `_in` routines, which take a locale
 
 **The tour said** nothing; D2619 left the language-specific conditions of SpecialCasing out until a locale value could select them, and the maintainer's answer of 2026-11-27 gave the tailoring to the item that brings the locale value, D3120's calls staying locale-free.
@@ -52909,6 +53707,16 @@ each atom's doc comment begins with its phrase. What follows is history.
 
 **Pinned by** `runtime/benchmark-game-regex-redux`, whose output the watch leaves the same, and `runtime/regex-engines-agree` and `runtime/regex-linear-time`, which hold every engine to the Pike VM and each search to linear work.
 
+
+### D5498 — A literal prefilter whose literals all begin with one byte skips to it by the byte loop
+
+**The tour said** nothing; D2678 has a search skip to the next of a pattern's literals, and the library's measurement put `regex-level` at 9.48 times PCRE2's JIT, `next_literal` stepping through a 256-entry table a byte at a time.
+
+**Chosen:** when one byte begins every literal of the set, compiling the pattern records it, and the search skips to it by the loop the compiler searches by vectors; otherwise it skips through the table in a loop of its own, and either way the position it stops at is a try the watch of D2834 counts, as before. `regex-level` falls by 29.6% of its instructions; `regex-ip` and `regex-replace`, whose literals begin with many bytes, take 1.0% and 0.6% more, and `regex-compile` the same.
+
+**The alternatives:** a search for two or three first bytes, as `memchr2` and `memchr3` do, which no measured pattern needs; and ranking bytes by how often they occur, which D2834 declined.
+
+**Pinned by** `runtime/regex-engines-agree`, `runtime/regex-prefilter-watch`, `runtime/regex-rust-suite` and `runtime/measure-library-text`.
 ### D4147 — The engines beside the Pike VM are function values the options hold, so `smallest()` links none of them
 
 **The tour said** at [1000] that a function is a value; D2676 has the options hold the Unicode tables as function values so that `lean()` links none, and a program that compiled one pattern with `lean()` still linked the lazy DFA and the one-pass DFA, though a firmware search could do with the Pike VM.
@@ -54563,6 +55371,8 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 ### D2757 — A float is parsed rounded once, by Clinger's fast path or exactly in big/limbs
 
+**Revised by D5517 on hosted targets:** a decimal of nineteen digits or fewer that Clinger's path does not take is tried by Eisel and Lemire's method before the exact path; firmware reads as below.
+
 **The tour said** nothing; D355 makes `core/text` the home of parsing, and its integer parses refuse a `+`.
 
 **Chosen:** `text.parse_f64` and `text.parse_f32` read an optional `-`, digits with an optional point and at least one digit beside it, `2.` and `.25` included, and an optional exponent, `e` or `E` with an optional sign; or `inf`, `infinity` or `nan` in any case. A `+` before the number, whitespace, `_` and hexadecimal are `invalid_number`, as the integer parses refuse them; a finite decimal whose nearest float is beyond the greatest is `number_overflow`, and one below half the least subnormal is zero of its sign. Any number of digits is read and the result rounded once from the decimal, an `f32` never through an `f64`. Fifteen digits or fewer, seven for an `f32`, times a power of ten an `f64` holds exactly, 10^22 at most, is one correctly rounded multiplication or division; every other decimal is computed exactly, the first 780 significant digits, 120 for an `f32`, over a power of five in limbs on the stack, the quotient's top bits rounded as D2598 rounds with the dropped digits as sticky bits. Halfway points between `f64`s have at most 767 significant digits, so no rounding depends on the digits dropped.
@@ -54570,6 +55380,26 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** Eisel and Lemire's fast path, which needs a 10 KB table of 128-bit powers; `strtod`'s acceptance of whitespace, hexadecimal and a `+`, which no writer here produces; and an infinity for overflow, which would make the parse of `1e400` succeed where `parse_u32` of a long number fails.
 
 **Pinned by** `runtime/float-text-parse`, whose table of halfway decimals and their neighbours, long digit strings, refusals and limits agree with Python's exact fractions, with five thousand drawn decimals and the shortest text of five thousand drawn `f64`s read back; `runtime/float-text-single`'s readings; and the exhaustive run.
+
+### D5517 — On a hosted target a float of nineteen digits or fewer is parsed by Eisel and Lemire's method before the exact path
+
+**The tour said** nothing; D2757 left Eisel and Lemire's method out for its table, and the parse of seventeen-digit text, which every shortest `f64` writer gives, went the exact way: 3.72 and 6.47 times glibc's `strtod` on x86-64 and arm64.
+
+**Chosen:** on every target but freestanding, `parse_f64` and `parse_f32` try Eisel and Lemire's method on a decimal of nineteen significant digits or fewer that Clinger's path does not take, as Go's `eiselLemire64` and `eiselLemire32` write it: the digits as one 64-bit integer moved up to its top bit, times the top 128 bits of the power of ten rounded down, the product's second word taken only when its first leaves the rounding open. Where the dropped bits could hide a halfway point, or the result is subnormal or beyond the greatest float, it declines and the exact path of D2757 decides, so every result is still the decimal rounded once. One routine serves both widths, as the exact path does. The powers run from 10^-342 to 10^308, the scales a scan reaches once a place at or below -324 has read as zero and one at or above 310 as overflow, 651 of them in 1,302 words, about 10 KiB; Go's table runs from 10^-348 to 10^347 for its own wider scan. `scripts/float_text.py tables` writes them to `core/text/tens.ldn` beside `powers.ldn`, and a script test holds both current, which nothing did for `powers.ldn` before. Freestanding targets keep D2757's two paths by `fixed if`, so no firmware image grows by the table.
+
+**The alternatives:** the full table on every target, 12.7 to 20 KB of firmware images that parse a float, half a Cortex-M0's flash; the powers computed from bases as the shortest writer's are (D2754), which costs a multiplication and a correction for each power where the method's whole gain is one multiplication; and a decimal past nineteen digits tried truncated and once more rounded up, as Go does, which no workload here asks for.
+
+**Pinned by** `runtime/float-text-parse` and `runtime/float-text-single`, which run on every hosted target through the new step and on firmware without it; `runtime/float-text-rust-suite` (D5518); `scripts/tests/test_float_text.py`, which holds the table to Go's entries and the generator's model of the step to exact rounding; and the drawn run of a million `f64`s.
+
+### D5518 — Rust's own tests of float parsing are a fixture of their inputs, read out of the pinned release
+
+**The tour said** nothing; the roadmap asks for "the Rust suite of float parsing" to pass on every hosted target, and Rust's tests are already `core/regex`'s oracle (D2674).
+
+**Chosen:** `scripts/float_text.py fixtures` reads the three files of Rust's `coretests` dec2flt module that hold inputs, `mod.rs`, `parse.rs` and `lemire.rs` of Rust 1.99.1, each pinned by SHA-256 and fetched into the inputs cache, and writes `runtime/float-text-rust-suite`: every text the tests parse, the literal, `{:?}` and `{:e}` forms and both signs of each value they read back, the strings with a character put in at every place, and each significand and power of ten `lemire.rs` converts written as a decimal, 296 texts. What `parse_f64` and `parse_f32` give for each is Python's exact rounding, as for the other float-text fixtures, and the generator refuses to write the file unless it agrees with every bit pattern Rust's assertions state, a value beyond the greatest float excepted: Rust reads it as an infinity, `core/text` refuses it (D2757). Its texts take its image past a 32 KiB part's flash, so the hosted targets name it and, of the firmware lanes, those with the room run it, the mps2-an500 lane and Xtensa's, through firmware's two paths.
+
+**The alternatives:** Rust's `test-float-parse` tool, which generates its cases in Rust and would need a Rust toolchain to run; Nigel Tao's `parse-number-fxx-test-data`, five million lines and too large for a fixture; and Rust's expected values copied in, which state only some widths and would have the fixture disagree on overflow by design.
+
+**Pinned by** `runtime/float-text-rust-suite`, on every hosted target and the firmware lanes with room for it.
 
 ### D2758 — A placeholder takes Rust's format specification, without arguments named or counted
 

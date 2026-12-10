@@ -172,7 +172,7 @@ end find_last_byte
 
 --- The position where the bytes `sought` first occur in `source`, or
 --- `mem.not_found`.  Empty bytes are found at the start.  `find`'s
---- Two-Way search, linear in the two lengths and with no table.
+--- Two-Way search, linear in the two lengths and allocating nothing.
 public find_bytes: (source: []u8, sought: []u8)
                    -> (found: position) ! mem.not_found =
     found = try find_bytes_from(source, sought, (offset: 0))

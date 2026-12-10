@@ -642,7 +642,14 @@ class SharedPoller(Fixture):
             time.sleep(0.1)
         self.assertIn("nothing followed for 1 s; ending",
                       (self.shared / "poller.log").read_text())
-        time.sleep(0.5)
+        #  The poller logs its end before it exits; on a loaded host the
+        #  exit can come seconds later.
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 

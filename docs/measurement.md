@@ -457,6 +457,16 @@ ICU, GSL where none of those has the operation, and a plain C loop where
 no library has it, each at nixpkgs' version at `flake.lock`'s revision,
 built with `-O2 -march=native` and held to one thread (D4059).
 
+The run also says what the system did for each operation, a rep at a
+time, Landin's program's and the reference's: the memory calls `mmap`,
+`munmap`, `mremap` and `brk`, counted under strace in one run of `OP R`
+and one of `OP 0` apart from the timed runs, and the page faults and the
+system's share of the processor time, from the timed runs' resource usage.
+A first rep's warm-up, a size class's first chunk or the first touch of a
+block every rep reuses, is spread over R in these as in the time (D5380).
+`--no-calls` leaves strace out; strace is the host's, or nixpkgs' where the
+host has none.
+
 [`compiler/tests/measure/library-costs.md`](../compiler/tests/measure/library-costs.md)
 is the ranked list: each part's operations by their multiple of the
 reference's time, from a recorded run on a dedicated machine and one on

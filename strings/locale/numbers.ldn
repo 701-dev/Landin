@@ -233,12 +233,13 @@ rounded: (inout figures: digits_value, places: i32) -> none =
 end rounded
 
 --  A number ready to write: its digits, scaled and rounded; the pattern
---  whose text surrounds them, a whole pattern or a compact one; the
---  fewest places it shows; its grouping; and, for a scientific number,
---  its power of ten.
+--  whose text surrounds them, a whole pattern or a compact one, and that
+--  pattern's layout; the fewest places it shows; its grouping; and, for a
+--  scientific number, its power of ten.
 prepared_value: type = struct
     figures: digits_value
     pattern: utf8
+    layout: pattern_layout
     places: usize
     primary: usize
     secondary: usize
@@ -295,10 +296,34 @@ positive_body: (pattern: []u8) -> (body: []u8 from pattern) =
     body = part[found.begins..<found.ends]
 end positive_body
 
---  A pattern's grouping: the digits of its last group, and of the group
---  before that, the same when there is one comma, and zero for none.
-grouping_of: (pattern: []u8) -> (primary: usize, secondary: usize) =
-    body: []u8 = positive_body(pattern)
+--  Where a pattern's parts and their numbers lie, read once for each
+--  number written: `split` as `split_of` gives it, and each part's number
+--  as `body_of` gives it within the part, the negative part's empty when
+--  the pattern has none.
+pattern_layout: type = struct
+    split: usize
+    begins: usize
+    ends: usize
+    negative_begins: usize
+    negative_ends: usize
+end pattern_layout
+
+layout_of: (pattern: []u8) -> (layout: pattern_layout) =
+    split: usize = split_of(pattern)
+    positive := body_of(pattern[0..<split])
+    layout = (split: split, begins: positive.begins, ends: positive.ends,
+              negative_begins: 0, negative_ends: 0)
+    if split < lenof pattern then
+        negative := body_of(pattern[split + 1..<lenof pattern])
+        layout.negative_begins = negative.begins
+        layout.negative_ends = negative.ends
+    end if
+end layout_of
+
+--  The grouping of a pattern's number `body`, its positive part's: the
+--  digits of its last group, and of the group before that, the same when
+--  there is one comma, and zero for none.
+grouping_of: (body: []u8) -> (primary: usize, secondary: usize) =
     primary = 0
     secondary = 0
     mut last: usize = lenof body
@@ -396,11 +421,13 @@ end compact_pattern_of
 prepared: (value: number_value, held: conventions, scientific: bool)
           -> (result: prepared_value from held) =
     figures: digits_value = digits_of(value)
-    grouped := grouping_of(text.bytes(held.decimal_pattern))
+    decimal_bytes: []u8 = text.bytes(held.decimal_pattern)
+    laid: pattern_layout = layout_of(decimal_bytes)
+    grouped := grouping_of(decimal_bytes[laid.begins..<laid.ends])
     places: usize = if value.pinned then value.places else 0 end if
     six: i32 = if value.pinned then i32(value.places) else 6 end if
     result = (figures: figures, pattern: held.decimal_pattern,
-              places: places, primary: grouped.primary,
+              layout: laid, places: places, primary: grouped.primary,
               secondary: grouped.secondary,
               grouping: usize(held.minimum_grouping), scientific: false,
               exponent: 0)
@@ -421,7 +448,11 @@ prepared: (value: number_value, held: conventions, scientific: bool)
     end if
     if value.style == percent_style then
         result.pattern = held.percent_pattern
-        percent_grouped := grouping_of(text.bytes(held.percent_pattern))
+        percent_bytes: []u8 = text.bytes(held.percent_pattern)
+        percent_laid: pattern_layout = layout_of(percent_bytes)
+        result.layout = percent_laid
+        percent_grouped :=
+            grouping_of(percent_bytes[percent_laid.begins..<percent_laid.ends])
         result.primary = percent_grouped.primary
         result.secondary = percent_grouped.secondary
         if figures.count > 0 then result.figures.point += 2 end if
@@ -457,7 +488,10 @@ prepared: (value: number_value, held: conventions, scientific: bool)
     category: plural_category =
         category_of(held.plural_rules, operands_of(result.figures, places))
     chosen: utf8 = compact_pattern_of(patterns, scale.taken, category)
-    if not in_full(chosen) then result.pattern = chosen end if
+    if not in_full(chosen) then
+        result.pattern = chosen
+        result.layout = layout_of(text.bytes(chosen))
+    end if
 end prepared
 
 --  Where text goes: appended to the builder, or, while `counting`, only
@@ -483,6 +517,11 @@ end put
 --  Put the locale's digit `figure`, the scalar of that place in `digits`.
 put_digit: (inout into: text.builder, inout w: writing_value, digits: []u8,
             figure: u8) -> none ! mem.out_of_memory =
+    if lenof digits == 10 then
+        --  Ten bytes are ten ASCII digits: the figure's is its own byte.
+        try put(into, w, digits[usize(figure)..<usize(figure) + 1])
+        return
+    end if
     mut at: usize = 0
     mut left: u8 = figure
     while left > 0 do
@@ -510,26 +549,29 @@ plus_sign: u8 = 2
 --  sign before it.  Quoted text is put as it is, `''` as one quote; `%`
 --  is the locale's percent sign, `-` the sign, and `+` its plus sign.
 put_affix: (inout into: text.builder, inout w: writing_value,
-            held: conventions, pattern: utf8, after: bool, sign: u8)
+            held: conventions, ready: prepared_value, after: bool, sign: u8)
            -> none ! mem.out_of_memory =
-    bytes: []u8 = text.bytes(pattern)
-    split: usize = split_of(bytes)
-    mut part: []u8 = bytes[0..<split]
+    bytes: []u8 = text.bytes(ready.pattern)
+    laid: pattern_layout = ready.layout
+    mut part: []u8 = bytes[0..<laid.split]
+    mut begins: usize = laid.begins
+    mut ends: usize = laid.ends
     mut implicit: bool = false
     if sign <> no_sign then
-        if split < lenof bytes then
-            part = bytes[split + 1..<lenof bytes]
+        if laid.split < lenof bytes then
+            part = bytes[laid.split + 1..<lenof bytes]
+            begins = laid.negative_begins
+            ends = laid.negative_ends
         else
             implicit = true
         end if
     end if
     signed: utf8 = if sign == plus_sign then held.plus else held.minus end if
-    found := body_of(part)
     if not after and implicit then
         try put(into, w, text.bytes(signed))
     end if
-    piece: []u8 = if after then part[found.ends..<lenof part]
-                  else part[0..<found.begins] end if
+    piece: []u8 = if after then part[ends..<lenof part]
+                  else part[0..<begins] end if
     mut run: usize = 0
     mut at: usize = 0
     mut quoted: bool = false
@@ -606,7 +648,7 @@ end put_figures
 put_number: (inout into: text.builder, inout w: writing_value,
              held: conventions, ready: prepared_value, sign: u8, zeros: usize)
             -> none ! mem.out_of_memory =
-    try put_affix(into, w, held, ready.pattern, false, sign)
+    try put_affix(into, w, held, ready, false, sign)
     digits: []u8 = text.bytes(held.digits)
     mut left: usize = zeros
     while left > 0 do
@@ -643,12 +685,14 @@ put_number: (inout into: text.builder, inout w: writing_value,
             power.digits[at] = u8(power_left % 10)
             power_left /= 10
         end while
-        exponent: prepared_value = (figures: power, pattern: "0", places: 0,
+        exponent: prepared_value = (figures: power, pattern: "0",
+                                    layout: layout_of(text.bytes("0")),
+                                    places: 0,
                                     primary: 0, secondary: 0, grouping: 1,
                                     scientific: false, exponent: 0)
         try put_figures(into, w, held, exponent)
     end if
-    try put_affix(into, w, held, ready.pattern, true, sign)
+    try put_affix(into, w, held, ready, true, sign)
 end put_number
 
 --  Write `value`, with a placeholder's `e` and `+`, and zeros after its
