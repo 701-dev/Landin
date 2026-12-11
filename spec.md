@@ -22148,6 +22148,35 @@ hiding place refused before any tool runs, a hidden absolute directive's
 file protected from the output, and a string holding the word accepted,
 and `tool file directives protect their inputs`, the plain forms.
 
+### D5720 — A directive inside a `/* */` comment is still found
+
+**From** D1060.
+
+**The discrepancy:** D1060 skips a `/* */` comment as every assembler
+does, but an assembler that reads `#` as a line comment never sees a
+`/*` written after one: `# /*`, a directive on the next line and `# */`
+assembled the directive the scan had skipped, so an `.incbin` of the
+output's own path was taken where alone it is refused (the review of
+2026-12-10, V3-08).
+
+**Chosen:** a `/* */` comment's quotes open nothing, but the words in it
+are scanned as everywhere else: `.include` or `.incbin` there names its
+file plainly or is refused, and a macro word there is refused. The scan
+still decides nothing an assembler might read otherwise.
+
+This refuses inputs that were accepted: one that mentions a file
+directive inside a block comment, without a plain file after it.
+
+**The alternatives:** deciding, per target, which characters begin a
+line comment, which is D1060's rejected lexer of each assembler; and
+skipping a block comment only when no line comment's marker precedes its
+`/*` on the line, which a marker inside a string or another comment
+defeats again.
+
+**Pinned by** the driver case `assembly directives cannot hide`, a
+directive between a line comment's `/*` and `*/` protected from the
+output and one in a block comment refused.
+
 ### D1061 — A standard output that cannot be written is the host's failure
 
 **The tour said** nothing. `refine version > /dev/full`, or any command
@@ -33713,6 +33742,33 @@ every corpus image with a constant.
 
 **Pinned by** fake-filesystem driver cases of the dispatch order and a native case finding a test tool on PATH.
 
+### D5722 — An empty PATH element is no directory to any lookup of `refine`'s
+
+**From** D1384.
+
+**The discrepancy:** the scan for contributed commands passed over an
+empty PATH element, as a directory that names none, but the lookup of a
+tool and of a debugger took it, and an unset PATH, for the working
+directory, as GNAT's search and `posix_spawnp` do: a `cc` or `gdb` in the
+directory `refine` ran in was run (the review of 2026-12-10, V3-18). The
+scan itself abandoned a directory at the first entry whose attributes it
+could not read (V3-19).
+
+**Chosen:** every lookup `refine` and `refine dap` make reads PATH alike:
+a name with a slash is itself, and one without is looked for in each
+non-empty element; an empty element, or an unset PATH, is no directory.
+An entry the scan cannot read, a link to itself among them, is passed
+over and the directory's later entries still read.
+
+**The alternatives:** the working directory for an empty element, as a
+shell takes it, which runs whatever the directory a build starts in
+holds under a tool's name; and a default PATH when none is set, which
+names directories the caller did not.
+
+**Pinned by** `scripts/tests/test_cli_native.py`'s `tools not found in
+the working directory`, with an empty element and with PATH unset, and
+`path scan passes what it cannot read`.
+
 ### D1385 — A shipped command is held to the compiler's rules; a contributed one to none, and stays out of the catalogue
 
 **The tour said** nothing.
@@ -33968,6 +34024,43 @@ quoting, which a CLI command's operand does not get.
 **Pinned by** the dap suite's `a line feed stays in its argument` and `a
 GDB session`, and `compiler/tests/dap/session.py`'s `arguments.stay`,
 whose launch argument would make a file if it ran.
+
+### D5721 — `refine dap` keeps the session when GDB runs on or the debugger ends
+
+**From** D1523 and D1524.
+
+**The discrepancy:** GDB ran in synchronous GDB/MI mode, so a `pause` or
+a `disconnect` sent while the program ran waited until it stopped and
+failed after 60 seconds; a wait for the debugger's answer ended at once,
+or spun, whenever the editor had sent more; and a debugger that ended,
+or stopped answering, ended `refine dap` itself, its request unanswered
+and no `terminated` sent (the review of 2026-12-10, V3-02, V3-03, V3-05,
+V3-10, V3-15).
+
+**Chosen:** GDB is set to `mi-async on` before the program runs, so it
+reads every command while the program runs, and `pause`, `kill` and
+`detach` are answered then. A wait for the debugger's answer watches the
+debugger alone, and a frame of lldb-dap's that has begun to arrive is
+read within the same 60 seconds as a whole answer. When the debugger
+ends or stops answering, the request that met it is answered as failed,
+the debugger is ended, the editor is sent `terminated`, and the session
+goes on: it answers `disconnect`, and a later `launch` starts another
+debugger, as it does after a launch that failed once its debugger had
+started. Anything else, the host refusing to poll among it, ends
+`refine dap` with status 1 after the debugger is ended and `terminated`
+sent.
+
+**The alternatives:** GDB's non-stop mode, which changes what a stop
+means to the editor; interrupting the program before each request, which
+stops a program the editor did not ask to stop; and ending `refine dap`
+when its debugger ends, which leaves an editor waiting on a request no
+one answers.
+
+**Pinned by** the dap suite's `a debugger that ends is reported`, `a
+failed launch leaves none`, `an answer outwaits the editor` and `LLDB
+hears its answers`, and `compiler/tests/dap/session.py`'s faults over
+GDB: `pause` and `disconnect` while the program runs, GDB killed under
+the session, and a launch after a failed one.
 
 ### D1525 — The library's files are shown from the library `refine` was shipped with, one namespace at a time
 

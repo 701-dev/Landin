@@ -116,15 +116,16 @@ package body Landin.Diagnostics.Explanations is
                & LF
                & "In an assembly input the word `.include` or `.incbin` is"
                & " the directive wherever it stands outside a double-quote"
-               & "d string and a `/* */` comment, behind a label, a separa"
-               & "tor or a line comment's marker alike, since no character"
-               & " begins a comment on every target (D1060). It must be fo"
-               & "llowed on its line by a double-quoted absolute path; the"
-               & " message gives the line otherwise. An assembly input tha"
-               & "t uses `.macro`, `.irp`, `.irpc` or `.altmacro` is refus"
-               & "ed, since a macro can form a file directive from its arg"
-               & "uments where it cannot be found: expand the macros first"
-               & ", with the assembler's listing or by hand.",
+               & "d string, behind a label, a separator or a line comment'"
+               & "s marker alike, and inside a `/* */` comment too, whose "
+               & "`/*` may itself stand in a line comment, since no charac"
+               & "ter begins a comment on every target (D1060, D5720). It "
+               & "must be followed on its line by a double-quoted absolute"
+               & " path; the message gives the line otherwise. An assembly"
+               & " input that uses `.macro`, `.irp`, `.irpc` or `.altmacro"
+               & "` is refused, since a macro can form a file directive fr"
+               & "om its arguments where it cannot be found: expand the ma"
+               & "cros first, with the assembler's listing or by hand.",
             when Catalogue.Unknown_Target =>
                "`--target=` names no target the compiler describes, or n"
                & "one was named and this compiler's own host is not a desc"
@@ -364,13 +365,14 @@ package body Landin.Diagnostics.Explanations is
                & "a name, then index the name. Where another form does the"
                & " work the report's own sentence names it: several names "
                & "before `:=` with a call on the right are bound in parent"
-               & "heses, `(low, high) := pair(2)`, and a count before `of`"
-               & " that is not a literal goes in the binding's type, `name"
-               & ": [count]t = [of value]`. A concept entry that takes a t"
-               & "ype formal of its own, `pull: (self: t, other: type is d"
-               & "rain) -> none`, is refused once at `type`, and the conce"
-               & "pt's entries after it and its `end` are read as written "
-               & "(D2169).",
+               & "heses by the results' names, `(low: first, high: second)"
+               & " := pair(2)`, which renames the results `low` and `high`"
+               & ", and a count before `of` that is not a literal goes in "
+               & "the binding's type, `name: [count]t = [of value]`. A con"
+               & "cept entry that takes a type formal of its own, `pull: ("
+               & "self: t, other: type is drain) -> none`, is refused once"
+               & " at `type`, and the concept's entries after it and its `"
+               & "end` are read as written (D2169).",
             when Catalogue.Malformed_Integer =>
                "An integer literal is malformed if a base prefix has no "
                & "digits, a digit is not in its base, an underscore begins"
