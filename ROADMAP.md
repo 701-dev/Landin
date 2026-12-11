@@ -9108,6 +9108,10 @@ FreeBSD target named its lane without `--kind=abi`, or with
 note now names the kind for the fixture's class, and the Windows lane's
 refusal says an ABI fixture needs `--kind=abi`.
 
+**The batch.** Batch 32's gate 48787131235 passed on 8fae67164, its
+figures recorded in ba1a052e2, and its boards run 48787136454 passed
+every leg and timing pair.
+
 ### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
 
 Status: complete
@@ -9206,6 +9210,10 @@ dispatcher`, the driver case `assembly directives cannot hide`,
 `DescriptorsCloseOnExec`; the faults, the native cases and the control
 fail on the base and pass after.
 
+**The batch.** Batch 32's gate 48787131235 passed on 8fae67164, its
+figures recorded in ba1a052e2, and its boards run 48787136454 passed
+every leg and timing pair.
+
 ### R22.83 — What the review of 2026-12-10 found in the numerical libraries
 
 Status: complete
@@ -9281,6 +9289,10 @@ values whose sum overflows now do what their doc comments say (D5743,
 say so. R22.103's text records D5741's rule for its `complex.exp`
 rewrite. The friction of a float literal deciding a generic routine's
 width as `f32` is merged into `SR-1979`.
+
+**The batch.** Batch 32's gate 48787131235 passed on 8fae67164, its
+figures recorded in ba1a052e2, and its boards run 48787136454 passed
+every leg and timing pair.
 
 ### R22.84 — What the review of 2026-12-10 found in the library
 
@@ -9381,6 +9393,14 @@ race or a message Windows drops, are fixed as read and say so in their
 rows. Not run: the Darwin, FreeBSD, Windows arm64 and firmware lanes
 beyond `firmware_limits.py`, and `scaling.sh`, which the batch's gate
 runs.
+
+**The batch.** Batch 32's gate 48787131235 passed on 8fae67164, its
+figures recorded in ba1a052e2, and its boards run 48787136454 passed
+every leg and timing pair. Its first gate failed darwin-parity-2: Darwin
+refuses `IPV6_MULTICAST_IF` 0, so `runtime/network-multicast` exited 5
+there; the batch's fix leaves an unset IPv6 interface to the system on
+Darwin (29695ff0e, checked on a Mac), and its second gate's stale
+lowering corpus was recorded again (8fae67164).
 
 ### R22.85 — What the review of 2026-12-10 found in the project's tools
 
