@@ -3642,7 +3642,7 @@ each check's edge; no other combination over its own.
 
 ### R16.79 — RV64 forms a slice element's address and a comparison's value in registers
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 fasta takes 2.53 times x86-64's instructions on RV64, most of it in
