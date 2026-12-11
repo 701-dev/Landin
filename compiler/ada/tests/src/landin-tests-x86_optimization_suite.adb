@@ -244,6 +244,7 @@ package body Landin.Tests.X86_Optimization_Suite is
    procedure Choices_Move_Conditionally
      (Item : in out Landin.Testing.Context);
    procedure Speed_Places_Code (Item : in out Landin.Testing.Context);
+   procedure Straight_Loop_Paths (Item : in out Landin.Testing.Context);
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context);
    procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context);
 
@@ -3572,6 +3573,51 @@ package body Landin.Tests.X86_Optimization_Suite is
       end loop;
    end Speed_Places_Code;
 
+   --  D6060 and D6061: spectral-norm's step.  Its test is entered by a
+   --  jump from a block laid after the loop and fallen into from the
+   --  step, so padding there would run every iteration; and the u64
+   --  conversion's upper half is laid out after the body, so the common
+   --  half falls through to the division with no jump.  Size and none
+   --  keep the upper half in line, where its branches stay short.
+   procedure Straight_Loop_Paths (Item : in out Landin.Testing.Context) is
+      HT : constant Character := Character'Val (9);
+      Source : constant String :=
+        "public scaled: (t: []f64) -> (s: f64) = s = 0.0 "
+        & "for at in usize(0)..<lenof t do "
+        & "s = s + t[at] * (1.0 / f64(at * (at + 1) / 2 + at + 1)) "
+        & "end for end scaled";
+      Speed : constant String := Converted (Item, Source, Opt.Speed);
+      Scaled : constant String := Routine (Speed, "scaled");
+      Size : constant String :=
+        Routine (Converted (Item, Source, Opt.Size), "scaled");
+      Rare : constant Natural :=
+        Ada.Strings.Fixed.Index (Scaled, "_unsigned:");
+      Back : constant Natural :=
+        Ada.Strings.Fixed.Index (Scaled, "_converted:");
+      Test : constant Natural := Ada.Strings.Fixed.Index (Scaled, "js .L");
+      Leave : constant Natural :=
+        Ada.Strings.Fixed.Index (Scaled, HT & "ret" & LF);
+   begin
+      Check_Assembly
+        (Item, Scaled,
+         Contains (Scaled, ".p2align 5")
+         and then not Contains (Scaled, ".p2align 4"),
+         "a loop's test fallen into from its step is not padded");
+      Check_Assembly
+        (Item, Scaled,
+         Test > 0 and then Back > Test and then Leave > Back
+         and then Rare > Leave
+         and then not Contains (Scaled (Test .. Back), HT & "jmp ")
+         and then Contains (Scaled (Rare .. Scaled'Last), HT & "jmp .L"),
+         "the u64 conversion's upper half is laid out after the body");
+      Check_Assembly
+        (Item, Size,
+         Ada.Strings.Fixed.Index (Size, "_unsigned:") > 0
+         and then Ada.Strings.Fixed.Index (Size, "_unsigned:")
+           < Ada.Strings.Fixed.Index (Size, HT & "ret" & LF),
+         "size keeps the upper half in line");
+   end Straight_Loop_Paths;
+
    --  The suite's own judgement helper: a failed judgement carries the
    --  assembly it read, every line of it, and a passing one adds nothing.
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context)
@@ -3861,6 +3907,9 @@ package body Landin.Tests.X86_Optimization_Suite is
          Choices_Move_Conditionally'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "speed places code", Speed_Places_Code'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "straight loop paths",
+         Straight_Loop_Paths'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "a shape names what a judgement is about",
          Shapes_Match'Access);

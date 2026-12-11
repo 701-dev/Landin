@@ -31202,6 +31202,18 @@ faster code.
 `x86 opt/caller-saved slots`, the debugger lanes on linux-x86-64 and
 linux-arm64, and `compiler/tests/measure/baselines/`.
 
+### D6060 — A loop's head fallen into from within its loop is not padded
+
+**From** D2096.
+
+**The discrepancy:** at `speed` x86-64 aligns each loop's head, to thirty-two bytes where only a jump reaches it and by GCC's bounded padding, `.p2align 4,,10` then `.p2align 3`, where control falls into it. A loop whose entry block is laid after it, as spectral-norm's step is with the block that loads its constant, is entered by a jump to its test, so the test is a head; but its step falls into it, and the padding there ran on every iteration, a `nopl` in spectral-norm's step and in loops of fasta and n-body.
+
+**Chosen:** `Landin.Backend.Placement` also says which heads the block laid before them is nested at least as deeply as, and x86-64 writes no padding before such a head where control falls into it; where a jump reaches it, the thirty-two-byte alignment stays, since then no padding runs. A head fallen into from before its loop keeps the bounded padding, which runs once on entry.
+
+**The alternatives:** dropping the bounded padding everywhere, which loses the alignment of a loop entered by falling into its top; and aligning the loop's whole layout to its body's top, a change of block order the backends share.
+
+**Pinned by** `x86 opt/straight loop paths`, which finds no sixteen-byte padding in a loop shaped like spectral-norm's step at `speed`, and `x86 opt/speed places code`.
+
 ### D2408 — A firmware loop is tested at its foot
 
 **The tour said** nothing. D2096 laid out hosted targets' blocks alone, so
@@ -32951,6 +32963,16 @@ quadword with its top bit set still halves in %rax.
 
 **Pinned by** the runtime fixtures at `speed` and spectral-norm's and
 fasta's counts.
+
+### D6061 — At speed an unsigned quadword's upper half converts out of line
+
+**The discrepancy:** a `u64` converted to a float tests its sign, converts it as signed when clear, and otherwise halves it keeping the sticky bit, converts and doubles it (D4707). The rare half was laid between the common half and the join, so every conversion of a value below 2**63, every one spectral-norm makes, jumped over it.
+
+**Chosen:** at `speed` the upper half is laid out after the routine's body, ahead of its traps and in its frame, ending in a jump back to the join; the common half falls through to it. `size` and `none` keep it in line, where both branches stay short. The instructions each half executes are unchanged, so the bits are too. With D6060, counted under QEMU on the fixtures' own arguments at `speed` against the base: spectral-norm 8,514,949 to 7,710,941 instructions at `x86-64-v3` (−9.4%) and 8,914,171 to 8,110,168 at `x86-64-v1` (−9.0%); fasta 726,157 to 717,304 (−1.2%); n-body 706,239 to 706,215.
+
+**The alternatives:** converting through AVX-512's unsigned conversion, which no level refine selects has; and a branch-free form, which executes the halving on every conversion.
+
+**Pinned by** `x86 opt/straight loop paths`, which finds the upper half after the routine's return at `speed` and no jump between the sign test and the join, and in line at `size`.
 
 ### D4708 — x86-64 divides an unsigned integer by a power of two in place
 
