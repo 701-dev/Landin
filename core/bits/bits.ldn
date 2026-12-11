@@ -131,7 +131,7 @@ public subtract_borrow: (item: type is unsigned, x: item, y: item,
 end subtract_borrow
 
 --  The u32 routines do the work; the narrower widths widen to them and
---  u64 splits into two of them.
+--  u64 splits into two of them where a word is 32 bits.
 
 ones_u32: (x: u32) -> (count: u32) =
     mut v: u32 = x - ((x >> 1) & 0x55555555)
@@ -312,9 +312,21 @@ joined: (high: u32, low: u32) -> (x: u64) =
     x = (u64(high) << 32) | u64(low)
 end joined
 
-ones_u64: (x: u64) -> (count: u32) =
-    count = ones_u32(high_half(x)) + ones_u32(low_half(x))
-end ones_u64
+--  A 64-bit word counts its bits in one 64-bit count, its bytes' counts
+--  summed by a multiplication; with 32-bit words, where that multiplication
+--  is a library call, it counts its two halves (D5881).
+fixed if compiler.word_size == 64 then
+    ones_u64: (x: u64) -> (count: u32) =
+        mut v: u64 = x - ((x >> 1) & 0x5555555555555555)
+        v = (v & 0x3333333333333333) + ((v >> 2) & 0x3333333333333333)
+        v = (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0f
+        count = u32((v *% 0x0101010101010101) >> 56)
+    end ones_u64
+else
+    ones_u64: (x: u64) -> (count: u32) =
+        count = ones_u32(high_half(x)) + ones_u32(low_half(x))
+    end ones_u64
+end if
 
 leading_zeros_u64: (x: u64) -> (count: u32) =
     high: u32 = high_half(x)

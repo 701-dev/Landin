@@ -2563,6 +2563,9 @@
     "runtime/core-sort-context": {
       "mode": "execute"
     },
+    "runtime/core-sort-introsort": {
+      "mode": "execute"
+    },
     "runtime/core-spill-pointer-items": {
       "mode": "execute"
     },

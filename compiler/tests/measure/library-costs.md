@@ -530,6 +530,52 @@ to 1.12 of its start on x86-64, where a product on a recurrence's path
 went through the stack; it was not so on the EPYC 7302 the prototype was
 counted on, and D5861 says what replaced it.
 
+## `core/sort`, `core/map`'s rebuild and `core/bits`' count, 2026-12-11
+
+`sort` and `sort_by` became introsort on every target but freestanding
+(D5880), a map's rebuild fills its new buckets by one call of
+`mem.admit_copies`, and `ones` on a `u64` counts the whole word where the
+word is 64 bits (D5881). The `data` part was timed at the tree before
+them, `97816f0de538`, and at the change, `42aaabfcb1e9`, one after the
+other on one machine of each kind: a rented CCX33 (EPYC Milan), core 3,
+at the default level, and the arm64 workstation's Cortex-X925, core 9;
+release compilers of the same compiler sources. The runs are kept under
+`library-runs/2026-12-11-x86-64/` and `2026-12-11-arm64/`,
+`sort-map-bits-start-data` and `sort-map-bits-end-data`, with three more
+interleaved pairs of the map's operations on arm64, `maps-start-N` and
+`maps-end-N`.
+
+| operation, end over start | x86-64 | arm64 |
+|---|---:|---:|
+| `sort-u64` | 0.37 | 0.34 |
+| `sort-f64` | 0.51 | 0.38 |
+| `sort-by-record` | 0.61 | 0.56 |
+| `bits-ones-u64` | 0.57 | 0.44 |
+| `map-remove-u64` | 0.92 | 1.04 |
+| `map-count-u64` | 0.98 | 0.94 |
+
+Instructions a rep, counted by `perf` on an EPYC host for x86-64 and by
+`measure_count.py` under QEMU at `armv8-a` for arm64, start and end:
+`sort-f64` 160.7 and 107.2 million, `sort-u64` 93.9 and 46.4,
+`sort-by-record` 241.2 and 118.1, `bits-ones-u64` 64.0 and 36.0,
+`map-remove-u64` 357.5 and 324.0 (arm64 328.6 and 302.1), `map-count-u64`
+153.9 and 145.5 (arm64 146.2 and 139.6). On arm64 `map-remove-u64` is the
+exception: over the three interleaved pairs it took 28.75 against 29.3 ms,
+and against the same tree with only the map's change undone 1.02. The
+fill is now a fast run of stores, after which the rebuild's probes of the
+new buckets take 52% of `rehash`'s cycles in place of 35%. Whether that
+stands is a question to the maintainer in the roadmap. A first introsort, partitioned
+by Hoare's scans for `sort` as well, took 1.15 of `sort-f64`'s start on a
+CCX33 for its 693,000 mispredicted branches a rep, against heapsort's
+64,000; `sort` now partitions without a branch on the comparison (D5880).
+
+Every result agreed with its reference's at both ends. The part's other
+operations took 0.96 to 1.02 of their start's time on x86-64 and 0.97 to
+1.02 on arm64 but `map-lookup-bytes`, 1.06, which executes the same
+instructions at both ends, as the pool's run of 2026-12-10 saw. No firmware image holds
+introsort or the 64-bit count; every firmware image of the change's
+consumers, 9,156 at every place and profile, keeps its limits.
+
 ## Every operation
 
 Each part's operations from its largest multiple on x86-64 down, from

@@ -210,4 +210,5 @@ Answered:
 - [Q-1045 — May `core/pool` reuse the most recently freed slot rather than the lowest?](questions/Q-1045.md)
 - [Q-1046 — May `core/map` hold at most 2^32 entries, so that its buckets take 16 bytes?](questions/Q-1046.md)
 - [Q-1107 — Which reproduced defects of the review of 2026-12-10, past its wrong code and data loss, are fixed at once rather than in R22.81 to R22.84?](questions/Q-1107.md)
+- [Q-1153 — May `core/map`'s rebuild by `mem.admit_copies` stand while it makes `map-remove-u64` 1 to 4% slower on arm64?](questions/Q-1153.md)
 - [Q-1193 — Should `SR-3432`'s copy width go to R16.90, or the row be retired?](questions/Q-1193.md)
