@@ -1640,6 +1640,9 @@
     "runtime/assembly-zero-register": {
       "mode": "execute"
     },
+    "runtime/atom-out-of-its-set-traps": {
+      "mode": "execute"
+    },
     "runtime/atom-union-written-in-place": {
       "mode": "execute"
     },
@@ -4347,6 +4350,12 @@
       }
     },
     "runtime/greatest-common-divisor": {
+      "mode": "execute"
+    },
+    "runtime/guarded-read-past-a-changed-length-traps": {
+      "mode": "execute"
+    },
+    "runtime/guarded-reads-at-their-edges": {
       "mode": "execute"
     },
     "runtime/heap-in-use": {

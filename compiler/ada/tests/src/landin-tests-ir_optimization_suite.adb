@@ -2892,8 +2892,109 @@ package body Landin.Tests.IR_Optimization_Suite is
             IR.Slice_Address, (if Objective = Opt.Speed then 1 else 0),
             "a copy of a split length stored once bounds the loop",
             Objective);
+         --  D5920: a length read through an address and stored is the
+         --  same slot's where a block on one way on reads it again, so
+         --  the guard on the stored copy bounds the index.
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "public f: (h: holder, i: usize) -> (r: u8) = r = 0 "
+            & "n: usize = lenof h.items "
+            & "if i < n then r = h.items[i] end if end f",
+            IR.Slice_Address, 1,
+            "a guard on a stored length bounds the same length read again",
+            Objective);
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "touch: () -> none = end touch "
+            & "public f: (h: holder, i: usize) -> (r: u8) = r = 0 "
+            & "n: usize = lenof h.items "
+            & "if i < n then touch() r = h.items[i] end if end f",
+            IR.Slice_Address, 0,
+            "a call between ends what the slot carries", Objective);
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "public f: (h: holder, i: usize, flag: bool) "
+            & "-> (r: u8) = r = 0 n: usize = lenof h.items "
+            & "if flag then r = 1 end if "
+            & "if i < n then r = h.items[i] end if end f",
+            IR.Slice_Address, 0,
+            "a block with two ways in carries nothing", Objective);
       end loop;
    end Proved_Checks;
+
+   --  D5920: one demand removes what nothing reads: a sum proved
+   --  unchecked, a field read from memory, a function value or an atom
+   --  stored in a temporary whose loads went; an atom's own load is
+   --  checked against its set and its temporary's load is not.
+   procedure Values_Nothing_Reads (Item : in out Landin.Testing.Context);
+
+   procedure Values_Nothing_Reads (Item : in out Landin.Testing.Context) is
+      --  The instructions of Op left, only those of an atom set when
+      --  Atoms says so.
+      procedure Expect
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Atoms : Boolean := False);
+      procedure Expect
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Atoms : Boolean := False)
+      is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+         Total : Natural := 0;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_X86_64,
+            Opt.Speed);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         begin
+            for I in 1 .. IR.Item_Count (Code) loop
+               for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
+                  if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V)) = Op
+                    and then
+                      (not Atoms
+                       or else IR."/="
+                         (IR.Atom_Set_Of
+                            (Code, IR.Item_Id (I), IR.Value_Id (V)),
+                          IR.No_Atom_Set))
+                  then
+                     Total := Total + 1;
+                  end if;
+               end loop;
+            end loop;
+         end;
+         Landin.Testing.Check_Equal (Item, Total, Expected, Why);
+      end Expect;
+   begin
+      Expect
+        ("public f: (a: u32, b: u32) -> (r: u32) = r = a "
+         & "_ = u64(a) + u64(b) end f",
+         IR.Add, 0, "a sum proved unchecked that nothing reads goes");
+      Expect
+        ("public f: (a: u32, b: u32) -> (r: u32) = r = a _ = a + b end f",
+         IR.Add, 1, "a sum that may still trap stays");
+      Expect
+        ("holder: type = struct count: usize end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 1 "
+         & "_ = h.count end f",
+         IR.Load_Indirect, 0, "a field read nothing uses goes");
+      Expect
+        ("free: atom used: atom state: type = free | used "
+         & "holder: type = struct s: state end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 1 "
+         & "_ = h.s end f",
+         IR.Load_Indirect, 1, "an atom's field read is checked, so it stays");
+      Expect
+        ("free: atom used: atom dead: atom "
+         & "state: type = free | used | dead "
+         & "holder: type = struct s: state end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 0 "
+         & "if h.s == free then r = 1 end if end f",
+         IR.Load, 0,
+         "the atom compared is the value its load checked, not reloaded",
+         Atoms => True);
+   end Values_Nothing_Reads;
 
    --  D4740-D4745: checks the operands' bounds prove, each beside a control
    --  one step past the edge, whose check stays.
@@ -4379,6 +4480,8 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt", "proved checks", Proved_Checks'Access);
       Landin.Testing.Register
         (Into, "ir opt", "checks proved by ranges", Ranged_Checks'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "values nothing reads", Values_Nothing_Reads'Access);
       Landin.Testing.Register
         (Into, "ir opt", "contradictory bounds", Contradictory_Bounds'Access);
       Landin.Testing.Register

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: a length a guard compared, carried in a slot, says nothing once the slice it was read from is assigned between the guard and the read, so the read keeps its range check and traps one past the new end at size and speed (D5920)
+program: main.ldn
+traps: yes
+constructs: 0570, 0670, 1960
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+trap_report: main.ldn:16:17: trap: out_of_range

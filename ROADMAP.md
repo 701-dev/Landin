@@ -3610,7 +3610,7 @@ no other combination over its own.
 
 ### R16.78 — A lookup's checks made once
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Takes `SR-3070`'s checks and `SR-3170`'s first clause. k-nucleotide's
@@ -3639,6 +3639,44 @@ the inliner to weigh a routine on its common path (`SR-3301`).
 Exit evidence: k-nucleotide's x86-64 and arm64 instructions and
 `library-data`'s against the base; runtime fixtures that still trap at
 each check's edge; no other combination over its own.
+
+Done: one demand after every rewrite of simplification keeps only what a
+kept instruction reads, on every target: a compiler temporary's stores go
+with its last load, a field read from memory nothing uses goes unless its
+code is an atom's, a check proved or waived leaves nothing to keep, and
+an atom's and a function value's slot forward their stored value, so a
+loaded atom is checked once (D5920); D4820's replaced steps are marked
+proved and go with it. A field read stored in a slot is that slot where a
+block on one way on reads it again, and a value a block stored last names
+its slot on the edges out, so `mem.get`'s guard proves the range check of
+`store.prefix[index]` (D5921). The planning round's `sete; movzbl;
+cmpb` before `locate`'s branch is the copied `same_frame`'s named `yes`,
+a declared slot whose store stays for the debugger, and `random-next`'s
+other leftovers are the stores of its copies' named parameters: both are
+`SR-3170`'s second clause, R16.87's. Counted at `speed`, base 97816f0de
+against the item, every output the same: k-nucleotide (input ×300)
+4,202.4 M to 3,573.9 M x86-64 instructions (-15.0%) and (×30) 441.4 M
+to 372.0 M on arm64 (-15.7%); `library-data` 29.65 M to 28.67 M on
+x86-64 (-3.3%) and 27.40 M to 26.36 M on arm64 (-3.8%), `random-next`
+680.0 M to 540.0 M per 10 repetitions (-20.6%); binary-trees -1.5% and
+-2.1%, the other library parts -0.8% to -2.0%, and no other Benchmarks
+Game program rises on either. A read in the store's own block is not
+replaced: that stretched the first read across code with no register
+left for it, and Cortex-M0's `cmp-siphash-vectors` rose 0.7% at
+`speed`. Of the 648 Cortex-M0 configurations counted, 353 fall, 292 hold
+and three rise, `cmp-siphash-vectors` at armv6-m `size` by 0.72%: one
+unused load gone, a long jump loses its trampoline and the literal pool
+it carried lands in the message loop's test behind a `b`, which is
+merged into `SR-3452`; every one of RV64's 612 falls or holds. Since this moves every firmware image, it
+takes `SR-3052` too: D4704's narrowing, D4717's forwarding and its
+address-slot load, and D4718's free carrier now hold on Cortex-M, RV32
+and Xtensa (amended by D5920), and every board image moves, all seventeen
+of `environments/boards/build.py --mode both`, which the item's batch
+re-records under the rig's lock. `ir opt/values nothing reads` and three
+cases of `ir opt/proved checks` hold the rules;
+`runtime/guarded-reads-at-their-edges`,
+`runtime/guarded-read-past-a-changed-length-traps` and
+`runtime/atom-out-of-its-set-traps` hold each check's edge.
 
 ### R16.79 — RV64 forms a slice element's address and a comparison's value in registers
 

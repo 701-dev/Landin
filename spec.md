@@ -30403,6 +30403,10 @@ rotate`.
 
 ### D4820 — Four products of halves that make a high word are one high multiply
 
+**Amended by D5920:** the replaced sums and products are marked proved
+where the high product is formed and go with D5920's demand, which
+removes every unchecked sum or product nothing reads.
+
 **The tour said** nothing; [0290] has no product wider than its
 operands. `core/bits`' `multiply_wide_u64` formed the high word of a
 128-bit product from four 32-bit products and their carries on every
@@ -31553,6 +31557,9 @@ home, which holds nothing once the slot lives in a register.
 `debugging/registers.ldn`.
 
 ### D4718 — A `for` element's carrier need not keep a home
+
+**Amended by D5920:** firmware's carriers are free too, since D5920
+moves every firmware image and its boards are recorded again.
 
 **The tour said** nothing. The carrier a `for` element of a slice is
 reached through, the address slot each iteration fills, was kept in its
@@ -32741,6 +32748,9 @@ targets where it needs a register.
 
 ### D4704 — Narrowing `x & mask` narrows x when the mask keeps the narrow bits
 
+**Amended by D5920:** on every target, firmware too, since D5920 moves
+every firmware image and its boards are recorded again.
+
 **The tour said** nothing. `core/big`'s limb loops write
 `u32(product & 0xffffffff)`, which formed the mask and the conjunction
 before a narrowing that keeps only those bits anyway: `movabsq` and `andq`
@@ -32758,6 +32768,9 @@ is a board record's.
 
 ### D4717 — A load right after a store through the same address reads the stored value
 
+**Amended by D5920:** on every target, firmware too, and so is the
+removal of an address slot's load nothing uses.
+
 **The tour said** nothing. fasta's `next_random` stores the seed through its
 `inout` parameter and its caller reads it straight back to make the
 random number: `movl %r8d, (%rsi)` then `movl (%rsi), %esi`.
@@ -32774,6 +32787,95 @@ load of a scalar slot already did.
 needs to know the two places apart.
 
 **Pinned by** fasta's count and the runtime fixtures at `speed`.
+
+### D5920 — What nothing reads goes, and a temporary's stores with it
+
+**The tour said** nothing. After copying and specialization a routine
+kept what its copies' parameters were given and nothing read: `core/random`'s
+`next` formed `rotate_left_u64`'s and `width_u64`'s addresses and its
+evidence table's in registers on every draw, and saved two callee-saved
+registers to hold them, though specialization had made each call direct;
+k-nucleotide's lookup formed `same_frame`'s address on every probe. The
+demand that removes such values ran once, after the stores of compiler
+temporaries had been judged, so a temporary whose one load went with the
+demand kept its store and the value stored. A slot of an atom set or of a
+function's signature was never forwarded, so `record.state == slot_free`
+loaded the field, checked its code against the set, stored it in the
+comparison's carrier, loaded the carrier and checked the code again,
+twice a probe. A field read from memory that nothing used stayed, and so
+did a sum proved unchecked, its effect counted as a trap's; D4820 removed
+the sums it replaced itself.
+
+**Chosen:** at `size` and `speed` on every target, one demand after every
+rewrite of simplification keeps a value only when a kept instruction reads
+it. A store to a compiler temporary, an eligible slot no declaration
+names that is no result, is kept only when a kept load reads the slot,
+and a load kept later keeps that slot's stores then, so a chain of
+temporaries goes at once. A declared slot keeps its stores for the
+debugger, as before. A field, a pointer's referent or a module value read
+from memory has no effect but the reading unless its type is an atom set,
+whose code the backend checks as it loads it; an operation whose one edge
+D187 removes has no effect once that edge is proved or waived, and an
+address with no index has no edge; an operation with no effect at all is
+a value whatever type it carries, an atom or a function's, code's or
+evidence table's address. A slot of an atom set and one of a signature are
+eligible as any scalar slot is, so a load of one is forwarded the value
+stored: an atom's code is checked once, where it is read from memory.
+D4820's steps are marked proved where the high product is formed, since
+none can wrap, and this demand removes them. k-nucleotide executes 9.7%
+fewer x86-64 instructions at `speed` with this alone, `random-next`
+20.6% fewer and `library-data` 3.3% fewer; the stores of a copy's named
+parameters that remain are a declared slot's.
+
+**The alternatives:** removing each rewrite's leftovers in that rewrite,
+as D4820 did, which every later rewrite would have to repeat; repeating the
+demand and the temporaries' stores until nothing changes, which costs a
+walk a round; sealing the comparison's carrier in lowering as a `match`'s
+subject is (D3176), which leaves the second load and serves no other
+temporary; and dropping a declared slot's stores too, which takes the debugger's
+view of an optimized build and is decided apart.
+
+**Pinned by** `ir opt/values nothing reads`, `ir opt/high products`,
+`runtime/atom-out-of-its-set-traps` and the runtime fixtures at `size`
+and `speed`.
+
+### D5921 — A length a guard compared is the length read again on its false edge
+
+**The tour said** nothing. `core/mem`'s `get` fails when `index >=
+length(store)` and then reads `store.prefix[index]`; copied into
+`core/map`'s lookup, the guard compared the length its copy of `length`
+stored in a slot, and the read on the guard's false edge loaded the
+length through the storage's address again and checked the index against
+that, twice a probe in k-nucleotide. The two lengths were one value, but
+the proofs (D2207, D4740) follow a slot's content, not a read through an
+address in another block.
+
+**Chosen:** at `size` and `speed`, a field read through a slot with no
+index and stored in an eligible slot is still that slot's content where a
+later read of the same field by the same path stands in a later block,
+when every block from the store to the read is entered only from the one
+before it and nothing on the way writes memory, calls or stores to the
+slot; the later read becomes a load of the slot. A read in the store's
+own block is left as it is: the first read's value would stretch across
+code that may have no register left for it, which made Cortex-M0's
+`cmp-siphash-vectors` 0.7% slower at armv6-m. And a value a block stored last in an
+eligible slot is that slot's content on the edges out of the block, so a
+comparison of the value itself, the slot's load forwarded to it, bounds
+the slot in the block its branch enters. The guard's relation then reaches
+the range check, which is proved. With D5920, k-nucleotide executes 14.0%
+fewer x86-64 instructions and 14.9% fewer arm64 ones at `speed`.
+
+**The alternatives:** a term for a read through an address, invalidated
+at every write, which the proofs would carry beside the slots' for one
+shape; reading the slot in the store's own block too, which is the
+regression above; global value numbering of memory reads across blocks, which needs
+to know two places apart; and writing `get` without its guard, routing
+round the compiler.
+
+**Pinned by** the IR optimization suite's `proved checks`, a guard on a
+stored length, a call between and a block with two ways in as the
+controls; `runtime/guarded-reads-at-their-edges` and
+`runtime/guarded-read-past-a-changed-length-traps`.
 
 ### D2249 — x86-64 widens a loaded byte where it was loaded
 

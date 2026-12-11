@@ -724,7 +724,8 @@ package body Landin.Backend.Cortex_M is
       Result : Register_Plan;
    begin
       Landin.Backend.Placement.Measure
-        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False);
+        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False,
+         Free_Carriers => True);
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then
