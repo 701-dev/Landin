@@ -74,8 +74,7 @@ public fixed_step: (item: type is math.floating, context: type, kind: fixed_meth
     span := finish - start
     mut t := start
     for step in 0..<steps do
-        later := if step + 1 == steps then finish
-                 else start + span * item(step + 1) / item(steps) end if
+        later := step_end(start, finish, span, step + 1, steps)
         h := later - t
         for stage in 0..<count do
             for i in 0..<n do
@@ -101,6 +100,25 @@ public fixed_step: (item: type is math.floating, context: type, kind: fixed_meth
               evaluations: steps * count, jacobians: 0, factorizations: 0,
               event_evaluations: 0)
 end fixed_step
+
+--  The time `done` of `steps` equal steps from `start` to `finish` take,
+--  `finish` itself after the last: start + span·done/steps, `span` being
+--  finish - start, and where span·done or span overflows, twice the same
+--  formed from the halves, which overflows only where the time does.
+step_end: (item: type is math.floating, start: item, finish: item, span: item, done: usize,
+           steps: usize) -> (t: item) =
+    if done == steps then
+        t = finish
+        return
+    end if
+    part := span * item(done)
+    if math.is_finite(part) then
+        t = start + part / item(steps)
+    else
+        half: item = item(1) / item(2)
+        t = item(2) * (half * start + (half * finish - half * start) * (item(done) / item(steps)))
+    end if
+end step_end
 
 --  A value of `fixed_tables` at the width.
 table: (item: type is math.floating, index: usize) -> (value: item) =
@@ -150,8 +168,7 @@ public symplectic: (item: type is math.floating, context: type, kind: symplectic
         inc evaluations
     end if
     for step in 0..<steps do
-        later := if step + 1 == steps then finish
-                 else start + span * item(step + 1) / item(steps) end if
+        later := step_end(start, finish, span, step + 1, steps)
         h := later - t
         if kind == verlet then
             half := h / item(2)

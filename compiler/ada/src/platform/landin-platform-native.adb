@@ -1176,6 +1176,7 @@ package body Landin.Platform.Native is
    function Debugger_Wait
      (Descriptors  : System.Address;
       Milliseconds : Interfaces.C.int;
+      Watch_Input  : Interfaces.C.int;
       Ready        : System.Address) return Interfaces.C.int
      with Import, Convention => C, External_Name => "landin_debugger_wait";
 
@@ -1251,8 +1252,17 @@ package body Landin.Platform.Native is
          Strings.Free (Pair);
       end loop;
       if Error /= 0 then
+         --  V3-21: what a relay did is said in its own words, and an
+         --  errno in the host's.
          Failure := Ada.Strings.Unbounded.To_Unbounded_String
-           ("the host could not start it (error" & Error'Image & ")");
+           (if Error = -1
+            then "its relay ended, or named no port, before refine dap"
+                 & " reached it: the adapter it starts could not be"
+                 & " started, or ended at once"
+            elsif Error = -2
+            then "its relay refused refine dap's connection"
+            else "the host could not start it: "
+                 & GNAT.OS_Lib.Errno_Message (Err => Integer (Error)));
          return;
       end if;
       Host.Child := Integer (Child);
@@ -1273,7 +1283,8 @@ package body Landin.Platform.Native is
      (Host   : in out Native_Debugger_Session;
       Client : in out Channel'Class;
       Limit  : Duration;
-      Ready  : out Ready_Streams)
+      Ready  : out Ready_Streams;
+      Watch_Editor : Boolean := True)
    is
       pragma Unreferenced (Client);
       use type Interfaces.C.int;
@@ -1287,7 +1298,9 @@ package body Landin.Platform.Native is
       for Index in Held'Range loop
          Held (Index) := Interfaces.C.int (Host.Descriptors (Index));
       end loop;
-      if Debugger_Wait (Held'Address, Milliseconds, Got'Address) /= 0 then
+      if Debugger_Wait (Held'Address, Milliseconds,
+                        (if Watch_Editor then 1 else 0), Got'Address) /= 0
+      then
          raise Host_Exhausted with "the host refused to poll the session";
       end if;
       Ready := [Editor         => Got (0) /= 0,

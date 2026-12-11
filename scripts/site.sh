@@ -8,10 +8,10 @@
 #
 #  This renders and packages; it does not publish.  Publication is
 #  .github/workflows/pages.yml, which deploys www.701.dev from GitHub
-#  Pages when a site input changes on main, or on manual dispatch. The
-#  --publish option that uploaded to pages.sr.ht went with the SourceHut
-#  gate: its approval guard cannot
-#  pass a revision no gate accepted, so from 0.2.0 it could only refuse.
+#  Pages when a site input changes on main, or on manual dispatch.  The
+#  former --publish option went with the gate that approved revisions: its
+#  approval guard cannot pass a revision no gate accepted, so from 0.2.0 it
+#  could only refuse.
 #
 #  Usage: scripts/site.sh
 
@@ -23,8 +23,8 @@ Tarball="$LANDIN_ROOT/docs/site/landin-site.tar.gz"
 rm -rf "$Site"
 python3 "$LANDIN_ROOT/docs/site/render_html.py" --from "$LANDIN_ROOT" --verify
 
-#  pages.sr.ht accepts directories and regular files of mode 644, and
-#  nothing else.
+#  Directories of mode 755 and files of 644, so the package is the same
+#  whatever the umask it was rendered under.
 find "$Site" -type d -exec chmod 755 {} +
 find "$Site" -type f -exec chmod 644 {} +
 
