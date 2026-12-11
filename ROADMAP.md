@@ -10346,7 +10346,7 @@ refuses it with L0201 (ab54015f9).
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Three costs of the numbers part, each measured apart on main `b097f4094`
