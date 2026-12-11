@@ -24343,6 +24343,34 @@ and FreeBSD's lane run; `scripts/tests/test_records.py`, whose digest drops
 a record's position; `deployed_source_names`, which reads the table as
 report text; and `measure.py size`'s baselines.
 
+### D6121 — arm64's debugger lines end no branch-reach region
+
+**The tour said** nothing. arm64's emitter divides a routine into regions
+whose byte offsets it knows, and keeps a conditional branch's near form
+only within one; a line it cannot size ends a region. It tested a
+directive's prefix at the first character of a line that still had its
+leading tab, so `.cfi_`, `.loc`, `.cv_loc`, `.cv_func_id`,
+`.cv_inline_site_id`, `.seh_`, `.file`, `.globl` and `.arch` each ended a
+region as an unknown instruction does, and the test that drops `.cfi_` from
+a COFF object (D2349) never matched. D5020 had matched its own two
+prefixes past the tab.
+
+**Chosen:** every prefix is matched past the tab. An image built without
+`--debug=full` is byte for byte what it was, since its directives lie
+outside the regions that matter; one built with it keeps its near
+branches. Over the seventeen hosted workloads at every profile, linux-arm64
+`.text` at `--debug=full` is 2.9% smaller, and at `speed/auto`
+k-nucleotide's 8.0%, n-body's 8.4%, spectral-norm's 8.7% and fasta's
+8.0%, each now within 1% of its image without debug information; those
+four execute 3.1%, 2.7%, 5.9% and 8.5% fewer instructions with the same
+output. A Windows arm64 object carries no `.cfi_` line.
+
+**The alternatives:** leaving the debugger's lines to end regions, which
+made a debug image run code the program it debugs does not.
+
+**Pinned by** `driver/debug lines end no branch region` and
+`driver/report sites are reached directly`.
+
 ### D365 — `--emit=ir` writes the IR the backend receives
 
 **The tour said** at [1550] that the compiler optimizes a verified,
@@ -30466,6 +30494,33 @@ grew by up to 1.3% at `size`.
 
 **The alternatives:** the long jump wherever the conditional branch does
 not reach; and exact byte counts, the assembler's own choice of encoding.
+
+**Pinned by** `cortex ABI/local branches` and
+`compiler/tests/measure/baselines/`.
+
+### D6120 — ARMv6-M bounds a branch's span by each line's own bytes
+
+**The tour said** nothing. Branch shortening bounded the distance from a
+branch to its label as four bytes for every line between them (D2407),
+where an ARMv6-M instruction other than BL, the barriers, MRS and MSR is
+two, so a conditional branch whose target lay past about half its real
+reach kept its long form.
+
+**Chosen:** at ARMv6-M a line counts its own bytes: two for an
+instruction, four for one of those six or a data word, none for a label
+or a debug directive, and for an alignment or a reservation what it can
+occupy; an operand it cannot read counts as past every reach. At the
+Thumb-2 levels the assembler chooses an instruction's narrow or wide form,
+so a line there still counts four. Over the eighteen firmware workloads at
+ARMv6-M's nine profiles, `.text` is 0.9% smaller (merge-sort 1.9%,
+fannkuch-redux 1.7%), none larger, and at `size` and `speed` with
+`auto` the long jumps through r7 fall from 87 to 23; sieve-of-eratosthenes
+executes 2.6% fewer instructions at `speed` and binary-search 1.5% fewer
+at `size`, and no count rose. The Thumb-2 levels' images are unchanged.
+
+**The alternatives:** four bytes a line, the measured cost; the
+assembler's own relaxation, which GNU as does not do for Thumb-1's
+conditional branch.
 
 **Pinned by** `cortex ABI/local branches` and
 `compiler/tests/measure/baselines/`.
