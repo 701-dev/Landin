@@ -128,15 +128,43 @@ public multiply_matrices3: (item: type is math.floating, a: matrix3(item), b: ma
               z_axis: multiply_vector3(a, b.z_axis))
 end multiply_matrices3
 
---- The product `a · b`, which applies `b` first and then `a`: each
---- column is `a` times `b`'s column, as `multiply_vector4` gives it.
-public multiply_matrices4: (item: type is math.floating, a: matrix4(item), b: matrix4(item))
-                           -> (result: matrix4(item)) =
-    result = (x_axis: multiply_vector4(a, b.x_axis),
-              y_axis: multiply_vector4(a, b.y_axis),
-              z_axis: multiply_vector4(a, b.z_axis),
-              w_axis: multiply_vector4(a, b.w_axis))
-end multiply_matrices4
+--  Hosted targets multiply element by element (D5840): each column is
+--  `multiply_vector4`'s sums in its order, written out, so no column is
+--  formed in the frame and copied out.  On firmware the calls are the
+--  smaller image.
+fixed if compiler.os == freestanding then
+    --- The product `a · b`, which applies `b` first and then `a`: each
+    --- column is `a` times `b`'s column, as `multiply_vector4` gives it.
+    public multiply_matrices4: (item: type is math.floating, a: matrix4(item), b: matrix4(item))
+                               -> (result: matrix4(item)) =
+        result = (x_axis: multiply_vector4(a, b.x_axis),
+                  y_axis: multiply_vector4(a, b.y_axis),
+                  z_axis: multiply_vector4(a, b.z_axis),
+                  w_axis: multiply_vector4(a, b.w_axis))
+    end multiply_matrices4
+else
+    --- The product `a · b`, which applies `b` first and then `a`: each
+    --- column is `a` times `b`'s column, as `multiply_vector4` gives it.
+    public multiply_matrices4: (item: type is math.floating, a: matrix4(item), b: matrix4(item))
+                               -> (result: matrix4(item)) =
+        result = (x_axis: (x: a.x_axis.x * b.x_axis.x + a.y_axis.x * b.x_axis.y + a.z_axis.x * b.x_axis.z + a.w_axis.x * b.x_axis.w,
+                           y: a.x_axis.y * b.x_axis.x + a.y_axis.y * b.x_axis.y + a.z_axis.y * b.x_axis.z + a.w_axis.y * b.x_axis.w,
+                           z: a.x_axis.z * b.x_axis.x + a.y_axis.z * b.x_axis.y + a.z_axis.z * b.x_axis.z + a.w_axis.z * b.x_axis.w,
+                           w: a.x_axis.w * b.x_axis.x + a.y_axis.w * b.x_axis.y + a.z_axis.w * b.x_axis.z + a.w_axis.w * b.x_axis.w),
+                  y_axis: (x: a.x_axis.x * b.y_axis.x + a.y_axis.x * b.y_axis.y + a.z_axis.x * b.y_axis.z + a.w_axis.x * b.y_axis.w,
+                           y: a.x_axis.y * b.y_axis.x + a.y_axis.y * b.y_axis.y + a.z_axis.y * b.y_axis.z + a.w_axis.y * b.y_axis.w,
+                           z: a.x_axis.z * b.y_axis.x + a.y_axis.z * b.y_axis.y + a.z_axis.z * b.y_axis.z + a.w_axis.z * b.y_axis.w,
+                           w: a.x_axis.w * b.y_axis.x + a.y_axis.w * b.y_axis.y + a.z_axis.w * b.y_axis.z + a.w_axis.w * b.y_axis.w),
+                  z_axis: (x: a.x_axis.x * b.z_axis.x + a.y_axis.x * b.z_axis.y + a.z_axis.x * b.z_axis.z + a.w_axis.x * b.z_axis.w,
+                           y: a.x_axis.y * b.z_axis.x + a.y_axis.y * b.z_axis.y + a.z_axis.y * b.z_axis.z + a.w_axis.y * b.z_axis.w,
+                           z: a.x_axis.z * b.z_axis.x + a.y_axis.z * b.z_axis.y + a.z_axis.z * b.z_axis.z + a.w_axis.z * b.z_axis.w,
+                           w: a.x_axis.w * b.z_axis.x + a.y_axis.w * b.z_axis.y + a.z_axis.w * b.z_axis.z + a.w_axis.w * b.z_axis.w),
+                  w_axis: (x: a.x_axis.x * b.w_axis.x + a.y_axis.x * b.w_axis.y + a.z_axis.x * b.w_axis.z + a.w_axis.x * b.w_axis.w,
+                           y: a.x_axis.y * b.w_axis.x + a.y_axis.y * b.w_axis.y + a.z_axis.y * b.w_axis.z + a.w_axis.y * b.w_axis.w,
+                           z: a.x_axis.z * b.w_axis.x + a.y_axis.z * b.w_axis.y + a.z_axis.z * b.w_axis.z + a.w_axis.z * b.w_axis.w,
+                           w: a.x_axis.w * b.w_axis.x + a.y_axis.w * b.w_axis.y + a.z_axis.w * b.w_axis.z + a.w_axis.w * b.w_axis.w))
+    end multiply_matrices4
+end if
 
 --- The determinant, within 1.5ε·(|a₁₁a₂₂| + |a₁₂a₂₁|) of the exact one.
 public determinant2: (item: type is math.floating, m: matrix2(item)) -> (result: item) =
@@ -226,38 +254,91 @@ public inverse3: (item: type is math.floating, m: matrix3(item))
               z_axis: (x: first.z / det, y: second.z / det, z: third.z / det))
 end inverse3
 
---- The inverse, the adjugate over the determinant from the 2×2 minors
---- `determinant4` uses, or `singular` when the determinant is zero.
---- `m · inverse4(m)` is the identity within 5ε in each entry for a
---- matrix whose diagonal outweighs the rest of its row, and its error
---- grows with the condition number.  `invert_rigid` and `invert_affine`
---- invert those transforms more cheaply.
-public inverse4: (item: type is math.floating, m: matrix4(item))
-                 -> (result: matrix4(item)) ! singular =
-    (upper: s, lower: c) := minors(m)
-    det := s.x * c.x - s.y * c.y + s.z * c.z + s.w * c.w - s.u * c.u + s.v * c.v
-    fail singular when det == item(0)
-    a := m.x_axis
-    b := m.y_axis
-    p := m.z_axis
-    d := m.w_axis
-    --  The rows of the inverse, each the cofactors of one column of `m`:
-    --  three of its entries against the minors of the other two rows.
-    rows: matrix4(item) = (x_axis: (x: (b.y * c.x - p.y * c.y + d.y * c.z) / det,
-                                    y: (-b.x * c.x + p.x * c.y - d.x * c.z) / det,
-                                    z: (b.w * s.v - p.w * s.u + d.w * s.w) / det,
-                                    w: (-b.z * s.v + p.z * s.u - d.z * s.w) / det),
-                           y_axis: (x: (-a.y * c.x + p.y * c.w - d.y * c.u) / det,
-                                    y: (a.x * c.x - p.x * c.w + d.x * c.u) / det,
-                                    z: (-a.w * s.v + p.w * s.z - d.w * s.y) / det,
-                                    w: (a.z * s.v - p.z * s.z + d.z * s.y) / det),
-                           z_axis: (x: (a.y * c.y - b.y * c.w + d.y * c.v) / det,
-                                    y: (-a.x * c.y + b.x * c.w - d.x * c.v) / det,
-                                    z: (a.w * s.u - b.w * s.z + d.w * s.x) / det,
-                                    w: (-a.z * s.u + b.z * s.z - d.z * s.x) / det),
-                           w_axis: (x: (-a.y * c.z + b.y * c.u - p.y * c.v) / det,
-                                    y: (a.x * c.z - b.x * c.u + p.x * c.v) / det,
-                                    z: (-a.w * s.w + b.w * s.y - p.w * s.x) / det,
-                                    w: (a.z * s.w - b.z * s.y + p.z * s.x) / det))
-    result = transpose4(rows)
-end inverse4
+--  Hosted targets invert with the minors in locals and the cofactors
+--  stored transposed (D5840): the same roundings as `minors` and
+--  `transpose4` give, without the records copied between them.  On
+--  firmware the calls are the smaller image.
+fixed if compiler.os == freestanding then
+    --- The inverse, the adjugate over the determinant from the 2×2 minors
+    --- `determinant4` uses, or `singular` when the determinant is zero.
+    --- `m · inverse4(m)` is the identity within 5ε in each entry for a
+    --- matrix whose diagonal outweighs the rest of its row, and its error
+    --- grows with the condition number.  `invert_rigid` and `invert_affine`
+    --- invert those transforms more cheaply.
+    public inverse4: (item: type is math.floating, m: matrix4(item))
+                     -> (result: matrix4(item)) ! singular =
+        (upper: s, lower: c) := minors(m)
+        det := s.x * c.x - s.y * c.y + s.z * c.z + s.w * c.w - s.u * c.u + s.v * c.v
+        fail singular when det == item(0)
+        a := m.x_axis
+        b := m.y_axis
+        p := m.z_axis
+        d := m.w_axis
+        --  The rows of the inverse, each the cofactors of one column of `m`:
+        --  three of its entries against the minors of the other two rows.
+        rows: matrix4(item) = (x_axis: (x: (b.y * c.x - p.y * c.y + d.y * c.z) / det,
+                                        y: (-b.x * c.x + p.x * c.y - d.x * c.z) / det,
+                                        z: (b.w * s.v - p.w * s.u + d.w * s.w) / det,
+                                        w: (-b.z * s.v + p.z * s.u - d.z * s.w) / det),
+                               y_axis: (x: (-a.y * c.x + p.y * c.w - d.y * c.u) / det,
+                                        y: (a.x * c.x - p.x * c.w + d.x * c.u) / det,
+                                        z: (-a.w * s.v + p.w * s.z - d.w * s.y) / det,
+                                        w: (a.z * s.v - p.z * s.z + d.z * s.y) / det),
+                               z_axis: (x: (a.y * c.y - b.y * c.w + d.y * c.v) / det,
+                                        y: (-a.x * c.y + b.x * c.w - d.x * c.v) / det,
+                                        z: (a.w * s.u - b.w * s.z + d.w * s.x) / det,
+                                        w: (-a.z * s.u + b.z * s.z - d.z * s.x) / det),
+                               w_axis: (x: (-a.y * c.z + b.y * c.u - p.y * c.v) / det,
+                                        y: (a.x * c.z - b.x * c.u + p.x * c.v) / det,
+                                        z: (-a.w * s.w + b.w * s.y - p.w * s.x) / det,
+                                        w: (a.z * s.w - b.z * s.y + p.z * s.x) / det))
+        result = transpose4(rows)
+    end inverse4
+else
+    --- The inverse, the adjugate over the determinant from the 2×2 minors
+    --- `determinant4` uses, or `singular` when the determinant is zero.
+    --- `m · inverse4(m)` is the identity within 5ε in each entry for a
+    --- matrix whose diagonal outweighs the rest of its row, and its error
+    --- grows with the condition number.  `invert_rigid` and `invert_affine`
+    --- invert those transforms more cheaply.
+    public inverse4: (item: type is math.floating, m: matrix4(item))
+                     -> (result: matrix4(item)) ! singular =
+        a := m.x_axis
+        b := m.y_axis
+        p := m.z_axis
+        d := m.w_axis
+        --  `minors(m)` written out, `p` for its `c`.
+        sx := a.x * b.y - a.y * b.x
+        sy := a.x * p.y - a.y * p.x
+        sz := a.x * d.y - a.y * d.x
+        sw := b.x * p.y - b.y * p.x
+        su := b.x * d.y - b.y * d.x
+        sv := p.x * d.y - p.y * d.x
+        cx := p.z * d.w - p.w * d.z
+        cy := b.z * d.w - b.w * d.z
+        cz := b.z * p.w - b.w * p.z
+        cw := a.z * d.w - a.w * d.z
+        cu := a.z * p.w - a.w * p.z
+        cv := a.z * b.w - a.w * b.z
+        det := sx * cx - sy * cy + sz * cz + sw * cw - su * cu + sv * cv
+        fail singular when det == item(0)
+        --  The cofactors of each column of `m` make a row of the inverse, so
+        --  each is stored as the `transpose4` of those rows gives it.
+        result = (x_axis: (x: (b.y * cx - p.y * cy + d.y * cz) / det,
+                           y: (-a.y * cx + p.y * cw - d.y * cu) / det,
+                           z: (a.y * cy - b.y * cw + d.y * cv) / det,
+                           w: (-a.y * cz + b.y * cu - p.y * cv) / det),
+                  y_axis: (x: (-b.x * cx + p.x * cy - d.x * cz) / det,
+                           y: (a.x * cx - p.x * cw + d.x * cu) / det,
+                           z: (-a.x * cy + b.x * cw - d.x * cv) / det,
+                           w: (a.x * cz - b.x * cu + p.x * cv) / det),
+                  z_axis: (x: (b.w * sv - p.w * su + d.w * sw) / det,
+                           y: (-a.w * sv + p.w * sz - d.w * sy) / det,
+                           z: (a.w * su - b.w * sz + d.w * sx) / det,
+                           w: (-a.w * sw + b.w * sy - p.w * sx) / det),
+                  w_axis: (x: (-b.z * sv + p.z * su - d.z * sw) / det,
+                           y: (a.z * sv - p.z * sz + d.z * sy) / det,
+                           z: (-a.z * su + b.z * sz - d.z * sx) / det,
+                           w: (a.z * sw - b.z * sy + p.z * sx) / det))
+    end inverse4
+end if
