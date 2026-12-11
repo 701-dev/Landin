@@ -31889,6 +31889,62 @@ right and `i64` arithmetically right by every count from 0 to 63 on every
 hosted target, Cortex-M0, esp32c3 and sifive-e, and `backend/RISC-V
 constant shifts are immediates`.
 
+### D5940 — RISC-V forms a slice element's address by a shift where it is held
+
+**The tour said** nothing. RISC-V formed the address of a slice's element,
+or of a subslice's first, with its operands copied into fixed working
+registers, the element's size made by `li` and multiplied, a multiply by
+one for bytes, through x18, and the address written to x5 and moved from
+there. In fasta's `select_symbol` loop that was `mv`, `li`, `mv`, `mul`
+and `add` before every `fld`, and the boards' in-order RISC-V cores take
+three to five cycles for the `mul`.
+
+**Chosen:** the address reads its base, index and bounds where they are
+held and is written where it is held. An element of one byte adds its
+index; one whose size is a power of two shifts it, by Zba's `shNadd` or
+XTheadBa's `th.addsl` where the level has one and the shift is at most
+three, else by `slli` into x30; only another size multiplies, through x30.
+A subslice whose first and end are the same value is not tested for the
+first passing the end. x18 is no longer a working register here, so it
+stays free to hold a location. Over the seventeen hosted workloads none of
+RV64's 612 instruction counts rose; at `speed/auto` fasta's fell 37.2% at
+`rv64gc` and reverse-complement's 14.4%, with D5941.
+
+**The alternatives:** the multiply kept for every size, which costs a
+`li` and a three-to-five-cycle `mul` on the in-order cores for a shift's
+work; and the bounds tests moved after the address, which would read the
+index where it is changed.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
+
+### D5941 — A RISC-V choice of one or zero is its condition in its register
+
+**The tour said** nothing. D338 makes a choice of the integers one and
+zero its condition's own zero or one, but RISC-V made both constants in
+registers of their own, which no instruction read, stored a comparison's
+`bool` to its frame home and loaded it back, and wrote the choice through
+x5 to a home of its own before an addition read it: in fasta's
+`select_symbol`, `li`, `li`, `fle.d`, `sb`, `lbu`, `sd` and `mv` before the
+`add`, with the constants taking two of the registers the loop's values
+needed.
+
+**Chosen:** at size and speed neither constant is made or given a
+location, as D5042's addend is not. The choice reads its condition where it
+is held and is made where it is held, `mv` or nothing for one when true and
+`xori` for zero when true; and where the condition is read last by a
+choice of one when true, the choice may hold the condition's register, so
+that it is made by no instruction. fasta's loop is `slli`, `add`, `fld`,
+`fle.d` and the `add` that counts.
+
+**The alternatives:** a conversion from `bool` formed in simplification,
+which every backend would then have to select; and the choice of zero when
+true holding its condition's register too, whose `xori` writes it where the
+condition is read last, which D1503's record refuses.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
+
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
 **The tour said** nothing. A branch on a truth value, and a comparison of
