@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "title": "Every f32 input of core/math's one-argument routines, against MPFR and between targets",
- "check": "For each one-argument routine of core/math at f32, every one of the 2^32 inputs was evaluated by compiler/tests/math/evaluate.ldn on Linux x86-64 and checked against MPFR's correctly rounded result, in units in the last place: `exhaustive` gives the inputs counted, those not correctly rounded, those past the routine's fixture bound in representable floats, the largest error and an input giving it.  log_gamma is the f64 routine rounded once (D3302), so it is checked on every input, negative ones below -2 included.  Then the 2^32 results were hashed in order, every NaN as one, on Linux x86-64 natively and on Linux arm64 and RV64 under QEMU's user mode: `outputs` gives each target's SHA-256, and `outputs_agree` that all three are the same bits, so the x86-64 verdict holds for the other two.  `earlier` is the previous record's runs, of 2026-11-27 on commit 780a1bd73: their verdict and x86-64 output digest, and whether today's outputs are the same bits.  sin, cos and tan differ, being one routine since D4155, and so does log_gamma, rewritten by D3302, whose earlier verdict covered only its inputs above -2; every other routine's code changed since and its 2^32 results did not.",
+ "check": "For each one-argument routine of core/math at f32, every one of the 2^32 inputs was evaluated by compiler/tests/math/evaluate.ldn on Linux x86-64 and checked against MPFR's correctly rounded result, in units in the last place: `exhaustive` gives the inputs counted, those not correctly rounded, those past the routine's fixture bound in representable floats, the largest error and an input giving it.  log_gamma is the f64 routine rounded once (D3302), so it is checked on every input, negative ones below -2 included.  Then the 2^32 results were hashed in order, every NaN as one, on Linux x86-64 natively and on Linux arm64 and RV64 under QEMU's user mode: `outputs` gives each target's SHA-256, and `outputs_agree` that all three are the same bits, so the x86-64 verdict holds for the other two.  `earlier` is the previous record's runs, of 2026-12-03 on commit dee5b0322: their verdict and x86-64 output digest, and whether today's outputs are the same bits.  Every routine's code changed since and none of its 2^32 results did, so every verdict is the earlier one.",
  "commands": [
   "python3 scripts/math_oracle.py exhaustive FUNCTION --jobs 48 --record FILE, for each routine",
   "python3 scripts/math_oracle.py digest FUNCTION --jobs 48",
@@ -9,8 +9,8 @@
   "python3 scripts/math_oracle.py digest FUNCTION --target linux-rv64 --runner qemu-riscv64 --jobs 48"
  ],
  "host": "Ubuntu 24.04 container, Linux 7.0, Intel Xeon 6710E, 96 threads, in nix develop; QEMU 11.1's user mode for arm64 and RV64",
- "date": "2026-12-03",
- "commit": "dee5b03227934ec3ccea8ee4905f1001d071e0c2",
+ "date": "2026-12-11",
+ "commit": "97816f0de538af43b335091a1e432fe1039c48b4",
  "program": "compiler/tests/math/evaluate.ldn",
  "options": [
   "--optimize",
@@ -50,9 +50,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "4890fddc146200c639b0609954f6f9efece46c0686876fe457d785d80414a24d",
-    "linux-arm64": "5c73be10a984832bc749cb856e9f50d984c40723f3cc3ee92cd94d57dbafa8fe",
-    "linux-rv64": "769b64d2af1e812fb3f423197a7ebf303a48a1990cf1525a68c175016980ae7b"
+    "linux-x86-64": "1fff5af28ba8bb20eae0092d566880c99668096eb5f783491e9c72d65888dd86",
+    "linux-arm64": "5010833773e9898c309a0b58ab052c94574106104514b90569fc791c0fb09728",
+    "linux-rv64": "01bbf529cb878ecee9bc20b9b1bcb8dbcbe6cd97538eb0731444c720ad7e8faa"
    }
   },
   "cbrt_f32": {
@@ -83,9 +83,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "cb968d2310d938498e5d7b3b54dca1df9d3769244ebc37bdd6759ea00b66a5b9",
-    "linux-arm64": "53f7f2cb0c9074749cc08dead9b2366e9814798a5b5a85eff1fdd8baf26ac01f",
-    "linux-rv64": "6645bc125d5636a219ff6faeefc533921ce0a7a5622f6de24ccf72d518fd9d7a"
+    "linux-x86-64": "100fe5ecbb0a1143079af6b8f68add1c7ec7b4c037fe32a44c4e9657f72ed524",
+    "linux-arm64": "68f39347bc4073073058b0aaced0275c630036e30dde111904e8ec650cd07552",
+    "linux-rv64": "2d438b880f81a2cd180154fe200a540543d7ed8dacd94bce64f4def428c140ce"
    }
   },
   "floor_f32": {
@@ -116,9 +116,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "f921c76c2261533d70c213dc3c5d42b98bffc3db44e24949471b38b522629d25",
-    "linux-arm64": "edb133ea2edea708ad27f201ddd74681dc42f9a9113f878ad1844d8489b8c78e",
-    "linux-rv64": "450541fc04cfe11670735108d9ab1c48e4ceb0fb292241b316fd1f56da605045"
+    "linux-x86-64": "ed8ef9fefdf603024b69cfe96d6a696040612d5028896824fbb909a8d0094c61",
+    "linux-arm64": "c00f1b2722cf078807c782897e73d23c04a93d386ad8e7b6cd84863c9d84bc72",
+    "linux-rv64": "bed295cd49ff4769d7aea4093355a83a5f48be7b634316fe0c55e6ff53144144"
    }
   },
   "ceil_f32": {
@@ -149,9 +149,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "bbb9d479aae3503592af1f0e52833764d9925e6a9e6da0e50e31228aa932e6db",
-    "linux-arm64": "6ade57abdb9661d432057c9b1abf62bc2bf990e848088a5848d4932747ca9234",
-    "linux-rv64": "b25ea77a3df3636ea5285d4c3f6a4a5126114631d11aba8a248704afae18a36f"
+    "linux-x86-64": "641305f440fd6af21c6855b2e24be9009fcea2e737c76929b3b2d2e417174ee1",
+    "linux-arm64": "ac98c91006a87158cc9fc6702677792e5dfdd8769c019a792a998cda936c3131",
+    "linux-rv64": "dc9207d21b6ca6c30e596e52a9e9a4f8508c541db30cc0cf44905c6bcec27ce6"
    }
   },
   "trunc_f32": {
@@ -182,9 +182,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "aad7283f7b71e678ff6db44e5feadac3fd32a185e46fe0c2a11695ca5a6644de",
-    "linux-arm64": "82a5837cef95afa2a864b0579e4983595137cb49fdb6ba8269b120e60d084d58",
-    "linux-rv64": "cecb87aaeefeeb272b2f08fe98e24604a705ee5ed90ce4b17ca70c07670f3a72"
+    "linux-x86-64": "537562f42ba53ed610002aac3431d4e7551281506b74fc3c82db902ee0c1f8a8",
+    "linux-arm64": "82014a8dca30401fe324f82b30fb8505022cef644044aa914742856e7083566c",
+    "linux-rv64": "e61397c4cc87afb0a534afffd8503bf2d3691eaf245865040a36bc75e7b39fe4"
    }
   },
   "round_f32": {
@@ -215,9 +215,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "59bc5035a223bf4e11bb4ecb1f723ea1efadecc8fb6af729ba30d08415258d0b",
-    "linux-arm64": "b13711077faba459f27db805b4304e52c9401a0b37fa47ae29d8c4753de2b65a",
-    "linux-rv64": "ceb7d775bc93ed3b73bd69ebacd1497b3540b249b34fea3e3d43a12c5de21296"
+    "linux-x86-64": "50f9a8187bf76f303a63d378c2b97301b80a9264b80440765d4416a3e61b6b3b",
+    "linux-arm64": "e21ac10d43852590714a30ef22259449374c6dff774757a7d19924d244382317",
+    "linux-rv64": "b31106ddf23683408e55a72510c620342c9699d960f4f32e463946e79899e943"
    }
   },
   "round_even_f32": {
@@ -248,9 +248,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "3fd6a213a71ece0c31cf9f512c25b96221d43408a3ec9dfe9dbbf6aa97356fe7",
-    "linux-arm64": "a96961929655be18618e87155474cb320278a83e9f2246eb59211ecf72f945a1",
-    "linux-rv64": "b9539854b46b0287fecc022dfc8cc276f6a00c0e8c93abc217ceee579b69a6f5"
+    "linux-x86-64": "4855ced9752195281fd674d24135590057fd531871a0d1ac7edd94ccc0b2a88c",
+    "linux-arm64": "9db467d13cee16ba4b250c2c329b3ac66161d3709642b2ad638c41bb08ad3925",
+    "linux-rv64": "50592d3a125e536c0a976191d741beaf6ed91d4168efbb955dea3d636e4ff74d"
    }
   },
   "exp_f32": {
@@ -289,9 +289,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "37f6ac9c8f9faa71f3c30c656760e6cb2fb59357f363694aa3972c0159cb3b3f",
-    "linux-arm64": "e9bc3976566076c61fd3143d8ecb62e9f5a3a90157583b24b2a6e92553dff726",
-    "linux-rv64": "fe179a36f294a72962e2fac54cec859cf5ac73fea3511705ff26c8c78d7e9b3e"
+    "linux-x86-64": "affcd13595835023c52a4971ee735807948e464bc90951ab154e5cb3f099af08",
+    "linux-arm64": "59f3f81f5d7e866edd908df9be9f0684423ae1168744f379c2f2a0b03491affd",
+    "linux-rv64": "0492ce54bafc0cfa951d54c008a7ba5cb3db90d3977089ca62759b6a14af271a"
    }
   },
   "exp2_f32": {
@@ -330,9 +330,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "43079fea944371c70197f4b04f9494ca500d6a89195cd5220f21384556049eb0",
-    "linux-arm64": "0cb549ada90da27daa1f592de84e0bcc0db77db33b6e91fccd55fd58206da569",
-    "linux-rv64": "dc10cc3a663f0c82788368fec925af53f496a655c93c69448178c0bdbd4027df"
+    "linux-x86-64": "c2f2c6757270f12ca35073f58800f6fa492e867e294131075ecef404187f82a5",
+    "linux-arm64": "8d52fbfc1d149e62201042680c166483492decb6f55c39d1044b8260333e7d35",
+    "linux-rv64": "5bfa9591d716857656b9a7287e5e8b509997f95ce7620cd40ce5a3df92f7c12c"
    }
   },
   "expm1_f32": {
@@ -371,9 +371,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "a1ba40390944b6ae4bbda3fbb9db94f9b90a87f7498000225bb806d9341366af",
-    "linux-arm64": "979903dd659d3e330b9468c3fa44f6ebf22515932bb43f83b6ecfc89b8909045",
-    "linux-rv64": "b3ef29d697e7733549f7386545de5ec6607f6e9365312b67257b68f1c892ee1d"
+    "linux-x86-64": "78a29c72cabe96c19056b3d275ec8250f6bc34310117085af58af8e792de7dd4",
+    "linux-arm64": "f3817d24b17990c30f18b470c79486d804c48338f16a6e3ef77b1b086a450e7f",
+    "linux-rv64": "31d40c3061fa85af91a282f3bda2f053e66aa3216a33107b7b72844a909b4287"
    }
   },
   "log_f32": {
@@ -412,9 +412,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "049953badd57109f36d6cbe8e0d46466c2656333509c0822af797e4864d73551",
-    "linux-arm64": "3feb26de75e94462051821eba567f232792d3fb443829d7e9e5b61f213199414",
-    "linux-rv64": "846892466957d11ffd6fd33a7ce918b4e0f37ffdac2869bb4d06334a603a412b"
+    "linux-x86-64": "34988261059a91e03ae9dc87ecff6346ef92f9e82b6147d656470ae25d5bbac7",
+    "linux-arm64": "baff569dff007caa4a9cc883674f296bc264044d2e9b757793a739d653c29dde",
+    "linux-rv64": "05dc3d4f29e80c7f4bf70b616e1ff52137db149cfeeb8da423c2cb16898ed943"
    }
   },
   "log2_f32": {
@@ -453,9 +453,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "4a139104454d82b4a5b60b99cb5a6647e42bd1a5f45985ed415daf53f916a564",
-    "linux-arm64": "89decc5608c583fdf9b974daadd8b22c8453c6d450a888bc7819628d551521b2",
-    "linux-rv64": "77880902cd449ca5e21fac8169ee97e8e667386f0d385010c8ed574a7f072104"
+    "linux-x86-64": "6e172d5e559487bf56d1bbb49400ec5e9aae56dc61cff9b668bb884c02a69a1c",
+    "linux-arm64": "b15283b3980944b30730bdb1baf43579696f7fe30cec155c3b31f2f4f4b48ff2",
+    "linux-rv64": "a80fe06ab210102b088aa5d7b67521fd59e43b5be627e52b9f39eb8e541df2a6"
    }
   },
   "log10_f32": {
@@ -494,9 +494,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "ab12531c1b9d7d87faf0f66d59f341cd063b96fcf4507762ddcaa2613be53382",
-    "linux-arm64": "0a5fb15c6956b573128a0a3ca1df0a23667e0fb173b8498954a581be1efa12fa",
-    "linux-rv64": "cee71ff26d11e42f2f42af280843c26cabe6daf719897bb9c4003e59ea27fb10"
+    "linux-x86-64": "5ac24d98f03b1593ab8a2febc65008f3fd2ef14d492057f2835044978e52dae2",
+    "linux-arm64": "efb690d4f7a5e116b88ef1d4772ff81886bf347875372d81817d6a6300ed0fe0",
+    "linux-rv64": "1a9e0488ab35653e80ec2ffbc0f7522e222514948d5ef67364a5d981df333a21"
    }
   },
   "log1p_f32": {
@@ -535,9 +535,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "7cabbbc8d592acce64e38aefbe59e45f7c7dde9c878af01b4d974c75d717393a",
-    "linux-arm64": "aefcf416abf7fe5eded157aed6158cd8621e0ae918969f336a8dc6556e103f76",
-    "linux-rv64": "2735b90020518e580b77098ac5b0fffea04e1f1cac734685f4d2e9b888e0c8dc"
+    "linux-x86-64": "a5cdbaa7b25a056081860de8b0df6b80ea6d1b2efb8d2dcb88010979422b4fb7",
+    "linux-arm64": "539d8e555b6b7ed29bd21e4de7988c2baa06d877eeb2d09c6f232e795ba25a69",
+    "linux-rv64": "691d5b2eb79591325b18a61d94d5f881d82bf89d14efd44f890484afdd9a14f1"
    }
   },
   "sin_f32": {
@@ -563,22 +563,22 @@
    "earlier": {
     "exhaustive": {
      "records": 4294967296,
-     "not_correctly_rounded": 625106,
+     "not_correctly_rounded": 47352,
      "past_bound": 0,
-     "max_ulp": 0.5009,
+     "max_ulp": 0.5003,
      "at": [
-      "0x1.e1abe6p-1"
+      "0x1.45cee4p+61"
      ],
-     "gives": "0x1.9db356p-1",
+     "gives": "-0x1.6c526ep-1",
      "parts": "0:1024"
     },
-    "outputs": "60f6fa4eb2b03f8d5fb2d23b41545b1a36f757521516b29f09e320d942797123",
-    "outputs_same": false
+    "outputs": "7d3ac440e18604ba6abbee143812f7bd35d42c9270ae38ee91bf93b45aa8d975",
+    "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "85c50282e949deaa267102b182bc4c272ba9c11c0ef3d8b1d21f2e12a8d15192",
-    "linux-arm64": "769869631527ee56a74146cb0c075dd8a5f8e5c633b716f07a71296d8fa26096",
-    "linux-rv64": "2a55fc9eaa6da8f7a83c444185a042926103cc42903f081f82423c0f17e55568"
+    "linux-x86-64": "004b4dfa9c497e533f6d5d0601adb4d88f5c90bde947fe9dce729c69ca779365",
+    "linux-arm64": "b8fa3899c64cb31149bd7493973871d6a3dce89de3d9faa6d23bc89aa8883c68",
+    "linux-rv64": "36e6c81c365fc49ec48a5beb57c0446c1e5001ef9bbb33f99be4475621030ab4"
    }
   },
   "cos_f32": {
@@ -604,22 +604,22 @@
    "earlier": {
     "exhaustive": {
      "records": 4294967296,
-     "not_correctly_rounded": 647594,
+     "not_correctly_rounded": 47324,
      "past_bound": 0,
-     "max_ulp": 0.5009,
+     "max_ulp": 0.5003,
      "at": [
-      "0x1.7c5892p-3"
+      "0x1.a668c2p+14"
      ],
-     "gives": "0x1.f73222p-1",
+     "gives": "-0x1.6a4d74p-1",
      "parts": "0:1024"
     },
-    "outputs": "02e45dea35c5835663a548814819a78535dfdded9b939c9cc6a9e61256f3cf53",
-    "outputs_same": false
+    "outputs": "c089e2c36bf6f703bdbf082071b8c0f33e5a087abf5f223693991892936afea3",
+    "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "a1a4ca526a69ad49ce932216bf84dcd1cf4851a3a2c218aeec02eae4ae8a41ad",
-    "linux-arm64": "45beb3c6fefd969cb1bb96369f3aa71e0664417b7d1f9a3c910fe4e8c7e60250",
-    "linux-rv64": "b73d5fe04365c790446d16368e31652fed4757f41d5f91862c52e9472fa06e57"
+    "linux-x86-64": "cf7740b79db2697cf6b613a27ffbcdf0bd5c0fcbcd406361ad301653d896ee25",
+    "linux-arm64": "f905a16419a9b6bc3cf916f1441a3c2e8ac2b3fe5fe73574527466559c2f7fa4",
+    "linux-rv64": "a1d5a2b39db7bdae39922331b6162f371f802594751ed04715dc5b1c73cd2455"
    }
   },
   "tan_f32": {
@@ -645,22 +645,22 @@
    "earlier": {
     "exhaustive": {
      "records": 4294967296,
-     "not_correctly_rounded": 303818252,
+     "not_correctly_rounded": 68620,
      "past_bound": 0,
-     "max_ulp": 0.7999,
+     "max_ulp": 0.5003,
      "at": [
-      "0x1.e1d864p+35"
+      "0x1.bae48cp+6"
      ],
-     "gives": "0x1.ffaa78p+2",
+     "gives": "0x1.edf0d2p-1",
      "parts": "0:1024"
     },
-    "outputs": "c1cc8a8193d13a04e7218e8ec8337c27cddf2d43a80036b15d93eec2f6b3637f",
-    "outputs_same": false
+    "outputs": "16af51dc2f6b69c9c207633731c241bb11cf0550800bdaa7ea265f0310723ed0",
+    "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "749c590bdb51ca784ba0588fbcf297e65cbd14e62c5455b7531043b956fe6b2e",
-    "linux-arm64": "069f9503ff1bfdfff47f2e82023beaa7f60c7b7ae89b8469c7ac011d824739c1",
-    "linux-rv64": "22ddb699e31c08b56bfd2ff6a990eb40dcee2c4d93a0d072a332cdc8d03b0ecf"
+    "linux-x86-64": "f5dd0537d7a7d539d32c18a52ed3e55ff1a49751956b1f172e39f8787b7e2eb3",
+    "linux-arm64": "d54e278fe820b8c1a390a53c500127f5dfd8dbb552e9e6d1f25995023e0eee4d",
+    "linux-rv64": "a643bdee82eb32e6aa3d2a724bd97f83f854f41764afe071b16b733d1219af8b"
    }
   },
   "asin_f32": {
@@ -699,9 +699,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "ee62cddc2de538b5a8a5afa797af08c4b767624c81ee97f2e81c141d121f9c69",
-    "linux-arm64": "e6246edb33382680ae37c61e62730a0b1e8016996a4738c2bcd524467688dfbf",
-    "linux-rv64": "9d76202b12e58257ec54dcfb203967c49926a7c9219be2dce02ab92efcdaf891"
+    "linux-x86-64": "c16d6d6bfa6e2e6e35b3698cc583bf529ac91269bbbb22cc98912c168c6777a3",
+    "linux-arm64": "75e19894a3598e2965d51e0a7d1548ab3d8df214bde7d21e34b052188a058ece",
+    "linux-rv64": "3db9f55be9e5a4f760fab659b957184e84a7a404901df71d1f7bdd6406f01443"
    }
   },
   "acos_f32": {
@@ -740,9 +740,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "3ceb4970a08296c0e149766b6688857b986206a39558644b08389b1bcef2c51e",
-    "linux-arm64": "8751f0c31a3ca43904eb5ca3f91d29e010c210af0cafd3e27b81871df17984a2",
-    "linux-rv64": "a5b88b9e5bc58f33a6c9de76f1f9b85a71811f8aa163c897afc330cab59afe23"
+    "linux-x86-64": "7a412d1585d9f380f72f90c4543c2e9169dc6adc47bab7e37538894695bdded0",
+    "linux-arm64": "977772a0d43db86ac14aa1013452ea9718498afc7c02e7e9718cc28db596a488",
+    "linux-rv64": "4d1cd136028c139830bb14110cb2cb0d2512ee7f0cd23731ffe21358ff8a1b94"
    }
   },
   "atan_f32": {
@@ -781,9 +781,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "6670eb746fcc9ba665ea7870334a62e0801a75d1d84f04b27c0183390cd495c5",
-    "linux-arm64": "653d4bb1a9b4f80a40390af7de3268dfc536ff1f7403a6ea610efcdbd58d26f6",
-    "linux-rv64": "4cbf3eb18d3775d69f31a57731bdc125ed1ce58fc1e8775ca6d180ca009e7687"
+    "linux-x86-64": "37eec636542dfaa61719e41512515c1e155a400f97e7177f5ab4d673393b1e24",
+    "linux-arm64": "70c5311b637a2416ebc12aa68d6a92d28fdc193fabe3bb986f376b2cdf0b0fed",
+    "linux-rv64": "e630f4bce6a73d3f744b38274d3fdbacd63ce580e757c05a320835854a5aaba6"
    }
   },
   "erf_f32": {
@@ -822,9 +822,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "50a8ebcd08cc327da83a21bf0a00751cad8ca53568cbafe69a2544074a94669e",
-    "linux-arm64": "3c9343172a9aea0a47e1fd3c1317773cf2c6472bd0572d726bde24456845af93",
-    "linux-rv64": "c057779e506f734e7e6a1756c88d6ca4494d7c09cee52831dfc15965e827e4ce"
+    "linux-x86-64": "71551fde4e1b139ba88fb11c34c63243fc4f5306f62b20035868500497259ab1",
+    "linux-arm64": "f38d91961a71491952877f545dd65fe2368435837209c7fc740ff9542cce9324",
+    "linux-rv64": "62c7f6d7b4da29f86ff4be3d45ed78712e1b49e15e953cac3251f7bf6de72cdb"
    }
   },
   "erfc_f32": {
@@ -863,9 +863,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "ee4209cf87b22878dadb562019574b36d1331e1d3ec1ee8a5373c0f0e9ce1ee4",
-    "linux-arm64": "e928cd230d84a3204f829c654c4e0ff2e7fd9bf449ee17b762637f6adce15629",
-    "linux-rv64": "e42493d77310d18c886df15624ccef8f5ffc9af00fc27846600e42e8636c5186"
+    "linux-x86-64": "e4e98741e74430b53298e17c5d98aed88016d6bd4db678d53507b402712bd7e9",
+    "linux-arm64": "5120db549c35ddf17c16c226f72754b9497aefa366735b3f15625ea5fd5053e4",
+    "linux-rv64": "09a6db4a25bb1e8f57be606db58b96378450697a14238897af55783e1ff4a535"
    }
   },
   "sinh_f32": {
@@ -904,9 +904,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "1754ac880d55ef823142b4c14c0bdcc43a4342d722bd3cd26780f5018c5b569e",
-    "linux-arm64": "2ccbe09a8601c8cfa33f3c3bb1957140e59b78865c4694eab7ce87fdd137bcf3",
-    "linux-rv64": "1a8bc27b8eca2296c36935c8d3dd63159663524c9eb3f5d3f4b41f7f14958bbf"
+    "linux-x86-64": "a9af8e11e8fbc04ba7d787ba7f005d187c33b39926277d5479b760287d7ba5c9",
+    "linux-arm64": "c1c846b36c63ebec13e5a5ba4de1e178897faeff46823bb9e7ffeeb5c4e78866",
+    "linux-rv64": "433c862508ecfbb3833bf8ef75be1afa6beead9cd6b142a658aa889fc9f5b73b"
    }
   },
   "cosh_f32": {
@@ -945,9 +945,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "552d5dabae324467c133d078b2a4e623d30a252c0336fd1028983726b22eeee2",
-    "linux-arm64": "b8e13e14c55b22fe1da11456340fe3a7954f5700cc0f685c6ad830ed54233ba0",
-    "linux-rv64": "28e5a5a66688c4762e3fd8454eeb48239ac83ce56922d8390923fa1f72cbdb4d"
+    "linux-x86-64": "aec21d073c8bded20396cb531857d961ba82853a5ee57412fefd8b77a72e96e4",
+    "linux-arm64": "7e63265c2f56f6809e2520b7a3d546695be0ebac441d4f3175e384f62c80aea0",
+    "linux-rv64": "c113e2e29831963e0d97cff902110646f783eda0b1340d506dc904c4a0ba6ba5"
    }
   },
   "tanh_f32": {
@@ -986,9 +986,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "fa44dc79111b4bbb05143e54e70f02a38e14ec1b7a58dedeec72bc99d9cf1459",
-    "linux-arm64": "f49b7fd35c22011f41f4632df4072a17462adf34334bb60f523cc96605f53a11",
-    "linux-rv64": "f6d8e65d8d094d6f92b667e718ece81a8888dfd6135f776c11a8c8690e833daf"
+    "linux-x86-64": "7d6241d27767971bcfd0ced7fac002e409c4cd9f4106ac4f3f0a17362c7b2d34",
+    "linux-arm64": "2dae51e9fd6a0b730c53e87ba8f84024fab10ff5ccc0dd166dd2e14054e19d86",
+    "linux-rv64": "028894e83f83891ff7cbc5bdd100c71c3c953ab35b893e7fe54129f0bcd56da8"
    }
   },
   "asinh_f32": {
@@ -1027,9 +1027,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "98e6ce2a7216a5cef6e4b3898e6b665ef58e8ae9bcd6228f628666d56771208f",
-    "linux-arm64": "063e7b3f78c5f7e98b1e75aac14f6e61ff76923aea295b03e78035dd6b0db541",
-    "linux-rv64": "e30232dd1f5bf1dd25cf8745ec171669250ed4f57e55a35f94fddb89fa0b2fb5"
+    "linux-x86-64": "2a145e860c96c552ba2db424803e0530ce38fcedfc0cf5c5a29cb8b72d34114b",
+    "linux-arm64": "1a7f029f44ae3dfe7c2af696dc95f202a1173a02b4ed95558fe0c10587fb24a8",
+    "linux-rv64": "b810c90bf5de37c0fd5af2b86f66a6be019d3082da56a05b275658a67184dc56"
    }
   },
   "acosh_f32": {
@@ -1068,9 +1068,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "e4b1fcc662d4335fab4c6aea37558addea4286be4532809df244ea87a60991e8",
-    "linux-arm64": "c75308c43ba87b96a508577ac2250e0bedd7f7721c7ac6eb6b09f271293d35cc",
-    "linux-rv64": "de2e6ef2064774fbde1f67d88004bf4c99c46d3093e12e33eba1276df10e8bb7"
+    "linux-x86-64": "16270375d7e14f915312b3e0652d72d55ed1d910a06dcdce07fcf20c15daa0f5",
+    "linux-arm64": "0e1bc350370939f4c8f371aa5bfd67465cf2112b77d8d3175ea8db391d8ee259",
+    "linux-rv64": "32b83a7398524d0da96ea1078c00abda297d07048212025240402a5cec8c91c2"
    }
   },
   "atanh_f32": {
@@ -1109,9 +1109,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "cc31b4b7467b754c678e0995e4410f03274b57fcc0446a779b7f8ec1a1e72f0c",
-    "linux-arm64": "e53dc4c22ff241b1644fee5dc94c53eeaad58950a9216e271bbfc12427906329",
-    "linux-rv64": "ba37e87ed56373608867d551681cf6a1cf8aa4c45315b02ff91cfa01ca51e2c1"
+    "linux-x86-64": "cc0056c017a6c06466ccbfe684059de18cc6d5616723cd4a50323e9a8a3912e0",
+    "linux-arm64": "a7561ce72a9250c1e3b78862be93b4b9d664ee0c9b9df49ad346005046191286",
+    "linux-rv64": "63f34d8219c943c0a1b6b56bf12df9532bda13027aac36b90550950b4040b0c9"
    }
   },
   "log_gamma_f32": {
@@ -1136,23 +1136,23 @@
    "outputs_agree": true,
    "earlier": {
     "exhaustive": {
-     "records": 3221225472,
-     "not_correctly_rounded": 430311533,
+     "records": 4294967296,
+     "not_correctly_rounded": 2,
      "past_bound": 0,
-     "max_ulp": 4.1872,
+     "max_ulp": 0.5,
      "at": [
-      "-0x1.bb3778p+0"
+      "0x1.f8a754p-9"
      ],
-     "gives": "0x1.f3ad5p-1",
-     "parts": "0:768"
+     "gives": "0x1.63acc4p+2",
+     "parts": "0:1024"
     },
-    "outputs": "5e95d6584704fb3e85592ec0d33e0c608d43666f0276aeedd23ad2badd927866",
-    "outputs_same": false
+    "outputs": "973dec2422703ae6cfaf511b48ab21ab2a6944bc218f7c219ba847e95f48e597",
+    "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "04a4cf34ed5fe47169b488ab4bafb03b6096e8699c28fcce3a4d19bd548c8cab",
-    "linux-arm64": "2c7b44cfb6685333efcfdf8b3b768e7c10d7d75c40f204b17e2eb30c2258f829",
-    "linux-rv64": "6eb5508b02b1e6cc82fe563e8e85b93684d9fa3b03e53c46e41255eafaaee3bf"
+    "linux-x86-64": "b659384524c2ab61a7c4640e40913c149915a2c673de40d523b4f06fa6536f05",
+    "linux-arm64": "1e6078c6cc43b8cb0e6ac4ba194560cc5b075705882ae8085118c076dcb02035",
+    "linux-rv64": "86f4ad8333c2e0d24dbf6da24a0b3426f6eaff591b0055ba60b6fd7260d5301b"
    }
   },
   "gamma_f32": {
@@ -1191,9 +1191,9 @@
     "outputs_same": true
    },
    "digests": {
-    "linux-x86-64": "e6380c63a5dc6746fe20dbfa8844ba1137ce7a1c94cd3ae9f465a1c4c92f5419",
-    "linux-arm64": "db49714e134c5972b7c99879d94e2635ea8a962536902f6a5b6b0da9282aa17e",
-    "linux-rv64": "636a64065ae1db2f85de2155578db8cbbfaa24b45b82044e28dc40ec41db446f"
+    "linux-x86-64": "fb8b4d809a7f2598f40a9523f872c95560edba83040a252aba6fed66a20b3c40",
+    "linux-arm64": "135aa4efc5aa0ad33a9a205ef4500a620de76198bbc8337a3affebcc590e4042",
+    "linux-rv64": "457f41f39c97a83c76cb0f22ba355bff69ef96e0226ec586f2ef32c11ee0fc2a"
    }
   }
  }
