@@ -30321,8 +30321,11 @@ paid `rep movsb`'s start-up and store-to-load forwarding wait.
 through 384 bytes (`Speed_Transfer := 384`) at `Copy_Array`,
 `Copy_Variant`, `Clear_Array`, `Select_Variant`, aggregate/fixed-array
 returns, C ABI stack/indirect transfers, and routine-entry by-value
-parameter copies and clears. Extents past 384 bytes, and all `none` and
-`size` transfers past D50's scalar rule, retain `rep movsb` / `rep stosb`.
+parameter copies and clears. Extents past 384 bytes retain `rep movsb` /
+`rep stosb`; `none` and `size` transfers stay unchanged (D50's scalar
+moves, D4984's 16- and 32-byte `movdqu` array-slot copies,
+`Unrolled_Transfer`'s 32-byte parameter-entry moves, and `rep movsb` /
+`rep stosb` beyond them).
 
 **The alternatives:** keeping 64 bytes, which leaves `library-methods`,
 `library-linalg` and `regex-redux` paying `rep movsb`; raising to 256

@@ -11530,24 +11530,33 @@ package body Landin.Tests.Backend_Suite is
         "pair_f32: type = struct" & LF
         & "    a: f32" & LF & "    b: f32" & LF
         & "end pair_f32" & LF
-        & "quad_u16: type = struct" & LF
-        & "    v: [4]u16" & LF
-        & "end quad_u16" & LF
-        & "wide_u16: type = struct" & LF
+        & "mat4_f32: type = struct" & LF
+        & "    v: [16]f32" & LF
+        & "end mat4_f32" & LF
+        & "u16_64: type = struct" & LF
+        & "    v: [32]u16" & LF
+        & "end u16_64" & LF
+        & "u16_66: type = struct" & LF
         & "    v: [33]u16" & LF
-        & "end wide_u16" & LF
-        & "quad_u8: type = struct" & LF
-        & "    v: [4]u8" & LF
-        & "end quad_u8" & LF
-        & "wide_u8: type = struct" & LF
-        & "    v: [16]u8" & LF
-        & "end wide_u8" & LF
+        & "end u16_66" & LF
+        & "u8_8: type = struct" & LF
+        & "    v: [8]u8" & LF
+        & "end u8_8" & LF
+        & "u8_9: type = struct" & LF
+        & "    v: [9]u8" & LF
+        & "end u8_9" & LF
+        & "carrier_336: type = struct" & LF
+        & "    v: [42]u64" & LF
+        & "end carrier_336" & LF
         & "exact_384: type = struct" & LF
         & "    v: [48]u64" & LF
         & "end exact_384" & LF
         & "over_385: type = struct" & LF
         & "    v: [385]u8" & LF
         & "end over_385" & LF
+        & "wide_16: type = struct" & LF
+        & "    v: [16]u8" & LF
+        & "end wide_16" & LF
         & "choice: type = struct" & LF
         & "    which: variant" & LF
         & "        empty |" & LF
@@ -11556,19 +11565,23 @@ package body Landin.Tests.Backend_Suite is
         & "end choice" & LF
         & "public copy_pair: (p: ptr mut pair_f32, q: ptr pair_f32) -> none ="
         & " p.val = q.val end copy_pair" & LF
-        & "public copy_u16: (p: ptr mut quad_u16, q: ptr quad_u16) -> none ="
-        & " p.val = q.val end copy_u16" & LF
-        & "public copy_wide_u16: (p: ptr mut wide_u16, q: ptr wide_u16)"
-        & " -> none = p.val = q.val end copy_wide_u16" & LF
-        & "public copy_u8: (p: ptr mut quad_u8, q: ptr quad_u8) -> none ="
-        & " p.val = q.val end copy_u8" & LF
-        & "public copy_wide_u8: (p: ptr mut wide_u8, q: ptr wide_u8)"
-        & " -> none = p.val = q.val end copy_wide_u8" & LF
+        & "public copy_mat4_f32: (p: ptr mut mat4_f32, q: ptr mat4_f32)"
+        & " -> none = p.val = q.val end copy_mat4_f32" & LF
+        & "public copy_u16_64: (p: ptr mut u16_64, q: ptr u16_64) -> none ="
+        & " p.val = q.val end copy_u16_64" & LF
+        & "public copy_u16_66: (p: ptr mut u16_66, q: ptr u16_66) -> none ="
+        & " p.val = q.val end copy_u16_66" & LF
+        & "public copy_u8_8: (p: ptr mut u8_8, q: ptr u8_8) -> none ="
+        & " p.val = q.val end copy_u8_8" & LF
+        & "public copy_u8_9: (p: ptr mut u8_9, q: ptr u8_9) -> none ="
+        & " p.val = q.val end copy_u8_9" & LF
+        & "public copy_336: (p: ptr mut carrier_336, q: ptr carrier_336)"
+        & " -> none = p.val = q.val end copy_336" & LF
         & "public copy_384: (p: ptr mut exact_384, q: ptr exact_384)"
         & " -> none = p.val = q.val end copy_384" & LF
         & "public copy_385: (p: ptr mut over_385, q: ptr over_385) -> none ="
         & " p.val = q.val end copy_385" & LF
-        & "public clear_16: (p: ptr mut wide_u8) -> none ="
+        & "public clear_16: (p: ptr mut wide_16) -> none ="
         & " p.val = zeroed end clear_16" & LF
         & "public select_big: (p: ptr mut choice) -> none ="
         & " p.val.which = big(a: 1, b: 2) end select_big" & LF
@@ -11625,10 +11638,13 @@ package body Landin.Tests.Backend_Suite is
            LF & Ada.Strings.Unbounded.To_String (None_Asm);
          Pair_Fast : constant String := Body_Of (Fast, "copy_pair");
          Pair_Plain : constant String := Body_Of (Plain, "copy_pair");
-         U16_Fast : constant String := Body_Of (Fast, "copy_u16");
-         Wide_U16_Fast : constant String := Body_Of (Fast, "copy_wide_u16");
-         U8_Fast : constant String := Body_Of (Fast, "copy_u8");
-         Wide_U8_Fast : constant String := Body_Of (Fast, "copy_wide_u8");
+         Mat4_F32_Fast : constant String := Body_Of (Fast, "copy_mat4_f32");
+         U16_64_Fast : constant String := Body_Of (Fast, "copy_u16_64");
+         U16_66_Fast : constant String := Body_Of (Fast, "copy_u16_66");
+         U8_8_Fast : constant String := Body_Of (Fast, "copy_u8_8");
+         U8_9_Fast : constant String := Body_Of (Fast, "copy_u8_9");
+         C336_Fast : constant String := Body_Of (Fast, "copy_336");
+         C336_Plain : constant String := Body_Of (Plain, "copy_336");
          C384_Fast : constant String := Body_Of (Fast, "copy_384");
          C384_Plain : constant String := Body_Of (Plain, "copy_384");
          C385_Fast : constant String := Body_Of (Fast, "copy_385");
@@ -11648,33 +11664,53 @@ package body Landin.Tests.Backend_Suite is
             "none keeps 8-byte movq copy" & LF & Pair_Plain);
          Landin.Testing.Check
            (Item,
-            Contains (U16_Fast, HT & "movw 0(%rsi), %ax")
-            and then Contains (U16_Fast, HT & "movw 6(%rsi), %ax")
-            and then not Contains (U16_Fast, HT & "movq 0(%rsi), %rax")
-            and then not Contains (U16_Fast, HT & "movl 0(%rsi), %eax"),
-            "speed splits 2-byte-aligned 8-byte copy into movw"
-            & LF & U16_Fast);
+            Contains (Mat4_F32_Fast, HT & "movl 0(%rsi), %eax")
+            and then Contains (Mat4_F32_Fast, HT & "movl 60(%rsi), %eax")
+            and then not Contains (Mat4_F32_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (Mat4_F32_Fast, "rep movsb"),
+            "speed splits 4-byte-aligned 64-byte copy into movl"
+            & LF & Mat4_F32_Fast);
          Landin.Testing.Check
            (Item,
-            Contains (Wide_U16_Fast, HT & "movq 0(%rsi), %rax")
-            and then not Contains (Wide_U16_Fast, HT & "movw 0(%rsi), %ax")
-            and then not Contains (Wide_U16_Fast, "rep movsb"),
-            "speed falls back to movq past 64 bytes at alignment 2"
-            & LF & Wide_U16_Fast);
+            Contains (U16_64_Fast, HT & "movw 0(%rsi), %ax")
+            and then Contains (U16_64_Fast, HT & "movw 62(%rsi), %ax")
+            and then not Contains (U16_64_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U16_64_Fast, HT & "movl 0(%rsi), %eax")
+            and then not Contains (U16_64_Fast, "rep movsb"),
+            "speed splits 2-byte-aligned exact 64-byte copy into movw"
+            & LF & U16_64_Fast);
          Landin.Testing.Check
            (Item,
-            Contains (U8_Fast, HT & "movb 0(%rsi), %al")
-            and then Contains (U8_Fast, HT & "movb 3(%rsi), %al")
-            and then not Contains (U8_Fast, HT & "movl 0(%rsi), %eax"),
-            "speed splits 1-byte-aligned 4-byte copy into movb"
-            & LF & U8_Fast);
+            Contains (U16_66_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U16_66_Fast, HT & "movw 0(%rsi), %ax")
+            and then not Contains (U16_66_Fast, "rep movsb"),
+            "speed falls back to movq at 66 bytes (past 64) at alignment 2"
+            & LF & U16_66_Fast);
          Landin.Testing.Check
            (Item,
-            Contains (Wide_U8_Fast, HT & "movq 0(%rsi), %rax")
-            and then not Contains (Wide_U8_Fast, HT & "movb 0(%rsi), %al")
-            and then not Contains (Wide_U8_Fast, "rep movsb"),
-            "speed falls back to movq past 8 bytes at alignment 1"
-            & LF & Wide_U8_Fast);
+            Contains (U8_8_Fast, HT & "movb 0(%rsi), %al")
+            and then Contains (U8_8_Fast, HT & "movb 7(%rsi), %al")
+            and then not Contains (U8_8_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U8_8_Fast, HT & "movl 0(%rsi), %eax"),
+            "speed splits 1-byte-aligned exact 8-byte copy into movb"
+            & LF & U8_8_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (U8_9_Fast, HT & "movq 0(%rsi), %rax")
+            and then Contains (U8_9_Fast, HT & "movb 8(%rsi), %al")
+            and then not Contains (U8_9_Fast, HT & "movb 0(%rsi), %al")
+            and then not Contains (U8_9_Fast, "rep movsb"),
+            "speed falls back to movq at 9 bytes (past 8) at alignment 1"
+            & LF & U8_9_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (C336_Fast, HT & "movq 328(%rsi), %rax")
+            and then not Contains (C336_Fast, "rep movsb"),
+            "speed unrolls 336-byte carrier without rep movsb"
+            & LF & C336_Fast);
+         Landin.Testing.Check
+           (Item, Contains (C336_Plain, "rep movsb"),
+            "none keeps rep movsb for 336-byte carrier" & LF & C336_Plain);
          Landin.Testing.Check
            (Item,
             Contains (C384_Fast, HT & "movq 376(%rsi), %rax")
