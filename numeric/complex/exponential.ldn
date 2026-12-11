@@ -21,11 +21,13 @@ end ln_2_low
 --  way where the product is finite: the factor is scaled to [1, 2), and
 --  where e^x itself would overflow or be subnormal, e^x is e^r · 2^k with
 --  r = x - k·ln 2 in [0, ln 2), so that the product is rounded once and
---  then scaled by a power of 2.
+--  then scaled by a power of 2.  A zero, infinite or NaN factor is its
+--  own result, e^x being positive and finite: e^x rounded would make ∞·0
+--  or 0·∞ NaN where it overflows or underflows.
 exp_times: (item: type is math.floating, x: item, factor: item, shift: i32) -> (result: item) =
     zero: item = item(0)
     if factor == zero or not math.is_finite(factor) then
-        result = math.exp(x) * factor
+        result = factor
         return
     end if
     f := exponent(factor)
@@ -240,7 +242,10 @@ end pow
 --  z^w for finite z and w, z nonzero: with log z = L + iθ as pairs and w =
 --  a + ib, the exponent's parts a·L - b·θ and a·θ + b·L as pairs, and the
 --  result e^(re) · (cos im + i·sin im), each high part's function taken
---  once and its low part added to first order.
+--  once and its low part added to first order.  Where im is so large that
+--  its low part's square is not below the format's precision, its cosine
+--  and sine are taken too and the angles added exactly; re's low part
+--  never is, as e^re overflows first.
 pow_pairs: (item: type is math.floating, z: number(item), w: number(item))
            -> (result: number(item)) =
     magnitude := log_magnitude_pair(z.real, z.imaginary)
@@ -255,9 +260,19 @@ pow_pairs: (item: type is math.floating, z: number(item), w: number(item))
         result = exp(multiply(w, log(z)))
         return
     end if
-    c := math.cos(im.high)
-    s := math.sin(im.high)
+    mut c := math.cos(im.high)
+    mut s := math.sin(im.high)
     grow := one + re.low
+    if math.abs(im.low) > math.scale(one, -(math.precision(item: item) / 2 + 2)) then
+        cl := math.cos(im.low)
+        sl := math.sin(im.low)
+        turned_c := c * cl - s * sl
+        s = s * cl + c * sl
+        c = turned_c
+        result = (real: exp_times(re.high, c * grow, 0),
+                  imaginary: exp_times(re.high, s * grow, 0))
+        return
+    end if
     result = (real: exp_times(re.high, (c - s * im.low) * grow, 0),
               imaginary: exp_times(re.high, (s + c * im.low) * grow, 0))
 end pow_pairs

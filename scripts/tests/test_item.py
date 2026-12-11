@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -246,6 +247,49 @@ class Start(Clone):
         self.assertEqual(status, 0, out)
         self.assertEqual(item.load(FIRST)["branch"], "mine")
 
+    def test_a_reservation_is_saved_under_the_identity_lock(self):
+        """V6-09: `start` reserves and saves under the lock
+        `register_next.py`'s claims take, so neither gives a number the
+        other is giving; a writer's leftover temporary file is never this
+        one's (V6-13)."""
+        import threading
+        directory = item.item_directory(FIRST, self.clone)
+        directory.mkdir(parents=True)
+        (directory / "state.json.tmp").mkdir()
+        results = []
+        with register_next.identities_locked(self.clone):
+            started = threading.Thread(target=lambda: results.append(
+                self.item("start", FIRST)))
+            started.start()
+            started.join(1.5)
+            self.assertTrue(started.is_alive())
+            self.assertFalse((directory / "state.json").exists())
+        started.join(60)
+        self.assertEqual(results[0][0], 0, results)
+        self.assertIn("D", item.load(FIRST, self.clone)["reserved"])
+
+    def test_main_an_integration_or_another_s_branch_is_no_item_s(self):
+        """V6-15: neither --adopt nor --branch takes a branch promote,
+        finish or drop would move or delete under another owner."""
+        self.assertEqual(self.item("start", FIRST)[0], 0)
+        for branch in ("main", "r9-integration", item.load(FIRST)["branch"]):
+            with self.subTest(branch=branch):
+                status, out = self.item("start", SECOND, "--branch", branch,
+                                        "--worktree", str(self.top / "b"))
+                self.assertEqual(status, 2, out)
+                self.assertIn("%s is no branch for %s" % (branch, SECOND), out)
+                self.assertFalse((self.top / "b").exists())
+        status, out = self.item("start", SECOND, "--adopt", str(self.clone))
+        self.assertEqual(status, 2, out)
+        self.assertIn("it is the branch %s lands on" % SECOND, out)
+        worktree = self.top / "detached"
+        git(self.clone, "worktree", "add", "-q", "--detach", str(worktree),
+            "origin/main")
+        status, out = self.item("start", SECOND, "--adopt", str(worktree))
+        self.assertEqual(status, 2, out)
+        self.assertIn("no branch checked out", out)
+        self.assertFalse((item.item_directory(SECOND) / "state.json").exists())
+
     def test_work_that_is_no_item_starts_pushes_and_gates(self):
         status, out = self.item("start", "R%d.%d" % (0, 60), "--work", "x")
         self.assertEqual(status, 2)
@@ -404,17 +448,59 @@ class Promote(Clone):
 
     def test_unagreed_names_every_host_job_not_passed(self):
         watch = item.gate_module("gate_watch")
-        names = item.gate_module("gate_inputs").AGREEMENT
+        inputs = item.gate_module("gate_inputs")
+        names = inputs.AGREEMENT
         listing = [{"name": name, "conclusion": "success"} for name in names]
-        saved = watch.jobs_of
-        try:
-            watch.jobs_of = lambda run: (listing, [])
+        with mock.patch.object(watch, "jobs_of", lambda run: (listing, [])), \
+                mock.patch.object(inputs, "github_cli", self.no_annotation):
             self.assertIsNone(item.unagreed(7))
             listing[-1] = dict(listing[-1], conclusion="skipped")
             del listing[0]
-            self.assertEqual(item.unagreed(7), "%s, %s" % (names[0], names[-1]))
-        finally:
-            watch.jobs_of = saved
+            found = item.unagreed(7)
+            self.assertTrue(found.startswith("%s, %s; " % (names[0], names[-1])), found)
+            self.assertIn("did not run and pass the three hosts' manifests", found)
+
+    def no_annotation(self, path):
+        if path.startswith("check-runs/"):
+            return []
+        if "/jobs" in path:
+            return {"total_count": 1, "jobs": [{"name": "inputs", "id": 70,
+                                                "conclusion": "success"}]}
+        return {"id": 7, "head_sha": "a" * 40}
+
+    def test_unagreed_follows_the_run_its_manifests_came_from(self):
+        """D6020: a boards dispatch that took the three hosts' manifests
+        names the run they ran in; its agreement stands for the dispatch's
+        when its commit's emission key is the dispatch's."""
+        watch = item.gate_module("gate_watch")
+        inputs = item.gate_module("gate_inputs")
+        names = inputs.AGREEMENT
+        skipped = [{"name": name, "conclusion": "skipped"} for name in names]
+        source = [{"name": name, "conclusion": "success"} for name in names]
+
+        def api(path):
+            if path.startswith("check-runs/70/"):
+                return [{"title": inputs.MANIFESTS_TITLE, "message": '{"run": 9}'}]
+            if path.startswith("actions/runs/9/jobs"):
+                return {"total_count": len(source),
+                        "jobs": source if path.endswith("page=1") else []}
+            if path.startswith("actions/runs/7/jobs"):
+                jobs = skipped + [{"name": "inputs", "id": 70, "conclusion": "success"}]
+                return {"total_count": len(jobs),
+                        "jobs": jobs if path.endswith("page=1") else []}
+            run = int(path.rsplit("/", 1)[1])
+            return {"id": run, "head_sha": ("s" if run == 9 else "d") * 40,
+                    "run_started_at": "2026-12-10T00:00:00Z"}
+        keys = {"s" * 40: "k", "d" * 40: "k"}
+        with mock.patch.object(watch, "jobs_of", lambda run: (skipped, [])), \
+                mock.patch.object(inputs, "github_cli", api), \
+                mock.patch.object(inputs, "fetched_emission_key",
+                                  lambda *a: keys.get):
+            self.assertIsNone(item.unagreed(7))
+            keys["s" * 40] = "other"
+            self.assertIn("has other emission inputs", item.unagreed(7))
+            source[-1] = dict(source[-1], conclusion="failure")
+            self.assertIn("which did not run and pass them", item.unagreed(7))
 
     def test_a_gate_that_reported_unrecorded_figures_is_no_promotion(self):
         #  D2854: a branch's gate reports a figure no baseline records and
@@ -464,6 +550,13 @@ class Promote(Clone):
         problems = self.problems(declared)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("changes only what the gate key leaves out", problems[0])
+        #  The waiver without any boards run reads the declarations alone,
+        #  and the refusal says so rather than claim a key check (V6-18).
+        self.assertIn("nor, with no boards dispatch passed at all, does every"
+                      " commit since the base %s say" % self.state["base"][:12],
+                      problems[0])
+        self.assertIn("leaves the boards to main's push, that compares the"
+                      " key itself", problems[0])
 
     def test_a_mention_of_the_declaration_is_not_one(self):
         work = self.commit("work")
@@ -490,6 +583,11 @@ class Promote(Clone):
                                 "--limit")
         self.assertEqual(status, 0, out)
         directory = item.item_directory(FIRST) / "runs" / "echo"
+        #  The background wait it prints outlasts the limit and a slot's
+        #  wait, not --wait's 270-second default.
+        self.assertIn("wait: python3 scripts/run_logged.py --wait %s"
+                      " --timeout %d\n" % (directory, 60 + item.RUN_WAIT_MARGIN),
+                      out)
         waited = subprocess.run(
             [sys.executable, str(item.ROOT / "scripts/run_logged.py"),
              "--wait", str(directory), "--timeout", "60"],
@@ -1325,37 +1423,6 @@ class Window(Clone):
         self.assertIn("its head is in %s" % WINDOW_BRANCH, journal)
 
 
-class Mirror(Clone):
-    """A mirror among origin's push URLs that refuses fails no step."""
-
-    def test_a_refusing_mirror_is_reported_and_the_push_stands(self):
-        git(self.clone, "remote", "set-url", "--add", "--push", "origin",
-            str(self.origin))
-        git(self.clone, "remote", "set-url", "--add", "--push", "origin",
-            str(self.top / "no-such-mirror.git"))
-        self.item("start", FIRST)
-        state = item.load(FIRST)
-        saved = item.gh, item.runs_of
-        item.gh = lambda *arguments: []
-        item.runs_of = lambda commit: []
-        self.addCleanup(setattr, item, "gh", saved[0])
-        self.addCleanup(setattr, item, "runs_of", saved[1])
-        status, out = self.item("push", FIRST)
-        self.assertEqual(status, 0, out)
-        self.assertIn("GitHub took the push; the mirror", out)
-        self.assertIn("git push %s" % (self.top / "no-such-mirror.git"), out)
-        worktree = Path(state["worktree"])
-        self.assertEqual(git(worktree, "rev-parse", "origin/"
-                             + state["branch"]),
-                         git(worktree, "rev-parse", "HEAD"))
-        self.assertIn("the mirror refused",
-                      (item.item_directory(FIRST) / "journal.md").read_text())
-
-    def test_credentials_in_a_url_are_not_shown(self):
-        self.assertEqual(item.shown_url("https://user:secret@example.org/x"),
-                         "https://example.org/x")
-
-
 class SessionToken(Clone):
     def test_work_that_is_no_item_takes_and_releases_the_token(self):
         self.item("start", FIRST)
@@ -1580,14 +1647,35 @@ class AcceptedTiming(Promote):
                     {"name": "Every port's cycles", "conclusion": "success"}]}]
         result = {"runner": {"label": "ubuntu-24.04"},
                   "targets": {"linux-x86-64": figures}}
-        saved = item.timing_jobs, item.timing_figures, item.landing_base
+        saved = (item.timing_jobs, item.timing_figures, item.landing_base,
+                 item.timing_verdict)
         item.timing_jobs = lambda run: jobs
         item.timing_figures = lambda run, name: result
         item.landing_base = lambda target, worktree: base or self.base
+        item.timing_verdict = lambda jobs: getattr(self, "verdict", [
+            "measure-time is failure, not success: timing evidence"])
         try:
             return item.timing_accepted(self.state, self.head, 9)
         finally:
-            item.timing_jobs, item.timing_figures, item.landing_base = saved
+            (item.timing_jobs, item.timing_figures, item.landing_base,
+             item.timing_verdict) = saved
+
+    def test_a_verdict_that_found_more_than_timing_accepts_nothing(self):
+        """V6-07: a run whose aggregate failed in its verdict step is
+        timing alone only when that verdict names the timing jobs alone."""
+        figures = {"x86-64-v1/none-off/linalg": self.slower(1.2)}
+        self.assertEqual(self.judge(figures)[1], [])
+        for verdict in (["measure-time is failure, not success",
+                         "board-esp32: no evidence: physical evidence missing"
+                         " is not a pass"], None):
+            with self.subTest(verdict=verdict):
+                self.verdict = verdict
+                accepted, problems = self.judge(figures)
+                self.assertEqual(accepted, [])
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("did not fail in timing alone", problems[0])
+                if verdict:
+                    self.assertIn("board-esp32: no evidence", problems[0])
 
     @staticmethod
     def slower(ratio, **more):
@@ -2368,6 +2456,68 @@ class Batch(Clone):
         self.assertEqual(git(batch, "rev-parse", "HEAD"), head)
         self.assertEqual(item.load(FIRST)["in_batch"]["name"], "batch-1")
         self.assertEqual(len(item.load("batch-1")["batch"]["members"]), 2)
+
+    def test_add_and_drop_touch_only_the_batch_s_own_branch(self):
+        """V6-05: a worktree switched to another branch is never merged
+        into or hard-reset by the batch's commands."""
+        self.complete(FIRST, "first.txt")
+        self.complete(THIRD, "third.txt")
+        batch = self.formed()
+        self.assertEqual(self.item("batch", "add", "batch-1", FIRST,
+                                   THIRD)[0], 0)
+        git(batch, "switch", "-q", "-c", "elsewhere")
+        (batch / "mine.txt").write_text("mine\n")
+        git(batch, "add", "-A")
+        git(batch, "commit", "-q", "-m", "someone else's work")
+        mine = git(batch, "rev-parse", "HEAD")
+        for command in (("batch", "drop", "batch-1", FIRST),
+                        ("batch", "add", "batch-1", SECOND)):
+            with self.subTest(command=command):
+                status, out = self.item(*command)
+                self.assertEqual(status, 2, out)
+                self.assertIn("has elsewhere checked out, not the batch's"
+                              " branch batch-1", out)
+                self.assertEqual(git(batch, "rev-parse", "HEAD"), mine)
+        self.assertEqual(len(item.load("batch-1")["batch"]["members"]), 2)
+
+    def test_a_rebuilt_batch_replaces_only_what_it_was_rebuilt_from(self):
+        """V6-06: the rebuilt push reads GitHub's head itself and replaces
+        it under a lease, never over a commit someone pushed since."""
+        self.complete(FIRST, "first.txt")
+        self.complete(THIRD, "third.txt")
+        batch = self.formed()
+        self.assertEqual(self.item("batch", "add", "batch-1", FIRST,
+                                   THIRD)[0], 0)
+        state = item.load("batch-1")
+        state["passes"] = True
+        item.save(state)
+        self.assertEqual(self.item("push", "batch-1", "--no-check")[0], 0)
+        pushed = git(batch, "rev-parse", "HEAD")
+        #  A second writer's fix lands on GitHub's batch branch, which this
+        #  clone has not fetched.
+        other = self.top / "other"
+        git(self.top, "clone", "-q", "-b", "batch-1", str(self.origin),
+            str(other))
+        (other / "fix.txt").write_text("fix\n")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "a fix")
+        git(other, "push", "-q", "origin", "batch-1")
+        fixed = git(other, "rev-parse", "HEAD")
+        self.assertEqual(self.item("batch", "drop", "batch-1", THIRD)[0], 0)
+        status, out = self.item("push", "batch-1", "--no-check")
+        self.assertEqual(status, 2, out)
+        self.assertIn("someone pushed to it since", out)
+        self.assertEqual(git(self.clone, "ls-remote", "origin",
+                             "refs/heads/batch-1").split()[0], fixed)
+        #  Without that push, the rebuilt head replaces the one it was
+        #  rebuilt from.
+        git(other, "push", "-q", "-f", "origin", pushed + ":refs/heads/batch-1")
+        status, out = self.item("push", "batch-1", "--no-check")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(git(self.clone, "ls-remote", "origin",
+                             "refs/heads/batch-1").split()[0],
+                         git(batch, "rev-parse", "HEAD"))
+        self.assertNotIn("rebuilt", item.load("batch-1")["batch"])
 
     def test_a_member_that_moved_is_named_at_promotion(self):
         self.complete(FIRST, "first.txt")

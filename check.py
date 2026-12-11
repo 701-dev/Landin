@@ -11474,7 +11474,10 @@ PROCESS_SECTION_BUDGETS = {
     #  land beside them.  And when the documents job fetched the code
     #  face, main's push followed a dispatch's taken legs (D5277) and a
     #  declaration on a file the key holds was said to keep nothing.
-    "The mechanical gate": 75300,
+    #  And when the decision register's prose joined the explanatory
+    #  files (D5980), and when a boards dispatch took the hosts' manifests
+    #  of a run with its emission inputs (D6020).
+    "The mechanical gate": 76500,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and
@@ -12935,6 +12938,34 @@ def check_platform_below_protocols(full_run):
     return out
 
 
+def check_descriptors_close_on_exec(full_run):
+    """The compiler's C duplicates a descriptor close-on-exec (V3-20).
+
+    A descriptor `dup()` makes is inherited by every program the compiler
+    runs after it, as the root anchor's was by clang; `fcntl(fd,
+    F_DUPFD_CLOEXEC, 0)` makes one that is not.  Each bare `dup(` in the C
+    under compiler/ada/src is named where it is written.
+    """
+    if not full_run:
+        return []
+    out = []
+    base = os.path.join(ROOT, "compiler", "ada", "src")
+    for here, _, names in sorted(os.walk(base)):
+        for name in sorted(names):
+            if not name.endswith(".c"):
+                continue
+            path = os.path.join(here, name)
+            for number, line in enumerate(read_file(
+                    path, encoding="utf-8").splitlines(), 1):
+                if re.search(r"(?<![A-Za-z0-9_])dup\s*\(", line):
+                    out.append((os.path.relpath(path, ROOT).replace(
+                        os.sep, "/"), number, (
+                        "dup() makes a descriptor every program the"
+                        " compiler runs later inherits; duplicate it with"
+                        " fcntl(fd, F_DUPFD_CLOEXEC, 0) (V3-20)")))
+    return out
+
+
 def check_core_below_subjects(full_run):
     """No `core` module imports a subject namespace (D4238, D4340, D4800).
 
@@ -13925,6 +13956,7 @@ def main(argv):
         (check_library_module_names, (full_run,)),
         (check_library_conventions, (full_run,)),
         (check_platform_below_protocols, (full_run,)),
+        (check_descriptors_close_on_exec, (full_run,)),
         (check_core_below_subjects, (full_run,)),
         (check_core_reaches_no_rest, (full_run,)),
         (check_library_comment_width, (full_run,)),

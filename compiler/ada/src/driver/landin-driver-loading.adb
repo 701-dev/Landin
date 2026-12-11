@@ -908,7 +908,8 @@ package body Landin.Driver.Loading is
          Whole : constant Landin.Source.Span :=
            (First => Line.First,
             Last  =>
-              (if Landin.Source.Slice
+              (if Line.Last < Landin.Source.Length (Text)
+                  and then Landin.Source.Slice
                     (Text, (First => Line.Last, Last => Line.Last + 1))
                   = [1 => ASCII.LF]
                then Line.Last + 1 else Line.Last));

@@ -15,6 +15,8 @@ them.  `install.sh`, pointed there by `LANDIN_RELEASES`, then
   HOME, whose `refine run` runs the first program and prints its output;
 - installs the named version into a directory given with `--dir`, and
   replaces it when run again;
+- leaves the earlier install in place when the run is ended between the
+  two moves that replace it;
 - refuses a directory holding an earlier install among other files, such
   as a shared prefix, and leaves every file there;
 - on Linux, installs the dynamic archive `--variant dynamic` names,
@@ -218,6 +220,16 @@ class Checks:
         return True
 
 
+#  A `mv` that ends its caller with a termination as it moves the unpacked
+#  install into place, and moves anything else.
+INTERRUPTING_MV = """#!/bin/sh
+case $1 in
+    */prefix) kill -TERM "$PPID"; exit 1 ;;
+esac
+exec %s "$@"
+"""
+
+
 def run_checks(archive, work, version, platform=None, path=None):
     """Every case against ARCHIVE served as VERSION's; the failures.
     PLATFORM, given, is passed as `--platform` rather than detected."""
@@ -266,6 +278,23 @@ def run_checks(archive, work, version, platform=None, path=None):
                              str(target), path="%s:%s" % (target / "bin",
                                                           path))
         if (checks.expect(what, ran, 0, "is on your PATH already")
+                and checks.first_program(target, what)
+                and sorted(p.name for p in target.parent.iterdir())
+                == ["landin"]):
+            checks.ok(what)
+
+        #  An interruption between the two moves that replace an install
+        #  leaves the earlier one where it was (V6-12): a `mv` earlier on
+        #  PATH stops the script as the new install is moved in.
+        interrupting = work / "interrupting"
+        interrupting.mkdir()
+        (interrupting / "mv").write_text(INTERRUPTING_MV % shutil.which("mv"))
+        (interrupting / "mv").chmod(0o755)
+        what = "an interruption while an install is replaced"
+        ran = checks.install(*chosen, "--version", version, "--dir",
+                             str(target), path="%s:%s" % (interrupting, path))
+        if (checks.expect(what, ran, 1)
+                and (target / "bin" / "refine").exists()
                 and checks.first_program(target, what)
                 and sorted(p.name for p in target.parent.iterdir())
                 == ["landin"]):

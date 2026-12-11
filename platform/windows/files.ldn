@@ -96,6 +96,23 @@ fixed if compiler.os == windows then
     public extern(c) link(symbol: "GetFileInformationByHandle") get_file_information:
         (opened: handle, found: ptr mut file_information) -> (done: i32)
 
+    --- `FILE_ATTRIBUTE_TAG_INFO`: a file's attribute bits and, for a
+    --- reparse point, the tag that says which kind it is.
+    public attribute_tag_information: type = struct
+        attributes: u32
+        tag: u32
+    end attribute_tag_information
+
+    --- `FileAttributeTagInfo`, the class of `get_file_information_ex` that
+    --- fills an `attribute_tag_information`.
+    public attribute_tag_class: i32 = 9
+
+    --- Fill the `size` bytes at `into` with what the system keeps of
+    --- `opened` of the class `class`, `GetFileInformationByHandleEx`:
+    --- nonzero, or zero with the reason in `last_error`.
+    public extern(c) link(symbol: "GetFileInformationByHandleEx") get_file_information_ex:
+        (opened: handle, class: i32, into: usize, size: u32) -> (done: i32)
+
     --- A path's attribute bits, `GetFileAttributesW`, or `invalid_attributes`
     --- with the reason in `last_error`.
     public extern(c) link(symbol: "GetFileAttributesW") get_file_attributes:

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: on Windows a WTF-8 name holding a surrogate pair as two three-byte forms is bad_name while its four-byte form gives the pair, a socket record shorter than its family's is no_interface rather than read past its length, and an IPv6 zone of all sixteen bytes, which no NUL ends, is no_interface rather than handed to if_nametoindex unterminated, and a socket limit of the longest span is Windows' longest wait rather than a trap
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030
+targets: windows-x86-64, windows-arm64

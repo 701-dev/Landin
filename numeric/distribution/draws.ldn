@@ -182,8 +182,9 @@ end chi_squared_draw
 
 --- A draw from Student's t distribution of `degrees` degrees of
 --- freedom: z / sqrt(V / ν), z drawn by `random.normal` and then V a
---- chi-squared draw of ν degrees.  NaN unless `degrees` is positive and
---- finite.
+--- chi-squared draw of ν degrees, taken through V's logarithm where V
+--- is below 2^-1000, so that a small ν's draw, whose V underflows, is
+--- still finite.  NaN unless `degrees` is positive and finite.
 public student_t_draw: (item: type is math.floating, inout source: random.generator,
                         degrees: item) -> (value: item) =
     k := item.to_f64(degrees)
@@ -194,7 +195,12 @@ public student_t_draw: (item: type is math.floating, inout source: random.genera
     z := random.normal(source)
     drawn := draws_gamma_f64(source, 0.5 * k)
     v := 2.0 * drawn.value
-    value = item.from_f64(z / math.sqrt(v / k))
+    if v > 0x1.0p-1000 then
+        value = item.from_f64(z / math.sqrt(v / k))
+    else
+        --  sqrt(V / ν) = e^((log V - log ν) / 2), log V = log 2 + log G.
+        value = item.from_f64(z * math.exp(0.5 * (math.log(k) - math.ln_2 - drawn.log)))
+    end if
 end student_t_draw
 
 --- A draw from Snedecor's F distribution of `numerator` and

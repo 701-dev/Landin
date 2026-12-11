@@ -769,7 +769,9 @@ target, and a measurement [0370] asks for folds the same way; a module
 value defined outside the program, given a link name or placed keeps its
 read. Values remain block-local. Forwarding hands a load
 the stored value itself, so floating-point and pointer slots forward too:
-the bits, and a pointer's pointee, are the ones the store verified. A
+the bits, and a pointer's pointee, are the ones the store verified; so do
+a function value's slot and an atom's, whose code its own load from memory
+checked, so a comparison of `record.state` checks it once (D5920). A
 compiler temporary whose loads were all forwarded, such as the slot that
 carries a binary operation's left operand, loses its stores; a declared
 slot keeps them as its variable's home. A slot is eligible only while
@@ -793,6 +795,18 @@ instruction adjacency conservatively for everything else. An unused result
 alone is not enough to delete an operation: a possible trap is observable.
 Floating-point reassociation and assumptions invented from `unchecked` are
 outside these rewrites.
+
+What nothing reads goes in one demand after every other rewrite of
+simplification, on every target (D5920). It starts from the instructions
+an observer sees and keeps the operands of each it keeps. A store to a
+compiler temporary is kept only when a kept load reads the slot, and a
+load kept later keeps that slot's stores then, so a function's or an
+evidence table's address stored for a copy's parameter that
+specialization made direct goes with its load. A field, a referent or a
+module value read from memory and not used goes unless its type is an atom
+set, whose code the backend checks as it loads it; an operation whose one
+check edge is proved or waived has no effect left, nor has an address
+with no index. Each value and each store is visited once.
 
 Within a block, value numbering gives a later pure operation the value of an
 earlier identical one: the same opcode, type, flags and metadata over
@@ -824,8 +838,8 @@ four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering
 never makes, which those backends select as `mul`, `umulh` and `mulhu`
 (D4820). No step of the four products can overflow, so their sums and
-products go once nothing else reads them, whatever their checks say; the
-32-bit targets keep the products, which is how they multiply.
+products are marked proved and go with the demand once nothing else reads
+them; the 32-bit targets keep the products, which is how they multiply.
 On the same three targets, once forwarding has given a load through an
 address slot the address itself, a load of a `u64` or `u32` through the
 address of a whole `f64` or `f32` slot, or of a float through that of an
@@ -910,7 +924,14 @@ a conversion, a division by a constant and an unsigned value less a part
 of itself, `x - ((x >> 1) & m)` (D4742, D4743); a slot holds the bounds
 of everything stored into it (D4741). After a call of a routine that
 returns only when one bool argument is true, `panic.require`, that
-argument's comparison holds, through an `and` too (D4745). A shift whose
+argument's comparison holds, through an `and` too (D4745). A field read
+through a slot and stored in an eligible slot is that slot's content where
+a later block entered only from the one before it, on a way with no write
+of memory, call or store to the slot, reads the field again, and the read
+becomes a load of the slot; a value a block stored last in an eligible
+slot names that slot on the edges out of it. So `core/mem`'s guard `index
+>= length(store)`, its length stored by the copy of `length`, proves the
+range check of `store.prefix[index]` on its false edge (D5921). A shift whose
 amount is proved at least zero and below the width is marked so, and
 the backends leave out its width test (D4744). Such a check cannot fail, so its
 instruction keeps its operation and is marked unchecked, which every
@@ -975,10 +996,41 @@ it instead through an address slot the preheader fills with the array's
 integer budget. arm64 does this for both, since it forms either address
 with an instruction of its own each time; x86-64 only for a datum, whose
 `leaq` it saves, since it indexes a frame array from rbp in the access
-itself; RV64 measured no better with either. Firmware targets, Cortex-M, RV32 and Xtensa, are left alone.
-The work is linear in the routine plus the blocks each loop spans, and one
-rebuild of the unit adds a load for each moved value and its copy before
-the loop.
+itself; RV64 measured no better with either. An element's address,
+an unchecked `Storage_Address` with an index and no path below the
+element, is invariant too when its index is and its base is a frame or
+module array or an address slot that nothing but its own stores changes
+and the loop, which makes no call, does not store; it moves when the value fills a compiler
+temporary that is an address slot, whose shape its new slot takes, and
+equal addresses moved out of one loop share it (D6100). n-body's pair
+loop so makes body i's address once for each i. The same pass then reads
+an element address that a straight run of blocks, each the only way into
+the next and ending in a jump to it, made before, up to eight blocks back,
+from a slot the earlier address is stored in right after it is made,
+while neither its index slot nor its base was stored and no call lies between: body j's,
+which an inlined square root's block separates from its second use. An
+undeclared address temporary that one store fills with such an address,
+and that only accesses later in its block reach through, is then read as
+that slot itself, its store dropped. A field read is an invariant value too when its slot is named by nothing
+but whole and field loads and stores and no block of the loop writes it,
+as a slice parameter's pointer and length are; a place address of the
+slot, which lowering forms to read an atom field, leaves it so when the
+address is stored once to a slot whose loads only address indirect loads
+(D6081); equal field reads moved out of one loop share a slot. And in a
+loop that makes no call, a slot the loop stores once, in a block of its
+own, with a load of a slot it does not store or such a field read, whose
+loads all lie in the loop after that store, is stored at the end of the
+preheader instead, ahead of the moved values: an inlined copy's parameter
+homes, which the loop stored from its caller's every iteration, are
+written once (D6080). The slot then lives over the loop, so it takes a
+register of the budget unless the loop already read it across blocks,
+and on arm64 and RV64 a store moves only while the loop's integer slots
+fit the budget. Nothing that can trap moves, so the overflow check
+of fasta's copied `lenof cumulative - 1` stays in its loop.
+Firmware targets, Cortex-M, RV32 and Xtensa, are left alone.
+The work is linear in the routine plus the blocks each loop spans and,
+for each element address, the eight blocks before it, and one rebuild of
+the unit adds a load for each moved value and its copy before the loop.
 
 Under size and speed, `Landin.IR.Layout` then orders every target's
 blocks (D2096, D2408). Every backend lays a routine's blocks out in the
@@ -1007,7 +1059,13 @@ identities are renumbered to the new order, so a dump after the pass
 lists blocks as they are laid out. At speed x86-64 aligns a loop tested at
 its foot where its test branches back to, which nothing falls into, and
 Thumb-2 and RV32 start such a head on a word, the instruction before it
-not falling through, so the padding is never executed (D2308).
+not falling through, so the padding is never executed (D2308). At speed
+on a hosted target, a block that holds more than its jump to a loop's
+head, laid out after the one block that jumps to it with a block that
+calls between them, as a `for` loop's preheader does once hoisting
+filled it, then follows the block that jumps to it: the values made
+there live over the loop rather than across that call, and the entry
+saves a jump (D6082).
 
 These passes expose useful facts to the backend while leaving register
 allocation and machine instruction selection there. The current controls and
