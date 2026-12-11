@@ -31272,6 +31272,56 @@ reverse-complement by 3.2%.
 
 **Pinned by** `ir opt/loop invariants`.
 
+### D6100 — An element's address is made once for a loop or a run of blocks
+
+**The tour said** nothing. D2573 reaches an element address's accesses
+within its block, and D2150 holds a whole array's address over a loop,
+but an element's own address was formed again in every block that used
+it. n-body's `advance` formed body i's and body j's addresses in the
+block before its inlined square root and again in the block after it,
+four multiplications and additions a pair where body i's does not change
+in the inner loop and body j's is needed once.
+
+**Chosen:** at `speed` on a hosted target, within `Landin.IR.Hoisting`,
+an unchecked element address with an index and no path, variant or field
+below its element is invariant in a loop when its index is and its base
+is a frame or module array or an address slot that nothing but its own
+stores changes and the loop does not store. It moves to the preheader,
+within D2149's integer budget, when it fills a compiler temporary that is
+an address slot, whose shape the new slot takes; equal addresses moved
+out of one loop share a slot. An element address that a straight run of
+blocks made before, each block the only way into the next and ending in a
+jump to it, up to eight blocks back, is read from a slot the earlier
+address is stored in right after it is made, while neither its index
+slot nor its base was stored between. An undeclared address temporary
+that one store fills with an address such a slot carries, and that only
+accesses later in its block reach through, is read as that slot, its
+store dropped, so the accesses read through the slot's register. Against
+the base, n-body at `speed` executes 10.7% fewer arm64 instructions
+(797,867 to 712,867 at the fixture's argument, with D6101) and 3.5% fewer
+at x86-64-v3 (706,239 to 681,239), 3.2% at x86-64-v1.
+
+**The alternatives:** merging the run of blocks, which the inlined
+body's scope keeps apart for the debugger; and value numbering across
+blocks in simplification, a larger change for the same addresses.
+
+**Pinned by** `ir opt/element addresses made once`.
+
+### D6101 — arm64 forms a scaled element address with one multiply-add
+
+**The tour said** nothing. arm64 formed an element address whose stride
+no shift makes, n-body's 56-byte body, as `movz`, `mul` and `add`.
+
+**Chosen:** at `size` and `speed`, when the array's address is held in a
+register, the address is `madd` of the index, the stride and that
+register, one instruction fewer; the stride's `movz` stays. n-body at
+`size` executes 2.2% fewer arm64 instructions.
+
+**The alternatives:** holding the stride in a register over a loop,
+which costs one of D2149's budget for one instruction an iteration.
+
+**Pinned by** `arm64 selection/a stride no shift makes is one madd`.
+
 ### D2100 — D339 weighs a straight routine as it will run
 
 **The tour said** nothing; D339 bounds a copy at 64 of D211's weighted
