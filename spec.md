@@ -31302,7 +31302,8 @@ accesses later in its block reach through, is read as that slot, its
 store dropped, so the accesses read through the slot's register. Against
 the base, n-body at `speed` executes 10.7% fewer arm64 instructions
 (797,867 to 712,867 at the fixture's argument, with D6101) and 3.5% fewer
-at x86-64-v3 (706,239 to 681,239), 3.2% at x86-64-v1.
+at x86-64-v3 (706,239 to 681,239), 3.2% at x86-64-v1, and 7.9% fewer
+RV64 instructions (822,181 to 757,181).
 
 **The alternatives:** merging the run of blocks, which the inlined
 body's scope keeps apart for the debugger; and value numbering across

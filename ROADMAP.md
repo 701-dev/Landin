@@ -3892,8 +3892,13 @@ makes body i's address once for each i and body j's once an iteration,
 where it made each twice. Against the base, n-body at the fixture's
 argument executes 10.7% fewer arm64 instructions at `speed` (797,867 to
 712,867) and 2.2% fewer at `size` (1,153,045 to 1,128,045), 3.5% fewer
-at x86-64-v3 `speed` (706,239 to 681,239) and 3.2% at x86-64-v1; x86-64
-at `size` executes what it did. `ir opt/element addresses made once`
+at x86-64-v3 `speed` (706,239 to 681,239) and 3.2% at x86-64-v1, and
+RV64 at `speed` 7.9% (822,181 to 757,181); x86-64 at `size` executes
+what it did. n-body's image is 12 to 32 bytes smaller on arm64 and RV64,
+no x86-64 image moves, and no other workload moves on any target or
+profile. A loop that calls keeps its element addresses, and no address
+is carried across a call: with `--specialize off`, where `math.sqrt` is
+a call, the first form had cost RV64's n-body 1.5% more instructions. `ir opt/element addresses made once`
 and `arm64 selection/a stride no shift makes is one madd` hold the
 forms. `SR-2543` and `SR-3050` keep a `Kept:` line and `SR-3290` notes
 the item.
