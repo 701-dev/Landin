@@ -2608,5 +2608,34 @@ class Lone(Promote):
                       item.lone_problem(self.state, later))
 
 
+class FinishOutputs(Promote):
+    def test_finish_names_recorded_run_outputs_still_on_disk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out_a = Path(directory) / "corpus-out"
+            out_b = Path(directory) / "size-out"
+            out_a.mkdir()
+            out_b.mkdir()
+            self.state["runs"].append({
+                "name": "corpus",
+                "directory": str(item.item_directory(FIRST) / "runs/corpus"),
+                "command": "python3 environments/cortex-m/run.py --output %s" % out_a,
+                "cwd": str(self.worktree),
+                "started": "2026-12-11T00:00:00Z",
+            })
+            self.state["runs"].append({
+                "name": "size",
+                "directory": str(item.item_directory(FIRST) / "runs/size"),
+                "command": "python3 scripts/measure.py size --output=%s" % out_b,
+                "cwd": str(self.worktree),
+                "started": "2026-12-11T00:01:00Z",
+            })
+            item.save(self.state)
+            status, out = self.item("finish", FIRST, "--unpromoted")
+            self.assertEqual(status, 0, out)
+            self.assertIn("run outputs still on disk", out)
+            self.assertIn(str(out_a.resolve()), out)
+            self.assertIn(str(out_b.resolve()), out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -284,8 +285,66 @@ def sources(arguments: list[str]) -> list[str]:
     return named
 
 
+def available_memory_mib() -> int | None:
+    """The memory this process may use in MiB: physical memory, bounded by
+    any cgroup v2 memory.max on its lineage on Linux."""
+    try:
+        if sys.platform.startswith("linux"):
+            physical = None
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemTotal:"):
+                    physical = int(line.split()[1]) // 1024
+                    break
+            if physical is None:
+                return None
+            try:
+                cgroup = ""
+                for line in Path("/proc/self/cgroup").read_text().splitlines():
+                    if line.startswith("0::"):
+                        cgroup = line[3:].strip()
+                        break
+            except OSError:
+                cgroup = ""
+            while True:
+                limit_path = Path("/sys/fs/cgroup" + cgroup.rstrip("/") + "/memory.max")
+                try:
+                    raw = limit_path.read_text().strip()
+                except OSError:
+                    raw = ""
+                if raw.isdigit():
+                    limit = int(raw) // 1048576
+                    if limit < physical:
+                        physical = limit
+                if cgroup in ("", "/"):
+                    break
+                cgroup = cgroup.rsplit("/", 1)[0]
+            return physical
+        if sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "hw.memsize"], check=True,
+                                 capture_output=True, text=True).stdout.strip()
+            return int(out) // 1048576
+        if sys.platform.startswith("freebsd"):
+            out = subprocess.run(["sysctl", "-n", "hw.physmem"], check=True,
+                                 capture_output=True, text=True).stdout.strip()
+            return int(out) // 1048576
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def default_jobs(cpus: int | None = None, memory_mib: int | None = None,
+                 per_job_mib: int = 2048) -> int:
+    """Default parallel worker count: at most one per processor and one per
+    per_job_mib of available memory, at least 1."""
+    count = cpus if cpus is not None else (os.cpu_count() or 1)
+    mem = available_memory_mib() if memory_mib is None else memory_mib
+    if mem is not None:
+        count = min(count, max(1, mem // per_job_mib))
+    return max(1, count)
+
+
 def build(refine, target, level, profile, workload, out, toolchain, library=None,
-          root=ROOT, library_option="--library DIR"):
+          root=ROOT, library_option="--library DIR", jobs: int | None = None):
     fixture = root / "compiler/tests/fixtures" / workload["fixture"]
     require(fixture.is_dir(), f"{root} has no fixture {workload['fixture']} to build"
             f" {workload['name']} from")
@@ -307,6 +366,13 @@ def build(refine, target, level, profile, workload, out, toolchain, library=None
     missing = done.returncode and lane_refine.missing_library(
         done.stdout + done.stderr, library_option)
     require(not missing, f"{refine}: {missing}")
+    if done.returncode == -signal.SIGKILL:
+        suggested = max(1, (jobs if jobs is not None else default_jobs()) // 2)
+        raise Failure(
+            f"{target} {key(level, profile, workload['name'])} was killed by"
+            f" SIGKILL (likely out of memory; retry with fewer --jobs,"
+            f" e.g. --jobs {suggested}):\n"
+            f"{' '.join(command)}\n{done.stdout}{done.stderr}")
     require(done.returncode == 0, f"{target} {key(level, profile, workload['name'])}"
             f" did not build:\n{' '.join(command)}\n{done.stdout}{done.stderr}")
     return image, meta, fixture
@@ -355,18 +421,24 @@ def measure_size(args) -> int:
                     if workload["name"] not in args.skip:
                         work.append((target, level, profile, workload, runs))
 
+    keep_images = bool(getattr(args, "keep_images", False))
+
     def one(item):
         target, level, profile, workload, runs = item
         image, meta, fixture = build(
             args.refine, target, level, profile, workload, images,
-            toolchains.get(target))
+            toolchains.get(target), jobs=args.jobs)
         if runs and target not in FIRMWARE:
             oracle(image, meta, fixture, runners.get(target, "").split())
         sections, digest = image_sections(image)
         figure = {"sections": sections, "image_digest": digest}
-        report = json.loads(Path(f"{image}.json").read_text())
+        report_path = Path(f"{image}.json")
+        report = json.loads(report_path.read_text())
         if "firmware" in report:
             figure["flash_used"] = report["firmware"]["flash_used"]
+        if not keep_images:
+            image.unlink(missing_ok=True)
+            report_path.unlink(missing_ok=True)
         return target, key(level, profile, workload["name"]), figure
 
     failures = []
@@ -379,6 +451,11 @@ def measure_size(args) -> int:
                 failures.append(str(error))
                 continue
             result["targets"].setdefault(target, {})[name] = figure
+    if not keep_images:
+        try:
+            images.rmdir()
+        except OSError:
+            pass
     for target in result["targets"]:
         result["targets"][target] = dict(sorted(result["targets"][target].items()))
     (out / "size.json").write_text(json.dumps(result, indent=1) + "\n")
@@ -995,7 +1072,7 @@ def counted_rv64(args, given, sets) -> dict:
     def one(item):
         level, profile, workload = item
         image, meta, fixture = build(args.refine, "linux-rv64", level, profile,
-                                     workload, out, None)
+                                     workload, out, None, jobs=args.jobs)
         stdin = (fixture / meta["stdin"]) if "stdin" in meta else None
         place = out / "runs" / image.name
         place.mkdir(parents=True, exist_ok=True)
@@ -1286,7 +1363,12 @@ def main(argv=None) -> int:
     import lane_refine  # the --refine every lane takes
     lane_refine.argument(size)
     size.add_argument("--target", action="append", required=True)
-    size.add_argument("--output", required=True)
+    size.add_argument("--output", required=True,
+                      help="directory for size.json; measured images are removed"
+                           " once measured unless --keep-images is given")
+    size.add_argument("--keep-images", action="store_true",
+                      help="keep the built images under DIR/images after measuring"
+                           " them (about 3 GB for all targets)")
     size.add_argument("--environment", required=True,
                       help="the linking environment's name, kept with the figures "
                       "beside the linker's version: the gate passes nix on "
@@ -1302,7 +1384,8 @@ def main(argv=None) -> int:
                       " are run against their oracle at every level the"
                       " processor has")
     size.add_argument("--skip", action="append", default=[])
-    size.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    size.add_argument("--jobs", type=int, default=default_jobs(),
+                      help="parallel workers (default: min(processors, memory / 2 GiB))")
     size.set_defaults(run=measure_size)
     against = commands.add_parser("compare", help="hold measurements to baselines")
     against.add_argument("measurements",
@@ -1338,7 +1421,8 @@ def main(argv=None) -> int:
                        help="cortex-m0: the lanes' tool root (environments/cortex-m/setup.py)")
     count.add_argument("--skip", action="append", default=[],
                        help="a workload not to count; repeat for more")
-    count.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    count.add_argument("--jobs", type=int, default=default_jobs(),
+                       help="parallel workers (default: min(processors, memory / 2 GiB))")
     count.set_defaults(run=measure_instructions)
     import measure_count
     measure_count.add_commands(commands)
@@ -1364,7 +1448,8 @@ def main(argv=None) -> int:
                       help="time only the Kth of N shards of the configurations,"
                       " as each of a target's measure-time jobs does; together the"
                       " N shards are every configuration (default 1/1, all)")
-    wall.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    wall.add_argument("--jobs", type=int, default=default_jobs(),
+                      help="parallel workers (default: min(processors, memory / 2 GiB))")
     wall.add_argument("--deadline", type=float, default=deadline_from(),
                       metavar="EPOCH",
                       help="no retry of a pair past the tolerance that would"

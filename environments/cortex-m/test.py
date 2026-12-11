@@ -1423,28 +1423,86 @@ class ProbeFailures(unittest.TestCase):
     def test_run_measures_the_runner_before_its_lanes(self):
         """run.py times the loop before any lane, sets the factor every
         session reads, and writes it beside the lanes' result."""
+        from contextlib import redirect_stdout
+        import io
         from unittest.mock import patch
         import run as runner
         import speed
         measured = {'seconds': 2.2, 'samples': [2.2], 'workers': 4, 'reference_seconds': 2.0,
                     'reference': 'test', 'factor': 1.1, 'max_factor': speed.MAX_FACTOR}
-        with tempfile.TemporaryDirectory() as directory, \
-                patch.object(speed, 'measure', return_value=measured) as measure, \
-                patch.dict('os.environ', {'LANDIN_CORTEX_JOBS': '4'}):
+        with tempfile.TemporaryDirectory() as directory:
             summary = Path(directory) / 'summary.md'
-            os.environ['GITHUB_STEP_SUMMARY'] = str(summary)
-            record = {}
-            runner.runner_speed(Path(directory), Path(directory), record)
-            self.assertEqual(measure.call_args[0][1], 4)
-            self.assertEqual(os.environ[speed.ENVIRONMENT], '1.1')
-            self.assertEqual(record['speed']['factor'], 1.1)
-            self.assertEqual(json.loads((Path(directory) / 'speed.json').read_text())['factor'],
-                             1.1)
-            self.assertIn('a corpus program has 22 s', summary.read_text())
-            del os.environ[speed.ENVIRONMENT]
+            captured = io.StringIO()
+            with patch.object(speed, 'measure', return_value=measured) as measure, \
+                    patch.dict('os.environ', {'LANDIN_CORTEX_JOBS': '4',
+                                              'GITHUB_STEP_SUMMARY': str(summary)}), \
+                    redirect_stdout(captured):
+                record = {}
+                runner.runner_speed(Path(directory), Path(directory), record)
+                self.assertEqual(measure.call_args[0][1], 4)
+                self.assertEqual(os.environ[speed.ENVIRONMENT], '1.1')
+                self.assertEqual(record['speed']['factor'], 1.1)
+                self.assertEqual(json.loads((Path(directory) / 'speed.json').read_text())['factor'],
+                                 1.1)
+                self.assertIn('a corpus program has 22 s', summary.read_text())
+                self.assertIn('a corpus program has 22 s', captured.getvalue())
         source = (HERE / 'run.py').read_text()
         self.assertLess(source.index('runner_speed(tools, out, record)'),
                         source.index('run.execute(args.refine, lanes)'))
+
+    def test_runner_speed_test_captures_output_and_restores_summary_env(self):
+        from contextlib import redirect_stdout
+        import io
+        from unittest.mock import patch
+        captured = io.StringIO()
+        with patch.dict('os.environ', {'GITHUB_STEP_SUMMARY': '/sentinel/summary.md'}), \
+                redirect_stdout(captured):
+            self.test_run_measures_the_runner_before_its_lanes()
+            self.assertEqual(os.environ.get('GITHUB_STEP_SUMMARY'), '/sentinel/summary.md')
+        self.assertEqual(captured.getvalue(), '')
+
+    def test_stop_scales_wait_by_runner_speed_and_names_emulator_shutdown(self):
+        import subprocess
+        from unittest.mock import MagicMock, patch
+        import run as runner
+        import speed
+        waits = []
+        signals = []
+
+        class SlowProcess:
+            pid = 4242
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                waits.append(timeout)
+                raise subprocess.TimeoutExpired(['qemu-system-arm'], timeout)
+
+        with patch.dict('os.environ', {speed.ENVIRONMENT: '2.0'}), \
+                patch('os.killpg', side_effect=lambda pid, sig: signals.append((pid, sig))):
+            with self.assertRaisesRegex(RuntimeError, 'emulator shutdown timed out.*4 s'):
+                runner.stop(SlowProcess())
+        self.assertEqual(waits, [4.0, 4.0])
+        self.assertEqual(len(signals), 2)
+
+    def test_prune_passed_keeps_result_and_help_names_jobs(self):
+        import subprocess
+        import backend_corpus
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / 'result.json').write_text('{"status": "passed"}\n')
+            (out / 'program.elf').write_bytes(b'elf')
+            (out / 'sub').mkdir()
+            (out / 'sub' / 'file.s').write_text('nop\n')
+            backend_corpus.prune_program(out)
+            self.assertEqual([p.name for p in out.iterdir()], ['result.json'])
+        for script in ('run.py', 'backend_corpus.py'):
+            done = subprocess.run([sys.executable, str(HERE / script), '--help'],
+                                  check=True, capture_output=True, text=True)
+            self.assertIn('LANDIN_CORTEX_JOBS', done.stdout)
+            self.assertIn('--jobs', done.stdout)
+            self.assertIn('--prune-passed', done.stdout)
 
     def test_the_fixture_guide_states_each_firmware_lanes_limits(self):
         """compiler/tests/README.md's table of the firmware lanes' limits is

@@ -717,5 +717,66 @@ class Levels(unittest.TestCase):
             self.assertEqual(measure.host_lacks(["avx512f"]), ["avx512f"])
 
 
+class JobsAndCleanup(unittest.TestCase):
+    def test_default_jobs_bounded_by_memory_as_well_as_processors(self):
+        self.assertEqual(measure.default_jobs(cpus=128, memory_mib=18 * 1024), 9)
+        self.assertEqual(measure.default_jobs(cpus=4, memory_mib=16 * 1024), 4)
+        self.assertEqual(measure.default_jobs(cpus=16, memory_mib=1024), 1)
+        self.assertEqual(measure.default_jobs(cpus=8, memory_mib=None), 8)
+
+    def test_sigkill_reports_out_of_memory_and_suggests_fewer_jobs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "compiler/tests/fixtures/runtime/w"
+            fixture.mkdir(parents=True)
+            (fixture / "fixture.meta").write_text(
+                "class: runtime\nprofiles: standard\nsummary: synthetic\n"
+                "program: main.ldn\nstatus: 0\nconstructs: 0010\n"
+                "targets: linux-x86-64\n")
+            (fixture / "main.ldn").write_text("public main: () -> (code: i32) = code = 0\n")
+            (root / "compiler/ada").mkdir(parents=True)
+            killed = mock.Mock(returncode=-9, stdout="", stderr="")
+            with mock.patch.object(measure.subprocess, "run", return_value=killed):
+                with self.assertRaisesRegex(
+                        measure.Failure,
+                        r"killed by SIGKILL.*out of memory.*--jobs 4"):
+                    measure.build("refine", "linux-x86-64", "x86-64-v1",
+                                  ("none", "off"), {"name": "w", "fixture": "runtime/w"},
+                                  root, None, root=root, jobs=8)
+
+    def test_measure_size_removes_measured_images_unless_keep_images(self):
+        for keep in (False, True):
+            with self.subTest(keep_images=keep), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)
+
+                def fake_build(refine, target, level, profile, workload, images_dir,
+                               toolchain, jobs=None):
+                    image = images_dir / f"{target}-{level}-{workload['name']}"
+                    image.write_bytes(elf32([(".text", 1, 0x6, b"\x01" * 8)]))
+                    Path(f"{image}.json").write_text("{}\n")
+                    return image, None, None
+
+                args = mock.Mock(
+                    refine="refine", target=["linux-x86-64"], output=directory,
+                    environment="nix", toolchain=[], runner=[], host=None,
+                    skip=[], jobs=1, keep_images=keep)
+                with mock.patch.object(measure, "targets",
+                                       lambda r: {"linux-x86-64": {"x86-64-v1": []}}), \
+                        mock.patch.object(measure, "workloads",
+                                          lambda: {"hosted": [{"name": "w", "fixture": "runtime/w"}]}), \
+                        mock.patch.object(measure, "linker_identity", lambda d: "ld"), \
+                        mock.patch.object(measure, "PROFILES", [("none", "off")]), \
+                        mock.patch.object(measure, "build", fake_build), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    status = measure.measure_size(args)
+                self.assertEqual(status, 0)
+                self.assertTrue((out / "size.json").is_file())
+                if keep:
+                    self.assertTrue((out / "images").is_dir())
+                    self.assertTrue(any((out / "images").iterdir()))
+                else:
+                    self.assertFalse((out / "images").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

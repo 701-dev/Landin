@@ -1053,12 +1053,27 @@ def observe_one(output, tools, refine, path, name, profiles, level, roots, peers
     return results
 
 
-def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=None):
+def prune_program(out):
+    """Remove a passed program's images, assembly and logs, keeping result.json."""
+    import shutil
+    for entry in list(out.iterdir()):
+        if entry.name == 'result.json':
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=None,
+            prune_passed=None):
     """Run the corpus: every row at the default level, and each `execute`
     row at each M-profile level its fixture's `levels:` names, or with
     LANE every row alone on that emulator lane, at its level and on its
     description's map (D607, D619).  LIBRARY, when given, is the library
     every compilation names (backend.use_library)."""
+    should_prune = (os.environ.get('LANDIN_CORTEX_PRUNE_PASSED') == '1'
+                    if prune_passed is None else bool(prune_passed))
     backend.use_library(library)
     rows = inventory()
     require(lane is None or lane in LANES, 'unknown corpus lane %s; the lanes are %s'
@@ -1197,6 +1212,8 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
         result['artifacts'] = {str(p.relative_to(out)): sha(p)
                                for p in sorted(out.rglob('*')) if p.is_file()}
         (out / 'result.json').write_text(json.dumps(result, indent=2)+'\n')
+        if should_prune and result['status'] == 'passed':
+            prune_program(out)
         return result
 
     #  Each program has its own directory, emulator and debugger session, and
@@ -1300,7 +1317,16 @@ def main():
                              ' level and on its description\'s map (D607, D619); without it,'
                              ' every row runs at armv6-m and each execute row at the levels'
                              ' its fixture\'s levels: names')
+    parser.add_argument('--jobs', type=int,
+                        help='how many programs to run at once (1 to 64;'
+                             ' default: LANDIN_CORTEX_JOBS, or 1)')
+    parser.add_argument('--prune-passed', action='store_true',
+                        help='remove a passed program\'s images, assembly and logs once its'
+                             ' result.json is written; failed programs keep everything')
     args = parser.parse_args()
+    if args.jobs is not None:
+        require(1 <= args.jobs <= 64, '--jobs must be 1 to 64')
+        os.environ['LANDIN_CORTEX_JOBS'] = str(args.jobs)
     #  A rebuild of this build waits for the lane, rather than replace
     #  refine between two of its compilations.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
@@ -1333,7 +1359,7 @@ def main():
                 args.c_source, args.library)
         return
     execute(out, args.tools.resolve(), args.refine.resolve(), args.case, args.profile,
-            args.lane, args.library)
+            args.lane, args.library, prune_passed=args.prune_passed)
 
 
 if __name__ == '__main__':

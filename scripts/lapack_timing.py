@@ -124,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
     lane_refine.argument(parser, help="the refine to build timing.ldn with")
     parser.add_argument("--cc", default="cc", help="the C compiler for timing.c")
     parser.add_argument("--openblas", help="an OpenBLAS store path holding lib/ and include/")
-    parser.add_argument("--core", type=int, help="the core each run is pinned to")
+    parser.add_argument("--core", type=int,
+                        help="the core each run is pinned to (default: pick an idle core)")
+    parser.add_argument("--allow-busy", action="store_true",
+                        help="warn instead of refusing when the pinned core or its sibling is busy")
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--output", required=True, help="the directory for images and results")
     options = parser.parse_args(argv)
@@ -132,11 +135,18 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(options.output)
         library, headers = dense_timing.openblas(options.openblas)
         images = build(str(options.refine), options.cc, library, headers, out)
+        if options.core is None:
+            core = dense_timing.choose_idle_core(allow_busy=options.allow_busy)
+        else:
+            core = options.core
+            dense_timing.check_core_idle(core, allow_busy=options.allow_busy)
         seen: dict[str, dict[str, list]] = {"landin": {}, "lapack": {}}
-        for _ in range(options.runs):
+        for run_index in range(options.runs):
+            if run_index > 0 and core is not None:
+                dense_timing.check_core_idle(core, allow_busy=options.allow_busy)
             for side in ("landin", "lapack"):
                 for name, (nanoseconds, residual) in run_once(images[side],
-                                                               options.core).items():
+                                                               core).items():
                     require(residual < THRESHOLD,
                             f"{side} {name}: residual {residual} is not under {THRESHOLD}")
                     times, residuals = seen[side].setdefault(name, ([], []))
@@ -154,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         results = {"runs": options.runs, "factorizations": factorizations,
                    "host": {"machine": platform.machine(),
                             "processor": dense_timing.cpu_name(),
-                            "core": options.core, "openblas": str(library)},
+                            "core": core, "openblas": str(library)},
                    "commands": images["commands"]}
         (out / "results.json").write_text(json.dumps(results, indent=2) + "\n")
         print(report(results))

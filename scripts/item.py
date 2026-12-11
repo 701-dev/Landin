@@ -3602,6 +3602,43 @@ def unlanded_tips(state, worktree, target):
     return out
 
 
+def run_output_directories(state):
+    """Existing --output directories named by STATE's recorded runs, outside
+    the item's own state directory, for finish to name for removal."""
+    own = item_directory(state["item"]).resolve()
+    found = []
+    seen = set()
+    for entry in state.get("runs", []):
+        try:
+            tokens = shlex.split(entry.get("command", ""))
+        except ValueError:
+            continue
+        cwd = Path(entry["cwd"]) if entry.get("cwd") else None
+        raw = []
+        for index, token in enumerate(tokens):
+            if token == "--output" and index + 1 < len(tokens):
+                raw.append(tokens[index + 1])
+            elif token.startswith("--output="):
+                raw.append(token.split("=", 1)[1])
+        for target in raw:
+            if not target:
+                continue
+            path = Path(target)
+            if not path.is_absolute() and cwd is not None:
+                path = cwd / path
+            try:
+                resolved = path.resolve()
+            except OSError:
+                continue
+            if resolved in seen or not resolved.is_dir():
+                continue
+            if resolved == own or own in resolved.parents:
+                continue
+            seen.add(resolved)
+            found.append(resolved)
+    return found
+
+
 def finish(arguments):
     item = arguments.item
     state = load(item)
@@ -3674,15 +3711,22 @@ def finish(arguments):
                  check=False)
     if remote:
         git("push", "-q", "origin", "--delete", state["branch"], check=False)
+    leftover = run_output_directories(state)
     release(item, "finished")
     state["phase"] = "finished"
     save(state)
     journal(item, "finished: worktree and branch %s removed%s" % (
         state["branch"], "; its head is in %s" % landed if landed else ""))
+    if leftover:
+        journal(item, "run outputs still on disk: %s" % ", ".join(str(p) for p in leftover))
     done = state_root() / DONE_DIRECTORY
     done.mkdir(parents=True, exist_ok=True)
     os.replace(item_directory(item), done / item)
     print("finished %s; its state is kept in %s" % (item, done / item))
+    if leftover:
+        print("run outputs still on disk (remove when no longer needed):")
+        for path in leftover:
+            print("  %s" % path)
     return 0
 
 

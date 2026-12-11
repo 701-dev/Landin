@@ -40,5 +40,26 @@ class Report(unittest.TestCase):
         self.assertIn("9.0x", text)
 
 
+class CoreLoad(unittest.TestCase):
+    def test_checks_core_before_and_between_runs(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as directory:
+            checks = []
+            with mock.patch.object(lapack_timing.dense_timing, "openblas",
+                                   return_value=(Path("/l"), Path("/h"))), \
+                    mock.patch.object(lapack_timing, "build", return_value={
+                        "landin": [Path("/a")], "lapack": [Path("/b")], "commands": {}}), \
+                    mock.patch.object(lapack_timing.dense_timing, "check_core_idle",
+                                      side_effect=lambda c, **kw: checks.append(c)), \
+                    mock.patch.object(lapack_timing, "run_once",
+                                      return_value={"lu": (100, 0.1)}), \
+                    mock.patch("sys.stdout"):
+                status = lapack_timing.main([
+                    "--refine", "/r", "--core", "7", "--runs", "3", "--output", directory])
+            self.assertEqual(status, 0)
+            self.assertEqual(checks, [7, 7, 7])
+
+
 if __name__ == "__main__":
     unittest.main()
