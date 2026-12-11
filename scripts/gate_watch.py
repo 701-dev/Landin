@@ -776,10 +776,53 @@ TIMING_PREFIX = "measure-time-"
 BOARD_JOBS = ("board-bundles", "board-")
 
 
-def failure_kind(jobs):
+#  The aggregate's verdict step and the annotation `gate_inputs.py verdict`
+#  records its problems in, and the `needs` name of the timing jobs whose
+#  problem it words `measure-time is ...`.
+VERDICT_STEP = "Every job succeeded"
+VERDICT_TITLE = "gate verdict"
+TIMING_NEED = "measure-time"
+
+
+def verdict_problems(jobs):
+    """The problems the failed aggregate of JOBS recorded in its verdict
+    annotation, or None when it failed with none GitHub gives to read."""
+    nodes = [job["node"] for job in jobs if job["name"] == VERDICT_JOB
+             and job["conclusion"] in FAILED and job.get("node")]
+    if not nodes:
+        return None
+    try:
+        data = graphql('{ nodes(ids: ["%s"]) { ... on CheckRun { id annotations('
+                       'first: 100) { nodes { title message } } } } }' % nodes[0],
+                       "the aggregate's verdict")
+        notes = data["nodes"][0]["annotations"]["nodes"]
+    except (Unanswered, KeyError, IndexError, TypeError):
+        return None
+    for note in notes:
+        if note.get("title") == VERDICT_TITLE:
+            try:
+                found = json.loads(note.get("message") or "")
+            except ValueError:
+                return None
+            if isinstance(found, list) and all(isinstance(each, str) for each in found):
+                return found
+            return None
+    return None
+
+
+def timing_alone(problems):
+    """Whether the verdict PROBLEMS name the timing jobs and nothing else."""
+    return bool(problems) and all(problem.startswith(TIMING_NEED + " is ")
+                                  for problem in problems)
+
+
+def failure_kind(jobs, verdict=None):
     """What failed among JOBS, each name's latest attempt: None when nothing
-    did, `timing` when only timing jobs (and the aggregate after them)
-    failed while every board job passed, `aggregate` when only the
+    did; `timing` when only timing jobs and the aggregate after them failed,
+    every board job passed, the aggregate failed only in its verdict step
+    and VERDICT, the problems that verdict recorded, names the timing jobs
+    alone; `verdict` when those jobs failed but the aggregate's verdict
+    says more, or nothing that can be read; `aggregate` when only the
     aggregate `gate` failed, and `jobs` otherwise."""
     #  A cancelled job is missing evidence too: a cancelled leg makes the
     #  run a boards failure, and a cancelled timing job a timing one.
@@ -792,7 +835,18 @@ def failure_kind(jobs):
                         if job["name"].startswith(BOARD_JOBS))
     timing = [name for name in failed if name.startswith(TIMING_PREFIX)]
     if boards_passed and timing and set(failed) <= set(timing) | {"gate"}:
-        return "timing"
+        if "gate" not in failed:
+            return "timing"
+        #  The job names alone would hide a verdict that also found a leg's
+        #  evidence missing, a kept job unconfirmed or a scope wrong, and a
+        #  failed cycles comparison after it (V6-07).
+        steps = [step.get("name", "") for job in jobs if job["name"] == "gate"
+                 for step in job.get("steps") or ()
+                 if step.get("conclusion") in FAILED + ("cancelled",)]
+        if steps and all(name.startswith(VERDICT_STEP) for name in steps) \
+                and verdict is not None and timing_alone(verdict):
+            return "timing"
+        return "verdict"
     if failed == ["gate"]:
         return "aggregate"
     return "jobs"
@@ -941,7 +995,11 @@ def watch(run, interval, every=False, verdict=False, source=None, view=None,
                         print("  %s: %s" % (job["name"], "at %s" % step
                                             if step else "no failed step"
                                             " listed"))
-                kind = failure_kind(jobs)
+                kind = failure_kind(jobs, verdict_problems(jobs))
+                if kind == "verdict":
+                    print("timing jobs failed, and the aggregate's verdict"
+                          " says more than that, or recorded nothing to read:"
+                          " read its log before re-running anything")
                 if kind == "timing":
                     print("a timing failure, not a boards one: every board "
                           "leg passed.  Read the failed timing log; if it "

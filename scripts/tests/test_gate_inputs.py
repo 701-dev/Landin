@@ -2308,12 +2308,36 @@ class BoardVerdict(unittest.TestCase):
         done = subprocess.run(command, env=environment, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("boards only: no software lanes", summary.read_text())
+        self.assertIn("::notice title=%s::[]\n" % gate_inputs.VERDICT_TITLE, done.stdout)
         (evidence / "board-evidence-esp32/esp32/evidence/outcome.json").write_text(
             '{"outcome": "rig-busy"}')
         done = subprocess.run(command, env=environment, capture_output=True, text=True)
         self.assertEqual(done.returncode, 1)
         self.assertIn("board-esp32: rig-busy: physical evidence missing is not a pass",
                       done.stderr)
+        #  V6-07: the problems are recorded for the readers that call a
+        #  failure timing alone, so a verdict that found more is not one.
+        recorded = re.search(r"::notice title=%s::(.*)\n" % gate_inputs.VERDICT_TITLE,
+                             done.stdout)
+        self.assertEqual(json.loads(recorded.group(1)),
+                         ["board-esp32: rig-busy: physical evidence missing is not a pass"])
+
+    def test_the_watch_reads_the_verdict_s_own_words(self):
+        """V6-07: gate_watch names the annotation and the timing need as the
+        verdict writes them, and calls its timing problem timing alone."""
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import gate_watch
+        self.assertEqual(gate_watch.VERDICT_TITLE, gate_inputs.VERDICT_TITLE)
+        self.assertEqual((gate_watch.TIMING_NEED,), gate_inputs.TIMING)
+        problems = gate_inputs.verdict(
+            {"inputs": {"result": "success", "outputs": {
+                "software": "true", "boards": "false", "timing": "true"}},
+             "measure-time": {"result": "failure"}, "documents": {"result": "success"}},
+            ("inputs", "documents"))
+        self.assertTrue(problems)
+        self.assertTrue(gate_watch.timing_alone(problems), problems)
+        self.assertFalse(gate_watch.timing_alone(problems + ["board-esp32: rig-busy"]))
+        self.assertFalse(gate_watch.timing_alone([]))
 
 
 class Scope(unittest.TestCase):

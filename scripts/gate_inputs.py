@@ -256,6 +256,10 @@ LEGS_TITLE = "board legs"
 #  figure no baseline records (D2854), and the baselines a recording
 #  commit may change.
 MOVES_TITLE = "unrecorded figures"
+#  The aggregate verdict's problems, one annotation on the `gate` job,
+#  which `gate_watch.failure_kind` and `item.py`'s accepted timing read so
+#  that a failure is called timing alone only when the verdict says so.
+VERDICT_TITLE = "gate verdict"
 MOVES = "moves.json"
 MEASURED_BASELINES = re.compile(
     r"compiler/tests/measure/baselines/([^/]+)\.(size|instructions)\.json")
@@ -2496,6 +2500,8 @@ def main(argv):
                 print("board-%s: %s" % (port, label))
             for problem in problems:
                 print("gate_inputs: " + problem, file=sys.stderr)
+            print("::notice title=%s::%s" % (VERDICT_TITLE, json.dumps(
+                problems, separators=(",", ":")).replace("%", "%25")))
             if os.environ.get("GITHUB_STEP_SUMMARY"):
                 shown = expected or inputs_scope(needs)
                 with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
