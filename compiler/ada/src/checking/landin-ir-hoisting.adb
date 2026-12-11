@@ -673,6 +673,10 @@ package body Landin.IR.Hoisting is
                                               (Code.Destination.Address))
                                            /= Head)
                                       and then Carrier_Of (V).Addressed
+                                      --  Held across a call it pushes
+                                      --  the loop's own slots out of the
+                                      --  saved registers.
+                                      and then not Calls
                                     then Invariant else Varies);
                               elsif Movable (Code) then
                                  for A in 1 .. Code.Args loop

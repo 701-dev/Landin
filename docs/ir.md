@@ -979,7 +979,7 @@ itself; RV64 measured no better with either. An element's address,
 an unchecked `Storage_Address` with an index and no path below the
 element, is invariant too when its index is and its base is a frame or
 module array or an address slot that nothing but its own stores changes
-and the loop does not store; it moves when the value fills a compiler
+and the loop, which makes no call, does not store; it moves when the value fills a compiler
 temporary that is an address slot, whose shape its new slot takes, and
 equal addresses moved out of one loop share it (D6100). n-body's pair
 loop so makes body i's address once for each i. The same pass then reads

@@ -36,7 +36,8 @@ with Landin.Targets;
 --  D6100: an unchecked element address with no path below its element
 --  is invariant when its index is and its base is a frame or module
 --  array or an address slot only its own stores change, which the loop
---  does not store; it moves when it fills an address temporary, whose
+--  does not store, in a loop that makes no call; it moves when it fills
+--  an address temporary, whose
 --  shape its slot takes, and equal ones share a slot.  An element
 --  address a straight run of blocks made before, each block the only
 --  way into the next, is read from a slot the earlier one is stored in,

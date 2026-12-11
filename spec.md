@@ -31286,7 +31286,9 @@ in the inner loop and body j's is needed once.
 an unchecked element address with an index and no path, variant or field
 below its element is invariant in a loop when its index is and its base
 is a frame or module array or an address slot that nothing but its own
-stores changes and the loop does not store. It moves to the preheader,
+stores changes and the loop does not store, in a loop that makes no
+call, where the held address would push the loop's own slots out of
+the saved registers. It moves to the preheader,
 within D2149's integer budget, when it fills a compiler temporary that is
 an address slot, whose shape the new slot takes; equal addresses moved
 out of one loop share a slot. An element address that a straight run of
