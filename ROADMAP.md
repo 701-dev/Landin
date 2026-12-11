@@ -3706,6 +3706,15 @@ matches its record (`environments/boards/build.py --mode both`).
 at both levels and objectives. `SR-3052`, which this activates, keeps a
 `Kept:` line: its rules would move every RV32 and Xtensa image too.
 
+**The batch.** Batch 31's gate 48676073848 passed on ab54015f9, its
+figures recorded in cdeef7501 (gate 48690880694), and its boards run
+48676079553 passed every leg and timing pair, its cycles recorded in
+2cd068934. The seven Arm records this item moves were re-recorded on the
+rig at a7a25af6f, the batch's tree (49629ca6f). Its first gate also
+failed compiler-checks' fuzz run on a defect older than the batch, a
+name naming nothing in a generic routine's function-typed parameter
+reaching lowering; the batch's fix refuses it with L0201 (ab54015f9).
+
 ### R16.81 — x86-64 keeps a loop's straight path straight
 
 Status: planned
@@ -10217,6 +10226,14 @@ order and module values at `none`; into `SR-3301`, a routine of two
 results never inlined, silently, and `compiler.word_size` not readable in
 a body.
 
+**The batch.** Batch 31's gate 48676073848 passed on ab54015f9, its
+figures recorded in cdeef7501 (gate 48690880694), and its boards run
+48676079553 passed every leg and timing pair, its cycles recorded in
+2cd068934. Its first gate also failed compiler-checks' fuzz run on a
+defect older than the batch, a name naming nothing in a generic
+routine's function-typed parameter reaching lowering; the batch's fix
+refuses it with L0201 (ab54015f9).
+
 ### R22.102 — The hosted heap's cost
 
 Status: complete
@@ -10318,6 +10335,14 @@ below are v3, v1 and arm64.
   time baselines from its run. No firmware image links `hosted/heap`:
   `firmware_limits.py --base=b097f4094` judged 9,072 images, every limit
   holding.
+
+**The batch.** Batch 31's gate 48676073848 passed on ab54015f9, its
+figures recorded in cdeef7501 (gate 48690880694), and its boards run
+48676079553 passed every leg and timing pair, its cycles recorded in
+2cd068934. Its first gate also failed compiler-checks' fuzz run on a
+defect older than the batch, a name naming nothing in a generic
+routine's function-typed parameter reaching lowering; the batch's fix
+refuses it with L0201 (ab54015f9).
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 
@@ -10599,6 +10624,14 @@ library and the item's, all 5,608 firmware images keep their sizes; 126
 differ in one immediate, a source file's number that `tens.ldn` moves
 up by one.
 
+**The batch.** Batch 31's gate 48676073848 passed on ab54015f9, its
+figures recorded in cdeef7501 (gate 48690880694), and its boards run
+48676079553 passed every leg and timing pair, its cycles recorded in
+2cd068934. Its first gate also failed compiler-checks' fuzz run on a
+defect older than the batch, a name naming nothing in a generic
+routine's function-typed parameter reaching lowering; the batch's fix
+refuses it with L0201 (ab54015f9).
+
 ### R22.108 — `core/sort`'s quicksort, `core/map`'s rebuild and `core/bits`' count
 
 Status: planned
@@ -10667,6 +10700,14 @@ every place and profile (`library-costs.md`, 2026-12-10). No other
 operation of the part took over 1.02 of its start's time but arm64's
 `map-lookup-bytes`, 1.06, with the same instructions at both ends: the
 map's code moved after the pool's.
+
+**The batch.** Batch 31's gate 48676073848 passed on ab54015f9, its
+figures recorded in cdeef7501 (gate 48690880694), and its boards run
+48676079553 passed every leg and timing pair, its cycles recorded in
+2cd068934. Its first gate also failed compiler-checks' fuzz run on a
+defect older than the batch, a name naming nothing in a generic
+routine's function-typed parameter reaching lowering; the batch's fix
+refuses it with L0201 (ab54015f9).
 
 ### R22.110 — `core/map`'s buckets in 16 bytes
 
