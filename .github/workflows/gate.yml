@@ -1198,7 +1198,7 @@ jobs:
           packages: ${{ matrix.counter }}
       - name: Build the candidate's compiler and its base's
         run: |
-          set -eu
+          set -euo pipefail
           base="$(python3 scripts/measure.py base)"
           git worktree add --detach "$RUNNER_TEMP/base" "$base"
           ./scripts/dev-build.sh | tee "$RUNNER_TEMP/candidate.log"
@@ -4093,17 +4093,18 @@ jobs:
       #  an event that is not main's (D2854), or what the identical
       #  tree's pass it took did: one annotation on this job, which a
       #  later run's reuse and item.py's promotion read.  Not
-      #  continue-on-error: a record that could not be made fails the run.
+      #  continue-on-error, nor are the downloads it reads: a record that
+      #  could not be made fails the run, where a lost transfer would
+      #  record no figures at all (a pattern no artifact matches is no
+      #  failure, so a kept or skipped measuring job costs nothing).
       - name: This run's size figures
         if: always() && needs.inputs.outputs.reuse != 'true'
-        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: measure-size-*
           path: ${{ runner.temp }}/measure-figures
       - name: This run's instruction counts
         if: always() && needs.inputs.outputs.reuse != 'true'
-        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: measure-instructions-*
@@ -4121,7 +4122,6 @@ jobs:
       #  the gate as a regression.
       - name: The noise the jobs retried
         if: always() && needs.inputs.outputs.reuse != 'true'
-        continue-on-error: true
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: noise-retries-*

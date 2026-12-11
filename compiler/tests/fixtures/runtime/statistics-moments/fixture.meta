@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/statistics's streaming moments, its two-pass moments_of and combine of two halves give the mean, the central sums to the fourth, the variances, skewness and kurtosis of ill-conditioned data far from zero within the bound b = 4 n ε κ of the exact values, at f64 and f32, and define the empty, single, constant, NaN and infinite cases
+summary: numeric/statistics's streaming moments, its two-pass moments_of and combine of two halves give the mean, the central sums to the fourth, the variances, skewness and kurtosis of ill-conditioned data far from zero within the bound b = 4 n ε κ of the exact values, at f64 and f32, and define the empty, single, constant, NaN and infinite cases and finite values whose sum overflows
 program: main.ldn
 root: ../../../../..
 status: 42

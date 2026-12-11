@@ -120,9 +120,6 @@ the landing rather than main's gate.  Each window has its own token,
 windows reads its phase's line from its worktree's ROADMAP.md.  `finish`
 also takes an item whose head reached its landing branch or main by hand.
 
-`push` and `promote` push to GitHub, origin's fetch URL, and judge the
-step by it alone; a mirror among origin's push URLs that refuses is
-reported with the command that brings it up to date, and the step stands.
 `queue --take NAME` holds a token for work that is no item, until `queue
 --release NAME`.  `merge-main` says when the branch it merges took a
 number of the item's reserved blocks.
@@ -403,9 +400,18 @@ def save(state, cwd=None):
     directory = item_directory(state["item"], cwd)
     directory.mkdir(parents=True, exist_ok=True)
     state["updated"] = stamp()
-    temporary = directory / "state.json.tmp"
-    temporary.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, directory / "state.json")
+    #  A temporary file of its own: two writers of one state, a watch and
+    #  a command, once shared `state.json.tmp` (V6-13).
+    descriptor, temporary = tempfile.mkstemp(dir=directory,
+                                             prefix="state.json.",
+                                             suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(state, indent=2) + "\n")
+        os.replace(temporary, directory / "state.json")
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def journal(item, text, cwd=None):
@@ -598,6 +604,27 @@ def launch_notes(worktree):
     return notes
 
 
+INTEGRATION = re.compile(r"r\d+-integration")
+
+
+def shared_branch(item, branch, target, base, cwd):
+    """Why BRANCH may not be ITEM's own, or None: main, the branch it lands
+    on, a phase's integration branch, another running item's or batch's,
+    or no branch at all (V6-15)."""
+    if branch in ("HEAD", ""):
+        return "the worktree has no branch checked out"
+    if branch in (MAIN, target):
+        return "it is the branch %s lands on" % item
+    windows = roadmap_windows(git("show", "%s:ROADMAP.md" % base, cwd=cwd,
+                                  check=False) or "")
+    if INTEGRATION.fullmatch(branch) or branch in windows.values():
+        return "it is a phase's integration branch"
+    for state in running_states(cwd):
+        if state["branch"] == branch and state["item"] != item:
+            return "it is %s's branch" % state["item"]
+    return None
+
+
 def start(arguments):
     item = arguments.item
     cwd = REPOSITORY[0]
@@ -626,6 +653,11 @@ def start(arguments):
         #  runs this, so a checkout under /tmp does not put it there.
         worktree = Path(arguments.worktree or main_checkout(cwd).parent
                         / ("Landin-" + slug(item))).resolve()
+    shared = shared_branch(item, branch, target, base, cwd)
+    if shared:
+        raise Refused("%s is no branch for %s: %s; an item's branch is its"
+                      " own, which promote, finish and drop move and delete"
+                      % (branch, item, shared))
     items, _ = roadmap_items(roadmap_at(base, cwd))
     if arguments.work is not None:
         #  Work that is no item: its own state, reservations, pushes,
@@ -666,23 +698,29 @@ def start(arguments):
                           " --adopt it" % worktree)
         git("worktree", "add", "-q", "-b", branch, str(worktree), base,
             cwd=cwd)
-    reservation = {} if getattr(arguments, "no_reserve", False) else \
-        reserve(item, base, cwd)
-    changed = [] if arguments.no_commit or arguments.work is not None \
-        else mark_active(worktree, item, entry)
-    if changed:
-        git("add", *changed, cwd=worktree)
-        git("commit", "-q", "-m", "Start %s\n\n%s, made active by"
-            " scripts/item.py start.\n\n%s" % (item, entry["title"],
-                                               EXPLANATORY), cwd=worktree)
-    state = {"item": item, "title": entry["title"], "branch": branch,
-             "worktree": str(worktree), "base": base, "started": stamp(),
-             "phase": "started", "maintainer": entry["maintainer"],
-             "target": target,
-             "reserved": reservation, "runs": [], "gates": []}
-    if arguments.work is not None:
-        state["work"] = True
-    save(state, cwd)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import register_next
+    #  The numbers reserved and the state that holds them saved as one
+    #  step under the clone's identity lock, which `register_next.py`'s
+    #  claims take too (V6-09).
+    with register_next.identities_locked(cwd):
+        reservation = {} if getattr(arguments, "no_reserve", False) else \
+            reserve(item, base, cwd)
+        changed = [] if arguments.no_commit or arguments.work is not None \
+            else mark_active(worktree, item, entry)
+        if changed:
+            git("add", *changed, cwd=worktree)
+            git("commit", "-q", "-m", "Start %s\n\n%s, made active by"
+                " scripts/item.py start.\n\n%s" % (item, entry["title"],
+                                                   EXPLANATORY), cwd=worktree)
+        state = {"item": item, "title": entry["title"], "branch": branch,
+                 "worktree": str(worktree), "base": base, "started": stamp(),
+                 "phase": "started", "maintainer": entry["maintainer"],
+                 "target": target,
+                 "reserved": reservation, "runs": [], "gates": []}
+        if arguments.work is not None:
+            state["work"] = True
+        save(state, cwd)
     if not reservation:
         #  A batch: no brief and no reservations of its own; its members
         #  bring theirs.
@@ -744,6 +782,11 @@ def run_state(directory):
     return "not started"
 
 
+#  Seconds a printed background wait allows past a run's limit, for its
+#  wait for a heavy-job slot, which the limit does not count.
+RUN_WAIT_MARGIN = 3600
+
+
 def run(arguments):
     item = arguments.item
     state = load(item)
@@ -777,7 +820,13 @@ def run(arguments):
     save(state)
     journal(item, "run %s started in %s: %s" % (arguments.name, where,
                                                  shlex.join(command)))
-    print("wait: python3 scripts/run_logged.py --wait %s" % directory)
+    #  A wait in the background, which the harness reports when it ends,
+    #  outlasts the run's limit and a slot's wait before it rather than
+    #  returning 124 at --wait's default while the run goes on.
+    print("wait: python3 scripts/run_logged.py --wait %s --timeout %d" % (
+        directory, arguments.limit + RUN_WAIT_MARGIN))
+    print("  in the background, for its completion notification; from a"
+          " tool with a shorter limit, without --timeout, again on exit 124")
     return 0
 
 
@@ -873,7 +922,7 @@ def failure_of(run_number):
     try:
         gate_watch = gate_module("gate_watch")
         jobs, _ = gate_watch.jobs_of(run_number)
-        return gate_watch.failure_kind(jobs) or "unknown"
+        return gate_watch.failure_kind(jobs, timing_verdict(jobs)) or "unknown"
     except Exception:  # noqa: BLE001 -- a listing GitHub did not give
         return "unknown"
 
@@ -885,6 +934,9 @@ FAILURE_TEXT = {
               " table in the answered question, which promote reads",
     "aggregate": "the aggregate alone, every job before it passed: its"
                  " verdict or the cycles comparison; read its log",
+    "verdict": "timing jobs, and the aggregate's verdict says more than"
+               " that, or recorded nothing to read: read its log before"
+               " re-running anything",
     "jobs": "board or other jobs failed: read their logs",
     "unknown": "its jobs could not be listed: `item.py gate %s` again",
 }
@@ -1042,6 +1094,11 @@ def timing_jobs(run_number):
     return jobs
 
 
+def timing_verdict(jobs):
+    """The problems the failed aggregate of JOBS recorded, or None."""
+    return gate_module("gate_watch").verdict_problems(jobs)
+
+
 def timing_artifact(job_name):
     """The artifact a `measure-time` job keeps its time.json in: the job's
     name, or for a shard, `measure-time-TARGET (K/N)`, the name with `-K`
@@ -1088,7 +1145,9 @@ def timing_accepted(state, commit, run_number):
     worktree = state["worktree"]
     watch = gate_module("gate_watch")
     jobs = timing_jobs(run_number)
-    if watch.failure_kind(jobs) != "timing":
+    verdict = timing_verdict(jobs)
+    kind = watch.failure_kind(jobs, verdict)
+    if kind not in ("timing", "verdict"):
         return [], ["boards run %s did not fail in timing alone" % run_number]
     problems, accepted = [], []
     for job in jobs:
@@ -1104,6 +1163,16 @@ def timing_accepted(state, commit, run_number):
                             " verdict on the jobs: read its log" % (
                                 ", ".join(failed) or "steps GitHub did not"
                                 " list"))
+    if kind == "verdict" and not problems:
+        #  The step's name is not its verdict: one that also found a leg's
+        #  evidence missing or a kept job unconfirmed is no timing failure
+        #  (V6-07).
+        problems.append("boards run %s did not fail in timing alone: %s" % (
+            run_number, "its verdict says %s" % "; ".join(verdict)
+            if verdict is not None else "its verdict recorded no problems"
+            " to read; read its log"))
+    if kind == "verdict":
+        return [], problems
     try:
         rows = accepted_new(worktree, commit, landing_base(
             target_of(state), worktree))
@@ -2236,7 +2305,9 @@ def merge_main(arguments):
             changed = [path for path in (git(
                 "diff", "--name-only", head, tree, cwd=worktree) or ""
             ).splitlines() if path not in gate_inputs.CONTENT_FREE
-                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)]
+                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)
+                and not (path in gate_inputs.PROSE_FREE and gate_inputs.same_prose(
+                    path, head, tree, cwd=worktree))]
             reasons.append("paths outside the explanatory set differ: %s" % (
                 ", ".join(changed[:8]) + (" and %d more" % (len(changed) - 8)
                                           if len(changed) > 8 else "")
@@ -2567,6 +2638,7 @@ def batch_add(arguments):
     if git("status", "--porcelain", cwd=worktree):
         raise Refused("the batch's worktree has uncommitted changes: commit"
                       " them first")
+    on_batch_branch(batch)
     entry = batch["batch"]
     members = entry["members"]
     landing = landing_base(target_of(batch), worktree)
@@ -2644,6 +2716,21 @@ def batch_add(arguments):
     return 1 if refused else 0
 
 
+def on_batch_branch(batch):
+    """Refuse unless the batch's worktree has the batch's branch checked
+    out: adding and dropping merge into and hard-reset whatever it has,
+    which would be another branch's commits (V6-05)."""
+    checked_out = git("rev-parse", "--abbrev-ref", "HEAD",
+                      cwd=batch["worktree"], check=False)
+    if checked_out != batch["branch"]:
+        raise Refused("the batch's worktree %s has %s checked out, not the"
+                      " batch's branch %s, which this would merge into or"
+                      " reset: `git switch %s` there first; nothing was"
+                      " changed" % (batch["worktree"], checked_out or
+                                    "no branch", batch["branch"],
+                                    batch["branch"]))
+
+
 def batch_drop(arguments):
     """Rebuild the batch from the tree before its members, without those
     named, never by a revert, which would land on the target and undo the
@@ -2662,6 +2749,7 @@ def batch_drop(arguments):
                                                         name))
     if git("status", "--porcelain", cwd=worktree):
         raise Refused("the batch's worktree has uncommitted changes")
+    on_batch_branch(batch)
     original = git("rev-parse", "HEAD", cwd=worktree)
     after = (git("rev-list", "--reverse", "--first-parent", "--no-merges",
                  "%s..HEAD" % entry["before"], cwd=worktree) or "").split()
@@ -2700,7 +2788,10 @@ def batch_drop(arguments):
                     " as it was, and it joins a later batch" % name)
         journal(name, "dropped %s" % member["name"])
     entry["members"] = kept
-    entry["rebuilt"] = True
+    #  The head the rebuild replaces: its push takes GitHub's branch only
+    #  while that holds nothing this head did not (V6-06).
+    entry["rebuilt"] = entry.get("rebuilt") if isinstance(
+        entry.get("rebuilt"), str) else original
     save(batch)
     print("rebuilt %s from %s without %s" % (batch["branch"],
                                               entry["before"][:12],
@@ -2910,50 +3001,17 @@ def land_batch(state, commit):
             commit[:12], target_of(state), state["item"]))
 
 
-def shown_url(url):
-    """URL without any credentials it carries."""
-    return re.sub(r"//[^/@]*@", "//", url)
-
-
-def push_urls(worktree):
-    """(GitHub's URL, [every mirror's]): origin's fetch URL is GitHub's,
-    and its other push URLs, such as git.sr.ht's, are mirrors."""
-    fetch = git("remote", "get-url", "origin", cwd=worktree)
-    pushes = (git("remote", "get-url", "--push", "--all", "origin",
-                  cwd=worktree, check=False) or "").splitlines()
-    primary = fetch if fetch in pushes or not pushes else pushes[0]
-    return primary, [url for url in pushes if url != primary]
-
-
-def push_origin(item, worktree, refspec):
-    """Push REFSPEC to GitHub and judge the step by it alone; then to each
-    mirror, a refusal there reported as the mirror's, to retry.  A plain
-    `git push origin` pushes both and fails as a whole when only the
-    mirror refuses.  The mirrors that refused, as the commands that bring
-    them up to date."""
-    primary, mirrors = push_urls(worktree)
-    if not mirrors:
-        git("push", "-q", "origin", refspec, cwd=worktree)
-        return []
-    git("push", "-q", primary, refspec, cwd=worktree)
-    #  A push by URL moves no remote-tracking branch; the fetch does.
-    git("fetch", "-q", "origin", cwd=worktree)
-    behind = []
-    for mirror in mirrors:
-        result = subprocess.run(["git", "push", "-q", mirror, refspec],
-                                cwd=worktree, text=True,
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
-        if result.returncode != 0:
-            retry = "git push %s %s" % (shown_url(mirror), refspec)
-            why = (result.stderr.strip().splitlines() or ["no output"])[-1]
-            journal(item, "the mirror refused %s (%s); GitHub took it."
-                    " Retry: %s" % (refspec, why, retry))
-            print("note: GitHub took the push; the mirror %s refused it (%s)."
-                  " GitHub's is what counts; bring the mirror up to date"
-                  " later: %s" % (shown_url(mirror), why, retry))
-            behind.append(retry)
-    return behind
+def github_tip(worktree, branch):
+    """BRANCH's head on GitHub now, fetched where the clone lacks it, or
+    None where GitHub has no such branch: never the last fetch's record of
+    it, which a second writer's push leaves stale."""
+    listed = git("ls-remote", "origin", "refs/heads/" + branch, cwd=worktree)
+    if not listed:
+        return None
+    tip = listed.split()[0]
+    git("fetch", "-q", "origin", "+refs/heads/%s:refs/remotes/origin/%s"
+        % (branch, branch), cwd=worktree)
+    return tip
 
 
 def reserved_clashes(state, other):
@@ -3006,8 +3064,7 @@ def push(arguments):
     stale = citations_problem(worktree)
     if stale:
         raise Refused(stale)
-    pushed = git("rev-parse", "-q", "--verify", "origin/" + state["branch"],
-                 cwd=worktree, check=False)
+    pushed = github_tip(worktree, state["branch"])
     if pushed and git("merge-base", "--is-ancestor", pushed, "HEAD",
                       cwd=worktree, check=False) is None:
         #  A rebuilt batch: its old head is no base for what it changes.
@@ -3035,12 +3092,26 @@ def push(arguments):
     if warning:
         print(warning)
     #  A batch rebuilt without a dropped member replaces the branch's
-    #  merges; nothing else is pushed over a head it does not contain.
-    rebuilt = (state.get("batch") or {}).get("rebuilt") and pushed and git(
+    #  merges; nothing else is pushed over a head it does not contain, and
+    #  that only while GitHub's head is one the rebuild started from and
+    #  still the one just read (V6-06).
+    replaced = (state.get("batch") or {}).get("rebuilt")
+    rebuilt = replaced and pushed and git(
         "merge-base", "--is-ancestor", pushed, "HEAD", cwd=worktree,
         check=False) is None
-    push_origin(item, worktree, "%sHEAD:refs/heads/%s" % (
-        "+" if rebuilt else "", state["branch"]))
+    if rebuilt and isinstance(replaced, str) and git(
+            "merge-base", "--is-ancestor", pushed, replaced, cwd=worktree,
+            check=False) is None:
+        raise Refused("GitHub's %s is at %s, which the batch held at %s when"
+                      " it was rebuilt does not contain: someone pushed to it"
+                      " since. Take what it holds (`git merge %s`), then drop"
+                      " again; nothing was pushed" % (
+                          state["branch"], pushed[:12], replaced[:12],
+                          pushed[:12]))
+    leased = ["--force-with-lease=refs/heads/%s:%s" % (state["branch"], pushed)] \
+        if rebuilt else []
+    git("push", "-q", *leased, "origin", "HEAD:refs/heads/%s" % state["branch"],
+        cwd=worktree)
     if is_batch(state) and state["batch"].pop("rebuilt", None):
         save(state)
         if rebuilt:
@@ -3398,6 +3469,10 @@ def evidence(state, commit):
             problems.append("boards run %s on this tree has not finished:"
                             " `item.py gate %s` refreshes it"
                             % (going[-1]["run"], state["item"]))
+        #  The waiver reads the declarations alone, not the gate key: main's
+        #  own push compares the key and runs the boards when one was wrong,
+        #  so a wrong declaration costs a boards run after promotion, not
+        #  an untested tree (the review of 2026-12-10, V6-18).
         elif not timing_failed and not (passed_boards == [] and
                                         explanatory_since(
                                             worktree, state["base"], commit)):
@@ -3405,8 +3480,12 @@ def evidence(state, commit):
                             " a commit after which every commit says `%s`"
                             " and changes only what the gate key leaves out"
                             " or the measured baselines, as main's push"
-                            " reads it: `item.py boards %s`"
-                            % (EXPLANATORY, state["item"]))
+                            " reads it; nor, with no boards dispatch passed"
+                            " at all, does every commit since the base %s say"
+                            " `%s`, which leaves the boards to main's push,"
+                            " that compares the key itself: `item.py boards"
+                            " %s`" % (EXPLANATORY, state["base"][:12],
+                                      EXPLANATORY, state["item"]))
     return problems
 
 
@@ -3489,8 +3568,8 @@ def promote(arguments):
     if not taken:
         raise Refused(why)
     try:
-        behind = push_origin(item, worktree,
-                             "%s:refs/heads/%s" % (commit, target))
+        git("push", "-q", "origin", "%s:refs/heads/%s" % (commit, target),
+            cwd=worktree)
     except Refused:
         release(item, "the push to %s failed" % target, target)
         raise
@@ -3505,8 +3584,7 @@ def promote(arguments):
         #  A sibling may land once this one has: the window's gate on the
         #  landed commit runs the tree the candidate's gate passed.
         release(item, "landed on %s" % target, target)
-    journal(item, "promoted %s to %s%s" % (
-        commit[:12], target, "; the mirror is behind" if behind else ""))
+    journal(item, "promoted %s to %s" % (commit[:12], target))
     if accepted_timing:
         journal(item, "boards run %s taken with its accepted timing: %s" % (
             accepted_timing["run"], "; ".join(accepted_timing["pairs"])))

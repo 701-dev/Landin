@@ -10,7 +10,9 @@
 --  that is no group.  An IPv6 socket's interface reads back as the
 --  system's choice until set.  The program's status says which check
 --  failed: 2 the exchange, 3 the second leave, 4 the address that is no
---  group, 5 the IPv6 interface.  QEMU's user emulation refuses to read a
+--  group, 5 the IPv6 interface and an interface of the socket's other
+--  family, which an unspecified one is the system's choice and another
+--  refused.  QEMU's user emulation refuses to read a
 --  socket's interface, IP_MULTICAST_IF and IPV6_MULTICAST_IF, with
 --  ENOPROTOOPT, so on a cross lane under it the exchange goes through the
 --  system's interface and the program returns 5, or 2 where the host's
@@ -96,6 +98,25 @@ six: (host: blocking.host) -> (yes: bool) ! ... =
     chosen: net.address = try net.multicast_interface(host, socket)
     yes = chosen.family == net.ipv6 and net.is_unspecified(chosen)
           and net.zone_length(chosen) == 0
+    return when not yes
+    --  An unspecified address of either family is the system's choice on
+    --  a socket of either, and another of the other family is refused,
+    --  on every host alike (V5-27).
+    try net.set_multicast_interface(host, socket, net.unspecified(net.ipv4, 0))
+    yes = false
+    net.set_multicast_interface(host, socket, net.loopback(net.ipv4, 0))
+        else (problem)
+        yes = problem == net.address_unavailable
+    end
+    return when not yes
+    four: io.file = try net.open_datagram(host, net.unspecified(net.ipv4, 0))
+    defer net.close(host, four) else none
+    try net.set_multicast_interface(host, four, net.unspecified(net.ipv6, 0))
+    yes = false
+    net.set_multicast_interface(host, four, net.loopback(net.ipv6, 0))
+        else (problem)
+        yes = problem == net.address_unavailable
+    end
 end six
 
 public main: () -> (code: i32) =

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/ode's fixed-step Euler, midpoint, Heun, classical Runge–Kutta and 3/8 methods land on the end exactly, spend a stage's evaluation a step and show their orders 1, 2, 2, 4 and 4 within a quarter at f64 and f32
+summary: numeric/ode's fixed-step Euler, midpoint, Heun, classical Runge–Kutta and 3/8 methods land on the end exactly, spend a stage's evaluation a step and show their orders 1, 2, 2, 4 and 4 within a quarter at f64 and f32, and keep a constant solution exactly over a span whose span·(step + 1) leaves the range, the symplectic methods too
 program: main.ldn
 root: ../../../../..
 status: 42

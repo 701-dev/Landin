@@ -6,10 +6,13 @@ every checkout and are read by no lane that builds or runs the compiler:
 `README.md`, `ROADMAP.md`, `handoff.md` and `AGENTS.md`; nor are the
 derived guides DOCUMENTS names under `docs/`, the trees CONTENT_FREE_TREES
 names, `roadmap/` and the site's renderer `docs/site/`, or the boards'
-cycles baselines.  `check.py` and the `scripts/tests` modules read them,
-and those jobs always run.  So two trees that differ only in the CONTENT
-of those files, or in anything under those trees or patterns, give the
-compiler, target and determinism lanes the same inputs.
+cycles baselines; nor are the words of `spec.md`'s decision register and
+the decisions' text `citations.txt` copies of it, except those of the
+decisions HELD names, which count whole (D5980).  `check.py` and the
+`scripts/tests` modules read them, and those jobs always run.  So two
+trees that differ only in the CONTENT of those files, or in anything under
+those trees or patterns, or in the register's prose, give the compiler,
+target and determinism lanes the same inputs.
 
 That alone does not make an edit explanatory: a sentence in these files can
 change a target, language, scope or acceptance claim, and such a change
@@ -211,6 +214,24 @@ CONTENT_FREE_TREES = ("roadmap/", "docs/site/")
 #  (D1650).  A commit that records them alone reuses the software pass.
 CONTENT_FREE_PATTERNS = (
     re.compile(r"compiler/tests/measure/baselines/[^/]+\.cycles\.json"),)
+#  The decision register's prose (D5980): in spec.md, past REGISTER, each
+#  run of prose lines and the blank lines between them counts as one run,
+#  not by its words; every heading, table row, indented line and fenced
+#  block counts by its bytes, and everything before REGISTER does.  In
+#  citations.txt, which check.py copies from both documents, a decision's
+#  text, its sixth field, counts likewise, and every other field and row
+#  by its bytes.  HELD are the decisions a lane reads by number -- D255's
+#  table in the targets suite, D275 and D280 through `refine explain` in
+#  the test program and scripts/outside_user.py -- which count whole in
+#  both.  scripts/tests/test_gate_inputs.py names every reader that finds
+#  a decision by number, so a new one is a decision.  A file not in the
+#  expected shape counts whole.
+SPEC = "spec.md"
+CITATIONS = "citations.txt"
+REGISTER = "## THE DECISIONS THIS DOCUMENT TOOK"
+HELD = frozenset({255, 275, 280})
+DECISION_HEADING = re.compile(r"### D(\d+) ")
+PROSE_MARK = "\0prose\0"
 
 #  The jobs whose evidence is physical: never reused, run by the event's
 #  scope alone.  scripts/tests/test_gate_inputs.py holds gate.yml to these:
@@ -281,6 +302,10 @@ LEGS_TITLE = "board legs"
 #  figure no baseline records (D2854), and the baselines a recording
 #  commit may change.
 MOVES_TITLE = "unrecorded figures"
+#  The aggregate verdict's problems, one annotation on the `gate` job,
+#  which `gate_watch.failure_kind` and `item.py`'s accepted timing read so
+#  that a failure is called timing alone only when the verdict says so.
+VERDICT_TITLE = "gate verdict"
 MOVES = "moves.json"
 MEASURED_BASELINES = re.compile(
     r"compiler/tests/measure/baselines/([^/]+)\.(size|instructions)\.json")
@@ -311,11 +336,92 @@ def release_free(text):
     return text
 
 
+def structural(line):
+    """Whether LINE of the register counts by its bytes: a heading, a
+    table row, an indented line or a fence."""
+    return line.startswith(("#", "|", " ", "\t", "```", "~~~"))
+
+
+def register_free(text):
+    """TEXT, spec.md, with each run of the register's prose a mark, or
+    None unless REGISTER heads exactly one line (D5980)."""
+    lines = text.split("\n")
+    starts = [index for index, line in enumerate(lines) if line == REGISTER]
+    if len(starts) != 1:
+        return None
+    out, fenced, held, run = lines[:starts[0] + 1], False, False, []
+    for line in lines[starts[0] + 1:]:
+        if line.startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and line.startswith(("## ", "### ")):
+            found = DECISION_HEADING.match(line)
+            held = bool(found) and int(found.group(1)) in HELD
+        if not (fenced or held or structural(line)):
+            #  Prose, or a blank line: a run of them that holds any prose
+            #  is one mark, and one of blank lines alone stays as it is.
+            run.append(line)
+            continue
+        out.extend([PROSE_MARK] if any(each.strip() for each in run) else run)
+        run = []
+        out.append(line)
+    if fenced:
+        return None
+    out.extend([PROSE_MARK] if any(each.strip() for each in run) else run)
+    return "\n".join(out)
+
+
+def citations_free(text):
+    """TEXT, citations.txt, with every decision's text blanked but HELD's,
+    or None unless every row past the two head lines has six fields."""
+    lines = text.split("\n")
+    if len(lines) < 2 or not lines[0].startswith("landin-citations "):
+        return None
+    out = lines[:2]
+    for line in lines[2:]:
+        if not line:
+            out.append(line)
+            continue
+        fields = line.split("\t")
+        if len(fields) != 6 or fields[0] not in ("C", "D") \
+                or not fields[1].isdigit():
+            return None
+        if fields[0] == "D" and int(fields[1]) not in HELD:
+            fields[5] = PROSE_MARK
+        out.append("\t".join(fields))
+    return "\n".join(out)
+
+
+PROSE_FREE = {SPEC: register_free, CITATIONS: citations_free}
+
+
+def blob_text(name, cwd=None):
+    return subprocess.run(["git", "cat-file", "blob", name.decode()],
+                          cwd=cwd, check=True,
+                          stdout=subprocess.PIPE).stdout.decode(
+                              "utf-8", "surrogateescape")
+
+
+def same_prose(path, older, newer, cwd=None):
+    """Whether PATH, one PROSE_FREE names, differs between the trees or
+    commits OLDER and NEWER only where its prose does (D5980)."""
+    texts = []
+    for rev in (older, newer):
+        found = subprocess.run(["git", "rev-parse", "--verify", "-q",
+                                "%s:%s" % (rev, path)], cwd=cwd, text=True,
+                               stdout=subprocess.PIPE)
+        if found.returncode != 0:
+            return False
+        texts.append(PROSE_FREE[path](blob_text(found.stdout.strip().encode(), cwd)))
+    return texts[0] is not None and texts[0] == texts[1]
+
+
 def key(rev="HEAD", cwd=None, content_free=CONTENT_FREE, measured=False,
         release=False):
     """REV's key.  MEASURED leaves out the size and instruction baselines
     too, the files a recording commit changes (D2854); RELEASE leaves out
-    the values a flake-hash commit moves in flake.nix (D4339)."""
+    the values a flake-hash commit moves in flake.nix (D4339).  With
+    CONTENT_FREE, the decision register's prose counts as PROSE_FREE
+    gives it (D5980)."""
     digest = hashlib.sha256()
     for mode, kind, name, path in entries(rev, cwd):
         decoded = path.decode("utf-8", "surrogateescape")
@@ -327,11 +433,13 @@ def key(rev="HEAD", cwd=None, content_free=CONTENT_FREE, measured=False,
             continue
         if decoded in content_free:
             name = b"-"
+        elif content_free and decoded in PROSE_FREE and kind == b"blob":
+            free = PROSE_FREE[decoded](blob_text(name, cwd))
+            if free is not None:
+                name = b"prose:" + hashlib.sha256(
+                    free.encode("utf-8", "surrogateescape")).hexdigest().encode()
         elif release and decoded == FLAKE and kind == b"blob":
-            text = subprocess.run(["git", "cat-file", "blob", name.decode()],
-                                  cwd=cwd, check=True,
-                                  stdout=subprocess.PIPE).stdout
-            blank = release_free(text.decode("utf-8", "surrogateescape"))
+            blank = release_free(blob_text(name, cwd))
             if blank is not None:
                 name = b"release:" + hashlib.sha256(
                     blank.encode("utf-8", "surrogateescape")).hexdigest().encode()
@@ -635,11 +743,13 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
 
     A run that reported figures no baseline records (MOVES_OF), or whose
     tree differs in the size and instruction baselines too, is reused only
-    by a commit that records its figures: RECORDING(run, base) answers
-    (same, recorded, why), whether the trees differ in nothing else and
-    whether this tree's baselines hold the run's figures, read from its
-    artifacts (D2854).  Main's push of a tree whose newest such run's
-    figures it does not record raises Unrecorded.
+    by a commit that records its figures: RECORDING(run, base, moves)
+    answers (same, recorded, why), whether the trees differ in nothing else
+    and whether this tree's baselines hold the run's figures, read from its
+    artifacts (D2854), RECORDED None when those artifacts do not hold every
+    figure MOVES reports.  Main's push of a tree whose newest such run's
+    figures it does not record raises Unrecorded.  A run whose report of
+    its moves could not be read is no pass to reuse.
     """
     tips, why = tips_of(event_name, event, checked_out)
     if tips is None:
@@ -655,8 +765,14 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
         base = run["head_sha"]
         moves = moves_of(run, listing)
         records = ""
+        if "unreadable" in moves:
+            #  What it moved is not known, so no tree can be shown to
+            #  record it: every lane runs (V6-17).
+            reasons.append("%s: its record of the figures no baseline records"
+                           " could not be read" % base[:12])
+            continue
         if key_of(base) != here or moves:
-            same, recorded, why = recording(run, base) if recording else (
+            same, recorded, why = recording(run, base, moves) if recording else (
                 False, False, "")
             if not same:
                 reasons.append("%s: more than the explanatory files differ"
@@ -669,6 +785,10 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
                                                  recognised=records_only(api))]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
+                continue
+            if recorded is None:
+                #  The figures are not the run's to record: no commit can.
+                reasons.append("%s: %s" % (base[:12], why))
                 continue
             if not recorded:
                 if moves and main_push(event_name, event):
@@ -1872,15 +1992,38 @@ def run_figures(run_id, patterns=("measure-size-*", "measure-instructions-*")):
     return figures, moved
 
 
-def recording(run, base):
+def unheld_moves(moves, figures, moved):
+    """Each size or instruction figure MOVES, {class: {target: count}} from
+    the run's annotation, reports that FIGURES and MOVED, read from the
+    run's artifacts, do not hold, as a line; [] when they hold all."""
+    measured = {(kind, target) for kind, found in figures
+                for target in found.get("targets", {})}
+    held = {}
+    for kind, names in moved.items():
+        for name in names:
+            target = name.split(" ", 1)[0]
+            held[kind, target] = held.get((kind, target), 0) + 1
+    return ["%d %s on %s" % (count, kind, target)
+            for kind, targets in sorted(moves.items()) if kind in ("size", "instructions")
+            for target, count in sorted(targets.items())
+            if (kind, target) not in measured or held.get((kind, target), 0) < count]
+
+
+def recording(run, base, moves=None):
     """(same, recorded, why) for `decide`: whether HEAD differs from BASE
     only where an explanatory edit or a recording may, and whether its
-    baselines record the figures RUN's artifacts hold."""
+    baselines record the figures RUN's artifacts hold; RECORDED None when
+    those artifacts do not hold every figure MOVES, the run's annotation,
+    reports, as when a job the run kept measured them in another run."""
     if fetched_key(base, measured=True) != fetched_key("HEAD", measured=True):
         return False, False, "more than the explanatory files and the baselines differ"
     changed = subprocess.run(["git", "diff", "--name-only", "-z", base, "HEAD"],
                              check=True, capture_output=True, text=True).stdout
     figures, moved = run_figures(run["id"])
+    unheld = unheld_moves(moves or {}, figures, moved)
+    if unheld:
+        return True, None, ("its artifacts do not hold figures its annotation reports"
+                            " no baseline records (%s)" % ", ".join(unheld))
     recorded, why = figures_record(git_read, base, figures, moved,
                                    [path for path in changed.split("\0") if path])
     return True, recorded, why
@@ -2434,6 +2577,16 @@ def git_lines(*arguments):
                           text=True).stdout.splitlines()
 
 
+def changed_paths(rev, cwd=None):
+    """The paths HEAD changed since REV, each as the tree names it.  `-z`,
+    because `--name-only` otherwise quotes a path with a byte core.quotePath
+    escapes, and a quoted path matches no lane's inputs (V6-14)."""
+    listed = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", rev,
+                             "HEAD"], check=True, stdout=subprocess.PIPE, cwd=cwd).stdout
+    return [path for path in listed.decode("utf-8", "surrogateescape").split("\0")
+            if path]
+
+
 def command_keep(workflow):
     """`inputs`' keep step: print kept= and kept-from=, write the summary
     and a `kept jobs` annotation; any doubt keeps nothing."""
@@ -2460,7 +2613,7 @@ def command_keep(workflow):
                 datetime.now(timezone.utc))
             kept, why = plan_keep(
                 table_units, candidates,
-                lambda rev: git_lines("diff", "--name-only", "--no-renames", rev, "HEAD"),
+                changed_paths,
                 lambda run, listing: reported_moves(github, listing))
             summary, minutes = keep_summary(kept, why, table_units, candidates)
             print("::notice title=%s::%s" % (KEPT_TITLE, json.dumps(
@@ -2703,6 +2856,8 @@ def main(argv):
                 print("board-%s: %s" % (port, label))
             for problem in problems:
                 print("gate_inputs: " + problem, file=sys.stderr)
+            print("::notice title=%s::%s" % (VERDICT_TITLE, json.dumps(
+                problems, separators=(",", ":")).replace("%", "%25")))
             if os.environ.get("GITHUB_STEP_SUMMARY"):
                 shown = expected or inputs_scope(needs)
                 with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:

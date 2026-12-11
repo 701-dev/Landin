@@ -8,7 +8,8 @@
 --  preconditioners are applied and compared with what they are, the
 --  failures each meets are met, and the solvers' reports are checked
 --  where they converge at once, run out of iterations, break down and
---  are given a zero right-hand side.  The program exits 42 when every
+--  are given a zero right-hand side, or one near either end of the
+--  range.  The program exits 42 when every
 --  check holds, and otherwise with the number of the first that does
 --  not.
 import numeric/dense
@@ -260,8 +261,43 @@ reports: () -> (code: i32) =
     dense.fill(x, 0.0)
     broken := sparse.solve_conjugate_gradients(x, a, b, p, 1.0e-12, 10, scratch[0..<13])
     return when broken.outcome <> sparse.broke_down
+    --  A right-hand side near either end of the range, whose residual's
+    --  square underflows or overflows: each solver scales the system by
+    --  a power of 2 and solves it, where BiCGSTAB never returned before
+    --  the review of 2026-12-10 and conjugate gradients broke down.
+    values[1] = 2.0
+    tiny := scaled(a, 1.0e-170)
+    code = 46 + tiny
+    return when tiny <> 0
+    huge := scaled(a, 1.0e170)
+    code = 49 + huge
+    return when huge <> 0
     code = 0
 end reports
+
+--  diag(1, 2, 4)·x = size·(1, 2, 4) by each solver from 0: 1, 2 or 3 for
+--  the first that does not converge to size·(1, 1, 1), or 0.
+scaled: (a: sparse.matrix(f64), size: f64) -> (failed: i32) =
+    mut x_values: [3]f64 = zeroed
+    mut b_values: [3]f64 = [size, 2.0 * size, 4.0 * size]
+    mut scratch: [80]f64 = zeroed
+    p := sparse.no_preconditioner(a)
+    x := dense.vector_over(x_values[0..<3])
+    b := dense.vector_over(b_values[0..<3])
+    failed = 1
+    done := sparse.solve_conjugate_gradients(x, a, b, p, 1.0e-12, 10, scratch[0..<13])
+    return when done.outcome <> sparse.converged or done.iterations <> 3
+      or not near(x, size, size, size)
+    failed = 2
+    dense.fill(x, 0.0)
+    again := sparse.solve_bicgstab(x, a, b, p, 1.0e-12, 10, scratch[0..<18])
+    return when again.outcome <> sparse.converged or not near(x, size, size, size)
+    failed = 3
+    dense.fill(x, 0.0)
+    whole := sparse.solve_gmres(x, a, b, p, 3, 1.0e-12, 10, scratch[0..<sparse.gmres_scratch(3, 3)])
+    return when whole.outcome <> sparse.converged or not near(x, size, size, size)
+    failed = 0
+end scaled
 
 public main: () -> (code: i32) =
     code = 1
