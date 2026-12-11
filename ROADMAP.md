@@ -11643,7 +11643,7 @@ and `core/args` is what a program with a command line reaches for first.
 back is `core/io/fake`'s memory network, the one-way dependency D348
 chose. The maintainer answered the four questions with option 1 each:
 the test doubles stay (Q-910), `core/line` stays (Q-911), and `core/diag`
-stays, SR-3200 holding the coming logging library to it (Q-912). The read
+stays, `SR-3200` holding the coming logging library to it (Q-912). The read
 found the gate's condition that no `core` module imports every other
 held by no check, and one cycle, `core/text` with `core/big/limbs`;
 Q-913's answer adds R24.70 for both. No module leaves `core/*` beyond
@@ -11783,7 +11783,9 @@ waits for its activation.
   makefile was discussed when this roadmap was written and left out of it.
 - **Broader standard library:** library facilities beyond what the prototypes
   needed. The maintainer chose on 2026-11-27 what the next roadmap's library
-  takes first: dates, calendars and time zones over `core/time`; logging;
+  takes first: dates, calendars and time zones over `core/time`; logging,
+  whose log is written over `core/diag`'s `diag.log`, which stays in
+  `core` (Q-912), or whose decision records why the two concepts stay apart;
   base64, hex, UUIDs and URLs with their percent encoding; and
   cryptographic hashes, cryptography and TLS bound from an existing
   library, since Landin writes no cryptography of its own. Serialization
