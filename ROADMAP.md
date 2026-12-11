@@ -8982,7 +8982,7 @@ runs.
 
 ### R22.81 — What the review of 2026-12-10 found in the backends and the checker
 
-Status: planned
+Status: active
 Depends on: none
 
 A defect review of `main` from `715a45e19` to `53d2bb281`, made on
