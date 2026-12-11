@@ -10838,7 +10838,7 @@ workload over its own.
 
 ### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Three costs of the linear-algebra part, each prototype keeping every
@@ -10874,6 +10874,46 @@ and `dense-lu-solve-f32` and `-f64` lower than their baselines, results
 bit for bit; every firmware image these modules reach within its limit and
 no larger than at the start, or the path hosted only by `fixed if`; no
 other workload over its own.
+
+Done: the three costs, each result the same to the bit (D5840-D5842).
+Timed by `library_costs.py` on a rented CCX33's EPYC Milan core at
+`x86-64-v3` and on the Cortex-X925, the start against the end alternated
+twice on one machine each, the runs kept under `library-runs/2026-12-11-*`
+as `linear-*`; multiples of the reference below are x86-64 then arm64,
+each the mean of the two rounds. `geometry-rotate-f32` 18.25, 11.62 to
+5.85, 3.41 times a plain C loop, `geometry-multiply4-f64` 5.33, 3.29 to
+3.44, 2.31 and `-f32` 2.67, 5.75 to 1.41, 2.72, written by element;
+`geometry-inverse4-f64` 2.10, 2.25 to 1.65, 1.63 and `-f32` 1.75, 1.74 to
+1.43, 1.48, each cofactor stored where `transpose4` put it and `minors`
+kept a call: written out as the prototype had them, the minors took 29%
+off `inverse4-f64`'s time on x86-64 and added 31% on arm64, where the
+backend spilled every one (D5840). `sparse-cg-f64` 2.91, 3.04 to 2.74,
+2.92 and `sparse-multiply-vector-f64` 1.97, 1.96 to 1.75, 1.86, and
+`sparse-gmres-f64` 0.966 and 0.982 of its start's time, a contiguous `x`
+taken by a loop of its own (D5841). `dense-lu-solve-f32` 4.11, 3.78 to
+3.87, 3.60 and `-f64` 2.97, 3.75 to 2.82, 3.68, a lower triangle stored
+by columns solved down its columns (D5842). Every new form is hosted
+only, by `fixed if` on the system: each grew the firmware images it
+reached, by 318 to 3,700 bytes. Firmware keeps the start's routines on
+the start's lines, since an image holds each check's line as an
+immediate: with the hosted form beside it, `runtime/sparse-matrices` had
+grown 1 to 5 bytes on Xtensa. Built from the start's library and the
+end's, 38 fixtures that reach the three modules are the same to the byte
+on Cortex-M0, its M7 level, RV32 and Xtensa at `none`, `size` and
+`speed`. The whole of every part was timed once a tree on each machine,
+the end's first form against the start: the median operation took 1.000
+of its start's time on both. Those past 1.03 were timed again with the
+operations above: `ode-rodas-f64`, which runs 2.1% fewer instructions,
+1.003 and 1.006 of its start's time, `optimize-bfgs-f64` 0.988 and 1.000,
+and `filter-cascade-f64`, `regex-level` and `zone-allocate`, whose code
+did not change, within their start's own spread between its two rounds.
+The `all 1` results of the `linalg`, `methods` and `data` workloads are
+the start's. The 143 runtime fixtures whose imports reach the three
+modules passed on x86-64; `dev-test.sh --base` selected none of them,
+which `SR-2990` records. The absolute arm64 times in the kept runs were
+taken beside a neighbour's run, three lock files then in use on that
+machine, so the start-to-end ratios are the evidence. The ranked list
+`library-costs.md` is left to the next whole run.
 
 ### R22.105 — The methods part's loops
 
