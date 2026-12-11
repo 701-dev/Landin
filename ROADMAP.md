@@ -10396,7 +10396,7 @@ workload over its own.
 
 ### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Three costs of the linear-algebra part, each prototype keeping every
