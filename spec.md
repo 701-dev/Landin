@@ -54528,6 +54528,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/fourier-vector-passes`, which holds the bits of `forward` and `inverse` at every length from 1 to 72 and at 96 to 4096, and of `forward_real` and `inverse_real` at 1 to 40, 64, 256 and 1024, at both widths and of drawn data and signed zeros, to one record made by the scalar passes before this change, at `x86-64-v3` and the baseline, on every hosted target, and with `library_kernels` false (`fixture execution/the library's kernels can be switched off`); and `runtime/fourier-complex-f64` and `-f32`, `fourier-real-*`, `fourier-cosine-*` and `fourier-convolution` against their direct transforms.
 
+### D5860 — `prepare` computes the first eighth of a table whose length is a multiple of 8 and takes the rest by the symmetries `turn` folds with, and the real transform's post-pass works on parts
+
+**From** the library's measured costs: `fourier-prepare-f64` was 9.43 times FFTW's plan on x86-64 and 9.11 on arm64, its 65,536 table entries each an 11-step series with 22 divisions, though `turn` folds every angle exactly into the first octant, so only 8,193 differ; and `fourier-real-f64` was 2.32 and 3.82 times FFTW's, its post-pass forming every `complex.number` temporary on the stack, about 228 instructions an output for ten operations.
+
+**Chosen:** when the length `prepare` tabulates is a multiple of 8, it computes `turn` for the first eighth of the circle and its end, k up to n/8, and fills the rest by the symmetries `turn` folds with: from pi/4 to pi/2 the parts exchanged and negated, to 3pi/4 exchanged with the cosine negated, to pi the cosine negated, and past pi the conjugates. Each entry is then a rounded part of the first eighth or its negation, which commute with rounding, so every entry is the one `turn` gives, signed zeros included. Other lengths, and Bluestein's chirp, keep a `turn` for every entry. `forward_real`'s post-pass computes on the parts of each value in the order `plus(even, times(odd, turn))` takes them, and the packing loop writes the parts one by one, so no complex temporary goes through memory, and at `f32` no 8-byte load waits on two 4-byte stores.
+
+**The alternatives:** multiplying by reciprocals in the series rather than dividing, which removes most of what is left but changes bits; a per-entry folding routine in place of the fills, which took 14.3 million instructions against 7.2 million, its checked multiplications and float exchanges under `if` going through memory; and the copy fixed in the backend, every small struct copied in moves no wider than its alignment, which would serve the real post-pass without the rewrite but is the backend's to decide. `inverse_real` has the same shape and was left as it was.
+
+**Pinned by** `runtime/fourier-vector-passes`, whose record of `forward` and `inverse` at every length to 72 and from 96 to 4096 and of `forward_real` and `inverse_real` made before this change still holds; `runtime/fourier-complex-*`, `fourier-real-*`, `fourier-cosine-*` and `fourier-convolution` against their direct transforms; and, while the item was made, every table entry compared with `turn`'s for every length from 1 to 600 and from 1,200 to 38,400, at both widths and at `speed` and `none`.
+
 ### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
 
 **The tour said** nothing.
@@ -54688,6 +54698,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** the routines' requirements, read in review; each would need a trapping fixture of its own.
 
+### D5861 — The FIR's taps run over the input and then the state, and the cascade runs two sections a pass over the block
+
+**From** the library's measured costs: `filter-fir-f64` at 1.81 and `filter-cascade-f64` at 1.78 times the C loop on x86-64. The FIR chose its sample under `if` on every tap, 16.4 instructions a tap against C's 3.8; the cascade copied each section's record and read and wrote its state through memory every sample.
+
+**Chosen:** each output of `filter.fir` sums the taps over the block's input, k up to n, and then those over the kept state, in the order of k as before, with the indices checked once by the call's requirements. `filter.cascade` runs two sections at a time over the whole block, their coefficients and state in locals, the second section taking each value the first makes, then the next two over the block's output; with an odd count the last runs alone. A section's values depend only on its own state and on what the section before it makes, so every value is the one a sample at a time through every section gives, and the two sections' recurrences overlap where one section a pass waits on its own. On firmware the two-section loop adds about 1 KiB to `library-shared-filter` at `size` and `speed` and 3 KiB at `none`.
+
+**The alternatives:** one section a pass, which retired fewer instructions than the old loop but was bound by its recurrence's latency; the two-section form only on hosted targets under `fixed if`, which keeps the firmware images as they were, at 9.5 to 12.6 KiB of 32; and more sections a pass, whose state no longer stays in registers.
+
+**Pinned by** `runtime/filter-run`, `runtime/filter-butterworth` and `runtime/library-shared-filter` against SciPy's values.
+
 ### D3756 — Optimization is one module, `core/optimize`, by what it solves rather than by method
 
 **The tour said** nothing; the roadmap asks for minimizers, least squares, systems of equations and linear programs. D3676 split the functions of one variable into three modules by what each works on, and the maintainer's question that chose them has optimization a module of its own beside them by default.
@@ -54737,6 +54757,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** the two-loop recursion without bounds beside a bounded method, a second routine for the case one already covers; Morales and Nocedal's 2011 projection of the subspace step, which changes the iterates the 1995 paper describes for a gain on some problems; and the Cholesky factorizations of the 2m by 2m matrices the authors' code uses, which need `M`'s structure kept by hand where LU takes it as it comes.
 
 **Pinned by** `runtime/optimize-bounds` and `runtime/optimize-quasi-newton`.
+
+### D5863 — BFGS takes its three rank-one updates of the inverse Hessian in one pass
+
+**From** the library's measured costs: `optimize-bfgs-f64` at 5.56 times GSL's on x86-64 and 8.84 on arm64, 42 per cent of it in three `dense.add_outer` passes over the n by n inverse Hessian each step. Most of the multiple is the method: GSL's `vector_bfgs2` keeps no dense inverse, and D3760 keeps one.
+
+**Chosen:** the update `H − rho·(H·y·sᵀ + s·(H·y)ᵀ) + (rho²·yᵀ·H·y + rho)·s·sᵀ` is one pass over `H`, each element adding the three products in the order the three calls added them and with the same factors, so every bit is theirs. A factor of zero, which `add_outer` skips, or a matrix with gaps between its rows takes the three calls as before.
+
+**The alternatives:** forming the next direction `-H·g` in the same pass, which took more instructions than the separate product; and a memoryless or limited-memory method in place of BFGS, which `optimize.limited_memory_bfgs` already is and D3760 keeps apart.
+
+**Pinned by** `runtime/optimize-quasi-newton`, `runtime/optimize-narrow` and `runtime/library-shared-optimize`.
 
 ### D3761 — Conjugate gradients take Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta, and restart every `n` steps but Hager–Zhang's
 
@@ -54939,6 +54969,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
 
+### D5865 — A normal family of unit deviation standardizes without dividing
+
+**From** the library's measured costs: `distribution-normal-below-f64` at 6.37 times GSL's on x86-64 and 7.63 on arm64; the standardization's division and Dekker product are a tenth of it, and by a deviation of 1 they give back the pair they were given.
+
+**Chosen:** with `deviation == 1`, the standardization `(x − mean)/deviation` gives the difference's pair as `continuous_ratio` would, a negative zero low part made positive and no low part outside the range it carries one in, without dividing or multiplying.
+
+**The alternatives:** the correction's third exponential taken from `erfc`'s own, which would remove most of a sixth of the operation but can move the last bit and the stated 1.77 ulp.
+
+**Pinned by** `runtime/distribution-continuous-symmetric` and `runtime/library-shared-distribution`; while the item was made, the normal's functions, the quantile, the log-normal and the gamma were hashed over 400,000 inputs, unit deviation and others, signed zeros, subnormals and extremes, against the library before it, at `speed` and `none`: identical.
+
 ### D4141 — Student's t quantile starts from a closed form and finishes with Halley's steps
 
 **The tour said** nothing; the library's measured costs (D4059) put the quantile at 151 times GSL's `gsl_cdf_tdist_Pinv` on x86-64 (100 on arm64), about 120 µs against 1 µs, the cost of the incomplete beta function's inverse (D3841).
@@ -55129,6 +55169,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/learn-kmeans`.
 
+### D5862 — k-means checks its matrices at the call and walks a distance's elements by their steps
+
+**From** the library's measured costs: `learn-kmeans-f64` at 8.04 times the C loop on x86-64 and 3.76 on arm64, 86 per cent of it in the distance, which reloaded the matrices' fields, multiplied each feature by its column step with an overflow check and checked both indices, 22 instructions a feature.
+
+**Chosen:** the distance takes the values and steps into locals and steps both rows' indices by addition, unchecked; `kmeans`, `nearest_centres` and `kmeans_plus_plus` require at the call that the last element of `data`, and of `centres` where it reads them, lies within its matrix's values, as `numeric/dense` requires of its operands. A matrix whose steps reach past its values now stops the program at the call rather than at the first index outside them, and the routines' comments say so.
+
+**The alternatives:** the checks left on every index, which keeps the old place of stopping for a malformed matrix at a third of the operation's cost; and the remaining cost, a per-centre copy of a slice's view and a four-trip loop left a loop, which are the compiler's.
+
+**Pinned by** `runtime/learn-kmeans` and `runtime/library-shared-learn`, whose labels, centres and inertias are unchanged.
+
 ### D3942 — Principal components are the SVD of a centred copy, each component signed by its largest element
 
 **The tour said** nothing; the roadmap asks for principal component analysis.
@@ -55278,6 +55328,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** unknowns only at the nodes not held, which renumbers every field the caller holds; a held row `phi = value` left coupled to its neighbours, which makes the matrix unsymmetric and conjugate gradients unusable; and the conservative `div(u·phi)` on the grid, which equals `u·grad phi` for the divergence-free flows the grid's velocity is meant for and needs face velocities a node's velocity does not give.
 
 **Pinned by** `runtime/pde-grid` and `runtime/library-shared-pde`.
+
+### D5864 — The grid's diffusion counts each node's place along its axes as the nodes go by
+
+**From** the library's measured costs: `pde-grid-diffusion-f64` at 3.95 times the C loop on x86-64 and 3.66 on arm64. Each node found its place along each axis by a 64-bit division and remainder, again for every other axis when it formed a width.
+
+**Chosen:** `add_grid_diffusion` computes the axes' strides once a call and keeps the node's place on each axis as a counter that the walk over the nodes advances, first axis fastest; the widths and areas are formed from those places as `width` and `across` form them, in the same order, so every coefficient is the one before.
+
+**The alternatives:** the division kept and its quotient shared between axes, which still divides once a node; and a loop for each dimension count, three copies of the assembly.
+
+**Pinned by** `runtime/pde-grid`, `runtime/example-heat-and-transport` and `runtime/library-shared-pde`.
 
 ### D3918 — A mesh is OpenFOAM's points, faces, owners and neighbours, its geometry computed as OpenFOAM's primitiveMesh computes it, in two dimensions with faces of two points
 
