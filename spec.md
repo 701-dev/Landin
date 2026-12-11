@@ -48748,6 +48748,8 @@ them.
 
 ### D387 — `core/sort` takes a comparison with a context
 
+**Partly superseded by D5880.** Its comparison with a context stands. Its algorithm does not: `sort` and `sort_by` are introsort on every target but freestanding, which keeps the heapsort this decision named; what it says of heapsort is history there.
+
 **The tour said** at [1290] that a generic function takes a type as an
 ordinary parameter and at [0870] and [1000] that a function is a value of
 an ordinary function type. D270 and D273 made `core/sort` order items by
@@ -48777,6 +48779,16 @@ through a function value.
 
 **Pinned by** `runtime/core-sort-context` on every target, Cortex-M0 among
 them, and `negative/core-sort-context-mismatch`.
+
+### D5880 — `core/sort` sorts by introsort, and firmware keeps heapsort
+
+**The tour said** nothing of how the library sorts; D387 made `sort_by` the same heapsort as `sort`. Heapsort was 1.86 and 1.75 times C++'s `std::sort` on `sort-f64` and `sort-u64` on x86-64 and 2.86 and 1.99 on arm64, `sift_down` 96% of it: every step of the heap's descent reads two children far apart in the view.
+
+**Chosen:** on every target but freestanding, `sort` and `sort_by` are introsort, as `std::sort` is. A view of more than sixteen items is partitioned about the median of its second, middle and last items; the smaller part is sorted by a recursive call and the larger by the loop, so the call depth stays below the bits of the length. After twice the base-2 logarithm of the length in partitions the range is heapsorted, so the worst case is still O(n log n) comparisons, and a range of sixteen items or fewer is sorted by insertion. Nothing is allocated, and the storage beyond the view is the frames of that bounded recursion. `sort` partitions by Lomuto's scheme without a branch on the comparison: each item is swapped to the end of the items below the pivot, and that end moves past it by a conditional move when it is below, so a random order mispredicts no branch; when nothing is below the pivot, the items equal to it are gathered after it in one more pass and skipped, so many equal items cost a pass and not a partition each. `sort_by` partitions by Hoare's two scans, which swap only the items on the wrong side: its comparison is a call through a function value whose own branches mispredict either way, and on `sort-by-record` the branchless scheme's swap of every item took 95.6 million cycles a rep on x86-64 against Hoare's 80.6. Equal items may come out in another order than heapsort's, which neither promised to keep. Freestanding targets keep D387's heapsort by `fixed if`: introsort added 1.5 to 5.1 KB to a firmware image that sorts when it was first measured, and no firmware workload asks for its speed.
+
+**The alternatives:** Hoare's partition for `sort` as well, which took 50.7% fewer instructions on `sort-f64` than heapsort but mispredicted ten times as many branches, 693,000 a rep, and was 1.15 times heapsort's time on the EPYC Milan where the comparison of two floats is dearer than of two integers; pattern-defeating quicksort, which adds the detection of sorted runs and a block partition, more code for orders no recorded workload has; a merge sort, stable but needing storage the caller supplies (D387); and introsort on firmware too, whose size is a tenth of a Cortex-M0 image of a small consumer.
+
+**Pinned by** `runtime/core-sort-introsort`, which sorts every length to eighty and four hundred items in eight arrangements by `sort` and `sort_by` and answers McIlroy's adversary through each, which only the turn to heapsort keeps within twice heapsort's bound; `runtime/core-sort-context` and `runtime/library-shared-sort`, which run on Cortex-M0 through heapsort; and `sort-f64`, `sort-u64` and `sort-by-record` in `compiler/tests/measure/library-costs.md`.
 
 ### D388 — A library failure atom has words for a person
 
@@ -55423,6 +55435,8 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 ### D3034 — `core/bits` counts and moves bits at each unsigned width, written once from shifts
 
+**Partly superseded by D5881.** Its routines and their answers stand. `ones` on a `u64` where the word is 64 bits counts the word at once rather than its two halves.
+
 **The tour said** nothing about counting or moving bits, and `core/big` and `core/random` each kept a private copy of what they needed: a limb's leading and trailing zeros, a rotation and a little-endian read. The roadmap asks for Go's `math/bits` and Rust's integer methods at each unsigned width.
 
 **Chosen:** `core/bits` declares the concept `bits.unsigned`, which `u8`, `u16`, `u32` and `u64` meet, and the routines over it, as `core/math` does over `math.floating`: `ones`, `leading_zeros`, `trailing_zeros`, `bit_length`, `rotate_left`, `rotate_right`, `reverse_bytes`, `reverse_bits`, `multiply_wide`, `add_carry` and `subtract_borrow`. A count is a `u32`, as Rust's are; a rotation takes any count, modulo the width; a carry or a borrow is a `bool` in and out. Each is written in Landin from shifts, masks and additions: the narrow widths widen to the `u32` routine and a `u64` works on its two halves, so a 32-bit target does it in its own registers and every target gives the same answer. Selecting `popcnt`, `lzcnt` or `rbit` for them stays the optimization lane's. `bit_length`, not Go's `Len`, because `length` is how many items a value holds (D2031).
@@ -55430,6 +55444,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** one routine per width, `ones_u32` and the like, which is four names for each idea (D1953); and the instructions in assembly per target, which Cortex-M0 and RV32 lack and which is R16's to choose.
 
 **Pinned by** `runtime/bits-every-u8`, which checks every input of each one-operand routine at every rotation count to twice the width, and every pair of operands, against references written bit by bit in the program; `runtime/bits-every-u16`, which checks every input of each one-operand routine against byte tables the program builds bit by bit and against arithmetic, with three rotation counts each so that every count meets almost two thousand inputs, and `runtime/bits-every-u16-pairs` and `runtime/bits-every-u16-pairs-high`, each half of the inputs against three second operands that meet every carry and borrow at its edge, each with an alternating carry in, split so that each fits the twenty seconds an emulator gives a firmware run; `runtime/bits-oracle`, whose digests of 2048 drawn cases a width at `u32` and `u64` `scripts/bits_oracle.py` computes with Python's integers; each runs on every target, the firmware lanes included; and `runtime/library-shared-bits`.
+
+### D5881 — `ones` counts a `u64` in one 64-bit count where the word is 64 bits
+
+**The tour said** nothing; D3034 wrote every `u64` routine of `core/bits` on the word's two halves, so that a 32-bit target works in its own registers. On a 64-bit target that doubles `ones`' work: `bits-ones-u64` was 7.82 and 5.63 times C's `__builtin_popcountll` on x86-64 and arm64.
+
+**Chosen:** where `compiler.word_size` is 64, `ones` on a `u64` is one count of the whole word, the bits summed by pairs, nibbles and bytes, and the bytes' counts gathered into the top byte by one wrapping multiplication by `0x0101010101010101`, as Hacker's Delight's `pop` writes it. Where the word is 32 bits it keeps D3034's two halves, since a 64-bit multiplication is a library call there. The answer is the same everywhere.
+
+**The alternatives:** the population-count instruction, `popcnt` at `x86-64-v2` and arm64's `cnt`, which would take three quarters of the instructions rather than about two fifths, but is the backends' selection to make and under R16's bar on the recorded workload that has it; and the 64-bit count on every target, which is a multiplication routine's call on Cortex-M0 and RV32.
+
+**Pinned by** `runtime/bits-oracle`, whose digests of 2048 drawn `u64` cases `scripts/bits_oracle.py` computes with Python's integers on every target, `runtime/bits-every-u8`, `runtime/library-shared-bits`, and `bits-ones-u64` in `compiler/tests/measure/library-costs.md`.
 
 ### D3035 — Bytes are read and written at an offset the caller passes `inout`, and a failed call moves nothing
 

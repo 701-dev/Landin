@@ -10634,7 +10634,7 @@ refuses it with L0201 (ab54015f9).
 
 ### R22.108 — `core/sort`'s quicksort, `core/map`'s rebuild and `core/bits`' count
 
-Status: active
+Status: complete
 Depends on: R22.80
 
 Three costs of the data part, each prototype keeping every result the
@@ -10662,6 +10662,30 @@ Exit evidence: by `library_costs.py` on one machine of each kind, the
 operations above lower than their baselines; every firmware image these
 modules reach the same size as at the start or within its limit; no other
 workload over its own.
+
+Done: on every target but freestanding, `sort` and `sort_by` are
+introsort (D5880): median of three, the smaller part recursed into,
+heapsort after twice log2 n partitions and insertion below seventeen.
+`sort` partitions without a branch on the comparison, Lomuto's scheme
+with a conditional move, because Hoare's scans made `sort-f64` 1.15
+times heapsort's time on the EPYC Milan for its mispredicted branches;
+`sort_by`, whose comparison is a call with branches of its own, keeps
+Hoare's. Freestanding keeps heapsort by `fixed if`. A map's rebuild fills
+its buckets by `mem.admit_copies`, and `ones` on a `u64` is one 64-bit
+count where the word is 64 bits (D5881). `runtime/core-sort-introsort`
+sorts every length to eighty and four hundred items in eight
+arrangements and answers McIlroy's adversary through `sort` and through
+`sort_by` within twice heapsort's bound, on every hosted and firmware
+place. Timed by `library_costs.py --part data`, start and end on one
+machine each (`library-costs.md`, 2026-12-11): `sort-u64`, `sort-f64`,
+`sort-by-record` and `bits-ones-u64` took 0.37, 0.51, 0.61 and 0.57 of
+their start's time on the CCX33 and 0.34, 0.38, 0.56 and 0.44 on the
+Cortex-X925; `map-count-u64` 0.98 and 0.94; `map-remove-u64` 0.92 on
+x86-64 but 1.04 on arm64, where it executes 8.1% fewer instructions and
+its rebuild's probes of the freshly filled buckets miss more (Q-1153,
+default: the change stays). No other operation took over 1.02 of its
+start but arm64's `map-lookup-bytes`, 1.06 with the same instructions;
+every firmware image keeps its limits and none holds the new code.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
