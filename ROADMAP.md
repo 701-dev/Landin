@@ -3934,7 +3934,7 @@ rig's lock.
 
 ### R16.88 — Another system's files not compiled
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Planned on the maintainer's answer to Q-1044 (2026-12-10): a file whose
