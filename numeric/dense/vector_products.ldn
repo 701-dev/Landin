@@ -439,12 +439,7 @@ public multiply_triangular_vector: (item: type is math.floating,
         end for
     end unchecked
 end multiply_triangular_vector
-
---  Hosted targets solve a lower triangle stored by columns down its
---  columns (D5842), the same roundings as the substitution by rows, which
---  reads along a row with the column's length as its stride; firmware
---  keeps the one loop, the smaller image.
-fixed if compiler.os == freestanding then
+fixed if compiler.os == freestanding then -- the hosted form follows (D5842)
     --- `x ← A⁻¹·x` for a triangular `A`, the triangle `part` and its
     --- diagonal as `diagonal` says, in place, by substitution, the BLAS's
     --- `trsv`; `A` is not checked for singularity, and a zero on its stored
@@ -486,6 +481,11 @@ fixed if compiler.os == freestanding then
         end unchecked
     end solve_triangular_vector
 else
+    --  Hosted targets solve a lower triangle stored by columns down its
+    --  columns (D5842), the same roundings as the substitution by rows, which
+    --  reads along a row with the column's length as its stride; firmware
+    --  keeps the one loop, the smaller image.
+
     --- `x ← A⁻¹·x` for a triangular `A`, the triangle `part` and its
     --- diagonal as `diagonal` says, in place, by substitution, the BLAS's
     --- `trsv`; `A` is not checked for singularity, and a zero on its stored

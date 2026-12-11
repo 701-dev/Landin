@@ -72,12 +72,7 @@ public normalize_quaternion: (item: type is math.floating, q: quaternion(item))
     fail zero_length when size == item(0)
     result = (w: q.w / size, x: q.x / size, y: q.y / size, z: q.z / size)
 end normalize_quaternion
-
---  Hosted targets rotate element by element (D5840): the same products,
---  sums and roundings as `cross`, `scale3` and `add3` give, `c + c` being
---  `2·c` exactly, without forming and copying a `vector3` for each.  On
---  firmware the helpers' form is the smaller image, so it stays there.
-fixed if compiler.os == freestanding then
+fixed if compiler.os == freestanding then -- the hosted form is at the end (D5840)
     --- `v` rotated by the rotation `q` of length 1, `q·v·q*`, as
     --- `v + w·t + u × t` with `u = (x, y, z)` and `t = 2·(u × v)`: within
     --- 8.5ε·|v| of the rotation by `matrix_from_quaternion(q)`, its length
@@ -89,26 +84,7 @@ fixed if compiler.os == freestanding then
         t := scale3(cross(u, v), item(2))
         result = add3(add3(v, scale3(t, q.w)), cross(u, t))
     end rotate
-else
-    --- `v` rotated by the rotation `q` of length 1, `q·v·q*`, as
-    --- `v + w·t + u × t` with `u = (x, y, z)` and `t = 2·(u × v)`: within
-    --- 8.5ε·|v| of the rotation by `matrix_from_quaternion(q)`, its length
-    --- within 7.5ε·|v| of `|v|`.  Rotating many vectors by one rotation is
-    --- cheaper through `matrix_from_quaternion`.
-    public rotate: (item: type is math.floating, q: quaternion(item), v: vector3(item))
-                   -> (result: vector3(item)) =
-        cx := q.y * v.z - q.z * v.y
-        cy := q.z * v.x - q.x * v.z
-        cz := q.x * v.y - q.y * v.x
-        tx := cx + cx
-        ty := cy + cy
-        tz := cz + cz
-        result = (x: v.x + q.w * tx + (q.y * tz - q.z * ty),
-                  y: v.y + q.w * ty + (q.z * tx - q.x * tz),
-                  z: v.z + q.w * tz + (q.x * ty - q.y * tx))
-    end rotate
 end if
-
 --- The rotation matrix of `q`, which need not have length 1: `q`'s
 --- rotation, scaled by `2 / |q|²` as Shoemake's "Animating rotation with
 --- quaternion curves" (SIGGRAPH 1985) gives it: its columns are
@@ -337,3 +313,28 @@ public nlerp: (item: type is math.floating, a: quaternion(item), b: quaternion(i
     size := quaternion_length(q)
     result = (w: q.w / size, x: q.x / size, y: q.y / size, z: q.z / size)
 end nlerp
+
+fixed if compiler.os <> freestanding then
+    --  Hosted targets rotate element by element (D5840): the same products,
+    --  sums and roundings as `cross`, `scale3` and `add3` give, `c + c` being
+    --  `2·c` exactly, without forming and copying a `vector3` for each.  On
+    --  firmware the helpers' form is the smaller image, so it stays there.
+
+    --- `v` rotated by the rotation `q` of length 1, `q·v·q*`, as
+    --- `v + w·t + u × t` with `u = (x, y, z)` and `t = 2·(u × v)`: within
+    --- 8.5ε·|v| of the rotation by `matrix_from_quaternion(q)`, its length
+    --- within 7.5ε·|v| of `|v|`.  Rotating many vectors by one rotation is
+    --- cheaper through `matrix_from_quaternion`.
+    public rotate: (item: type is math.floating, q: quaternion(item), v: vector3(item))
+                   -> (result: vector3(item)) =
+        cx := q.y * v.z - q.z * v.y
+        cy := q.z * v.x - q.x * v.z
+        cz := q.x * v.y - q.y * v.x
+        tx := cx + cx
+        ty := cy + cy
+        tz := cz + cz
+        result = (x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+                  y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+                  z: v.z + q.w * tz + (q.x * ty - q.y * tx))
+    end rotate
+end if

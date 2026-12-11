@@ -53968,6 +53968,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** the `dense-lapack-*`, `dense-blas-level-1`, `dense-blas-level-2` and `dense-blas-level-3-*` fixtures, whose results are unchanged, and `measure-library-linalg`'s workloads.
 
+### D5842 — On hosted targets a lower triangle stored by columns is solved down its columns
+
+**The tour said** nothing; LAPACK's `trsv` chooses its loop by the layout, and the library's measurement put `dense-lu-solve-f32` at 4.11 and 4.00 times OpenBLAS's `sgesv` and `-f64` at 2.99 and 3.91, a third of the `f32` time in `solve_triangular_vector`, called by `factor_lu`'s panel, which read L along a row with a column's length as its stride.
+
+**Chosen:** when the triangle is the lower one and its rows step by 1, `solve_triangular_vector` takes each `x[j]`, divided by its diagonal when the diagonal is stored, from every later element down column `j`. Each element still subtracts the products of `j` ascending before its own division, as the substitution by rows does, so every result is the same to the bit. The upper triangle is left by rows: down its columns its subtractions would come in the reverse order. Counted on one Zen 2 core at `x86-64-v3`, `dense-lu-solve-f32` runs 9.6% fewer instructions and `-f64` 8.4%. The loop is hosted only, by a `fixed if` on the system: it took `runtime/dense-lapack-lu-f64-columns` 412 to 1,280 bytes more on firmware, which keeps the one loop on its start's lines, as D5840 does.
+
+**The alternatives:** the upper triangle down its columns too, which changes its roundings; and the loop on firmware too, which grows every image that solves a triangle.
+
+**Pinned by** `runtime/measure-library-linalg`, the `dense-lapack-lu-*`, `dense-blas-level-2` and `dense-linear-systems` fixtures, whose results are unchanged.
+
 ### D3459 — A condition estimate is Higham's 1-norm estimator, driven by reverse communication
 
 **The tour said** nothing; LAPACK's `gecon`, `pocon`, `sycon` and `gtcon` estimate the norm of `A`'s inverse with `lacn2`, which returns to its caller for each product.
@@ -54228,6 +54238,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** the three `sparse-poisson-*` fixtures and their corpus rows.
 
+### D5841 — On hosted targets the sparse product by rows takes a contiguous `x` by a loop of its own
+
+**The tour said** nothing; D3658 makes `x` a `core/dense` vector of any step, and the library's measurement put `sparse-cg-f64` at 3.00 and 3.05 times a plain C loop over GSL's arrays, 64% of it `sparse.multiply_vector`, whose inner loop reloaded six slice fields, checked three bounds and multiplied each column index by `x.step` for every stored element.
+
+**Chosen:** when the matrix is laid out by rows and `x.step` is 1, the product reads the matrix's three slices and `x`'s values through locals and indexes `x` by the column index alone, summing the same products in the same order, so every result is the same to the bit; the indices are still checked. Counted on one Zen 2 core at `x86-64-v3`, `sparse-multiply-vector-f64` runs 14.8% fewer instructions, `sparse-cg-f64` 10.6% and `sparse-gmres-f64` 5.8%. The loop is hosted only, by a `fixed if` on the system: it took `runtime/library-shared-sparse` 438 to 1,160 bytes more on firmware, which keeps the one loop on its start's lines, as D5840 does. What is left is the loop-invariant slices the backend keeps in the frame, the compiler's to move out of the loop.
+
+**The alternatives:** the slices through locals in the one loop for every step, which still multiplies by the step; and the loop on firmware too, behind a `bool` the `fixed if` sets, which the optimizer folds away at `size` and `speed` but not at `none`, where the images still grew by 681 to 1,185 bytes.
+
+**Pinned by** `runtime/measure-library-linalg`, `runtime/sparse-matrices`, the `sparse-poisson-*` and `sparse-collection-*` fixtures, whose results are unchanged.
+
 ### D3475 — `core/geometry` is plain structs of two, three and four elements over `math.floating`, each routine named for its size
 
 **The tour said** nothing about small vectors; the roadmap asks for vectors and matrices of two, three and four elements as plain values, with no allocator.
@@ -54309,6 +54329,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 **The alternatives:** both widths in one fixture, which made every image past 32 KiB at `none/off`; and the angles split three ways, whose images came within 124 bytes of the limit at `size/auto` and would fail at the next change to `core/math`.
 
 **Pinned by** the `geometry-*` rows of `compiler/tests/cortex-m/corpus.json`, which the corpus lanes hold to their sizes.
+
+### D5840 — On hosted targets `rotate`, `multiply_matrices4` and `inverse4` are written by element, and firmware keeps the helpers' form
+
+**The tour said** nothing; D3475 makes every value a struct the caller holds, and the library's measurement put `geometry-rotate-f32` at 18.50 and 11.68 times a plain C loop on x86-64 and arm64, `geometry-multiply4-f64` at 5.36 and 3.53 and `geometry-inverse4-f64` at 2.52. `rotate` formed six `vector3` results of `cross`, `scale3` and `add3` in its frame and copied each into a named local, the copy reading with one 8-byte load what three 4-byte stores had just written, which the processor cannot forward; `multiply_matrices4` called `multiply_vector4` four times and copied each column out; `inverse4` copied the records of `minors` and of the inverse's rows that `transpose4` read.
+
+**Chosen:** on hosted targets the three are written by element, each with the products, sums and roundings the helpers' form gives in the same order: `rotate`'s `2·c` as `c + c`, exact as the product is, `multiply_matrices4`'s columns as `multiply_vector4`'s sums, and `inverse4`'s minors in locals with each cofactor stored where `transpose4` put it. Counted on one Zen 2 core at `x86-64-v3`, `geometry-rotate-f32` runs 41.1% fewer instructions and 83% fewer cycles, `geometry-multiply4-f64` and `-f32` 40.5% and 28.5% fewer instructions, and `geometry-inverse4-f64` and `-f32` 3.0% and 6.5% fewer instructions and 43% and 20% fewer cycles, every result the same to the bit. A `fixed if` on the system keeps the helpers' form on firmware, where it is the smaller image: written by element, `runtime/geometry-matrices-f32` took 715 to 3,700 bytes more on Cortex-M0, its M7 level, RV32 and Xtensa, and `runtime/geometry-quaternions-f64` 318 to 1,296. The firmware form keeps its start's source lines, its `fixed if` taking the blank lines around it and the hosted form placed after the file's last routine, since an image holds each check's line as an immediate: with the hosted form beside it, `runtime/sparse-matrices` grew by 1 to 5 bytes on Xtensa, a line past `movi.n`'s 95. Measured on 38 fixtures that reach `numeric/geometry`, `numeric/sparse` and `numeric/dense`'s solve, every image is the start's to the byte on Cortex-M0, its M7 level, RV32 and Xtensa at `none`, `size` and `speed`.
+
+**The alternatives:** both forms written by element everywhere, which grows every firmware image these routines reach; and leaving the copies to the compiler, which keeps a small record in registers on no target yet and splits a copy at the width its elements were stored on none but RISC-V and Cortex-M (D4460): the library form takes the gain now and keeps it when those come. What is left of the product against C is C's vector code and its contraction to fused multiply-adds, which compute other roundings.
+
+**Pinned by** `runtime/measure-library-linalg`, whose results are the start's to the bit, and the `geometry-matrices-*` and `geometry-quaternions-*` fixtures on every hosted and firmware target.
 
 ### D3676 — The functions of one variable are three modules: `core/calculus`, `core/polynomial` and `core/interpolation`
 
