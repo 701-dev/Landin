@@ -990,8 +990,23 @@ while neither its index slot nor its base was stored and no call lies between: b
 which an inlined square root's block separates from its second use. An
 undeclared address temporary that one store fills with such an address,
 and that only accesses later in its block reach through, is then read as
-that slot itself, its store dropped. Firmware targets, Cortex-M, RV32 and
-Xtensa, are left alone.
+that slot itself, its store dropped. A field read is an invariant value too when its slot is named by nothing
+but whole and field loads and stores and no block of the loop writes it,
+as a slice parameter's pointer and length are; a place address of the
+slot, which lowering forms to read an atom field, leaves it so when the
+address is stored once to a slot whose loads only address indirect loads
+(D6081); equal field reads moved out of one loop share a slot. And in a
+loop that makes no call, a slot the loop stores once, in a block of its
+own, with a load of a slot it does not store or such a field read, whose
+loads all lie in the loop after that store, is stored at the end of the
+preheader instead, ahead of the moved values: an inlined copy's parameter
+homes, which the loop stored from its caller's every iteration, are
+written once (D6080). The slot then lives over the loop, so it takes a
+register of the budget unless the loop already read it across blocks,
+and on arm64 and RV64 a store moves only while the loop's integer slots
+fit the budget. Nothing that can trap moves, so the overflow check
+of fasta's copied `lenof cumulative - 1` stays in its loop.
+Firmware targets, Cortex-M, RV32 and Xtensa, are left alone.
 The work is linear in the routine plus the blocks each loop spans and,
 for each element address, the eight blocks before it, and one rebuild of
 the unit adds a load for each moved value and its copy before the loop.
@@ -1023,7 +1038,13 @@ identities are renumbered to the new order, so a dump after the pass
 lists blocks as they are laid out. At speed x86-64 aligns a loop tested at
 its foot where its test branches back to, which nothing falls into, and
 Thumb-2 and RV32 start such a head on a word, the instruction before it
-not falling through, so the padding is never executed (D2308).
+not falling through, so the padding is never executed (D2308). At speed
+on a hosted target, a block that holds more than its jump to a loop's
+head, laid out after the one block that jumps to it with a block that
+calls between them, as a `for` loop's preheader does once hoisting
+filled it, then follows the block that jumps to it: the values made
+there live over the loop rather than across that call, and the entry
+saves a jump (D6082).
 
 These passes expose useful facts to the backend while leaving register
 allocation and machine instruction selection there. The current controls and

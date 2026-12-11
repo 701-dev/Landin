@@ -111,10 +111,13 @@ its table, about 9 KiB at `none/off` and 5 at `size/auto`, which every
 in integers and link no soft double (D4155), so a program calling
 `math.sin` at `f32` alone needs 11,816 bytes at `none/off` and 5,804 at
 `size/auto`, where its two dozen 64-bit shifts by a constant are a few
-instructions each (D4149). At `none/off` the images of the trigonometric,
-hyperbolic, error and gamma fixtures and `pow` at `f64` exceed the 32 KiB
-of flash, which `compiler/tests/cortex-m/corpus.json` records as their
-profile limits; the other profiles execute them.
+instructions each (D4149). At `none/off` the images of the trigonometric
+fixtures but the arctangent's, and of the hyperbolic, error and gamma
+fixtures, exceed the 32 KiB of flash, which
+`compiler/tests/cortex-m/corpus.json` records as their profile limits; the
+other profiles execute them. The arctangent's and `pow` at `f64` fit at
+every profile since the firmware runtime subtracts and multiplies with
+routines of its own (D5900).
 
 ## The special functions against Arb
 

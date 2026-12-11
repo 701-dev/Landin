@@ -26,6 +26,22 @@ with Landin.Targets;
 --  is entered, the program computes what it did; a loop entered and left
 --  at its test computes the moved values once without using them.
 --
+--  A field read of a slot that nothing names but its whole and field
+--  loads and stores, through any path of fields, and that no block of the
+--  loop writes, is an invariant value too, as a slice parameter's pointer
+--  and length are; a place address of the slot that is only stored, once,
+--  to a slot whose loads only address indirect loads leaves it one
+--  (D6081); equal field reads share a slot.  And in a loop without a
+--  call, a slot the loop stores once, with a load of a slot it leaves
+--  alone or such a field read, in a block of its own whose store comes
+--  before every load of the slot, when only the loop reads it, holds that
+--  value from the store on: the store is made at the end of the
+--  preheader instead, ahead of the moved values, which may read the slot,
+--  and the loop reads a slot it no longer writes, as an inlined copy's
+--  parameter homes are (D6080).  The slot takes a register of the budget
+--  unless the loop already read it across blocks, and on arm64 and RV64
+--  a store moves only while the loop's integer slots fit the budget.
+--
 --  An element access indexing a whole array of plain scalars, a frame
 --  array that is no parameter or a module datum, may instead reach it
 --  through an address slot the preheader fills with the array's

@@ -1,5 +1,6 @@
 with Ada.Containers.Vectors;
 with Landin.IR.Control_Flow;
+with Landin.IR.Dominance;
 with Landin.IR.Effects;
 with Landin.IR.Scratch_Arrays;
 with Landin.IR.Verifier;
@@ -17,7 +18,10 @@ package body Landin.IR.Hoisting is
    --  an invariant operand not worth moving on its own, a constant an
    --  instruction can take as it is or a load of a slot the loop leaves
    --  alone; or an invariant value that may move.
-   type Value_Class is (Varies, Operand_Only, Invariant);
+   --  A load of a slot that holds an address the loop leaves alone is
+   --  Copied: it may be stored before the loop with the store it feeds
+   --  (D6080), but nothing is computed from it there.
+   type Value_Class is (Varies, Copied, Operand_Only, Invariant);
    package Classes is new Scratch_Arrays (Value_Class, Varies);
 
    --  One moved value: its item, the preheader it is made in, the value,
@@ -32,10 +36,15 @@ package body Landin.IR.Hoisting is
       --  accesses then reach through Slot, rather than Value.
       Address : Boolean := False;
       Place : Storage;
+      --  A store move (D6080) stores Value to Slot, the loop's own slot,
+      --  whose one store in the loop it replaces; no new slot carries it.
+      Existing : Boolean := False;
    end record;
    package Move_Vectors is new Ada.Containers.Vectors (Positive, Move);
    package Value_Maps is new Ada.Containers.Vectors (Positive, Value_Id);
    package Block_Maps is new Ada.Containers.Vectors (Positive, Block_Id);
+
+   type Storage_Pair is array (1 .. 2) of Storage;
 
    function Plain (Code : Instruction) return Boolean
      is (Code.Pointee = No_Pointee
@@ -71,6 +80,15 @@ package body Landin.IR.Hoisting is
             when Landin.Targets.Arm64 => 12,
             when Landin.Targets.RV64 => 10,
             when others => 0);
+      --  D6080: a store moves only in a loop whose integer slots fit
+      --  these, since the slot then lives over the whole loop.  arm64's
+      --  allocator moved a longer-lived slot to the frame in a loop with
+      --  more slots than its budget; x86-64's kept fasta's in registers
+      --  over a loop of twelve.
+      Store_Integer_Budget : constant Natural :=
+        (case Landin.Targets.Architecture_Of (Facts) is
+            when Landin.Targets.X86_64 => Natural'Last,
+            when others => Integer_Budget);
       Float_Budget : constant Natural :=
         (case Landin.Targets.Architecture_Of (Facts) is
             when Landin.Targets.X86_64 => 13,
@@ -205,6 +223,52 @@ package body Landin.IR.Hoisting is
             Counted_Owner : constant Block_Arrays.Owner :=
               Block_Arrays.Create (Held.Slots.Count);
             Counted : Block_Arrays.Elements renames Counted_Owner.Data.all;
+            --  D6081: a slot read and written only whole or field by
+            --  field, which nothing else names, and the loop whose blocks
+            --  last wrote it in any way.
+            Fielded_Owner : constant Flags.Owner :=
+              Flags.Create (Held.Slots.Count);
+            Fielded : Flags.Elements renames Fielded_Owner.Data.all;
+            --  D6080: a scalar slot that nothing names but its loads, its
+            --  stores and the indirect accesses through the address it
+            --  holds.  Every Eligible slot is one.
+            Copyable_Owner : constant Flags.Owner :=
+              Flags.Create (Held.Slots.Count);
+            Copyable : Flags.Elements renames Copyable_Owner.Data.all;
+            Field_Stored_In_Owner : constant Block_Arrays.Owner :=
+              Block_Arrays.Create (Held.Slots.Count);
+            Field_Stored_In : Block_Arrays.Elements renames
+              Field_Stored_In_Owner.Data.all;
+            --  D6080: each private slot's loads in the routine, and for
+            --  the loop last analysed (by Store_Stamp and Load_Stamp) its
+            --  stores, the one store's value position, its loads, and
+            --  whether its one store moves to the preheader.
+            Loads_Total_Owner : constant Counts.Owner :=
+              Counts.Create (Held.Slots.Count);
+            Loads_Total : Counts.Elements renames Loads_Total_Owner.Data.all;
+            Store_Stamp_Owner : constant Block_Arrays.Owner :=
+              Block_Arrays.Create (Held.Slots.Count);
+            Store_Stamp : Block_Arrays.Elements renames
+              Store_Stamp_Owner.Data.all;
+            Store_Count_Owner : constant Counts.Owner :=
+              Counts.Create (Held.Slots.Count);
+            Store_Count : Counts.Elements renames Store_Count_Owner.Data.all;
+            Store_At_Owner : constant Counts.Owner :=
+              Counts.Create (Held.Slots.Count);
+            Store_At : Counts.Elements renames Store_At_Owner.Data.all;
+            Load_Stamp_Owner : constant Block_Arrays.Owner :=
+              Block_Arrays.Create (Held.Slots.Count);
+            Load_Stamp : Block_Arrays.Elements renames
+              Load_Stamp_Owner.Data.all;
+            Load_Count_Owner : constant Counts.Owner :=
+              Counts.Create (Held.Slots.Count);
+            Load_Count : Counts.Elements renames Load_Count_Owner.Data.all;
+            Moved_Store_Owner : constant Block_Arrays.Owner :=
+              Block_Arrays.Create (Held.Slots.Count);
+            Moved_Store : Block_Arrays.Elements renames
+              Moved_Store_Owner.Data.all;
+            Dominators : Dominance.Tree;
+            Dominators_Built : Boolean := False;
 
             function Code_At (Value : Value_Id) return Instruction
               is (Into.Code.Element (Held.Values.First + Positive (Value)));
@@ -233,10 +297,14 @@ package body Landin.IR.Hoisting is
                      if Place.Slot /= No_Slot then
                         Eligible (Positive (Place.Slot)) := False;
                         Fixed (Positive (Place.Slot)) := False;
+                        Fielded (Positive (Place.Slot)) := False;
+                        Copyable (Positive (Place.Slot)) := False;
                      end if;
                   when Runtime_Address =>
                      if Place.Address /= No_Slot then
                         Eligible (Positive (Place.Address)) := False;
+                        Fielded (Positive (Place.Address)) := False;
+                        Copyable (Positive (Place.Address)) := False;
                      end if;
                   when Module_Datum => null;
                end case;
@@ -479,20 +547,70 @@ package body Landin.IR.Hoisting is
                        and then not (Calls and then Float_Lost)
                      else Integer_Held < Integer_Budget);
 
-               function Same_Constant (Code : Instruction) return Natural;
-               function Same_Constant (Code : Instruction) return Natural is
+               --  Whether a slot read only within an iteration may hold a
+               --  register over the whole loop, taking it if so.
+               function Claim (Slot : Slot_Id) return Boolean;
+               function Claim (Slot : Slot_Id) return Boolean is
                begin
+                  if Into.Slots.Element
+                    (Held.Slots.First + Positive (Slot)).Of_Type
+                    in Landin.Types.Float_Name
+                  then
+                     if Float_Held < Float_Budget
+                       and then not (Calls and then Float_Lost)
+                     then
+                        Float_Held := Float_Held + 1;
+                        return True;
+                     end if;
+                  elsif Integer_Held < Integer_Budget then
+                     Integer_Held := Integer_Held + 1;
+                     return True;
+                  end if;
+                  return False;
+               end Claim;
+
+               function Same_Constant
+                 (Code : Instruction; Code_Value : Value_Id) return Natural;
+               function Same_Constant
+                 (Code : Instruction; Code_Value : Value_Id) return Natural is
+               begin
+                  --  D6100: equal element addresses share a slot.
                   if Code.Op = Storage_Address then
                      for Index in Loop_Moves + 1 .. Natural (Moves.Length)
                      loop
-                        if not Moves.Element (Index).Address
+                        if not Moves.Element (Index).Existing
+                          and then not Moves.Element (Index).Address
                           and then Same_Address
                             (Code_At (Moves.Element (Index).Value), Code)
                         then
                            return Index;
                         end if;
                      end loop;
-                  elsif Code.Op = Number then
+                  end if;
+                  --  D6081: equal field reads share a slot too.
+                  if Code.Op = Load_Field then
+                     for Index in Loop_Moves + 1 .. Natural (Moves.Length)
+                     loop
+                        declare
+                           Earlier : constant Instruction :=
+                             Code_At (Moves.Element (Index).Value);
+                        begin
+                           if not Moves.Element (Index).Existing
+                             and then not Moves.Element (Index).Address
+                             and then Earlier.Op = Load_Field
+                             and then Earlier.Slot = Code.Slot
+                             and then Earlier.Part = Code.Part
+                             and then Earlier.Result = Code.Result
+                             and then Path_Of
+                               (Into, Item, Moves.Element (Index).Value)
+                               = Path_Of (Into, Item, Code_Value)
+                           then
+                              return Index;
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+                  if Code.Op = Number then
                      for Index in Loop_Moves + 1 .. Natural (Moves.Length)
                      loop
                         declare
@@ -511,6 +629,89 @@ package body Landin.IR.Hoisting is
                   end if;
                   return 0;
                end Same_Constant;
+
+               procedure Classify_All;
+               procedure Classify_All is
+               begin
+                  for Index in 1 .. Member_Total loop
+                     declare
+                        Block : constant Block_Id := Members (Index);
+                        First : constant Positive := Block_Start (Block) + 1;
+                        Last : constant Natural :=
+                          Block_Start (Block) + Block_Length (Block);
+                     begin
+                        if Loop_Of (Positive (Block)) = Head then
+                           for V in First .. Last loop
+                              declare
+                                 Code : constant Instruction :=
+                                   Code_At (Value_Id (V));
+                                 All_Invariant : Boolean := True;
+                              begin
+                                 if not Plain (Code) then
+                                    Class (V) := Varies;
+                                 elsif Code.Op = Load then
+                                    Class (V) :=
+                                      (if Stored_In (Positive (Code.Slot))
+                                          = Head
+                                       then Varies
+                                       elsif Eligible (Positive (Code.Slot))
+                                       then Operand_Only
+                                       elsif Copyable (Positive (Code.Slot))
+                                       then Copied
+                                       else Varies);
+                                 --  D6081: a field of a slot no store in
+                                 --  the loop reaches is read before it.
+                                 elsif Code.Op = Load_Field
+                                   and then Code.Slot /= No_Slot
+                                   and then Fielded (Positive (Code.Slot))
+                                   and then Field_Stored_In
+                                     (Positive (Code.Slot)) /= Head
+                                   and then Number_Result (Code)
+                                 then
+                                    Class (V) := Invariant;
+                                 elsif Code.Op in Number | Truth | Atom then
+                                    Class (V) :=
+                                      (if Code.Result
+                                           in Landin.Types.Float_Name
+                                       then Invariant else Operand_Only);
+                                 elsif Element_Address (Code) then
+                                    --  D6100: an element of a base the
+                                    --  loop does not change, at an
+                                    --  invariant index; held across a
+                                    --  call it would push the loop's own
+                                    --  slots out of the saved registers.
+                                    Class (V) :=
+                                      (if Class (Positive (Operand (Code, 1)))
+                                            not in Varies | Copied
+                                         and then
+                                           (Code.Destination.Kind
+                                              /= Runtime_Address
+                                            or else Stored_In
+                                              (Positive
+                                                 (Code.Destination.Address))
+                                              /= Head)
+                                         and then Carrier_Of (V).Addressed
+                                         and then not Calls
+                                       then Invariant else Varies);
+                                 elsif Movable (Code) then
+                                    for A in 1 .. Code.Args loop
+                                       All_Invariant := All_Invariant
+                                         and then Class
+                                           (Positive (Operand (Code, A)))
+                                           not in Varies | Copied;
+                                    end loop;
+                                    Class (V) :=
+                                      (if All_Invariant then Invariant
+                                       else Varies);
+                                 else
+                                    Class (V) := Varies;
+                                 end if;
+                              end;
+                           end loop;
+                        end if;
+                     end;
+                  end loop;
+               end Classify_All;
 
                procedure Join (Block : Block_Id);
                procedure Join (Block : Block_Id) is
@@ -586,8 +787,34 @@ package body Landin.IR.Hoisting is
                            Code : constant Instruction :=
                              Code_At (Value_Id (V));
                         begin
-                           if Code.Op = Store then
+                           if Code.Op in Store | Store_Field
+                             and then Code.Slot /= No_Slot
+                             and then Fielded (Positive (Code.Slot))
+                           then
+                              Field_Stored_In (Positive (Code.Slot)) := Head;
+                           end if;
+                           if Code.Op = Store
+                             and then Copyable (Positive (Code.Slot))
+                           then
                               Stored_In (Positive (Code.Slot)) := Head;
+                              if Store_Stamp (Positive (Code.Slot)) /= Head
+                              then
+                                 Store_Stamp (Positive (Code.Slot)) := Head;
+                                 Store_Count (Positive (Code.Slot)) := 0;
+                              end if;
+                              Store_Count (Positive (Code.Slot)) :=
+                                Store_Count (Positive (Code.Slot)) + 1;
+                              Store_At (Positive (Code.Slot)) := V;
+                           elsif Code.Op = Load
+                             and then Copyable (Positive (Code.Slot))
+                           then
+                              if Load_Stamp (Positive (Code.Slot)) /= Head
+                              then
+                                 Load_Stamp (Positive (Code.Slot)) := Head;
+                                 Load_Count (Positive (Code.Slot)) := 0;
+                              end if;
+                              Load_Count (Positive (Code.Slot)) :=
+                                Load_Count (Positive (Code.Slot)) + 1;
                            end if;
                         end;
                      end loop;
@@ -633,6 +860,128 @@ package body Landin.IR.Hoisting is
                      end loop;
                   end;
                end loop;
+               Classify_All;
+               --  D6080: a private slot the loop stores once, with a value
+               --  that does not vary, in a block of its own whose store
+               --  comes before every load of the slot, which only the loop
+               --  reads, holds that value from the store on: the store is
+               --  made at the end of the preheader instead, and the loop
+               --  reads a slot it no longer stores.
+               declare
+                  Any : Boolean := False;
+               begin
+                  for Index in 1 .. Member_Total loop
+                     declare
+                        Block : constant Block_Id := Members (Index);
+                     begin
+                        if Loop_Of (Positive (Block)) = Head then
+                           for V in Block_Start (Block) + 1
+                             .. Block_Start (Block) + Block_Length (Block)
+                           loop
+                              declare
+                                 Code : constant Instruction :=
+                                   Code_At (Value_Id (V));
+                              begin
+                                 if Code.Op = Store
+                                   and then not Calls
+                                   and then Copyable (Positive (Code.Slot))
+                                   and then Store_Count (Positive (Code.Slot))
+                                     = 1
+                                   and then Load_Stamp (Positive (Code.Slot))
+                                     = Head
+                                   and then Load_Count (Positive (Code.Slot))
+                                     = Loads_Total (Positive (Code.Slot))
+                                   and then Class
+                                     (Positive (Operand (Code, 1))) /= Varies
+                                   and then Code_At (Operand (Code, 1)).Op
+                                     in Load | Load_Field
+                                   and then
+                                     (Counted (Positive (Code.Slot)) = Head
+                                      or else Claim (Code.Slot))
+                                   and then Integer_Held
+                                     <= Store_Integer_Budget
+                                 then
+                                    Moved_Store (Positive (Code.Slot)) := Head;
+                                    Any := True;
+                                 end if;
+                              end;
+                           end loop;
+                        end if;
+                     end;
+                  end loop;
+                  if Any then
+                     if not Dominators_Built then
+                        Dominance.Build (Dominators, Graph);
+                        Dominators_Built := True;
+                     end if;
+                     --  A load the store does not come before reads what
+                     --  the slot held on entry.
+                     for Index in 1 .. Member_Total loop
+                        declare
+                           Block : constant Block_Id := Members (Index);
+                        begin
+                           for V in Block_Start (Block) + 1
+                             .. Block_Start (Block) + Block_Length (Block)
+                           loop
+                              declare
+                                 Code : constant Instruction :=
+                                   Code_At (Value_Id (V));
+                              begin
+                                 if Code.Op = Load
+                                   and then Moved_Store (Positive (Code.Slot))
+                                     = Head
+                                 then
+                                    declare
+                                       At_Store : constant Natural :=
+                                         Store_At (Positive (Code.Slot));
+                                       Store_Block : constant Block_Id :=
+                                         Code_At (Value_Id (At_Store))
+                                           .In_Block;
+                                    begin
+                                       if (if Store_Block = Block
+                                           then At_Store > V
+                                           else not Dominance.Dominates
+                                             (Dominators, Store_Block, Block))
+                                       then
+                                          Moved_Store (Positive (Code.Slot))
+                                            := No_Block;
+                                       end if;
+                                    end;
+                                 end if;
+                              end;
+                           end loop;
+                        end;
+                     end loop;
+                     Any := False;
+                     for Index in 1 .. Member_Total loop
+                        declare
+                           Block : constant Block_Id := Members (Index);
+                        begin
+                           for V in Block_Start (Block) + 1
+                             .. Block_Start (Block) + Block_Length (Block)
+                           loop
+                              declare
+                                 Code : constant Instruction :=
+                                   Code_At (Value_Id (V));
+                              begin
+                                 if Code.Op = Store
+                                   and then Moved_Store (Positive (Code.Slot))
+                                     = Head
+                                 then
+                                    Stored_In (Positive (Code.Slot)) :=
+                                      No_Block;
+                                    Any := True;
+                                 end if;
+                              end;
+                           end loop;
+                        end;
+                     end loop;
+                     --  The loads of a slot whose store moved no longer vary.
+                     if Any then
+                        Classify_All;
+                     end if;
+                  end if;
+               end;
                for Index in 1 .. Member_Total loop
                   declare
                      Block : constant Block_Id := Members (Index);
@@ -641,58 +990,6 @@ package body Landin.IR.Hoisting is
                        Block_Start (Block) + Block_Length (Block);
                   begin
                      if Loop_Of (Positive (Block)) = Head then
-                        for V in First .. Last loop
-                           declare
-                              Code : constant Instruction :=
-                                Code_At (Value_Id (V));
-                              All_Invariant : Boolean := True;
-                           begin
-                              if not Plain (Code) then
-                                 Class (V) := Varies;
-                              elsif Code.Op = Load then
-                                 Class (V) :=
-                                   (if Eligible (Positive (Code.Slot))
-                                      and then Stored_In (Positive (Code.Slot))
-                                        /= Head
-                                    then Operand_Only else Varies);
-                              elsif Code.Op in Number | Truth | Atom then
-                                 Class (V) :=
-                                   (if Code.Result in Landin.Types.Float_Name
-                                    then Invariant else Operand_Only);
-                              elsif Element_Address (Code) then
-                                 --  D6100: an element of a base the loop
-                                 --  does not change, at an invariant index.
-                                 Class (V) :=
-                                   (if Class (Positive (Operand (Code, 1)))
-                                         /= Varies
-                                      and then
-                                        (Code.Destination.Kind
-                                           /= Runtime_Address
-                                         or else Stored_In
-                                           (Positive
-                                              (Code.Destination.Address))
-                                           /= Head)
-                                      and then Carrier_Of (V).Addressed
-                                      --  Held across a call it pushes
-                                      --  the loop's own slots out of the
-                                      --  saved registers.
-                                      and then not Calls
-                                    then Invariant else Varies);
-                              elsif Movable (Code) then
-                                 for A in 1 .. Code.Args loop
-                                    All_Invariant := All_Invariant
-                                      and then Class
-                                        (Positive (Operand (Code, A)))
-                                        /= Varies;
-                                 end loop;
-                                 Class (V) :=
-                                   (if All_Invariant then Invariant
-                                    else Varies);
-                              else
-                                 Class (V) := Varies;
-                              end if;
-                           end;
-                        end loop;
                         --  Backward, what still has a reader made as itself:
                         --  an invariant nothing reads is dropped, an invariant
                         --  number something reads moves and reads nothing
@@ -706,12 +1003,27 @@ package body Landin.IR.Hoisting is
                            begin
                               if Class (V) /= Varies and then Live (V) = 0 then
                                  Drop (At_Code) := True;
+                              elsif Code.Op = Store
+                                and then Moved_Store (Positive (Code.Slot))
+                                  = Head
+                              then
+                                 Drop (At_Code) := True;
+                                 Moves.Append
+                                   (Move'(Item => Item, Preheader => Preheader,
+                                     Value => Operand (Code, 1),
+                                     Slot => Code.Slot,
+                                     Carrier => <>,
+                                     Address => False,
+                                     Place => <>,
+                                     Existing => True));
                               elsif Number_Result (Code)
                                 and then (Class (V) = Invariant
                                           or else Compared (V))
-                                and then Same_Constant (Code) /= 0
+                                and then Same_Constant
+                                  (Code, Value_Id (V)) /= 0
                               then
-                                 Root (At_Code) := Same_Constant (Code);
+                                 Root (At_Code) :=
+                                   Same_Constant (Code, Value_Id (V));
                               elsif Number_Result (Code)
                                 and then (Class (V) = Invariant
                                           or else Compared (V))
@@ -740,7 +1052,8 @@ package body Landin.IR.Hoisting is
                                               + Positive (Block)).Inlined,
                                            others => <>)),
                                      Address => False,
-                                     Place => <>));
+                                     Place => <>,
+                                     Existing => False));
                                  Root (At_Code) := Moves.Last_Index;
                               else
                                  for A in 1 .. Code.Args loop
@@ -816,7 +1129,8 @@ package body Landin.IR.Hoisting is
                                                    + Positive (Block)).Inlined,
                                                 others => <>),
                                              Address => True,
-                                             Place => Place));
+                                             Place => Place,
+                                             Existing => False));
                                     Found := Moves.Last_Index;
                                  end if;
                                  Reach (Held.Values.First + V) := Found;
@@ -972,7 +1286,8 @@ package body Landin.IR.Hoisting is
                                          (Held.Slots.Count + Added),
                                        Carrier => Carrier_Of (Found),
                                        Address => False,
-                                       Place => <>));
+                                       Place => <>,
+                                       Existing => False));
                               Carry (Held.Values.First + Found) :=
                                 Moves.Last_Index;
                            end if;
@@ -1150,6 +1465,10 @@ package body Landin.IR.Hoisting is
                     and then Slot.Signature = No_Signature
                     and then Slot.Atom_Set = No_Atom_Set
                     and then Slot.Pointee = No_Pointee;
+                  Fielded (S) := not Slot.Addressed and then not Slot.Vector;
+                  Copyable (S) :=
+                    not Slot.Aggregate and then not Slot.Array_Shape
+                    and then not Slot.Vector;
                end;
             end loop;
             for V in 1 .. Held.Values.Count loop
@@ -1157,11 +1476,41 @@ package body Landin.IR.Hoisting is
                   Code : constant Instruction := Code_At (Value_Id (V));
                begin
                   Pin (Code.Source);
-                  Pin (Code.Destination);
+                  if Code.Op = Place_Address
+                    and then Code.Destination.Kind = Frame_Slot
+                    and then Code.Destination.Slot /= No_Slot
+                  then
+                     --  Fielded's answer waits for where the address goes.
+                     Eligible (Positive (Code.Destination.Slot)) := False;
+                     Copyable (Positive (Code.Destination.Slot)) := False;
+                     Fixed (Positive (Code.Destination.Slot)) := False;
+                  else
+                     Pin (Code.Destination);
+                  end if;
                   if Code.Slot /= No_Slot and then Code.Op not in Load | Store
                   then
                      Eligible (Positive (Code.Slot)) := False;
                      Fixed (Positive (Code.Slot)) := False;
+                  end if;
+                  if Code.Slot /= No_Slot
+                    and then
+                      (Code.Op not in Load | Store | Load_Field | Store_Field
+                       or else Code.Below_Element.Count /= 0
+                       or else Code.Element_Field /= 0
+                       or else Code.Variant_Case /= 0
+                       or else Code.Variant_Payload_Field /= 0)
+                  then
+                     Fielded (Positive (Code.Slot)) := False;
+                  end if;
+                  if Code.Slot /= No_Slot
+                    and then Code.Op not in Load | Store | Load_Indirect
+                                          | Store_Indirect
+                  then
+                     Copyable (Positive (Code.Slot)) := False;
+                  end if;
+                  if Code.Op = Load and then Code.Slot /= No_Slot then
+                     Loads_Total (Positive (Code.Slot)) :=
+                       Loads_Total (Positive (Code.Slot)) + 1;
                   end if;
                   for A in 1 .. Code.Assembly_Run.Count loop
                      declare
@@ -1172,11 +1521,107 @@ package body Landin.IR.Hoisting is
                         if Output /= No_Slot then
                            Eligible (Positive (Output)) := False;
                            Fixed (Positive (Output)) := False;
+                           Fielded (Positive (Output)) := False;
+                           Copyable (Positive (Output)) := False;
                         end if;
                      end;
                   end loop;
                end;
             end loop;
+            --  D6081: a place's address that is only stored, once, to a
+            --  slot whose loads only ever address indirect loads, reads
+            --  the place and writes nothing, so the place stays Fielded;
+            --  any other use of it may write the place.
+            declare
+               Escapes_Owner : constant Flags.Owner :=
+                 Flags.Create (Held.Values.Count);
+               Escapes : Flags.Elements renames Escapes_Owner.Data.all;
+               Stored_To_Owner : constant Counts.Owner :=
+                 Counts.Create (Held.Values.Count);
+               Stored_To : Counts.Elements renames Stored_To_Owner.Data.all;
+               Reads_Only_Owner : constant Flags.Owner :=
+                 Flags.Create (Held.Slots.Count);
+               Reads_Only : Flags.Elements renames Reads_Only_Owner.Data.all;
+            begin
+               for S in 1 .. Held.Slots.Count loop
+                  Reads_Only (S) := True;
+               end loop;
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                  begin
+                     if Code.Slot /= No_Slot
+                       and then Code.Op not in Load | Store | Load_Indirect
+                     then
+                        Reads_Only (Positive (Code.Slot)) := False;
+                     end if;
+                     for Place of Storage_Pair'(Code.Source, Code.Destination)
+                     loop
+                        if Place.Kind = Frame_Slot
+                          and then Place.Slot /= No_Slot
+                        then
+                           Reads_Only (Positive (Place.Slot)) := False;
+                        elsif Place.Kind = Runtime_Address
+                          and then Place.Address /= No_Slot
+                        then
+                           Reads_Only (Positive (Place.Address)) := False;
+                        end if;
+                     end loop;
+                     for A in 1 .. Code.Args loop
+                        declare
+                           Used : constant Positive :=
+                             Positive (Operand (Code, A));
+                        begin
+                           if Code.Op = Load_Indirect and then A = 1 then
+                              null;
+                           elsif Code.Op = Store and then A = 1
+                             and then Code_At (Value_Id (Used)).Op
+                               = Place_Address
+                             and then Stored_To (Used) = 0
+                           then
+                              Stored_To (Used) := Natural (Code.Slot);
+                           else
+                              Escapes (Used) := True;
+                           end if;
+                        end;
+                     end loop;
+                     for A in 1 .. Code.Assembly_Run.Count loop
+                        declare
+                           Output : constant Slot_Id :=
+                             Into.Assembly_Operands.Element
+                               (Code.Assembly_Run.First + A).Output;
+                        begin
+                           if Output /= No_Slot then
+                              Reads_Only (Positive (Output)) := False;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end loop;
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                  begin
+                     if Code.Op = Load and then Escapes (V) then
+                        Reads_Only (Positive (Code.Slot)) := False;
+                     end if;
+                  end;
+               end loop;
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                  begin
+                     if Code.Op = Place_Address
+                       and then Code.Destination.Kind = Frame_Slot
+                       and then Code.Destination.Slot /= No_Slot
+                       and then (Escapes (V) or else Stored_To (V) = 0
+                                 or else not Reads_Only (Stored_To (V)))
+                     then
+                        Fielded (Positive (Code.Destination.Slot)) := False;
+                     end if;
+                  end;
+               end loop;
+            end;
             --  The walk from the entry: an edge to a block still on the path
             --  closes a loop there, and heads finish inner loops first.
             Height := 1;
@@ -1339,6 +1784,51 @@ package body Landin.IR.Hoisting is
                      Made_In (Positive (Value)) := Block;
                      return Made_Map (Positive (Value));
                   end Remake;
+
+                  --  The moves Block makes at its end, store moves or the
+                  --  others.
+                  procedure Make_Moves (Block : Block_Id; Existing : Boolean);
+                  procedure Make_Moves (Block : Block_Id; Existing : Boolean)
+                  is
+                     Scan : Positive :=
+                       First_Move (Old.Blocks.First + Positive (Block));
+                  begin
+                     while Scan <= Natural (Moves.Length)
+                       and then Moves.Element (Scan).Item = Item_Id (I)
+                       and then Moves.Element (Scan).Preheader = Block
+                     loop
+                        if Moves.Element (Scan).Existing = Existing then
+                           declare
+                              Moved : constant Move := Moves.Element (Scan);
+                              Made : constant Value_Id :=
+                                (if Moved.Address
+                                 then Append
+                                   (Instruction'
+                                      (Op => Storage_Address,
+                                       Result => Landin.Types.Usize,
+                                       Site => Old_Code (Moved.Value).Site,
+                                       In_Block => Block,
+                                       Destination => Moved.Place,
+                                       others => <>),
+                                    Value_Ref_Vectors.Empty_Vector)
+                                 else Remake (Moved.Value, Block));
+                           begin
+                              if Append
+                                (Instruction'
+                                   (Op => Store,
+                                    Site => Old_Code (Moved.Value).Site,
+                                    In_Block => Block,
+                                    Slot => Moved.Slot, others => <>),
+                                 Value_Ref_Vectors.To_Vector (Made, 1))
+                                = No_Value
+                              then
+                                 raise Landin.Compiler_Defect;
+                              end if;
+                           end;
+                        end if;
+                        Scan := Scan + 1;
+                     end loop;
+                  end Make_Moves;
                begin
                   Held.Slots := (First => Natural (Slots.Length), Count => 0);
                   for S in 1 .. Old.Slots.Count loop
@@ -1350,12 +1840,15 @@ package body Landin.IR.Hoisting is
                      while Scan <= Natural (Moves.Length)
                        and then Moves.Element (Scan).Item = Item_Id (I)
                      loop
-                        Slots.Append (Moves.Element (Scan).Carrier);
-                        if Slot_Id (Natural (Slots.Length) - Held.Slots.First)
-                          /= Moves.Element (Scan).Slot
-                        then
-                           raise Landin.Compiler_Defect with
-                             "hoisting misnumbered a slot";
+                        if not Moves.Element (Scan).Existing then
+                           Slots.Append (Moves.Element (Scan).Carrier);
+                           if Slot_Id
+                               (Natural (Slots.Length) - Held.Slots.First)
+                             /= Moves.Element (Scan).Slot
+                           then
+                              raise Landin.Compiler_Defect with
+                                "hoisting misnumbered a slot";
+                           end if;
                         end if;
                         Scan := Scan + 1;
                      end loop;
@@ -1386,50 +1879,11 @@ package body Landin.IR.Hoisting is
                           and then First_Move
                             (Old.Blocks.First + Positive (Was.In_Block)) /= 0
                         then
-                           declare
-                              Scan : Positive := First_Move
-                                (Old.Blocks.First + Positive (Was.In_Block));
-                           begin
-                              while Scan <= Natural (Moves.Length)
-                                and then Moves.Element (Scan).Item
-                                  = Item_Id (I)
-
-                                and then Moves.Element (Scan).Preheader
-                                  = Was.In_Block
-                              loop
-                                 declare
-                                    Moved : constant Move :=
-                                      Moves.Element (Scan);
-                                    Made : constant Value_Id :=
-                                      (if Moved.Address
-                                       then Append
-                                         (Instruction'
-                                            (Op => Storage_Address,
-                                             Result => Landin.Types.Usize,
-                                             Site =>
-                                               Old_Code (Moved.Value).Site,
-                                             In_Block => Was.In_Block,
-                                             Destination => Moved.Place,
-                                             others => <>),
-                                          Value_Ref_Vectors.Empty_Vector)
-                                       else Remake
-                                         (Moved.Value, Was.In_Block));
-                                 begin
-                                    if Append
-                                      (Instruction'
-                                         (Op => Store,
-                                          Site => Old_Code (Moved.Value).Site,
-                                          In_Block => Was.In_Block,
-                                          Slot => Moved.Slot, others => <>),
-                                       Value_Ref_Vectors.To_Vector (Made, 1))
-                                      = No_Value
-                                    then
-                                       raise Landin.Compiler_Defect;
-                                    end if;
-                                 end;
-                                 Scan := Scan + 1;
-                              end loop;
-                           end;
+                           --  Store moves first, so that a moved value
+                           --  reading a slot whose store moved reads what
+                           --  the loop would have.
+                           Make_Moves (Was.In_Block, Existing => True);
+                           Make_Moves (Was.In_Block, Existing => False);
                         end if;
                         if Drop (At_Code) then
                            null;

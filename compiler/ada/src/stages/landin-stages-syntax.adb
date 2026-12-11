@@ -1,10 +1,14 @@
 with Ada.Unchecked_Deallocation;
+with Landin.Configuration.Files;
 with Landin.Diagnostics.Lexical;
+with Landin.Modules;
 with Landin.Source;
 with Landin.Syntax.Repairs;
 with Landin.Tokens.Lexer;
 
 package body Landin.Stages.Syntax is
+
+   use type Landin.Modules.Module_Id;
 
    package Unbounded renames Ada.Strings.Unbounded;
    procedure Free is new Ada.Unchecked_Deallocation
@@ -124,6 +128,7 @@ package body Landin.Stages.Syntax is
                   Stream : Landin.Tokens.Token_Stream;
                   Found  : Landin.Diagnostics.Diagnostic_List;
                   Hit    : Entry_Access := null;
+                  Skipped : Boolean := False;
                begin
                   if Cache /= null
                     and then (Cache.Allowed.Is_Empty
@@ -150,7 +155,26 @@ package body Landin.Stages.Syntax is
                         Steps (Id, Scanning);
                      end if;
                      Landin.Tokens.Lexer.Lex (Snapshot, Names.all, Stream);
-                     Landin.Diagnostics.Lexical.Report (Stream, Found);
+                     --  D6140: an imported file wholly one arm this target
+                     --  makes false is scanned to that arm's end and parsed
+                     --  as an empty file: it keeps its place among the
+                     --  sources and gives no declaration, import or fault.
+                     if Landin.Modules.Module_Of (Modules (Context).all, Id)
+                        /= Landin.Modules.Entry_Module
+                       and then Landin.Configuration.Files.Wholly_Inactive
+                         (Stream, Names.all, Target (Context))
+                     then
+                        Skipped := True;
+                        declare
+                           Empty : constant Landin.Source.Snapshot :=
+                             Landin.Source.Create
+                               (Id, Landin.Source.Name (Snapshot), "");
+                        begin
+                           Landin.Tokens.Lexer.Lex (Empty, Names.all, Stream);
+                        end;
+                     else
+                        Landin.Diagnostics.Lexical.Report (Stream, Found);
+                     end if;
                      if Steps /= null then
                         Steps (Id, Parsing);
                      end if;
@@ -209,7 +233,10 @@ package body Landin.Stages.Syntax is
                      Ordered : constant Landin.Diagnostics.Diagnostic_List :=
                        Landin.Diagnostics.Sorted (Found);
                   begin
+                     --  A skipped file's empty tree is the target's, and
+                     --  one round's compilations may differ in target.
                      if Cache /= null and then Hit = null
+                       and then not Skipped
                        and then (Cache.Allowed.Is_Empty
                                  or else Cache.Allowed.Contains
                                    (Landin.Source.Name (Snapshot)))

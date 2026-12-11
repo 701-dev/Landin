@@ -19090,6 +19090,8 @@ ordinary resolution begins.
 
 ### D139 — Fixed conditionals select module declarations without execution
 
+**Amended by D6140.** An imported file wholly one false arm is not parsed.
+
 **The tour said** that `fixed` marks compile-time knowledge [1490], showed a
 conditional on `compiler.arch` [1500], and forbade compile-time calls [1540].
 It did not say where a conditional may occur, whether a false arm is parsed,
@@ -19164,6 +19166,44 @@ cases, generated lexical, construct and IR records;
 nested generic and inactive-template boundaries are
 `positive/fixed-conditional-generic-activity` and the lowering seam records
 that only a selected generic instance receives an item.
+
+### D6140 — An imported file wholly for another system is not compiled
+
+**D139 said** that every arm of a module-level `fixed if` is parsed on
+every target and its faults reported, so a hosted Linux compile read,
+scanned, parsed, configured and resolved the twenty library files, 283 KB
+and a fifth of its source, that are wholly one arm for Windows, Darwin or
+FreeBSD after their imports.
+
+**Chosen:** a file of an imported module whose top level, after its
+imports, is one `fixed if` arm with no `elsif` or `else`, on a condition
+the selected target makes false, is scanned only to that arm's end and
+parsed as an empty file: it keeps its place among the sources, and so in
+the source table and the build's dependencies, but none of its
+declarations or imports take part, and a fault in it is not reported.
+That system's own compile
+parses it as D139 says and reports what is wrong in it, which is how the
+library's every module is held to its source on each system
+(`commands/every library module checks whole`).
+
+The reading is the scanner's tokens, not a parse. It decides conditions
+over `compiler.os` and `compiler.arch` written with `==`, `<>`, a
+parenthesised `not` and one of `and` and `or`; an `else` at the arm's
+depth followed by a declaration or by `end if` is the conditional's own
+arm, while a call's recovery `else` [1030] is not; and an `if` that
+begins a line after `end` begins a statement after a block's bare `end`,
+as the parser reads it, rather than closing an `if`. A file it does not read
+to the end in that shape, a condition over any other fact, and every file
+of the entry module, which an editor or `refine check` names, are compiled
+as D139 says, so the narrower reading never decides what the configuration
+stage would decide otherwise.
+
+**Rejected:** a file-level clause naming the systems a file is for, a new
+form; deciding by the `windows*.ldn` names D2270's files carry, a naming
+rule the other systems' files do not follow; and compiling every file. The
+maintainer chose this on 2026-12-10.
+
+**Pinned by** the driver case `another system's file is not compiled`.
 
 ### D150 — The reached module graph has one deterministic identity order
 
@@ -22147,6 +22187,35 @@ is the assembler.
 hiding place refused before any tool runs, a hidden absolute directive's
 file protected from the output, and a string holding the word accepted,
 and `tool file directives protect their inputs`, the plain forms.
+
+### D5720 — A directive inside a `/* */` comment is still found
+
+**From** D1060.
+
+**The discrepancy:** D1060 skips a `/* */` comment as every assembler
+does, but an assembler that reads `#` as a line comment never sees a
+`/*` written after one: `# /*`, a directive on the next line and `# */`
+assembled the directive the scan had skipped, so an `.incbin` of the
+output's own path was taken where alone it is refused (the review of
+2026-12-10, V3-08).
+
+**Chosen:** a `/* */` comment's quotes open nothing, but the words in it
+are scanned as everywhere else: `.include` or `.incbin` there names its
+file plainly or is refused, and a macro word there is refused. The scan
+still decides nothing an assembler might read otherwise.
+
+This refuses inputs that were accepted: one that mentions a file
+directive inside a block comment, without a plain file after it.
+
+**The alternatives:** deciding, per target, which characters begin a
+line comment, which is D1060's rejected lexer of each assembler; and
+skipping a block comment only when no line comment's marker precedes its
+`/*` on the line, which a marker inside a string or another comment
+defeats again.
+
+**Pinned by** the driver case `assembly directives cannot hide`, a
+directive between a line comment's `/*` and `*/` protected from the
+output and one in a block comment refused.
 
 ### D1061 — A standard output that cannot be written is the host's failure
 
@@ -26864,6 +26933,63 @@ calls `__muldf3`, `__adddf3`, `__ltdf2` and the width conversions and no
 `__fix` helper, `driver/rv32 checks assembly text`, which refuses a
 `link(symbol: "__adddf3")`, and the corpus on the RV32 lanes.
 
+### D5900 — Soft float's subtraction, product and 64-bit conversion to f32 are the firmware runtime's own at armv6-m and RV32
+
+**The tour said** that f32 and f64 are IEEE binary32 and binary64 rounded
+to nearest even, and nothing of how a core without a float unit computes
+them. D672 and docs/targets.md's Cortex-M0 selection call libgcc's helper
+for every operation, and the pinned libgcc's armv6-m and RV32 builds are
+GCC's soft-fp in C: subtraction a second whole routine beside addition, a
+multiply one path for every operand, and `__floatdisf` and `__floatundisf`
+by way of double.
+
+**Chosen:** at `armv6-m` and both RV32 levels the backend emits three
+routines of its own, after the program's routines and only those a routine
+calls, each in a section of its own, under the local prefix of D469's
+stack switcher: `landin.fsub` and `landin.dsub` flip the right operand's
+sign and go to libgcc's `__aeabi_fadd` and `__aeabi_dadd` (`__addsf3`,
+`__adddf3` on RV32), as libgcc's own ARM-mode and Xtensa assembly do;
+`landin.fmul` and `landin.dmul` round the product of two normal operands
+whose result is normal from 16-bit partial products on armv6-m and from
+`mul` and `mulhu` on RV32, and give every other pair, a zero, a subnormal,
+an infinity, a NaN or a product past either end of the normal range, to
+libgcc's routine with the operands it came with; and `landin.l2f` and
+`landin.ul2f` round an `i64` or `u64` once to f32, normalising the top word
+without a count-leading-zeros instruction, which neither level has. A
+result's bits are IEEE's, as libgcc's are, except which NaN a subtraction
+gives: the addition's of the negated operand, whose sign may differ from
+libgcc's subtraction's. A call of one is a helper call to the build
+report and the stack report (D468), and with line tables each describes
+its frame. Thumb-2 levels keep libgcc, whose ARM assembly already
+subtracts by addition and converts directly, as do a level with a float
+unit and Xtensa.
+
+Checked bit for bit before it was emitted: 320 million operand sets on
+each architecture under QEMU, each through all six routines, against
+libgcc's routines on the same machine and, by a hash of every result, the
+host's own arithmetic, a quarter of them exact ties and products at the
+ends of the normal range. Against 97816f0de, mandelbrot at `speed/auto`
+went from 45,756,628 instructions to 32,727,500 on Cortex-M0 (-28.5%) and
+from 28,441,993 to 18,745,662 at `rv32imc` (-34.1%), the `f32` workloads
+by 11% to 20%, and its `.text` at `size/auto` from 9,832 bytes to 8,088 and
+from 12,216 to 9,616; no workload at another level moved.
+
+**The alternatives:** routines that take libgcc's names, which link only
+while libgcc keeps each in a member of its own and leave the multiply's
+slow path no name to call; the same fast path for addition, which the
+planning round measured slower than libgcc's on armv6-m (41.4 M
+instructions against 37.2 M); routines written in Landin, which the
+backend's own selection makes slower than hand-written assembly; inline
+code at each subtraction, a few instructions a site where one routine
+serves all; and every slow case done here too, which would duplicate
+libgcc's subnormal and special handling in every program.
+
+**Pinned by** `cortex ABI/armv6-m soft float is the runtime's own`,
+`backend/rv32 lowering is RV64's at XLEN 32`, whose product calls
+`landin.dmul`, `runtime/integer-to-f32-rounding-edges` on every target,
+Cortex-M0 and RV32's lanes among them, and the firmware corpus, every
+float fixture of which now subtracts and multiplies through them.
+
 ### D673 — RV32's language convention carries an eight-byte argument in two registers
 
 **The tour said** nothing; RV64's language convention carries each argument
@@ -28388,6 +28514,56 @@ as they stood.
 name every tracked file that mentions one of them, the scripts tests a lane
 runs included, and why no lane the key lets skip reads it.
 
+### D5980 — The decision register's prose leaves an explanatory edit's key
+
+**The tour said** nothing. D586, D1373 and D1648 left documents no lane
+reads out of the key an explanatory edit is compared by, and `spec.md`
+stayed in it whole, since lanes read its grammar and the test program
+reads D255's table. So a commit that only recorded a maintainer's answer
+in a decision's sentence changed a path the key counts: on 2026-12-08 the
+push recording one in D5254, declared `Gate: explanatory`, ran 72 jobs
+for 59 minutes (run 48169001450), the same as a compiler change.
+
+**Chosen:** of `spec.md`, past its heading `THE DECISIONS THIS DOCUMENT
+TOOK`, each run of prose lines, the blank lines between them included,
+counts in the key as one run and not by its words; every heading, table
+row, indented line and fenced block counts by its bytes, as does
+everything before the register. Of `citations.txt`, which `check.py`
+copies from the two documents, an unheld decision's text, the sixth field
+that `refine explain --full` prints, is left out the same way, and every
+other field and row counts. A decision a lane reads by number counts whole
+in both, `scripts/gate_inputs.py`'s `HELD`: D255, whose table the targets
+suite reads, and D275 and D280, which the test program and
+`scripts/outside_user.py` ask `refine explain` for. So a declared edit that
+records an answer or rewords a decision reuses the pass; adding a
+decision, retitling one, or changing a table, a code block or the grammar
+does not. A file not in the expected shape counts whole. The key cannot
+tell a reworded decision from a changed one: the declaration does, as for
+every explanatory edit, and a change to what a decision decides is not
+one. Everything else in D586, D1373 and D1648 stands, and a candidate's
+own key, which identical-tree reuse compares, still counts every byte.
+
+**The reason:** a decision's prose explains and records; the lanes read
+the grammar, the tables and three decisions by number, and `check.py`,
+which reads the rest, runs on every event, reused or not. Replayed over
+`main`'s history since 2026-11-20, 29 of the 354 commits that changed
+`spec.md` keep their parent's key under this rule and none loses it, each
+one an answer recorded or a decision reworded; three gate runs since
+2026-11-25 that ran every lane, 48169001450, `main`'s 48179852212 and
+batch 11's 46600112477, 58, 93 and 65 minutes, would have reused a pass,
+and no failed run would have.
+
+**The alternatives:** leaving the whole register out of the key, which
+would let a new decision's heading and D255's table pass unrun; listing
+the decisions an edit may touch by number; and keeping `spec.md` whole.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_the_decision_registers_prose_does_not_count`,
+`test_what_a_lane_reads_of_the_register_counts`,
+`test_a_register_not_in_its_shape_counts_whole` and its `DecisionReaders`
+cases, which name every file a lane may run that opens `spec.md` and hold
+every decision a lane names by number to `HELD`.
+
 ### D1375 — Generated code is measured against committed baselines, size exactly in both directions
 
 **The tour said** nothing of measuring what `refine` emits; D791's build
@@ -29136,6 +29312,140 @@ selection, which read the same table.
 `KeptWorkflow.test_every_script_a_job_runs_reaches_its_lanes`,
 `test_the_scripts_a_job_runs_are_found` and
 `test_a_fix_changing_only_a_script_a_job_runs_runs_that_job`.
+
+### D5800 — A failure is timing alone only when the verdict says so
+
+**The tour said** nothing. `gate_watch.failure_kind` called a boards run's
+failure timing when its failed jobs were `measure-time` ones and the
+aggregate, and `item.py`'s accepted timing added that the aggregate's
+failed step was its verdict; neither read what the verdict found, so one
+that also found a leg's evidence missing or a kept job unconfirmed was
+re-run, or promoted on an accepted slowdown, as noise (the review of
+2026-12-10, V6-07).
+
+**Chosen:** `gate_inputs.py verdict` records its problems in a `gate
+verdict` annotation on the `gate` job, an empty list when it passes. A
+failure is timing alone when every board job passed, the timing jobs and
+the aggregate are the only failed jobs, the verdict step is the
+aggregate's only failed step, and every recorded problem is the timing
+jobs'. Otherwise, with those jobs failed, it is the new kind `verdict`,
+which `--rerun-failed` and the accepted-timing promotion refuse; a run
+older than the annotation reads as one.
+
+**The reason:** the verdict is the one place that knows why the aggregate
+failed, and the moves annotation already carries such a record to the
+same readers.
+
+**The alternatives:** reading the job's log for the verdict's lines,
+which other steps print in the same form; and matching more step names,
+which still says nothing of what one step found.
+
+**Pinned by** `scripts/tests/test_gate_watch.py`'s
+`test_the_failure_kinds` and
+`test_a_verdict_that_found_more_than_timing_is_not_timing`,
+`scripts/tests/test_gate_inputs.py`'s
+`test_the_watch_reads_the_verdict_s_own_words`, and
+`scripts/tests/test_item.py`'s
+`test_a_verdict_that_found_more_than_timing_accepts_nothing`.
+
+### D5801 — A rebuilt batch replaces only the head it was rebuilt from
+
+**The tour said** nothing. A batch rebuilt by `batch drop` was pushed with
+a bare `+` over whatever the clone's last fetch recorded of its branch, so
+a fix another session pushed to it meanwhile was overwritten (V6-06).
+
+**Chosen:** `batch drop` records the head it replaces; the push reads
+GitHub's head with `ls-remote`, refuses when that head holds a commit the
+recorded one does not, and replaces it with `--force-with-lease` on the
+head it read. A mirror, which follows GitHub, takes the push forced.
+
+**The reason:** the only commits a rebuild may discard are the merges and
+fixes it was rebuilt from; anything else is another writer's.
+
+**The alternatives:** a lease on the remote-tracking branch alone, which
+a fetch between the drop and the push moves past the other writer's
+commit; and refusing every rebuilt push for the maintainer to force.
+
+**Pinned by** `scripts/tests/test_item.py`'s
+`test_a_rebuilt_batch_replaces_only_what_it_was_rebuilt_from`.
+
+### D5802 — A logged run ends the group its command leaves behind
+
+**The tour said** nothing. `run_logged.py` ended the command's process
+group when the run was interrupted or passed its limit, but a command that
+exited by itself left its group running with the limit cancelled and the
+result written (V6-10).
+
+**Chosen:** a command that exits leaving programs in its group has them
+sent SIGTERM and, after `--grace`, killed, as an interruption's would be;
+`result.json` says `stragglers`, and the command's own status stands.
+
+**The reason:** a result says the run is over; a straggler outliving it
+holds what it inherited, a build lock or a heavy-job slot, with no limit
+left to end it.
+
+**The alternatives:** waiting for the group to empty under the run's
+limit, which turns a forgotten background process into a run that lasts
+its whole limit.
+
+**Pinned by** `scripts/tests/test_run_logged.py`'s
+`test_a_command_s_leftover_group_is_ended_with_the_run`.
+
+### D5803 — A slot held past its holder stays that holder's tree's
+
+**The tour said** nothing. A heavy-job slot's descriptor is inheritable,
+so that `host_slots.py -- COMMAND` keeps it across its exec, and every
+program the command starts inherits it too. When the recorded holder
+exited first, the listing dropped it while the slot stayed taken, and a
+job in the remaining tree, whose `$LANDIN_HEAVY_SLOT` named the dead
+holder, took a second slot (V6-11).
+
+**Chosen:** a holder is judged by its slot's lock, not its pid alone: a
+record whose pid is gone but whose slot is still locked is listed with
+the words that its recorded holder exited, and a job whose
+`$LANDIN_HEAVY_SLOT` names it runs in that slot. A dead holder's record
+of a slot a live holder has since taken is stale and removed, and a new
+holder of a slot removes the records naming it.
+
+**The reason:** the lock is what the kernel holds, and the tree holding
+it is the job the slot was taken for.
+
+**The alternatives:** a descriptor not inherited, which a command run
+through the `--` form would lose at its exec; and killing the tree when
+the holder exits, which is `run_logged.py`'s to do for its runs, not the
+slots'.
+
+**Pinned by** `scripts/tests/test_host_slots.py`'s
+`test_a_slot_held_past_its_holder_is_named_and_not_taken_twice` and
+`test_a_dead_holder_s_record_of_a_slot_taken_since_is_no_orphan`.
+
+### D5804 — An unproven figures record runs every lane
+
+**The tour said** nothing. `decide` let a recording commit reuse a run
+whose moves annotation could not be read, or whose artifacts lacked
+figures the annotation reported, since it compared the baselines only
+with what the artifacts held (V6-17); and the aggregate's downloads of
+those artifacts were `continue-on-error`, so a lost transfer recorded no
+moves at all (V6-02).
+
+**Chosen:** a run whose annotation is unreadable is no pass to reuse; a
+recording whose run's artifacts do not hold every size or instruction
+figure its annotation reports gets no verdict, so the tree runs every
+lane, on main as on a branch, rather than raising Unrecorded, which no
+commit could clear. The aggregate's downloads fail the run when a
+transfer fails; a pattern no artifact matches is still no failure.
+
+**The reason:** a reuse stands only on figures read from the run itself;
+any doubt runs the lanes, as `keep` already does.
+
+**The alternatives:** refusing main's tree, which leaves no commit that
+could record what the run does not hold.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_a_run_whose_moves_cannot_be_read_is_no_pass_to_reuse`,
+`test_moves_the_artifacts_do_not_hold_are_no_recording`,
+`test_the_artifacts_must_hold_every_move_the_annotation_reports` and
+`test_the_aggregate_s_figure_and_noise_downloads_fail_the_run`.
 
 ### D4338 — The version is written only where a declaration stays explanatory
 
@@ -31272,6 +31582,99 @@ reverse-complement by 3.2%.
 
 **Pinned by** `ir opt/loop invariants`.
 
+### D6080 — A loop's one store of what does not vary is made before it
+
+**The tour said** nothing. D2149 moved values, never stores, so a slot
+the loop wrote with the same value every iteration was written and read
+again every iteration. In fasta's `write_random` the copied
+`select_symbol` received its slice arguments through four 8-byte slots
+the loop stored from `write_random`'s own parameter homes every symbol,
+and the copied `next_random` its `seed` the same way.
+
+**Chosen:** at `speed`, on hosted targets, in a loop D2149 takes that
+makes no call, a scalar slot that nothing names but its loads, its
+stores and the indirect accesses through the address it holds, that the
+loop stores once, in a block of its own rather than an inner loop's,
+with a load of a slot the loop does not store or a field read D6081
+calls invariant, and whose every load lies in the loop after that store,
+in its block or in one the store's block dominates, is stored at the end
+of the preheader instead, ahead of D2149's moved values, which may read
+it; the loop's store and what only it read are dropped, and the slot's
+loads become invariant operands. Every iteration read what the store
+wrote, and nothing after the loop reads the slot, so a loop left at its
+first test differs only in a slot nobody reads. The slot then lives over
+the whole loop, so it takes a register of D2149's budget unless the loop
+already read it across blocks, and on arm64 and RV64 a store moves only
+while the loop's integer slots fit that budget. Nothing is computed from
+a load of an address slot in the preheader: it only feeds a moved
+store.
+
+**The alternatives:** moving a store whose slot is read before it in the
+loop or after the loop, which would change what those reads see; carrying
+the value in a new slot, which left the copy in the loop; moving stores in
+a loop that calls, or of computed values, or on arm64 past its budget,
+each of which cost regex-redux 0.55% to 0.77% on arm64, where
+`next_literal`'s moved slot went to the frame; and moving `lenof
+cumulative - 1`, whose overflow check would trap ahead of a loop that
+might never run its body.
+
+**Pinned by** `ir opt/loop invariants` and fasta's instruction counts
+at `speed`.
+
+### D6081 — A field of a slot the loop does not write is read before it
+
+**The tour said** nothing. D2149 counted only loads of a whole private
+slot as invariant, so a slice parameter's pointer and length, or a field
+of a struct parameter, were read from the frame on every iteration of a
+loop that never wrote them: `numeric/sparse`'s product by a vector read
+six slice fields for each stored element.
+
+**Chosen:** a field read of a slot that nothing names but its whole and
+field loads and stores, through any path of fields, and that no block of
+the loop writes, is an invariant value, moved within D2149's budget. A
+place address of such a slot, which lowering forms to read an atom
+field through, leaves it so when the address is stored once to a slot whose loads only
+address indirect loads; any other use of the address might write the
+place, and pins it as before. Equal field reads moved out of one loop
+share a slot, as equal constants do: `core/fibre`'s `sweep` read each of a
+slice's two fields twice, and two slots each cost a saved register in a
+loop of a few iterations. arm64 then holds `x`'s fields over the
+product's row and `a`'s over its inner loop; x86-64's budget of four
+integer slots keeps its row loop's.
+
+**The alternatives:** x86-64 offering eight integer slots to a loop with no
+call, which took the sparse product from 555.1 to 555.9 million
+instructions rather than lower; and tracking every address of a slot to
+its uses, which no measured program needed.
+
+**Pinned by** `ir opt/loop invariants`.
+
+### D6082 — A preheader follows the block that jumps to it
+
+**The tour said** nothing. Lowering makes a `for` loop's entry block last
+and D2096 keeps it there, after the code that follows the loop, so the
+values D2149 and D6080 make in it lived, in layout order, across that
+code: in fasta across `io.put`'s call, which kept the slices, the line's
+bound and the divisor 139968.0 in the frame on x86-64, where no XMM
+register survives a call.
+
+**Chosen:** at `speed`, on hosted targets, after D2096's placing, a block
+that holds more than a jump to a loop's head, other than the block after
+it, and is laid out after the one block that jumps to it with a block
+that calls between them, is laid out right after the block that jumps
+to it, which then falls into it; a chain of such blocks keeps its order.
+The loop's values live from their preheader to the loop's last block,
+and the entry saves a jump.
+
+**The alternatives:** every block of one predecessor, which would move a
+`for`'s step away from its test; every filled preheader, which put
+`cluster_nearest`'s second inner loop out of x86-64 registers, 22% more
+instructions in it and 4.7% in library-methods; and doing it at `size`
+and on firmware, where no value moves and images would change for
+nothing.
+
+**Pinned by** fasta's instruction counts at `speed` on x86-64.
+
 ### D6100 — An element's address is made once for a loop or a run of blocks
 
 **The tour said** nothing. D2573 reaches an element address's accesses
@@ -31942,6 +32345,62 @@ a branch and about 20 instructions.
 right and `i64` arithmetically right by every count from 0 to 63 on every
 hosted target, Cortex-M0, esp32c3 and sifive-e, and `backend/RISC-V
 constant shifts are immediates`.
+
+### D5940 — RISC-V forms a slice element's address by a shift where it is held
+
+**The tour said** nothing. RISC-V formed the address of a slice's element,
+or of a subslice's first, with its operands copied into fixed working
+registers, the element's size made by `li` and multiplied, a multiply by
+one for bytes, through x18, and the address written to x5 and moved from
+there. In fasta's `select_symbol` loop that was `mv`, `li`, `mv`, `mul`
+and `add` before every `fld`, and the boards' in-order RISC-V cores take
+three to five cycles for the `mul`.
+
+**Chosen:** the address reads its base, index and bounds where they are
+held and is written where it is held. An element of one byte adds its
+index; one whose size is a power of two shifts it, by Zba's `shNadd` or
+XTheadBa's `th.addsl` where the level has one and the shift is at most
+three, else by `slli` into x30; only another size multiplies, through x30.
+A subslice whose first and end are the same value is not tested for the
+first passing the end. x18 is no longer a working register here, so it
+stays free to hold a location. Over the seventeen hosted workloads none of
+RV64's 612 instruction counts rose; at `speed/auto` fasta's fell 37.2% at
+`rv64gc` and reverse-complement's 14.4%, with D5941.
+
+**The alternatives:** the multiply kept for every size, which costs a
+`li` and a three-to-five-cycle `mul` on the in-order cores for a shift's
+work; and the bounds tests moved after the address, which would read the
+index where it is changed.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
+
+### D5941 — A RISC-V choice of one or zero is its condition in its register
+
+**The tour said** nothing. D338 makes a choice of the integers one and
+zero its condition's own zero or one, but RISC-V made both constants in
+registers of their own, which no instruction read, stored a comparison's
+`bool` to its frame home and loaded it back, and wrote the choice through
+x5 to a home of its own before an addition read it: in fasta's
+`select_symbol`, `li`, `li`, `fle.d`, `sb`, `lbu`, `sd` and `mv` before the
+`add`, with the constants taking two of the registers the loop's values
+needed.
+
+**Chosen:** at size and speed neither constant is made or given a
+location, as D5042's addend is not. The choice reads its condition where it
+is held and is made where it is held, `mv` or nothing for one when true and
+`xori` for zero when true; and where the condition is read last by a
+choice of one when true, the choice may hold the condition's register, so
+that it is made by no instruction. fasta's loop is `slli`, `add`, `fld`,
+`fle.d` and the `add` that counts.
+
+**The alternatives:** a conversion from `bool` formed in simplification,
+which every backend would then have to select; and the choice of zero when
+true holding its condition's register too, whose `xori` writes it where the
+condition is read last, which D1503's record refuses.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
 
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
@@ -33767,6 +34226,33 @@ every corpus image with a constant.
 
 **Pinned by** fake-filesystem driver cases of the dispatch order and a native case finding a test tool on PATH.
 
+### D5722 — An empty PATH element is no directory to any lookup of `refine`'s
+
+**From** D1384.
+
+**The discrepancy:** the scan for contributed commands passed over an
+empty PATH element, as a directory that names none, but the lookup of a
+tool and of a debugger took it, and an unset PATH, for the working
+directory, as GNAT's search and `posix_spawnp` do: a `cc` or `gdb` in the
+directory `refine` ran in was run (the review of 2026-12-10, V3-18). The
+scan itself abandoned a directory at the first entry whose attributes it
+could not read (V3-19).
+
+**Chosen:** every lookup `refine` and `refine dap` make reads PATH alike:
+a name with a slash is itself, and one without is looked for in each
+non-empty element; an empty element, or an unset PATH, is no directory.
+An entry the scan cannot read, a link to itself among them, is passed
+over and the directory's later entries still read.
+
+**The alternatives:** the working directory for an empty element, as a
+shell takes it, which runs whatever the directory a build starts in
+holds under a tool's name; and a default PATH when none is set, which
+names directories the caller did not.
+
+**Pinned by** `scripts/tests/test_cli_native.py`'s `tools not found in
+the working directory`, with an empty element and with PATH unset, and
+`path scan passes what it cannot read`.
+
 ### D1385 — A shipped command is held to the compiler's rules; a contributed one to none, and stays out of the catalogue
 
 **The tour said** nothing.
@@ -34022,6 +34508,43 @@ quoting, which a CLI command's operand does not get.
 **Pinned by** the dap suite's `a line feed stays in its argument` and `a
 GDB session`, and `compiler/tests/dap/session.py`'s `arguments.stay`,
 whose launch argument would make a file if it ran.
+
+### D5721 — `refine dap` keeps the session when GDB runs on or the debugger ends
+
+**From** D1523 and D1524.
+
+**The discrepancy:** GDB ran in synchronous GDB/MI mode, so a `pause` or
+a `disconnect` sent while the program ran waited until it stopped and
+failed after 60 seconds; a wait for the debugger's answer ended at once,
+or spun, whenever the editor had sent more; and a debugger that ended,
+or stopped answering, ended `refine dap` itself, its request unanswered
+and no `terminated` sent (the review of 2026-12-10, V3-02, V3-03, V3-05,
+V3-10, V3-15).
+
+**Chosen:** GDB is set to `mi-async on` before the program runs, so it
+reads every command while the program runs, and `pause`, `kill` and
+`detach` are answered then. A wait for the debugger's answer watches the
+debugger alone, and a frame of lldb-dap's that has begun to arrive is
+read within the same 60 seconds as a whole answer. When the debugger
+ends or stops answering, the request that met it is answered as failed,
+the debugger is ended, the editor is sent `terminated`, and the session
+goes on: it answers `disconnect`, and a later `launch` starts another
+debugger, as it does after a launch that failed once its debugger had
+started. Anything else, the host refusing to poll among it, ends
+`refine dap` with status 1 after the debugger is ended and `terminated`
+sent.
+
+**The alternatives:** GDB's non-stop mode, which changes what a stop
+means to the editor; interrupting the program before each request, which
+stops a program the editor did not ask to stop; and ending `refine dap`
+when its debugger ends, which leaves an editor waiting on a request no
+one answers.
+
+**Pinned by** the dap suite's `a debugger that ends is reported`, `a
+failed launch leaves none`, `an answer outwaits the editor` and `LLDB
+hears its answers`, and `compiler/tests/dap/session.py`'s faults over
+GDB: `pause` and `disconnect` while the program runs, GDB killed under
+the session, and a launch after a failed one.
 
 ### D1525 — The library's files are shown from the library `refine` was shipped with, one namespace at a time
 
@@ -39848,6 +40371,8 @@ from RCX on Windows, and `runtime/target-hosted-system-facts`.
 
 ### D2191 — A Windows routine's unwind table describes its frame record
 
+**Amended by D5702.** A return that clears the upper halves clears them before the teardown; the rest stands.
+
 **From** [1550].
 
 **The discrepancy:** Windows walks a stack by each routine's unwind table,
@@ -39871,6 +40396,33 @@ call frames, which Windows' own unwinder does not read.
 
 **Pinned by** every Windows executable the corpus runs, whose failed checks
 end through the exception dispatcher, which walks these tables.
+
+### D5702 — A Windows x64 epilogue clears the upper halves before its teardown
+
+**From** D2191 and D5158.
+
+**The discrepancy:** D5158 clears the YMM registers' upper halves before a
+return to code refine did not write, and wrote `vzeroupper` immediately
+before `ret`, after `popq %rbp`. Windows' x64 unwinder recognises an
+epilogue only as the stack pointer's restore, the pops and the return,
+with nothing between them; at the `vzeroupper` it took the address for the
+body, and recovered the caller's frame through RBP, which the pop had
+already given back, so an unwind at that one instruction misread every
+frame above it.
+
+**Chosen:** the clearing is the epilogue's first instruction, before the
+callee-saved registers are reloaded and before the teardown, on every
+x86-64 target, so the teardown is `leaq (%rbp), %rsp`, `popq %rbp`, `ret`
+on Windows, the form D2191 names. The restores of XMM6 to XMM15 that
+follow are SSE moves with the upper halves already clear, which pay no
+transition.
+
+**The alternatives:** moving it on Windows alone, which keeps two
+orders of one epilogue for no difference in cost; and describing the
+`vzeroupper` in the table, for which the x64 unwind codes have no form.
+
+**Pinned by** `x86 opt/arrays in vector registers`, which reads the order
+of a return to C at `x86-64-v3` on Linux and on Windows.
 
 ### D2192 — A failed check ends a Windows program with the trap's exception
 
@@ -39929,6 +40481,36 @@ stacks keep the limit in that cell.
 **The alternatives:** DWARF in the PE image, which MinGW's tools read and Microsoft's do not, and which links no PDB (D2289); a language code of Landin's own, which no debugger knows; and named base types through `S_UDT` aliases, which a debugger shows only where a type is looked up by name.
 
 **Pinned by** `compiler/tests/windows/debug.py`'s LLDB sessions over `compiler/tests/freebsd/debug.ldn` at the four profiles, which the gate's `windows-debugger` job runs on Windows.
+
+### D5703 — A long CodeView field list is continued by LF_INDEX, and a member count saturates
+
+**From** D2287 and D423.
+
+**The discrepancy:** a CodeView type record's length is sixteen bits, and
+D2287 wrote a structure's, a union's and an enumeration's members in one
+LF_FIELDLIST whatever their number, so a list past 65,535 bytes, a
+structure of some thousands of fields or an atom set of some thousands of
+atoms, wrapped its length and the records after it were read from the
+wrong offsets. The member count of LF_STRUCTURE, LF_UNION and LF_ENUM is
+sixteen bits too, and wrapped past 65,535 members.
+
+**Chosen:** as Microsoft's and LLVM's compilers write it, a field list is
+cut into records of at most 0xFF00 bytes, each but the last ending in an
+LF_INDEX member that names the record continuing it; the last segment is
+added first, since a record names only those before it, and the first
+segment, added last, is the list's index. A member count past 65,535 is
+written as 65,535, the most it can say; the field list itself holds every
+member. A type record still past sixteen bits, which only a name of tens
+of thousands of characters could make, is a compiler defect rather than a
+wrapped length.
+
+**The alternatives:** the count modulo 65,536, which says a large
+structure has few or no members; and refusing a type with
+too many members, which takes the program's debug information away for a
+limit only the encoding has.
+
+**Pinned by** `debugging/a long CodeView field list continues`, which reads
+back the `.debug$T` of a structure of 5,000 fields.
 
 ### D2288 — A COFF object's lines are CodeView's, and name each address once
 
@@ -40437,6 +41019,8 @@ over a loopback connection; the process group below stands.
 
 ### D2347 — Windows arm64 is a hosted target with Microsoft's variant of AAPCS64
 
+**Amended by D5700.** A composite that reaches x7 in a variadic call is split between x7 and the stack; the rest stands.
+
 **From** [1550], [1700], D2188 and D2190.
 
 **The discrepancy:** the roadmap's Windows phase adds arm64 beside x86-64.
@@ -40465,6 +41049,44 @@ difference, which a program would have to combine to say what one names.
 **Pinned by** `targets/Windows arm64 variadic transport`,
 `runtime/target-hosted-system-facts` and the corpus the gate's
 `windows-arm64-runtime` job runs.
+
+### D5700 — A Windows arm64 variadic call splits a composite that reaches x7
+
+**From** D2347.
+
+**The discrepancy:** D2347 passes every argument of a call to a variadic
+signature as integers, and placed a composite of two eightbytes that
+reached x7 wholly on the stack, as the standard convention's C.13 places
+it. Microsoft's convention lays a variadic call's arguments out as if on
+one stack whose first 64 bytes are x0 to x7, so the composite starts in x7
+and continues on the stack. `cl.exe` 19.44 and 19.50 split it so: given
+seven `long long` arguments and a 16-byte structure, the structure's first
+eightbyte is in x7 and its second at the stack's first slot, before the
+variadic tail, and the callee reads it from there. The pinned Clang, and
+Clang's releases 19 to 23 for both `aarch64-pc-windows-msvc` and
+`aarch64-w64-mingw32`, put it wholly on the stack and leave x7 unused;
+Clang's development branch on 2026-12-11 splits it as `cl.exe` does.
+
+**Chosen:** Microsoft's placement: in a call to a variadic signature on
+`windows-arm64`, a composite of two eightbytes, aligned to at most eight,
+that finds x7 the last free integer register has its first eightbyte in x7
+and the rest in the next stack slots, rounded to eight bytes. A composite
+aligned to sixteen would start its slot at 64, past x7, and goes wholly
+on the stack. A fixed signature's call, and the standard convention's
+variadic one, are unchanged; a composite in the variadic tail stays
+refused (L0346), so only a fixed parameter of a variadic C function meets
+this.
+
+**The alternatives:** keeping the pinned Clang's placement, which disagrees
+with the platform's compiler and its documented convention, and with
+LLVM's own once its fix is released, so that a Landin call to a function
+`cl.exe` compiled read the wrong argument; and refusing a composite that
+reaches x7 in a variadic call, which refuses a call the platform defines.
+
+**Pinned by** `backend plans/a Windows arm64 variadic composite splits`
+and `abi/windows-arm64-variadic-split`, whose callees are assembly and so
+read the registers and slots themselves, rather than through the pinned
+Clang that compiles the peer.
 
 ### D2348 — Windows arm64 links through llvm-mingw's arm64 driver, and its gate runs on Windows' arm64 runner
 
@@ -40500,7 +41122,7 @@ runtime`, whose driver names the target's triplet.
 
 ### D2349 — A Windows arm64 routine's unwind table describes its frame record, and its CodeView names ARM64's registers
 
-**Amended by D2480.** The stack switch's table describes its epilogue too, and the start routine has one; the rest stands.
+**Amended by D2480 and D5701.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the rest stands.
 
 **From** [1550], D2191 and D2287.
 
@@ -40529,6 +41151,33 @@ its frames out for the unwinder's sake.
 checks end through the exception dispatcher, which walks these tables, and
 `compiler/tests/windows/debug.py --target=windows-arm64`'s sessions in the
 gate's `windows-arm64-debugger` job.
+
+### D5701 — A Windows arm64 routine's teardown is an epilogue scope of its unwind table
+
+**From** D2349 and D2480.
+
+**The discrepancy:** D2349's table describes the prologue alone. Windows'
+arm64 unwinder takes an address outside every epilogue scope for the body
+and recovers the caller's frame through x29; between `mov sp, x29` and
+`ret` the routine's `ldp x29, x30, [sp], #16` has already given x29 back
+to the caller, so an unwind there, by a sampling profiler, a debugger
+stopping at that instruction or an asynchronous exception, read the frame
+above as the caller's caller's and the return address wrongly.
+
+**Chosen:** the teardown of each routine's frame record is an epilogue
+scope, `.seh_startepilogue` to `.seh_endepilogue` around `mov sp, x29` with
+`.seh_set_fp` and the `ldp` with `.seh_save_fplr_x 16`, the prologue's codes
+undone, and `ret` after it, as D2480 already gave the stack switch. The
+callee-saved registers the routine restores before it stay undescribed, as
+D2349 leaves them, since x29 still holds the frame there.
+
+**The alternatives:** packed unwind data, which D2349 rejected; and leaving
+the one-instruction window, which only an asynchronous unwind meets but
+which a profiler meets on every return it samples.
+
+**Pinned by** `arm64 selection/a Windows epilogue is an unwind scope`, at
+every objective, and the corpus the gate's `windows-arm64-runtime` job runs,
+whose failed checks the exception dispatcher unwinds through these tables.
 
 ### D2350 — Windows arm64 reaches its thread's storage and stack bounds through x18
 
@@ -41027,6 +41676,33 @@ descriptor at run time from SDDL, `D:P(A;;FA;;;OW)`, which links
 **Pinned by** `runtime/windows-temporary-owner-only`, which reads the
 made file's access list back with `GetFileSecurityW`.
 
+
+### D5762 — On Windows a read or write at an offset holds one lock while it moves the position
+
+**From** D2270.
+
+**The discrepancy:** Windows moves a handle's position for any read or
+write of a handle opened without overlapping, an offset given or not, so
+`read_at` and `write_at` read the position first and put it back after.
+Two of them in two threads on one file could each keep the position the
+other had moved, and the last to put it back left it moved for good
+(V5-22).
+
+**Chosen:** one slim reader/writer lock of the process is held by
+`read_at` and `write_at` from reading the position to putting it back. A
+plain `read` or `write` of the same file in another thread meanwhile
+still finds it moved, which `io.file_system`'s `read_at` says.
+
+**The alternatives:** taking the lock for every plain read and write too,
+which would hold every thread's file reads behind a read of a console
+that waits for a line; reopening the file for each call, with
+`ReOpenFile`, which goes through every filter driver's open at each read;
+and opening every file overlapped, which leaves the position to the
+provider for every handle a program is given.
+
+**Pinned by** nothing a lane can show deterministically; the lock is read
+in `hosted/system/windows_files.ldn`.
+
 ### D2272 — The blocking provider waits a socket's limit out itself on Windows
 
 **From** D580 and D2270.
@@ -41193,6 +41869,36 @@ no deadline of its own to merge.
 `runtime/fibre-same-source-any-provider`,
 `runtime/events-close-wakes-waiter` and
 `runtime/windows-events-child-wait` on the Windows lane.
+
+
+### D5764 — A loop refuses a handle another loop's port has, which the process records
+
+**From** D2277.
+
+**The discrepancy:** Windows associates a handle with one completion port
+for its life and refuses a second association, with this port or another,
+as a bad parameter that does not say which. The loop took every such
+refusal as its own association, so a call on a handle another loop had
+associated sent its packet to that loop's port and its fibre waited for
+ever (V5-07).
+
+**Chosen:** the loops of a process record which port each handle they
+associated is on, sorted by handle under a slim lock, an association
+replacing what an earlier handle of the same value left and a close
+through the provider removing it. A refused association is the loop's own
+when the record says so; a call on a handle another port has, or one no
+loop here associated, fails `io_failed` with the system's code.
+
+**The alternatives:** passing the call to the other loop, through a
+thread-pool wait on an event in its `OVERLAPPED`, which would let one
+handle serve two loops at the cost of a wait registered for every call on
+it; and a record in the loop alone, which a handle value closed by
+another loop and reused would mislead.
+
+**Pinned by** `runtime/windows-events-handle-of-another-loop`, whose
+second loop, on a thread of hosted/thread, is refused a receive on a
+socket the first thread's loop waited on, and whose first loop then
+receives on it still.
 
 ### D2278 — hosted/events learns a Windows child's end from a job
 
@@ -47497,6 +48203,52 @@ reading back are `system.internet_address` and `system.address_of` in
 
 **Pinned by** `runtime/network-resolver` on every hosted target, static on Linux, and `runtime/network-resolver-libc`: `localhost` gives 127.0.0.1, a `.invalid` name is `unknown_name`, or `timed_out` where no server can be reached, and `ask` of a socket that never answers is `timed_out`; and `runtime/network-fake-names`, whose server fibre answers, says a name does not exist and cuts an answer short.
 
+
+### D5760 — A name server's zone given by number matches its answers' zone given by name
+
+**From** D3075 and D581.
+
+**The discrepancy:** `ask` passed over an answer whose sender was not the
+same address as the server, zone included. The system names a received
+address's zone by its interface, as D581 has it, so a name server given
+as `fe80::1%2` answers from `fe80::1%eth0`, and none of its answers was
+ever accepted (V5-11 of the review of 2026-12-10).
+
+**Chosen:** an answer comes from the server when the two are the same
+address, or when they differ only in a zone that one spells by number
+and the other by name, which only the system could tell apart; two
+numbers or two names must still be equal.
+
+**The alternatives:** asking the system for the interface's name of a
+numbered zone before the question, which `core/net` cannot do without a
+provider entry no other caller needs; and passing the zone over entirely,
+which would take an answer from the same address on another link.
+
+**Pinned by** nothing a lane can run: a link-local name server needs a
+second host on the link. The comparison is read in `core/net/names.ldn`.
+
+### D5761 — A UDP question passes over eight strays at most
+
+**From** D3075.
+
+**The discrepancy:** each receive of `ask`'s UDP exchange waits the
+service's limit afresh, so a host that sent a stray datagram, from
+elsewhere or to another question, faster than that kept the question
+waiting for ever (V5-12).
+
+**Chosen:** one UDP question passes over eight such datagrams at most;
+the ninth ends the attempt as unanswered, `timed_out`, and the next
+server or attempt is asked.
+
+**The alternatives:** a deadline over the whole exchange, which needs a
+clock `net.network` does not give, so `ask` would take a second
+capability; and a smaller bound, which a server's late answers to an
+earlier attempt could use up.
+
+**Pinned by** `runtime/network-fake-names`, whose server sends nine
+answers to another question before the right one, and the question is
+`timed_out`.
+
 ### D3076 — A connection by name tries each address in turn and fails as the last did
 
 **The tour said** nothing; the library lane asks for a connection to a host and port that tries each address the name gives, as Go's `Dial` does.
@@ -47526,6 +48278,31 @@ reading back are `system.internet_address` and `system.address_of` in
 **The alternatives:** names in `network_space`, which a test declares `zeroed` and which can hold no slice; and modelling an option's effect, buffer sizes on what a send takes, which no test asks for; and a hosted system's hundred-byte path, which made `runtime/any-generic-provider-network`'s three records overrun Cortex-M33's stack.
 
 **Pinned by** `runtime/network-fake-names`.
+
+
+### D5763 — A multicast interface of the socket's other family is refused unless unspecified
+
+**From** D3074.
+
+**The discrepancy:** `set_multicast_interface` took an address of the
+socket's other family differently on each system: an IPv6 socket given an
+IPv4 address let the system choose on POSIX and was refused on Windows,
+and an IPv4 socket given the unspecified IPv6 address was refused on
+Windows alone (V5-27).
+
+**Chosen:** an unspecified address of either family gives the choice back
+to the system on a socket of either; another address of the socket's
+other family is `address_unavailable`, on every system. Darwin's
+`IPV6_MULTICAST_IF` refuses interface 0, so there an IPv6 socket that has
+no interface set takes the unspecified address as the choice it already
+has, and one that has an interface set cannot give it back and is
+`address_unavailable`.
+
+**The alternative:** refusing every address of the other family, the
+unspecified one included, which would make a program that asks for the
+system's choice name the socket's family.
+
+**Pinned by** `runtime/network-multicast`.
 
 ### D325 — The rest of the file system is a concept of its own
 
@@ -55123,6 +55900,90 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** a routine per width with its own constants, which D3295 declined for the special functions; and a failure atom for a parameter outside its domain, which a numeric domain does not call for and which would make every p-value a `try`.
 
 **Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential` and `runtime/distribution-continuous-beta`.
+
+### D5740 — The Krylov solvers scale the system by a power of 2, and BiCGSTAB stops at a breakdown it cannot restart from
+
+**The tour said** nothing; D3656 left the solvers' arithmetic to their sources.
+
+**The discrepancy:** BiCGSTAB's breakdown test compares the dot product of the residual and its shadow, the square of the residual's size, with zero. Where `b` is near either end of the range that square underflows or overflows: the 2×2 identity with b = [1e-170, 1e-170] found it zero on every restart and restarted without counting an iteration, so the solve never returned and `limit` was not honoured; conjugate gradients broke down there (the review of 2026-12-10, V4-02).
+
+**Chosen:** each of the three solvers solves A·(s·x) = s·b, s the power of 2 that brings the norm of b into [1/2, 1), scaling `x` on entry and back in its report. A power of 2 changes no rounding while nothing leaves the range, so every iterate, and every recorded iteration count, is the one the unscaled solve takes; a solve whose `b` was already near 1 is unchanged bit for bit. BiCGSTAB that meets the breakdown on a shadow just taken from the residual reports `broke_down`, since restarting would meet it again.
+
+**The alternatives:** a breakdown threshold relative to the residual's size, which still squares it; counting each restart as an iteration, which returns but does not solve the system; and normalizing the shadow alone, which leaves the stabilizing step's squared norm of t to underflow.
+
+**Pinned by** `runtime/sparse-matrices`.
+
+### D5741 — `numeric/complex`'s scaled exponential gives a zero, infinite or NaN factor as itself, and `pow` turns by its angle's low part exactly where it is large
+
+**From** D2634.
+
+**The discrepancy:** `exp_times(x, factor, shift)` multiplied e^x by a zero factor, so 2^2000 was (infinity, NaN) from infinity times 0; `pow` took pi with no low part on the negative real axis, so (-1)^1000 was (1, -1.22e-13), past its stated 3.44 ulp; and it added the angle's low part to first order even past 1, so i^(2^54) was 1.435 - 0.395i (the review of 2026-12-10, V4-03 to V4-05).
+
+**Chosen:** a zero, infinite or NaN factor is its own result, e^x being positive and finite. The argument of a negative real is the pair plus or minus pi, its sign the imaginary zero's. Where the angle's low part l is past 2^-(p/2 + 2), its square no longer below the precision, the result takes cos l and sin l and adds the angles exactly; below, the first-order form stands and its bits are unchanged. A rewrite of `complex.exp` through `exp_times` keeps the first rule.
+
+**The alternatives:** testing for the special factors in each caller, three places for one rule; and reducing the angle in a triple-length pair, which costs every call for inputs only a huge exponent reaches.
+
+**Pinned by** `runtime/complex-pow`, whose MPC table holds the review's inputs.
+
+### D5742 — A naive Bayes class with no samples is minus infinity without smoothing too
+
+**From** D3936.
+
+**The discrepancy:** a Gaussian class with no samples has variances of epsilon, and with `smoothing` 0 that is 0: its joint log-likelihood was minus infinity plus infinity, NaN, which poisoned the posteriors and, as class 0, was predicted. A categorical class with no samples under an `alpha` of 0 was log 0 − log 0 in every entry of its table (the review of 2026-12-10, V4-07).
+
+**Chosen:** the joint log-likelihood of a class of prior 0 is minus infinity before anything else is read, as the doc comments said it was; and that class's categorical table is 1/k_j, the value they give it under any `alpha`.
+
+**The alternatives:** refusing a smoothing or `alpha` of 0, which scikit-learn takes; and leaving the class out of the posteriors, which changes their shape.
+
+**Pinned by** `runtime/learn-bayes`.
+
+### D5743 — A statistic's edge follows its doc comment where the two disagreed
+
+**From** D3837.
+
+**The discrepancy:** `coefficient_test` gave t = estimate / error for an error of 0 or below, where its doc says NaN; `simple_regression` of two pairs with equal xs gave p 0 and errors 0, where its doc gives all-equal xs a NaN; and `moments_of` gave the infinite sum as the mean of finite values whose sum overflows, where its doc promised `add`'s moments, whose mean is finite (the review of 2026-12-10, V4-21, V4-22 and V4-24).
+
+**Chosen:** the code follows the documents: the test is NaN where the error or the degrees are not positive; two pairs give their line only when their xs differ; and `moments_of` sums the values scaled by 2^-k, n below 2^k, where finite values' sum overflows, which cannot overflow, then scales the mean back. Its central sums past the range stay infinite or NaN, as `add`'s do.
+
+**The alternatives:** documenting what the code did, which keeps an infinite mean of finite data and a line through two points one above the other.
+
+**Pinned by** `runtime/statistics-regression` and `runtime/statistics-moments`.
+
+### D5744 — A discrete quantile searches every count below `no_count`
+
+**From** D3843.
+
+**The discrepancy:** the search for a quantile of an unbounded family stopped at 2^62, so a geometric median of ln 2 / 10^-19 = 6.9·10^18, a representable count, was `no_count` (the review of 2026-12-10, V4-16).
+
+**Chosen:** the search's bound is the greatest count below `no_count`; its steps still double only to 2^62, so no step overflows, and a guess past 4·10^18 starts there.
+
+**The alternatives:** a documented cap, which a caller cannot foresee from the parameters.
+
+**Pinned by** `runtime/distribution-discrete`.
+
+### D5745 — An adaptive integration's first step measures a component with no scale at its trial point
+
+**From** D3776.
+
+**The discrepancy:** under `absolute` 0 a component that starts at 0 has a scale of 0, so its slope made Hairer, Nørsett and Wanner's estimate infinite and the first step 0, and the run ended `step_too_small` at once (the review of 2026-12-10, V4-08).
+
+**Chosen:** such a component is left out of the slope's size, and the change of slope over the trial step is measured against the relative tolerance at the trial point, which the slope has moved from 0. A component with a scale keeps its bits.
+
+**The alternatives:** a least scale, which would put an absolute tolerance the caller declined back into the error test.
+
+**Pinned by** `runtime/ode-adaptive`.
+
+### D5746 — Student's t draw takes its chi-squared draw through its logarithm where it underflows
+
+**From** D3845.
+
+**The discrepancy:** `student_t_draw` divided by the square root of the gamma draw's value, which below about 0.002 degrees underflows to 0 about half the time: the draw was an infinity where the t value is finite (the review of 2026-12-10, V4-17).
+
+**Chosen:** below 2^-1000 the scale sqrt(V/n) is e^((log V - log n)/2) from the gamma draw's logarithm, which `beta_draw` and `f_draw` already take; above, the draw and its bits are unchanged.
+
+**The alternatives:** always the logarithm, which moves every pinned draw for no gain.
+
+**Pinned by** `runtime/distribution-draws-continuous`.
 
 ### D3936 — Learning from data is one module, `core/learn`, over a dense matrix of samples by features, and nothing in it allocates
 

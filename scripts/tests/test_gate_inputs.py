@@ -4,8 +4,9 @@
 scripts/gate_inputs.py leaves the content of four top-level documents out
 of the key.  That is sound only while no skippable lane reads them, so the
 last class here names every tracked file that mentions one, and a new one
-is a decision rather than an accident.  Key holds the key to every other
-difference.  Decide holds reuse to GitHub's record of a push run, of main
+is a decision rather than an accident; DecisionReaders does the same for
+the decision register's prose, which the key counts by its runs alone.
+Key holds the key to every other difference.  Decide holds reuse to GitHub's record of a push run, of main
 or of another branch, that ran every lane, never to anything a pull
 request writes, and to a trusted `Gate: explanatory` on every commit
 since, so a semantic edit nobody declared runs everything.  Workflow
@@ -147,6 +148,78 @@ class Key(unittest.TestCase):
         self.write("compiler/tests/measure/workloads.json", "{}\n")
         self.assertNotEqual(gate_inputs.key(self.first, self.root, measured=True),
                             gate_inputs.key(self.commit(), self.root, measured=True))
+
+    def register(self, prose, held_prose="it reads this table",
+                 grammar="keyword ::= \"if\"", table="| a | b |"):
+        return ("# spec\n\n%s\n\n%s\n\n## DECISIONS: X\n\n"
+                "### D1 — A rule\n\n%s\n\n%s\n\n    code\n\n"
+                "### D255 — A level\n\n%s\n\n| family | level |\n"
+                % (grammar, gate_inputs.REGISTER, prose, table, held_prose))
+
+    def citations(self, text, held="Chosen: static"):
+        return ("landin-citations 1\nsource ab\n"
+                "C\t10\tComments\ttour.md\tpage\ta construct's text\n"
+                "D\t1\tA rule\tDecisions: X\tpage\t%s\n"
+                "D\t280\tStatic\tDecisions: X\tpage\t%s\n" % (text, held))
+
+    def test_the_decision_registers_prose_does_not_count(self):
+        #  D5980: an answer recorded in a decision's sentence, reworded
+        #  and reflowed, and the text citations.txt copies of it.
+        self.write("spec.md", self.register("The maintainer's default\nuntil answered."))
+        self.write("citations.txt", self.citations("The default until answered."))
+        self.first = self.commit()
+        self.write("spec.md", self.register(
+            "The maintainer chose this\non 2026-12-08,\n\nand said why."))
+        self.write("citations.txt", self.citations("Chosen on 2026-12-08."))
+        self.assertTrue(self.same())
+        #  The candidate's key still counts every byte.
+        self.assertNotEqual(
+            gate_inputs.key(self.first, self.root, content_free=()),
+            gate_inputs.key("HEAD", self.root, content_free=()))
+
+    def test_what_a_lane_reads_of_the_register_counts(self):
+        prose = "A rule."
+        self.write("spec.md", self.register(prose))
+        self.write("citations.txt", self.citations(prose))
+        self.first = self.commit()
+        for name, text in (
+                ("spec.md", self.register(prose, held_prose="reworded")),
+                ("spec.md", self.register(prose, table="| a | c |")),
+                ("spec.md", self.register(prose, grammar="keyword ::= \"of\"")),
+                ("spec.md", self.register(prose).replace("A rule\n", "A law\n")),
+                ("spec.md", self.register(prose).replace("    code", "    edoc")),
+                ("spec.md", self.register(prose) + "### D2 — Another\n"),
+                ("citations.txt", self.citations(prose, held="Chosen: dynamic")),
+                ("citations.txt", self.citations(prose).replace(
+                    "a construct's", "the construct's")),
+                ("citations.txt", self.citations(prose).replace("A rule", "A law")),
+                ("citations.txt", self.citations(prose).replace("source ab", "source cd"))):
+            with self.subTest(name=name, text=text):
+                self.write(name, text)
+                self.assertFalse(self.same())
+                git(self.root, "reset", "-q", "--hard", self.first)
+
+    def test_same_prose_says_which_file_differs_only_in_prose(self):
+        #  item.py merge-main names the paths that make a tree new.
+        self.write("spec.md", self.register("A rule."))
+        older = self.commit()
+        self.write("spec.md", self.register("A rule,\nreworded."))
+        newer = self.commit()
+        self.assertTrue(gate_inputs.same_prose("spec.md", older, newer, self.root))
+        self.write("spec.md", self.register("A rule.", table="| c | d |"))
+        self.assertFalse(gate_inputs.same_prose("spec.md", newer, self.commit(),
+                                                self.root))
+        self.assertFalse(gate_inputs.same_prose("citations.txt", older, newer,
+                                                self.root))
+
+    def test_a_register_not_in_its_shape_counts_whole(self):
+        for text in ("no register here\n", self.register("x") + gate_inputs.REGISTER
+                     + "\n", self.register("x") + "```\nopen fence\n"):
+            with self.subTest(text=text):
+                self.assertIsNone(gate_inputs.register_free(text))
+        for text in ("not citations\n", self.citations("x") + "D\t2\tfive\tfields\tonly\n"):
+            with self.subTest(text=text):
+                self.assertIsNone(gate_inputs.citations_free(text))
 
     def test_any_other_content_counts(self):
         for name in ("spec.md", "docs/README.md", "compiler/main.adb"):
@@ -1458,8 +1531,9 @@ class FiguresReuse(unittest.TestCase):
     def moves_of(self, run, listing):
         return self.moves
 
-    def recording(self, run, base):
+    def recording(self, run, base, moves):
         self.recordings.append(base)
+        self.assertEqual(moves, self.moves)
         return self.answer
 
     def decide(self):
@@ -1542,6 +1616,42 @@ class FiguresReuse(unittest.TestCase):
         self.moves = {}
         self.assertFalse(self.decide()[0])
 
+    def test_a_run_whose_moves_cannot_be_read_is_no_pass_to_reuse(self):
+        """V6-17: the unreadable sentinel is never taken as recorded, and
+        main runs every lane rather than refusing a tree no commit could
+        make recorded."""
+        self.moves = {"unreadable": {"annotation": 1}}
+        self.keys["HEAD"] = "recorded"
+        for event in ("topic", "main"):
+            self.event = {"ref": "refs/heads/" + event, "after": HEAD}
+            reuse, why = self.decide()
+            self.assertFalse(reuse)
+            self.assertIn("could not be read", why)
+        self.assertEqual(self.recordings, [])
+
+    def test_moves_the_artifacts_do_not_hold_are_no_recording(self):
+        """V6-17: a run whose annotation reports figures its artifacts do
+        not hold is no pass for a recording commit, on main either."""
+        self.keys["HEAD"] = "recorded"
+        self.answer = (True, None, "its artifacts do not hold figures (1 size on t)")
+        for event in ("topic", "main"):
+            self.event = {"ref": "refs/heads/" + event, "after": HEAD}
+            reuse, why = self.decide()
+            self.assertFalse(reuse)
+            self.assertIn("do not hold", why)
+
+    def test_the_artifacts_must_hold_every_move_the_annotation_reports(self):
+        figures = [size_figures(a=11, b=20)]
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, figures, {"size": {"t a"}}), [])
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, figures, {}), ["1 size on t"])
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, [], {"size": {"t a"}}),
+                         ["1 size on t"])
+        self.assertEqual(gate_inputs.unheld_moves(
+            {"size": {"t": 2}, "instructions": {"u": 1}}, figures, {"size": {"t a"}}),
+            ["1 instructions on u", "2 size on t"])
+        #  Cycles are the boards' to judge, not this reuse's.
+        self.assertEqual(gate_inputs.unheld_moves({"cycles": {"esp32": 1}}, [], {}), [])
+
     def test_a_run_without_moves_and_the_same_key_needs_no_recording(self):
         self.moves = {}
         self.assertTrue(self.decide()[0])
@@ -1593,6 +1703,29 @@ class Workflow(unittest.TestCase):
         self.assertIn("python3 scripts/gate_inputs.py moves", source)
         self.assertIn("INHERITED: ${{ needs.inputs.outputs.moves }}", source)
         self.assertIn("moves: ${{ steps.reuse.outputs.moves }}", source)
+
+    def test_the_aggregate_s_figure_and_noise_downloads_fail_the_run(self):
+        """V6-02: a lost transfer of the figures or the noise retries fails
+        the aggregate rather than recording no unrecorded figure and no
+        noise regression; a pattern no artifact matches is no failure."""
+        source = (ROOT / ".github/workflows/gate.yml").read_text()
+        for pattern in ("measure-size-*", "measure-instructions-*", "noise-retries-*"):
+            with self.subTest(pattern=pattern):
+                steps = re.findall(r"\n      - name: [^\n]*\n((?:        [^\n]*\n)+?)"
+                                   r"(?:          [^\n]*\n)*?          pattern: "
+                                   + re.escape(pattern) + "\n", source)
+                self.assertEqual(len(steps), 1, steps)
+                self.assertNotIn("continue-on-error", steps[0])
+
+    def test_a_step_piping_into_tee_keeps_the_command_s_status(self):
+        """V6-16: a failed build piped into `tee` fails its step."""
+        source = (ROOT / ".github/workflows/gate.yml").read_text()
+        blocks = re.findall(r"\n        run: \|\n((?:          [^\n]*\n|\n)+)", source)
+        piped = [block for block in blocks if re.search(r"\| tee\b", block)]
+        self.assertTrue(piped)
+        for block in piped:
+            with self.subTest(block=block.splitlines()[0]):
+                self.assertRegex(block.lstrip(), r"^set -[a-z]*o pipefail\b")
 
     def test_every_needed_job_is_required_for_reuse(self):
         directory = ROOT / ".github/workflows"
@@ -2248,12 +2381,36 @@ class BoardVerdict(unittest.TestCase):
         done = subprocess.run(command, env=environment, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("boards only: no software lanes", summary.read_text())
+        self.assertIn("::notice title=%s::[]\n" % gate_inputs.VERDICT_TITLE, done.stdout)
         (evidence / "board-evidence-esp32/esp32/evidence/outcome.json").write_text(
             '{"outcome": "rig-busy"}')
         done = subprocess.run(command, env=environment, capture_output=True, text=True)
         self.assertEqual(done.returncode, 1)
         self.assertIn("board-esp32: rig-busy: physical evidence missing is not a pass",
                       done.stderr)
+        #  V6-07: the problems are recorded for the readers that call a
+        #  failure timing alone, so a verdict that found more is not one.
+        recorded = re.search(r"::notice title=%s::(.*)\n" % gate_inputs.VERDICT_TITLE,
+                             done.stdout)
+        self.assertEqual(json.loads(recorded.group(1)),
+                         ["board-esp32: rig-busy: physical evidence missing is not a pass"])
+
+    def test_the_watch_reads_the_verdict_s_own_words(self):
+        """V6-07: gate_watch names the annotation and the timing need as the
+        verdict writes them, and calls its timing problem timing alone."""
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import gate_watch
+        self.assertEqual(gate_watch.VERDICT_TITLE, gate_inputs.VERDICT_TITLE)
+        self.assertEqual((gate_watch.TIMING_NEED,), gate_inputs.TIMING)
+        problems = gate_inputs.verdict(
+            {"inputs": {"result": "success", "outputs": {
+                "software": "true", "boards": "false", "timing": "true"}},
+             "measure-time": {"result": "failure"}, "documents": {"result": "success"}},
+            ("inputs", "documents"))
+        self.assertTrue(problems)
+        self.assertTrue(gate_watch.timing_alone(problems), problems)
+        self.assertFalse(gate_watch.timing_alone(problems + ["board-esp32: rig-busy"]))
+        self.assertFalse(gate_watch.timing_alone([]))
 
 
 class Scope(unittest.TestCase):
@@ -3056,6 +3213,100 @@ class DocumentReaders(unittest.TestCase):
             self.assertNotIn(name, gate_inputs.CONTENT_FREE)
 
 
+#  Every tracked file a lane may run that opens spec.md, and what it reads
+#  there (D5980): the key counts the register's prose by its runs alone,
+#  so a reader of that prose would be skipped by a reused pass.
+SPEC_OPENERS = {
+    "bindings/test.py": "the keyword production, in the grammar before the register",
+    "compiler/ada/tests/src/landin-tests-targets_suite.adb":
+        "D255's table, a decision gate_inputs.py holds",
+    ".github/gate-lanes.json": "the lanes' path globs, which read no file",
+    ".github/workflows/pages.yml": "the site's own publishing workflow",
+    "scripts/activations.py": "the closing checklist's activations, run by no lane",
+    "scripts/agent_hook.py": "the agent session hook, run by a harness and never by a lane",
+    "scripts/gate_inputs.py": "the key itself",
+    "scripts/register_next.py": "decision numbers, for an item's reservation; run by no lane",
+}
+#  A decision a lane-run file names by number that no lane reads the
+#  register's words of.
+NOT_READ = {
+    ("compiler/ada/src/stages/landin-stages-checking.adb", 949):
+        "a refusal's text that cites it",
+    ("compiler/ada/src/stages/landin-stages-checking.adb", 3235):
+        "a refusal's text that cites it",
+    ("compiler/ada/tests/src/landin-tests-driver_suite.adb", 7):
+        "asked of a fake citations file the test writes",
+    ("compiler/ada/tests/src/landin-tests-driver_suite.adb", 8):
+        "asked of a fake citations file the test writes",
+    ("scripts/outside_user.py", 364): "its docstring cites it",
+}
+SPEC_OPENS = re.compile(r"""["'/](?:\.\./)*spec\.md["']""")
+BY_HEADING = re.compile(r"### D(\d+)")
+ASKED = re.compile(r"""["'][Dd](\d+)["']""")
+
+
+def lane_files():
+    """(name, text) of every tracked file a gate lane may run or read
+    that is not Markdown, check.py, or one of the two documents."""
+    lanes = lane_modules((ROOT / ".github/workflows/gate.yml").read_text())
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
+                             stdout=subprocess.PIPE, text=True).stdout
+    for name in tracked.split("\0"):
+        path = ROOT / name
+        if not name or name.endswith(".md") or not path.is_file() \
+                or name in ("check.py", gate_inputs.CITATIONS) \
+                or name.startswith(gate_inputs.CONTENT_FREE_TREES):
+            continue
+        if name.startswith("scripts/tests/") and Path(name).stem not in lanes:
+            continue
+        try:
+            yield name, path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+
+
+class DecisionReaders(unittest.TestCase):
+    def test_every_opener_of_the_specification_is_named(self):
+        unexplained = sorted({
+            name for name, text in lane_files() for line in text.splitlines()
+            if SPEC_OPENS.search(line)
+            and not line.strip().startswith(("--", "#", "//", "*"))
+            and name not in SPEC_OPENERS})
+        self.assertEqual(unexplained, [],
+                         "these name spec.md as a file a lane may read; the"
+                         " gate's key counts its decision register's prose"
+                         " by runs alone (D5980), so give each an entry in"
+                         " SPEC_OPENERS saying what it reads, and hold in"
+                         " gate_inputs.HELD a decision whose words it reads")
+
+    def test_a_decision_a_lane_reads_by_number_is_held(self):
+        decisions = {int(number) for number in re.findall(
+            r"(?m)^### D(\d+) ", (ROOT / "spec.md").read_text(encoding="utf-8"))}
+        unheld = []
+        for name, text in lane_files():
+            numbers = set(BY_HEADING.findall(text))
+            if "explain" in text:
+                numbers |= set(ASKED.findall(text))
+            for number in sorted(int(each) for each in numbers):
+                if number in decisions and number not in gate_inputs.HELD \
+                        and (name, number) not in NOT_READ:
+                    unheld.append("%s: D%d" % (name, number))
+        self.assertEqual(unheld, [],
+                         "a lane may read these decisions' words by number,"
+                         " from spec.md or through `refine explain`, and the"
+                         " gate's key leaves those words out (D5980): add the"
+                         " number to gate_inputs.HELD, or to NOT_READ saying"
+                         " why its words are not read")
+
+    def test_the_held_decisions_are_in_the_register(self):
+        text = (ROOT / "spec.md").read_text(encoding="utf-8")
+        for number in gate_inputs.HELD:
+            self.assertIn("\n### D%d " % number, text)
+        self.assertIsNotNone(gate_inputs.register_free(text))
+        self.assertIsNotNone(gate_inputs.citations_free(
+            (ROOT / gate_inputs.CITATIONS).read_text(encoding="utf-8")))
+
+
 # ------------------------------------------- jobs kept across a fix push
 
 def keep_table():
@@ -3113,6 +3364,28 @@ class Keep(unittest.TestCase):
         #  Xtensa runs, so the build it needs runs with it.
         self.assertIn("linux-debug-build", why)
         self.assertEqual(why["documents"], "never kept")
+
+    def test_a_path_git_would_quote_reaches_its_lane(self):
+        """V6-14: keep reads the changed paths NUL-separated, so a path
+        core.quotePath escapes is the tree's own and reaches its lane."""
+        with tempfile.TemporaryDirectory() as directory:
+            def run(*arguments):
+                subprocess.run(["git", *arguments], cwd=directory, check=True,
+                               env=environment(), capture_output=True)
+            run("init", "-q")
+            run("config", "core.quotePath", "true")
+            run("commit", "-q", "--allow-empty", "-m", "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=directory, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            Path(directory, "compiler/tests/xtensa").mkdir(parents=True)
+            Path(directory, "compiler/tests/xtensa/ä b.ldn").write_text("x\n")
+            run("add", "-A")
+            run("commit", "-q", "-m", "a quoted path")
+            changed = gate_inputs.changed_paths(base, cwd=directory)
+        self.assertEqual(changed, ["compiler/tests/xtensa/ä b.ldn"])
+        kept, why = self.plan([keep_run(1, "a")], changed)
+        self.assertIn("xtensa", why)
+        self.assertNotIn("xtensa", kept)
 
     def test_a_job_the_diff_reaches_runs(self):
         kept, why = self.plan([keep_run(1, "a")], ["compiler/ada/src/x.adb"])

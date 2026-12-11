@@ -3783,11 +3783,15 @@ package body Landin.Tests.IR_Optimization_Suite is
                   for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
                      if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V)) = Op
                      then
-                        Operand := IR.Op_Of
-                          (Code, IR.Item_Id (I),
-                           IR.Nth_Operand
-                             (Code, IR.Item_Id (I), IR.Value_Id (V),
-                              Position));
+                        if Position <= IR.Operand_Count
+                          (Code, IR.Item_Id (I), IR.Value_Id (V))
+                        then
+                           Operand := IR.Op_Of
+                             (Code, IR.Item_Id (I),
+                              IR.Nth_Operand
+                                (Code, IR.Item_Id (I), IR.Value_Id (V),
+                                 Position));
+                        end if;
                         In_First := IR.Block_Of
                           (Code, IR.Item_Id (I), IR.Value_Id (V))
                           = IR.First_Block;
@@ -3881,6 +3885,44 @@ package body Landin.Tests.IR_Optimization_Suite is
            (Item, Found and then Through = Expected, Why);
       end Expect_Address;
 
+      --  D6080: how many stores lie outside the routine's first block,
+      --  in the loop, at speed for arm64.
+      procedure Expect_Loop_Stores
+        (Source : String; Expected : Natural; Why : String);
+
+      procedure Expect_Loop_Stores
+        (Source : String; Expected : Natural; Why : String)
+      is
+         Facts : constant Landin.Targets.Target_Facts :=
+           Landin.Targets.Linux_Arm64;
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Found : Natural := 0;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         begin
+            for I in 1 .. IR.Item_Count (Code) loop
+               if IR.Kind_Of (Code, IR.Item_Id (I)) = IR.Routine then
+                  for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
+                     if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V))
+                         = IR.Store
+                       and then IR.Block_Of
+                         (Code, IR.Item_Id (I), IR.Value_Id (V))
+                         /= IR.First_Block
+                     then
+                        Found := Found + 1;
+                     end if;
+                  end loop;
+               end if;
+            end loop;
+         end;
+         Landin.Testing.Check_Equal (Item, Found, Expected, Why);
+      end Expect_Loop_Stores;
+
       Filled : constant String :=
         "public f: (n: u32) -> (r: u32) = mut a: [16]u32 = [of 0] "
         & "for i in usize(0)..<16 do a[i] = n end for r = a[3] end f";
@@ -3931,6 +3973,32 @@ package body Landin.Tests.IR_Optimization_Suite is
         ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
          & "while i < n do r = r +% (k * 3) i = i +% 1 end while end f",
          IR.Multiply, False, "a checked multiplication could trap");
+      Expect_Moved
+        ("public f: (n: usize, s: []u32) -> (r: usize) = r = 0 "
+         & "mut i: usize = 0 while i < n do r = r +% lenof s "
+         & "i = i +% 1 end while end f",
+         IR.Load_Field, True,
+         "a field of a slot the loop does not store moves (D6081)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "while i < n do c: u32 = k if i > 2 then r = r +% c end if "
+         & "i = i +% 1 end while end f",
+         2, "a store of an invariant before every load moves (D6080)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "while i < n do c: u32 = k *% 3 r = r +% c i = i +% 1 "
+         & "end while end f",
+         3, "a store of what is computed stays; its value moves (D6080)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "mut c: u32 = 0 while i < n do r = r +% c c = k i = i +% 1 "
+         & "end while end f",
+         3, "a load before the store reads what the slot held");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "mut c: u32 = 0 while i < n do c = k r = r +% c i = i +% 1 "
+         & "end while r = r +% c end f",
+         4, "a slot read after the loop keeps its store");
       Expect_Moved
         ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
          & "mut j: u32 = k while i < n do r = r +% (j *% 3) j = j +% 1 "

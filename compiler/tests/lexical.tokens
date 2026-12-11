@@ -83891,6 +83891,11 @@ file negative/library-platform-xtensa-reference-rv32/main.ldn tokens 9
   34 40 answer
   41 43 :=
   44 51 missing
+file negative/library-removed-import-ends-the-file/main.ldn tokens 4
+  142 148 import
+  149 153 core
+  153 154 /
+  154 161 failure
 file negative/library-type-removed-io-variable/main.ldn tokens 69
   276 282 import
   283 287 core

@@ -96,6 +96,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Results_In_Dying_Registers
      (Item : in out Landin.Testing.Context);
    procedure Checks_Branch_Short (Item : in out Landin.Testing.Context);
+   procedure Windows_Epilogue_Scopes (Item : in out Landin.Testing.Context);
 
    --  Source lowered, simplified and if-converted at Objective, as the
    --  driver does, then emitted.
@@ -1820,6 +1821,39 @@ package body Landin.Tests.Arm64_Selection_Suite is
       end loop;
    end Loop_Heads_Start_Lines;
 
+   --  D5701: on Windows each routine's teardown of its frame record is an
+   --  epilogue scope of its unwind table, the prologue's codes undone, so
+   --  every return is preceded by one, at every objective.
+   procedure Windows_Epilogue_Scopes (Item : in out Landin.Testing.Context)
+   is
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Windows_Arm64);
+      Scope : constant String :=
+        HT & ".seh_startepilogue" & LF & HT & "mov sp, x29" & LF
+        & HT & ".seh_set_fp" & LF & HT & "ldp x29, x30, [sp], #16" & LF
+        & HT & ".seh_save_fplr_x 16" & LF & HT & ".seh_endepilogue" & LF
+        & HT & "ret" & LF;
+   begin
+      Lower
+        (Item, Work,
+         "weigh: (value: u64) -> (r: u64) = r = value * 3 + 1 end weigh "
+         & "public pick: (value: u64) -> (r: u64) = "
+         & "if value > 9 then r = weigh(value) return end if "
+         & "r = weigh(value + 1) end pick");
+      for Objective in Opt.Objective loop
+         declare
+            Text : constant String := Emitted (Work, Objective);
+         begin
+            Landin.Testing.Check
+              (Item, Count (Text, Scope) >= 1
+               and then Count (Text, HT & "ret" & LF)
+                 = Count (Text, ".seh_endepilogue" & LF & HT & "ret" & LF),
+               "every Windows return ends an epilogue scope at "
+               & Opt.Objective'Image (Objective) & ":" & LF & Text);
+         end;
+      end loop;
+   end Windows_Epilogue_Scopes;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -1896,6 +1930,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "checks branch short",
          Checks_Branch_Short'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "a Windows epilogue is an unwind scope",
+         Windows_Epilogue_Scopes'Access);
    end Register;
 
 end Landin.Tests.Arm64_Selection_Suite;

@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/statistics's linear_regression, coefficient_test and simple_regression on NIST's Longley and Norris data and a made well-conditioned set, at f64 and f32, within the stated tolerances of values computed with mpmath at 60 digits, and their edges: a singular design, as many rows as columns, two pairs and equal xs
+summary: numeric/statistics's linear_regression, coefficient_test and simple_regression on NIST's Longley and Norris data and a made well-conditioned set, at f64 and f32, within the stated tolerances of values computed with mpmath at 60 digits, and their edges: a singular design, as many rows as columns, two pairs, equal xs, two of them, and a test of an error or degrees not positive
 program: main.ldn
 root: ../../../../..
 status: 42
