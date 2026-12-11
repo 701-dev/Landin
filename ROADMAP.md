@@ -3959,7 +3959,7 @@ reporting a fault in each system's files on its own target.
 
 ### R16.89 — Independent divisions in one instruction
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 spectral-norm's step is bound by the scalar divider, one `vdivsd` an
