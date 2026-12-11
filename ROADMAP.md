@@ -9196,7 +9196,7 @@ Exit evidence: as R22.81's, for the defects this item takes.
 
 ### R22.85 — What the review of 2026-12-10 found in the project's tools
 
-Status: planned
+Status: active
 Depends on: none
 
 The tools' defects from the review R22.81 describes, past the three
