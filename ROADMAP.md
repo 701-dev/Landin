@@ -3992,7 +3992,7 @@ over its own.
 
 ### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 At `speed` x86-64 unrolls a copy of known length only up to 64 bytes
