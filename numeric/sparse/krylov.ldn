@@ -7,7 +7,10 @@
 --  when it reaches the tolerance the true residual is computed: the
 --  solver stops when that one reaches it too, and otherwise restarts
 --  from it.  The report's residual is always the true one, relative to
---  `‖b‖₂`.
+--  `‖b‖₂`.  Each solves the system scaled by the power of 2 that brings
+--  `‖b‖₂` into [1/2, 1), which changes no rounding, so that the squares
+--  of the residual's size that the methods' dot products form stay in
+--  range wherever `b` is.
 --
 --  The methods are written from Barrett et al., "Templates for the
 --  Solution of Linear Systems", SIAM (1994): preconditioned conjugate
@@ -45,25 +48,49 @@ public report: type (item: type is math.floating) = struct
     outcome: outcome
 end report
 
---  `r ← b − A·x`, and its norm.
+--  `v ← 2^power·v`, exact unless an element leaves the format's range,
+--  in two steps so that each factor is a normal float.
+scale_exactly: (item: type is math.floating, v: dense.vector(item), power: i32) -> none =
+    if power <> 0 then
+        half := power / 2
+        dense.scale(v, math.scale(item(1), half))
+        dense.scale(v, math.scale(item(1), power - half))
+    end if
+end scale_exactly
+
+--  The power of 2 a solve scales its system by, so that `‖b‖₂` lies in
+--  [1/2, 1): `A·(s·x) = s·b` takes the same iterations as `A·x = b`,
+--  bit for bit while nothing leaves the range, and the methods' dot
+--  products, which square the residual's size, neither underflow nor
+--  overflow where `b` is near either end of the range.  0 for an
+--  infinite norm.
+system_scale: (item: type is math.floating, norm_b: item) -> (power: i32) =
+    (fraction: unit, power: exponent) := math.split(norm_b)
+    power = -exponent
+end system_scale
+
+--  `r ← 2^power·b − A·x`, and its norm: the scaled system's residual.
 residual_of: (item: type is math.floating, r: dense.vector(item), a: matrix(item),
-              x: dense.vector(item), b: dense.vector(item)) -> (norm: item) =
+              x: dense.vector(item), b: dense.vector(item), power: i32) -> (norm: item) =
     dense.copy(r, b)
+    scale_exactly(r, power)
     multiply_vector(r, item(-1), a, x, item(1))
     norm = dense.norm_two(r)
 end residual_of
 
 --  The report of a solve that has stopped: the true residual of `x`,
---  computed in `r`, decides whether it converged.
+--  computed in `r`, decides whether it converged; then `x` is scaled
+--  back from the scaled system's solution to the caller's.
 finish: (item: type is math.floating, r: dense.vector(item), a: matrix(item),
          x: dense.vector(item), b: dense.vector(item), target: item,
-         norm_b: item, iterations: usize, broken: bool)
+         norm_b: item, power: i32, iterations: usize, broken: bool)
         -> (done: report(item)) =
-    norm := residual_of(r, a, x, b)
+    norm := residual_of(r, a, x, b, power)
     kind: outcome = if norm <= target then converged
                     elsif broken then broke_down
                     else limit_reached end if
     done = (iterations: iterations, residual: norm / norm_b, outcome: kind)
+    scale_exactly(x, -power)
 end finish
 
 --  Check the shapes a solver takes and its scratch.
@@ -106,17 +133,21 @@ public solve_conjugate_gradients: (item: type is math.floating, x: dense.vector(
     n := a.rows
     check_shapes(x, a, b, p, lenof scratch, conjugate_gradients_scratch(n),
                  where: where)
-    norm_b := dense.norm_two(b)
+    mut norm_b := dense.norm_two(b)
     if norm_b == item(0) then
         done = zero_solution(x)
         return
     end if
+    --  The scaled system's `b`, `x` and `‖b‖₂`, each times 2^power.
+    power := system_scale(norm_b)
+    norm_b = math.scale(norm_b, power)
+    scale_exactly(x, power)
     target := tolerance * norm_b
     r := dense.vector_over(scratch[0..<n])
     z := dense.vector_over(scratch[n..<2 * n])
     d := dense.vector_over(scratch[2 * n..<3 * n])
     q := dense.vector_over(scratch[3 * n..<4 * n])
-    mut norm_r := residual_of(r, a, x, b)
+    mut norm_r := residual_of(r, a, x, b, power)
     mut iterations: usize = 0
     mut broken := false
     mut restart := true
@@ -146,7 +177,7 @@ public solve_conjugate_gradients: (item: type is math.floating, x: dense.vector(
             break
         end if
         if norm_r <= target then
-            norm_r = residual_of(r, a, x, b)
+            norm_r = residual_of(r, a, x, b, power)
             restart = true
         else
             precondition(z, p, r)
@@ -156,7 +187,7 @@ public solve_conjugate_gradients: (item: type is math.floating, x: dense.vector(
             rho = next
         end if
     end while
-    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+    done = finish(r, a, x, b, target, norm_b, power, iterations, broken)
 end solve_conjugate_gradients
 
 --- How many elements of scratch `sparse.solve_bicgstab` needs for a
@@ -178,11 +209,15 @@ public solve_bicgstab: (item: type is math.floating, x: dense.vector(item),
                        -> (done: report(item)) =
     n := a.rows
     check_shapes(x, a, b, p, lenof scratch, bicgstab_scratch(n), where: where)
-    norm_b := dense.norm_two(b)
+    mut norm_b := dense.norm_two(b)
     if norm_b == item(0) then
         done = zero_solution(x)
         return
     end if
+    --  The scaled system's `b`, `x` and `‖b‖₂`, each times 2^power.
+    power := system_scale(norm_b)
+    norm_b = math.scale(norm_b, power)
+    scale_exactly(x, power)
     target := tolerance * norm_b
     r := dense.vector_over(scratch[0..<n])
     shadow := dense.vector_over(scratch[n..<2 * n])
@@ -190,7 +225,7 @@ public solve_bicgstab: (item: type is math.floating, x: dense.vector(item),
     v := dense.vector_over(scratch[3 * n..<4 * n])
     t := dense.vector_over(scratch[4 * n..<5 * n])
     z := dense.vector_over(scratch[5 * n..<6 * n])
-    mut norm_r := residual_of(r, a, x, b)
+    mut norm_r := residual_of(r, a, x, b, power)
     mut iterations: usize = 0
     mut broken := false
     mut restart := true
@@ -207,10 +242,16 @@ public solve_bicgstab: (item: type is math.floating, x: dense.vector(item),
         end if
         rho := dense.dot(shadow, r)
         if math.abs(rho) <= tiny * shadow_square then
+            --  A shadow just taken from the residual: their product
+            --  underflowed, and starting again would meet it again.
+            if restart then
+                broken = true
+                break
+            end if
             --  The residual has turned orthogonal to the shadow, BiCG's
             --  breakdown: start again from the true residual, as Eigen's
             --  BiCGSTAB does, with a shadow it is not orthogonal to.
-            norm_r = residual_of(r, a, x, b)
+            norm_r = residual_of(r, a, x, b, power)
             restart = true
             continue
         end if
@@ -259,12 +300,12 @@ public solve_bicgstab: (item: type is math.floating, x: dense.vector(item),
             break
         end if
         if norm_r <= target then
-            norm_r = residual_of(r, a, x, b)
+            norm_r = residual_of(r, a, x, b, power)
             restart = true
         end if
         rho_before = rho
     end while
-    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+    done = finish(r, a, x, b, target, norm_b, power, iterations, broken)
 end solve_bicgstab
 
 --- How many elements of scratch `sparse.solve_gmres` needs for a
@@ -294,11 +335,15 @@ public solve_gmres: (item: type is math.floating, x: dense.vector(item),
     m := restart
     require(m >= 1, where: where)
     check_shapes(x, a, b, p, lenof scratch, gmres_scratch(n, m), where: where)
-    norm_b := dense.norm_two(b)
+    mut norm_b := dense.norm_two(b)
     if norm_b == item(0) then
         done = zero_solution(x)
         return
     end if
+    --  The scaled system's `b`, `x` and `‖b‖₂`, each times 2^power.
+    power := system_scale(norm_b)
+    norm_b = math.scale(norm_b, power)
+    scale_exactly(x, power)
     target := tolerance * norm_b
     --  The basis's `m + 1` vectors, then `z`, then the Hessenberg
     --  matrix by columns, `H[i, j]` at `h[i + j·(m + 1)]`, and the
@@ -313,7 +358,7 @@ public solve_gmres: (item: type is math.floating, x: dense.vector(item),
     g := scratch[rest + 2 * m..<rest + 3 * m + 1]
     height := m + 1
     r := dense.vector_over(scratch[0..<n])
-    mut norm_r := residual_of(r, a, x, b)
+    mut norm_r := residual_of(r, a, x, b, power)
     mut iterations: usize = 0
     mut broken := false
     while norm_r > target and iterations < limit do
@@ -390,11 +435,11 @@ public solve_gmres: (item: type is math.floating, x: dense.vector(item),
         correction := dense.vector_over(scratch[k * n..<(k + 1) * n])
         precondition(correction, p, z)
         dense.add_scaled(x, item(1), correction)
-        norm_r = residual_of(r, a, x, b)
+        norm_r = residual_of(r, a, x, b, power)
         if not math.is_finite(norm_r) then
             broken = true
             break
         end if
     end while
-    done = finish(r, a, x, b, target, norm_b, iterations, broken)
+    done = finish(r, a, x, b, target, norm_b, power, iterations, broken)
 end solve_gmres
