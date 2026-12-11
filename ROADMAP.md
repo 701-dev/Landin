@@ -10869,11 +10869,12 @@ On firmware the record form of the iteration and the two calls of
 `exp_times` stay, each fewer bytes there, and Xtensa keeps `math.fma`,
 whose programs that link it for themselves grew by Dekker's product. At
 `size/auto` on Cortex-M0 complex-multiply-f32 fell from 23,180 bytes to
-14,712 and complex-divide-f32 from 25,332 to 16,864; six recorded limits
-went from `compiler/tests/cortex-m/corpus.json`, complex-multiply-f64's
-at `none/off` and the `f32` fixtures' and `runtime/library-shared-complex`'s
-on the RV32 lanes, and complex-divide-f64 is over 32 KiB only at
-`none/off`. No other Cortex-M, RV32 or Xtensa image grew but those
+14,712 and complex-divide-f32 from 25,332 to 16,864; recorded limits
+went from `compiler/tests/cortex-m/corpus.json`: complex-multiply-f64's
+on Cortex-M0 and sifive-e, its image still 892 bytes past esp32c3's at
+`none/off`, where a lane limit stays, and the `f32` fixtures' and
+`runtime/library-shared-complex`'s on the RV32 lanes; complex-divide-f64
+is over 32 KiB only at `none/off`. No other Cortex-M, RV32 or Xtensa image grew but those
 reaching `roots`, by the 32 bytes at `size` and 56 at `none/off` of the
 NaN test, and `runtime/polynomial-roots`, by its new checks.
 `exp_times` and `pow_pairs` are left as they were for the review's fixes
