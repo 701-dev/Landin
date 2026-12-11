@@ -2284,7 +2284,7 @@ package body Landin.Backend.RiscV is
    begin
       Landin.Backend.Placement.Measure
         (Of_Unit, Item, Speed, Use_Of,
-         Free_Carriers => not Landin.Targets.Is_Firmware (Facts));
+         Free_Carriers => True);
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then

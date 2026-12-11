@@ -769,7 +769,9 @@ target, and a measurement [0370] asks for folds the same way; a module
 value defined outside the program, given a link name or placed keeps its
 read. Values remain block-local. Forwarding hands a load
 the stored value itself, so floating-point and pointer slots forward too:
-the bits, and a pointer's pointee, are the ones the store verified. A
+the bits, and a pointer's pointee, are the ones the store verified; so do
+a function value's slot and an atom's, whose code its own load from memory
+checked, so a comparison of `record.state` checks it once (D5920). A
 compiler temporary whose loads were all forwarded, such as the slot that
 carries a binary operation's left operand, loses its stores; a declared
 slot keeps them as its variable's home. A slot is eligible only while
@@ -793,6 +795,18 @@ instruction adjacency conservatively for everything else. An unused result
 alone is not enough to delete an operation: a possible trap is observable.
 Floating-point reassociation and assumptions invented from `unchecked` are
 outside these rewrites.
+
+What nothing reads goes in one demand after every other rewrite of
+simplification, on every target (D5920). It starts from the instructions
+an observer sees and keeps the operands of each it keeps. A store to a
+compiler temporary is kept only when a kept load reads the slot, and a
+load kept later keeps that slot's stores then, so a function's or an
+evidence table's address stored for a copy's parameter that
+specialization made direct goes with its load. A field, a referent or a
+module value read from memory and not used goes unless its type is an atom
+set, whose code the backend checks as it loads it; an operation whose one
+check edge is proved or waived has no effect left, nor has an address
+with no index. Each value and each store is visited once.
 
 Within a block, value numbering gives a later pure operation the value of an
 earlier identical one: the same opcode, type, flags and metadata over
@@ -824,8 +838,8 @@ four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering
 never makes, which those backends select as `mul`, `umulh` and `mulhu`
 (D4820). No step of the four products can overflow, so their sums and
-products go once nothing else reads them, whatever their checks say; the
-32-bit targets keep the products, which is how they multiply.
+products are marked proved and go with the demand once nothing else reads
+them; the 32-bit targets keep the products, which is how they multiply.
 On the same three targets, once forwarding has given a load through an
 address slot the address itself, a load of a `u64` or `u32` through the
 address of a whole `f64` or `f32` slot, or of a float through that of an
@@ -910,7 +924,14 @@ a conversion, a division by a constant and an unsigned value less a part
 of itself, `x - ((x >> 1) & m)` (D4742, D4743); a slot holds the bounds
 of everything stored into it (D4741). After a call of a routine that
 returns only when one bool argument is true, `panic.require`, that
-argument's comparison holds, through an `and` too (D4745). A shift whose
+argument's comparison holds, through an `and` too (D4745). A field read
+through a slot and stored in an eligible slot is that slot's content where
+a later block entered only from the one before it, on a way with no write
+of memory, call or store to the slot, reads the field again, and the read
+becomes a load of the slot; a value a block stored last in an eligible
+slot names that slot on the edges out of it. So `core/mem`'s guard `index
+>= length(store)`, its length stored by the copy of `length`, proves the
+range check of `store.prefix[index]` on its false edge (D5921). A shift whose
 amount is proved at least zero and below the width is marked so, and
 the backends leave out its width test (D4744). Such a check cannot fail, so its
 instruction keeps its operation and is marked unchecked, which every

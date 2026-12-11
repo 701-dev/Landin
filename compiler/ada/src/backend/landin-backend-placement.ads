@@ -63,7 +63,7 @@ package Landin.Backend.Placement is
    --  source variable's slot the whole routine at size; a backend whose
    --  debug information describes no local passes False (D1567).
    --  Free_Carriers lets the carrier of a `for` element of a slice hold a
-   --  register (D4718); a hosted target passes True.
+   --  register (D4718); every target passes True since D5920.
    --  Vectors lets D4560's vector slot be held in a register as a scalar
    --  one is, but for a parameter's and the result's, which arrive and
    --  leave in their frame cells (D4720).

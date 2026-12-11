@@ -1739,11 +1739,12 @@ package body Landin.Tests.X86_Optimization_Suite is
             Text : constant String :=
               (if Upto = 0 then "" else Whole (From .. Upto));
          begin
-            --  Once before the loop and once in it; the length once,
-            --  before the loop, as the count's first value.
+            --  The base once, in the loop, since nothing before it reads
+            --  the base (D5920); the length once, before the loop, as the
+            --  count's first value.
             Check_Assembly
               (Item, Whole,
-               Ada.Strings.Fixed.Count (Text, "movq -16(%rbp), %rsi") = 2
+               Ada.Strings.Fixed.Count (Text, "movq -16(%rbp), %rsi") = 1
                and then Ada.Strings.Fixed.Count (Text, "-8(%rbp)") = 1,
                "a length only an unchecked element reads is not loaded");
          end;
