@@ -19090,6 +19090,8 @@ ordinary resolution begins.
 
 ### D139 — Fixed conditionals select module declarations without execution
 
+**Amended by D6140.** An imported file wholly one false arm is not parsed.
+
 **The tour said** that `fixed` marks compile-time knowledge [1490], showed a
 conditional on `compiler.arch` [1500], and forbade compile-time calls [1540].
 It did not say where a conditional may occur, whether a false arm is parsed,
@@ -19164,6 +19166,44 @@ cases, generated lexical, construct and IR records;
 nested generic and inactive-template boundaries are
 `positive/fixed-conditional-generic-activity` and the lowering seam records
 that only a selected generic instance receives an item.
+
+### D6140 — An imported file wholly for another system is not compiled
+
+**D139 said** that every arm of a module-level `fixed if` is parsed on
+every target and its faults reported, so a hosted Linux compile read,
+scanned, parsed, configured and resolved the twenty library files, 283 KB
+and a fifth of its source, that are wholly one arm for Windows, Darwin or
+FreeBSD after their imports.
+
+**Chosen:** a file of an imported module whose top level, after its
+imports, is one `fixed if` arm with no `elsif` or `else`, on a condition
+the selected target makes false, is scanned only to that arm's end and
+parsed as an empty file: it keeps its place among the sources, and so in
+the source table and the build's dependencies, but none of its
+declarations or imports take part, and a fault in it is not reported.
+That system's own compile
+parses it as D139 says and reports what is wrong in it, which is how the
+library's every module is held to its source on each system
+(`commands/every library module checks whole`).
+
+The reading is the scanner's tokens, not a parse. It decides conditions
+over `compiler.os` and `compiler.arch` written with `==`, `<>`, a
+parenthesised `not` and one of `and` and `or`; an `else` at the arm's
+depth followed by a declaration or by `end if` is the conditional's own
+arm, while a call's recovery `else` [1030] is not; and an `if` that
+begins a line after `end` begins a statement after a block's bare `end`,
+as the parser reads it, rather than closing an `if`. A file it does not read
+to the end in that shape, a condition over any other fact, and every file
+of the entry module, which an editor or `refine check` names, are compiled
+as D139 says, so the narrower reading never decides what the configuration
+stage would decide otherwise.
+
+**Rejected:** a file-level clause naming the systems a file is for, a new
+form; deciding by the `windows*.ldn` names D2270's files carry, a naming
+rule the other systems' files do not follow; and compiling every file. The
+maintainer chose this on 2026-12-10.
+
+**Pinned by** the driver case `another system's file is not compiled`.
 
 ### D150 — The reached module graph has one deterministic identity order
 
