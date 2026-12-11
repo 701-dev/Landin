@@ -4,12 +4,12 @@
  "entries": {
   "armv8-a/none-all/binary-trees": {
    "sections": {
-    ".text": 174420,
-    ".rodata": 2209,
+    ".text": 183856,
+    ".rodata": 2241,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/fannkuch-redux": {
@@ -45,43 +45,43 @@
   "armv8-a/none-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 443012,
-    ".rodata": 3152,
+    ".text": 473412,
+    ".rodata": 3207,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 910216,
-    ".rodata": 3863,
+    ".text": 935748,
+    ".rodata": 3895,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2695060,
-    ".rodata": 4761,
+    ".text": 2725460,
+    ".rodata": 4816,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2916204,
-    ".rodata": 13944,
+    ".text": 2933996,
+    ".rodata": 13967,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 528,
     ".bss": 71567536
    }
@@ -89,42 +89,42 @@
   "armv8-a/none-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1506192,
-    ".rodata": 10167,
+    ".text": 1533236,
+    ".rodata": 10255,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2175052,
-    ".rodata": 113147,
+    ".text": 2226856,
+    ".rodata": 123611,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/mandelbrot": {
    "sections": {
-    ".text": 177880,
-    ".rodata": 2058,
+    ".text": 187316,
+    ".rodata": 2090,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 270228,
-    ".rodata": 2663,
+    ".text": 288020,
+    ".rodata": 2686,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 128,
     ".bss": 152
    }
@@ -132,43 +132,43 @@
   "armv8-a/none-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 470120,
-    ".rodata": 2263,
+    ".text": 514448,
+    ".rodata": 2303,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1249260,
-    ".rodata": 33846,
+    ".text": 1261868,
+    ".rodata": 33870,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/reverse-complement": {
    "sections": {
-    ".text": 142444,
-    ".rodata": 2024,
+    ".text": 155052,
+    ".rodata": 2056,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 315956,
-    ".rodata": 3046,
+    ".text": 346356,
+    ".rodata": 3101,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-all/thread": {
@@ -183,12 +183,12 @@
   },
   "armv8-a/none-auto/binary-trees": {
    "sections": {
-    ".text": 174420,
-    ".rodata": 2209,
+    ".text": 183856,
+    ".rodata": 2241,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/fannkuch-redux": {
@@ -224,43 +224,43 @@
   "armv8-a/none-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 443060,
-    ".rodata": 3152,
+    ".text": 473460,
+    ".rodata": 3207,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 919176,
-    ".rodata": 3863,
+    ".text": 944708,
+    ".rodata": 3895,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2695556,
-    ".rodata": 4761,
+    ".text": 2725956,
+    ".rodata": 4816,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2916268,
-    ".rodata": 13944,
+    ".text": 2934060,
+    ".rodata": 13967,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 528,
     ".bss": 71567536
    }
@@ -268,42 +268,42 @@
   "armv8-a/none-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1506464,
-    ".rodata": 10167,
+    ".text": 1533508,
+    ".rodata": 10255,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2175372,
-    ".rodata": 113147,
+    ".text": 2227176,
+    ".rodata": 123611,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/mandelbrot": {
    "sections": {
-    ".text": 177880,
-    ".rodata": 2058,
+    ".text": 187316,
+    ".rodata": 2090,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 270228,
-    ".rodata": 2663,
+    ".text": 288020,
+    ".rodata": 2686,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 128,
     ".bss": 152
    }
@@ -311,43 +311,43 @@
   "armv8-a/none-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 470120,
-    ".rodata": 2263,
+    ".text": 514448,
+    ".rodata": 2303,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1249260,
-    ".rodata": 33846,
+    ".text": 1261868,
+    ".rodata": 33870,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/reverse-complement": {
    "sections": {
-    ".text": 142444,
-    ".rodata": 2024,
+    ".text": 155052,
+    ".rodata": 2056,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 315956,
-    ".rodata": 3046,
+    ".text": 346356,
+    ".rodata": 3101,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-auto/thread": {
@@ -362,12 +362,12 @@
   },
   "armv8-a/none-off/binary-trees": {
    "sections": {
-    ".text": 174492,
-    ".rodata": 2209,
+    ".text": 183928,
+    ".rodata": 2241,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/fannkuch-redux": {
@@ -403,43 +403,43 @@
   "armv8-a/none-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 443420,
-    ".rodata": 3152,
+    ".text": 473828,
+    ".rodata": 3207,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 919312,
-    ".rodata": 3863,
+    ".text": 944852,
+    ".rodata": 3895,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2695740,
-    ".rodata": 4761,
+    ".text": 2726148,
+    ".rodata": 4816,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2917004,
-    ".rodata": 13944,
+    ".text": 2934804,
+    ".rodata": 13967,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 528,
     ".bss": 71567536
    }
@@ -447,42 +447,42 @@
   "armv8-a/none-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1506936,
-    ".rodata": 10167,
+    ".text": 1533980,
+    ".rodata": 10255,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2175596,
-    ".rodata": 113147,
+    ".text": 2227408,
+    ".rodata": 123611,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/mandelbrot": {
    "sections": {
-    ".text": 178048,
-    ".rodata": 2058,
+    ".text": 187484,
+    ".rodata": 2090,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 270292,
-    ".rodata": 2663,
+    ".text": 288092,
+    ".rodata": 2686,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 128,
     ".bss": 152
    }
@@ -490,43 +490,43 @@
   "armv8-a/none-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 470288,
-    ".rodata": 2263,
+    ".text": 514616,
+    ".rodata": 2303,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1249444,
-    ".rodata": 33846,
+    ".text": 1262052,
+    ".rodata": 33870,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/reverse-complement": {
    "sections": {
-    ".text": 142628,
-    ".rodata": 2024,
+    ".text": 155236,
+    ".rodata": 2056,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 316140,
-    ".rodata": 3046,
+    ".text": 346548,
+    ".rodata": 3101,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/none-off/thread": {
@@ -541,12 +541,12 @@
   },
   "armv8-a/size-all/binary-trees": {
    "sections": {
-    ".text": 44152,
+    ".text": 46256,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/fannkuch-redux": {
@@ -582,41 +582,41 @@
   "armv8-a/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 106764,
-    ".rodata": 2838,
+    ".text": 111260,
+    ".rodata": 2861,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213248,
+    ".text": 216756,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 497612,
-    ".rodata": 4251,
+    ".text": 502108,
+    ".rodata": 4274,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 503912,
-    ".rodata": 13634,
+    ".text": 505700,
+    ".rodata": 13657,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 528,
@@ -626,40 +626,40 @@
   "armv8-a/size-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 266032,
+    ".text": 269448,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 471588,
-    ".rodata": 112451,
+    ".text": 478520,
+    ".rodata": 122867,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/mandelbrot": {
    "sections": {
-    ".text": 44252,
+    ".text": 46356,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 57292,
-    ".rodata": 2523,
+    ".text": 59080,
+    ".rodata": 2546,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 128,
@@ -669,43 +669,43 @@
   "armv8-a/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 96824,
+    ".text": 102844,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/regex-redux": {
    "sections": {
-    ".text": 281388,
+    ".text": 284096,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/reverse-complement": {
    "sections": {
-    ".text": 39684,
+    ".text": 42392,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 73940,
-    ".rodata": 2778,
+    ".text": 78436,
+    ".rodata": 2801,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-all/thread": {
@@ -720,12 +720,12 @@
   },
   "armv8-a/size-auto/binary-trees": {
    "sections": {
-    ".text": 44152,
+    ".text": 46256,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/fannkuch-redux": {
@@ -761,41 +761,41 @@
   "armv8-a/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 106812,
-    ".rodata": 2838,
+    ".text": 111308,
+    ".rodata": 2861,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 215496,
+    ".text": 219004,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 501580,
-    ".rodata": 4251,
+    ".text": 506076,
+    ".rodata": 4274,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 507140,
-    ".rodata": 13634,
+    ".text": 508928,
+    ".rodata": 13657,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 528,
@@ -805,40 +805,40 @@
   "armv8-a/size-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 271552,
+    ".text": 274968,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 471848,
-    ".rodata": 112451,
+    ".text": 478780,
+    ".rodata": 122867,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/mandelbrot": {
    "sections": {
-    ".text": 44252,
+    ".text": 46356,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 57292,
-    ".rodata": 2523,
+    ".text": 59080,
+    ".rodata": 2546,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 128,
@@ -848,43 +848,43 @@
   "armv8-a/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 96824,
+    ".text": 102844,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/regex-redux": {
    "sections": {
-    ".text": 281388,
+    ".text": 284096,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/reverse-complement": {
    "sections": {
-    ".text": 39684,
+    ".text": 42392,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 73940,
-    ".rodata": 2778,
+    ".text": 78436,
+    ".rodata": 2801,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-auto/thread": {
@@ -899,12 +899,12 @@
   },
   "armv8-a/size-off/binary-trees": {
    "sections": {
-    ".text": 44204,
+    ".text": 46308,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/fannkuch-redux": {
@@ -940,43 +940,43 @@
   "armv8-a/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107116,
-    ".rodata": 2838,
+    ".text": 111724,
+    ".rodata": 2861,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 215928,
+    ".text": 219548,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 504280,
-    ".rodata": 4251,
+    ".text": 508888,
+    ".rodata": 4274,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 515908,
-    ".rodata": 13634,
+    ".text": 517808,
+    ".rodata": 13657,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 528,
     ".bss": 71567536
    }
@@ -984,42 +984,42 @@
   "armv8-a/size-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275788,
+    ".text": 279216,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 472168,
-    ".rodata": 112451,
+    ".text": 479140,
+    ".rodata": 122867,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/mandelbrot": {
    "sections": {
-    ".text": 44356,
+    ".text": 46460,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 57476,
-    ".rodata": 2523,
+    ".text": 59376,
+    ".rodata": 2546,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 128,
     ".bss": 152
    }
@@ -1027,43 +1027,43 @@
   "armv8-a/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 97040,
+    ".text": 103072,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/regex-redux": {
    "sections": {
-    ".text": 281520,
+    ".text": 284228,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/reverse-complement": {
    "sections": {
-    ".text": 39816,
+    ".text": 42524,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 74192,
-    ".rodata": 2778,
+    ".text": 78800,
+    ".rodata": 2801,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/size-off/thread": {
@@ -1078,12 +1078,12 @@
   },
   "armv8-a/speed-all/binary-trees": {
    "sections": {
-    ".text": 41256,
+    ".text": 44700,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/fannkuch-redux": {
@@ -1119,41 +1119,41 @@
   "armv8-a/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107044,
-    ".rodata": 2838,
+    ".text": 112952,
+    ".rodata": 2861,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 212116,
+    ".text": 218312,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 633696,
-    ".rodata": 4285,
+    ".text": 641044,
+    ".rodata": 4308,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 521852,
-    ".rodata": 13634,
+    ".text": 523324,
+    ".rodata": 13657,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 528,
@@ -1163,40 +1163,40 @@
   "armv8-a/speed-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 310700,
+    ".text": 318052,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 535528,
-    ".rodata": 112451,
+    ".text": 544840,
+    ".rodata": 122867,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/mandelbrot": {
    "sections": {
-    ".text": 40472,
+    ".text": 43884,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 56052,
-    ".rodata": 2523,
+    ".text": 57524,
+    ".rodata": 2546,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 128,
@@ -1206,43 +1206,43 @@
   "armv8-a/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 116428,
+    ".text": 125624,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/regex-redux": {
    "sections": {
-    ".text": 307988,
+    ".text": 312424,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/reverse-complement": {
    "sections": {
-    ".text": 40308,
+    ".text": 44744,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 74668,
-    ".rodata": 2778,
+    ".text": 82016,
+    ".rodata": 2801,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-all/thread": {
@@ -1257,12 +1257,12 @@
   },
   "armv8-a/speed-auto/binary-trees": {
    "sections": {
-    ".text": 41256,
+    ".text": 44700,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/fannkuch-redux": {
@@ -1298,41 +1298,41 @@
   "armv8-a/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107044,
-    ".rodata": 2838,
+    ".text": 112952,
+    ".rodata": 2861,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 212116,
+    ".text": 218312,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 633696,
-    ".rodata": 4285,
+    ".text": 641044,
+    ".rodata": 4308,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 521852,
-    ".rodata": 13634,
+    ".text": 523324,
+    ".rodata": 13657,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 528,
@@ -1342,40 +1342,40 @@
   "armv8-a/speed-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 310700,
+    ".text": 318052,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 535528,
-    ".rodata": 112451,
+    ".text": 544840,
+    ".rodata": 122867,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 40472,
+    ".text": 43884,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 56052,
-    ".rodata": 2523,
+    ".text": 57524,
+    ".rodata": 2546,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 128,
@@ -1385,43 +1385,43 @@
   "armv8-a/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 116428,
+    ".text": 125624,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/regex-redux": {
    "sections": {
-    ".text": 307988,
+    ".text": 312424,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 40308,
+    ".text": 44744,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 74668,
-    ".rodata": 2778,
+    ".text": 82016,
+    ".rodata": 2801,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-auto/thread": {
@@ -1436,12 +1436,12 @@
   },
   "armv8-a/speed-off/binary-trees": {
    "sections": {
-    ".text": 39156,
+    ".text": 42580,
     ".rodata": 1929,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/fannkuch-redux": {
@@ -1477,43 +1477,43 @@
   "armv8-a/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107176,
-    ".rodata": 2838,
+    ".text": 113128,
+    ".rodata": 2861,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 176,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 207988,
+    ".text": 214388,
     ".rodata": 3508,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 592,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 640504,
-    ".rodata": 4285,
+    ".text": 647928,
+    ".rodata": 4308,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 432,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 540420,
-    ".rodata": 13634,
+    ".text": 541988,
+    ".rodata": 13657,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 528,
     ".bss": 71567536
    }
@@ -1521,42 +1521,42 @@
   "armv8-a/speed-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 326080,
+    ".text": 332788,
     ".rodata": 9741,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 448,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8-a/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 530884,
-    ".rodata": 112451,
+    ".text": 539764,
+    ".rodata": 122867,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4240,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/mandelbrot": {
    "sections": {
-    ".text": 39296,
+    ".text": 42720,
     ".rodata": 1802,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 55420,
-    ".rodata": 2523,
+    ".text": 56988,
+    ".rodata": 2546,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 128,
     ".bss": 152
    }
@@ -1564,43 +1564,43 @@
   "armv8-a/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 114056,
+    ".text": 123424,
     ".rodata": 1959,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/regex-redux": {
    "sections": {
-    ".text": 307272,
+    ".text": 311656,
     ".rodata": 33344,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2728,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/reverse-complement": {
    "sections": {
-    ".text": 39716,
+    ".text": 44068,
     ".rodata": 1740,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 72208,
-    ".rodata": 2778,
+    ".text": 79632,
+    ".rodata": 2801,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 128,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8-a/speed-off/thread": {
@@ -1615,12 +1615,12 @@
   },
   "armv8.1-a/none-all/binary-trees": {
    "sections": {
-    ".text": 177884,
-    ".rodata": 2345,
+    ".text": 187320,
+    ".rodata": 2377,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/fannkuch-redux": {
@@ -1656,43 +1656,43 @@
   "armv8.1-a/none-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 446476,
-    ".rodata": 3288,
+    ".text": 476876,
+    ".rodata": 3343,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 913680,
-    ".rodata": 3999,
+    ".text": 939212,
+    ".rodata": 4031,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2698524,
-    ".rodata": 4893,
+    ".text": 2728924,
+    ".rodata": 4948,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2921188,
-    ".rodata": 14080,
+    ".text": 2938980,
+    ".rodata": 14103,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 544,
     ".bss": 71567536
    }
@@ -1700,42 +1700,42 @@
   "armv8.1-a/none-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1509656,
-    ".rodata": 10303,
+    ".text": 1536700,
+    ".rodata": 10391,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2178516,
-    ".rodata": 113283,
+    ".text": 2230320,
+    ".rodata": 123747,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/mandelbrot": {
    "sections": {
-    ".text": 181344,
-    ".rodata": 2194,
+    ".text": 190780,
+    ".rodata": 2226,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275212,
-    ".rodata": 2799,
+    ".text": 293004,
+    ".rodata": 2822,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 144,
     ".bss": 152
    }
@@ -1743,43 +1743,43 @@
   "armv8.1-a/none-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 473584,
-    ".rodata": 2395,
+    ".text": 517912,
+    ".rodata": 2435,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1252724,
-    ".rodata": 33982,
+    ".text": 1265332,
+    ".rodata": 34006,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/reverse-complement": {
    "sections": {
-    ".text": 145908,
-    ".rodata": 2156,
+    ".text": 158516,
+    ".rodata": 2188,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 319420,
-    ".rodata": 3182,
+    ".text": 349820,
+    ".rodata": 3237,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-all/thread": {
@@ -1794,12 +1794,12 @@
   },
   "armv8.1-a/none-auto/binary-trees": {
    "sections": {
-    ".text": 177884,
-    ".rodata": 2345,
+    ".text": 187320,
+    ".rodata": 2377,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/fannkuch-redux": {
@@ -1835,43 +1835,43 @@
   "armv8.1-a/none-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 446524,
-    ".rodata": 3288,
+    ".text": 476924,
+    ".rodata": 3343,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 922640,
-    ".rodata": 3999,
+    ".text": 948172,
+    ".rodata": 4031,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2699020,
-    ".rodata": 4893,
+    ".text": 2729420,
+    ".rodata": 4948,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2921252,
-    ".rodata": 14080,
+    ".text": 2939044,
+    ".rodata": 14103,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 544,
     ".bss": 71567536
    }
@@ -1879,42 +1879,42 @@
   "armv8.1-a/none-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1509928,
-    ".rodata": 10303,
+    ".text": 1536972,
+    ".rodata": 10391,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2178836,
-    ".rodata": 113283,
+    ".text": 2230640,
+    ".rodata": 123747,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/mandelbrot": {
    "sections": {
-    ".text": 181344,
-    ".rodata": 2194,
+    ".text": 190780,
+    ".rodata": 2226,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275212,
-    ".rodata": 2799,
+    ".text": 293004,
+    ".rodata": 2822,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 144,
     ".bss": 152
    }
@@ -1922,43 +1922,43 @@
   "armv8.1-a/none-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 473584,
-    ".rodata": 2395,
+    ".text": 517912,
+    ".rodata": 2435,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1252724,
-    ".rodata": 33982,
+    ".text": 1265332,
+    ".rodata": 34006,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/reverse-complement": {
    "sections": {
-    ".text": 145908,
-    ".rodata": 2156,
+    ".text": 158516,
+    ".rodata": 2188,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 319420,
-    ".rodata": 3182,
+    ".text": 349820,
+    ".rodata": 3237,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-auto/thread": {
@@ -1973,12 +1973,12 @@
   },
   "armv8.1-a/none-off/binary-trees": {
    "sections": {
-    ".text": 177956,
-    ".rodata": 2345,
+    ".text": 187392,
+    ".rodata": 2377,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/fannkuch-redux": {
@@ -2014,43 +2014,43 @@
   "armv8.1-a/none-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 446884,
-    ".rodata": 3288,
+    ".text": 477292,
+    ".rodata": 3343,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 922776,
-    ".rodata": 3999,
+    ".text": 948316,
+    ".rodata": 4031,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2699204,
-    ".rodata": 4893,
+    ".text": 2729612,
+    ".rodata": 4948,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2921988,
-    ".rodata": 14080,
+    ".text": 2939788,
+    ".rodata": 14103,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 544,
     ".bss": 71567536
    }
@@ -2058,42 +2058,42 @@
   "armv8.1-a/none-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1510400,
-    ".rodata": 10303,
+    ".text": 1537444,
+    ".rodata": 10391,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2179060,
-    ".rodata": 113283,
+    ".text": 2230872,
+    ".rodata": 123747,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/mandelbrot": {
    "sections": {
-    ".text": 181512,
-    ".rodata": 2194,
+    ".text": 190948,
+    ".rodata": 2226,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 275276,
-    ".rodata": 2799,
+    ".text": 293076,
+    ".rodata": 2822,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 144,
     ".bss": 152
    }
@@ -2101,43 +2101,43 @@
   "armv8.1-a/none-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 473752,
-    ".rodata": 2395,
+    ".text": 518080,
+    ".rodata": 2435,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1252908,
-    ".rodata": 33982,
+    ".text": 1265516,
+    ".rodata": 34006,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/reverse-complement": {
    "sections": {
-    ".text": 146092,
-    ".rodata": 2156,
+    ".text": 158700,
+    ".rodata": 2188,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 319604,
-    ".rodata": 3182,
+    ".text": 350012,
+    ".rodata": 3237,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/none-off/thread": {
@@ -2152,12 +2152,12 @@
   },
   "armv8.1-a/size-all/binary-trees": {
    "sections": {
-    ".text": 45276,
+    ".text": 47380,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/fannkuch-redux": {
@@ -2193,41 +2193,41 @@
   "armv8.1-a/size-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107888,
-    ".rodata": 2966,
+    ".text": 112384,
+    ".rodata": 2989,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 214372,
+    ".text": 217880,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 498736,
-    ".rodata": 4375,
+    ".text": 503232,
+    ".rodata": 4398,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 505552,
-    ".rodata": 13762,
+    ".text": 507340,
+    ".rodata": 13785,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 544,
@@ -2237,40 +2237,40 @@
   "armv8.1-a/size-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 267156,
+    ".text": 270572,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 472712,
-    ".rodata": 112579,
+    ".text": 479644,
+    ".rodata": 122995,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/mandelbrot": {
    "sections": {
-    ".text": 45376,
+    ".text": 47480,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 58932,
-    ".rodata": 2651,
+    ".text": 60720,
+    ".rodata": 2674,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 144,
@@ -2280,43 +2280,43 @@
   "armv8.1-a/size-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 97948,
+    ".text": 103968,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/regex-redux": {
    "sections": {
-    ".text": 282512,
+    ".text": 285220,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/reverse-complement": {
    "sections": {
-    ".text": 40808,
+    ".text": 43516,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 75064,
-    ".rodata": 2906,
+    ".text": 79560,
+    ".rodata": 2929,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-all/thread": {
@@ -2331,12 +2331,12 @@
   },
   "armv8.1-a/size-auto/binary-trees": {
    "sections": {
-    ".text": 45276,
+    ".text": 47380,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/fannkuch-redux": {
@@ -2372,41 +2372,41 @@
   "armv8.1-a/size-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 107936,
-    ".rodata": 2966,
+    ".text": 112432,
+    ".rodata": 2989,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 216620,
+    ".text": 220128,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 502704,
-    ".rodata": 4375,
+    ".text": 507200,
+    ".rodata": 4398,
     ".tbss": 4,
     ".data.rel.ro": 1128,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 508780,
-    ".rodata": 13762,
+    ".text": 510568,
+    ".rodata": 13785,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 544,
@@ -2416,40 +2416,40 @@
   "armv8.1-a/size-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 272676,
+    ".text": 276092,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 472972,
-    ".rodata": 112579,
+    ".text": 479904,
+    ".rodata": 122995,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/mandelbrot": {
    "sections": {
-    ".text": 45376,
+    ".text": 47480,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 58932,
-    ".rodata": 2651,
+    ".text": 60720,
+    ".rodata": 2674,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 144,
@@ -2459,43 +2459,43 @@
   "armv8.1-a/size-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 97948,
+    ".text": 103968,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/regex-redux": {
    "sections": {
-    ".text": 282512,
+    ".text": 285220,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/reverse-complement": {
    "sections": {
-    ".text": 40808,
+    ".text": 43516,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 75064,
-    ".rodata": 2906,
+    ".text": 79560,
+    ".rodata": 2929,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-auto/thread": {
@@ -2510,12 +2510,12 @@
   },
   "armv8.1-a/size-off/binary-trees": {
    "sections": {
-    ".text": 45328,
+    ".text": 47432,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/fannkuch-redux": {
@@ -2551,43 +2551,43 @@
   "armv8.1-a/size-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 108240,
-    ".rodata": 2966,
+    ".text": 112848,
+    ".rodata": 2989,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 217052,
+    ".text": 220672,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 505404,
-    ".rodata": 4375,
+    ".text": 510012,
+    ".rodata": 4398,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 517548,
-    ".rodata": 13762,
+    ".text": 519448,
+    ".rodata": 13785,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 544,
     ".bss": 71567536
    }
@@ -2595,42 +2595,42 @@
   "armv8.1-a/size-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 276912,
+    ".text": 280340,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 473292,
-    ".rodata": 112579,
+    ".text": 480264,
+    ".rodata": 122995,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/mandelbrot": {
    "sections": {
-    ".text": 45480,
+    ".text": 47584,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 59116,
-    ".rodata": 2651,
+    ".text": 61016,
+    ".rodata": 2674,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 144,
     ".bss": 152
    }
@@ -2638,43 +2638,43 @@
   "armv8.1-a/size-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 98164,
+    ".text": 104196,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/regex-redux": {
    "sections": {
-    ".text": 282644,
+    ".text": 285352,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/reverse-complement": {
    "sections": {
-    ".text": 40940,
+    ".text": 43648,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 75316,
-    ".rodata": 2906,
+    ".text": 79924,
+    ".rodata": 2929,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/size-off/thread": {
@@ -2689,12 +2689,12 @@
   },
   "armv8.1-a/speed-all/binary-trees": {
    "sections": {
-    ".text": 43016,
+    ".text": 46448,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/fannkuch-redux": {
@@ -2730,41 +2730,41 @@
   "armv8.1-a/speed-all/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 108740,
-    ".rodata": 2966,
+    ".text": 114604,
+    ".rodata": 2989,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213844,
+    ".text": 219964,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 635392,
-    ".rodata": 4409,
+    ".text": 642696,
+    ".rodata": 4432,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 524028,
-    ".rodata": 13762,
+    ".text": 525532,
+    ".rodata": 13785,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 544,
@@ -2774,40 +2774,40 @@
   "armv8.1-a/speed-all/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 312396,
+    ".text": 319704,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 537224,
-    ".rodata": 112579,
+    ".text": 546492,
+    ".rodata": 122995,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/mandelbrot": {
    "sections": {
-    ".text": 42232,
+    ".text": 45632,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 58228,
-    ".rodata": 2651,
+    ".text": 59732,
+    ".rodata": 2674,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 144,
@@ -2817,43 +2817,43 @@
   "armv8.1-a/speed-all/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 118124,
+    ".text": 127244,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/regex-redux": {
    "sections": {
-    ".text": 309684,
+    ".text": 314076,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/reverse-complement": {
    "sections": {
-    ".text": 42004,
+    ".text": 46364,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 76364,
-    ".rodata": 2906,
+    ".text": 83668,
+    ".rodata": 2929,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-all/thread": {
@@ -2868,12 +2868,12 @@
   },
   "armv8.1-a/speed-auto/binary-trees": {
    "sections": {
-    ".text": 43016,
+    ".text": 46448,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/fannkuch-redux": {
@@ -2909,41 +2909,41 @@
   "armv8.1-a/speed-auto/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 108740,
-    ".rodata": 2966,
+    ".text": 114604,
+    ".rodata": 2989,
     ".tbss": 4,
     ".data.rel.ro": 384,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 213844,
+    ".text": 219964,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 752,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 635392,
-    ".rodata": 4409,
+    ".text": 642696,
+    ".rodata": 4432,
     ".tbss": 4,
     ".data.rel.ro": 720,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 524028,
-    ".rodata": 13762,
+    ".text": 525532,
+    ".rodata": 13785,
     ".tbss": 4,
     ".data.rel.ro": 984,
     ".data": 544,
@@ -2953,40 +2953,40 @@
   "armv8.1-a/speed-auto/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 312396,
+    ".text": 319704,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1032,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 537224,
-    ".rodata": 112579,
+    ".text": 546492,
+    ".rodata": 122995,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 42232,
+    ".text": 45632,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 58228,
-    ".rodata": 2651,
+    ".text": 59732,
+    ".rodata": 2674,
     ".tbss": 4,
     ".data.rel.ro": 144,
     ".data": 144,
@@ -2996,43 +2996,43 @@
   "armv8.1-a/speed-auto/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 118124,
+    ".text": 127244,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/regex-redux": {
    "sections": {
-    ".text": 309684,
+    ".text": 314076,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 42004,
+    ".text": 46364,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 76364,
-    ".rodata": 2906,
+    ".text": 83668,
+    ".rodata": 2929,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-auto/thread": {
@@ -3047,12 +3047,12 @@
   },
   "armv8.1-a/speed-off/binary-trees": {
    "sections": {
-    ".text": 40980,
+    ".text": 44404,
     ".rodata": 2057,
     ".tbss": 4,
     ".data.rel.ro": 288,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/fannkuch-redux": {
@@ -3088,43 +3088,43 @@
   "armv8.1-a/speed-off/k-nucleotide": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 109000,
-    ".rodata": 2966,
+    ".text": 114952,
+    ".rodata": 2989,
     ".tbss": 4,
-    ".data.rel.ro": 384,
+    ".data.rel.ro": 464,
     ".data": 192,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/library-data": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 209812,
+    ".text": 216212,
     ".rodata": 3636,
     ".tbss": 4,
     ".data.rel.ro": 1160,
     ".data": 608,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 642328,
-    ".rodata": 4409,
+    ".text": 649752,
+    ".rodata": 4432,
     ".tbss": 4,
-    ".data.rel.ro": 1128,
+    ".data.rel.ro": 1208,
     ".data": 448,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 542596,
-    ".rodata": 13762,
+    ".text": 544196,
+    ".rodata": 13785,
     ".tbss": 4,
-    ".data.rel.ro": 984,
+    ".data.rel.ro": 1064,
     ".data": 544,
     ".bss": 71567536
    }
@@ -3132,42 +3132,42 @@
   "armv8.1-a/speed-off/library-numbers": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 327904,
+    ".text": 334612,
     ".rodata": 9869,
     ".tbss": 4,
     ".data.rel.ro": 1112,
     ".data": 464,
-    ".bss": 6865976
+    ".bss": 6882528
    }
   },
   "armv8.1-a/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 532708,
-    ".rodata": 112579,
+    ".text": 541588,
+    ".rodata": 122995,
     ".tbss": 4,
     ".data.rel.ro": 464,
     ".data": 4256,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/mandelbrot": {
    "sections": {
-    ".text": 41120,
+    ".text": 44544,
     ".rodata": 1930,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/n-body": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 57596,
-    ".rodata": 2651,
+    ".text": 59196,
+    ".rodata": 2674,
     ".tbss": 4,
-    ".data.rel.ro": 552,
+    ".data.rel.ro": 632,
     ".data": 144,
     ".bss": 152
    }
@@ -3175,43 +3175,43 @@
   "armv8.1-a/speed-off/pidigits": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 115880,
+    ".text": 125248,
     ".rodata": 2083,
     ".tbss": 4,
     ".data.rel.ro": 320,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/regex-redux": {
    "sections": {
-    ".text": 309096,
+    ".text": 313480,
     ".rodata": 33472,
     ".tbss": 4,
     ".data.rel.ro": 360,
     ".data": 2744,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/reverse-complement": {
    "sections": {
-    ".text": 41540,
+    ".text": 45892,
     ".rodata": 1864,
     ".tbss": 4,
     ".data.rel.ro": 240,
     ".data": 160,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/spectral-norm": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 74064,
-    ".rodata": 2906,
+    ".text": 81456,
+    ".rodata": 2929,
     ".tbss": 4,
-    ".data.rel.ro": 648,
+    ".data.rel.ro": 728,
     ".data": 144,
-    ".bss": 248
+    ".bss": 416
    }
   },
   "armv8.1-a/speed-off/thread": {

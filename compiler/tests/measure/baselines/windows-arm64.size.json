@@ -4,11 +4,11 @@
  "entries": {
   "armv8-a/none-all/binary-trees": {
    "sections": {
-    ".text": 199268,
-    ".rdata": 3488,
+    ".text": 212864,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -48,11 +48,11 @@
   },
   "armv8-a/none-all/k-nucleotide": {
    "sections": {
-    ".text": 456912,
-    ".rdata": 5484,
+    ".text": 488300,
+    ".rdata": 5740,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -60,11 +60,11 @@
   },
   "armv8-a/none-all/library-data": {
    "sections": {
-    ".text": 929208,
-    ".rdata": 9296,
+    ".text": 955728,
+    ".rdata": 9416,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -72,11 +72,11 @@
   },
   "armv8-a/none-all/library-linalg": {
    "sections": {
-    ".text": 2706132,
-    ".rdata": 11480,
+    ".text": 2737520,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
@@ -84,11 +84,11 @@
   },
   "armv8-a/none-all/library-methods": {
    "sections": {
-    ".text": 2932672,
-    ".rdata": 20592,
+    ".text": 2950464,
+    ".rdata": 20760,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 88
@@ -96,11 +96,11 @@
   },
   "armv8-a/none-all/library-numbers": {
    "sections": {
-    ".text": 1517264,
-    ".rdata": 15632,
+    ".text": 1545296,
+    ".rdata": 15824,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -108,11 +108,11 @@
   },
   "armv8-a/none-all/library-text": {
    "sections": {
-    ".text": 2185624,
-    ".rdata": 121280,
+    ".text": 2238416,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -120,22 +120,22 @@
   },
   "armv8-a/none-all/mandelbrot": {
    "sections": {
-    ".text": 202228,
-    ".rdata": 3296,
+    ".text": 215824,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/none-all/n-body": {
    "sections": {
-    ".text": 286696,
-    ".rdata": 3936,
+    ".text": 304488,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -143,11 +143,11 @@
   },
   "armv8-a/none-all/pidigits": {
    "sections": {
-    ".text": 482056,
-    ".rdata": 4064,
+    ".text": 527372,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -155,33 +155,33 @@
   },
   "armv8-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1263160,
-    ".rdata": 39140,
+    ".text": 1276756,
+    ".rdata": 39228,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/none-all/reverse-complement": {
    "sections": {
-    ".text": 156344,
-    ".rdata": 3068,
+    ".text": 169940,
+    ".rdata": 3164,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/none-all/spectral-norm": {
    "sections": {
-    ".text": 327392,
-    ".rdata": 5088,
+    ".text": 358780,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -200,11 +200,11 @@
   },
   "armv8-a/none-auto/binary-trees": {
    "sections": {
-    ".text": 199268,
-    ".rdata": 3488,
+    ".text": 212864,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -244,11 +244,11 @@
   },
   "armv8-a/none-auto/k-nucleotide": {
    "sections": {
-    ".text": 456960,
-    ".rdata": 5484,
+    ".text": 488348,
+    ".rdata": 5740,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -256,11 +256,11 @@
   },
   "armv8-a/none-auto/library-data": {
    "sections": {
-    ".text": 930248,
-    ".rdata": 9296,
+    ".text": 956768,
+    ".rdata": 9416,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -268,11 +268,11 @@
   },
   "armv8-a/none-auto/library-linalg": {
    "sections": {
-    ".text": 2706628,
-    ".rdata": 11480,
+    ".text": 2738016,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 96
@@ -280,11 +280,11 @@
   },
   "armv8-a/none-auto/library-methods": {
    "sections": {
-    ".text": 2932736,
-    ".rdata": 20592,
+    ".text": 2950528,
+    ".rdata": 20760,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -292,11 +292,11 @@
   },
   "armv8-a/none-auto/library-numbers": {
    "sections": {
-    ".text": 1517536,
-    ".rdata": 15632,
+    ".text": 1545568,
+    ".rdata": 15824,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -304,11 +304,11 @@
   },
   "armv8-a/none-auto/library-text": {
    "sections": {
-    ".text": 2185944,
-    ".rdata": 121280,
+    ".text": 2238736,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -316,22 +316,22 @@
   },
   "armv8-a/none-auto/mandelbrot": {
    "sections": {
-    ".text": 202228,
-    ".rdata": 3296,
+    ".text": 215824,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/none-auto/n-body": {
    "sections": {
-    ".text": 286696,
-    ".rdata": 3936,
+    ".text": 304488,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -339,11 +339,11 @@
   },
   "armv8-a/none-auto/pidigits": {
    "sections": {
-    ".text": 482056,
-    ".rdata": 4064,
+    ".text": 527372,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -351,33 +351,33 @@
   },
   "armv8-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1263160,
-    ".rdata": 39140,
+    ".text": 1276756,
+    ".rdata": 39228,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/none-auto/reverse-complement": {
    "sections": {
-    ".text": 156344,
-    ".rdata": 3068,
+    ".text": 169940,
+    ".rdata": 3164,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/none-auto/spectral-norm": {
    "sections": {
-    ".text": 327392,
-    ".rdata": 5088,
+    ".text": 358780,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -396,11 +396,11 @@
   },
   "armv8-a/none-off/binary-trees": {
    "sections": {
-    ".text": 199380,
-    ".rdata": 3488,
+    ".text": 212976,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 60
    }
@@ -440,23 +440,23 @@
   },
   "armv8-a/none-off/k-nucleotide": {
    "sections": {
-    ".text": 457320,
-    ".rdata": 5484,
+    ".text": 488716,
+    ".rdata": 5740,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 80
+    ".reloc": 84
    }
   },
   "armv8-a/none-off/library-data": {
    "sections": {
-    ".text": 930384,
-    ".rdata": 9296,
+    ".text": 956912,
+    ".rdata": 9416,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 164
@@ -464,23 +464,23 @@
   },
   "armv8-a/none-off/library-linalg": {
    "sections": {
-    ".text": 2706812,
-    ".rdata": 11480,
+    ".text": 2738208,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 136
+    ".reloc": 140
    }
   },
   "armv8-a/none-off/library-methods": {
    "sections": {
-    ".text": 2933472,
-    ".rdata": 20592,
+    ".text": 2951272,
+    ".rdata": 20760,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 180
@@ -488,11 +488,11 @@
   },
   "armv8-a/none-off/library-numbers": {
    "sections": {
-    ".text": 1518008,
-    ".rdata": 15632,
+    ".text": 1546040,
+    ".rdata": 15824,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -500,11 +500,11 @@
   },
   "armv8-a/none-off/library-text": {
    "sections": {
-    ".text": 2186168,
-    ".rdata": 121280,
+    ".text": 2238968,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 500
@@ -512,22 +512,22 @@
   },
   "armv8-a/none-off/mandelbrot": {
    "sections": {
-    ".text": 202436,
-    ".rdata": 3296,
+    ".text": 216032,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 60
    }
   },
   "armv8-a/none-off/n-body": {
    "sections": {
-    ".text": 286760,
-    ".rdata": 3936,
+    ".text": 304560,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -535,11 +535,11 @@
   },
   "armv8-a/none-off/pidigits": {
    "sections": {
-    ".text": 482224,
-    ".rdata": 4064,
+    ".text": 527540,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 64
@@ -547,36 +547,36 @@
   },
   "armv8-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1263344,
-    ".rdata": 39140,
+    ".text": 1276940,
+    ".rdata": 39228,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 308
    }
   },
   "armv8-a/none-off/reverse-complement": {
    "sections": {
-    ".text": 156528,
-    ".rdata": 3068,
+    ".text": 170124,
+    ".rdata": 3164,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8-a/none-off/spectral-norm": {
    "sections": {
-    ".text": 327576,
-    ".rdata": 5088,
+    ".text": 358972,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8-a/none-off/thread": {
@@ -592,11 +592,11 @@
   },
   "armv8-a/size-all/binary-trees": {
    "sections": {
-    ".text": 47640,
-    ".rdata": 3488,
+    ".text": 49908,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -636,11 +636,11 @@
   },
   "armv8-a/size-all/k-nucleotide": {
    "sections": {
-    ".text": 106180,
-    ".rdata": 5428,
+    ".text": 110328,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -648,11 +648,11 @@
   },
   "armv8-a/size-all/library-data": {
    "sections": {
-    ".text": 213636,
-    ".rdata": 9272,
+    ".text": 216796,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -660,11 +660,11 @@
   },
   "armv8-a/size-all/library-linalg": {
    "sections": {
-    ".text": 516940,
-    ".rdata": 11448,
+    ".text": 521088,
+    ".rdata": 11704,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
@@ -672,11 +672,11 @@
   },
   "armv8-a/size-all/library-methods": {
    "sections": {
-    ".text": 518044,
-    ".rdata": 20520,
+    ".text": 519924,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 88
@@ -684,11 +684,11 @@
   },
   "armv8-a/size-all/library-numbers": {
    "sections": {
-    ".text": 268532,
-    ".rdata": 15592,
+    ".text": 271508,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -696,11 +696,11 @@
   },
   "armv8-a/size-all/library-text": {
    "sections": {
-    ".text": 470432,
-    ".rdata": 121280,
+    ".text": 476924,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -708,22 +708,22 @@
   },
   "armv8-a/size-all/mandelbrot": {
    "sections": {
-    ".text": 47620,
-    ".rdata": 3296,
+    ".text": 49888,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/size-all/n-body": {
    "sections": {
-    ".text": 58876,
-    ".rdata": 3936,
+    ".text": 60756,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -731,11 +731,11 @@
   },
   "armv8-a/size-all/pidigits": {
    "sections": {
-    ".text": 96040,
-    ".rdata": 4064,
+    ".text": 101620,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -743,33 +743,33 @@
   },
   "armv8-a/size-all/regex-redux": {
    "sections": {
-    ".text": 280876,
-    ".rdata": 39084,
+    ".text": 283144,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/size-all/reverse-complement": {
    "sections": {
-    ".text": 39100,
-    ".rdata": 3044,
+    ".text": 41368,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/size-all/spectral-norm": {
    "sections": {
-    ".text": 73032,
-    ".rdata": 5088,
+    ".text": 77180,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -788,11 +788,11 @@
   },
   "armv8-a/size-auto/binary-trees": {
    "sections": {
-    ".text": 47640,
-    ".rdata": 3488,
+    ".text": 49908,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -832,11 +832,11 @@
   },
   "armv8-a/size-auto/k-nucleotide": {
    "sections": {
-    ".text": 106228,
-    ".rdata": 5428,
+    ".text": 110376,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -844,11 +844,11 @@
   },
   "armv8-a/size-auto/library-data": {
    "sections": {
-    ".text": 214492,
-    ".rdata": 9272,
+    ".text": 217652,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -856,11 +856,11 @@
   },
   "armv8-a/size-auto/library-linalg": {
    "sections": {
-    ".text": 520292,
-    ".rdata": 11448,
+    ".text": 524440,
+    ".rdata": 11704,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 96
@@ -868,11 +868,11 @@
   },
   "armv8-a/size-auto/library-methods": {
    "sections": {
-    ".text": 520776,
-    ".rdata": 20520,
+    ".text": 522656,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -880,11 +880,11 @@
   },
   "armv8-a/size-auto/library-numbers": {
    "sections": {
-    ".text": 272012,
-    ".rdata": 15592,
+    ".text": 274988,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -892,11 +892,11 @@
   },
   "armv8-a/size-auto/library-text": {
    "sections": {
-    ".text": 470692,
-    ".rdata": 121280,
+    ".text": 477184,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -904,22 +904,22 @@
   },
   "armv8-a/size-auto/mandelbrot": {
    "sections": {
-    ".text": 47620,
-    ".rdata": 3296,
+    ".text": 49888,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/size-auto/n-body": {
    "sections": {
-    ".text": 58876,
-    ".rdata": 3936,
+    ".text": 60756,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -927,11 +927,11 @@
   },
   "armv8-a/size-auto/pidigits": {
    "sections": {
-    ".text": 96040,
-    ".rdata": 4064,
+    ".text": 101620,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -939,33 +939,33 @@
   },
   "armv8-a/size-auto/regex-redux": {
    "sections": {
-    ".text": 280876,
-    ".rdata": 39084,
+    ".text": 283144,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/size-auto/reverse-complement": {
    "sections": {
-    ".text": 39100,
-    ".rdata": 3044,
+    ".text": 41368,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/size-auto/spectral-norm": {
    "sections": {
-    ".text": 73032,
-    ".rdata": 5088,
+    ".text": 77180,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -984,11 +984,11 @@
   },
   "armv8-a/size-off/binary-trees": {
    "sections": {
-    ".text": 47720,
-    ".rdata": 3488,
+    ".text": 49988,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 60
    }
@@ -1028,23 +1028,23 @@
   },
   "armv8-a/size-off/k-nucleotide": {
    "sections": {
-    ".text": 106532,
-    ".rdata": 5428,
+    ".text": 110700,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 80
+    ".reloc": 84
    }
   },
   "armv8-a/size-off/library-data": {
    "sections": {
-    ".text": 214656,
-    ".rdata": 9272,
+    ".text": 217836,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 164
@@ -1052,23 +1052,23 @@
   },
   "armv8-a/size-off/library-linalg": {
    "sections": {
-    ".text": 522312,
-    ".rdata": 11448,
+    ".text": 526480,
+    ".rdata": 11704,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 136
+    ".reloc": 140
    }
   },
   "armv8-a/size-off/library-methods": {
    "sections": {
-    ".text": 527060,
-    ".rdata": 20520,
+    ".text": 528960,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 180
@@ -1076,11 +1076,11 @@
   },
   "armv8-a/size-off/library-numbers": {
    "sections": {
-    ".text": 274516,
-    ".rdata": 15592,
+    ".text": 277504,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -1088,11 +1088,11 @@
   },
   "armv8-a/size-off/library-text": {
    "sections": {
-    ".text": 470920,
-    ".rdata": 121280,
+    ".text": 477452,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 500
@@ -1100,22 +1100,22 @@
   },
   "armv8-a/size-off/mandelbrot": {
    "sections": {
-    ".text": 47752,
-    ".rdata": 3296,
+    ".text": 50020,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 60
    }
   },
   "armv8-a/size-off/n-body": {
    "sections": {
-    ".text": 58972,
-    ".rdata": 3936,
+    ".text": 60872,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -1123,11 +1123,11 @@
   },
   "armv8-a/size-off/pidigits": {
    "sections": {
-    ".text": 96164,
-    ".rdata": 4064,
+    ".text": 101756,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 64
@@ -1135,36 +1135,36 @@
   },
   "armv8-a/size-off/regex-redux": {
    "sections": {
-    ".text": 281008,
-    ".rdata": 39084,
+    ".text": 283276,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 308
    }
   },
   "armv8-a/size-off/reverse-complement": {
    "sections": {
-    ".text": 39232,
-    ".rdata": 3044,
+    ".text": 41500,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8-a/size-off/spectral-norm": {
    "sections": {
-    ".text": 73196,
-    ".rdata": 5088,
+    ".text": 77364,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8-a/size-off/thread": {
@@ -1180,11 +1180,11 @@
   },
   "armv8-a/speed-all/binary-trees": {
    "sections": {
-    ".text": 60636,
-    ".rdata": 3488,
+    ".text": 63080,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -1224,11 +1224,11 @@
   },
   "armv8-a/speed-all/k-nucleotide": {
    "sections": {
-    ".text": 130684,
-    ".rdata": 5428,
+    ".text": 134960,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -1236,11 +1236,11 @@
   },
   "armv8-a/speed-all/library-data": {
    "sections": {
-    ".text": 263928,
-    ".rdata": 9272,
+    ".text": 267596,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1248,11 +1248,11 @@
   },
   "armv8-a/speed-all/library-linalg": {
    "sections": {
-    ".text": 703660,
-    ".rdata": 11480,
+    ".text": 708412,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
@@ -1260,11 +1260,11 @@
   },
   "armv8-a/speed-all/library-methods": {
    "sections": {
-    ".text": 586648,
-    ".rdata": 20520,
+    ".text": 588480,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 88
@@ -1272,11 +1272,11 @@
   },
   "armv8-a/speed-all/library-numbers": {
    "sections": {
-    ".text": 350624,
-    ".rdata": 15592,
+    ".text": 354616,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -1284,11 +1284,11 @@
   },
   "armv8-a/speed-all/library-text": {
    "sections": {
-    ".text": 611976,
-    ".rdata": 121280,
+    ".text": 620140,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -1296,22 +1296,22 @@
   },
   "armv8-a/speed-all/mandelbrot": {
    "sections": {
-    ".text": 59148,
-    ".rdata": 3296,
+    ".text": 61592,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/speed-all/n-body": {
    "sections": {
-    ".text": 71636,
-    ".rdata": 3936,
+    ".text": 73468,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -1319,11 +1319,11 @@
   },
   "armv8-a/speed-all/pidigits": {
    "sections": {
-    ".text": 132048,
-    ".rdata": 4064,
+    ".text": 140428,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -1331,33 +1331,33 @@
   },
   "armv8-a/speed-all/regex-redux": {
    "sections": {
-    ".text": 358348,
-    ".rdata": 39084,
+    ".text": 360792,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/speed-all/reverse-complement": {
    "sections": {
-    ".text": 50688,
-    ".rdata": 3044,
+    ".text": 53132,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/speed-all/spectral-norm": {
    "sections": {
-    ".text": 93764,
-    ".rdata": 5088,
+    ".text": 98040,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -1376,11 +1376,11 @@
   },
   "armv8-a/speed-auto/binary-trees": {
    "sections": {
-    ".text": 60636,
-    ".rdata": 3488,
+    ".text": 63080,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 40
    }
@@ -1420,11 +1420,11 @@
   },
   "armv8-a/speed-auto/k-nucleotide": {
    "sections": {
-    ".text": 130684,
-    ".rdata": 5428,
+    ".text": 134960,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 52
@@ -1432,11 +1432,11 @@
   },
   "armv8-a/speed-auto/library-data": {
    "sections": {
-    ".text": 263928,
-    ".rdata": 9272,
+    ".text": 267596,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -1444,11 +1444,11 @@
   },
   "armv8-a/speed-auto/library-linalg": {
    "sections": {
-    ".text": 703660,
-    ".rdata": 11480,
+    ".text": 708412,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 80
@@ -1456,11 +1456,11 @@
   },
   "armv8-a/speed-auto/library-methods": {
    "sections": {
-    ".text": 586648,
-    ".rdata": 20520,
+    ".text": 588480,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 88
@@ -1468,11 +1468,11 @@
   },
   "armv8-a/speed-auto/library-numbers": {
    "sections": {
-    ".text": 350624,
-    ".rdata": 15592,
+    ".text": 354616,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -1480,11 +1480,11 @@
   },
   "armv8-a/speed-auto/library-text": {
    "sections": {
-    ".text": 611976,
-    ".rdata": 121280,
+    ".text": 620140,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 472
@@ -1492,22 +1492,22 @@
   },
   "armv8-a/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 59148,
-    ".rdata": 3296,
+    ".text": 61592,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 40
    }
   },
   "armv8-a/speed-auto/n-body": {
    "sections": {
-    ".text": 71636,
-    ".rdata": 3936,
+    ".text": 73468,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -1515,11 +1515,11 @@
   },
   "armv8-a/speed-auto/pidigits": {
    "sections": {
-    ".text": 132048,
-    ".rdata": 4064,
+    ".text": 140428,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -1527,33 +1527,33 @@
   },
   "armv8-a/speed-auto/regex-redux": {
    "sections": {
-    ".text": 358348,
-    ".rdata": 39084,
+    ".text": 360792,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 284
    }
   },
   "armv8-a/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 50688,
-    ".rdata": 3044,
+    ".text": 53132,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8-a/speed-auto/spectral-norm": {
    "sections": {
-    ".text": 93764,
-    ".rdata": 5088,
+    ".text": 98040,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -1572,11 +1572,11 @@
   },
   "armv8-a/speed-off/binary-trees": {
    "sections": {
-    ".text": 58196,
-    ".rdata": 3488,
+    ".text": 60612,
+    ".rdata": 3584,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1176,
+    ".data": 412,
+    ".pdata": 1232,
     ".tls": 8,
     ".reloc": 60
    }
@@ -1616,23 +1616,23 @@
   },
   "armv8-a/speed-off/k-nucleotide": {
    "sections": {
-    ".text": 128764,
-    ".rdata": 5428,
+    ".text": 132896,
+    ".rdata": 5684,
     ".buildid": 81,
-    ".data": 276,
-    ".pdata": 2064,
+    ".data": 444,
+    ".pdata": 2184,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 80
+    ".reloc": 84
    }
   },
   "armv8-a/speed-off/library-data": {
    "sections": {
-    ".text": 255676,
-    ".rdata": 9272,
+    ".text": 259336,
+    ".rdata": 9392,
     ".buildid": 81,
-    ".data": 692,
-    ".pdata": 4472,
+    ".data": 860,
+    ".pdata": 4560,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 164
@@ -1640,23 +1640,23 @@
   },
   "armv8-a/speed-off/library-linalg": {
    "sections": {
-    ".text": 712100,
-    ".rdata": 11480,
+    ".text": 716708,
+    ".rdata": 11744,
     ".buildid": 81,
-    ".data": 532,
-    ".pdata": 5792,
+    ".data": 700,
+    ".pdata": 5912,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 136
+    ".reloc": 140
    }
   },
   "armv8-a/speed-off/library-methods": {
    "sections": {
-    ".text": 607108,
-    ".rdata": 20520,
+    ".text": 608824,
+    ".rdata": 20680,
     ".buildid": 81,
     ".data": 71567920,
-    ".pdata": 6024,
+    ".pdata": 6088,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 180
@@ -1664,11 +1664,11 @@
   },
   "armv8-a/speed-off/library-numbers": {
    "sections": {
-    ".text": 365204,
-    ".rdata": 15592,
+    ".text": 368684,
+    ".rdata": 15784,
     ".buildid": 81,
-    ".data": 6866280,
-    ".pdata": 4544,
+    ".data": 6882832,
+    ".pdata": 4648,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -1676,11 +1676,11 @@
   },
   "armv8-a/speed-off/library-text": {
    "sections": {
-    ".text": 606808,
-    ".rdata": 121280,
+    ".text": 614316,
+    ".rdata": 131904,
     ".buildid": 81,
-    ".data": 4356,
-    ".pdata": 7800,
+    ".data": 4524,
+    ".pdata": 7952,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 500
@@ -1688,22 +1688,22 @@
   },
   "armv8-a/speed-off/mandelbrot": {
    "sections": {
-    ".text": 56852,
-    ".rdata": 3296,
+    ".text": 59268,
+    ".rdata": 3376,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1184,
+    ".data": 412,
+    ".pdata": 1240,
     ".tls": 8,
     ".reloc": 60
    }
   },
   "armv8-a/speed-off/n-body": {
    "sections": {
-    ".text": 70792,
-    ".rdata": 3936,
+    ".text": 72508,
+    ".rdata": 4104,
     ".buildid": 81,
     ".data": 136,
-    ".pdata": 1080,
+    ".pdata": 1144,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -1711,11 +1711,11 @@
   },
   "armv8-a/speed-off/pidigits": {
    "sections": {
-    ".text": 130472,
-    ".rdata": 4064,
+    ".text": 138816,
+    ".rdata": 4224,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1680,
+    ".data": 412,
+    ".pdata": 1800,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 64
@@ -1723,36 +1723,36 @@
   },
   "armv8-a/speed-off/regex-redux": {
    "sections": {
-    ".text": 355632,
-    ".rdata": 39084,
+    ".text": 358048,
+    ".rdata": 39172,
     ".buildid": 81,
-    ".data": 2828,
-    ".pdata": 4960,
+    ".data": 2996,
+    ".pdata": 5016,
     ".tls": 8,
     ".reloc": 308
    }
   },
   "armv8-a/speed-off/reverse-complement": {
    "sections": {
-    ".text": 47920,
-    ".rdata": 3044,
+    ".text": 50336,
+    ".rdata": 3132,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 928,
+    ".data": 412,
+    ".pdata": 984,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8-a/speed-off/spectral-norm": {
    "sections": {
-    ".text": 91328,
-    ".rdata": 5088,
+    ".text": 95460,
+    ".rdata": 5336,
     ".buildid": 81,
-    ".data": 228,
-    ".pdata": 1592,
+    ".data": 396,
+    ".pdata": 1712,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8-a/speed-off/thread": {
@@ -1768,11 +1768,11 @@
   },
   "armv8.1-a/none-all/binary-trees": {
    "sections": {
-    ".text": 203480,
-    ".rdata": 3756,
+    ".text": 217076,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -1812,11 +1812,11 @@
   },
   "armv8.1-a/none-all/k-nucleotide": {
    "sections": {
-    ".text": 461124,
-    ".rdata": 5744,
+    ".text": 492512,
+    ".rdata": 6000,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -1824,11 +1824,11 @@
   },
   "armv8.1-a/none-all/library-data": {
    "sections": {
-    ".text": 933420,
-    ".rdata": 9548,
+    ".text": 959940,
+    ".rdata": 9668,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -1836,11 +1836,11 @@
   },
   "armv8.1-a/none-all/library-linalg": {
    "sections": {
-    ".text": 2710344,
-    ".rdata": 11748,
+    ".text": 2741732,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 84
@@ -1848,11 +1848,11 @@
   },
   "armv8.1-a/none-all/library-methods": {
    "sections": {
-    ".text": 2936916,
-    ".rdata": 20860,
+    ".text": 2954708,
+    ".rdata": 21020,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 92
@@ -1860,11 +1860,11 @@
   },
   "armv8.1-a/none-all/library-numbers": {
    "sections": {
-    ".text": 1521476,
-    ".rdata": 15892,
+    ".text": 1549508,
+    ".rdata": 16084,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -1872,34 +1872,34 @@
   },
   "armv8.1-a/none-all/library-text": {
    "sections": {
-    ".text": 2189836,
-    ".rdata": 121540,
+    ".text": 2242628,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/none-all/mandelbrot": {
    "sections": {
-    ".text": 206440,
-    ".rdata": 3548,
+    ".text": 220036,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/none-all/n-body": {
    "sections": {
-    ".text": 290940,
-    ".rdata": 4196,
+    ".text": 308732,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -1907,11 +1907,11 @@
   },
   "armv8.1-a/none-all/pidigits": {
    "sections": {
-    ".text": 486268,
-    ".rdata": 4316,
+    ".text": 531584,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -1919,33 +1919,33 @@
   },
   "armv8.1-a/none-all/regex-redux": {
    "sections": {
-    ".text": 1267372,
-    ".rdata": 39400,
+    ".text": 1280968,
+    ".rdata": 39496,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/none-all/reverse-complement": {
    "sections": {
-    ".text": 160556,
-    ".rdata": 3336,
+    ".text": 174152,
+    ".rdata": 3424,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/none-all/spectral-norm": {
    "sections": {
-    ".text": 331604,
-    ".rdata": 5340,
+    ".text": 362992,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -1964,11 +1964,11 @@
   },
   "armv8.1-a/none-auto/binary-trees": {
    "sections": {
-    ".text": 203480,
-    ".rdata": 3756,
+    ".text": 217076,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -2008,11 +2008,11 @@
   },
   "armv8.1-a/none-auto/k-nucleotide": {
    "sections": {
-    ".text": 461172,
-    ".rdata": 5744,
+    ".text": 492560,
+    ".rdata": 6000,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -2020,11 +2020,11 @@
   },
   "armv8.1-a/none-auto/library-data": {
    "sections": {
-    ".text": 934460,
-    ".rdata": 9548,
+    ".text": 960980,
+    ".rdata": 9668,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2032,11 +2032,11 @@
   },
   "armv8.1-a/none-auto/library-linalg": {
    "sections": {
-    ".text": 2710840,
-    ".rdata": 11748,
+    ".text": 2742228,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2044,11 +2044,11 @@
   },
   "armv8.1-a/none-auto/library-methods": {
    "sections": {
-    ".text": 2936980,
-    ".rdata": 20860,
+    ".text": 2954772,
+    ".rdata": 21020,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 108
@@ -2056,11 +2056,11 @@
   },
   "armv8.1-a/none-auto/library-numbers": {
    "sections": {
-    ".text": 1521748,
-    ".rdata": 15892,
+    ".text": 1549780,
+    ".rdata": 16084,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -2068,34 +2068,34 @@
   },
   "armv8.1-a/none-auto/library-text": {
    "sections": {
-    ".text": 2190156,
-    ".rdata": 121540,
+    ".text": 2242948,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/none-auto/mandelbrot": {
    "sections": {
-    ".text": 206440,
-    ".rdata": 3548,
+    ".text": 220036,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/none-auto/n-body": {
    "sections": {
-    ".text": 290940,
-    ".rdata": 4196,
+    ".text": 308732,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -2103,11 +2103,11 @@
   },
   "armv8.1-a/none-auto/pidigits": {
    "sections": {
-    ".text": 486268,
-    ".rdata": 4316,
+    ".text": 531584,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -2115,33 +2115,33 @@
   },
   "armv8.1-a/none-auto/regex-redux": {
    "sections": {
-    ".text": 1267372,
-    ".rdata": 39400,
+    ".text": 1280968,
+    ".rdata": 39496,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/none-auto/reverse-complement": {
    "sections": {
-    ".text": 160556,
-    ".rdata": 3336,
+    ".text": 174152,
+    ".rdata": 3424,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/none-auto/spectral-norm": {
    "sections": {
-    ".text": 331604,
-    ".rdata": 5340,
+    ".text": 362992,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -2160,11 +2160,11 @@
   },
   "armv8.1-a/none-off/binary-trees": {
    "sections": {
-    ".text": 203592,
-    ".rdata": 3756,
+    ".text": 217188,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 64
    }
@@ -2204,23 +2204,23 @@
   },
   "armv8.1-a/none-off/k-nucleotide": {
    "sections": {
-    ".text": 461532,
-    ".rdata": 5744,
+    ".text": 492928,
+    ".rdata": 6000,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 84
+    ".reloc": 88
    }
   },
   "armv8.1-a/none-off/library-data": {
    "sections": {
-    ".text": 934596,
-    ".rdata": 9548,
+    ".text": 961124,
+    ".rdata": 9668,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 168
@@ -2228,23 +2228,23 @@
   },
   "armv8.1-a/none-off/library-linalg": {
    "sections": {
-    ".text": 2711024,
-    ".rdata": 11748,
+    ".text": 2742420,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 140
+    ".reloc": 144
    }
   },
   "armv8.1-a/none-off/library-methods": {
    "sections": {
-    ".text": 2937716,
-    ".rdata": 20860,
+    ".text": 2955516,
+    ".rdata": 21020,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 184
@@ -2252,11 +2252,11 @@
   },
   "armv8.1-a/none-off/library-numbers": {
    "sections": {
-    ".text": 1522220,
-    ".rdata": 15892,
+    ".text": 1550252,
+    ".rdata": 16084,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -2264,34 +2264,34 @@
   },
   "armv8.1-a/none-off/library-text": {
    "sections": {
-    ".text": 2190380,
-    ".rdata": 121540,
+    ".text": 2243180,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 500
+    ".reloc": 504
    }
   },
   "armv8.1-a/none-off/mandelbrot": {
    "sections": {
-    ".text": 206648,
-    ".rdata": 3548,
+    ".text": 220244,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8.1-a/none-off/n-body": {
    "sections": {
-    ".text": 291004,
-    ".rdata": 4196,
+    ".text": 308804,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -2299,11 +2299,11 @@
   },
   "armv8.1-a/none-off/pidigits": {
    "sections": {
-    ".text": 486436,
-    ".rdata": 4316,
+    ".text": 531752,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 68
@@ -2311,36 +2311,36 @@
   },
   "armv8.1-a/none-off/regex-redux": {
    "sections": {
-    ".text": 1267556,
-    ".rdata": 39400,
+    ".text": 1281152,
+    ".rdata": 39496,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 312
    }
   },
   "armv8.1-a/none-off/reverse-complement": {
    "sections": {
-    ".text": 160740,
-    ".rdata": 3336,
+    ".text": 174336,
+    ".rdata": 3424,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 68
    }
   },
   "armv8.1-a/none-off/spectral-norm": {
    "sections": {
-    ".text": 331788,
-    ".rdata": 5340,
+    ".text": 363184,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8.1-a/none-off/thread": {
@@ -2356,11 +2356,11 @@
   },
   "armv8.1-a/size-all/binary-trees": {
    "sections": {
-    ".text": 49072,
-    ".rdata": 3756,
+    ".text": 51340,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -2400,11 +2400,11 @@
   },
   "armv8.1-a/size-all/k-nucleotide": {
    "sections": {
-    ".text": 107612,
-    ".rdata": 5688,
+    ".text": 111760,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -2412,11 +2412,11 @@
   },
   "armv8.1-a/size-all/library-data": {
    "sections": {
-    ".text": 215068,
-    ".rdata": 9532,
+    ".text": 218228,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -2424,11 +2424,11 @@
   },
   "armv8.1-a/size-all/library-linalg": {
    "sections": {
-    ".text": 518372,
-    ".rdata": 11708,
+    ".text": 522520,
+    ".rdata": 11972,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 84
@@ -2436,11 +2436,11 @@
   },
   "armv8.1-a/size-all/library-methods": {
    "sections": {
-    ".text": 519508,
-    ".rdata": 20780,
+    ".text": 521388,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 92
@@ -2448,11 +2448,11 @@
   },
   "armv8.1-a/size-all/library-numbers": {
    "sections": {
-    ".text": 269964,
-    ".rdata": 15860,
+    ".text": 272940,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -2460,34 +2460,34 @@
   },
   "armv8.1-a/size-all/library-text": {
    "sections": {
-    ".text": 471864,
-    ".rdata": 121540,
+    ".text": 478356,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/size-all/mandelbrot": {
    "sections": {
-    ".text": 49052,
-    ".rdata": 3548,
+    ".text": 51320,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/size-all/n-body": {
    "sections": {
-    ".text": 60340,
-    ".rdata": 4196,
+    ".text": 62220,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -2495,11 +2495,11 @@
   },
   "armv8.1-a/size-all/pidigits": {
    "sections": {
-    ".text": 97472,
-    ".rdata": 4316,
+    ".text": 103052,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -2507,33 +2507,33 @@
   },
   "armv8.1-a/size-all/regex-redux": {
    "sections": {
-    ".text": 282308,
-    ".rdata": 39344,
+    ".text": 284576,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/size-all/reverse-complement": {
    "sections": {
-    ".text": 40532,
-    ".rdata": 3304,
+    ".text": 42800,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/size-all/spectral-norm": {
    "sections": {
-    ".text": 74464,
-    ".rdata": 5340,
+    ".text": 78612,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -2552,11 +2552,11 @@
   },
   "armv8.1-a/size-auto/binary-trees": {
    "sections": {
-    ".text": 49072,
-    ".rdata": 3756,
+    ".text": 51340,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -2596,11 +2596,11 @@
   },
   "armv8.1-a/size-auto/k-nucleotide": {
    "sections": {
-    ".text": 107660,
-    ".rdata": 5688,
+    ".text": 111808,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -2608,11 +2608,11 @@
   },
   "armv8.1-a/size-auto/library-data": {
    "sections": {
-    ".text": 215924,
-    ".rdata": 9532,
+    ".text": 219084,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 132
@@ -2620,11 +2620,11 @@
   },
   "armv8.1-a/size-auto/library-linalg": {
    "sections": {
-    ".text": 521724,
-    ".rdata": 11708,
+    ".text": 525872,
+    ".rdata": 11972,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 100
@@ -2632,11 +2632,11 @@
   },
   "armv8.1-a/size-auto/library-methods": {
    "sections": {
-    ".text": 522240,
-    ".rdata": 20780,
+    ".text": 524120,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 108
@@ -2644,11 +2644,11 @@
   },
   "armv8.1-a/size-auto/library-numbers": {
    "sections": {
-    ".text": 273444,
-    ".rdata": 15860,
+    ".text": 276420,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 128
@@ -2656,34 +2656,34 @@
   },
   "armv8.1-a/size-auto/library-text": {
    "sections": {
-    ".text": 472124,
-    ".rdata": 121540,
+    ".text": 478616,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/size-auto/mandelbrot": {
    "sections": {
-    ".text": 49052,
-    ".rdata": 3548,
+    ".text": 51320,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/size-auto/n-body": {
    "sections": {
-    ".text": 60340,
-    ".rdata": 4196,
+    ".text": 62220,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -2691,11 +2691,11 @@
   },
   "armv8.1-a/size-auto/pidigits": {
    "sections": {
-    ".text": 97472,
-    ".rdata": 4316,
+    ".text": 103052,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -2703,33 +2703,33 @@
   },
   "armv8.1-a/size-auto/regex-redux": {
    "sections": {
-    ".text": 282308,
-    ".rdata": 39344,
+    ".text": 284576,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/size-auto/reverse-complement": {
    "sections": {
-    ".text": 40532,
-    ".rdata": 3304,
+    ".text": 42800,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/size-auto/spectral-norm": {
    "sections": {
-    ".text": 74464,
-    ".rdata": 5340,
+    ".text": 78612,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -2748,11 +2748,11 @@
   },
   "armv8.1-a/size-off/binary-trees": {
    "sections": {
-    ".text": 49152,
-    ".rdata": 3756,
+    ".text": 51420,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 64
    }
@@ -2792,23 +2792,23 @@
   },
   "armv8.1-a/size-off/k-nucleotide": {
    "sections": {
-    ".text": 107964,
-    ".rdata": 5688,
+    ".text": 112132,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 84
+    ".reloc": 88
    }
   },
   "armv8.1-a/size-off/library-data": {
    "sections": {
-    ".text": 216088,
-    ".rdata": 9532,
+    ".text": 219268,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 168
@@ -2816,23 +2816,23 @@
   },
   "armv8.1-a/size-off/library-linalg": {
    "sections": {
-    ".text": 523744,
-    ".rdata": 11708,
+    ".text": 527912,
+    ".rdata": 11972,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 140
+    ".reloc": 144
    }
   },
   "armv8.1-a/size-off/library-methods": {
    "sections": {
-    ".text": 528524,
-    ".rdata": 20780,
+    ".text": 530424,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 184
@@ -2840,11 +2840,11 @@
   },
   "armv8.1-a/size-off/library-numbers": {
    "sections": {
-    ".text": 275948,
-    ".rdata": 15860,
+    ".text": 278936,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -2852,34 +2852,34 @@
   },
   "armv8.1-a/size-off/library-text": {
    "sections": {
-    ".text": 472352,
-    ".rdata": 121540,
+    ".text": 478884,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 500
+    ".reloc": 504
    }
   },
   "armv8.1-a/size-off/mandelbrot": {
    "sections": {
-    ".text": 49184,
-    ".rdata": 3548,
+    ".text": 51452,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8.1-a/size-off/n-body": {
    "sections": {
-    ".text": 60436,
-    ".rdata": 4196,
+    ".text": 62336,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -2887,11 +2887,11 @@
   },
   "armv8.1-a/size-off/pidigits": {
    "sections": {
-    ".text": 97596,
-    ".rdata": 4316,
+    ".text": 103188,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 68
@@ -2899,36 +2899,36 @@
   },
   "armv8.1-a/size-off/regex-redux": {
    "sections": {
-    ".text": 282440,
-    ".rdata": 39344,
+    ".text": 284708,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 312
    }
   },
   "armv8.1-a/size-off/reverse-complement": {
    "sections": {
-    ".text": 40664,
-    ".rdata": 3304,
+    ".text": 42932,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 68
    }
   },
   "armv8.1-a/size-off/spectral-norm": {
    "sections": {
-    ".text": 74628,
-    ".rdata": 5340,
+    ".text": 78796,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8.1-a/size-off/thread": {
@@ -2944,11 +2944,11 @@
   },
   "armv8.1-a/speed-all/binary-trees": {
    "sections": {
-    ".text": 62000,
-    ".rdata": 3756,
+    ".text": 64420,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -2988,11 +2988,11 @@
   },
   "armv8.1-a/speed-all/k-nucleotide": {
    "sections": {
-    ".text": 132048,
-    ".rdata": 5688,
+    ".text": 136300,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -3000,11 +3000,11 @@
   },
   "armv8.1-a/speed-all/library-data": {
    "sections": {
-    ".text": 265292,
-    ".rdata": 9532,
+    ".text": 268936,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -3012,11 +3012,11 @@
   },
   "armv8.1-a/speed-all/library-linalg": {
    "sections": {
-    ".text": 705024,
-    ".rdata": 11748,
+    ".text": 709752,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 84
@@ -3024,11 +3024,11 @@
   },
   "armv8.1-a/speed-all/library-methods": {
    "sections": {
-    ".text": 588228,
-    ".rdata": 20780,
+    ".text": 590060,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 92
@@ -3036,11 +3036,11 @@
   },
   "armv8.1-a/speed-all/library-numbers": {
    "sections": {
-    ".text": 351988,
-    ".rdata": 15860,
+    ".text": 355956,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -3048,34 +3048,34 @@
   },
   "armv8.1-a/speed-all/library-text": {
    "sections": {
-    ".text": 613340,
-    ".rdata": 121540,
+    ".text": 621480,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/speed-all/mandelbrot": {
    "sections": {
-    ".text": 60512,
-    ".rdata": 3548,
+    ".text": 62932,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/speed-all/n-body": {
    "sections": {
-    ".text": 73216,
-    ".rdata": 4196,
+    ".text": 75048,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -3083,11 +3083,11 @@
   },
   "armv8.1-a/speed-all/pidigits": {
    "sections": {
-    ".text": 133412,
-    ".rdata": 4316,
+    ".text": 141768,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -3095,33 +3095,33 @@
   },
   "armv8.1-a/speed-all/regex-redux": {
    "sections": {
-    ".text": 359712,
-    ".rdata": 39344,
+    ".text": 362132,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/speed-all/reverse-complement": {
    "sections": {
-    ".text": 52052,
-    ".rdata": 3304,
+    ".text": 54472,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/speed-all/spectral-norm": {
    "sections": {
-    ".text": 95128,
-    ".rdata": 5340,
+    ".text": 99380,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -3140,11 +3140,11 @@
   },
   "armv8.1-a/speed-auto/binary-trees": {
    "sections": {
-    ".text": 62000,
-    ".rdata": 3756,
+    ".text": 64420,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 44
    }
@@ -3184,11 +3184,11 @@
   },
   "armv8.1-a/speed-auto/k-nucleotide": {
    "sections": {
-    ".text": 132048,
-    ".rdata": 5688,
+    ".text": 136300,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -3196,11 +3196,11 @@
   },
   "armv8.1-a/speed-auto/library-data": {
    "sections": {
-    ".text": 265292,
-    ".rdata": 9532,
+    ".text": 268936,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 104
@@ -3208,11 +3208,11 @@
   },
   "armv8.1-a/speed-auto/library-linalg": {
    "sections": {
-    ".text": 705024,
-    ".rdata": 11748,
+    ".text": 709752,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 84
@@ -3220,11 +3220,11 @@
   },
   "armv8.1-a/speed-auto/library-methods": {
    "sections": {
-    ".text": 588228,
-    ".rdata": 20780,
+    ".text": 590060,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 92
@@ -3232,11 +3232,11 @@
   },
   "armv8.1-a/speed-auto/library-numbers": {
    "sections": {
-    ".text": 351988,
-    ".rdata": 15860,
+    ".text": 355956,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 76
@@ -3244,34 +3244,34 @@
   },
   "armv8.1-a/speed-auto/library-text": {
    "sections": {
-    ".text": 613340,
-    ".rdata": 121540,
+    ".text": 621480,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 472
+    ".reloc": 476
    }
   },
   "armv8.1-a/speed-auto/mandelbrot": {
    "sections": {
-    ".text": 60512,
-    ".rdata": 3548,
+    ".text": 62932,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 44
    }
   },
   "armv8.1-a/speed-auto/n-body": {
    "sections": {
-    ".text": 73216,
-    ".rdata": 4196,
+    ".text": 75048,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 36
@@ -3279,11 +3279,11 @@
   },
   "armv8.1-a/speed-auto/pidigits": {
    "sections": {
-    ".text": 133412,
-    ".rdata": 4316,
+    ".text": 141768,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 44
@@ -3291,33 +3291,33 @@
   },
   "armv8.1-a/speed-auto/regex-redux": {
    "sections": {
-    ".text": 359712,
-    ".rdata": 39344,
+    ".text": 362132,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 288
    }
   },
   "armv8.1-a/speed-auto/reverse-complement": {
    "sections": {
-    ".text": 52052,
-    ".rdata": 3304,
+    ".text": 54472,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 48
    }
   },
   "armv8.1-a/speed-auto/spectral-norm": {
    "sections": {
-    ".text": 95128,
-    ".rdata": 5340,
+    ".text": 99380,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 40
@@ -3336,11 +3336,11 @@
   },
   "armv8.1-a/speed-off/binary-trees": {
    "sections": {
-    ".text": 59744,
-    ".rdata": 3756,
+    ".text": 62160,
+    ".rdata": 3836,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1224,
+    ".data": 428,
+    ".pdata": 1280,
     ".tls": 8,
     ".reloc": 64
    }
@@ -3380,23 +3380,23 @@
   },
   "armv8.1-a/speed-off/k-nucleotide": {
    "sections": {
-    ".text": 130312,
-    ".rdata": 5688,
+    ".text": 134444,
+    ".rdata": 5944,
     ".buildid": 81,
-    ".data": 292,
-    ".pdata": 2112,
+    ".data": 460,
+    ".pdata": 2232,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 84
+    ".reloc": 88
    }
   },
   "armv8.1-a/speed-off/library-data": {
    "sections": {
-    ".text": 257224,
-    ".rdata": 9532,
+    ".text": 260884,
+    ".rdata": 9652,
     ".buildid": 81,
-    ".data": 708,
-    ".pdata": 4520,
+    ".data": 876,
+    ".pdata": 4608,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 168
@@ -3404,23 +3404,23 @@
   },
   "armv8.1-a/speed-off/library-linalg": {
    "sections": {
-    ".text": 713648,
-    ".rdata": 11748,
+    ".text": 718256,
+    ".rdata": 12012,
     ".buildid": 81,
-    ".data": 548,
-    ".pdata": 5840,
+    ".data": 716,
+    ".pdata": 5960,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 140
+    ".reloc": 144
    }
   },
   "armv8.1-a/speed-off/library-methods": {
    "sections": {
-    ".text": 608688,
-    ".rdata": 20780,
+    ".text": 610404,
+    ".rdata": 20940,
     ".buildid": 81,
     ".data": 71567936,
-    ".pdata": 6072,
+    ".pdata": 6136,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 184
@@ -3428,11 +3428,11 @@
   },
   "armv8.1-a/speed-off/library-numbers": {
    "sections": {
-    ".text": 366752,
-    ".rdata": 15860,
+    ".text": 370232,
+    ".rdata": 16044,
     ".buildid": 81,
-    ".data": 6866296,
-    ".pdata": 4592,
+    ".data": 6882848,
+    ".pdata": 4696,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 192
@@ -3440,34 +3440,34 @@
   },
   "armv8.1-a/speed-off/library-text": {
    "sections": {
-    ".text": 608356,
-    ".rdata": 121540,
+    ".text": 615864,
+    ".rdata": 132164,
     ".buildid": 81,
-    ".data": 4372,
-    ".pdata": 7848,
+    ".data": 4540,
+    ".pdata": 8000,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 500
+    ".reloc": 504
    }
   },
   "armv8.1-a/speed-off/mandelbrot": {
    "sections": {
-    ".text": 58400,
-    ".rdata": 3548,
+    ".text": 60816,
+    ".rdata": 3652,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1232,
+    ".data": 428,
+    ".pdata": 1288,
     ".tls": 8,
     ".reloc": 64
    }
   },
   "armv8.1-a/speed-off/n-body": {
    "sections": {
-    ".text": 72372,
-    ".rdata": 4196,
+    ".text": 74088,
+    ".rdata": 4372,
     ".buildid": 81,
     ".data": 152,
-    ".pdata": 1128,
+    ".pdata": 1192,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 56
@@ -3475,11 +3475,11 @@
   },
   "armv8.1-a/speed-off/pidigits": {
    "sections": {
-    ".text": 132020,
-    ".rdata": 4316,
+    ".text": 140364,
+    ".rdata": 4484,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 1728,
+    ".data": 428,
+    ".pdata": 1848,
     ".landin": 64,
     ".tls": 8,
     ".reloc": 68
@@ -3487,36 +3487,36 @@
   },
   "armv8.1-a/speed-off/regex-redux": {
    "sections": {
-    ".text": 357180,
-    ".rdata": 39344,
+    ".text": 359596,
+    ".rdata": 39440,
     ".buildid": 81,
-    ".data": 2844,
-    ".pdata": 5008,
+    ".data": 3012,
+    ".pdata": 5064,
     ".tls": 8,
     ".reloc": 312
    }
   },
   "armv8.1-a/speed-off/reverse-complement": {
    "sections": {
-    ".text": 49468,
-    ".rdata": 3304,
+    ".text": 51884,
+    ".rdata": 3392,
     ".buildid": 81,
-    ".data": 260,
-    ".pdata": 976,
+    ".data": 428,
+    ".pdata": 1032,
     ".tls": 8,
     ".reloc": 68
    }
   },
   "armv8.1-a/speed-off/spectral-norm": {
    "sections": {
-    ".text": 92876,
-    ".rdata": 5340,
+    ".text": 97008,
+    ".rdata": 5596,
     ".buildid": 81,
-    ".data": 244,
-    ".pdata": 1640,
+    ".data": 412,
+    ".pdata": 1760,
     ".landin": 64,
     ".tls": 8,
-    ".reloc": 64
+    ".reloc": 68
    }
   },
   "armv8.1-a/speed-off/thread": {
