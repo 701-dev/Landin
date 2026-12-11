@@ -9246,7 +9246,9 @@ GitHub's head only under a lease on a head it was rebuilt from (D5801);
 write their own temporary files. `run_logged.py` holds a pid to its start
 time and ends the group a command leaves (D5802), a heavy-job slot held
 past its holder stays its tree's (D5803), and the installer puts the
-earlier install back when interrupted between its two moves.
+earlier install back when interrupted between its two moves. It takes
+SR-2534's part on `item.py run`'s printed wait, which now outlasts the
+run's limit, and narrows SR-2336's activation to what that row is about.
 
 ### R22.90 — The library's first costs
 

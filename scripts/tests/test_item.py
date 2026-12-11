@@ -540,6 +540,11 @@ class Promote(Clone):
                                 "--limit")
         self.assertEqual(status, 0, out)
         directory = item.item_directory(FIRST) / "runs" / "echo"
+        #  The background wait it prints outlasts the limit and a slot's
+        #  wait, not --wait's 270-second default.
+        self.assertIn("wait: python3 scripts/run_logged.py --wait %s"
+                      " --timeout %d\n" % (directory, 60 + item.RUN_WAIT_MARGIN),
+                      out)
         waited = subprocess.run(
             [sys.executable, str(item.ROOT / "scripts/run_logged.py"),
              "--wait", str(directory), "--timeout", "60"],

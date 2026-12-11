@@ -785,6 +785,11 @@ def run_state(directory):
     return "not started"
 
 
+#  Seconds a printed background wait allows past a run's limit, for its
+#  wait for a heavy-job slot, which the limit does not count.
+RUN_WAIT_MARGIN = 3600
+
+
 def run(arguments):
     item = arguments.item
     state = load(item)
@@ -818,7 +823,13 @@ def run(arguments):
     save(state)
     journal(item, "run %s started in %s: %s" % (arguments.name, where,
                                                  shlex.join(command)))
-    print("wait: python3 scripts/run_logged.py --wait %s" % directory)
+    #  A wait in the background, which the harness reports when it ends,
+    #  outlasts the run's limit and a slot's wait before it rather than
+    #  returning 124 at --wait's default while the run goes on.
+    print("wait: python3 scripts/run_logged.py --wait %s --timeout %d" % (
+        directory, arguments.limit + RUN_WAIT_MARGIN))
+    print("  in the background, for its completion notification; from a"
+          " tool with a shorter limit, without --timeout, again on exit 124")
     return 0
 
 
