@@ -491,6 +491,45 @@ firmware image of `library-shared-pool` is 552 to 1,064 bytes smaller on
 the Cortex-M places, 604 to 976 on RV32 and 420 to 468 on Xtensa, at
 every profile the corpus builds.
 
+## The methods part's loops, 2026-12-11
+
+Seven rewrites of loops in `numeric/fourier`, `filter`, `pde`, `learn`,
+`optimize` and `distribution`, each keeping every result's bits
+(D5860-D5865). The `methods` part was timed at the tree before them,
+`97816f0de538`, and at the change, `4d8d5322f5e2`, one after the other
+on one machine of each kind: a rented CCX33 (EPYC Milan), core 3, at the
+default level, and the arm64 workstation's Cortex-X925, core 9; release
+compilers, recorded as revisions `7463ed5c` and `f11e1d0a` on x86-64 and
+`983d786f` and `181a20aa` on arm64. The runs are kept under
+`library-runs/2026-12-11-x86-64/` and `2026-12-11-arm64/`,
+`methods-start-default` and `methods-end-default`.
+
+| operation | x86-64 µs, start and end | its multiple | arm64 µs, start and end | its multiple | instructions, start and end |
+|---|---|---|---|---|---|
+| `fourier-prepare-f64` | 3,876 and 503 | 7.83 and 1.20 | 2,398 and 346 | 9.08 and 1.34 | 39,489,302 and 6,844,838 |
+| `fourier-real-f64` | 1,172 and 754 | 1.89 and 1.38 | 1,280 and 1,043 | 3.86 and 3.16 | 20,096,076 and 17,409,135 |
+| `filter-fir-f64` | 5,006 and 2,291 | 2.48 and 1.29 | 2,827 and 2,089 | 1.84 and 1.37 | 104,903,932 and 55,201,922 |
+| `filter-cascade-f64` | 5,851 and 3,255 | 1.33 and 0.83 | 4,356 and 2,648 | 1.50 and 0.92 | 123,500,803 and 63,001,076 |
+| `pde-grid-diffusion-f64` | 7,247 and 2,789 | 5.25 and 2.06 | 3,388 and 2,087 | 3.64 and 2.09 | 72,693,428 and 63,067,329 |
+| `learn-kmeans-f64` | 4,451 and 3,816 | 8.51 and 7.31 | 2,847 and 2,619 | 3.73 and 3.48 | 75,436,829 and 48,701,501 |
+| `optimize-bfgs-f64` | 280 and 201 | 5.92 and 4.70 | 283 and 198 | 8.61 and 5.66 | 6,091,029 and 4,683,155 |
+| `distribution-normal-below-f64` | 7,762 and 6,025 | 6.14 and 4.98 | 5,032 and 4,070 | 7.49 and 5.67 | 51,357,189 and 45,557,300 |
+
+The instructions are a call's, `OP 3` less `OP 0` over 3, counted by
+`perf` on an EPYC Genoa at `x86-64-v3`; the part's other seventeen
+operations retired the same instructions at both ends, within 0.001 per
+cent. Every result agreed with its reference's at both ends. The part's
+geometric mean of multiples went from 1.33 to 1.09 on x86-64 and from
+1.18 to 0.99 on arm64. The other operations took a median 0.96 of their
+start's time on x86-64 and 1.02 on arm64; the four above 1.03, all on
+arm64 (`calculus-integrate-f64` 1.055, `interpolation-natural-spline-f64`
+1.034, `optimize-nelder-mead-f64` 1.068, `pde-rate-f64` 1.037), moved
+with their references. A first timing of the change, with both of the
+cascade's sections' coefficients in locals, took `filter-cascade-f64`
+to 1.12 of its start on x86-64, where a product on a recurrence's path
+went through the stack; it was not so on the EPYC 7302 the prototype was
+counted on, and D5861 says what replaced it.
+
 ## `core/sort`, `core/map`'s rebuild and `core/bits`' count, 2026-12-11
 
 `sort` and `sort_by` became introsort on every target but freestanding

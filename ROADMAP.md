@@ -3452,7 +3452,7 @@ ran. Not emulated: a Windows processor without AVX2, which no lane has;
 its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
 x86-64 image in any lane. No register row settled or filed; the rows the
 activations matched (SR-1118, SR-1895, SR-2145, SR-2223, SR-2337, SR-3050,
-SR-3290) are about other parts of the files this changed. Gate
+`SR-3290`) are about other parts of the files this changed. Gate
 48125858666 and boards 48125880567 passed on `9da3b6149`, the sizes it
 reported recorded from it; the gate before, 48109371172, found the
 script, debugging-lane, scaling and FreeBSD-host failures that commit
@@ -4042,7 +4042,7 @@ forms. `SR-3050` keeps a `Kept:` line.
 
 ### R16.86 — Branch reach measured by the lines that hold code
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Takes `SR-3290`, a defect. arm64's `Put` tests each line's prefix at
@@ -4066,6 +4066,31 @@ region; arm64 `--debug=full` sizes and instructions of the four programs,
 and the Cortex-M0 size baselines and counts, against the base; the
 boards re-recorded under the rig's lock; no other combination over its
 own.
+
+Done: arm64's `Put` matches every prefix past the line's leading tab, so a
+debugger's line ends no branch-reach region and a COFF object drops its
+`.cfi_` lines as it was written to (D6121); Cortex-M's branch shortening
+counts each ARMv6-M line's own bytes, the Thumb-2 levels four a line as
+before (D6120). `SR-3290` is settled by both and its row deleted. Measured
+on the base 3293b631c and the item's tree with the debug compiler: arm64
+images without `--debug=full` are byte-identical on Linux and Windows
+(612 configurations); at `--debug=full` linux-arm64 `.text` is 2.9%
+smaller over 306 configurations, none larger, 8.0% to 8.7% at
+`speed/auto` on k-nucleotide, n-body, spectral-norm and fasta, which
+execute 3.1%, 2.7%, 5.9% and 8.5% fewer instructions with the same output.
+Cortex-M0: 162 of 648 size configurations changed, all ARMv6-M, `.text`
+0.9% smaller there and none larger; 153 instruction counts fell, none
+rose, sieve-of-eratosthenes 2.6% at `speed`. `cortex ABI/local branches`
+took a 1000-line body for its edge past B's reach, which 400 lines no
+longer are. Of the boards only rp2040's boot and RAM images move, the one
+ARMv6-M port; its records are re-recorded on the batch's merged tree under
+the rig's lock, as the batch's sizes and counts are recorded from its
+gate. The new driver case failed on the base compiler. Two ARMv6-M images
+now fit the reference's 32 KiB at every profile, so
+`runtime/map-firmware-seed` and `runtime/r420-small-real-exhaustion` lose
+their stale `profile_limit` and name `cortex-m0`; the first keeps lane
+limits on esp32c3 and sifive-e, where RV32 at `none/off` still overflows
+(`firmware_limits.py`, its two cases on 56 images).
 
 ### R16.87 — A named local's stores at `speed`
 
@@ -10785,7 +10810,7 @@ refuses it with L0201 (ab54015f9).
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Three costs of the numbers part, each measured apart on main `b097f4094`
@@ -10836,9 +10861,53 @@ start, the limits that go removed from `compiler/tests/cortex-m/corpus.json`;
 every other firmware image within its limit and no larger; no other
 workload over its own.
 
+Done: on x86-64, arm64 and RV64 `polynomial.roots` iterates on pairs of
+floats and `complex.exp` computes e^x once below `exp_times`' edge;
+Cortex-M and RV32 form `complex.multiply`'s and `divide`'s exact product
+errors by Dekker's product where the float unit lacks the fused
+instruction at the width (D5820-D5822). Every result keeps its bits: the
+fixtures' evaluations are unchanged, and a hash of 400,000 exponentials
+at each width, 20,000 powers and 6,000 polynomials' roots was the same
+at the start and the end at both x86-64 levels. The rewritten iteration
+answers the defect review's V4-23: a NaN estimate, or a linear
+polynomial's NaN root, no longer reports `converged`, which
+`runtime/polynomial-roots` now checks.
+
+Timed on a rented CCX33's EPYC Milan core at `x86-64-v3` and `x86-64-v1`
+and on the arm64 workstation's Cortex-X925, start against end, the runs
+under `library-runs/2026-12-11-roots-*`, each operation's results
+agreeing with its reference. The arm64 runs' absolute times were taken
+beside a neighbour's timing run on the same core, three lock files then
+being in use, so their start-to-end ratios are the evidence and the
+batch's one whole-library run on the merged tree replaces their absolute
+times. Multiples of the reference, start to end:
+`polynomial-roots-f64` 5.37, 5.27, 6.50 to 2.67, 2.73, 2.55 times GSL's;
+`complex-exp-f64` 4.81, 5.22, 4.48 to 4.58, 4.84, 3.28 and
+`complex-exp-f32` 2.62, 2.74, 4.95 to 2.55, 2.72, 3.45 times openlibm's.
+On x86-64 the exponential gains 3 to 9% of its time, not the quarter its
+instructions promised: its two parts' sine, cosine and exponential
+remain. The median end over start of the numbers, linear algebra and
+methods parts' 65 operations is 0.997, 0.991 and 0.998, none above 1.05
+but `big-decimal` in one pair, whose reference moved as much.
+
+On firmware the record form of the iteration and the two calls of
+`exp_times` stay, each fewer bytes there, and Xtensa keeps `math.fma`,
+whose programs that link it for themselves grew by Dekker's product. At
+`size/auto` on Cortex-M0 complex-multiply-f32 fell from 23,180 bytes to
+14,712 and complex-divide-f32 from 25,332 to 16,864; recorded limits
+went from `compiler/tests/cortex-m/corpus.json`: complex-multiply-f64's
+on Cortex-M0 and sifive-e, its image still 892 bytes past esp32c3's at
+`none/off`, where a lane limit stays, and the `f32` fixtures' and
+`runtime/library-shared-complex`'s on the RV32 lanes; complex-divide-f64
+is over 32 KiB only at `none/off`. No other Cortex-M, RV32 or Xtensa image grew but those
+reaching `roots`, by the 32 bytes at `size` and 56 at `none/off` of the
+NaN test, and `runtime/polynomial-roots`, by its new checks.
+`exp_times` and `pow_pairs` are left as they were for the review's fixes
+to them (`SR-2756` records the firmware part taken).
+
 ### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Three costs of the linear-algebra part, each prototype keeping every
@@ -10875,9 +10944,49 @@ bit for bit; every firmware image these modules reach within its limit and
 no larger than at the start, or the path hosted only by `fixed if`; no
 other workload over its own.
 
+Done: the three costs, each result the same to the bit (D5840-D5842).
+Timed by `library_costs.py` on a rented CCX33's EPYC Milan core at
+`x86-64-v3` and on the Cortex-X925, the start against the end alternated
+twice on one machine each, the runs kept under `library-runs/2026-12-11-*`
+as `linear-*`; multiples of the reference below are x86-64 then arm64,
+each the mean of the two rounds. `geometry-rotate-f32` 18.25, 11.62 to
+5.85, 3.41 times a plain C loop, `geometry-multiply4-f64` 5.33, 3.29 to
+3.44, 2.31 and `-f32` 2.67, 5.75 to 1.41, 2.72, written by element;
+`geometry-inverse4-f64` 2.10, 2.25 to 1.65, 1.63 and `-f32` 1.75, 1.74 to
+1.43, 1.48, each cofactor stored where `transpose4` put it and `minors`
+kept a call: written out as the prototype had them, the minors took 29%
+off `inverse4-f64`'s time on x86-64 and added 31% on arm64, where the
+backend spilled every one (D5840). `sparse-cg-f64` 2.91, 3.04 to 2.74,
+2.92 and `sparse-multiply-vector-f64` 1.97, 1.96 to 1.75, 1.86, and
+`sparse-gmres-f64` 0.966 and 0.982 of its start's time, a contiguous `x`
+taken by a loop of its own (D5841). `dense-lu-solve-f32` 4.11, 3.78 to
+3.87, 3.60 and `-f64` 2.97, 3.75 to 2.82, 3.68, a lower triangle stored
+by columns solved down its columns (D5842). Every new form is hosted
+only, by `fixed if` on the system: each grew the firmware images it
+reached, by 318 to 3,700 bytes. Firmware keeps the start's routines on
+the start's lines, since an image holds each check's line as an
+immediate: with the hosted form beside it, `runtime/sparse-matrices` had
+grown 1 to 5 bytes on Xtensa. Built from the start's library and the
+end's, 38 fixtures that reach the three modules are the same to the byte
+on Cortex-M0, its M7 level, RV32 and Xtensa at `none`, `size` and
+`speed`. The whole of every part was timed once a tree on each machine,
+the end's first form against the start: the median operation took 1.000
+of its start's time on both. Those past 1.03 were timed again with the
+operations above: `ode-rodas-f64`, which runs 2.1% fewer instructions,
+1.003 and 1.006 of its start's time, `optimize-bfgs-f64` 0.988 and 1.000,
+and `filter-cascade-f64`, `regex-level` and `zone-allocate`, whose code
+did not change, within their start's own spread between its two rounds.
+The `all 1` results of the `linalg`, `methods` and `data` workloads are
+the start's. The 143 runtime fixtures whose imports reach the three
+modules passed on x86-64; `dev-test.sh --base` selected none of them,
+which `SR-2990` records. The absolute arm64 times in the kept runs were
+taken beside a neighbour's run, three lock files then in use on that
+machine, so the start-to-end ratios are the evidence. The ranked list
+`library-costs.md` is left to the next whole run.
+
 ### R22.105 — The methods part's loops
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Seven costs of the methods part, each prototype keeping every result's
@@ -10928,6 +11037,39 @@ Exit evidence: by `library_costs.py` on one machine of each kind, the
 eight operations lower than their baselines, results against their
 oracles and `fourier-vector-passes`' record; every firmware image these
 modules reach within its limit; no other workload over its own.
+
+Done: the seven rewrites the round prototyped, each keeping every
+result's bits (D5860-D5865): `prepare` computes the first eighth of a
+table whose length is a multiple of 8 and fills the rest by the octants'
+symmetries; `forward_real`'s post-pass works on parts; the FIR's taps run
+over the input and then the state; the cascade runs two sections a pass,
+the second's coefficients read from its record each sample, since with
+all ten in registers x86-64 spilled a product on a recurrence's path and
+the cascade took 1.12 of its old time on the EPYC Milan; the grid's
+diffusion counts each node's place as the nodes go by; BFGS fuses its
+three rank-one updates; and a unit deviation skips the normal's
+standardizing division. k-means now checks its matrices at the call, as
+its routines' comments say. Timed by `library_costs.py --part methods`,
+start and end on one machine each (`library-costs.md`, 2026-12-11), the
+eight operations went on the EPYC Milan and the Cortex-X925 from 7.83
+and 9.08 times their references to 1.20 and 1.34 (`fourier-prepare`),
+1.89 and 3.86 to 1.38 and 3.16 (`fourier-real`), 2.48 and 1.84 to 1.29
+and 1.37 (`filter-fir`), 1.33 and 1.50 to 0.83 and 0.92
+(`filter-cascade`), 5.25 and 3.64 to 2.06 and 2.09 (`pde-grid-diffusion`),
+8.51 and 3.73 to 7.31 and 3.48 (`learn-kmeans`), 5.92 and 8.61 to 4.70
+and 5.66 (`optimize-bfgs`) and 6.14 and 7.49 to 4.98 and 5.67
+(`distribution-normal-below`), every result agreeing with its reference;
+the part's other operations retired the same instructions and none took
+over 1.03 of its start's time unless its reference moved with it. The
+part's geometric mean went from 1.33 to 1.09 on x86-64 and from 1.18 to
+0.99 on arm64. The absolute arm64 times in the committed runs were taken
+beside a neighbour's run, three lock files being in use on the arm64
+host, so their ratios are the evidence; the batch takes one
+whole-library run on its merged tree there. `firmware_limits.py` judged the 9,100 images the change since
+`97816f0de538` reaches, the eight Xtensa images of
+`r450-review-backend-large-routine` again alone at two workers after a
+run's memory cap stopped their assembly, and the final cascade's 224
+again: every recorded limit holds and every image fits.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
