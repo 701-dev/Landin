@@ -5104,8 +5104,16 @@
     },
     "runtime/map-firmware-seed": {
       "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "A populated map, its insertion, removal and walk with SipHash-1-3 keys, needs about 51 to 61 KB of flash on Cortex-M0 and the RV32 maps, at every profile, where the selected profile has 32 KiB; the M7 and Xtensa lanes execute it. runtime/library-shared-map runs the seeded empty map on Cortex-M0 and RV32; this image limit is not runtime evidence."
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: since D6120 the Cortex-M0 image fits the reference's 32 KiB at every profile, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's map by 4600."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: since D6120 the Cortex-M0 image fits the reference's 32 KiB at every profile, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's 32 KiB by 4096."
+        }
+      }
     },
     "runtime/map-seed-spreads-chosen-keys": {
       "mode": "execute",
@@ -6200,9 +6208,7 @@
       "mode": "refuse"
     },
     "runtime/r420-small-real-exhaustion": {
-      "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "Selected Cortex-M0 profile: 32 KiB flash, 16 KiB RAM with 4 KiB stack. Every profile is attempted; only actual flash/RAM overflow or a measured minimum frame/static extent outside this map is a retained limit. Larger profiles and general large-image placement remain open work."
+      "mode": "execute"
     },
     "runtime/r420-small-vector": {
       "mode": "execute"
