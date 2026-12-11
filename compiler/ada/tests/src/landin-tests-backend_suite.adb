@@ -10383,6 +10383,154 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Constant_Shifts_Are_Immediates;
 
+   --  D5940 and D5941: a slice element's address is formed where it is
+   --  held, its offset by a shift or Zba's shifted add rather than a
+   --  multiply, and a float comparison's bool counted by a choice of one
+   --  or zero is added from the register the comparison wrote, with no
+   --  constant made and nothing through the frame.
+   procedure RISCV_Slice_Elements_And_Choices_In_Registers
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Slice_Elements_And_Choices_In_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public count_at_least: (cumulative: []f64, random: f64)" & LF
+        & "    -> (n: usize) =" & LF
+        & "    mut count: usize = 0" & LF
+        & "    first: usize = 0" & LF
+        & "    for at in first..<lenof cumulative do" & LF
+        & "        if random >= cumulative[at] then" & LF
+        & "            inc count" & LF
+        & "        end if" & LF
+        & "    end for" & LF
+        & "    n = count" & LF
+        & "end count_at_least" & LF
+        & "public pick: (symbols: []u8, at: usize) -> (s: u8) ="
+        & " s = symbols[at] end pick" & LF;
+
+      function Routine (Text, Name : String) return String;
+      function Routine (Text, Name : String) return String is
+         First : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF & Name & ":" & LF);
+         Last : constant Natural :=
+           (if First = 0 then 0
+            else Ada.Strings.Fixed.Index
+              (Text, HT & ".size " & Name & ",", First));
+      begin
+         return (if Last = 0 then "" else Text (First .. Last));
+      end Routine;
+
+      function Has (Text, Pattern : String) return Boolean
+        is (Ada.Strings.Fixed.Index (Text, Pattern) /= 0);
+
+      --  Whether the line after Text's `fle.d` adds the register it
+      --  wrote: the comparison's bool read where it was made.
+      function Added_In_Place (Text : String) return Boolean;
+      function Added_In_Place (Text : String) return Boolean is
+         At_Compare : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, HT & "fle.d ");
+      begin
+         if At_Compare = 0 then
+            return False;
+         end if;
+         declare
+            Comma : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, ",", At_Compare);
+            Written : constant String :=
+              Text (At_Compare + 7 .. Comma - 1);
+            Line_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, [1 => LF], At_Compare);
+            Next_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, [1 => LF], Line_End + 1);
+            Next : constant String := Text (Line_End + 1 .. Next_End - 1);
+         begin
+            return Next'Length > 5
+              and then Next (Next'First .. Next'First + 4) = HT & "add "
+              and then
+                (Has (Next, ", " & Written & ",")
+                 or else Next (Next'Last - Written'Length - 1 .. Next'Last)
+                   = ", " & Written);
+         end;
+      end Added_In_Place;
+
+      type Case_Of is record
+         Facts : Landin.Targets.Target_Facts;
+         Level : Ada.Strings.Unbounded.Unbounded_String;
+      end record;
+      type Case_List is array (Positive range <>) of Case_Of;
+      Walked : constant Case_List :=
+        [(Landin.Targets.Linux_RV64,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv64gc")),
+         (Landin.Targets.Linux_RV64,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv64gc_zba")),
+         (Landin.Targets.RV32,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv32imac"))];
+   begin
+      for Walk of Walked loop
+         for Objective in Landin.Optimization.Size
+           .. Landin.Optimization.Speed
+         loop
+            declare
+               Facts : constant Landin.Targets.Target_Facts := Walk.Facts;
+               Level : constant String :=
+                 Ada.Strings.Unbounded.To_String (Walk.Level);
+               Work : Landin.Stages.Compilation :=
+                 Landin.Stages.Create (Facts);
+               Ran : Natural;
+               Report : Landin.Build_Reports.Report;
+               Assembly : Ada.Strings.Unbounded.Unbounded_String;
+               Name : constant String := Level & " "
+                 & Landin.Optimization.Spelling (Objective);
+               RV64 : constant Boolean := Level /= "rv32imac";
+            begin
+               Lower (Work, Source, Ran);
+               Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+               if not Landin.Stages.Failed (Work) then
+                  Landin.IR.Pipeline.Run_On_Verified
+                    (Landin.Stages.Code (Work).all, Facts,
+                     Landin.Targets.Levels.Level_Named (Facts, Level),
+                     (Objective, Landin.Optimization.Off), Report);
+                  Landin.Backend.RiscV.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all, Facts,
+                     (Objective, Landin.Optimization.Off), Assembly, Report,
+                     Level => Landin.Targets.Levels.Level_Named
+                       (Facts, Level));
+                  declare
+                     Text : constant String :=
+                       Ada.Strings.Unbounded.To_String (Assembly);
+                     Count : constant String :=
+                       Routine (Text, "count_at_least");
+                     Pick : constant String := Routine (Text, "pick");
+                  begin
+                     Landin.Testing.Check
+                       (Item, Count /= "" and then Pick /= ""
+                          and then not Has (Count, HT & "mul ")
+                          and then not Has (Pick, HT & "mul "),
+                        Name & ": no slice element's address multiplies");
+                     if RV64 then
+                        Landin.Testing.Check
+                          (Item, Added_In_Place (Count),
+                           Name & ": the comparison's bool is added from"
+                           & " the register it was made in");
+                        Landin.Testing.Check
+                          (Item,
+                           (if Level = "rv64gc_zba"
+                            then Has (Count, HT & "sh3add ")
+                              and then not Has (Count, HT & "slli ")
+                            else Has (Count, ", 3" & LF)
+                              and then Has (Count, HT & "slli ")),
+                           Name & ": an f64 element's offset is a shift");
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end RISCV_Slice_Elements_And_Choices_In_Registers;
+
    --  D3535: at speed a RISC-V slot placed in a register over its
    --  interval gives it up across a loop that uses no part of the slot
    --  and whose values went to the frame: the block before the loop
@@ -13170,6 +13318,10 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V constant shifts are immediates",
          RISCV_Constant_Shifts_Are_Immediates'Access);
+      Landin.Testing.Register
+        (Into, "backend",
+         "RISC-V slice elements and choices are formed in registers",
+         RISCV_Slice_Elements_And_Choices_In_Registers'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V stores into slot registers",
          RISCV_Stores_Into_Slot_Registers'Access);
