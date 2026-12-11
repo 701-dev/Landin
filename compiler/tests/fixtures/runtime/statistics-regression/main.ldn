@@ -19,7 +19,9 @@
 --  1.3 x 10^-5.  Then the edges: a design with
 --  a zero column fails with `dense.singular`; as many rows as columns
 --  gives the exact solution and a NaN residual variance; two pairs give
---  their line with p 0 or 1; equal xs give a NaN correlation; and the
+--  their line with p 0 or 1; equal xs give a NaN correlation, two of
+--  them too; a coefficient's test with an error or degrees not positive
+--  is NaN; and the
 --  one-sided tests' p are the two-sided p's halves.  The program exits
 --  42 when every check holds and otherwise with the number of the first
 --  that did not, from 1.
@@ -372,6 +374,27 @@ edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
         failed = 6
         return
     end if
+    --  Two pairs with equal xs: no line either, where a review of
+    --  2026-12-10 found p 0 and errors 0.
+    pair := statistics.simple_regression(s.values[0..<2], s.response[0..<2],
+                                         statistics.two_sided)
+    if not (math.is_nan(pair.correlation) and math.is_nan(pair.p)
+            and math.is_nan(pair.slope_error) and math.is_nan(pair.intercept_error)) then
+        failed = 7
+        return
+    end if
+    --  A coefficient's test with an error or degrees not positive is NaN,
+    --  as its doc says, where the review found t infinite or negative.
+    nan_tests: [3]statistics.test(item) = [
+        statistics.coefficient_test(one, zero, item(5), statistics.two_sided),
+        statistics.coefficient_test(one, -one, item(5), statistics.greater),
+        statistics.coefficient_test(one, one, zero, statistics.two_sided)]
+    for t in nan_tests do
+        if not (math.is_nan(t.statistic) and math.is_nan(t.p)) then
+            failed = 8
+            return
+        end if
+    end for
 end edges
 
 --  The one-sided p's of the made set's second coefficient and of its

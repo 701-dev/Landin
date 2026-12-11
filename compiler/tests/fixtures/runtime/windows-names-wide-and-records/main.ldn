@@ -1,0 +1,92 @@
+--  Three checks of the Windows host's conversions.  WTF-8 writes a
+--  surrogate pair in its four-byte form alone, so a lead surrogate's
+--  three bytes followed by a trail's are `bad_name`, where they gave the
+--  pair and so a second spelling of one name (V5-18).  A socket record is
+--  read as far as its length says: an IPv4 record of eight bytes, or an
+--  IPv6 one of sixteen, is `no_interface`, where its bytes past the length
+--  were read as its own (V5-29).  An IPv6 zone written into all sixteen
+--  bytes of the field has no NUL to end it, and is `no_interface` rather
+--  than handed to `if_nametoindex` unterminated (V5-24).  And a socket's
+--  limit of the longest span there is becomes Windows' longest wait in
+--  milliseconds, where rounding it up overflowed and trapped (V5-20).
+--  The status says which check failed: 2 the pair's two forms, 3 its
+--  four-byte form, 4 the short records, 5 the zone, 6 the limit.
+import core/io
+import core/net
+import core/time
+import hosted/blocking
+import hosted/system
+import platform/windows
+import platform/windows/sockets
+
+--  Whether `bytes` are `bad_name`.
+refused: (bytes: []u8) -> (yes: bool) =
+    mut units: [8]u16 = zeroed
+    yes = false
+    count: usize = windows.to_units(bytes, units[0..<8]) else (problem)
+        yes = problem == windows.bad_name
+        return
+    end
+    _ = count
+end refused
+
+--  Whether a record of `family` and `length` bytes is `no_interface`.
+short: (family: i32, length: i32) -> (yes: bool) =
+    mut record: sockets.socket_address = (bytes: zeroed, length: length)
+    record.bytes[0] = u8(family)
+    yes = false
+    at: net.address = system.address_of(record) else (problem)
+        yes = problem == system.no_interface
+        return
+    end
+    _ = at
+end short
+
+public main: () -> (code: i32) =
+    code = 2
+    --  U+10000 as two three-byte surrogates, then as its four bytes.
+    split: [6]u8 = [0xED, 0xA0, 0x80, 0xED, 0xB0, 0x80]
+    return when not refused(split[0..<6])
+    code = 3
+    whole: [4]u8 = [0xF0, 0x90, 0x80, 0x80]
+    mut units: [8]u16 = zeroed
+    count: usize = windows.to_units(whole[0..<4], units[0..<8]) else (problem)
+        _ = problem
+        return
+    end
+    return when count <> 2 or units[0] <> 0xD800 or units[1] <> 0xDC00
+    --  A lone lead surrogate is WTF-8 still.
+    lone: [3]u8 = [0xED, 0xA0, 0x80]
+    return when refused(lone[0..<3])
+    code = 4
+    return when not short(sockets.af_inet, 8)
+    return when not short(sockets.af_inet6, 16)
+    return when short(sockets.af_inet, 16)
+    code = 5
+    mut zoned: net.address = net.loopback(net.ipv6, 0)
+    zoned.octets[0] = 0xfe
+    zoned.octets[1] = 0x80
+    for index in usize(0)..<16 do zoned.zone[index] = u8('a') end for
+    made: sockets.socket_address = system.internet_address(zoned) else (problem)
+        if problem <> system.no_interface then return end if
+        (bytes: zeroed, length: 0)
+    end
+    return when made.length <> 0
+    code = 6
+    host := blocking.new()
+    socket: io.file = net.open_datagram(host, net.loopback(net.ipv4, 0))
+        else (problem)
+        _ = problem
+        return
+    end
+    longest: time.duration = time.nanoseconds(0 -% u64(1))
+    net.set_timeouts(host, socket, longest, longest) else (problem)
+        _ = problem
+        return
+    end
+    net.close(host, socket) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

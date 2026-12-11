@@ -129,7 +129,10 @@ public file_system: type = concept (provider: type) is files
     truncate: (self: provider, opened: file, size: u64) -> none ! io_failed
     --- Read at most `lenof into` bytes of an open file from `offset` on,
     --- without moving the position `read` reads from.  It returns the
-    --- count, which is zero at or past the file's end.
+    --- count, which is zero at or past the file's end.  Windows moves the
+    --- position for the call and puts it back, so a plain `read` or
+    --- `write` of the same file in another thread meanwhile finds it moved
+    --- (D5762); this and `write_at` never do to each other.
     read_at: (self: provider, opened: file, offset: u64, into: []mut u8)
              -> (count: usize) ! io_failed
     --- Write all of `bytes` into an open file from `offset` on, without

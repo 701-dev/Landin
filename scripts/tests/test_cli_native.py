@@ -486,7 +486,12 @@ class NativeCLI(unittest.TestCase):
         tool.write_text(
             '#!/bin/sh\n'
             'case "$1" in\n'
-            '--describe) printf \'%s\\n\' \'{"format":"landin-command-1",'
+            #  D1486: a description does not depend on its caller, so
+            #  it is asked for without the caller's LANDIN_REFINE (V3-17);
+            #  and each time it is asked for is logged (V3-12).
+            '--describe) echo describe >> "$0.asked"\n'
+            '  [ -z "${LANDIN_REFINE+set}" ] || exit 9\n'
+            '  printf \'%s\\n\' \'{"format":"landin-command-1",'
             '"name":"ltest","summary":"a test tool","codes":["LTX"]}\';;\n'
             'explain) printf \'LTX explains %s\\n\' "$2"; exit 4;;\n'
             '--complete) shift 2; printf \'%s\\n\' "alpha$#" beta;;\n'
@@ -505,6 +510,11 @@ class NativeCLI(unittest.TestCase):
             return subprocess.run([self.refine, *args], cwd=self.root, env=env,
                                   text=True, capture_output=True, timeout=60)
 
+        #  V3-12: `refine version` describes the shipped commands, and
+        #  runs no contributed one, whose line it would not print.
+        self.assertEqual(run('version').returncode, 0)
+        self.assertEqual(run('--version').returncode, 0)
+        self.assertFalse(Path(str(tool) + '.asked').exists())
         ran = run('ltest', '--json', '', 'two words', '@file')
         self.assertEqual(ran.returncode, 3, ran.stderr)
         # Its words exactly as written, and the refine that dispatched it,
@@ -531,6 +541,63 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(refused.returncode, 1)
         self.assertIn('error[L0695]: refine-ltest at ' + str(tool), refused.stderr)
         self.assertIn('claims L', refused.stderr)
+
+    def test_path_scan_passes_what_it_cannot_read(self):
+        """V3-19: an entry of a PATH directory whose attributes cannot be
+        read, a link to itself, does not end the directory's scan."""
+        tools = self.root / 'tools'
+        tools.mkdir()
+        for index in range(40):
+            (tools / f'refine-loop{index}').symlink_to(f'refine-loop{index}')
+        tool = tools / 'refine-lone'
+        tool.write_text(
+            '#!/bin/sh\n'
+            'printf \'%s\\n\' \'{"format":"landin-command-1",'
+            '"name":"lone","summary":"the one that runs","codes":["LNE"]}\'\n')
+        tool.chmod(0o755)
+        env = dict(os.environ,
+                   PATH=str(tools) + os.pathsep + os.environ['PATH'])
+        listed = subprocess.run([self.refine, 'help'], cwd=self.root, env=env,
+                                text=True, capture_output=True, timeout=60)
+        self.assertIn('  lone        the one that runs', listed.stdout,
+                      listed.stderr)
+
+    def test_contributed_name_is_exact(self):
+        """V3-16: `refine NAME` runs a program named exactly refine-NAME, not
+        one whose name only begins and ends so."""
+        tools = self.root / 'tools'
+        tools.mkdir()
+        tool = tools / 'refine-twicerefine-twice'
+        tool.write_text('#!/bin/sh\ntouch "$0.ran"\nexit 0\n')
+        tool.chmod(0o755)
+        env = dict(os.environ,
+                   PATH=str(tools) + os.pathsep + os.environ['PATH'])
+        ran = subprocess.run([self.refine, 'twice'], cwd=self.root, env=env,
+                             text=True, capture_output=True, timeout=60)
+        self.assertEqual(ran.returncode, 2, ran.stderr)
+        self.assertIn('unknown command', ran.stderr)
+        self.assertFalse(Path(str(tool) + '.ran').exists())
+
+    def test_tools_not_found_in_the_working_directory(self):
+        """V3-18: an empty PATH element, or an unset PATH, is no directory
+        when refine looks a tool up, as it is none for Programs_On_Path:
+        a tool in the directory refine runs in is not run."""
+        tool = self.root / 'landin-test-cc'
+        tool.write_text('#!/bin/sh\ntouch "$0.ran"\nexit 1\n')
+        tool.chmod(0o755)
+        for search in (':' + os.environ['PATH'], None):
+            env = dict(os.environ)
+            if search is None:
+                env.pop('PATH')
+            else:
+                env['PATH'] = search
+            ran = subprocess.run(
+                [self.refine, 'compile', 'main.ldn', '-o', 'main',
+                 '--toolchain=landin-test-cc'], cwd=self.root, env=env,
+                text=True, capture_output=True, timeout=60)
+            self.assertNotEqual(ran.returncode, 0, ran.stderr)
+            self.assertIn('cannot run landin-test-cc', ran.stderr)
+            self.assertFalse(Path(str(tool) + '.ran').exists(), search)
 
     def test_contributed_build(self):
         """D1603: a contributed refine-build is `refine build`, and none is said."""

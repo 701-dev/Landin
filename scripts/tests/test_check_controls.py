@@ -615,6 +615,21 @@ class CoreReachesNoRest(unittest.TestCase):
                       " modules", said[0])
 
 
+class DescriptorsCloseOnExec(unittest.TestCase):
+    """V3-20: the compiler's C duplicates descriptors close-on-exec."""
+
+    def test_fcntl_passes_and_a_bare_dup_is_named(self):
+        said = faults(checker.check_descriptors_close_on_exec,
+                      written={"compiler/ada/src/platform/a.c":
+                                   "int x = fcntl(fd, F_DUPFD_CLOEXEC, 0);\n"
+                                   "int strdup_ok = mydup(fd);\n"
+                                   "int y = dup(fd);\n",
+                               "compiler/ada/src/b.h": "int z = dup(fd);\n"})
+        self.assertEqual([(path, line) for path, line, _ in said],
+                         [("compiler/ada/src/platform/a.c", 3)], said)
+        self.assertIn("F_DUPFD_CLOEXEC", said[0][2])
+
+
 class PlatformBelowProtocols(unittest.TestCase):
     """D1951: no platform module reaches core/io or core/net."""
 

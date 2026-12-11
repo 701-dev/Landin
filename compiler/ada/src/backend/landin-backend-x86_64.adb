@@ -3925,7 +3925,19 @@ package body Landin.Backend.X86_64 is
          end Emit_Epilogue;
 
          procedure Emit_Epilogue_Body is
+            --  D5702: a return to code refine did not write clears the
+            --  upper halves before the teardown, not between its last pop
+            --  and `ret`: Windows' unwinder reads an epilogue only as the
+            --  stack pointer's restore, the pops and the return, with
+            --  nothing between them, and takes an instruction there for
+            --  the body, whose frame register the pop has given back.
+            Clears : constant Boolean :=
+              Upper_Written and then Returns_To_Foreign;
          begin
+            if Clears then
+               Emit ("vzeroupper");
+               Upper_Written := False;
+            end if;
             for Register in Allocation.Saved_Register loop
                if Allocation_Plan.Used (Register) then
                   Emit ("movq " & Cell (Save_Offset
@@ -3963,6 +3975,9 @@ package body Landin.Backend.X86_64 is
                Emit (".cfi_restore %rbp");
             end if;
             Emit ("ret");
+            if Clears then
+               Upper_Written := True;
+            end if;
          end Emit_Epilogue_Body;
 
          --  D232: a selected handler receives the failed check's kind and
