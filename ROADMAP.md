@@ -3610,7 +3610,7 @@ no other combination over its own.
 
 ### R16.78 — A lookup's checks made once
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Takes `SR-3070`'s checks and `SR-3170`'s first clause. k-nucleotide's
