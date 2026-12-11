@@ -9139,7 +9139,7 @@ module's firmware images within their limits.
 
 ### R22.84 — What the review of 2026-12-10 found in the library
 
-Status: planned
+Status: active
 Depends on: none
 
 The rest of the library's defects from the review R22.81 describes,
