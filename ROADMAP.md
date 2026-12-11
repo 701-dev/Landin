@@ -10877,7 +10877,7 @@ other workload over its own.
 
 ### R22.105 — The methods part's loops
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Seven costs of the methods part, each prototype keeping every result's
@@ -10928,6 +10928,39 @@ Exit evidence: by `library_costs.py` on one machine of each kind, the
 eight operations lower than their baselines, results against their
 oracles and `fourier-vector-passes`' record; every firmware image these
 modules reach within its limit; no other workload over its own.
+
+Done: the seven rewrites the round prototyped, each keeping every
+result's bits (D5860-D5865): `prepare` computes the first eighth of a
+table whose length is a multiple of 8 and fills the rest by the octants'
+symmetries; `forward_real`'s post-pass works on parts; the FIR's taps run
+over the input and then the state; the cascade runs two sections a pass,
+the second's coefficients read from its record each sample, since with
+all ten in registers x86-64 spilled a product on a recurrence's path and
+the cascade took 1.12 of its old time on the EPYC Milan; the grid's
+diffusion counts each node's place as the nodes go by; BFGS fuses its
+three rank-one updates; and a unit deviation skips the normal's
+standardizing division. k-means now checks its matrices at the call, as
+its routines' comments say. Timed by `library_costs.py --part methods`,
+start and end on one machine each (`library-costs.md`, 2026-12-11), the
+eight operations went on the EPYC Milan and the Cortex-X925 from 7.83
+and 9.08 times their references to 1.20 and 1.34 (`fourier-prepare`),
+1.89 and 3.86 to 1.38 and 3.16 (`fourier-real`), 2.48 and 1.84 to 1.29
+and 1.37 (`filter-fir`), 1.33 and 1.50 to 0.83 and 0.92
+(`filter-cascade`), 5.25 and 3.64 to 2.06 and 2.09 (`pde-grid-diffusion`),
+8.51 and 3.73 to 7.31 and 3.48 (`learn-kmeans`), 5.92 and 8.61 to 4.70
+and 5.66 (`optimize-bfgs`) and 6.14 and 7.49 to 4.98 and 5.67
+(`distribution-normal-below`), every result agreeing with its reference;
+the part's other operations retired the same instructions and none took
+over 1.03 of its start's time unless its reference moved with it. The
+part's geometric mean went from 1.33 to 1.09 on x86-64 and from 1.18 to
+0.99 on arm64. The absolute arm64 times in the committed runs were taken
+beside a neighbour's run, three lock files being in use on the arm64
+host, so their ratios are the evidence; the batch takes one
+whole-library run on its merged tree there. `firmware_limits.py` judged the 9,100 images the change since
+`97816f0de538` reaches, the eight Xtensa images of
+`r450-review-backend-large-routine` again alone at two workers after a
+run's memory cap stopped their assembly, and the final cascade's 224
+again: every recorded limit holds and every image fits.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
