@@ -5060,14 +5060,16 @@
     },
     "runtime/map-firmware-seed": {
       "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off the Cortex-M0 image needs FLASH 33284 of the reference's 32 KiB, over by 516, since a map's rebuild instantiates mem.admit_copies (532 bytes more at none/off); at size and speed it is 17300 to 17380 bytes and runs. runtime/library-shared-map runs the seeded empty map on Cortex-M0 at every profile; this image limit is not runtime evidence.",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: since D6120 the Cortex-M0 image fits the reference's 32 KiB at every profile, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's map by 4600."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size and speed, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's map by 4600."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: since D6120 the Cortex-M0 image fits the reference's 32 KiB at every profile, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's 32 KiB by 4096."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at size and speed, and RV32's at size and speed; at none/off RV32's needs FLASH over this lane's 32 KiB by 4096."
         }
       }
     },

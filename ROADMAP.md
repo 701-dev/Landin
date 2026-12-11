@@ -11389,7 +11389,10 @@ answered: the change stays). The absolute arm64 times in these runs were
 taken beside a neighbour's run on the same host, three timing locks then
 being in use, so their ratios are the evidence. No other operation took over 1.02 of its
 start but arm64's `map-lookup-bytes`, 1.06 with the same instructions;
-every firmware image keeps its limits and none holds the new code.
+on batch 33's merged tree, beside R16.86's smaller ARMv6-M branches,
+`runtime/map-firmware-seed` at `none/off` no longer fits the Cortex-M0
+reference's 32 KiB, 516 bytes over for the `mem.admit_copies` its rebuild
+instantiates, and its row records that limit again.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
