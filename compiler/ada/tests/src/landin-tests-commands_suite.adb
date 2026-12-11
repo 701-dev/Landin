@@ -2351,6 +2351,47 @@ package body Landin.Tests.Commands_Suite is
             "a built-in command is never looked for outside refine");
       end;
 
+      --  V3-13: with refine at the prefix `/`, in /bin, its shipped
+      --  commands are in /libexec/landin, not refused as unlocatable.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+      begin
+         Host.Set_Executable_Directory ("/bin");
+         Host.Add_Directory ("/libexec/landin");
+         Host.Add_File ("/libexec/landin/refine-probe", "");
+         Tools.Set_Result (0, Description ("probe"));
+         Result := Landin.Commands.Execute
+           (["probe"], Host, Tools, Meter, Shipped => "probe");
+         Landin.Testing.Check_Equal
+           (Item, US.To_String (Result.Launch_Program),
+            "/libexec/landin/refine-probe",
+            "a shipped command of a refine in /bin is in /libexec/landin: "
+            & US.To_String (Result.Report));
+      end;
+
+      --  V3-16: a contributed command is the program named exactly
+      --  refine-NAME, never one whose name only begins and ends so, which
+      --  is not run, not even to describe itself.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+      begin
+         Tools.Add_Path_Program ("/usr/bin/refine-xrefine-x");
+         Tools.Set_Result (0, Description ("x"));
+         Result := Landin.Commands.Execute
+           (["x"], Host, Tools, Meter, Shipped => "");
+         Landin.Testing.Check
+           (Item, Tools.Run_Count = 0
+              and then US.Length (Result.Launch_Program) = 0
+              and then Contains (US.To_String (Result.Report),
+                                 "unknown command"),
+            "refine-xrefine-x is not refine x: "
+            & US.To_String (Result.Report));
+      end;
+
       --  A shipped command beside refine, described compatibly, runs with
       --  its words as written and the caller named.
       declare

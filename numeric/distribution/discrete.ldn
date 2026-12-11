@@ -103,7 +103,13 @@ discrete_deviance_f64: (x: f64, m: f64) -> (d: f64) =
             j = j + 1.0
         end loop
     end if
-    d = x * math.log(x / m) + m - x
+    --  x / m overflows where m is far below x, such as a mean below
+    --  2^-1024: the logarithm of the quotient is then the difference of
+    --  the logarithms.
+    ratio := x / m
+    l := if ratio < 0x1.0p1000 and ratio > 0x1.0p-1000 then math.log(ratio)
+         else math.log(x) - math.log(m) end if
+    d = x * l + m - x
 end discrete_deviance_f64
 
 --  The logarithm of the binomial mass of `x` successes in `n` trials of
@@ -237,9 +243,13 @@ discrete_meets: (law: discrete_law, k: u64, target: f64, from_above: bool) -> (y
     yes = if from_above then t.above <= target else t.below >= target end if
 end discrete_meets
 
---  The largest count the search for an unbounded family considers,
---  2^62.
-discrete_search_limit: u64 = 4611686018427387904
+--  The largest count the search for an unbounded family considers, the
+--  greatest below `no_count`.
+discrete_search_limit: u64 = 18446744073709551614
+
+--  The largest step the search takes, and its start past 4·10^18,
+--  2^62: twice it is still a u64.
+discrete_step_limit: u64 = 4611686018427387904
 
 --  The family's mean, deviation and skewness, for the starting guess.
 discrete_guess: (law: discrete_law, z: f64) -> (k: u64) =
@@ -270,7 +280,7 @@ discrete_guess: (law: discrete_law, z: f64) -> (k: u64) =
     if not (guess > 0.0) then
         k = 0
     elsif guess >= 4.0e18 then
-        k = discrete_search_limit
+        k = discrete_step_limit
     else
         k = u64(math.floor(guess))
     end if
@@ -294,7 +304,7 @@ discrete_search: (law: discrete_law, start: u64, largest: u64, target: f64,
             low = high - (if step < high then step else high end if)
             break when not discrete_meets(law, low, target, from_above)
             high = low
-            if step < discrete_search_limit then
+            if step < discrete_step_limit then
                 step = step * 2
             end if
         end loop
@@ -309,7 +319,7 @@ discrete_search: (law: discrete_law, start: u64, largest: u64, target: f64,
             high = low + (if step < largest - low then step else largest - low end if)
             break when discrete_meets(law, high, target, from_above)
             low = high
-            if step < discrete_search_limit then
+            if step < discrete_step_limit then
                 step = step * 2
             end if
         end loop
@@ -538,9 +548,10 @@ public geometric_above: (item: type is math.floating, k: u64, chance: item) -> (
     q = item.from_f64(t.above)
 end geometric_above
 
---- The least count `k` whose `geometric_below` is at least `p`: 0 at `p`
---- = 0, `no_count` at `p` = 1 unless `chance` is 1, and `no_count`
---- outside the domain.  The search `binomial_quantile` describes.
+--- The least count `k` whose `geometric_below` is at least `p`: 0 at `p` = 0,
+--- `no_count` at `p` = 1 unless `chance` is 1, and `no_count` outside the
+--- domain and where that count is `no_count` or more.  The search
+--- `binomial_quantile` describes.
 public geometric_quantile: (item: type is math.floating, p: item, chance: item) -> (k: u64) =
     k = discrete_quantile_f64(discrete_geometric(item.to_f64(chance)), item.to_f64(p), false)
 end geometric_quantile

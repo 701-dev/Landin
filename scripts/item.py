@@ -120,9 +120,6 @@ the landing rather than main's gate.  Each window has its own token,
 windows reads its phase's line from its worktree's ROADMAP.md.  `finish`
 also takes an item whose head reached its landing branch or main by hand.
 
-`push` and `promote` push to GitHub, origin's fetch URL, and judge the
-step by it alone; a mirror among origin's push URLs that refuses is
-reported with the command that brings it up to date, and the step stands.
 `queue --take NAME` holds a token for work that is no item, until `queue
 --release NAME`.  `merge-main` says when the branch it merges took a
 number of the item's reserved blocks.
@@ -2219,7 +2216,9 @@ def merge_main(arguments):
             changed = [path for path in (git(
                 "diff", "--name-only", head, tree, cwd=worktree) or ""
             ).splitlines() if path not in gate_inputs.CONTENT_FREE
-                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)]
+                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)
+                and not (path in gate_inputs.PROSE_FREE and gate_inputs.same_prose(
+                    path, head, tree, cwd=worktree))]
             reasons.append("paths outside the explanatory set differ: %s" % (
                 ", ".join(changed[:8]) + (" and %d more" % (len(changed) - 8)
                                           if len(changed) > 8 else "")
@@ -2893,52 +2892,6 @@ def land_batch(state, commit):
             commit[:12], target_of(state), state["item"]))
 
 
-def shown_url(url):
-    """URL without any credentials it carries."""
-    return re.sub(r"//[^/@]*@", "//", url)
-
-
-def push_urls(worktree):
-    """(GitHub's URL, [every mirror's]): origin's fetch URL is GitHub's,
-    and its other push URLs, such as git.sr.ht's, are mirrors."""
-    fetch = git("remote", "get-url", "origin", cwd=worktree)
-    pushes = (git("remote", "get-url", "--push", "--all", "origin",
-                  cwd=worktree, check=False) or "").splitlines()
-    primary = fetch if fetch in pushes or not pushes else pushes[0]
-    return primary, [url for url in pushes if url != primary]
-
-
-def push_origin(item, worktree, refspec):
-    """Push REFSPEC to GitHub and judge the step by it alone; then to each
-    mirror, a refusal there reported as the mirror's, to retry.  A plain
-    `git push origin` pushes both and fails as a whole when only the
-    mirror refuses.  The mirrors that refused, as the commands that bring
-    them up to date."""
-    primary, mirrors = push_urls(worktree)
-    if not mirrors:
-        git("push", "-q", "origin", refspec, cwd=worktree)
-        return []
-    git("push", "-q", primary, refspec, cwd=worktree)
-    #  A push by URL moves no remote-tracking branch; the fetch does.
-    git("fetch", "-q", "origin", cwd=worktree)
-    behind = []
-    for mirror in mirrors:
-        result = subprocess.run(["git", "push", "-q", mirror, refspec],
-                                cwd=worktree, text=True,
-                                stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
-        if result.returncode != 0:
-            retry = "git push %s %s" % (shown_url(mirror), refspec)
-            why = (result.stderr.strip().splitlines() or ["no output"])[-1]
-            journal(item, "the mirror refused %s (%s); GitHub took it."
-                    " Retry: %s" % (refspec, why, retry))
-            print("note: GitHub took the push; the mirror %s refused it (%s)."
-                  " GitHub's is what counts; bring the mirror up to date"
-                  " later: %s" % (shown_url(mirror), why, retry))
-            behind.append(retry)
-    return behind
-
-
 def reserved_clashes(state, other):
     """The numbers of STATE's reserved blocks that OTHER, a branch it
     merges, took without the item: each a line saying so."""
@@ -3022,8 +2975,8 @@ def push(arguments):
     rebuilt = (state.get("batch") or {}).get("rebuilt") and pushed and git(
         "merge-base", "--is-ancestor", pushed, "HEAD", cwd=worktree,
         check=False) is None
-    push_origin(item, worktree, "%sHEAD:refs/heads/%s" % (
-        "+" if rebuilt else "", state["branch"]))
+    git("push", "-q", "origin", "%sHEAD:refs/heads/%s" % (
+        "+" if rebuilt else "", state["branch"]), cwd=worktree)
     if is_batch(state) and state["batch"].pop("rebuilt", None):
         save(state)
         if rebuilt:
@@ -3472,8 +3425,8 @@ def promote(arguments):
     if not taken:
         raise Refused(why)
     try:
-        behind = push_origin(item, worktree,
-                             "%s:refs/heads/%s" % (commit, target))
+        git("push", "-q", "origin", "%s:refs/heads/%s" % (commit, target),
+            cwd=worktree)
     except Refused:
         release(item, "the push to %s failed" % target, target)
         raise
@@ -3488,8 +3441,7 @@ def promote(arguments):
         #  A sibling may land once this one has: the window's gate on the
         #  landed commit runs the tree the candidate's gate passed.
         release(item, "landed on %s" % target, target)
-    journal(item, "promoted %s to %s%s" % (
-        commit[:12], target, "; the mirror is behind" if behind else ""))
+    journal(item, "promoted %s to %s" % (commit[:12], target))
     if accepted_timing:
         journal(item, "boards run %s taken with its accepted timing: %s" % (
             accepted_timing["run"], "; ".join(accepted_timing["pairs"])))

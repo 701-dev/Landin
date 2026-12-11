@@ -145,8 +145,13 @@ arg_pair: (item: type is math.floating, x: item, y: item) -> (result: pair(item)
     b := math.abs(y)
     zero: item = item(0)
     if b == zero then
-        angle := math.atan2(y, x)
-        result = (high: angle, low: zero)
+        if x < zero then
+            --  ±π, with its low part, which `pow` multiplies by w.
+            pi := pair_scale(half_pi_pair(item: item), 1)
+            result = if math.copy_sign(item(1), y) < zero then pair_negate(pi) else pi end if
+        else
+            result = (high: math.atan2(y, x), low: zero)
+        end if
         return
     end if
     steep := b > a

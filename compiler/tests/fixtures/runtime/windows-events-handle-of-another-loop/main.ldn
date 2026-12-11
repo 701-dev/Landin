@@ -1,0 +1,120 @@
+--  D5764: Windows associates a handle with one completion port for its
+--  life.  The first thread's event loop accepts a connection and waits on
+--  it, which associates the accepted socket with its port; a loop on a
+--  thread of hosted/thread then receives on the same socket.  Its call's
+--  packet would go to the first loop's port, so the second loop refuses
+--  the call, `io_failed`, rather than wait for ever; a limit of two
+--  seconds on the socket would not end that wait either, since the
+--  cancelling's packet goes the same way.  The first loop then still
+--  receives what the peer sends.  The program's status says which step
+--  failed: 2 the connection, 3 the second loop's refusal, 4 the first
+--  loop's receive afterwards.
+import core/cmp
+import core/io
+import core/mem
+import core/net
+import core/time
+import hosted/events
+import hosted/system
+import hosted/thread
+
+--- What the work here fails with.
+failures: type = mem.out_of_memory | io.io_failed
+
+--- What the second loop's receive gave: 1 refused `io_failed`, 2 anything
+--- else.
+mut outcome: u32 = 0
+
+job: type = struct
+    socket: io.file
+end job
+
+receive_elsewhere: (inout state: job) -> none ! failures =
+    mut space: events.space = zeroed
+    mut entries: [2]usize = zeroed
+    host := events.over(space, entries) else (problem)
+        _ = problem
+        fail io.io_failed
+    end
+    mut buffer: [8]u8 = zeroed
+    got: usize = net.receive(host, state.socket, buffer[0..<8]) else (problem)
+        outcome = if problem == io.io_failed then 1 else 2 end if
+        return
+    end
+    _ = got
+    outcome = 2
+end receive_elsewhere
+
+mut backing: [131072]u8 = zeroed
+
+--- Receive on `socket` from a loop on another thread.
+elsewhere: (host: system.host, socket: io.file) -> none ! failures =
+    mut workers := try thread.group_over(failure_type: failures, host: host,
+                                         backing: backing, count: 1)
+    defer thread.join(workers) else none
+    one: job = (socket: socket)
+    try thread.admit(workers, receive_elsewhere, one)
+    try thread.join(workers)
+end elsewhere
+
+public main: () -> (code: i32) =
+    code = 2
+    mut space: events.space = zeroed
+    mut entries: [2]usize = zeroed
+    host := events.over(space, entries) else (problem)
+        _ = problem
+        return
+    end
+    listener: io.file = net.listen(host, net.loopback(net.ipv4, 0))
+        else (problem)
+        _ = problem
+        return
+    end
+    at: net.address = net.local_address(host, listener) else (problem)
+        _ = problem
+        return
+    end
+    client: io.file = net.connect(host, at) else (problem)
+        _ = problem
+        return
+    end
+    accepted: io.file = net.accept(host, listener) else (problem)
+        _ = problem
+        return
+    end
+    net.set_timeouts(host, accepted, time.milliseconds(50),
+                     time.milliseconds(50)) else (problem)
+        _ = problem
+        return
+    end
+    mut buffer: [8]u8 = zeroed
+    --  A receive with nothing sent waits out its limit on this loop's
+    --  port, which associates the socket with it.
+    quiet: usize = net.receive(host, accepted, buffer[0..<8]) else (problem)
+        if problem <> net.timed_out then return end if
+        0
+    end
+    return when quiet <> 0
+    net.set_timeouts(host, accepted, time.seconds(2), time.seconds(2))
+        else (problem)
+        _ = problem
+        return
+    end
+    code = 3
+    elsewhere(system.new(), accepted) else (problem)
+        _ = problem
+        return
+    end
+    return when outcome <> 1
+    code = 4
+    net.send(host, client, "after") else (problem)
+        _ = problem
+        return
+    end
+    got: usize = net.receive(host, accepted, buffer[0..<8]) else (problem)
+        _ = problem
+        return
+    end
+    return when cmp.compare(buffer[0..<got], "after") <> cmp.equal
+    code = 42
+end main

@@ -4,11 +4,10 @@
 unless the push meets one of its two reuse conditions, identical-tree reuse
 or an explanatory edit, which the
 [gate reference](process.md#the-mechanical-gate) states; document and
-script checks always run. Canonical hosting
-is GitHub; git.sr.ht is a mirror. The exact-revision native acceptance
-approved every revision through 0.2.0 and no longer runs; `scripts/ci/` has
-been removed, and the passages below that describe it, and the SourceHut
-gate results they cite, are historical.
+script checks always run. The repository is hosted on GitHub. The
+exact-revision native acceptance approved every revision through 0.2.0 and
+no longer runs; `scripts/ci/` has been removed, and the passages below that
+describe it, and the results they cite, are historical.
 
 Native macOS arm64 remains a development and gate environment. Use
 `./scripts/dev-test.sh --host` for compiler-host feedback; the gate runs
@@ -132,16 +131,12 @@ See the [FreeBSD VMs](../environments/freebsd/README.md) for the guests.
 | GitHub Actions | `gate.yml` runs every target unless a reuse condition applies: both compiler modes on Linux x86-64 and on Linux arm64 with GDB, the host suite, parity and LLDB on macOS arm64, the runtime, Microsoft-toolchain and LLDB lanes on Windows x86-64 and arm64, FreeBSD's VM lanes, RV64 under QEMU user emulation, every Cortex-M and Xtensa lane, the called `determinism.yml` comparison and, on a board-scope event, the physical boards on the rig; `links.yml`, `release.yml` and `pages.yml` run separately | working |
 
 The exact-revision acceptance on the native Linux runner, its Darwin
-counterpart and the builds.sr.ht manifests are retired; the
+counterpart and the hosted build manifests are retired; the
 [historical section](#historical-the-exact-revision-acceptance) below says
 what they were.
 
-No build manifest is submitted. GitHub is canonical and git.sr.ht is a mirror,
-kept in step by a second push URL on the same remote (the
-[integration recipe](process.md#integration-publication-and-ci) says what the mirror holds
-and how a deletion reaches it); the Pages and
-GitHub-mirror manifests are retired with the SourceHut gate, and
-`scripts/site.sh` renders and packages without publishing.
+No build manifest is submitted, and `scripts/site.sh` renders and packages
+without publishing.
 `.github/workflows/pages.yml` is the only publisher. The former automatic Nix manifest was
 retired earlier, and the gate's `flake` job now builds the flake on every run
 that does not reuse a pass (D585).
@@ -334,6 +329,12 @@ remote stub supports the same breakpoint, register and stack operations
 without Rosetta's ptrace path. This explicit local transport remains emulated
 evidence; the native gate uses GDB directly and has no fallback.
 
+LLDB attached to QEMU's arm64 gdbstub, the route `scripts/debug.sh
+--target=linux-arm64` takes on an x86-64 Linux host, shows no V register, not even `d18`. Evidence that the debugger reads a value
+an arm64 routine keeps in a NEON register therefore needs a native Mac,
+with the Mac pins of `environments/macos-arm64/policy.json` matched to
+its Xcode in a throwaway clone.
+
 `environments/pins.sh` remains the one place an independently downloaded Ada
 toolchain version or checksum is written; `check.py` holds the recipe,
 `compiler/ada/TOOLCHAIN.md` and the nix shell to those same values, and checks
@@ -353,10 +354,10 @@ recorded evidence requires.
 |---|---|---|---|
 | 2026-08-20 | macOS arm64 (Darwin 25.5.0, Apple M1 Pro) | GNAT 16.1.0, GPRbuild 26.0.0 (aarch64-apple-darwin) | clean build; debug and release |
 | 2026-08-20 | Apple Container 1.2.2, `linux/amd64` under Rosetta, Linux 6.18.15 | GNAT 16.1.0, GPRbuild 26.0.0 (x86_64-pc-linux-gnu) | build from an empty build directory; debug |
-| 2026-08-20 | builds.sr.ht `debian/stable`, Linux 6.12.94 x86-64 hardware, [job 1867022](https://builds.sr.ht/~sinnfrei/job/1867022) | GNAT 16.1.0, GPRbuild 26.0.0 (x86_64-pc-linux-gnu) | both archives verified against their checksums; clean build; debug and release; `check.py` clean; 47 seconds |
+| 2026-08-20 | a hosted `debian/stable` build machine, Linux 6.12.94 x86-64 hardware | GNAT 16.1.0, GPRbuild 26.0.0 (x86_64-pc-linux-gnu) | both archives verified against their checksums; clean build; debug and release; `check.py` clean; 47 seconds |
 | 2026-10-02 | Apple Container 1.2.2, `linux/arm64` Debian trixie on an Apple M1 Pro, 8 CPUs, 8 GiB | GNAT 16.1.0, GPRbuild 26.0.0 (aarch64-linux-gnu) | both archives verified against their checksums; clean build; the whole test program on the Linux arm64 lane, 800 cases, in 339 seconds; the GDB sessions with the bundled GDB 17.2 |
 
-The retired builds.sr.ht gate job also printed `refine --identify`, so "no
+The retired hosted gate job also printed `refine --identify`, so "no
 release version is assigned" appeared in the log of every run rather than
 only inside a test; the GitHub gate does not.
 
@@ -516,7 +517,8 @@ the programs it emitted did not. The flake now points every triplet-prefixed
 driver the archive ships at the wrapper.
 
 Both of those were found by hand. The former automatic Nix manifest checked
-the shell at builds.sr.ht as a non-gate only when shell inputs changed.
+the shell on a hosted build machine as a non-gate only when shell inputs
+changed.
 That automatic manifest is now retired; the gate's `flake` job builds both
 packages and runs `scripts/toolchain.sh` inside the shell on every gate run
 that does not reuse a pass (D585). Run `scripts/test.sh` explicitly inside `nix develop` on
@@ -549,8 +551,8 @@ alone; the Linux shell still includes it as a library input. Since D523 the
 request is the driver's `-lm`, which takes the shared `libm` first. The
 shared glibc output precedes the archive output so the driver's own `-lc`
 stays dynamic; the shell check verifies that dependency on the fixture.
-[Job 1883411](https://builds.sr.ht/~sinnfrei/job/1883411) passes the complete
-418-case suite with 12,425 checks and verifies the dynamic libc dependency.
+A run of that check passed the complete 418-case suite with 12,425 checks
+and verified the dynamic libc dependency.
 
 It is a convenience for editing on a nix machine and carries no authority of
 its own: the table above is unchanged by it, and a result produced in it is
@@ -572,7 +574,7 @@ hardware for Linux x86-64 and arm64, macOS arm64, Windows x86-64 and arm64
 and FreeBSD amd64, the last under KVM, and on a board-scope event on the boards on the rig; FreeBSD arm64 and RV64 run
 emulated, and the Cortex-M, RV32 and Xtensa lanes under QEMU.
 
-Hosting is canonical GitHub, mirrored to git.sr.ht. GitHub Actions runs the
+Hosting is GitHub. GitHub Actions runs the
 gate, publishes the pages and checks host-independent emission. The
 underlying compiler and test commands remain ordinary repository scripts.
 

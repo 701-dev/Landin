@@ -1,0 +1,8 @@
+class: runtime
+summary: D5764 on Windows a socket the first thread's event loop waited on, and so associated with its completion port, is refused io_failed when a loop on a thread of hosted/thread receives on it, where the call's packet would go to the other port and its fibre wait for ever
+program: main.ldn
+root: ../../../../..
+profiles: standard
+status: 42
+constructs: 0940, 1380, 1620, 1660
+targets: windows-x86-64, windows-arm64

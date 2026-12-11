@@ -274,6 +274,9 @@ package body Landin.Adapter.Sessions is
       Relay_Seq    : Long_Long_Integer := 0;
       In_Flight    : Relay_Maps.Map;
       Relay_Queue  : Text_Vectors.Vector;
+      --  lldb-dap's own requests to the editor, by the sequence number
+      --  the editor was given: lldb-dap's number for each (V3-14).
+      Asked_By_LLDB : Text_Maps.Map;
       --  The last stop's panic, or "".
       Panic        : US.Unbounded_String;
       Panic_Kind   : US.Unbounded_String;
@@ -297,10 +300,19 @@ package body Landin.Adapter.Sessions is
    overriding procedure Write (Host : in out Debugger_Channel; Item : String);
    overriding procedure Log (Host : in out Debugger_Channel; Line : String);
 
+   --  A frame of lldb-dap's that has begun to arrive is read on within
+   --  Answer_Limit, never without end (V3-10), and what the editor sends
+   --  meanwhile neither ends the wait nor is read (V3-02).
    overriding procedure Read
      (Host : in out Debugger_Channel; Into : out String; Last : out Natural)
    is
+      Ready : P.Ready_Streams;
    begin
+      Host.S.Debugger.Wait (Host.S.Client.all, Answer_Limit, Ready,
+                            Watch_Editor => False);
+      if not Ready (P.Debugger) then
+         raise No_Answer with "lldb-dap";
+      end if;
       Host.S.Debugger.Read (P.Debugger, Into, Last);
    end Read;
 
@@ -309,7 +321,8 @@ package body Landin.Adapter.Sessions is
    is
       Ready : P.Ready_Streams;
    begin
-      Host.S.Debugger.Wait (Host.S.Client.all, 0.0, Ready);
+      Host.S.Debugger.Wait (Host.S.Client.all, 0.0, Ready,
+                            Watch_Editor => False);
       return Ready (P.Debugger);
    end Pending;
 
@@ -415,23 +428,57 @@ package body Landin.Adapter.Sessions is
       Event (S, "output", J.Result (B));
    end Output;
 
+   --  End the debugger, if one runs, and forget everything about it, so
+   --  that the session can launch again: after a launch that failed once
+   --  the debugger had started (V3-15), and after the debugger ended.
+   procedure End_Debugger (S : in out Session_State);
+   procedure End_Debugger (S : in out Session_State) is
+      Ended : Integer;
+   begin
+      if S.Started then
+         S.Started := False;
+         S.Debugger.Stop (Stop_Grace, Ended);
+      end if;
+      S.Kind := GDB;
+      S.Attached := False;
+      S.Stop_On_Entry := False;
+      S.Configured := False;
+      S.Program := US.Null_Unbounded_String;
+      S.Buffer := US.Null_Unbounded_String;
+      S.Pending.Clear;
+      S.Breakpoints.Clear;
+      S.References.Clear;
+      S.Objects.Clear;
+      S.Pause_Asked := False;
+      Transport.Clear (S.Relay_Reader);
+      S.In_Flight.Clear;
+      S.Relay_Queue.Clear;
+      S.Asked_By_LLDB.Clear;
+      S.Panic := US.Null_Unbounded_String;
+      S.Panic_Kind := US.Null_Unbounded_String;
+      S.Windows := False;
+      S.Mount_Root := US.Null_Unbounded_String;
+   end End_Debugger;
+
    ---------------------------------------------------------------------
    --  Waiting
    ---------------------------------------------------------------------
 
    --  Wait up to Limit for the debugger, passing on whatever the program
    --  writes meanwhile.  Debugger says whether the debugger has bytes;
-   --  Editor whether the editor has.
+   --  Editor whether the editor has, which is never when the wait is for
+   --  the debugger alone: an answer awaited is not ended by a request
+   --  the editor sends meanwhile (V3-02).
    procedure Wait_For
      (S : in out Session_State; Limit : Duration;
-      Debugger, Editor : out Boolean);
+      Debugger, Editor : out Boolean; Watch_Editor : Boolean := True);
    procedure Wait_For
      (S : in out Session_State; Limit : Duration;
-      Debugger, Editor : out Boolean)
+      Debugger, Editor : out Boolean; Watch_Editor : Boolean := True)
    is
       Ready : P.Ready_Streams;
    begin
-      S.Debugger.Wait (S.Client.all, Limit, Ready);
+      S.Debugger.Wait (S.Client.all, Limit, Ready, Watch_Editor);
       for Stream in P.Program_Output .. P.Program_Errors loop
          if Ready (Stream) then
             declare
@@ -550,7 +597,7 @@ package body Landin.Adapter.Sessions is
             if Left <= 0.0 then
                raise No_Answer with Text;
             end if;
-            Wait_For (S, Left, Has_Bytes, Unused);
+            Wait_For (S, Left, Has_Bytes, Unused, Watch_Editor => False);
             if Has_Bytes then
                Read_Lines (S, Lines);
                for Index in 1 .. Natural (Lines.Length) loop
@@ -614,6 +661,23 @@ package body Landin.Adapter.Sessions is
 
    function Console (Text : String) return String is
      ("-interpreter-exec console " & Landin.Adapter.MI.Quoted (Text));
+
+   --  Text as one word of a GDB console command that splits its operands
+   --  as gdb_buildargv does: in double quotes, a backslash before each
+   --  quote and backslash.
+   function Console_Word (Text : String) return String;
+   function Console_Word (Text : String) return String is
+      Written : US.Unbounded_String := US.To_Unbounded_String ("""");
+   begin
+      for C of Text loop
+         if C in '"' | '\' then
+            US.Append (Written, '\');
+         end if;
+         US.Append (Written, C);
+      end loop;
+      US.Append (Written, '"');
+      return US.To_String (Written);
+   end Console_Word;
 
    --  Forget every variables reference; GDB's variable objects are deleted.
    procedure Forget_References (S : in out Session_State);
@@ -1096,12 +1160,22 @@ package body Landin.Adapter.Sessions is
             R : J.Document;
             B : J.Builder;
          begin
+            --  A frame's id is its thread and its level, which is below
+            --  Frame_Stride: a deeper frame would take the id of a frame
+            --  of the next thread, so none is listed (V3-22).
+            if First >= Frame_Stride then
+               Respond (S, Seq, Name, True,
+                        Body_Of => "{""stackFrames"":[],""totalFrames"":"
+                        & Image (Long_Long_Integer (Frame_Stride)) & "}");
+               return;
+            end if;
             Command (S, "-stack-list-frames" & Thread_Option (Thread)
-                     & (if Levels > 0
-                        then " " & Image (First) & " "
-                          & Image (First + Levels - 1)
-                        elsif First > 0 then " " & Image (First) & " 100000"
-                        else ""), Class, Results);
+                     & " " & Image (First) & " "
+                     & Image (Long_Long_Integer'Min
+                                (Frame_Stride - 1,
+                                 (if Levels > 0 then First + Levels - 1
+                                  else Frame_Stride - 1))),
+                     Class, Results);
             if US.To_String (Class) /= "done" then
                Fail (Message_Of (Results));
                return;
@@ -1118,7 +1192,7 @@ package body Landin.Adapter.Sessions is
                      declare
                         F : constant J.Value := J.Element (R, List, Index);
                         Level : constant Long_Long_Integer :=
-                          Number_Of (R, F, "level");
+                          Long_Long_Integer'Max (0, Number_Of (R, F, "level"));
                         Where : constant String :=
                           (if Text_Of (R, F, "fullname") /= ""
                            then Text_Of (R, F, "fullname")
@@ -1169,17 +1243,23 @@ package body Landin.Adapter.Sessions is
          declare
             Frame : constant Long_Long_Integer :=
               Number_Of (D, Arguments, "frameId");
-            Ref : constant Long_Long_Integer := New_Reference
-              (S, (Kind => Frame_Locals,
-                   Thread => Natural (Frame / Frame_Stride),
-                   Level => Natural (Frame mod Frame_Stride),
-                   Name => US.Null_Unbounded_String));
+            Ref : Long_Long_Integer;
          begin
-            if Frame < Frame_Stride then
+            --  Checked before it is taken apart: an id no frame has, as
+            --  large as JSON writes, is refused rather than converted
+            --  (V3-04).
+            if Frame < Frame_Stride
+              or else Frame / Frame_Stride > Long_Long_Integer (Natural'Last)
+            then
                Fail ("frame " & Image (Frame) & " is not one refine-dap"
                      & " named");
                return;
             end if;
+            Ref := New_Reference
+              (S, (Kind => Frame_Locals,
+                   Thread => Natural (Frame / Frame_Stride),
+                   Level => Natural (Frame mod Frame_Stride),
+                   Name => US.Null_Unbounded_String));
             Respond (S, Seq, Name, True,
                      Body_Of => "{""scopes"":[{""name"":""Locals"","
                      & """presentationHint"":""locals"","
@@ -1434,7 +1514,7 @@ package body Landin.Adapter.Sessions is
       Has_Bytes, Unused : Boolean;
    begin
       if not Transport.Waiting (S.Relay_Reader, Channel) then
-         Wait_For (S, Answer_Limit, Has_Bytes, Unused);
+         Wait_For (S, Answer_Limit, Has_Bytes, Unused, Watch_Editor => False);
          if not Has_Bytes then
             raise No_Answer with "lldb-dap";
          end if;
@@ -1624,6 +1704,7 @@ package body Landin.Adapter.Sessions is
       D : J.Document;
       Request_Seq : Long_Long_Integer := 0;
       Finished_Now : Boolean := False;
+      Launch_Failed : Boolean := False;
    begin
       J.Parse (D, Text);
       if not J.Ok (D)
@@ -1651,6 +1732,12 @@ package body Landin.Adapter.Sessions is
                Request_Seq := S.In_Flight (Key).Client_Seq;
                Finished_Now :=
                  US.To_String (S.In_Flight (Key).Command) = "disconnect";
+               --  A launch lldb-dap refused leaves no session: the next
+               --  launch starts another adapter (V3-15).
+               Launch_Failed :=
+                 US.To_String (S.In_Flight (Key).Command)
+                   in "launch" | "attach"
+                 and then not Flag_Of (D, Root, "success");
                S.In_Flight.Exclude (Key);
             end;
          elsif Kind = "event"
@@ -1716,6 +1803,13 @@ package body Landin.Adapter.Sessions is
                if Key = "seq" then
                   J.Name (B, "seq");
                   J.Write_Integer (B, Next_Seq (S));
+                  if Kind = "request" then
+                     --  A request of lldb-dap's own, `runInTerminal` or
+                     --  `startDebugging`: the editor's answer goes back
+                     --  to it under its number (V3-14).
+                     S.Asked_By_LLDB.Include (Image (S.Out_Seq),
+                                        Image (Number_Of (D, Root, "seq")));
+                  end if;
                elsif Key = "request_seq" then
                   J.Name (B, "request_seq");
                   J.Write_Integer (B, Request_Seq);
@@ -1755,9 +1849,47 @@ package body Landin.Adapter.Sessions is
          Emit (S, J.Result (B));
          if Finished_Now then
             S.Finished := True;
+         elsif Launch_Failed then
+            End_Debugger (S);
          end if;
       end;
    end Relay_To_Client;
+
+   --  The editor's answer to a request of lldb-dap's own, under the
+   --  number lldb-dap gave it; one to no such request is dropped.
+   procedure Answer_To_LLDB (S : in out Session_State; D : J.Document);
+   procedure Answer_To_LLDB (S : in out Session_State; D : J.Document) is
+      Root : constant J.Value := J.Root (D);
+      Key : constant String := Image (Number_Of (D, Root, "request_seq"));
+      B : J.Builder;
+      Sent : Boolean;
+   begin
+      if not S.Asked_By_LLDB.Contains (Key) then
+         return;
+      end if;
+      S.Relay_Seq := S.Relay_Seq + 1;
+      J.Begin_Object (B);
+      for Index in 1 .. J.Length (D, Root) loop
+         declare
+            Name : constant String := J.Key (D, Root, Index);
+         begin
+            J.Name (B, Name);
+            if Name = "seq" then
+               J.Write_Integer (B, S.Relay_Seq);
+            elsif Name = "request_seq" then
+               J.Write_Integer (B, Number (S.Asked_By_LLDB (Key)));
+            else
+               J.Copy (B, D, J.Member_Value (D, Root, Index));
+            end if;
+         end;
+      end loop;
+      J.End_Object (B);
+      S.Asked_By_LLDB.Delete (Key);
+      S.Debugger.Send (Transport.Framed (J.Result (B)), Sent);
+      if not Sent then
+         raise Debugger_Ended;
+      end if;
+   end Answer_To_LLDB;
 
    --  The editor's request Text, relayed to lldb-dap.
    procedure Relay_To_LLDB
@@ -1954,7 +2086,16 @@ package body Landin.Adapter.Sessions is
    is
       Arguments : constant J.Value := J.Member (D, J.Root (D), "arguments");
       Given : constant String := Text_Of (D, Arguments, "program");
-      Directory : constant String := Text_Of (D, Arguments, "cwd");
+      Named_Directory : constant String := Text_Of (D, Arguments, "cwd");
+      --  A relative cwd is the editor's working directory's, and a
+      --  relative program then the cwd's, each made absolute once: GDB
+      --  takes the program's path after it has changed to cwd, which
+      --  applied a relative cwd twice (V3-11).
+      Directory : constant String :=
+        (if Named_Directory = ""
+           or else Named_Directory (Named_Directory'First) = '/'
+         then Named_Directory
+         else Files.Working_Directory & "/" & Named_Directory);
       Program : constant String :=
         (if Given = "" or else Given (Given'First) = '/' then Given
          elsif Directory /= "" then Directory & "/" & Given
@@ -2102,14 +2243,24 @@ package body Landin.Adapter.Sessions is
       end;
 
       if S.Kind = GDB then
+         --  Asynchronous, so that GDB reads a command while the program
+         --  runs: `pause` and `disconnect` are answered then, where a
+         --  synchronous GDB read neither until the program stopped
+         --  (V3-05).
+         Require (S, "-gdb-set mi-async on", Failure);
          Require (S, "-gdb-set confirm off", Failure);
          Require (S, "-gdb-set pagination off", Failure);
          Require (S, "-gdb-set width 0", Failure);
          if Library /= "" then
             for Space of Namespaces loop
-               Require (S, Console ("set substitute-path " & Recorded_Prefix
-                                    & Space.all & " " & Library & "/"
-                                    & Space.all), Failure);
+               --  Each path a word of GDB's own: a library under a
+               --  directory with a space was two (V3-07).
+               Require (S, Console ("set substitute-path "
+                                    & Console_Word (Recorded_Prefix
+                                                    & Space.all)
+                                    & " " & Console_Word (Library & "/"
+                                                          & Space.all)),
+                        Failure);
             end loop;
          end if;
          if Directory /= "" then
@@ -2151,6 +2302,9 @@ package body Landin.Adapter.Sessions is
          --  Nothing the start-up said is the editor's yet.
          S.Pending.Clear;
          if Failure /= "" then
+            --  The debugger that started is ended, and the next launch
+            --  starts another (V3-15).
+            End_Debugger (S);
             Respond (S, Seq, Name, False, US.To_String (Failure));
             return;
          end if;
@@ -2227,15 +2381,15 @@ package body Landin.Adapter.Sessions is
    is
       S : aliased Session_State (Client'Unchecked_Access, Debugger'Access);
 
-      procedure Finish;
-      procedure Finish is
-         Ended : Integer;
+      --  The debugger ended, or stopped answering: it is ended and the
+      --  editor told, and the session goes on, to answer `disconnect` or
+      --  launch again (V3-03).
+      procedure Debugger_Gone;
+      procedure Debugger_Gone is
       begin
-         if S.Started then
-            S.Debugger.Stop (Stop_Grace, Ended);
-            S.Started := False;
-         end if;
-      end Finish;
+         End_Debugger (S);
+         Event (S, "terminated");
+      end Debugger_Gone;
 
       --  One request of the editor's.
       procedure Request (Text : String);
@@ -2243,7 +2397,12 @@ package body Landin.Adapter.Sessions is
          D : J.Document;
       begin
          J.Parse (D, Text);
-         if not J.Ok (D)
+         if J.Ok (D) and then S.Started and then S.Kind = LLDB
+           and then Text_Of (D, J.Root (D), "type") = "response"
+         then
+            Answer_To_LLDB (S, D);
+            return;
+         elsif not J.Ok (D)
            or else Text_Of (D, J.Root (D), "type") /= "request"
          then
             return;
@@ -2291,10 +2450,10 @@ package body Landin.Adapter.Sessions is
                                              else "detach"), Class, Results);
                         Command (S, "-gdb-exit", Class, Results);
                      exception
-                        when Debugger_Ended => null;
+                        when Debugger_Ended | No_Answer => null;
                      end;
                   end if;
-                  Finish;
+                  End_Debugger (S);
                   Respond (S, Seq, Name, True);
                   S.Finished := True;
                end if;
@@ -2311,11 +2470,18 @@ package body Landin.Adapter.Sessions is
                Answer_GDB (S, D, Seq, Name, Files);
             end if;
          exception
+            --  The request is answered, and the session then ends the
+            --  debugger (V3-03).
             when Error : No_Answer =>
                Respond (S, Seq, Name, False, "the debugger did not answer "
                         & Ada.Exceptions.Exception_Message (Error)
                         & " within" & Duration'Image (Answer_Limit)
                         & " seconds");
+               raise;
+            when Debugger_Ended =>
+               Respond (S, Seq, Name, False, "the debugger ended before"
+                        & " it answered " & Name);
+               raise;
          end;
       end Request;
 
@@ -2324,38 +2490,38 @@ package body Landin.Adapter.Sessions is
       Status := 0;
       loop
          exit when S.Finished;
-         --  What arrived while a request waited comes first.
-         if S.Started and then S.Kind = GDB then
-            Drain_GDB (S, Files);
-         end if;
-         while S.Started and then S.Kind = LLDB
-           and then not S.Relay_Queue.Is_Empty
-         loop
-            declare
-               Text : constant String := S.Relay_Queue.First_Element;
-            begin
-               S.Relay_Queue.Delete_First;
-               Relay_To_Client (S, Text, Files);
-            end;
-         end loop;
-         exit when S.Finished;
-         declare
-            From_Debugger, From_Editor : Boolean := False;
-            Channel : Debugger_Channel (S'Unchecked_Access);
          begin
-            if Transport.Waiting (S.Client_Reader, Client) then
-               From_Editor := True;
-            elsif S.Started and then S.Kind = LLDB
-              and then Transport.Waiting (S.Relay_Reader, Channel)
-            then
-               From_Debugger := True;
-            elsif S.Started then
-               Wait_For (S, -1.0, From_Debugger, From_Editor);
-            else
-               From_Editor := True;
+            --  What arrived while a request waited comes first.
+            if S.Started and then S.Kind = GDB then
+               Drain_GDB (S, Files);
             end if;
-            if From_Debugger then
+            while S.Started and then S.Kind = LLDB
+              and then not S.Relay_Queue.Is_Empty
+            loop
+               declare
+                  Text : constant String := S.Relay_Queue.First_Element;
                begin
+                  S.Relay_Queue.Delete_First;
+                  Relay_To_Client (S, Text, Files);
+               end;
+            end loop;
+            exit when S.Finished;
+            declare
+               From_Debugger, From_Editor : Boolean := False;
+               Channel : Debugger_Channel (S'Unchecked_Access);
+            begin
+               if Transport.Waiting (S.Client_Reader, Client) then
+                  From_Editor := True;
+               elsif S.Started and then S.Kind = LLDB
+                 and then Transport.Waiting (S.Relay_Reader, Channel)
+               then
+                  From_Debugger := True;
+               elsif S.Started then
+                  Wait_For (S, -1.0, From_Debugger, From_Editor);
+               else
+                  From_Editor := True;
+               end if;
+               if From_Debugger then
                   if S.Kind = GDB then
                      declare
                         Lines : Text_Vectors.Vector;
@@ -2368,42 +2534,51 @@ package body Landin.Adapter.Sessions is
                   else
                      Relay_To_Client (S, Next_From_LLDB (S), Files);
                   end if;
-               exception
-                  when Debugger_Ended =>
-                     Finish;
-                     Event (S, "terminated");
-               end;
-            end if;
-            if From_Editor then
-               declare
-                  Outcome : Transport.Status;
-                  Body_Of, Fault : US.Unbounded_String;
-               begin
-                  Transport.Next (S.Client_Reader, Client, Outcome, Body_Of,
-                                  Fault);
-                  case Outcome is
-                     when Transport.Message =>
-                        begin
+               end if;
+               if From_Editor then
+                  declare
+                     Outcome : Transport.Status;
+                     Body_Of, Fault : US.Unbounded_String;
+                  begin
+                     Transport.Next (S.Client_Reader, Client, Outcome, Body_Of,
+                                     Fault);
+                     case Outcome is
+                        when Transport.Message =>
                            Request (US.To_String (Body_Of));
-                        exception
-                           when Debugger_Ended =>
-                              Finish;
-                              Event (S, "terminated");
-                        end;
-                     when Transport.Too_Long =>
-                        null;
-                     when Transport.Ended =>
-                        exit;
-                     when Transport.Broken =>
-                        Client.Log ("refine-dap: " & US.To_String (Fault));
-                        Status := 1;
-                        exit;
-                  end case;
-               end;
-            end if;
+                        when Transport.Too_Long =>
+                           null;
+                        when Transport.Ended =>
+                           exit;
+                        when Transport.Broken =>
+                           Client.Log ("refine-dap: " & US.To_String (Fault));
+                           Status := 1;
+                           exit;
+                     end case;
+                  end;
+               end if;
+            end;
+         exception
+            when Debugger_Ended | No_Answer =>
+               if S.Started then
+                  Debugger_Gone;
+               end if;
          end;
       end loop;
-      Finish;
+      End_Debugger (S);
+   exception
+      --  Anything else, the host refusing a poll or a read among them,
+      --  ends the session, but not before the debugger is ended and the
+      --  editor told (V3-03).
+      when Error : others =>
+         Client.Log
+           ("refine-dap: " & Ada.Exceptions.Exception_Message (Error));
+         Status := 1;
+         begin
+            End_Debugger (S);
+            Event (S, "terminated");
+         exception
+            when others => null;
+         end;
    end Serve;
 
 end Landin.Adapter.Sessions;

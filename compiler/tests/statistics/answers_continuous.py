@@ -414,6 +414,15 @@ def points_symmetric():
         rows.append(row('log_normal', 'log_density', 7.0, a, b))
         rows += quantile_rows('log_normal', [1e-200, f32(0.025), 0.5, f32(0.975)], a, b)
         rows += trip_rows('log_normal', f32(0.01), f32(0.01), a, b)
+    #  Where an intermediate leaves the range and the result does not, as
+    #  the review of 2026-12-10 found: x - mean past the range with z = 2,
+    #  deviation·z past it before mean is added, z² past it in the log
+    #  density, and an interval wider than the range.
+    a, b = -1e308, 1e308
+    rows += [row('normal', r, 1e308, a, b) for r in ('density', 'below', 'above')]
+    rows += [row('normal', 'quantile', 0.99, a, b), row('normal', 'quantile_above', 0.01, a, b)]
+    rows += [row('normal', 'log_density', x, 0.0, 1.0) for x in (2.0**510, 2.0**600)]
+    rows += tails_rows('uniform', [0.0, 5e307], a, b, ('density', 'log_density', 'below', 'above'))
     return rows
 
 
@@ -471,6 +480,10 @@ def points_exponential():
         rows.append(row('weibull', 'log_density', f32(20.0 * lam), k, lam))
         rows += quantile_rows('weibull', [1e-250, f32(0.1), f32(0.9)], k, lam)
         rows += trip_rows('weibull', f32(0.2), f32(0.001), k, lam)
+    #  (x / lambda)^k past the range, which made all four NaN before the
+    #  review of 2026-12-10.
+    rows += tails_rows('weibull', [1000.0], 200.0, 1.0,
+                       ('density', 'log_density', 'below', 'above'))
     return rows
 
 
