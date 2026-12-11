@@ -3717,7 +3717,7 @@ reaching lowering; the batch's fix refuses it with L0201 (ab54015f9).
 
 ### R16.81 — x86-64 keeps a loop's straight path straight
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 spectral-norm's inner step on x86-64 takes a `jmp` every iteration,
