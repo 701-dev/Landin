@@ -23,6 +23,7 @@ with Landin.Backend.RiscV_Compaction;
 with Landin.Backend.ELF;
 with Landin.Backend.Entry_Point;
 with Landin.Backend.Site_Counts;
+with Landin.Backend.Soft_Float;
 with Landin.Backend.Trap_Reports;
 with Landin.Backend.Work_Arrays;
 with Landin.Backend.Placement;
@@ -4198,6 +4199,10 @@ package body Landin.Backend.RiscV is
       Routine_Prefix : constant String := Unused_Local_Prefix ("landin.");
       Stack_Switcher : constant String := Routine_Prefix & "stack_switch";
       Stack_Start : constant String := Routine_Prefix & "stack_start";
+      --  D5900: at XLEN 32, the soft-float routines of the program's own
+      --  that its routines call, emitted after them under the same prefix.
+      Soft_Float_Used : Landin.Backend.Soft_Float.Routine_Set :=
+        Landin.Backend.Soft_Float.No_Routines;
       Stack_Entered : constant String :=
         Local_Prefix & "landin_stack_entered";
       --  D675: at XLEN 32 the frame is the return address, x8, x9 and
@@ -7188,6 +7193,17 @@ package body Landin.Backend.RiscV is
                   Emit ("call " & Name);
                   Helpers_Called := Helpers_Called + 1;
                end Helper;
+               procedure Own_Helper
+                 (Which : Landin.Backend.Soft_Float.Routine;
+                  Signed : Boolean := True);
+               procedure Own_Helper
+                 (Which : Landin.Backend.Soft_Float.Routine;
+                  Signed : Boolean := True) is
+               begin
+                  Helper (Landin.Backend.Soft_Float.Name
+                    (Routine_Prefix, Which, Signed));
+                  Soft_Float_Used (Which) := True;
+               end Own_Helper;
 
                --  Operand Which as the pair Low:High or, narrower, in Low
                --  with its high word its extension.
@@ -7321,7 +7337,23 @@ package body Landin.Backend.RiscV is
                      | Landin.IR.Bitwise_And | Landin.IR.Bitwise_Or
                      | Landin.IR.Bitwise_Xor | Landin.IR.Shift_Left
                      | Landin.IR.Shift_Right =>
-                     if Is_Float (Kind (Value)) then
+                     if Is_Float (Kind (Value))
+                       and then Pairs
+                       and then Op in Landin.IR.Subtract | Landin.IR.Multiply
+                     then
+                        Load_Floats (Kind (Value));
+                        Own_Helper
+                          (if Op = Landin.IR.Subtract
+                           then (if Kind (Value) = Landin.Types.F32
+                                 then Landin.Backend.Soft_Float.Subtract_F32
+                                 else Landin.Backend.Soft_Float.Subtract_F64)
+                           else (if Kind (Value) = Landin.Types.F32
+                                 then Landin.Backend.Soft_Float.Multiply_F32
+                                 else Landin.Backend.Soft_Float
+                                   .Multiply_F64));
+                        Store_Value (Value, "x10");
+                        return;
+                     elsif Is_Float (Kind (Value)) then
                         Load_Floats (Kind (Value));
                         Helper ("__" & (case Op is
                            when Landin.IR.Add => "add",
@@ -7667,10 +7699,18 @@ package body Landin.Backend.RiscV is
                            if not Wide (Operand (1)) then
                               Extend ("x10", From);
                            end if;
-                           Helper ("__float"
-                             & (if Signed_Integer (From) then "" else "un")
-                             & (if Wide (Operand (1)) then "di" else "si")
-                             & Mode (Into));
+                           if Pairs and then Wide (Operand (1))
+                             and then Into = Landin.Types.F32
+                           then
+                              Own_Helper
+                                (Landin.Backend.Soft_Float.F32_From_64,
+                                 Signed_Integer (From));
+                           else
+                              Helper ("__float"
+                                & (if Signed_Integer (From) then "" else "un")
+                                & (if Wide (Operand (1)) then "di" else "si")
+                                & Mode (Into));
+                           end if;
                         elsif Is_Float (From) and then Into = Landin.Types.Bool
                         then
                            --  Both zeros are false, positive one is true,
@@ -11942,6 +11982,8 @@ package body Landin.Backend.RiscV is
          Emit (".zero " & Byte_Image (Word));
          Emit (".popsection");
       end if;
+      Unbounded.Append (Output, Landin.Backend.Soft_Float.RV32_Text
+        (Routine_Prefix, Soft_Float_Used, Debug /= null));
       --  D361's writer, which D5020 calls from every failed check: the
       --  record after the call, at the return address, says which line,
       --  and the writer forms it in Buffer_Bytes below its frame record,

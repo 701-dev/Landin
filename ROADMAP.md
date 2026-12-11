@@ -3567,7 +3567,7 @@ SR-3482, SR-3483.
 
 ### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Firmware without a float unit links libgcc's soft float, whose
@@ -3607,6 +3607,43 @@ the base at every profile, rv32imc counts of mandelbrot and the `f32`
 workloads, a fixture converting 64-bit integers to `f32` at the rounding
 edges on Cortex-M0 and RV32, the boards re-recorded under the rig's lock;
 no other combination over its own.
+
+Done: at `armv6-m` and both RV32 levels the backend emits, after the
+program's routines and only those a routine calls, `landin.fsub` and
+`landin.dsub`, the right operand's sign flipped and libgcc's addition;
+`landin.fmul` and `landin.dmul`, a normal product of normal operands
+rounded from 16-bit partial products on `armv6-m` and from `mul` and
+`mulhu` on RV32, every other pair libgcc's routine with its operands;
+and `landin.l2f` and `landin.ul2f`, rounded once with no f64 between
+(D5900, `Landin.Backend.Soft_Float`). Thumb-2 levels, the float unit and
+Xtensa keep libgcc. The routines' text, with and without its CFI, was
+held bit for bit to libgcc's routines and to the host's arithmetic over
+320 million operand sets on each architecture under QEMU's user mode, a
+quarter of them exact ties or products at the normal range's ends, with
+no difference. Against the base, 97816f0de, only the four float
+workloads move, only at `armv6-m`, `rv32imc` and `rv32imac`, smaller at
+every profile: Cortex-M0's counts at `speed/auto` mandelbrot 45,756,628
+to 32,727,500 (-28.5%), fractional-f32 -11.1%, fractional-angle-f32
+-11.6%, library-float -12.8%, at `none` -6.4% to -26.8%; `rv32imc`'s,
+counted with the planning round's `qemu-riscv32` recipe (`SR-3050`),
+mandelbrot 28,441,993 to 18,745,662 (-34.1%), fractional-f32 -15.0%,
+fractional-angle-f32 -19.5%, library-float -18.0%, every image's
+checksum right; `.text` at `size/auto` mandelbrot 9,832 to 8,088 bytes
+on Cortex-M0 (-17.7%) and 12,216 to 9,616 on `rv32imc` (-21.3%), the
+`f32` workloads -9.9% to -17.8%. Measured on 108 size and 36 count keys
+of 972 and 648; no other key moved. `runtime/integer-to-f32-rounding-edges`
+holds both conversions at their paths' edges and a sweep against an
+integer oracle of its own on every target, executing on the M0,
+`esp32c3` and `sifive-e` lanes at every profile; at Cortex-M0
+`size/auto` its `.text` fell from 6,316 to 2,320 bytes, `SR-2756`'s
+conversion clause. Smaller images lifted 26 recorded limits:
+`complex-log-f32`, `math-arctangent` and `math-pow-f64` now fit
+Cortex-M0 at every profile and name it, and 23 RV32 lane limits went,
+found by `firmware_limits.py --base` (`SR-2746`). The rv32 control
+`test_an_rv32_claim_must_be_a_run_that_is_made` counted every complaint
+on an emptied corpus, so the first runtime fixture naming `rv32` failed
+it; it counts the fixtures it alters now. The boards' cycles are the
+batch's to record.
 
 ### R16.78 — A lookup's checks made once
 

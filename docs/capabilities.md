@@ -147,7 +147,9 @@ each target, by language construct and by library module.
   `hazard3`, `sifive-e31`, `esp-rv32imc` or `esp-rv32imac-clic`, whose
   interrupt model decides which mcause codes take handlers (D662). Its
   backend is RV64's at XLEN 32 (D671): eight-byte integers are register
-  pairs, f32 and f64 are libgcc's soft float, and 64-bit division is
+  pairs, f32 and f64 are libgcc's soft float but for a subtraction, a
+  product and a 64-bit integer made an f32, which are routines of refine's
+  own here and at Cortex-M0's `armv6-m` (D5900), and 64-bit division is
   libgcc's, with the language's checks unchanged. An image begins with its
   entry word and its trap table, a `j` per mcause code, which reaches a
   routine beyond its 1 MiB through a stub near the table (D1290):

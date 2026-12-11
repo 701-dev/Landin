@@ -12239,6 +12239,11 @@ package body Landin.Tests.Backend_Suite is
       function Has (Text, Part : String) return Boolean
         is (Ada.Strings.Fixed.Index (Text, Part) /= 0);
       HT : constant String := [1 => Character'Val (9)];
+      --  The program's own text, before D5900's routines.
+      Own_At : constant Natural := Ada.Strings.Fixed.Index
+        (Base, HT & ".section .text.landin.");
+      Program : constant String :=
+        (if Own_At = 0 then Base else Base (Base'First .. Own_At - 1));
    begin
       Landin.Testing.Check
         (Item, Base'Length > 0
@@ -12258,19 +12263,22 @@ package body Landin.Tests.Backend_Suite is
            and then Has (Base, ".cfi_offset x1, -4"),
          "the frame record is two words below the CFA, as its CFI says");
       Landin.Testing.Check
-        (Item, Has (Base, "sltu x6, x14, x10")
-           and then Has (Base, "mulhu")
+        (Item, Has (Program, "sltu x6, x14, x10")
+           and then Has (Program, "mulhu")
            and then Has (Base, "call __udivdi3")
            and then Has (Base, "call __umoddi3")
            and then Has (Base, "sll x11, x10, x29"),
          "eight-byte arithmetic is selected as pairs, a quotient by libgcc");
       Landin.Testing.Check
-        (Item, Has (Base, "call __muldf3") and then Has (Base, "call __adddf3")
+        (Item, Has (Program, "call landin.dmul")
+           and then Has (Base, HT & "tail __muldf3")
+           and then Has (Program, "call __adddf3")
            and then Has (Base, "call __extendsfdf2")
            and then Has (Base, "call __truncdfsf2")
            and then Has (Base, "call __ltdf2")
            and then not Has (Base, "__fix"),
-         "floats are libgcc's soft float, a conversion to an integer decoded");
+         "floats are libgcc's soft float, a product the runtime's own"
+         & " (D5900), a conversion to an integer decoded");
       Landin.Testing.Check
         (Item, Has (Base, "mv x10, x5") or else Has (Base, "lw x11, "),
          "an eight-byte argument travels in a register pair");
