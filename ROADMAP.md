@@ -3452,7 +3452,7 @@ ran. Not emulated: a Windows processor without AVX2, which no lane has;
 its entry is held by `level_refusal.py`'s reading. Windows on Arm runs no
 x86-64 image in any lane. No register row settled or filed; the rows the
 activations matched (SR-1118, SR-1895, SR-2145, SR-2223, SR-2337, SR-3050,
-SR-3290) are about other parts of the files this changed. Gate
+`SR-3290`) are about other parts of the files this changed. Gate
 48125858666 and boards 48125880567 passed on `9da3b6149`, the sizes it
 reported recorded from it; the gate before, 48109371172, found the
 script, debugging-lane, scaling and FreeBSD-host failures that commit
@@ -3883,7 +3883,7 @@ no other combination over its own.
 
 ### R16.86 — Branch reach measured by the lines that hold code
 
-Status: active
+Status: complete
 Depends on: R16.10
 
 Takes `SR-3290`, a defect. arm64's `Put` tests each line's prefix at
@@ -3907,6 +3907,26 @@ region; arm64 `--debug=full` sizes and instructions of the four programs,
 and the Cortex-M0 size baselines and counts, against the base; the
 boards re-recorded under the rig's lock; no other combination over its
 own.
+
+Done: arm64's `Put` matches every prefix past the line's leading tab, so a
+debugger's line ends no branch-reach region and a COFF object drops its
+`.cfi_` lines as it was written to (D6121); Cortex-M's branch shortening
+counts each ARMv6-M line's own bytes, the Thumb-2 levels four a line as
+before (D6120). `SR-3290` is settled by both and its row deleted. Measured
+on the base 3293b631c and the item's tree with the debug compiler: arm64
+images without `--debug=full` are byte-identical on Linux and Windows
+(612 configurations); at `--debug=full` linux-arm64 `.text` is 2.9%
+smaller over 306 configurations, none larger, 8.0% to 8.7% at
+`speed/auto` on k-nucleotide, n-body, spectral-norm and fasta, which
+execute 3.1%, 2.7%, 5.9% and 8.5% fewer instructions with the same output.
+Cortex-M0: 162 of 648 size configurations changed, all ARMv6-M, `.text`
+0.9% smaller there and none larger; 153 instruction counts fell, none
+rose, sieve-of-eratosthenes 2.6% at `speed`. `cortex ABI/local branches`
+took a 1000-line body for its edge past B's reach, which 400 lines no
+longer are. Of the boards only rp2040's boot and RAM images move, the one
+ARMv6-M port; its records are re-recorded on the batch's merged tree under
+the rig's lock, as the batch's sizes and counts are recorded from its
+gate. The new driver case failed on the base compiler.
 
 ### R16.87 — A named local's stores at `speed`
 
