@@ -1084,15 +1084,15 @@ package body Landin.Backend.X86_64 is
       --  a few words.  x86-64 needs no alignment for them.
       Unrolled_Transfer : constant Landin.Targets.Byte_Count := 32;
 
-      --  Speed spends code on the same trade for every fixed extent through
-      --  Speed_Transfer bytes, wherever one would take a string instruction:
-      --  384 bytes covers matrices, method records and by-value parameters up
-      --  to regex-redux's 336-byte dfa_forward carrier while keeping larger
-      --  copies compact.  The moves stay at most eight bytes wide and, when
-      --  copying at speed, at most the copied shape's alignment (down to four
-      --  bytes for any extent, two through 64 bytes, one through eight) so a
-      --  wider load does not span narrower stores just made and stall on
-      --  store-to-load forwarding.
+      --  D6200: speed spends code on the same trade for every fixed extent
+      --  through Speed_Transfer bytes, wherever one would take a string
+      --  instruction: 384 bytes covers matrices, method records and by-value
+      --  parameters up to regex-redux's 336-byte dfa_forward carrier while
+      --  keeping larger copies compact.  D6201: the moves stay at most eight
+      --  bytes wide and, when copying at speed, at most the copied shape's
+      --  alignment (down to four bytes for any extent, two through 64 bytes,
+      --  one through eight) so a wider load does not span narrower stores
+      --  just made and stall on store-to-load forwarding.
       Speed_Transfer : constant Landin.Targets.Byte_Count := 384;
 
       function Speed_Unrolled
@@ -3457,6 +3457,8 @@ package body Landin.Backend.X86_64 is
             end loop;
          end Emit_Vector_Copy;
 
+         --  D6202: past eight bytes, zero %rax once and store registers
+         --  rather than immediate $0, saving four bytes per 8-byte store.
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
             Use_Register : constant Boolean := Bytes > 8;

@@ -1625,6 +1625,7 @@ package body Landin.Tests.X86_Optimization_Suite is
                  (Item, Text,
                   Copies = 1 and then Clears = 0
                   and then Shaped (Text, "movq 8(%rsi), %@")
+                  and then Contains (Text, "xorl %eax, %eax")
                   and then Contains (Text, "movq %rax, 8(%rdi)"),
                   "speed moves sixteen bytes as words, 392 as a string");
             else

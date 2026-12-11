@@ -9780,9 +9780,10 @@ remains field-zero-only.
 Each backend derives both field offsets, the source element width, and the byte
 extent from its selected target. Linux x86-64 register-forms a module field on
 either side when a D18-wide preceding field puts its offset outside a signed
-displacement and uses L0504-bounded frame displacements for local fields. It
-uses scalar register moves for one to six bytes or exactly eight bytes; other
-extents retain one forward `rep movsb`. Distinct fields and distinct storage
+displacement and uses L0504-bounded frame displacements for local fields. It uses scalar register moves for one to six bytes or exactly eight bytes;
+at `none` and `size`, other extents retain one forward `rep movsb`, while
+at `speed`, fixed extents through 384 bytes unroll into moves at the
+copied shape's alignment (D6200, D6201). Distinct fields and distinct storage
 do not overlap; an exact self-copy names the same range, which either
 transfer preserves. A zero extent gives the operation a zero count.
 
@@ -30306,6 +30307,81 @@ copied a byte at a time.
 **Pinned by** `runtime/copies-and-clears-by-alignment`, whose byte arrays
 of thirteen and sixty-four bytes move as whole homes beside guards, and
 `compiler/tests/measure/baselines/`.
+
+### D6200 — x86-64 unrolls speed transfers through 384 bytes
+
+**The tour said** nothing. D50 left x86-64 copies past eight bytes on
+`rep movsb` and `speed` later unrolled fixed transfers through 64 bytes
+(`Speed_Transfer`). Matrices (`numeric/geometry`'s 72- and 128-byte
+values), `library-methods`'s 136- and 344-byte records, and by-value
+parameters such as `regex-redux`'s 336-byte `dfa_forward` carrier still
+paid `rep movsb`'s start-up and store-to-load forwarding wait.
+
+**Chosen:** at `speed`, x86-64 unrolls every fixed copy and clear
+through 384 bytes (`Speed_Transfer := 384`) at `Copy_Array`,
+`Copy_Variant`, `Clear_Array`, `Select_Variant`, aggregate/fixed-array
+returns, C ABI stack/indirect transfers, and routine-entry by-value
+parameter copies and clears. Extents past 384 bytes, and all `none` and
+`size` transfers past D50's scalar rule, retain `rep movsb` / `rep stosb`.
+
+**The alternatives:** keeping 64 bytes, which leaves `library-methods`,
+`library-linalg` and `regex-redux` paying `rep movsb`; raising to 256
+bytes, which gained on `library-methods` and `library-linalg` but left
+`regex-redux`'s 336-byte `dfa_forward` parameter on `rep movsb` (+0.18%
+against -3.57% at 384 bytes on an EPYC Milan CCX33); and raising past
+384 bytes, which grows `.text` for larger copies off the hot paths.
+
+**Pinned by** `backend/x86-64 speed copies unroll at shape alignment`
+(384 bytes unrolls, 385 bytes keeps `rep movsb`) and
+`x86 opt/speed unrolls small transfers`.
+
+### D6201 — x86-64 speed copies split at the shape's alignment
+
+**D4460 said** that copies and clears move by the reached shape's
+alignment on RISC-V and Cortex-M, while x86-64 still copied in 8-byte
+`movq` chunks regardless of alignment. A 4-byte-aligned aggregate such
+as `complex(f32)` or `quat(f32)` built by 4-byte stores then suffered a
+store-to-load forwarding stall on every 8-byte `movq` load.
+
+**Chosen:** at `speed`, x86-64 unrolled fixed copies (`Emit_Small_Copy`
+and `Move_Unrolled` with `Copy => True`) cap each move's width at the
+copied shape's alignment (`Part_Alignment` / `Copy_Max_Width`): 8 bytes
+for alignment 8 or more, 4 bytes for alignment 4 at any unrolled extent,
+2 bytes for alignment 2 through 64 bytes, and 1 byte for alignment 1
+through 8 bytes. Narrower alignments past those byte limits (over 64
+bytes at alignment 2, over 8 bytes at alignment 1) return to 8-byte
+moves so large byte or halfword buffers do not emit hundreds of narrow
+instructions. Clears and `none`/`size` copies keep 8-byte moves.
+
+**The alternatives:** splitting every copy at 4 bytes regardless of
+alignment, which slowed `library-linalg` by 3% on 8-byte-aligned `f64`
+matrices; keeping 8-byte copies everywhere, which left
+`geometry-rotate-f32` over 50% slower (0.1074 s against 0.0704 s at 20
+reps on an EPYC Milan CCX33); and splitting alignment-1 copies through
+384 bytes, which would emit up to 768 `movb` instructions per copy.
+
+**Pinned by** `backend/x86-64 speed copies unroll at shape alignment`
+(alignments 8, 4, 2, 1, and the 64-byte/8-byte fallbacks) and
+`runtime/copies-and-clears-by-alignment`.
+
+### D6202 — x86-64 unrolled clears past eight bytes store a zeroed register
+
+**The tour said** nothing. `Emit_Small_Clear` emitted `movq $0, disp(%rdi)`
+per chunk (8 or 11 bytes per 8-byte store), which bloated unrolled clears
+once D6200 raised `Speed_Transfer` to 384 bytes.
+
+**Chosen:** when clearing more than eight bytes, `Emit_Small_Clear`
+emits `xorl %eax, %eax` once and stores `%rax`/`%eax`/`%ax`/`%al` (4 or
+7 bytes per 8-byte store), matching `Move_Unrolled (Copy => False)` and
+the adjacent `rep stosb` fallback. Both call sites (`Clear_Array` and
+`Select_Variant`) already clobbered `%rax` and flags in their `rep stosb`
+branch. Clears of eight bytes or fewer keep immediate `$0` stores.
+
+**The alternatives:** keeping immediate `$0` stores for all unrolled
+clears, which adds four bytes per eight-byte store.
+
+**Pinned by** `x86 opt/speed unrolls small transfers` and
+`backend/x86-64 speed copies unroll at shape alignment`.
 
 ### D1563 — Cortex-M reaches its homes from sp, and a value's home is a word
 

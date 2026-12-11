@@ -11530,23 +11530,50 @@ package body Landin.Tests.Backend_Suite is
         "pair_f32: type = struct" & LF
         & "    a: f32" & LF & "    b: f32" & LF
         & "end pair_f32" & LF
-        & "mat4_f64: type = struct" & LF
-        & "    v: [16]f64" & LF
-        & "end mat4_f64" & LF
-        & "carrier_336: type = struct" & LF
-        & "    v: [42]u64" & LF
-        & "end carrier_336" & LF
-        & "large_400: type = struct" & LF
-        & "    v: [50]u64" & LF
-        & "end large_400" & LF
+        & "quad_u16: type = struct" & LF
+        & "    v: [4]u16" & LF
+        & "end quad_u16" & LF
+        & "wide_u16: type = struct" & LF
+        & "    v: [33]u16" & LF
+        & "end wide_u16" & LF
+        & "quad_u8: type = struct" & LF
+        & "    v: [4]u8" & LF
+        & "end quad_u8" & LF
+        & "wide_u8: type = struct" & LF
+        & "    v: [16]u8" & LF
+        & "end wide_u8" & LF
+        & "exact_384: type = struct" & LF
+        & "    v: [48]u64" & LF
+        & "end exact_384" & LF
+        & "over_385: type = struct" & LF
+        & "    v: [385]u8" & LF
+        & "end over_385" & LF
+        & "choice: type = struct" & LF
+        & "    which: variant" & LF
+        & "        empty |" & LF
+        & "        big: (a: u64, b: u64)" & LF
+        & "    end which" & LF
+        & "end choice" & LF
         & "public copy_pair: (p: ptr mut pair_f32, q: ptr pair_f32) -> none ="
         & " p.val = q.val end copy_pair" & LF
-        & "public copy_mat4: (p: ptr mut mat4_f64, q: ptr mat4_f64) -> none ="
-        & " p.val = q.val end copy_mat4" & LF
-        & "public copy_336: (p: ptr mut carrier_336, q: ptr carrier_336)"
-        & " -> none = p.val = q.val end copy_336" & LF
-        & "public copy_400: (p: ptr mut large_400, q: ptr large_400) -> none ="
-        & " p.val = q.val end copy_400" & LF;
+        & "public copy_u16: (p: ptr mut quad_u16, q: ptr quad_u16) -> none ="
+        & " p.val = q.val end copy_u16" & LF
+        & "public copy_wide_u16: (p: ptr mut wide_u16, q: ptr wide_u16)"
+        & " -> none = p.val = q.val end copy_wide_u16" & LF
+        & "public copy_u8: (p: ptr mut quad_u8, q: ptr quad_u8) -> none ="
+        & " p.val = q.val end copy_u8" & LF
+        & "public copy_wide_u8: (p: ptr mut wide_u8, q: ptr wide_u8)"
+        & " -> none = p.val = q.val end copy_wide_u8" & LF
+        & "public copy_384: (p: ptr mut exact_384, q: ptr exact_384)"
+        & " -> none = p.val = q.val end copy_384" & LF
+        & "public copy_385: (p: ptr mut over_385, q: ptr over_385) -> none ="
+        & " p.val = q.val end copy_385" & LF
+        & "public clear_16: (p: ptr mut wide_u8) -> none ="
+        & " p.val = zeroed end clear_16" & LF
+        & "public select_big: (p: ptr mut choice) -> none ="
+        & " p.val.which = big(a: 1, b: 2) end select_big" & LF
+        & "public ret_f32: (x: f32) -> (r: [4]f32) ="
+        & " r = [x, x, x, x] end ret_f32" & LF;
 
       function Body_Of (Text, Routine : String) return String;
 
@@ -11598,10 +11625,16 @@ package body Landin.Tests.Backend_Suite is
            LF & Ada.Strings.Unbounded.To_String (None_Asm);
          Pair_Fast : constant String := Body_Of (Fast, "copy_pair");
          Pair_Plain : constant String := Body_Of (Plain, "copy_pair");
-         Mat4_Fast : constant String := Body_Of (Fast, "copy_mat4");
-         Mat4_Plain : constant String := Body_Of (Plain, "copy_mat4");
-         C336_Fast : constant String := Body_Of (Fast, "copy_336");
-         C400_Fast : constant String := Body_Of (Fast, "copy_400");
+         U16_Fast : constant String := Body_Of (Fast, "copy_u16");
+         Wide_U16_Fast : constant String := Body_Of (Fast, "copy_wide_u16");
+         U8_Fast : constant String := Body_Of (Fast, "copy_u8");
+         Wide_U8_Fast : constant String := Body_Of (Fast, "copy_wide_u8");
+         C384_Fast : constant String := Body_Of (Fast, "copy_384");
+         C384_Plain : constant String := Body_Of (Plain, "copy_384");
+         C385_Fast : constant String := Body_Of (Fast, "copy_385");
+         Clear_Fast : constant String := Body_Of (Fast, "clear_16");
+         Select_Fast : constant String := Body_Of (Fast, "select_big");
+         Ret_Fast : constant String := Body_Of (Fast, "ret_f32");
       begin
          Landin.Testing.Check
            (Item,
@@ -11615,20 +11648,65 @@ package body Landin.Tests.Backend_Suite is
             "none keeps 8-byte movq copy" & LF & Pair_Plain);
          Landin.Testing.Check
            (Item,
-            Contains (Mat4_Fast, HT & "movq 120(%rsi), %rax")
-            and then not Contains (Mat4_Fast, "rep movsb"),
-            "speed unrolls 128-byte copy without rep movsb" & LF & Mat4_Fast);
-         Landin.Testing.Check
-           (Item, Contains (Mat4_Plain, "rep movsb"),
-            "none keeps rep movsb for 128-byte copy" & LF & Mat4_Plain);
+            Contains (U16_Fast, HT & "movw 0(%rsi), %ax")
+            and then Contains (U16_Fast, HT & "movw 6(%rsi), %ax")
+            and then not Contains (U16_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U16_Fast, HT & "movl 0(%rsi), %eax"),
+            "speed splits 2-byte-aligned 8-byte copy into movw"
+            & LF & U16_Fast);
          Landin.Testing.Check
            (Item,
-            Contains (C336_Fast, HT & "movq 328(%rsi), %rax")
-            and then not Contains (C336_Fast, "rep movsb"),
-            "speed unrolls 336-byte copy without rep movsb" & LF & C336_Fast);
+            Contains (Wide_U16_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (Wide_U16_Fast, HT & "movw 0(%rsi), %ax")
+            and then not Contains (Wide_U16_Fast, "rep movsb"),
+            "speed falls back to movq past 64 bytes at alignment 2"
+            & LF & Wide_U16_Fast);
          Landin.Testing.Check
-           (Item, Contains (C400_Fast, "rep movsb"),
-            "speed keeps rep movsb past 384 bytes" & LF & C400_Fast);
+           (Item,
+            Contains (U8_Fast, HT & "movb 0(%rsi), %al")
+            and then Contains (U8_Fast, HT & "movb 3(%rsi), %al")
+            and then not Contains (U8_Fast, HT & "movl 0(%rsi), %eax"),
+            "speed splits 1-byte-aligned 4-byte copy into movb"
+            & LF & U8_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Wide_U8_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (Wide_U8_Fast, HT & "movb 0(%rsi), %al")
+            and then not Contains (Wide_U8_Fast, "rep movsb"),
+            "speed falls back to movq past 8 bytes at alignment 1"
+            & LF & Wide_U8_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (C384_Fast, HT & "movq 376(%rsi), %rax")
+            and then not Contains (C384_Fast, "rep movsb"),
+            "speed unrolls exact 384-byte copy without rep movsb"
+            & LF & C384_Fast);
+         Landin.Testing.Check
+           (Item, Contains (C384_Plain, "rep movsb"),
+            "none keeps rep movsb for 384-byte copy" & LF & C384_Plain);
+         Landin.Testing.Check
+           (Item, Contains (C385_Fast, "rep movsb"),
+            "speed keeps rep movsb at 385 bytes" & LF & C385_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Clear_Fast, HT & "xorl %eax, %eax")
+            and then Contains (Clear_Fast, HT & "movq %rax, 8(%rdi)")
+            and then not Contains (Clear_Fast, "movq $0"),
+            "speed clear past 8 bytes uses xorl and register stores"
+            & LF & Clear_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Select_Fast, HT & "xorl %eax, %eax")
+            and then Contains (Select_Fast, HT & "movq %rax, 8(%rdi)")
+            and then not Contains (Select_Fast, "rep stosb"),
+            "variant payload clear past 8 bytes uses xorl and register stores"
+            & LF & Select_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Ret_Fast, HT & "movl 0(%rsi), %eax")
+            and then not Contains (Ret_Fast, HT & "movq 0(%rsi), %rax"),
+            "fixed-array f32 return copies by 4-byte alignment"
+            & LF & Ret_Fast);
       end;
    end X86_64_Speed_Copies_Unroll_At_Alignment;
 
