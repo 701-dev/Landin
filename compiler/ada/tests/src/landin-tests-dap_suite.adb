@@ -1026,7 +1026,7 @@ package body Landin.Tests.Dap_Suite is
       end;
    end Attach_Reaches_A_Stub;
 
-   --  R22.82: what the review of 2026-12-10 found in the adapter.  A
+   --  What the review of 2026-12-10 found in the adapter (D5721).  A
    --  launched program over GDB, for the cases that follow.
    Launched : constant String :=
      Request (1, "initialize")

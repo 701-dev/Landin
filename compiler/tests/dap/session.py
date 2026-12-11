@@ -22,7 +22,7 @@ and holds what every debugger must show alike:
   `disconnect` answered while it runs, a request behind `pause` answered
   too, a frame id no frame has refused, GDB killed under the session
   reported as `terminated`, and a launch after one that failed, its
-  program and cwd relative (R22.82).
+  program and cwd relative (D5721).
 
 Every message is kept in OUTPUT/LABEL.dap.jsonl.  The lines come from the
 `-- @NAME` markers in main.ldn.  The Linux lanes run it over GDB and over
@@ -314,7 +314,7 @@ FAULTS = ('pause', 'killed', 'relaunch')
 def run_faults(adapter_argv, refine, output, label, limit=20,
                scenarios=FAULTS):
     """What the review of 2026-12-10 found in `refine dap` over GDB
-    (R22.82), each with a program that runs until it is stopped.  Returns
+    (D5721), each with a program that runs until it is stopped.  Returns
     the checks it made; raises AssertionError at the first that failed.
     Each answer is awaited LIMIT seconds, well under the 60 a request
     that waited for a stopped program took.  SCENARIOS names those run,

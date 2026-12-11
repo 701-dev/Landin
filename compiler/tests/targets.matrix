@@ -785,6 +785,7 @@ negative/library-platform-riscv-hazard3-hosted | linux-x86-64, linux-arm64, linu
 negative/library-platform-riscv-reference-cortex-m | cortex-m0
 negative/library-platform-xtensa-reference-hosted | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64
 negative/library-platform-xtensa-reference-rv32 | rv32
+negative/library-removed-import-ends-the-file | linux-x86-64
 negative/library-type-removed-io-variable | linux-x86-64
 negative/library-words-removed | linux-x86-64
 negative/line-leading-bracket-continues-as-an-index | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
