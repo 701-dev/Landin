@@ -3480,6 +3480,137 @@ package body Landin.Tests.Driver_Suite is
       end;
    end A_Static_Link_Starts_At_Platform_Linux;
 
+   --  D6140: an imported file whose top level is one `fixed if` arm this
+   --  target makes false is no source of the compile: its fault and its
+   --  import of a module nowhere are not reported on Linux, while the
+   --  Windows compile parses it and reports the fault.  A file with an
+   --  `else` arm of its own is compiled, though a call's recovery `else`
+   --  inside a skipped arm is no arm, nor is an `if` that begins a line
+   --  after its bare `end` the closer of an `if`, and a file of the entry
+   --  module is always compiled.
+   procedure Another_Systems_File_Is_Not_Compiled
+     (Item : in out Landin.Testing.Context);
+
+   procedure Another_Systems_File_Is_Not_Compiled
+     (Item : in out Landin.Testing.Context)
+   is
+      procedure Arrange (Host : in out Landin.Testing.Fakes.Fake_Filesystem);
+
+      procedure Arrange (Host : in out Landin.Testing.Fakes.Fake_Filesystem)
+      is
+      begin
+         Host.Add_File
+           ("main.ldn",
+            "import core/sys" & LF & LF
+            & "public main: () -> (code: i32) =" & LF
+            & "    code = sys.answer() + sys.spare()" & LF
+            & "end main" & LF);
+         Host.Add_File
+           ("extra.ldn",
+            "fixed if compiler.os == windows then" & LF
+            & "    broken: () -> none = = end broken" & LF
+            & "end if" & LF);
+         Host.Add_Directory ("lib");
+         Host.Add_Directory ("lib/platform");
+         Host.Add_Directory ("lib/platform/linux");
+         Host.Add_File
+           ("lib/platform/linux/linux.ldn",
+            "fixed if compiler.os == linux then" & LF
+            & "    public extern(naked) _landin_start: () -> none =" & LF
+            & "        assembler.block(""ud2"")" & LF
+            & "    end _landin_start" & LF
+            & "end if" & LF);
+         Host.Add_Directory ("lib/core");
+         Host.Add_Directory ("lib/core/sys");
+         Host.Add_File
+           ("lib/core/sys/posix.ldn",
+            "fixed if compiler.os <> windows then" & LF
+            & "    public answer: () -> (code: i32) =" & LF
+            & "        code = 40" & LF
+            & "    end answer" & LF
+            & "end if" & LF);
+         Host.Add_File
+           ("lib/core/sys/windows.ldn",
+            "--  Only the Windows compile sees its fault." & LF
+            & "import core/absent" & LF & LF
+            & "fixed if compiler.os == windows then" & LF
+            & "    public answer: () -> (code: i32) =" & LF
+            & "        code = absent.first() else (problem)" & LF
+            & "            code = 7" & LF
+            & "        end" & LF
+            & "        if code == 0 then code = = 1 end if" & LF
+            & "    end answer" & LF
+            & "end if" & LF);
+         Host.Add_File
+           ("lib/core/sys/either.ldn",
+            "fixed if compiler.os == windows then" & LF
+            & "    public spare: () -> (code: i32) =" & LF
+            & "        code = 1" & LF
+            & "    end spare" & LF
+            & "else" & LF
+            & "    public spare: () -> (code: i32) =" & LF
+            & "        code = 2" & LF
+            & "    end spare" & LF
+            & "end if" & LF);
+      end Arrange;
+
+      function Compiled
+        (Target : String; Extra : Boolean := False)
+         return Landin.Driver.Outcome;
+
+      function Compiled
+        (Target : String; Extra : Boolean := False)
+         return Landin.Driver.Outcome
+      is
+         Host  : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Args  : Landin.Platform.Path_List;
+      begin
+         Arrange (Host);
+         Args.Append ("--target=" & Target);
+         Args.Append ("--library=lib");
+         Args.Append ("main.ldn");
+         if Extra then
+            Args.Append ("extra.ldn");
+         end if;
+         Args.Append ("--emit=asm");
+         Args.Append ("-o");
+         Args.Append ("main.s");
+         return Landin.Driver.Execute (Args, Host, Tools);
+      end Compiled;
+   begin
+      declare
+         Result : constant Landin.Driver.Outcome :=
+           Compiled ("linux-x86-64");
+      begin
+         Landin.Testing.Check_Equal
+           (Item, Result.Status, Landin.Driver.Status_Success,
+            "the Linux compile skips the Windows file and keeps the file"
+            & " with an else arm: " & Unbounded.To_String (Result.Report));
+      end;
+      declare
+         Result : constant Landin.Driver.Outcome :=
+           Compiled ("windows-x86-64");
+         Said : constant String := Unbounded.To_String (Result.Report);
+      begin
+         Landin.Testing.Check
+           (Item, Result.Status /= Landin.Driver.Status_Success
+              and then Contains (Said, "lib/core/sys/windows.ldn:9:"),
+            "the Windows compile reports the Windows file's fault: "
+            & Said);
+      end;
+      declare
+         Result : constant Landin.Driver.Outcome :=
+           Compiled ("linux-x86-64", Extra => True);
+         Said : constant String := Unbounded.To_String (Result.Report);
+      begin
+         Landin.Testing.Check
+           (Item, Result.Status /= Landin.Driver.Status_Success
+              and then Contains (Said, "extra.ldn:2:"),
+            "a named file is the entry module's, and compiled: " & Said);
+      end;
+   end Another_Systems_File_Is_Not_Compiled;
+
    --  D2999: platform/linux's wrappers take their call numbers from
    --  `wrapped.ldn`, which a generator writes; a wrapper whose number it
    --  has not written yet is told to run it, not to check its spelling.
@@ -9991,6 +10122,14 @@ package body Landin.Tests.Driver_Suite is
             & ".incbin ""secret.txt""" & LF, Relative);
       Scan ("after a quote in a comment",
             "/* "" */ .incbin ""secret.txt""" & LF, Relative);
+      --  V3-08: `/*` behind a line comment's marker opens nothing for
+      --  an assembler that reads the marker, so what a `/* */` holds is
+      --  still scanned for directives.
+      Scan ("between a line comment's `/*` and `*/`",
+            "# /*" & LF & ".incbin ""/external.inc""" & LF & "# */" & LF,
+            "", Output => "/external.inc");
+      Scan ("in a block comment",
+            "/* .incbin ""secret.txt"" */" & LF, Relative);
       Scan ("in another case", "nop" & LF & HT & ".INCBIN ""secret.txt""",
             Relative);
       Scan ("with a NUL in the text",
@@ -10334,6 +10473,9 @@ package body Landin.Tests.Driver_Suite is
       Landin.Testing.Register
         (Into, "driver", "implicit startup graph is checked",
          Implicit_Startup_Graph_Is_Checked'Access);
+      Landin.Testing.Register
+        (Into, "driver", "another system's file is not compiled",
+         Another_Systems_File_Is_Not_Compiled'Access);
       Landin.Testing.Register
         (Into, "driver", "output parents are named",
          Output_Parents_Are_Named'Access);

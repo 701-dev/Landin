@@ -52,7 +52,8 @@ each target, by language construct and by library module.
   compiled C peers, which the gate's Windows runners compile and link with
   llvm-mingw's Clang and C runtime on both architectures (D2471-D2473),
   routines carry unwind tables
-  for their frame records (D2191), and a failed check writes its line to
+  for their frame records and epilogues in the forms the unwinder reads
+  (D2191, D5702), and a failed check writes its line to
   standard error and ends with `STATUS_ILLEGAL_INSTRUCTION` (D2192). A
   program has the hosted providers, written over `platform/windows`:
   `hosted/system`, `hosted/blocking`, `hosted/events` over an I/O
@@ -78,8 +79,10 @@ each target, by language construct and by library module.
   target on arm64 through `aarch64-w64-mingw32-clang`, whose import
   libraries a Linux host takes from the pinned llvm-mingw release (D2348).
   C calls take Microsoft's variant of AAPCS64, LLP64, whose variadic call
-  passes every argument as integers (D2347); its unwind tables and
-  CodeView are arm64's (D2349), and it reaches thread storage and the
+  passes every argument as integers and splits a composite that reaches
+  x7 between x7 and the stack, as `cl.exe` does (D2347, D5700); its unwind
+  tables, every epilogue a scope of them, and CodeView are arm64's (D2349,
+  D5701), and it reaches thread storage and the
   stack's bounds through x18 (D2350). Its corpus and debugger sessions run
   on GitHub's `windows-11-arm` runner.
 - **RV64** runs its whole test program and its GDB sessions under QEMU's
@@ -612,7 +615,8 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   A split command shipped with `refine` is `libexec/landin/refine-NAME`
   under the directory that holds `bin/refine`, and is looked for nowhere
   else. Any other NAME is a contributed `refine-NAME` on `PATH`, where the
-  first directory that has one wins (D1384, D1484). Every word after NAME
+  first directory that has one wins (D1384, D1484); an empty element of
+  `PATH` names no directory, here or for any tool `refine` runs (D5722). Every word after NAME
   is passed to the command as written. `svd`, `bindings`, `site` and `dap`
   are split commands, `refine-svd`, `refine-bindings`, `refine-site` and
   `refine-dap`, each
@@ -1933,7 +1937,11 @@ Add `--target=darwin-arm64` for native macOS output, then open
   GDB/MI. For macOS, FreeBSD and Windows programs it starts and relays
   `lldb-dap`, LLVM's own adapter; for a Windows program `lldb-dap.exe`,
   which refine started in WSL reaches on Windows' search path (D2292) and speaks to through a PowerShell relay that takes one connection, its own (D5679). It launches a program or attaches to a debugger
-  stub. It shows the library's files from the installed library. With
+  stub. GDB reads commands while the program runs, so `pause` and
+  `disconnect` are answered then; a debugger that ends, or stops
+  answering, is reported to the editor as `terminated` and the session
+  goes on, to launch again (D5721). It shows the library's files from the
+  installed library. With
   `--panic-map`, it shows a stop in `panic_handler` as an exception at the
   source line of its site (D1523-D1527). The gate scripts a session over
   GDB on Linux x86-64, Linux arm64 and RV64 under QEMU, and over LLDB on

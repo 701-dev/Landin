@@ -77,6 +77,16 @@ public root: (provider: type is mem.allocator, inout into: integer,
     defer release(size, memory)
     try set(size, memory, value)
     absolute(size)
+    count: usize = bit_length(size)
+    width: usize = usize(degree)
+    --  A degree of at least the magnitude's bits has the root 1, as
+    --  2^degree is past the magnitude; Newton's method would raise 2 to
+    --  it.  Below that, ceil(count / width) does not overflow on 32 bits
+    --  as count + width - 1 would.
+    if width >= count then
+        try set_i64(into, memory, if negative then -1 else 1 end if)
+        return
+    end if
     --  Newton's method from above: x' = ((d - 1) x + v / x^(d-1)) / d is
     --  never below the root and falls while x is above it.
     mut guess := new()
@@ -97,10 +107,8 @@ public root: (provider: type is mem.allocator, inout into: integer,
     defer release(spare, memory)
     mut room := new()
     defer release(room, memory)
-    count: usize = bit_length(size)
-    width: usize = usize(degree)
     try set_i64(guess, memory, 1)
-    try shift_left(guess, memory, guess, (count + width - 1) / width)
+    try shift_left(guess, memory, guess, count / width + (if count % width == 0 then 0 else 1 end if))
     try set_u64(scale, memory, u64(degree - 1))
     try set_u64(times, memory, u64(degree))
     loop do

@@ -1358,7 +1358,8 @@ An explanatory edit: a declared edit confined to the content of `README.md`,
 `ROADMAP.md`, `handoff.md`, `AGENTS.md` and the guides under `docs/` that
 `gate_inputs.py`'s `DOCUMENTS` names, and to anything under `roadmap/` and
 `docs/site/` and the boards' `*.cycles.json` baselines, files added and
-deleted there included (D1373, D1648, D1650), may reuse a
+deleted there included (D1373, D1648, D1650), and to the prose of
+`spec.md`'s decision register (D5980), may reuse a
 complete successful push run of this repository from the preceding seven
 days, of `main` or of any other branch, whose commit is an ancestor of the
 edit (D586). So a
@@ -1373,7 +1374,8 @@ or a same-repository pull request whose author has write access. Declare
 only changes to explanation, with no
 change to language rules, targets, scope or acceptance claims: an
 explanatory edit never covers generated Ada or catalogues, executable
-examples or fixtures, or the grammar and semantic rules in `spec.md`, and
+examples or fixtures, or the grammar and semantic rules in `spec.md`,
+and a change to what a decision decides is not explanatory. And
 a guide the key does not leave out, `docs/commands.md`, `docs/library.md`,
 `docs/format.md` and `docs/from-c.md` among them, is read by lanes and is
 not explanatory. A declaration on a commit changing a file the key holds
