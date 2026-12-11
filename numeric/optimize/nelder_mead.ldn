@@ -38,14 +38,15 @@ end toward
 --- contraction `3/4 − 1/(2n)` and shrinking `1 − 1/n`, which are the classic
 --- 1, 2, ½ and ½ for two.  The first simplex is `x` and `x` moved along each
 --- axis by `step·max(|xᵢ|, 1)`.  `f` is always passed an empty gradient, and a
---- value that is NaN ranks as +∞.  One variable takes the coefficients of
---- two.  `x` is the first point and is left holding the best.  Converges when
---- every point of the simplex is within `tolerance` of the best in each
---- element and its value within `tolerance` of the best value; stalls when a
---- shrink leaves the simplex as it was; stops after `limit` evaluations,
---- checked between iterations, so the first simplex's `n + 1` and one
---- iteration's, a shrink's `n` among them, can pass it.  An iteration is one
---- reflection and what follows it.  Stops the program unless `scratch` is
+--- value that is NaN ranks as +∞.  One variable takes the coefficients of two,
+--- and its centroid, of the one best point, is that point.  `x` is the first
+--- point and is left holding the best.  Converges when every point of the
+--- simplex is within `tolerance` of the best in each element and its value
+--- within `tolerance` of the best value; stalls when a shrink leaves the
+--- simplex as it was; stops after `limit` evaluations, checked between
+--- iterations, so the first simplex's `n + 1` and one iteration's, a shrink's
+--- `n` among them, can pass it.  An iteration is one reflection and what
+--- follows it.  Stops the program unless `scratch` is
 --- `optimize.nelder_mead_scratch(lenof x)` long, `step` is finite and not 0,
 --- and `tolerance` is not negative or NaN.
 public nelder_mead: (item: type is math.floating, context: type,
@@ -64,7 +65,9 @@ public nelder_mead: (item: type is math.floating, context: type,
     further := scratch[at + 2 * n..<at + 3 * n]
     nothing := x[0..<0]
     --  Gao and Han's coefficients are for two variables or more; one
-    --  takes the classic ones, which theirs are at two.
+    --  takes the classic ones, which theirs are at two.  Only the
+    --  coefficients take this count: the centroid is of the n best
+    --  points, one in one variable.
     count := item(if n < 2 then usize(2) else n end if)
     expand := item(1) + item(2) / count
     contract := item(3) / item(4) - item(1) / (item(2) * count)
@@ -121,7 +124,7 @@ public nelder_mead: (item: type is math.floating, context: type,
             for i in 0..<n do
                 total = total + points[i * n + k]
             end for
-            centre[k] = total / count
+            centre[k] = total / item(n)
         end for
         toward(tried, centre, worst, item(-1))
         reflected := ranked(f(by, tried, nothing))

@@ -1,0 +1,35 @@
+--  D5700: Microsoft's variadic convention lays a call's arguments out as
+--  if on one stack whose first 64 bytes are x0 to x7, so a composite that
+--  reaches x7 with a second eightbyte left is split: its first eightbyte
+--  in x7, the rest on the stack before the tail. The callees are
+--  assembly, since the pinned Clang puts the composite wholly on the
+--  stack where cl.exe splits it.
+pair: type = layout(c) struct
+    low: i64
+    high: i64
+end pair
+
+twelve: type = layout(c) struct
+    low: i64
+    high: i32
+end twelve
+
+extern(c) observe_pair: (a: i64, b: i64, c: i64, d: i64, e: i64, f: i64,
+                         g: i64, value: pair, ...) -> (result: i32)
+extern(c) observe_twelve: (a: i64, b: i64, c: i64, d: i64, e: i64, f: i64,
+                           g: i64, value: twelve, ...) -> (result: i32)
+
+public extern(c) landin_check: () -> (result: i32) =
+    mut whole: pair = zeroed
+    whole.low = 1001
+    whole.high = 1002
+    mut short: twelve = zeroed
+    short.low = 2001
+    short.high = 2002
+    first := observe_pair(1, 2, 3, 4, 5, 6, 7, whole, 9)
+    second := observe_twelve(1, 2, 3, 4, 5, 6, 7, short, 19)
+    result = 1
+    if first == 1 and second == 2 then
+        result = 42
+    end if
+end landin_check

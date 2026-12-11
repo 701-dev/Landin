@@ -46,4 +46,14 @@ fixed if compiler.os == windows then
     public extern(c) link(symbol: "WakeByAddressSingle") wake_by_address_single:
         (address: usize) -> none
 
+    --- Take the slim reader/writer lock whose pointer-sized word is at
+    --- `lock` for writing, `AcquireSRWLockExclusive`, waiting while another
+    --- holds it.  A word of zero is an unlocked lock, `SRWLOCK_INIT`.
+    public extern(c) link(symbol: "AcquireSRWLockExclusive") acquire_lock:
+        (lock: usize) -> none
+
+    --- Give back the lock `acquire_lock` took, `ReleaseSRWLockExclusive`.
+    public extern(c) link(symbol: "ReleaseSRWLockExclusive") release_lock:
+        (lock: usize) -> none
+
 end if

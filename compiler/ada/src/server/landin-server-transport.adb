@@ -188,6 +188,11 @@ package body Landin.Server.Transport is
       Outcome := Message;
    end Next;
 
+   procedure Clear (From : in out Reader) is
+   begin
+      From.Held := Unbounded.Null_Unbounded_String;
+   end Clear;
+
    function Waiting
      (From    : Reader;
       Channel : in out Landin.Platform.Channel'Class) return Boolean

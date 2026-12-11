@@ -41,6 +41,14 @@
 #include <sys/xattr.h>
 #endif
 
+/* A duplicate of DESCRIPTOR, close-on-exec like every descriptor this
+   file opens, so none of them reaches a tool the compiler runs (V3-20);
+   -1 when the host refuses. */
+static int landin_dup(int descriptor)
+{
+    return fcntl(descriptor, F_DUPFD_CLOEXEC, 0);
+}
+
 static void say(char *reason, size_t room, const char *format, ...)
 {
     va_list arguments;
@@ -304,7 +312,7 @@ static int landin_replace_update_locked(int token, const char *data,
     }
     target = strdup(lease->target);
     if (!target) goto done;
-    fd = dup(lease->fd);
+    fd = landin_dup(lease->fd);
     if (fd < 0) {
         int error = errno;
         if (stat(target, &now) == 0 && !S_ISREG(now.st_mode))

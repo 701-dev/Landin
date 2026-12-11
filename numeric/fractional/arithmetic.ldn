@@ -145,10 +145,11 @@ shifted: (v: i64, power: i32, bits: i64) -> (result: i64) =
         else
             result = v << i64(power)
         end if
-    elsif i64(-power) > bits + 1 then
+    elsif -i64(power) > bits + 1 then
         result = 0
     else
-        amount := i64(-power)
+        --  Negated as an i64, where -2^31 has a negative.
+        amount := -i64(power)
         result = (v + (i64(1) << (amount - 1))) >> amount
     end if
 end shifted

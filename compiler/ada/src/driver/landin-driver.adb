@@ -3914,9 +3914,10 @@ package body Landin.Driver is
          --  `#`, `@`, `;` and `//` each begin one on some target and are
          --  an operand on another, and a scan that took the wrong one
          --  skipped the directive after it.  So only what every assembler
-         --  agrees on is skipped: a `/* */` comment, a double-quoted
-         --  string with its backslash escapes, ended by its line at the
-         --  latest, and the character after a `'`.  Everywhere else the
+         --  agrees on is skipped: a double-quoted string with its
+         --  backslash escapes, ended by its line at the latest, the
+         --  character after a `'`, and the quotes in a `/* */` comment,
+         --  whose directives are still found.  Everywhere else the
          --  word `.include` or `.incbin` is the directive, behind a
          --  label, a separator or a comment marker alike, and it either
          --  names its file plainly or is refused.  A macro can form the
@@ -3930,6 +3931,11 @@ package body Landin.Driver is
          is
             Index : Natural := Text'First;
             Line : Positive := 1;
+            --  Inside what reads as a `/* */` comment.  Its quotes open
+            --  nothing, but a directive in it is still one: the `/*` may
+            --  itself stand in a line comment, `# /*`, on a target whose
+            --  assembler then reads what follows as code (V3-08).
+            In_Comment : Boolean := False;
 
             function Is_Symbol (Byte : Character) return Boolean
               is (Byte in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.'
@@ -3956,19 +3962,19 @@ package body Landin.Driver is
                if Text (Index) = ASCII.LF then
                   Line := Line + 1;
                   Index := Index + 1;
-               elsif Index < Text'Last
+               elsif not In_Comment and then Index < Text'Last
                  and then Text (Index .. Index + 1) = "/*"
                then
+                  In_Comment := True;
                   Index := Index + 2;
-                  while Index < Text'Last
-                    and then Text (Index .. Index + 1) /= "*/"
-                  loop
-                     if Text (Index) = ASCII.LF then
-                        Line := Line + 1;
-                     end if;
-                     Index := Index + 1;
-                  end loop;
-                  Index := Natural'Min (Text'Last + 1, Index + 2);
+               elsif In_Comment and then Index < Text'Last
+                 and then Text (Index .. Index + 1) = "*/"
+               then
+                  In_Comment := False;
+                  Index := Index + 2;
+               elsif In_Comment and then Text (Index) in ''' | '"' then
+                  --  A quote in a comment opens nothing.
+                  Index := Index + 1;
                elsif Text (Index) = ''' then
                   --  A character constant: the next byte is its value,
                   --  a quote among them.
