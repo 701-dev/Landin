@@ -63,7 +63,7 @@ package Landin.Backend.Placement is
    --  source variable's slot the whole routine at size; a backend whose
    --  debug information describes no local passes False (D1567).
    --  Free_Carriers lets the carrier of a `for` element of a slice hold a
-   --  register (D4718); a hosted target passes True.
+   --  register (D4718); every target passes True since D5920.
    --  Vectors lets D4560's vector slot be held in a register as a scalar
    --  one is, but for a parameter's and the result's, which arrive and
    --  leave in their frame cells (D4720).
@@ -87,5 +87,17 @@ package Landin.Backend.Placement is
       Heads : out Home_Mask)
    with Pre => Heads'First = 1
      and then Heads'Last = Landin.IR.Block_Count (Of_Unit, Item);
+
+   --  The same heads, and which of them the block laid before them is
+   --  nested at least as deeply as: control falling through into such a
+   --  head comes round the loop, so padding there would run on every
+   --  iteration (D6060).
+   procedure Find_Loop_Heads
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Heads : out Home_Mask; Entered_Within : out Home_Mask)
+   with Pre => Heads'First = 1
+     and then Heads'Last = Landin.IR.Block_Count (Of_Unit, Item)
+     and then Entered_Within'First = 1
+     and then Entered_Within'Last = Heads'Last;
 
 end Landin.Backend.Placement;

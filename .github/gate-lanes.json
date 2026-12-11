@@ -295,7 +295,9 @@
   "emit-manifest": [
    "scripts/emit_manifest.py",
    "scripts/build_lock.py",
+   "scripts/library_roots.py",
    "compiler/tests/fixture_meta.py",
+   "*.ldn",
    "compiler/tests/fixtures/**",
    "compiler/tests/cortex-m/**",
    "compiler/tests/cortex-m.contract",
@@ -2199,7 +2201,7 @@
     "scripts/library_roots.py",
     "@workflow"
    ],
-   "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Every run of the software lanes and every event that runs the boards (D4178); read by agree and by the selection's emission lanes. On a boards-only event each leg builds its own compiler.",
+   "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Every run of the software lanes and every event that runs the boards (D4178), unless a boards-only dispatch takes a passed run's of the same emission inputs (D6020); read by agree and by the selection's emission lanes. On a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "emit_manifest.py emit over the whole corpus, compared with the other hosts'"
    }
@@ -2223,7 +2225,7 @@
     "@determinism-workflow",
     "@workflow"
    ],
-   "note": "emit_manifest.py emit --shard=I/3: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree; on a boards-only event each leg builds its own compiler.",
+   "note": "emit_manifest.py emit --shard=I/3: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree, unless a boards-only dispatch takes a passed run's of the same emission inputs (D6020); on a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "runs on Linux arm64"
    }
@@ -2250,7 +2252,7 @@
     "environments/macos-arm64/**",
     "scripts/macos_environment.py"
    ],
-   "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree; on a boards-only event each leg builds its own compiler.",
+   "note": "emit_manifest.py emit --shard=I/4: this host's debug compiler emits assembly digests of every positive fixture on all 11 targets, 9 profiles, both modes. Only on an event that runs the boards (D4178), compared by agree, unless a boards-only dispatch takes a passed run's of the same emission inputs (D6020); on a boards-only event each leg builds its own compiler.",
    "local": {
     "none": "runs on a Mac"
    }

@@ -282,6 +282,59 @@ class LoggedCommands(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines()[0], "state=lost")
         self.assertIn("ended without a result", result.stdout)
 
+    def test_a_recorded_pid_another_process_took_is_not_the_run(self):
+        """V6-08: a wrapper's pid given since to another process is neither
+        waited for nor signalled."""
+        stranger = subprocess.Popen([sys.executable, "-c",
+                                     "import time; time.sleep(600)"])
+        self.addCleanup(lambda: (stranger.kill(), stranger.wait()))
+        self.output.mkdir()
+        (self.output / "command.log").write_text("")
+        (self.output / "running.json").write_text(json.dumps(
+            {"pid": stranger.pid, "pid_start": "an earlier process's",
+             "started_at": "2026-12-11T00:00:00Z", "grace": 1,
+             "command": ["true"], "log": str(self.output / "command.log")}))
+        result = self.wait("--timeout=%d" % HANG)
+        self.assertEqual(result.returncode, 125, result.stdout)
+        self.assertEqual(result.stdout.splitlines()[0], "state=lost")
+        stopped = self.stop_run()
+        self.assertEqual(stopped.returncode, 125, stopped.stdout + stopped.stderr)
+        time.sleep(0.5)
+        self.assertIsNone(stranger.poll())
+        #  The wrapper's own record names it, start and all.
+        other = self.output.parent / "own"
+        launched = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "--output", str(other), "--light", "--",
+             sys.executable, "-c", "import time; time.sleep(600)"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (launched.terminate(), launched.wait()))
+        self.until((other / "running.json").exists)
+        record = json.loads((other / "running.json").read_text())
+        self.assertEqual(record["pid"], launched.pid)
+        self.assertTrue(record["pid_start"])
+        waited = subprocess.run([sys.executable, str(SCRIPT), "--wait", str(other),
+                                 "--timeout=0.5"], capture_output=True, text=True,
+                                timeout=HANG)
+        self.assertEqual(waited.returncode, 124, waited.stdout)
+
+    def test_a_command_s_leftover_group_is_ended_with_the_run(self):
+        """V6-10: a command that exits and leaves a program in its group
+        does not leave it running past the result."""
+        result = self.run_python(
+            "import subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(600)'])\n"
+            "print('left', child.pid, flush=True)\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = (self.output / "command.log").read_text()
+        pid = int(log.split("left ", 1)[1].split()[0])
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(pid)],
+                                               capture_output=True))
+        self.assertTrue(self.result()["stragglers"])
+        self.assertEqual(self.result()["exit_status"], 0)
+        self.assertIn("left processes in its group", log)
+        self.assert_gone(pid)
+
     def test_wait_refuses_a_directory_no_run_writes(self):
         result = self.wait("--timeout=0.5")
         self.assertEqual(result.returncode, 2, result.stdout)

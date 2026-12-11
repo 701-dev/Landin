@@ -12,7 +12,9 @@
 --  pinned as Linux x86-64 drew them, so a change to a method shows, and
 --  a digest of every draw's bits is the same on every target.  At f32
 --  each draw is the f64 one from the same seed rounded once.  A
---  parameter outside its domain gives NaN and draws nothing.  The
+--  parameter outside its domain gives NaN and draws nothing, and
+--  Student's t of 0.002 degrees is finite where its chi-squared draw
+--  underflows.  The
 --  program exits 42 when every check holds and otherwise with the
 --  number of the first that did not: 50 + 8 times the set + the check
 --  for a set's checks.
@@ -321,6 +323,23 @@ refuses: (item: type is math.floating) -> (yes: bool) =
     yes = random.next(source) == random.next(fresh)
 end refuses
 
+--  Whether Student's t of 0.002 degrees, whose chi-squared draw is below
+--  the least f64 about half the time, is finite in at least 70% of 400
+--  draws from seed 11.  About a quarter of its draws are past the
+--  greatest f64, a tail of x^-0.002; before the review of 2026-12-10 the
+--  draw divided by the underflowed value, and fewer than 55% were
+--  finite.
+heavy: () -> (yes: bool) =
+    mut source := random.new(11)
+    mut finite: usize = 0
+    for i in usize(0)..<400 do
+        if math.is_finite(distribution.student_t_draw(source, degrees: 0.002, item: f64)) then
+            inc finite
+        end if
+    end for
+    yes = finite >= 280
+end heavy
+
 --  The first check that failed, from 1, or 0.
 run: () -> (failed: u8) =
     failed = 0
@@ -347,6 +366,9 @@ run: () -> (failed: u8) =
     if not refuses(item: f32) then
         failed = 3
         return
+    end if
+    if not heavy() then
+        failed = 4
     end if
 end run
 

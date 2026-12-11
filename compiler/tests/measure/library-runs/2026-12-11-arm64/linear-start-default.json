@@ -1,0 +1,4491 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (67f321b7)",
+ "built_from": {
+  "revision": "67f321b7065d57df0e7b535c5f561669cae05123",
+  "source_digest": "0a4c7f08d047d2bc636b185ae5bd6f1dc7259d2435efb4f2ed0e881357020f25",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 223632,
+    "text": 218312
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 34,
+     "landin": {
+      "seconds": 0.29163,
+      "setup": 0.002919,
+      "per_rep": 0.008491494029465899,
+      "result": "2325755957262820985",
+      "faults": 35.059,
+      "system_share": 0.0057,
+      "calls": {
+       "mmap": 0.618,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.042486,
+      "setup": 0.002274,
+      "per_rep": 0.0011827244118595606,
+      "result": "2325755957262820985",
+      "faults": 220.206,
+      "system_share": 0.1514,
+      "calls": {
+       "mmap": 0.059,
+       "munmap": 0.059,
+       "mremap": 0.088,
+       "brk": 3.882
+      }
+     },
+     "agree": true,
+     "ratio": 7.1796
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 61,
+     "landin": {
+      "seconds": 0.308821,
+      "setup": 0.034263,
+      "per_rep": 0.0045009514099353404,
+      "result": "13993723599450232552",
+      "faults": 0.0,
+      "system_share": 0.0038,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.060851,
+      "setup": 0.005706,
+      "per_rep": 0.0009040041639637507,
+      "result": "13993723599450232552",
+      "faults": -0.016,
+      "system_share": 0.0146,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.9789
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.260549,
+      "setup": 0.002724,
+      "per_rep": 0.028647289889502443,
+      "result": "5540678116244506289",
+      "faults": 488.556,
+      "system_share": 0.0212,
+      "calls": {
+       "mmap": 2.667,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.028443,
+      "setup": 0.001944,
+      "per_rep": 0.0029443394450936466,
+      "result": "5540678116244506289",
+      "faults": 469.778,
+      "system_share": 0.1035,
+      "calls": {
+       "mmap": 0.222,
+       "munmap": 0.222,
+       "mremap": 0.556,
+       "brk": 4.444
+      }
+     },
+     "agree": true,
+     "ratio": 9.7296
+    },
+    "map-count-bytes": {
+     "module": "core/map",
+     "stated": "100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map",
+     "reference": "klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings",
+     "reps": 20,
+     "landin": {
+      "seconds": 0.30358,
+      "setup": 0.005671,
+      "per_rep": 0.014895478349353652,
+      "result": "8846825552532375733",
+      "faults": 74.2,
+      "system_share": 0.0065,
+      "calls": {
+       "mmap": 0.9,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.143122,
+      "setup": 0.002891,
+      "per_rep": 0.0070115293012349865,
+      "result": "8846825552532375733",
+      "faults": 220.4,
+      "system_share": 0.0273,
+      "calls": {
+       "mmap": 0.1,
+       "munmap": 0.1,
+       "mremap": 0.15,
+       "brk": 3.8
+      }
+     },
+     "agree": true,
+     "ratio": 2.1244
+    },
+    "cmp-hash-bytes": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB)",
+     "reference": "SipHash reference C implementation, cROUNDS 1, dROUNDS 3",
+     "reps": 127,
+     "landin": {
+      "seconds": 0.333615,
+      "setup": 0.030284,
+      "per_rep": 0.0023884291102464392,
+      "result": "10710728465386742633",
+      "faults": -0.008,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.118031,
+      "setup": 0.004022,
+      "per_rep": 0.000897710078889064,
+      "result": "10710728465386742633",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.6606
+    },
+    "cmp-hash-word": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 1,000,000 u64 words",
+     "reference": "SipHash reference C implementation of the word's 8 little-endian bytes",
+     "reps": 40,
+     "landin": {
+      "seconds": 0.313597,
+      "setup": 0.011642,
+      "per_rep": 0.007548872324696277,
+      "result": "13466964606390602149",
+      "faults": 0.0,
+      "system_share": 0.002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.481477,
+      "setup": 0.006284,
+      "per_rep": 0.011879823300114367,
+      "result": "13466964606390602149",
+      "faults": 0.05,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.6354
+    },
+    "sort-u64": {
+     "module": "core/sort",
+     "stated": "100,000 u64, a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 50,
+     "landin": {
+      "seconds": 0.312785,
+      "setup": 0.003239,
+      "per_rep": 0.006190920260269195,
+      "result": "18397392283723312493",
+      "faults": 0.0,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.161916,
+      "setup": 0.002453,
+      "per_rep": 0.003189272320596501,
+      "result": "18397392283723312493",
+      "faults": 0.02,
+      "system_share": 0.0043,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.02,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.9412
+    },
+    "sort-f64": {
+     "module": "core/sort",
+     "stated": "100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.308174,
+      "setup": 0.003774,
+      "per_rep": 0.01127407499977077,
+      "result": "11550276507570974681",
+      "faults": 0.0,
+      "system_share": 0.0023,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.116409,
+      "setup": 0.002689,
+      "per_rep": 0.004211858702883883,
+      "result": "11550276507570974681",
+      "faults": 0.0,
+      "system_share": 0.0018,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.6767
+    },
+    "sort-by-record": {
+     "module": "core/sort",
+     "stated": "100,000 records of a u32 key and index, ordered by a comparison passed by value",
+     "reference": "C qsort with a comparison function",
+     "reps": 23,
+     "landin": {
+      "seconds": 0.316956,
+      "setup": 0.003373,
+      "per_rep": 0.01363402556592558,
+      "result": "17567472924524940991",
+      "faults": 0.043,
+      "system_share": 0.0025,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.132858,
+      "setup": 0.002988,
+      "per_rep": 0.005646521087644784,
+      "result": "17567472924524940991",
+      "faults": 17.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.043,
+       "munmap": 0.043,
+       "mremap": 0.0,
+       "brk": 0.043
+      }
+     },
+     "agree": true,
+     "ratio": 2.4146
+    },
+    "vec-push-u64": {
+     "module": "core/vec",
+     "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+     "reference": "C++ std::vector push_back without reserve",
+     "reps": 46,
+     "landin": {
+      "seconds": 0.301701,
+      "setup": 0.001633,
+      "per_rep": 0.006523218891031675,
+      "result": "14070165829897740877",
+      "faults": 44.587,
+      "system_share": 0.0088,
+      "calls": {
+       "mmap": 0.152,
+       "munmap": 0.0,
+       "mremap": 0.239,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.278539,
+      "setup": 0.002535,
+      "per_rep": 0.006000066238693366,
+      "result": "14070165829897740877",
+      "faults": 3970.826,
+      "system_share": 0.8333,
+      "calls": {
+       "mmap": 0.152,
+       "munmap": 0.152,
+       "mremap": 0.0,
+       "brk": 7.826
+      }
+     },
+     "agree": true,
+     "ratio": 1.0872
+    },
+    "vec-append-bytes": {
+     "module": "core/vec",
+     "stated": "65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB)",
+     "reference": "C++ std::vector<uint8_t>::insert at the end",
+     "reps": 241,
+     "landin": {
+      "seconds": 0.287752,
+      "setup": 0.001318,
+      "per_rep": 0.0011885235310943713,
+      "result": "15307007648917454748",
+      "faults": 2.627,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.033,
+       "munmap": 0.0,
+       "mremap": 0.041,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.498482,
+      "setup": 0.002126,
+      "per_rep": 0.0020595704480914855,
+      "result": "15307007648917454748",
+      "faults": 1269.141,
+      "system_share": 0.5181,
+      "calls": {
+       "mmap": 0.021,
+       "munmap": 0.021,
+       "mremap": 0.0,
+       "brk": 6.979
+      }
+     },
+     "agree": true,
+     "ratio": 0.5771
+    },
+    "tree-build": {
+     "module": "core/tree",
+     "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+     "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+     "reps": 182,
+     "landin": {
+      "seconds": 0.292785,
+      "setup": 0.001173,
+      "per_rep": 0.0016022605438023336,
+      "result": "123410837225042861",
+      "faults": 9.434,
+      "system_share": 0.0112,
+      "calls": {
+       "mmap": 0.022,
+       "munmap": 0.0,
+       "mremap": 0.06,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.343121,
+      "setup": 0.00162,
+      "per_rep": 0.001876377417439861,
+      "result": "123410837225042861",
+      "faults": 1826.203,
+      "system_share": 0.8856,
+      "calls": {
+       "mmap": 0.033,
+       "munmap": 0.033,
+       "mremap": 0.0,
+       "brk": 6.962
+      }
+     },
+     "agree": true,
+     "ratio": 0.8539
+    },
+    "bits-ones-u64": {
+     "module": "core/bits",
+     "stated": "set bits of 1,000,000 u64",
+     "reference": "__builtin_popcountll at -march=native",
+     "reps": 107,
+     "landin": {
+      "seconds": 0.315091,
+      "setup": 0.011342,
+      "per_rep": 0.0028387721683438344,
+      "result": "7693414651241772382",
+      "faults": 0.009,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.065328,
+      "setup": 0.006405,
+      "per_rep": 0.0005506881029632326,
+      "result": "7693414651241772382",
+      "faults": 0.009,
+      "system_share": 0.0334,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.155
+    },
+    "bits-multiply-wide-u64": {
+     "module": "core/bits",
+     "stated": "1,000,000 128-bit products of u64 pairs",
+     "reference": "unsigned __int128 multiplication",
+     "reps": 59,
+     "landin": {
+      "seconds": 0.324421,
+      "setup": 0.011969,
+      "per_rep": 0.0052958025761793166,
+      "result": "9793980155488637499",
+      "faults": 0.017,
+      "system_share": 0.0002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.033481,
+      "setup": 0.006539,
+      "per_rep": 0.0004566404741588917,
+      "result": "9793980155488637499",
+      "faults": -0.017,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 11.5973
+    },
+    "bits-uleb128": {
+     "module": "core/bits",
+     "stated": "1,000,000 u64 of 1 to 64 bits written as LEB128 and read back",
+     "reference": "none in a library: the plain C LEB128 loops",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.313524,
+      "setup": 0.012229,
+      "per_rep": 0.011159082444565784,
+      "result": "653712822420520718",
+      "faults": 44.704,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.132018,
+      "setup": 0.010115,
+      "per_rep": 0.004514951369923505,
+      "result": "653712822420520718",
+      "faults": 0.037,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": -0.037,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.4716
+    },
+    "bits-read-u32-big": {
+     "module": "core/bits",
+     "stated": "1,000,000 big-endian u32 read from 4 MiB of bytes",
+     "reference": "memcpy and __builtin_bswap32, as C reads one",
+     "reps": 114,
+     "landin": {
+      "seconds": 0.330381,
+      "setup": 0.028996,
+      "per_rep": 0.0026437294824669757,
+      "result": "1994259122004041701",
+      "faults": 0.009,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.036965,
+      "setup": 0.004127,
+      "per_rep": 0.0002880470090435426,
+      "result": "1994259122004041701",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 9.1781
+    },
+    "random-next": {
+     "module": "core/random",
+     "stated": "1,000,000 xoshiro256** draws",
+     "reference": "xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is",
+     "reps": 84,
+     "landin": {
+      "seconds": 0.307086,
+      "setup": 0.001985,
+      "per_rep": 0.003632149440125518,
+      "result": "7695231626392314181",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.055753,
+      "setup": 0.001782,
+      "per_rep": 0.0006425120951635542,
+      "result": "7695231626392314181",
+      "faults": 0.012,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.653
+    },
+    "random-shuffle": {
+     "module": "core/random",
+     "stated": "Fisher-Yates shuffle of 1,000,000 u32",
+     "reference": "the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does",
+     "reps": 32,
+     "landin": {
+      "seconds": 0.315286,
+      "setup": 0.008802,
+      "per_rep": 0.009577603249454114,
+      "result": "9635555074172236389",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.110662,
+      "setup": 0.002726,
+      "per_rep": 0.0033730160002960474,
+      "result": "9635555074172236389",
+      "faults": 0.0,
+      "system_share": 0.0042,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.8395
+    },
+    "random-normal": {
+     "module": "core/random",
+     "stated": "sum of 200,000 normal draws",
+     "reference": "Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it",
+     "reps": 52,
+     "landin": {
+      "seconds": 0.310724,
+      "setup": 0.001495,
+      "per_rep": 0.005946710288229112,
+      "result": "-236.1361742417372",
+      "faults": -0.019,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.092339,
+      "setup": 0.001936,
+      "per_rep": 0.00173850813511168,
+      "result": "-236.13617424170496",
+      "faults": 0.019,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.4206
+    },
+    "arena-allocate": {
+     "module": "core/arena",
+     "stated": "1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once",
+     "reference": "none in a library: a plain C bump allocator over one aligned_alloc block",
+     "reps": 47,
+     "landin": {
+      "seconds": 0.244458,
+      "setup": 0.011929,
+      "per_rep": 0.004947419340246694,
+      "result": "8741441310381395508",
+      "faults": 186.872,
+      "system_share": 0.0605,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.080758,
+      "setup": 0.007347,
+      "per_rep": 0.0015619295318561428,
+      "result": "8741441310381395508",
+      "faults": 186.872,
+      "system_share": 0.161,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.1675
+    },
+    "zone-allocate": {
+     "module": "core/zone",
+     "stated": "1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block",
+     "reference": "none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.157534,
+      "setup": 0.012239,
+      "per_rep": 0.009080940937565174,
+      "result": "16741550316709971877",
+      "faults": 1576.312,
+      "system_share": 0.2895,
+      "calls": {
+       "mmap": 1.062,
+       "munmap": 0.125,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.066383,
+      "setup": 0.008157,
+      "per_rep": 0.003639069625933189,
+      "result": "16741550316709971877",
+      "faults": 1573.375,
+      "system_share": 0.6357,
+      "calls": {
+       "mmap": 0.625,
+       "munmap": 0.625,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.4954
+    },
+    "region-allocate": {
+     "module": "core/region",
+     "stated": "100,000 allocations of 8 to 64 bytes recorded, then all freed",
+     "reference": "glibc malloc for each, the pointers kept in a std::vector and freed at the end",
+     "reps": 97,
+     "landin": {
+      "seconds": 0.274959,
+      "setup": 0.002413,
+      "per_rep": 0.0028097560925087555,
+      "result": "8394688898483718605",
+      "faults": 23.247,
+      "system_share": 0.0118,
+      "calls": {
+       "mmap": 1.454,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.291149,
+      "setup": 0.002463,
+      "per_rep": 0.0029761445979808562,
+      "result": "8394688898483718605",
+      "faults": 1288.031,
+      "system_share": 0.3532,
+      "calls": {
+       "mmap": 0.041,
+       "munmap": 0.041,
+       "mremap": 0.0,
+       "brk": 29.856
+      }
+     },
+     "agree": true,
+     "ratio": 0.9441
+    },
+    "pool-allocate-free": {
+     "module": "core/pool",
+     "stated": "1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool",
+     "reference": "none in a library: a plain C free list threaded through the free slots",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.30696,
+      "setup": 0.01238,
+      "per_rep": 0.010157926966524523,
+      "result": "1633909937525739605",
+      "faults": 0.621,
+      "system_share": 0.0031,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.087199,
+      "setup": 0.006221,
+      "per_rep": 0.0027923548618203095,
+      "result": "1633909937525739605",
+      "faults": 2.241,
+      "system_share": 0.0131,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.6378
+    },
+    "heap-allocate-free": {
+     "module": "hosted/heap",
+     "stated": "100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place",
+     "reference": "glibc malloc and free",
+     "reps": 85,
+     "landin": {
+      "seconds": 0.305774,
+      "setup": 0.002606,
+      "per_rep": 0.0035666836470173782,
+      "result": "4467036652076523817",
+      "faults": 2.435,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.153,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.086908,
+      "setup": 0.002057,
+      "per_rep": 0.0009982470001833623,
+      "result": "4467036652076523817",
+      "faults": 2.188,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.059
+      }
+     },
+     "agree": true,
+     "ratio": 3.5729
+    },
+    "cache-clean-cacheless": {
+     "module": "core/cache",
+     "stated": "100,000 cleans of a 64 KiB range of 64-byte lines",
+     "reference": "none: C has no portable cache maintenance; the operation is core/cache's range check and barrier",
+     "reps": 1078,
+     "landin": {
+      "seconds": 0.303638,
+      "setup": 0.001401,
+      "per_rep": 0.0002803682189362196,
+      "result": "11720672040429747893",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": null,
+     "agree": null,
+     "ratio": null
+    },
+    "map-lookup-bytes": {
+     "module": "core/map",
+     "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+     "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+     "reps": 28,
+     "landin": {
+      "seconds": 0.293087,
+      "setup": 0.048874,
+      "per_rep": 0.00872188807157467,
+      "result": "3601309001468831245",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.123739,
+      "setup": 0.009663,
+      "per_rep": 0.004074146178027149,
+      "result": "3601309001468831245",
+      "faults": -0.036,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.036,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.1408
+    }
+   }
+  },
+  "linalg": {
+   "fixture": "runtime/measure-library-linalg",
+   "reference": "linalg.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 646972,
+    "text": 641044
+   },
+   "operations": {
+    "dense-multiply-f64": {
+     "module": "numeric/dense",
+     "stated": "C = A\u00b7B, 256\u00d7256 f64 by columns",
+     "reference": "OpenBLAS cblas_dgemm",
+     "reps": 256,
+     "landin": {
+      "seconds": 0.308306,
+      "setup": 0.004499,
+      "per_rep": 0.001186746660209792,
+      "result": "-9256.29149329772",
+      "faults": 0.012,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.170498,
+      "setup": 0.002889,
+      "per_rep": 0.0006547240703866919,
+      "result": "-9256.2914932984349",
+      "faults": 0.898,
+      "system_share": 0.0039,
+      "calls": {
+       "mmap": 0.004,
+       "munmap": 0.004,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.8126
+    },
+    "dense-multiply-f32": {
+     "module": "numeric/dense",
+     "stated": "C = A\u00b7B, 256\u00d7256 f32 by columns",
+     "reference": "OpenBLAS cblas_sgemm",
+     "reps": 469,
+     "landin": {
+      "seconds": 0.308341,
+      "setup": 0.004005,
+      "per_rep": 0.0006489047121235739,
+      "result": "-394889.4775703732",
+      "faults": 0.002,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.16423,
+      "setup": 0.002963,
+      "per_rep": 0.00034385384649965664,
+      "result": "-394889.47757037322",
+      "faults": 0.352,
+      "system_share": 0.0014,
+      "calls": {
+       "mmap": 0.002,
+       "munmap": 0.002,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.8872
+    },
+    "dense-lu-solve-f64": {
+     "module": "numeric/dense",
+     "stated": "A\u00b7x = b, 256\u00d7256 f64",
+     "reference": "OpenBLAS LAPACKE_dgesv",
+     "reps": 276,
+     "landin": {
+      "seconds": 0.306468,
+      "setup": 0.003266,
+      "per_rep": 0.0010985598443464066,
+      "result": "2.772272172997345",
+      "faults": 0.018,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.083136,
+      "setup": 0.002798,
+      "per_rep": 0.0002910802282133153,
+      "result": "2.7722721729973228",
+      "faults": 0.859,
+      "system_share": 0.0085,
+      "calls": {
+       "mmap": 0.004,
+       "munmap": 0.004,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.7741
+    },
+    "dense-lu-solve-f32": {
+     "module": "numeric/dense",
+     "stated": "A\u00b7x = b, 256\u00d7256 f32",
+     "reference": "OpenBLAS LAPACKE_sgesv",
+     "reps": 405,
+     "landin": {
+      "seconds": 0.306988,
+      "setup": 0.003088,
+      "per_rep": 0.0007503706542918758,
+      "result": "20.164725340655423",
+      "faults": 0.015,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.082239,
+      "setup": 0.002993,
+      "per_rep": 0.00019566960493390116,
+      "result": "20.164726970951961",
+      "faults": 0.304,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.002,
+       "munmap": 0.005,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.8349
+    },
+    "dense-cholesky-f64": {
+     "module": "numeric/dense",
+     "stated": "Cholesky of a 256\u00d7256 f64 SPD matrix, lower",
+     "reference": "OpenBLAS LAPACKE_dpotrf 'L'",
+     "reps": 523,
+     "landin": {
+      "seconds": 0.305543,
+      "setup": 0.002925,
+      "per_rep": 0.0005786204836923402,
+      "result": "2141388.235046596",
+      "faults": 0.006,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.08398,
+      "setup": 0.00256,
+      "per_rep": 0.00015567960038408992,
+      "result": "2141388.2350465958",
+      "faults": 0.369,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.002,
+       "munmap": 0.002,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.7167
+    },
+    "dense-qr-f64": {
+     "module": "numeric/dense",
+     "stated": "QR of a 256\u00d7256 f64 matrix",
+     "reference": "OpenBLAS LAPACKE_dgeqrf",
+     "reps": 128,
+     "landin": {
+      "seconds": 0.309998,
+      "setup": 0.003394,
+      "per_rep": 0.002395345015656858,
+      "result": "203838.20326973763",
+      "faults": 0.031,
+      "system_share": 0.0035,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.091404,
+      "setup": 0.002694,
+      "per_rep": 0.0006930498827841802,
+      "result": "203838.20326973763",
+      "faults": 1.648,
+      "system_share": 0.007,
+      "calls": {
+       "mmap": 0.008,
+       "munmap": 0.008,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.4562
+    },
+    "dense-least-squares-f64": {
+     "module": "numeric/dense",
+     "stated": "least squares, 256\u00d7128 f64, one right-hand side",
+     "reference": "OpenBLAS LAPACKE_dgels 'N'",
+     "reps": 241,
+     "landin": {
+      "seconds": 0.305861,
+      "setup": 0.002888,
+      "per_rep": 0.0012571494730481206,
+      "result": "-265.64041386899487",
+      "faults": 0.025,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.117542,
+      "setup": 0.002664,
+      "per_rep": 0.00047667283809712906,
+      "result": "-265.64041386899481",
+      "faults": 0.481,
+      "system_share": 0.0066,
+      "calls": {
+       "mmap": 0.004,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.6373
+    },
+    "dense-symmetric-eigenvalues-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues of a 256\u00d7256 f64 symmetric matrix",
+     "reference": "OpenBLAS LAPACKE_dsyev 'N' 'L'",
+     "reps": 67,
+     "landin": {
+      "seconds": 0.309763,
+      "setup": 0.003691,
+      "per_rep": 0.004568239283459539,
+      "result": "11651270.723907763",
+      "faults": 0.075,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.137958,
+      "setup": 0.002257,
+      "per_rep": 0.0020253805520965146,
+      "result": "11651270.723907761",
+      "faults": 2.851,
+      "system_share": 0.0047,
+      "calls": {
+       "mmap": 0.015,
+       "munmap": 0.015,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2555
+    },
+    "dense-symmetric-eigen-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues and eigenvectors of a 192\u00d7192 f64 symmetric matrix, divide and conquer",
+     "reference": "OpenBLAS LAPACKE_dsyevd 'V' 'L'",
+     "reps": 57,
+     "landin": {
+      "seconds": 0.310822,
+      "setup": 0.00388,
+      "per_rep": 0.005384959982046367,
+      "result": "4964773.176152902",
+      "faults": 0.14,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.100815,
+      "setup": 0.002579,
+      "per_rep": 0.001723451561829598,
+      "result": "4964773.1761529008",
+      "faults": 7.614,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.035,
+       "munmap": 0.035,
+       "mremap": 0.0,
+       "brk": 0.018
+      }
+     },
+     "agree": true,
+     "ratio": 3.1245
+    },
+    "dense-eigenvalues-f64": {
+     "module": "numeric/dense",
+     "stated": "eigenvalues of a 128\u00d7128 f64 general matrix",
+     "reference": "OpenBLAS LAPACKE_dgeev 'N' 'N'",
+     "reps": 40,
+     "landin": {
+      "seconds": 0.300781,
+      "setup": 0.001726,
+      "per_rep": 0.007476387849601451,
+      "result": "22239.5154119949",
+      "faults": 0.3,
+      "system_share": 0.0005,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.099815,
+      "setup": 0.002129,
+      "per_rep": 0.002442142850486562,
+      "result": "22239.515411994907",
+      "faults": 1.7,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.025,
+       "munmap": 0.025,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.0614
+    },
+    "dense-singular-values-f64": {
+     "module": "numeric/dense",
+     "stated": "singular values of a 192\u00d7192 f64 matrix",
+     "reference": "OpenBLAS LAPACKE_dgesvd 'N' 'N'",
+     "reps": 57,
+     "landin": {
+      "seconds": 0.308651,
+      "setup": 0.00268,
+      "per_rep": 0.005367910912211396,
+      "result": "4586951.7762200255",
+      "faults": 0.105,
+      "system_share": 0.0002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.095309,
+      "setup": 0.002232,
+      "per_rep": 0.0016329229473373281,
+      "result": "4586951.7762200255",
+      "faults": 2.316,
+      "system_share": 0.0081,
+      "calls": {
+       "mmap": 0.018,
+       "munmap": 0.018,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.2873
+    },
+    "sparse-multiply-vector-f64": {
+     "module": "numeric/sparse",
+     "stated": "y = A\u00b7x, five-point operator on a 512\u00d7512 grid, 262,144 rows, 1,308,672 stored, by rows",
+     "reference": "GSL gsl_spblas_dgemv on CSR",
+     "reps": 203,
+     "landin": {
+      "seconds": 0.345052,
+      "setup": 0.038276,
+      "per_rep": 0.001511208955634367,
+      "result": "-3136.7673359654054",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.313536,
+      "setup": 0.156031,
+      "per_rep": 0.0007758874779055583,
+      "result": "-3136.767335965435",
+      "faults": 0.0,
+      "system_share": 0.0139,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.9477
+    },
+    "sparse-cg-f64": {
+     "module": "numeric/sparse",
+     "stated": "unpreconditioned CG, Poisson on a 48\u00d748 grid (2,304 rows) to 1e-10",
+     "reference": "none in GSL: a plain C loop, Barrett et al.'s unpreconditioned CG over GSL's CSR arrays",
+     "reps": 85,
+     "landin": {
+      "seconds": 0.310487,
+      "setup": 0.001992,
+      "per_rep": 0.003629352564594763,
+      "result": "8700911.230962854",
+      "faults": 0.012,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.104686,
+      "setup": 0.003354,
+      "per_rep": 0.0011921455176300644,
+      "result": "8700911.2309628539",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.0444
+    },
+    "sparse-gmres-f64": {
+     "module": "numeric/sparse",
+     "stated": "unpreconditioned GMRES(30), convection-diffusion on a 32\u00d732 grid (1,024 rows) to 1e-10",
+     "reference": "GSL gsl_splinalg_itersolve_gmres, restart 30, iterated to convergence",
+     "reps": 70,
+     "landin": {
+      "seconds": 0.313652,
+      "setup": 0.001878,
+      "per_rep": 0.004453910271487465,
+      "result": "764264.4229841587",
+      "faults": 0.014,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.675669,
+      "setup": 0.0029,
+      "per_rep": 0.009610990542569198,
+      "result": "764264.42298415874",
+      "faults": 1.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.014,
+       "munmap": 0.014,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.4634
+    },
+    "geometry-multiply4-f64": {
+     "module": "numeric/geometry",
+     "stated": "100,000 products of 4\u00d74 f64 matrices",
+     "reference": "none: a plain C loop",
+     "reps": 136,
+     "landin": {
+      "seconds": 0.316465,
+      "setup": 0.012038,
+      "per_rep": 0.0022384369560099647,
+      "result": "103501.8595959025",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.096765,
+      "setup": 0.008712,
+      "per_rep": 0.0006474500880679389,
+      "result": "103501.85959590159",
+      "faults": -0.007,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.4573
+    },
+    "geometry-multiply4-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 products of 4\u00d74 f32 matrices",
+     "reference": "none: a plain C loop",
+     "reps": 98,
+     "landin": {
+      "seconds": 0.310472,
+      "setup": 0.008558,
+      "per_rep": 0.003080750367727739,
+      "result": "93049.12884560082",
+      "faults": 0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.068667,
+      "setup": 0.006083,
+      "per_rep": 0.0006386143979806529,
+      "result": "93049.133122680942",
+      "faults": -0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.8241
+    },
+    "geometry-inverse4-f64": {
+     "module": "numeric/geometry",
+     "stated": "100,000 inverses of 4\u00d74 f64 matrices",
+     "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+     "reps": 102,
+     "landin": {
+      "seconds": 0.322388,
+      "setup": 0.011466,
+      "per_rep": 0.0030482553825006073,
+      "result": "10432751.378593117",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.147184,
+      "setup": 0.008395,
+      "per_rep": 0.0013606796373827749,
+      "result": "10432751.378593115",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2402
+    },
+    "geometry-inverse4-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 inverses of 4\u00d74 f32 matrices",
+     "reference": "none: a plain C loop, MESA's gluInvertMatrix cofactors",
+     "reps": 80,
+     "landin": {
+      "seconds": 0.310873,
+      "setup": 0.009387,
+      "per_rep": 0.0037685795621655417,
+      "result": "8186016.912913006",
+      "faults": 0.013,
+      "system_share": 0.0029,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.180638,
+      "setup": 0.006393,
+      "per_rep": 0.002178059862490045,
+      "result": "8186016.9169586133",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.7302
+    },
+    "geometry-rotate-f32": {
+     "module": "numeric/geometry",
+     "stated": "100,000 f32 vectors each rotated by its own unit quaternion",
+     "reference": "none: a plain C loop, v + w\u00b7t + u \u00d7 t with t = 2\u00b7(u \u00d7 v)",
+     "reps": 211,
+     "landin": {
+      "seconds": 0.306954,
+      "setup": 0.005241,
+      "per_rep": 0.001429918307923575,
+      "result": "-27214.77123298985",
+      "faults": 0.005,
+      "system_share": 0.0031,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.02967,
+      "setup": 0.003607,
+      "per_rep": 0.0001235187488996481,
+      "result": "-27214.77402248513",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 11.5765
+    }
+   }
+  },
+  "methods": {
+   "fixture": "runtime/measure-library-methods",
+   "reference": "methods.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 72106081,
+    "text": 523324
+   },
+   "operations": {
+    "fourier-forward-f64": {
+     "module": "numeric/fourier",
+     "stated": "complex transform of 65,536 f64 points, forward",
+     "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE in place, fftw_execute",
+     "reps": 336,
+     "landin": {
+      "seconds": 0.30002,
+      "setup": 0.004645,
+      "per_rep": 0.0008790937351607551,
+      "result": "5198271569.032524",
+      "faults": 1.53,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.110869,
+      "setup": 0.002942,
+      "per_rep": 0.0003212124762025529,
+      "result": "5198271569.0325279",
+      "faults": 0.771,
+      "system_share": 0.0015,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7368
+    },
+    "fourier-forward-f32": {
+     "module": "numeric/fourier",
+     "stated": "complex transform of 65,536 f32 points, forward",
+     "reference": "FFTW fftwf_plan_dft_1d FFTW_ESTIMATE in place, fftwf_execute",
+     "reps": 554,
+     "landin": {
+      "seconds": 0.306113,
+      "setup": 0.005347,
+      "per_rep": 0.0005428984674872219,
+      "result": "8532334126.125197",
+      "faults": 0.462,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.13715,
+      "setup": 0.002155,
+      "per_rep": 0.00024367342593773714,
+      "result": "8532333810.5032482",
+      "faults": 0.46,
+      "system_share": 0.0065,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.228
+    },
+    "fourier-real-f64": {
+     "module": "numeric/fourier",
+     "stated": "transform of 131,072 real f64 points",
+     "reference": "FFTW fftw_plan_dft_r2c_1d FFTW_ESTIMATE, fftw_execute",
+     "reps": 237,
+     "landin": {
+      "seconds": 0.307448,
+      "setup": 0.007371,
+      "per_rep": 0.0012661472658227878,
+      "result": "3664303231.109181",
+      "faults": 3.245,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.082755,
+      "setup": 0.003805,
+      "per_rep": 0.0003331199577932918,
+      "result": "3664303231.1091809",
+      "faults": 1.084,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.8009
+    },
+    "fourier-prepare-f64": {
+     "module": "numeric/fourier",
+     "stated": "plan of a complex transform of 65,536 f64 points",
+     "reference": "FFTW fftw_plan_dft_1d FFTW_ESTIMATE and fftw_destroy_plan",
+     "reps": 126,
+     "landin": {
+      "seconds": 0.303306,
+      "setup": 0.001349,
+      "per_rep": 0.0023964811825574125,
+      "result": "8257536.0",
+      "faults": 2.04,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.034823,
+      "setup": 0.001471,
+      "per_rep": 0.0002646950474988285,
+      "result": "8257536",
+      "faults": 2.183,
+      "system_share": 0.0232,
+      "calls": {
+       "mmap": 0.008,
+       "munmap": 0.008,
+       "mremap": 0.0,
+       "brk": 0.016
+      }
+     },
+     "agree": true,
+     "ratio": 9.0537
+    },
+    "filter-fir-f64": {
+     "module": "numeric/filter",
+     "stated": "64-tap FIR filter over 100,000 f64 samples",
+     "reference": "none in FFTW or GSL: a plain C loop, the direct form",
+     "reps": 108,
+     "landin": {
+      "seconds": 0.307576,
+      "setup": 0.002018,
+      "per_rep": 0.002829247759277846,
+      "result": "373993.7950771215",
+      "faults": 1.824,
+      "system_share": 0.0027,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.167717,
+      "setup": 0.002042,
+      "per_rep": 0.0015340211668646792,
+      "result": "373993.79507712153",
+      "faults": 1.815,
+      "system_share": 0.0055,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.8443
+    },
+    "filter-cascade-f64": {
+     "module": "numeric/filter",
+     "stated": "eighth-order Butterworth lowpass, cutoff 0.2, as 4 sections over 500,000 f64 samples",
+     "reference": "none in FFTW or GSL: a plain C loop, direct form II transposed, the sections designed in C as scipy.signal.butter does, each scaled to gain 1 at zero frequency",
+     "reps": 70,
+     "landin": {
+      "seconds": 0.227169,
+      "setup": 0.004328,
+      "per_rep": 0.0031834394999480406,
+      "result": "7276640.6981308",
+      "faults": 13.971,
+      "system_share": 0.0031,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.204788,
+      "setup": 0.004404,
+      "per_rep": 0.0028626250144692935,
+      "result": "7276640.6981307967",
+      "faults": 13.929,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": -0.014,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.1121
+    },
+    "statistics-variance-f64": {
+     "module": "numeric/statistics",
+     "stated": "sample variance of 1,000,000 f64",
+     "reference": "GSL gsl_stats_variance",
+     "reps": 150,
+     "landin": {
+      "seconds": 0.311949,
+      "setup": 0.006364,
+      "per_rep": 0.002037232453391577,
+      "result": "50.034397835846924",
+      "faults": 0.007,
+      "system_share": 0.0011,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 18.220768,
+      "setup": 0.006572,
+      "per_rep": 0.12142797718658888,
+      "result": "50.034397835843258",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.0168
+    },
+    "statistics-variance-f32": {
+     "module": "numeric/statistics",
+     "stated": "sample variance of 1,000,000 f32",
+     "reference": "GSL gsl_stats_float_variance",
+     "reps": 152,
+     "landin": {
+      "seconds": 0.308298,
+      "setup": 0.005324,
+      "per_rep": 0.0019932487500083974,
+      "result": "50.629549741744995",
+      "faults": 0.013,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 18.480718,
+      "setup": 0.003819,
+      "per_rep": 0.12155854598677251,
+      "result": "50.648182223167346",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.0164
+    },
+    "statistics-regression-f64": {
+     "module": "numeric/statistics",
+     "stated": "least-squares line through 1,000,000 f64 points",
+     "reference": "GSL gsl_fit_linear",
+     "reps": 117,
+     "landin": {
+      "seconds": 0.318528,
+      "setup": 0.010983,
+      "per_rep": 0.002628589641008303,
+      "result": "351.1744298363224",
+      "faults": 0.017,
+      "system_share": 0.0064,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 1.205784,
+      "setup": 0.009711,
+      "per_rep": 0.010222839521399388,
+      "result": "351.17442983637534",
+      "faults": 0.009,
+      "system_share": 0.0005,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.2571
+    },
+    "distribution-normal-below-f64": {
+     "module": "numeric/distribution",
+     "stated": "standard normal distribution function at 50,000 points",
+     "reference": "GSL gsl_cdf_ugaussian_P",
+     "reps": 60,
+     "landin": {
+      "seconds": 0.303852,
+      "setup": 0.002247,
+      "per_rep": 0.005026760166704965,
+      "result": "1497449.658664679",
+      "faults": 0.017,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.042222,
+      "setup": 0.002623,
+      "per_rep": 0.0006599775835638866,
+      "result": "1497449.6586646789",
+      "faults": 0.067,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 7.6166
+    },
+    "distribution-gamma-below-f64": {
+     "module": "numeric/distribution",
+     "stated": "gamma distribution function at 10,000 (x, shape) pairs",
+     "reference": "GSL gsl_cdf_gamma_P",
+     "reps": 53,
+     "landin": {
+      "seconds": 0.310171,
+      "setup": 0.002189,
+      "per_rep": 0.005810979792720832,
+      "result": "393904.9163461533",
+      "faults": 0.0,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.079598,
+      "setup": 0.002152,
+      "per_rep": 0.0014612576232362047,
+      "result": "393904.9163461533",
+      "faults": 0.189,
+      "system_share": 0.0004,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.9767
+    },
+    "distribution-student-t-quantile-f64": {
+     "module": "numeric/distribution",
+     "stated": "Student's t quantile at 100 (p, degrees) pairs",
+     "reference": "GSL gsl_cdf_tdist_Pinv",
+     "reps": 1722,
+     "landin": {
+      "seconds": 0.307501,
+      "setup": 0.001394,
+      "per_rep": 0.000177762383861742,
+      "result": "160121.62709227673",
+      "faults": 0.002,
+      "system_share": 0.0005,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.110857,
+      "setup": 0.002144,
+      "per_rep": 6.313214229844926e-05,
+      "result": "160121.62709227673",
+      "faults": 0.006,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.8157
+    },
+    "ode-dormand-prince-f64": {
+     "module": "numeric/ode",
+     "stated": "Van der Pol, mu 1, from (2, 0) over [0, 200] to relative 1e-10, absolute 1e-12",
+     "reference": "GSL odeiv2 driver, gsl_odeiv2_step_rkf45 (GSL has no Dormand-Prince 5(4))",
+     "reps": 114,
+     "landin": {
+      "seconds": 0.306851,
+      "setup": 0.001723,
+      "per_rep": 0.002676563719113913,
+      "result": "249.57999922021656",
+      "faults": 0.018,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.100017,
+      "setup": 0.001878,
+      "per_rep": 0.0008608691665964822,
+      "result": "249.57999823336255",
+      "faults": 0.044,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.1091
+    },
+    "ode-rodas-f64": {
+     "module": "numeric/ode",
+     "stated": "Van der Pol, mu 1000, from (2, 0) over [0, 3000] to relative 1e-8, absolute 1e-10",
+     "reference": "GSL odeiv2 driver, gsl_odeiv2_step_msbdf with the analytic Jacobian",
+     "reps": 113,
+     "landin": {
+      "seconds": 0.307048,
+      "setup": 0.002072,
+      "per_rep": 0.0026989008763092116,
+      "result": "170.83174144610268",
+      "faults": 0.027,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.101792,
+      "setup": 0.002235,
+      "per_rep": 0.0008810331768859013,
+      "result": "170.83099080982797",
+      "faults": 0.088,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.0633
+    },
+    "optimize-bfgs-f64": {
+     "module": "numeric/optimize",
+     "stated": "extended Rosenbrock of 64 variables from (-1.2, 1, ...), gradient's largest element at most 1e-8",
+     "reference": "GSL multimin gsl_multimin_fdfminimizer_vector_bfgs2, first step 0.01, line tolerance 0.1, the same stopping test",
+     "reps": 1073,
+     "landin": {
+      "seconds": 0.305109,
+      "setup": 0.001658,
+      "per_rep": 0.00028280641843251474,
+      "result": "68671.99999998437",
+      "faults": 0.009,
+      "system_share": 0.0004,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.036412,
+      "setup": 0.002118,
+      "per_rep": 3.196072226233142e-05,
+      "result": "68672.00000060162",
+      "faults": 0.004,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 8.8486
+    },
+    "optimize-nelder-mead-f64": {
+     "module": "numeric/optimize",
+     "stated": "Nelder-Mead on \u03a3 (i + 1)(x_i - 1)\u00b2 in 16 variables from 0, steps 0.5, tolerance 1e-8",
+     "reference": "GSL multimin gsl_multimin_fminimizer_nmsimplex2 until its size is at most 1e-8",
+     "reps": 151,
+     "landin": {
+      "seconds": 0.304661,
+      "setup": 0.001776,
+      "per_rep": 0.002005859324400196,
+      "result": "2415.9999989919306",
+      "faults": 0.026,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 2.972353,
+      "setup": 0.002054,
+      "per_rep": 0.01967085745715265,
+      "result": "2415.8345532761164",
+      "faults": 0.026,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.102
+    },
+    "calculus-integrate-f64": {
+     "module": "numeric/calculus",
+     "stated": "400 integrals of e^(-ax) cos(bx) over [0, 10] to relative 1e-10",
+     "reference": "GSL gsl_integration_qag, GSL_INTEG_GAUSS15, 1,000 intervals",
+     "reps": 60,
+     "landin": {
+      "seconds": 0.303936,
+      "setup": 0.001623,
+      "per_rep": 0.005038545883144252,
+      "result": "3433.037723161121",
+      "faults": 0.05,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.127269,
+      "setup": 0.001854,
+      "per_rep": 0.002090242816484533,
+      "result": "3433.037723161121",
+      "faults": 0.117,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.4105
+    },
+    "calculus-root-f64": {
+     "module": "numeric/calculus",
+     "stated": "10,000 roots of cos x = a x in [0, 2]",
+     "reference": "GSL gsl_root_fsolver_brent until the bracket is within 4 epsilon relative",
+     "reps": 100,
+     "landin": {
+      "seconds": 0.303228,
+      "setup": 0.001592,
+      "per_rep": 0.0030163598398212344,
+      "result": "759898.8417379588",
+      "faults": 0.04,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.199259,
+      "setup": 0.001655,
+      "per_rep": 0.001976040209992789,
+      "result": "759898.84173795884",
+      "faults": 0.02,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.5265
+    },
+    "interpolation-natural-spline-f64": {
+     "module": "numeric/interpolation",
+     "stated": "natural cubic spline through 100,000 f64 nodes",
+     "reference": "GSL gsl_spline_init with gsl_interp_cspline (then gsl_spline_eval at 16 points)",
+     "reps": 283,
+     "landin": {
+      "seconds": 0.298882,
+      "setup": 0.002301,
+      "per_rep": 0.0010479897065886195,
+      "result": "607.4213251238704",
+      "faults": 1.389,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.561725,
+      "setup": 0.002949,
+      "per_rep": 0.0019744746254340747,
+      "result": "607.42132512387036",
+      "faults": 753.371,
+      "system_share": 0.4587,
+      "calls": {
+       "mmap": 0.014,
+       "munmap": 0.014,
+       "mremap": 0.0,
+       "brk": 5.979
+      }
+     },
+     "agree": true,
+     "ratio": 0.5308
+    },
+    "interpolation-cubic-f64": {
+     "module": "numeric/interpolation",
+     "stated": "100,000 evaluations of a natural cubic spline through 100,000 nodes",
+     "reference": "GSL gsl_spline_eval with a gsl_interp_accel",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.308912,
+      "setup": 0.004762,
+      "per_rep": 0.008448615472136427,
+      "result": "1682174.643576219",
+      "faults": 0.028,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.303758,
+      "setup": 0.00634,
+      "per_rep": 0.008261607500672754,
+      "result": "1682174.643576219",
+      "faults": 0.028,
+      "system_share": 0.0029,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.0226
+    },
+    "pde-grid-diffusion-f64": {
+     "module": "numeric/pde",
+     "stated": "assembly of diffusion on a 250\u00d7250 grid of the unit square",
+     "reference": "none in GSL: a plain C loop assembling the same five-point system in compressed rows",
+     "reps": 90,
+     "landin": {
+      "seconds": 0.309731,
+      "setup": 0.004648,
+      "per_rep": 0.00338981969980523,
+      "result": "66843944.36124135",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.086603,
+      "setup": 0.003393,
+      "per_rep": 0.000924553533615027,
+      "result": "66843944.361241348",
+      "faults": 8.289,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.6664
+    },
+    "pde-rate-f64": {
+     "module": "numeric/pde",
+     "stated": "(b - A\u00b7\u03c6)/V of diffusion on a 400\u00d7400 grid",
+     "reference": "none in GSL: a plain C loop over the same compressed rows",
+     "reps": 375,
+     "landin": {
+      "seconds": 0.31556,
+      "setup": 0.022355,
+      "per_rep": 0.0007818795413865397,
+      "result": "30972701803891.52",
+      "faults": 0.835,
+      "system_share": 0.0028,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.185753,
+      "setup": 0.011972,
+      "per_rep": 0.0004634161146823317,
+      "result": "30972701803891.52",
+      "faults": 0.832,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.6872
+    },
+    "learn-kmeans-f64": {
+     "module": "numeric/learn",
+     "stated": "k-means of 5,000 samples of 4 features into 8 clusters, at most 10 iterations",
+     "reference": "none in GSL: a plain C loop of Lloyd's iterations as learn.kmeans takes them",
+     "reps": 107,
+     "landin": {
+      "seconds": 0.30627,
+      "setup": 0.001751,
+      "per_rep": 0.0028459751305592498,
+      "result": "70997.39259537564",
+      "faults": 0.224,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.082881,
+      "setup": 0.001941,
+      "per_rep": 0.0007564509347316191,
+      "result": "70997.392595375641",
+      "faults": 0.178,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.7623
+    },
+    "learn-least-squares-f64": {
+     "module": "numeric/learn",
+     "stated": "least squares with intercept on 8,000 samples of 16 features",
+     "reference": "GSL gsl_multifit_linear on the features after a column of ones",
+     "reps": 98,
+     "landin": {
+      "seconds": 0.302398,
+      "setup": 0.002234,
+      "per_rep": 0.00306289512230492,
+      "result": "13622.359657958257",
+      "faults": 2.878,
+      "system_share": 0.0018,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.570798,
+      "setup": 0.002701,
+      "per_rep": 0.005796903897580519,
+      "result": "13622.359657958257",
+      "faults": 2.888,
+      "system_share": 0.0004,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.5284
+    },
+    "learn-nearest-f64": {
+     "module": "numeric/learn",
+     "stated": "5 nearest of 20,000 samples of 3 features for 300 points",
+     "reference": "none in GSL: a plain C brute-force loop",
+     "reps": 9,
+     "landin": {
+      "seconds": 0.007583,
+      "setup": 0.005038,
+      "per_rep": 0.0002828389988280833,
+      "result": "414.37338942963396",
+      "faults": 0.111,
+      "system_share": 0.3169,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.033234,
+      "setup": 0.002285,
+      "per_rep": 0.0034387036672948548,
+      "result": "414.37338942963396",
+      "faults": -0.111,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.0823
+    }
+   }
+  },
+  "numbers": {
+   "fixture": "runtime/measure-library-numbers",
+   "reference": "numbers.c",
+   "compiler": "gcc (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 7211853,
+    "text": 318052
+   },
+   "operations": {
+    "math-sin-f64": {
+     "module": "core/math",
+     "stated": "sin of 100,000 f64 in [-1e3, 1e3]",
+     "reference": "openlibm sin",
+     "reps": 173,
+     "landin": {
+      "seconds": 0.305977,
+      "setup": 0.002093,
+      "per_rep": 0.0017565559710892768,
+      "result": "11001551.920690324",
+      "faults": 0.0,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.207957,
+      "setup": 0.002657,
+      "per_rep": 0.0011867048264941405,
+      "result": "11001551.920690324",
+      "faults": 0.006,
+      "system_share": 0.0011,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.006,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.4802
+    },
+    "math-sin-f32": {
+     "module": "core/math",
+     "stated": "sin of 100,000 f32 in [-1e3, 1e3]",
+     "reference": "openlibm sinf",
+     "reps": 176,
+     "landin": {
+      "seconds": 0.301609,
+      "setup": 0.002228,
+      "per_rep": 0.0017010272275166988,
+      "result": "11185683.789744211",
+      "faults": -0.006,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.182606,
+      "setup": 0.002156,
+      "per_rep": 0.0010252828236513199,
+      "result": "11185683.789812399",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.6591
+    },
+    "math-exp-f64": {
+     "module": "core/math",
+     "stated": "exp of 100,000 f64 in [-10, 10]",
+     "reference": "openlibm exp",
+     "reps": 294,
+     "landin": {
+      "seconds": 0.304146,
+      "setup": 0.002153,
+      "per_rep": 0.0010271852209983508,
+      "result": "32284305173.096447",
+      "faults": 0.007,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.152578,
+      "setup": 0.002365,
+      "per_rep": 0.0005109286632469608,
+      "result": "32284305173.096447",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.0104
+    },
+    "math-exp-f32": {
+     "module": "core/math",
+     "stated": "exp of 100,000 f32 in [-10, 10]",
+     "reference": "openlibm expf",
+     "reps": 380,
+     "landin": {
+      "seconds": 0.304466,
+      "setup": 0.001955,
+      "per_rep": 0.0007960816158294236,
+      "result": "42147432454.97819",
+      "faults": 0.0,
+      "system_share": 0.0002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.138818,
+      "setup": 0.002235,
+      "per_rep": 0.00035942940004660113,
+      "result": "42147432454.978188",
+      "faults": -0.003,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2148
+    },
+    "math-log-f64": {
+     "module": "core/math",
+     "stated": "log of 100,000 f64 in (0, 1e6]",
+     "reference": "openlibm log",
+     "reps": 327,
+     "landin": {
+      "seconds": 0.307094,
+      "setup": 0.002004,
+      "per_rep": 0.0009329957798171777,
+      "result": "419065086.1187861",
+      "faults": 0.006,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.142752,
+      "setup": 0.002494,
+      "per_rep": 0.00042892091434779334,
+      "result": "419065086.1187861",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.1752
+    },
+    "math-pow-f64": {
+     "module": "core/math",
+     "stated": "pow of 100,000 f64 pairs, x in [0.1, 10.1), y in [-10, 10)",
+     "reference": "openlibm pow",
+     "reps": 50,
+     "landin": {
+      "seconds": 0.306142,
+      "setup": 0.002596,
+      "per_rep": 0.006070922020007856,
+      "result": "121652534911574.16",
+      "faults": 0.04,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.131419,
+      "setup": 0.002594,
+      "per_rep": 0.002576509540085681,
+      "result": "121652534911574.16",
+      "faults": -0.02,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.3563
+    },
+    "complex-multiply-f64": {
+     "module": "numeric/complex",
+     "stated": "20,000 f64 products z\u00b7w, parts in [-1, 1)",
+     "reference": "C99 double complex `*` (gcc inline, libgcc __muldc3 for NaN)",
+     "reps": 2157,
+     "landin": {
+      "seconds": 0.306957,
+      "setup": 0.001655,
+      "per_rep": 0.00014153995504106258,
+      "result": "31997985.88357404",
+      "faults": 0.0,
+      "system_share": 0.0033,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.027565,
+      "setup": 0.002103,
+      "per_rep": 1.1804267485277606e-05,
+      "result": "31997985.883574039",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 11.9906
+    },
+    "complex-divide-f64": {
+     "module": "numeric/complex",
+     "stated": "20,000 f64 quotients z/w, parts in [-1, 1)",
+     "reference": "C99 double complex `/` (libgcc __divdc3)",
+     "reps": 1787,
+     "landin": {
+      "seconds": 0.308286,
+      "setup": 0.002203,
+      "per_rep": 0.0001712831264554831,
+      "result": "61819710.1835552",
+      "faults": -0.001,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.113414,
+      "setup": 0.002332,
+      "per_rep": 6.216117571432208e-05,
+      "result": "61819710.183555201",
+      "faults": -0.001,
+      "system_share": 0.006,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7555
+    },
+    "complex-exp-f64": {
+     "module": "numeric/complex",
+     "stated": "exp of 20,000 f64 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+     "reference": "openlibm cexp",
+     "reps": 137,
+     "landin": {
+      "seconds": 0.305106,
+      "setup": 0.00194,
+      "per_rep": 0.0022128900658784528,
+      "result": "3771061359.5355644",
+      "faults": 0.007,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.069631,
+      "setup": 0.002045,
+      "per_rep": 0.0004933273651718713,
+      "result": "3771061359.5355644",
+      "faults": 0.007,
+      "system_share": 0.0119,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.4856
+    },
+    "complex-exp-f32": {
+     "module": "numeric/complex",
+     "stated": "exp of 20,000 f32 complex numbers, real part in [-10, 10), imaginary in [-1e3, 1e3)",
+     "reference": "openlibm cexpf",
+     "reps": 144,
+     "landin": {
+      "seconds": 0.302862,
+      "setup": 0.001596,
+      "per_rep": 0.0020921246806311603,
+      "result": "3933246656.4422975",
+      "faults": 0.014,
+      "system_share": 0.001,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.062123,
+      "setup": 0.00207,
+      "per_rep": 0.00041703273624686216,
+      "result": "3933246656.4428477",
+      "faults": 0.014,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.0167
+    },
+    "special-gamma-lower-f64": {
+     "module": "numeric/special",
+     "stated": "regularized lower incomplete gamma P(a, x) of 5,000 pairs, a in [0.01, 100.01), x in [0, 200)",
+     "reference": "GSL gsl_sf_gamma_inc_P",
+     "reps": 234,
+     "landin": {
+      "seconds": 0.301176,
+      "setup": 0.001803,
+      "per_rep": 0.0012793693759649769,
+      "result": "876004.0854982533",
+      "faults": 0.004,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.179654,
+      "setup": 0.001925,
+      "per_rep": 0.0007595286752359989,
+      "result": "876004.08549825335",
+      "faults": 0.021,
+      "system_share": 0.0004,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.6844
+    },
+    "special-beta-lower-f64": {
+     "module": "numeric/special",
+     "stated": "regularized incomplete beta I_x(a, b) of 1,000 triples, a and b in [0.5, 50.5), x in [0, 1)",
+     "reference": "GSL gsl_sf_beta_inc",
+     "reps": 475,
+     "landin": {
+      "seconds": 0.305078,
+      "setup": 0.001596,
+      "per_rep": 0.0006389091704898563,
+      "result": "243765.8318652038",
+      "faults": 0.006,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.101589,
+      "setup": 0.002163,
+      "per_rep": 0.00020931851155565757,
+      "result": "243765.8318652102",
+      "faults": 0.015,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.002,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.0523
+    },
+    "special-bessel-j-f64": {
+     "module": "numeric/special",
+     "stated": "Bessel J_nu(x) of 10,000 pairs, nu in [0, 20), x in [0, 50)",
+     "reference": "GSL gsl_sf_bessel_Jnu",
+     "reps": 136,
+     "landin": {
+      "seconds": 0.302783,
+      "setup": 0.001942,
+      "per_rep": 0.0022120711764728185,
+      "result": "134138.75267715548",
+      "faults": 0.015,
+      "system_share": 0.0009,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.329202,
+      "setup": 0.002023,
+      "per_rep": 0.002405722323387368,
+      "result": "134138.75267717883",
+      "faults": 0.066,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.9195
+    },
+    "polynomial-evaluate-f64": {
+     "module": "numeric/polynomial",
+     "stated": "a degree-15 polynomial at 100,000 points in [-1, 1)",
+     "reference": "GSL gsl_poly_eval",
+     "reps": 433,
+     "landin": {
+      "seconds": 0.302936,
+      "setup": 0.002148,
+      "per_rep": 0.0006946617251183563,
+      "result": "20219697.454143476",
+      "faults": 0.005,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.217134,
+      "setup": 0.002077,
+      "per_rep": 0.0004966668082900156,
+      "result": "20219697.454143476",
+      "faults": 0.002,
+      "system_share": 0.0037,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.3986
+    },
+    "polynomial-roots-f64": {
+     "module": "numeric/polynomial",
+     "stated": "every root of 50 polynomials of degree 20",
+     "reference": "GSL gsl_poly_complex_solve (companion matrix QR), its workspace made once before the reps",
+     "reps": 63,
+     "landin": {
+      "seconds": 0.303405,
+      "setup": 0.001736,
+      "per_rep": 0.004788387270222995,
+      "result": "88804.9666197432",
+      "faults": 0.048,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.047576,
+      "setup": 0.001939,
+      "per_rep": 0.0007244009364743731,
+      "result": "88804.966619748899",
+      "faults": 0.032,
+      "system_share": 0.0008,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 6.6101
+    },
+    "polynomial-chebyshev-fit-f64": {
+     "module": "numeric/polynomial",
+     "stated": "50 Chebyshev fits of e^(a x) on [-1, 1] by 64 terms",
+     "reference": "GSL gsl_cheb_init, its series made once before the reps",
+     "reps": 109,
+     "landin": {
+      "seconds": 0.300714,
+      "setup": 0.001838,
+      "per_rep": 0.0027419848716283782,
+      "result": "16605.050772827908",
+      "faults": 0.018,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.155797,
+      "setup": 0.002085,
+      "per_rep": 0.0014102010826960445,
+      "result": "16605.050772827915",
+      "faults": 0.018,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.009,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.9444
+    },
+    "big-multiply": {
+     "module": "core/big",
+     "stated": "the product of two 65,536-bit integers",
+     "reference": "GMP mpz_mul",
+     "reps": 987,
+     "landin": {
+      "seconds": 0.306153,
+      "setup": 0.001759,
+      "per_rep": 0.00030840331914512917,
+      "result": "6798166260227251643",
+      "faults": 0.018,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.002,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.066355,
+      "setup": 0.001951,
+      "per_rep": 6.525180141678365e-05,
+      "result": "6798166260227251643",
+      "faults": 0.016,
+      "system_share": 0.0008,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.7264
+    },
+    "big-divide": {
+     "module": "core/big",
+     "stated": "a 65,536-bit integer by a 32,768-bit one, quotient and remainder",
+     "reference": "GMP mpz_tdiv_qr",
+     "reps": 1481,
+     "landin": {
+      "seconds": 0.30268,
+      "setup": 0.001481,
+      "per_rep": 0.0002033750141909815,
+      "result": "2051394082899969462",
+      "faults": 0.01,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.001,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.087133,
+      "setup": 0.001775,
+      "per_rep": 5.7635072919469047e-05,
+      "result": "2051394082899969462",
+      "faults": 0.007,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.5287
+    },
+    "big-power-modulo": {
+     "module": "core/big",
+     "stated": "a 1,024-bit power modulo a 1,024-bit odd modulus",
+     "reference": "GMP mpz_powm",
+     "reps": 496,
+     "landin": {
+      "seconds": 0.304676,
+      "setup": 0.001798,
+      "per_rep": 0.0006106420262386241,
+      "result": "9097592797288021496",
+      "faults": 0.103,
+      "system_share": 0.0004,
+      "calls": {
+       "mmap": 0.006,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.110663,
+      "setup": 0.001568,
+      "per_rep": 0.00021994961688535347,
+      "result": "9097592797288021496",
+      "faults": 0.008,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7763
+    },
+    "big-gcd": {
+     "module": "core/big",
+     "stated": "the gcd of two 8,192-bit integers with a 2,048-bit common factor",
+     "reference": "GMP mpz_gcd",
+     "reps": 3503,
+     "landin": {
+      "seconds": 0.308595,
+      "setup": 0.001802,
+      "per_rep": 8.758005681518138e-05,
+      "result": "17037967865917609651",
+      "faults": 0.005,
+      "system_share": 0.0007,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.098302,
+      "setup": 0.001555,
+      "per_rep": 2.7618417351847223e-05,
+      "result": "17037967865917609651",
+      "faults": 0.0,
+      "system_share": 0.0104,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.1711
+    },
+    "big-decimal": {
+     "module": "core/big",
+     "stated": "the decimal text of a 65,536-bit integer (about 19,700 digits)",
+     "reference": "GMP mpz_get_str base 10 into a buffer made once",
+     "reps": 380,
+     "landin": {
+      "seconds": 0.304128,
+      "setup": 0.001348,
+      "per_rep": 0.0007967897104926555,
+      "result": "8401486308927144293",
+      "faults": 0.087,
+      "system_share": 0.0011,
+      "calls": {
+       "mmap": 0.005,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.069506,
+      "setup": 0.001695,
+      "per_rep": 0.00017845096850865766,
+      "result": "8401486308927144293",
+      "faults": 0.047,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.465
+    }
+   }
+  },
+  "text": {
+   "fixture": "runtime/measure-library-text",
+   "reference": "text.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 672879,
+    "text": 544840
+   },
+   "operations": {
+    "text-find": {
+     "module": "core/text",
+     "stated": "count 'status=500' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "glibc memmem, in a loop",
+     "reps": 716,
+     "landin": {
+      "seconds": 0.282324,
+      "setup": 0.005134,
+      "per_rep": 0.0003871361969488246,
+      "result": "17718817331895764869",
+      "faults": 0.0,
+      "system_share": 0.0037,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.132826,
+      "setup": 0.007157,
+      "per_rep": 0.00017551497067519928,
+      "result": "17718817331895764869",
+      "faults": 0.0,
+      "system_share": 0.0076,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2057
+    },
+    "text-find-byte": {
+     "module": "core/text",
+     "stated": "count the lines of a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, a newline search at a time",
+     "reference": "glibc memchr, in a loop",
+     "reps": 2952,
+     "landin": {
+      "seconds": 0.303704,
+      "setup": 0.005039,
+      "per_rep": 0.00010117377032632157,
+      "result": "14983093739174172981",
+      "faults": -0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.263337,
+      "setup": 0.007581,
+      "per_rep": 8.663812940389733e-05,
+      "result": "14983093739174172981",
+      "faults": 0.0,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.1678
+    },
+    "text-split": {
+     "module": "core/text",
+     "stated": "split a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c at ' ', counting the parts and summing their lengths",
+     "reference": "none in libc (strtok skips empty parts): a memchr loop, as a C programmer writes it",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.316825,
+      "setup": 0.00502,
+      "per_rep": 0.002969574009434187,
+      "result": "14157960615987626250",
+      "faults": 0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.089018,
+      "setup": 0.007273,
+      "per_rep": 0.0007785228663124144,
+      "result": "14157960615987626250",
+      "faults": 0.0,
+      "system_share": 0.0103,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.8144
+    },
+    "text-replace": {
+     "module": "core/text",
+     "stated": "replace every 'status=' by 'code=' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "none in libc: a memmem and memcpy loop into a buffer made once",
+     "reps": 263,
+     "landin": {
+      "seconds": 0.307184,
+      "setup": 0.005336,
+      "per_rep": 0.001147708680614397,
+      "result": "4198079720561442966",
+      "faults": 0.954,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.004,
+       "munmap": 0.0,
+       "mremap": 0.03,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.088702,
+      "setup": 0.007719,
+      "per_rep": 0.00030792074520565824,
+      "result": "4198079720561442966",
+      "faults": -0.004,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.7273
+    },
+    "text-parse-i64": {
+     "module": "core/text",
+     "stated": "parse 100,000 decimal integers of every length, signed, one a line (magnitude splitmix64 >> (r & 63) >> 1, sign bit 6 of r; seed 0x1640)",
+     "reference": "glibc strtoll",
+     "reps": 117,
+     "landin": {
+      "seconds": 0.306677,
+      "setup": 0.006768,
+      "per_rep": 0.0025633301025726157,
+      "result": "6261781606557865325",
+      "faults": 0.009,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.20825,
+      "setup": 0.01084,
+      "per_rep": 0.0016872673163600424,
+      "result": "6261781606557865325",
+      "faults": -0.009,
+      "system_share": 0.0042,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.5192
+    },
+    "text-format-i64": {
+     "module": "core/text",
+     "stated": "write 100,000 integers, as text-parse-i64 draws them (seed 0x1641), each with a newline",
+     "reference": "glibc snprintf \"%lld\\n\"",
+     "reps": 85,
+     "landin": {
+      "seconds": 0.302006,
+      "setup": 0.00356,
+      "per_rep": 0.0035111385171630364,
+      "result": "3982427878807628384",
+      "faults": 3.576,
+      "system_share": 0.0027,
+      "calls": {
+       "mmap": 0.035,
+       "munmap": 0.0,
+       "mremap": 0.106,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.417306,
+      "setup": 0.006156,
+      "per_rep": 0.004837059646653121,
+      "result": "3982427878807628384",
+      "faults": -0.012,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.7259
+    },
+    "text-parse-f64": {
+     "module": "core/text",
+     "stated": "parse 100,000 f64 written to 17 significant digits, '1.2345678901234567e-5' ((splitmix64 >> 11) * 2^-53 * 2^k, k = (r & 0x3ff) % 61 - 30, sign bit 10 of r; seed 0xf64)",
+     "reference": "glibc strtod",
+     "reps": 44,
+     "landin": {
+      "seconds": 0.369712,
+      "setup": 0.063925,
+      "per_rep": 0.0069497161140051585,
+      "result": "11900289540282797069",
+      "faults": -0.023,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.389594,
+      "setup": 0.034626,
+      "per_rep": 0.00806746211376528,
+      "result": "11900289540282797069",
+      "faults": -0.023,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.8615
+    },
+    "text-format-f64": {
+     "module": "core/text",
+     "stated": "write 100,000 f64, as text-parse-f64 draws them, each with a newline",
+     "reference": "glibc snprintf \"%.17g\\n\"",
+     "reps": 23,
+     "landin": {
+      "seconds": 0.301023,
+      "setup": 0.003031,
+      "per_rep": 0.012956173392012715,
+      "result": "10410086246709154342",
+      "faults": 22.478,
+      "system_share": 0.0053,
+      "calls": {
+       "mmap": 0.087,
+       "munmap": 0.0,
+       "mremap": 0.391,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.533002,
+      "setup": 0.006828,
+      "per_rep": 0.022877141652355458,
+      "result": "16607434688341569258",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": null,
+     "ratio": 0.5663
+    },
+    "unicode-nfc": {
+     "module": "strings/unicode",
+     "stated": "NFC of 1 MiB of words of mixed scripts (ASCII, Latin precomposed and decomposed with marks out of canonical order, Greek, Cyrillic, Hangul, scalars with special case mappings), from seed 0xc0de",
+     "reference": "ICU 78 icu::Normalizer2::getNFCInstance()->normalizeUTF8",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.322084,
+      "setup": 0.011007,
+      "per_rep": 0.008641019999534668,
+      "result": "904973570010739797",
+      "faults": 0.028,
+      "system_share": 0.0032,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.144699,
+      "setup": 0.010801,
+      "per_rep": 0.003719379000055293,
+      "result": "904973570010739797",
+      "faults": 0.028,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.3232
+    },
+    "unicode-nfd": {
+     "module": "strings/unicode",
+     "stated": "NFD of the text unicode-nfc takes",
+     "reference": "ICU 78 icu::Normalizer2::getNFDInstance()->normalizeUTF8",
+     "reps": 33,
+     "landin": {
+      "seconds": 0.322569,
+      "setup": 0.011068,
+      "per_rep": 0.009439403151521798,
+      "result": "9788811396236274378",
+      "faults": -0.03,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.161873,
+      "setup": 0.011301,
+      "per_rep": 0.004562787152474012,
+      "result": "9788811396236274378",
+      "faults": 0.121,
+      "system_share": 0.0047,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.0688
+    },
+    "unicode-lower": {
+     "module": "strings/unicode",
+     "stated": "full lowercase of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8ToLower, root locale",
+     "reps": 33,
+     "landin": {
+      "seconds": 0.314304,
+      "setup": 0.010777,
+      "per_rep": 0.009197784757072275,
+      "result": "2022356375529659594",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.104038,
+      "setup": 0.009993,
+      "per_rep": 0.002849840514968629,
+      "result": "2022356375529659594",
+      "faults": 0.091,
+      "system_share": 0.0088,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.2275
+    },
+    "unicode-fold": {
+     "module": "strings/unicode",
+     "stated": "full case folding of the text unicode-nfc takes",
+     "reference": "ICU 78 ucasemap_utf8FoldCase, U_FOLD_CASE_DEFAULT",
+     "reps": 33,
+     "landin": {
+      "seconds": 0.319201,
+      "setup": 0.010601,
+      "per_rep": 0.009351525817306318,
+      "result": "17674765668913897896",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.109224,
+      "setup": 0.011022,
+      "per_rep": 0.0029758264550544095,
+      "result": "17674765668913897896",
+      "faults": 0.061,
+      "system_share": 0.016,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.1425
+    },
+    "unicode-graphemes": {
+     "module": "strings/unicode",
+     "stated": "count the extended grapheme clusters of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_CHARACTER over utext_openUTF8",
+     "reps": 19,
+     "landin": {
+      "seconds": 0.311695,
+      "setup": 0.008793,
+      "per_rep": 0.015942248368733807,
+      "result": "16804333169901439255",
+      "faults": 0.053,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.220729,
+      "setup": 0.008377,
+      "per_rep": 0.01117642094705891,
+      "result": "16804333169901439255",
+      "faults": 0.0,
+      "system_share": 0.0061,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.4264
+    },
+    "unicode-words": {
+     "module": "strings/unicode",
+     "stated": "count the UAX #29 word segments of the text unicode-nfc takes",
+     "reference": "ICU 78 ubrk UBRK_WORD, root locale, over utext_openUTF8",
+     "reps": 22,
+     "landin": {
+      "seconds": 0.318197,
+      "setup": 0.008973,
+      "per_rep": 0.014055652955324727,
+      "result": "2318700557652531285",
+      "faults": 0.0,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.222086,
+      "setup": 0.008227,
+      "per_rep": 0.009720864636950533,
+      "result": "2318700557652531285",
+      "faults": 0.273,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.4459
+    },
+    "encoding-utf16-from-utf8": {
+     "module": "strings/encoding",
+     "stated": "the text unicode-nfc takes in UTF-16, into a buffer made once",
+     "reference": "ICU 78 u_strFromUTF8",
+     "reps": 90,
+     "landin": {
+      "seconds": 0.315641,
+      "setup": 0.016743,
+      "per_rep": 0.0033210855000005623,
+      "result": "16500035252760918489",
+      "faults": 0.0,
+      "system_share": 0.0065,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.129667,
+      "setup": 0.010033,
+      "per_rep": 0.0013292600442784735,
+      "result": "16500035252760918489",
+      "faults": 0.0,
+      "system_share": 0.0062,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.4984
+    },
+    "encoding-utf16-to-utf8": {
+     "module": "strings/encoding",
+     "stated": "that UTF-16 back in UTF-8, into a buffer made once",
+     "reference": "ICU 78 u_strToUTF8",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.320669,
+      "setup": 0.0206,
+      "per_rep": 0.0028577962571511135,
+      "result": "16015983390637075914",
+      "faults": -0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.1388,
+      "setup": 0.010604,
+      "per_rep": 0.0012209088951792746,
+      "result": "16015983390637075914",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.3407
+    },
+    "encoding-decode-windows-1252": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of windows-1252 (printable ASCII and every byte from 0x80 it defines; seed 0x1252) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"windows-1252\" converter)",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.318748,
+      "setup": 0.008187,
+      "per_rep": 0.010709019965925735,
+      "result": "18096875952763459769",
+      "faults": -0.034,
+      "system_share": 0.0057,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.095911,
+      "setup": 0.010551,
+      "per_rep": 0.0029434367245593077,
+      "result": "18096875952763459769",
+      "faults": 0.034,
+      "system_share": 0.0115,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.6383
+    },
+    "encoding-decode-shift-jis": {
+     "module": "strings/encoding",
+     "stated": "decode 1 MiB of Shift_JIS (ASCII letters, hiragana, katakana, the first row of level-1 kanji; seed 0x5715) to UTF-8, as one piece",
+     "reference": "ICU 78 ucnv_toAlgorithmic(UCNV_UTF8, \"Shift_JIS\" converter)",
+     "reps": 27,
+     "landin": {
+      "seconds": 0.284224,
+      "setup": 0.008589,
+      "per_rep": 0.01020868507394981,
+      "result": "15764983602585572858",
+      "faults": 0.037,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.10908,
+      "setup": 0.01011,
+      "per_rep": 0.0036655702968817895,
+      "result": "15764983602585572858",
+      "faults": 0.0,
+      "system_share": 0.002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.785
+    },
+    "regex-compile": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "RE2 2025-11-05, the RE2 constructor",
+     "reps": 7421,
+     "landin": {
+      "seconds": 0.3028,
+      "setup": 0.0019,
+      "per_rep": 4.0547134485354266e-05,
+      "result": "2976998617771255590",
+      "faults": 0.019,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.001,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.065083,
+      "setup": 0.005101,
+      "per_rep": 8.082784265509431e-06,
+      "result": "2976998617771255590",
+      "faults": 0.001,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.0165
+    },
+    "regex-compile@pcre2": {
+     "module": "strings/regex",
+     "stated": "compile the four log patterns of regex-ip, regex-captures, regex-level and regex-replace",
+     "reference": "PCRE2 10.47 pcre2_compile (PCRE2_UTF) and pcre2_jit_compile",
+     "reps": 7421,
+     "landin": {
+      "seconds": 0.3028,
+      "setup": 0.0019,
+      "per_rep": 4.0547134485354266e-05,
+      "result": "2976998617771255590",
+      "faults": 0.019,
+      "system_share": 0.0001,
+      "calls": {
+       "mmap": 0.001,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.092491,
+      "setup": 0.00493,
+      "per_rep": 1.1799140817505453e-05,
+      "result": "2976998617771255590",
+      "faults": 0.002,
+      "system_share": 0.0052,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": -0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.4364
+    },
+    "regex-variants": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.319057,
+      "setup": 0.004821,
+      "per_rep": 0.022445453285139853,
+      "result": "11478677883784263269",
+      "faults": 7.143,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.179038,
+      "setup": 0.0068,
+      "per_rep": 0.012302744069269725,
+      "result": "11478677883784263269",
+      "faults": -0.071,
+      "system_share": 0.0044,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.071,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.8244
+    },
+    "regex-variants@pcre2": {
+     "module": "strings/regex",
+     "stated": "count the nine regex-redux variants, compiled before the reps, over 1 MiB of random DNA (acgt, 32 bases a draw; seed 0xd7a)",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, PCRE2_NO_UTF_CHECK after one check",
+     "reps": 14,
+     "landin": {
+      "seconds": 0.319057,
+      "setup": 0.004821,
+      "per_rep": 0.022445453285139853,
+      "result": "11478677883784263269",
+      "faults": 7.143,
+      "system_share": 0.0003,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.621388,
+      "setup": 0.008362,
+      "per_rep": 0.04378755914305137,
+      "result": "11478677883784263269",
+      "faults": -0.143,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.5126
+    },
+    "regex-ip": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 61,
+     "landin": {
+      "seconds": 0.310309,
+      "setup": 0.00578,
+      "per_rep": 0.0049922742621331916,
+      "result": "9907540034898024810",
+      "faults": 0.131,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.171712,
+      "setup": 0.007727,
+      "per_rep": 0.002688280164100016,
+      "result": "9907540034898024810",
+      "faults": -0.016,
+      "system_share": 0.002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.8571
+    },
+    "regex-ip@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 61,
+     "landin": {
+      "seconds": 0.310309,
+      "setup": 0.00578,
+      "per_rep": 0.0049922742621331916,
+      "result": "9907540034898024810",
+      "faults": 0.131,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.06557,
+      "setup": 0.00977,
+      "per_rep": 0.000914751295359103,
+      "result": "9907540034898024810",
+      "faults": -0.016,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.4575
+    },
+    "regex-captures": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "RE2 2025-11-05 RE2::Match with three submatches, in a loop",
+     "reps": 39,
+     "landin": {
+      "seconds": 0.315308,
+      "setup": 0.005583,
+      "per_rep": 0.007941667897961078,
+      "result": "13928799171285601333",
+      "faults": 0.154,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.167589,
+      "setup": 0.007537,
+      "per_rep": 0.004103892154466265,
+      "result": "13928799171285601333",
+      "faults": -0.026,
+      "system_share": 0.0044,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.9352
+    },
+    "regex-captures@pcre2": {
+     "module": "strings/regex",
+     "stated": "walk '([a-z]+)=([0-9]+)' over a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c, summing where group 1 begins and group 2 ends",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT, the ovector",
+     "reps": 39,
+     "landin": {
+      "seconds": 0.315308,
+      "setup": 0.005583,
+      "per_rep": 0.007941667897961078,
+      "result": "13928799171285601333",
+      "faults": 0.154,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.089207,
+      "setup": 0.009224,
+      "per_rep": 0.0020508496665383857,
+      "result": "13928799171285601333",
+      "faults": 0.026,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.8724
+    },
+    "regex-level": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::Match, in a loop",
+     "reps": 222,
+     "landin": {
+      "seconds": 0.311014,
+      "setup": 0.005664,
+      "per_rep": 0.0013754509911434053,
+      "result": "3096608997135246113",
+      "faults": 0.041,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.233711,
+      "setup": 0.007841,
+      "per_rep": 0.0010174326080805833,
+      "result": "3096608997135246113",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.3519
+    },
+    "regex-level@pcre2": {
+     "module": "strings/regex",
+     "stated": "count '(?i)\\[(error|warn)\\]' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_match with its JIT",
+     "reps": 222,
+     "landin": {
+      "seconds": 0.311014,
+      "setup": 0.005664,
+      "per_rep": 0.0013754509911434053,
+      "result": "3096608997135246113",
+      "faults": 0.041,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.070437,
+      "setup": 0.009352,
+      "per_rep": 0.0002751556261304162,
+      "result": "3096608997135246113",
+      "faults": 0.005,
+      "system_share": 0.0162,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.9988
+    },
+    "regex-replace": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "RE2 2025-11-05 RE2::GlobalReplace on a copy of the log",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.327187,
+      "setup": 0.005381,
+      "per_rep": 0.020112911250180332,
+      "result": "3362389979659159269",
+      "faults": 13.812,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.062,
+       "munmap": 0.0,
+       "mremap": 0.5,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.172585,
+      "setup": 0.007954,
+      "per_rep": 0.010289438123436412,
+      "result": "3362389979659159269",
+      "faults": 814.375,
+      "system_share": 0.0972,
+      "calls": {
+       "mmap": 0.188,
+       "munmap": 0.188,
+       "mremap": 0.0,
+       "brk": 6.75
+      }
+     },
+     "agree": true,
+     "ratio": 1.9547
+    },
+    "regex-replace@pcre2": {
+     "module": "strings/regex",
+     "stated": "replace every '[0-9]+' by '#' in a server log of 1 MiB (1,048,576 bytes, then to the end of the line): lines 'A.B.C.D - userU [LEVEL] METHOD /W/W status=S bytes=N msg: W W', two draws a line from seed 0x10c",
+     "reference": "PCRE2 10.47 pcre2_substitute, PCRE2_SUBSTITUTE_GLOBAL, into a buffer made once",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.327187,
+      "setup": 0.005381,
+      "per_rep": 0.020112911250180332,
+      "result": "3362389979659159269",
+      "faults": 13.812,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.062,
+       "munmap": 0.0,
+       "mremap": 0.5,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.084932,
+      "setup": 0.009318,
+      "per_rep": 0.004725911125206039,
+      "result": "3362389979659159269",
+      "faults": -0.062,
+      "system_share": 0.014,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.2559
+    },
+    "locale-integer-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 integers, drawn as text-parse-i64 draws them (seed 0x10ca1e), in German, each with a newline",
+     "reference": "ICU 78 unum_formatInt64, UNUM_DECIMAL, \"de\"",
+     "reps": 39,
+     "landin": {
+      "seconds": 0.302653,
+      "setup": 0.002104,
+      "per_rep": 0.007706382127556329,
+      "result": "7909610191582500531",
+      "faults": 2.641,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.077,
+       "munmap": 0.0,
+       "mremap": 0.179,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.120334,
+      "setup": 0.00532,
+      "per_rep": 0.0029490730771496412,
+      "result": "7909610191582500531",
+      "faults": 0.0,
+      "system_share": 0.007,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.6132
+    },
+    "locale-decimal-de": {
+     "module": "strings/locale",
+     "stated": "write 20,000 f64, drawn as text-parse-f64 draws them (seed 0x10ca1e), in German to three places, each with a newline",
+     "reference": "ICU 78 unum_formatDouble, UNUM_DECIMAL, \"de\", minimum and maximum fraction digits 3",
+     "reps": 34,
+     "landin": {
+      "seconds": 0.31291,
+      "setup": 0.002481,
+      "per_rep": 0.009130244823823245,
+      "result": "5156514390438199581",
+      "faults": 2.324,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.088,
+       "munmap": 0.0,
+       "mremap": 0.176,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.140452,
+      "setup": 0.005159,
+      "per_rep": 0.003979214764138519,
+      "result": "5156514390438199581",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.2945
+    }
+   }
+  }
+ }
+}

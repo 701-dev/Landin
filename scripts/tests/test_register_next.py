@@ -234,6 +234,31 @@ class RowsInWorktrees(unittest.TestCase):
         self.assertEqual(register_next.allocate(self.root, 1),
                          [ROW % 90042])
 
+    def test_allocating_and_claiming_wait_for_the_identity_lock(self):
+        """V6-09: two worktrees filing at once take turns, so the second
+        allocates past the first's claim; a leftover temporary file of
+        another writer is never this one's (V6-13)."""
+        claims = register_next.claims_path(self.root, "SR")
+        claims.parent.mkdir(parents=True, exist_ok=True)
+        claims.with_suffix(".tmp").mkdir()
+        command = [sys.executable, str(Path(register_next.__file__)), "--file",
+                   "--root", str(self.other)]
+        with register_next.identities_locked(self.root):
+            waiting = subprocess.Popen(command, env=environment(),
+                                       stdout=subprocess.PIPE, text=True)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                waiting.wait(timeout=1.5)
+            #  The holder files its row meanwhile.
+            identities = register_next.given(type("Arguments", (), {
+                "root": self.root, "count": 1, "question": False,
+                "decision": False, "file": True})())
+        out, _ = waiting.communicate(timeout=60)
+        self.assertEqual(waiting.returncode, 0)
+        self.assertEqual(identities, [ROW % 90041])
+        self.assertIn(ROW % 90042, out)
+        self.assertEqual(sorted(register_next.claims(self.root, kind="SR")),
+                         [90041, 90042])
+
     def test_a_stream_branch_takes_its_items_block(self):
         class Items:
             @staticmethod

@@ -98,7 +98,7 @@ agent's process and every background command, watch and subagent in it,
 without a word. Start a command that can take over ten minutes, a suite or
 a gate watch, in that environment with `scripts/run_logged.py --detach
 --limit SECONDS`, which outlives it, and do independent work meanwhile. Wait with `python3 scripts/run_logged.py --wait DIR`:
-in Claude Code in the background, for its completion notification; in
+in Claude Code in the background, with `item.py run`'s `--timeout`; in
 Antigravity (`agy`) via `run_command` backgrounding; in
 Codex resumed with the native process continuation tool, keeping the turn
 open while the result is needed; otherwise with a wait shorter than the

@@ -208,7 +208,8 @@ package Landin.Platform.Native is
      (Host   : in out Native_Debugger_Session;
       Client : in out Channel'Class;
       Limit  : Duration;
-      Ready  : out Ready_Streams);
+      Ready  : out Ready_Streams;
+      Watch_Editor : Boolean := True);
 
    overriding procedure Read
      (Host : in out Native_Debugger_Session;

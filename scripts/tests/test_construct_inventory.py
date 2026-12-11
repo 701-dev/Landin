@@ -360,7 +360,10 @@ class Inventory(unittest.TestCase):
                                         lambda: altered), \
                 unittest.mock.patch.object(CHECK.json, "load",
                                            return_value=corpus):
-            messages = [m for _, _, m in CHECK.rv32_target_problems()]
+            #  Only the three altered fixtures: a real one naming rv32 has
+            #  its corpus row, which the empty corpus above hides.
+            messages = [m for _, _, m in CHECK.rv32_target_problems()
+                        if m.split()[0] in (name, hosted, own)]
         self.assertEqual(len(messages), 3, messages)
         self.assertTrue(any(message.startswith(
             "runtime/add-exits-with-its-sum names rv32, and only the firmware"

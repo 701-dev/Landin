@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: a guard on a slice's length stored in a slot proves the range check of the same length read again on its false edge, as core/mem's get guards its read, and each read sits at the edge the guard allows: the last element read, one past it failing the guard, and an empty slice (D5920)
+program: main.ldn
+status: 42
+constructs: 0570, 0940, 1030
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, windows-x86-64, windows-arm64
