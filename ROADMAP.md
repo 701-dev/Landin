@@ -3864,7 +3864,7 @@ sets its job count.
 
 ### R16.83 — Loads no store reaches leave the loop
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Takes the part of `SR-2543` left after R16.65: loads that no store in the
@@ -3883,6 +3883,29 @@ R22.104). Size M.
 
 Exit evidence: fasta's x86-64 and arm64 instructions and
 `library-linalg`'s against the base; no other combination over its own.
+
+Done: a field read of a slot nothing names but its whole and field
+accesses, which the loop does not write, is a loop invariant, a place
+address only read through leaving it one, and equal field reads share a
+slot (D6081); in a loop without a call, a slot the loop stores once with
+a load of what it does not write, read only in the loop after that
+store, is stored before the loop instead, which takes an inlined copy's
+parameter homes (D6080); and a preheader laid out past a call after the
+block that jumps to it follows that block (D6082), which put fasta's
+line bound and divisor 139968.0 in registers. Counted under QEMU at
+`speed`, base 3293b631c, each output the same: fasta 250,000 182.43 M to
+168.46 M instructions on x86-64 (-7.7%) and 191.62 M to 181.62 M on
+arm64 (-5.2%); `library-linalg`'s workload 8.05 M to 7.79 M on arm64
+(-3.2%) and 9.80 M to 9.75 M on x86-64 (-0.5%); its `all 1` run
+2,602.9 M to 2,561.9 M on arm64 (-1.6%). The sparse product by a vector
+fell only 1.5% on arm64 and 0.3% on x86-64, not the planned 15.3%:
+x86-64's budget of four integer slots keeps `a`'s fields in the inner
+loop, and eight slots measured worse; `SR-2543` keeps it. Of the 153
+hosted counts (17 workloads, x86-64 v1 and v3 and arm64, three
+specializations), library-methods falls 1.5% to 1.8% on arm64 and every
+other count but library-data's on x86-64-v1 moves by at most 0.01%;
+library-data x86-64-v1 rises 0.04% to 0.15%. Instruction counts were
+taken on a shared machine and are exact; no time was measured.
 
 ### R16.84 — arm64's compares, branches and moves
 
