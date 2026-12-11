@@ -9,7 +9,10 @@
 --  hundred for the orbit, as are its dense output's states at t = 1, 2.5
 --  and 7 for the first two problems, and its steps, rejected steps and
 --  evaluations are those recorded in compiler/tests/ode/README.md, the
---  same on every target.
+--  same on every target.  y' = 1 from 0 to 2 under a zero absolute
+--  tolerance, whose first component is 0 with a slope of 1, finishes
+--  with y = 2 by each method, where a review of 2026-12-10 found the
+--  starting step 0 and the run stopped.
 --  The program exits 42 when every check holds and otherwise with the
 --  number of the first that did not, from 1.
 import core/math
@@ -23,6 +26,8 @@ system: (item: type is math.floating, which: usize, t: item, y: []item, slope: [
         slope[1] = -y[0]
     elsif which == 1 then
         slope[0] = item(-2) * t * y[0] * y[0]
+    elsif which == 4 then
+        slope[0] = item(1)
     else
         radius := math.sqrt(y[0] * y[0] + y[1] * y[1])
         cube := radius * radius * radius
@@ -154,6 +159,29 @@ spent_narrow: [72]usize = [
     24, 0, 146, 20, 2, 134, 19, 5, 146, 24, 0, 146,
     19, 1, 217, 24, 1, 248, 35, 1, 463, 20, 0, 221]
 
+--  y' = 1 from y(0) = 0 to t = 2 under `relative` alone, by each method:
+--  whether each finishes there with y = 2 within a hundred times it.
+from_zero: (item: type is math.floating,
+            f: (by: usize, t: item, y: []item, slope: []mut item) -> none, relative: item)
+           -> (yes: bool) =
+    yes = false
+    methods: [3]ode.method = [ode.bogacki_shampine, ode.dormand_prince, ode.rodas]
+    mut scratch: [96]item = zeroed
+    mut pivots: [4]usize = zeroed
+    mut states: [1]item = zeroed
+    times: [1]item = [item(0)]
+    settings := ode.tolerances(relative, item(0))
+    for kind in methods do
+        mut y: [1]item = [item(0)]
+        result := ode.solve(kind, f, 4, item(0), item(2), y[0..<1], settings, times[0..<0],
+                            states[0..<0], scratch[0..<ode.stepper_scratch(kind, 1)],
+                            pivots[0..<ode.stepper_pivots(kind, 1)])
+        return when result.ending <> ode.finished or result.reached <> item(2)
+          or not (math.abs(y[0] - item(2)) <= item(200) * relative)
+    end for
+    yes = true
+end from_zero
+
 run: (counts_wide: []mut usize, counts_narrow: []mut usize, worst: []mut f64) -> (failed: u8) =
     failed = exercise(f: wide, relative: f64(1.0e-6), counts: counts_wide, worst: worst, at: 0)
     if failed == 0 then
@@ -183,6 +211,13 @@ run: (counts_wide: []mut usize, counts_narrow: []mut usize, worst: []mut f64) ->
             return
         end if
     end for
+    if not from_zero(f: wide, relative: f64(1.0e-8)) then
+        failed = 23
+        return
+    end if
+    if not from_zero(f: narrow, relative: f32(1.0e-4)) then
+        failed = 24
+    end if
 end run
 
 public main: () -> (code: i32) =

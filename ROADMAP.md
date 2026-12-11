@@ -4017,6 +4017,41 @@ rented CCX33 against the base, and regex-redux's; the x86-64 size
 baselines re-recorded with the growth stated; no other combination over
 its own.
 
+### R16.91 — A routine weighed on its body after simplification
+
+Status: planned
+Depends on: R16.10
+
+Takes `SR-3301`'s weighing. At `speed` the inliner weighs a routine again
+in each round on its current body (`Landin.IR.Inlining`, D4540), before
+simplification has removed a generic's branch for the width it is not
+instantiated at or folded a bit read's pointer chain into one move (D5141),
+so whether a call is copied depends on the round that reaches it. Measured
+on main `97816f0de` at `x86-64-v3` and `-v1` in `measure-library-numbers`:
+`numeric/complex`'s `outside` weighs 40 where its compiled body is 16
+instructions, `all_ordinary`, which calls it four times, is copied into
+`multiply` at 59, and `multiply`, kept at 48 in `multiply_f64` for its
+array-element argument, is weighed past the bound of 64 in `run`, the
+round after `multiply_f64` was copied there; `complex-multiply-f64` retires
+163 instructions a product at `-v3` and 275 at `-v1`, against C's 20.
+R22.100 copied `multiply` there by a sound rule for reading such an
+argument in place, and its `all_ordinary` was then refused at 65. Keeping
+a routine that was within the bound as written eligible in later rounds
+took `-v3`'s product from 178.8 to 154.8 instructions, 13.4% fewer, but
+made its divide and both operations at `-v1` larger, since the dead
+branches still counted against the caller's budget (branch
+`r22-100-complex-inline-wip`, not merged). The item weighs each callee on its body after simplification, or
+orders the rounds so a callee's own copies are made before its callers
+copy it, and states which it took and why. `SR-3301`'s array-element
+carrier waits for it. Taken after R16.78, which changes the simplification
+after inlining. Size M.
+
+Exit evidence: the build report weighing `outside`, `all_ordinary` and
+`multiply` alike in every round; `measure-library-numbers`' complex
+operations and every library workload's instructions on x86-64 and arm64
+against the base; `scaling.sh` and the size baselines with any growth
+stated; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -8993,7 +9028,7 @@ runs.
 
 ### R22.81 — What the review of 2026-12-10 found in the backends and the checker
 
-Status: planned
+Status: complete
 Depends on: none
 
 A defect review of `main` from `715a45e19` to `53d2bb281`, made on
@@ -9044,9 +9079,33 @@ case or a script test that fails on `53d2bb281` and passes after its fix,
 or by a run showing it is none, and its row in the input brought up to
 date; the complete gate and boards of the batch that lands it.
 
+Done: the four defects are fixed at their roots, each pinned by a case
+that fails with the starting compiler and passes after, and their rows in
+the review input say so. V1-04 was a defect after all: Microsoft's
+`cl.exe` 19.44 and 19.50 split a two-eightbyte composite that reaches x7
+in a variadic call between x7 and the stack, Clang's releases 19 to 23
+do not and its development branch does, so refine follows `cl.exe`
+(D5700), pinned by `backend plans/a Windows arm64 variadic composite
+splits` and `abi/windows-arm64-variadic-split`, whose callees are assembly
+and which failed at all four profiles on a Windows arm64 machine with the
+starting compiler and passed after. Every Windows arm64 teardown is an
+epilogue scope (V1-08, D5701); an x86-64 return to code refine did not
+write clears the upper halves before its restores and teardown rather
+than between `popq %rbp` and `ret` (V1-07, D5702); a CodeView field list
+past 0xFF00 bytes continues by LF_INDEX and a member count past 65,535
+saturates (V1-05, D5703). Looked for beside the instances: every arm64
+`ret` the Windows backend writes now ends an epilogue scope, x86-64 has
+no other epilogue, and the union and enumeration field lists take the
+same continuation as the structure's. A finding met on the way and fixed
+here: a focused `dev-test.sh` run of an ABI fixture for a Windows or
+FreeBSD target named its lane without `--kind=abi`, or with
+`--kind=runtime`, which then refused the fixture as an unknown case; the
+note now names the kind for the fixture's class, and the Windows lane's
+refusal says an ABI fixture needs `--kind=abi`.
+
 ### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
 
-Status: planned
+Status: complete
 Depends on: none
 
 The review R22.81 describes found most of its driver defects in the
@@ -9104,10 +9163,47 @@ debugger each needs. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes.
+Done: every defect the item takes is fixed, each row of
+`roadmap/inputs/review-2026-12-10.md` saying how and what pins it. In
+`refine dap` (D5721): GDB runs `mi-async on`, so `pause` and `disconnect`
+are answered while the program runs (V3-05); a wait for the debugger's
+answer watches the debugger alone, and an lldb-dap frame begun is read
+within the answer's limit (V3-02, V3-10); a debugger that ends or falls
+silent has the request that met it answered, is ended, and the editor is
+sent `terminated`, the session going on to `disconnect` or launch again,
+and anything else ends the adapter with status 1 after the same (V3-03);
+a launch that fails once its debugger started, over GDB or lldb-dap,
+ends it (V3-15); `scopes` refuses a frame id before taking it apart
+(V3-04), and no frame at level 100,000 or deeper is listed (V3-22); the
+library's path is one quoted word of `set substitute-path` (V3-07); a
+relative `cwd` is made absolute once (V3-11); the editor's answer to an
+lldb-dap request goes back under lldb-dap's number (V3-14); and
+a Windows adapter that cannot start, or ends at once, fails `launch`
+within a second, saying so in words where it was error 111 after 20
+seconds, run on Windows 11 from WSL (V3-21). In the driver: a directive in a `/* */` comment is
+still found (D5720, V3-08); an import of a removed module that ends the
+file is refused, not read past (V3-09); `refine version` runs only the
+shipped commands (V3-12); `refine` at the prefix `/` finds them in
+`/libexec/landin` (V3-13); a contributed command is the program named
+exactly `refine-NAME` (V3-16); `--describe` runs without the caller's
+`LANDIN_REFINE` (V3-17); every tool and debugger lookup takes an empty
+`PATH` element, or an unset `PATH`, for no directory, and the scan passes
+an entry it cannot read (D5722, V3-18, V3-19); and every descriptor the
+compiler's C duplicates is close-on-exec, `check.py`'s
+`check_descriptors_close_on_exec` naming a bare `dup` (V3-20). L0010's
+suggestion for names before a call's `:=` writes each after the result it
+binds, `(RESULT: low, RESULT: high) := ...`, the form L0308 accepts.
+Pinned by the dap suite's five new cases, `compiler/tests/dap/session.py`'s
+faults over real GDB with `spin.ldn`, the commands suite's `the
+dispatcher`, the driver case `assembly directives cannot hide`,
+`negative/library-removed-import-ends-the-file`, four
+`scripts/tests/test_cli_native.py` cases and the control
+`DescriptorsCloseOnExec`; the faults, the native cases and the control
+fail on the base and pass after.
 
 ### R22.83 — What the review of 2026-12-10 found in the numerical libraries
 
-Status: planned
+Status: complete
 Depends on: none
 
 The review R22.81 describes read `numeric/*` and `core/big` closely.
@@ -9148,9 +9244,42 @@ that no phase gate waits for it; it depends on no other item.
 Exit evidence: as R22.81's, for the defects this item takes, with each
 module's firmware images within their limits.
 
+Done: every finding of the review's numerical part this item took is
+fixed, each with a check that the base's library fails, and the routines
+beside each were read for the same fault. Nelder–Mead's centroid in one
+variable is the best point (`optimize-edges`); the Krylov solvers scale
+the system by a power of 2, bit for bit where `b` is near 1, and
+BiCGSTAB stops at a breakdown on a fresh shadow (D5740,
+`sparse-matrices`); `complex.pow` takes pi as a pair, turns by a large
+low part exactly, and `exp_times` gives a zero, infinite or NaN factor as
+itself (D5741, MPC's values for the review's inputs in `complex-pow`).
+The continuous families keep z, deviation·z, −z²/2, the uniform's width
+and Weibull's (x/lambda)^k from turning NaN where an intermediate leaves the
+range (`distribution-continuous-symmetric` and `-exponential`, mpmath's
+values); the Poisson and binomial deviance takes log x − log m where x /
+m leaves it, and the quantile search reaches the count below `no_count`
+(D5744, `distribution-discrete`); the multivariate normal sums half of
+each z², solves a row whose x − mean overflows at half scale and gives minus infinity
+once z leaves the width (`distribution-multivariate`); and Student's t
+draw takes its chi-squared draw's logarithm where it underflows (D5746,
+`distribution-draws-continuous`). A naive Bayes class of prior 0 is minus infinity
+without smoothing too (D5742, `learn-bayes`); an adaptive integration's
+first step measures a component with no scale at its trial point (D5745,
+`ode-adaptive`), and the fixed-step and symplectic methods form a step's
+end from halves where span·(step + 1) overflows (`ode-fixed`);
+`big.root` takes a degree of at least the magnitude's bits as root 1, so
+32 bits no longer trap (`big-integer-roots`); `fractional.shift` negates
+its power as an i64 (`fractional-arithmetic`); and `coefficient_test`,
+`simple_regression` of two equal xs and `moments_of`'s mean of finite
+values whose sum overflows now do what their doc comments say (D5743,
+`statistics-regression`, `statistics-moments`). The review input's rows
+say so. R22.103's text records D5741's rule for its `complex.exp`
+rewrite. The friction of a float literal deciding a generic routine's
+width as `f32` is merged into `SR-1979`.
+
 ### R22.84 — What the review of 2026-12-10 found in the library
 
-Status: planned
+Status: complete
 Depends on: none
 
 The rest of the library's defects from the review R22.81 describes,
@@ -9204,6 +9333,49 @@ separator among them, is settled by a run there first. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes.
+
+Done: each of the 26 defects of the input this item took is fixed at its
+cause, and each row says how and what pins it. In the Windows host: a
+child's exit code is its bits as an `i32`, so a crashed child is
+`exited` with a negative code, and a command line is limited by the
+units it takes quoted rather than by twice its bytes
+(`runtime/windows-spawn-edges`); WTF-8 refuses a surrogate pair written
+as two three-byte forms, a socket record is read only as far as its
+length, a zone of all sixteen bytes is refused rather than handed on
+unterminated, and a socket's longest limit no longer overflows
+(`runtime/windows-names-wide-and-records`); every datagram socket is
+opened with Windows' report of an ICMP error to its next receive off
+(`runtime/network-datagram-after-unreachable`); a handle another loop's
+completion port has is refused rather than waited on for ever, the
+process recording which port each handle is on (D5764,
+`runtime/windows-events-handle-of-another-loop`); a reparse point is a
+link only when its tag says so, `read_at` and `write_at` hold one lock
+while they move the position (D5762), the events child wait asks the
+child again when a job message does not come, a call whose handle the
+provider closed does not ask its result through it, and
+`close_directory` keeps the code of the call that failed. Everywhere: a
+host name holding a NUL is `unknown_name` (`runtime/network-resolver`),
+`{:#0Nb}` and `{:#0No}` put their zeros after the prefix
+(`runtime/core-text-format-spec`), a braced word boundary needs the
+Unicode tables (`runtime/regex-api`), `core/args` refuses an option and
+a positional of one name and an unreadable default whether it is given
+or not and reads a short option as a scalar (`runtime/args-refusals`),
+and `args.chosen` takes the largest depth (`runtime/args-commands`); a
+name server's zone by number matches its answers' zone by name (D5760),
+a UDP question passes over eight strays at most (D5761,
+`runtime/network-fake-names`), a hosts line past 2,048 bytes is not read
+again from its middle, a static resolver without random bytes fails
+rather than ask with a constant, Darwin's and FreeBSD's `accept` waits
+for the rest of its limit when the connection it polled is gone, and a
+multicast interface of the socket's other family is the system's choice
+when unspecified and refused otherwise on every system (D5763,
+`runtime/network-multicast`). Each pinning fixture fails with the
+library of the item's base and passes with its own, on Linux or on a
+Windows 11 x86-64 machine; the defects a fixture cannot make happen, a
+race or a message Windows drops, are fixed as read and say so in their
+rows. Not run: the Darwin, FreeBSD, Windows arm64 and firmware lanes
+beyond `firmware_limits.py`, and `scaling.sh`, which the batch's gate
+runs.
 
 ### R22.85 — What the review of 2026-12-10 found in the project's tools
 
@@ -10417,6 +10589,9 @@ result's bits:
   `exp_times`' edge and scaling each part as that routine does: 25.7% and
   27.0% fewer instructions. One reduction for sine and cosine together
   would need a public `math.sin_cos`, a new form not proposed here.
+  R22.83 made `exp_times` give a zero, infinite or NaN factor as its own
+  result (D5741), so that `pow`'s 2^2000 is not infinity times 0; the rewrite keeps
+  that rule.
 - **`complex.multiply` and `complex.divide` on firmware without the fused
   instruction at their width**, past the 32 KiB reference (the `SR-2756`
   `f32` clause, in part). There `math.fma` at `f32` computes in double

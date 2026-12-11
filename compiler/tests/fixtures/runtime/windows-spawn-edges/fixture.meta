@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: on Windows a child that ends with a code of 2^31 or more, as a crashed child's NTSTATUS is, exited with the negative i32 of the same bits rather than a trap in the parent, and a command line of 20,000 plain bytes reaches the child whole, where only half of Windows' 32,767 units were taken, while one past them is refused io_failed
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0940, 1030, 1660
+targets: windows-x86-64, windows-arm64

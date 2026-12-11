@@ -15,6 +15,7 @@ import core/fibre
 import core/io
 import core/mem
 import core/text
+import core/time
 import hosted/system
 import platform/windows
 
@@ -202,6 +203,10 @@ fixed if compiler.os == windows then
         job = made
     end job_of
 
+    --  How long a wait for a child's job message lasts before the child is
+    --  asked again.
+    message_milliseconds: u64 = 100
+
     --  Close the child's handle, whatever the close says.
     let_go: (child: windows.handle) -> none =
         _ = windows.close_handle(child)
@@ -217,6 +222,9 @@ fixed if compiler.os == windows then
     --  ended before it was put in the job sends no message, so the child is
     --  asked after it is put there; a message about an earlier child whose
     --  ID it has now is not taken for its own end, since it is asked again.
+    --  Windows does not promise to deliver a job's messages, so each wait
+    --  for one is limited and the child asked again when it passes, rather
+    --  than wait for ever for a message that never came (V5-23).
     child_ended: (self: host, child: windows.handle) -> none ! io.io_failed =
         return when over_now(child)
         job: windows.handle = job_of(self.state)
@@ -231,7 +239,8 @@ fixed if compiler.os == windows then
         end if
         identity: i32 = i32(windows.process_id_of(child))
         while not over_now(child) do
-            mut entry: waiting = on_deadline(0)
+            mut entry: waiting = on_deadline(
+                deadline_after(time.milliseconds(message_milliseconds)))
             entry.child = identity
             parked(self, addr entry)
         end while

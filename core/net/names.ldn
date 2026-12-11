@@ -200,14 +200,18 @@ public name_service_of: (settings: []u8) -> (service: name_service) =
 end name_service_of
 
 --- Whether `name` can be a host's name in DNS: 1 to 253 bytes, a dot
---- ending it aside, of labels of 1 to 63 bytes separated by dots.
+--- ending it aside, of labels of 1 to 63 bytes separated by dots, with no
+--- NUL, which would end the name where a system's resolver reads it, so
+--- that `localhost<NUL>.invalid` would be asked as `localhost` (V5-04).
 public is_host_name: (name: []u8) -> (yes: bool) =
     bare: []u8 = undotted(name)
     yes = lenof bare > 0 and lenof bare <= 253
     return when not yes
     mut label: usize = 0
     for index in usize(0)..<lenof bare do
-        if bare[index] == u8('.') then
+        if bare[index] == 0 then
+            yes = false
+        elsif bare[index] == u8('.') then
             if label == 0 then yes = false end if
             label = 0
         else
@@ -377,6 +381,37 @@ asked_over_udp: (provider: type is network, host: provider, server: address,
     provider.close(host, socket) else none
 end asked_over_udp
 
+--  How many datagrams from elsewhere, or answering another question, one
+--  UDP question passes over before it gives up as unanswered: each
+--  receive waits the service's limit afresh, so without a bound a host
+--  sending strays faster than that would hold the question for ever
+--  (V5-12, D5761).
+strays_passed: usize = 8
+
+--  Whether a zone is spelled as an interface's number, in decimal.
+numbered_zone: (at: address) -> (yes: bool) =
+    length: usize = zone_length(at)
+    yes = length > 0
+    for byte in at.zone[0..<length] do
+        if byte < u8('0') or byte > u8('9') then yes = false end if
+    end for
+end numbered_zone
+
+--  Whether a datagram from `sender` came from `server`.  The system names
+--  a received address's zone by its interface, so a server given a zone
+--  by number has its answers come from the same address with the
+--  interface's name: a zone by number and one by name are taken as one,
+--  since only the system can tell them apart (V5-11, D5760).
+from_server: (sender: address, server: address) -> (yes: bool) =
+    yes = same_address(sender, server)
+    return when yes or numbered_zone(sender) == numbered_zone(server)
+    yes = sender.family == server.family and sender.port == server.port
+          and zone_length(sender) > 0 and zone_length(server) > 0
+    for index in usize(0)..<16 do
+        if sender.octets[index] <> server.octets[index] then yes = false end if
+    end for
+end from_server
+
 udp_exchange: (provider: type is network, host: provider, socket: io.file,
                server: address, query: []u8, id: u16, limit: time.duration,
                answer: []mut u8)
@@ -386,14 +421,16 @@ udp_exchange: (provider: type is network, host: provider, socket: io.file,
         fail timed_out when problem == timed_out
         fail io.io_failed
     end
-    loop do
+    for passed in usize(0)..<strays_passed + 1 do
+        _ = passed
         got: datagram = try provider.receive_from(host, socket, answer)
-        if same_address(got.sender, server) and got.count >= 2
+        if from_server(got.sender, server) and got.count >= 2
           and word16(answer, 0) == id then
             length = got.count
             return
         end if
-    end loop
+    end for
+    fail timed_out
 end udp_exchange
 
 --  Receive exactly `into`'s length over a connection, or what came before
@@ -520,7 +557,9 @@ end records_of
 --- for each answer over UDP, and over TCP when the answer comes back
 --- truncated; the first answer decides.  The questions are numbered `id`
 --- and `id ^ 1`, which a caller draws from its entropy, and an answer
---- from another address or to another question is passed over.  A name
+--- from another address or to another question is passed over, eight of
+--- them at most before that attempt counts as unanswered.  A server's
+--- zone given by number matches its answers' zone given by name.  A name
 --- `is_host_name` refuses, or one a server says does not exist or which
 --- has no address of either family, is `unknown_name`; servers that never
 --- answer are `timed_out`, and ones that answered only with a failure, or

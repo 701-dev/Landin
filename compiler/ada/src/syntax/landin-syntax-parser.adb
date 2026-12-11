@@ -8008,7 +8008,8 @@ package body Landin.Syntax.Parser is
                      List  : Unbounded.Unbounded_String :=
                        Unbounded.To_Unbounded_String
                          (if Named = Landin.Source.Names.No_Name then ""
-                          else Landin.Source.Names.Spelling (Names, Named));
+                          else "RESULT: "
+                               & Landin.Source.Names.Spelling (Names, Named));
                      Calls : Boolean := False;
                   begin
                      if Kind_At (Step) = Tok.Kw_Try then
@@ -8030,17 +8031,22 @@ package body Landin.Syntax.Parser is
                         while Step < Bound loop
                            Unbounded.Append
                              (List,
-                              ", " & Landin.Source.Names.Spelling
+                              ", RESULT: " & Landin.Source.Names.Spelling
                                 (Names,
                                  Named_Ahead (Tok.Token_Index (Step))));
                            Step := Step + 2;
                         end loop;
+                        --  Results bind by their own names, so each of
+                        --  these is written after the result it binds:
+                        --  `(low, high)` alone would name the results,
+                        --  and L0308 refuses names the call has not.
                         Refuse_Shared_Names
                           (At_Name,
                            "an inferred binding names one binding; a"
-                           & " call's results are bound by the names in"
-                           & " parentheses, `("
-                           & Unbounded.To_String (List) & ") := ...`");
+                           & " call's results are bound by their own names"
+                           & " in parentheses, each RESULT the name of one,"
+                           & " `(" & Unbounded.To_String (List)
+                           & ") := ...`");
                      else
                         Refuse_Shared_Names
                           (At_Name,

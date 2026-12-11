@@ -1,0 +1,10 @@
+class: abi
+profiles: standard
+summary: D5700: a two-eightbyte composite that reaches x7 in a Windows arm64 variadic call is split between x7 and the stack, as Microsoft's cl.exe splits it
+program: program.ldn
+c-sources: peer.c
+c-args: -O2
+run_expect: expected.txt
+status: 42
+constructs: 1570, 1580, 1600
+targets: windows-arm64

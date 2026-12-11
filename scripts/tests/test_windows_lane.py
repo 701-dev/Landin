@@ -349,5 +349,20 @@ class MicrosoftTools(unittest.TestCase):
                 link(tmp, log(ours, '10.0.22621.0'))
 
 
+class Selection(unittest.TestCase):
+    def test_an_abi_case_asked_of_the_runtime_kind_is_told_its_kind(self):
+        #  The runtime kind's refusal of an ABI fixture's name says which
+        #  kind holds it, as dev-test.sh's lane note now does.
+        with patch.object(LANE, 'TARGET', 'windows-arm64'), \
+                patch.object(LANE, 'KIND', 'runtime'):
+            with self.assertRaisesRegex(LANE.Refused, 'needs --kind=abi'):
+                LANE.select(['windows-variadic-floats'])
+        with patch.object(LANE, 'TARGET', 'windows-arm64'), \
+                patch.object(LANE, 'KIND', 'abi'):
+            self.assertEqual([base.name for base, _ in
+                              LANE.select(['windows-variadic-floats'])],
+                             ['windows-variadic-floats'])
+
+
 if __name__ == '__main__':
     unittest.main()
