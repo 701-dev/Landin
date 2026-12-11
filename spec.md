@@ -26864,6 +26864,60 @@ calls `__muldf3`, `__adddf3`, `__ltdf2` and the width conversions and no
 `__fix` helper, `driver/rv32 checks assembly text`, which refuses a
 `link(symbol: "__adddf3")`, and the corpus on the RV32 lanes.
 
+### D5900 — Soft float's subtraction, product and 64-bit conversion to f32 are the firmware runtime's own at armv6-m and RV32
+
+**The tour said** that f32 and f64 are IEEE binary32 and binary64 rounded
+to nearest even, and nothing of how a core without a float unit computes
+them. D672 and docs/targets.md's Cortex-M0 selection call libgcc's helper
+for every operation, and the pinned libgcc's armv6-m and RV32 builds are
+GCC's soft-fp in C: subtraction a second whole routine beside addition, a
+multiply one path for every operand, and `__floatdisf` and `__floatundisf`
+by way of double.
+
+**Chosen:** at `armv6-m` and both RV32 levels the backend emits three
+routines of its own, after the program's routines and only those a routine
+calls, each in a section of its own, under the local prefix of D469's
+stack switcher: `landin.fsub` and `landin.dsub` flip the right operand's
+sign and go to libgcc's `__aeabi_fadd` and `__aeabi_dadd` (`__addsf3`,
+`__adddf3` on RV32), as libgcc's own ARM-mode and Xtensa assembly do;
+`landin.fmul` and `landin.dmul` round the product of two normal operands
+whose result is normal from 16-bit partial products on armv6-m and from
+`mul` and `mulhu` on RV32, and give every other pair, a zero, a subnormal,
+an infinity, a NaN or a product past either end of the normal range, to
+libgcc's routine with the operands it came with; and `landin.l2f` and
+`landin.ul2f` round an `i64` or `u64` once to f32, normalising the top word
+without a count-leading-zeros instruction, which neither level has. A
+result's bits are IEEE's, as libgcc's are, except which NaN a subtraction
+gives: the addition's of the negated operand, whose sign may differ from
+libgcc's subtraction's. A call of one is a helper call to the build
+report and the stack report (D468), and with line tables each describes
+its frame. Thumb-2 levels keep libgcc, whose ARM assembly already
+subtracts by addition and converts directly, as do a level with a float
+unit and Xtensa.
+
+Checked bit for bit before it was emitted: 320 million operand sets on
+each architecture under QEMU, each through all six routines, against
+libgcc's routines on the same machine and, by a hash of every result, the
+host's own arithmetic, a quarter of them exact ties and products at the
+ends of the normal range. Measured on the base, 97816f0de: see the item's
+`Done:` paragraph in ROADMAP.md for the sizes and counts.
+
+**The alternatives:** routines that take libgcc's names, which link only
+while libgcc keeps each in a member of its own and leave the multiply's
+slow path no name to call; the same fast path for addition, which the
+planning round measured slower than libgcc's on armv6-m (41.4 M
+instructions against 37.2 M); routines written in Landin, which the
+backend's own selection makes slower than hand-written assembly; inline
+code at each subtraction, a few instructions a site where one routine
+serves all; and every slow case done here too, which would duplicate
+libgcc's subnormal and special handling in every program.
+
+**Pinned by** `cortex ABI/armv6-m soft float is the runtime's own`,
+`backend/rv32 lowering is RV64's at XLEN 32`, whose product calls
+`landin.dmul`, `runtime/integer-to-f32-rounding-edges` on every target,
+Cortex-M0 and RV32's lanes among them, and the firmware corpus, every
+float fixture of which now subtracts and multiplies through them.
+
 ### D673 — RV32's language convention carries an eight-byte argument in two registers
 
 **The tour said** nothing; RV64's language convention carries each argument

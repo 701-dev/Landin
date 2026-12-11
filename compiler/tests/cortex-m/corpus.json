@@ -4526,6 +4526,9 @@
     "runtime/integer-to-bool-out-of-range-traps": {
       "mode": "execute"
     },
+    "runtime/integer-to-f32-rounding-edges": {
+      "mode": "execute"
+    },
     "runtime/integer-to-float-conversions": {
       "mode": "execute"
     },

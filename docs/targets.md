@@ -1122,9 +1122,9 @@ are checked against actual linked code and execution.
 | `__aeabi_lmul` | low 64-bit product, two core-register pairs; checked selection first proves the product fits; not requested at a Thumb-2 level, which multiplies in hardware (D605) |
 | `__aeabi_idivmod`, `__aeabi_uidivmod` | 32-bit quotient in r0 and remainder in r1; not requested at a Thumb-2 level, which divides in hardware (D255) |
 | `__aeabi_ldivmod`, `__aeabi_uldivmod` | 64-bit quotient in r0/r1 and remainder in r2/r3; also bounds checked multiplication |
-| `__aeabi_fadd/fsub/fmul/fdiv`, `__aeabi_dadd/dsub/dmul/ddiv` | soft IEEE f32/f64 arithmetic in core bit carriers |
+| `__aeabi_fadd/fsub/fmul/fdiv`, `__aeabi_dadd/dsub/dmul/ddiv` | soft IEEE f32/f64 arithmetic in core bit carriers; at `armv6-m` a subtraction calls the program's own `landin.fsub` or `landin.dsub`, which flips the right operand's sign and calls the addition, and a product `landin.fmul` or `landin.dmul`, which rounds the product of two normal operands when it is normal and calls the helper for every other pair (D5900) |
 | `__aeabi_fcmp*`, `__aeabi_dcmp*` | ordered/equality predicates; inequality inverts equality |
-| `__aeabi_i2f/ui2f/l2f/ul2f`, corresponding `*2d` | signed/unsigned integer-to-float rounding |
+| `__aeabi_i2f/ui2f/l2f/ul2f`, corresponding `*2d` | signed/unsigned integer-to-float rounding; at `armv6-m` an `i64` or `u64` becomes an f32 in the program's own `landin.l2f` or `landin.ul2f`, rounded once with no f64 between (D5900) |
 | `__aeabi_f2d`, `__aeabi_d2f` | float-width conversion with Landin's retained finite-overflow guard |
 
 The linked archive is an external pinned compiler runtime dependency. Source
@@ -1490,7 +1490,9 @@ product inline from M's `mul` and `mulhu`, a checked one proved inline, a
 quotient or remainder through libgcc's `__divdi3` family behind the
 language's guards. f32 and f64 are libgcc's soft float, called with the
 `ilp32` convention, and a conversion to an integer is decoded in words, as
-on Cortex-M (D672). An eight-byte language argument takes two registers
+on Cortex-M (D672); a subtraction, a product and an `i64` or `u64` made an
+f32 call the program's own routines, as at Cortex-M's `armv6-m`, whose
+product's fast path is `mul` and `mulhu` (D5900). An eight-byte language argument takes two registers
 (D673). Frames keep x8 as the CFA, the return address at CFA−4 and the
 caller's frame at CFA−8; a routine saves only the callee-saved registers
 its text names, each with one sp-relative store, and inside a profile's
