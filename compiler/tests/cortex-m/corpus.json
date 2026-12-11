@@ -2337,7 +2337,13 @@
       "reason": "At every profile the image holding exp's f64 routine with the exponential, sine and cosine it calls, and libgcc's soft float, is past the 32 KiB profile: 37,476 bytes of flash at size/auto, over by 4,708. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/complex-log-f32": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 35396 of this lane's 32 KiB, over by 2628."
+        }
+      }
     },
     "runtime/complex-log-f64": {
       "mode": "execute",
@@ -4726,7 +4732,13 @@
       "mode": "execute"
     },
     "runtime/library-shared-distribution": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33304 of this lane's 32 KiB, over by 536."
+        }
+      }
     },
     "runtime/library-shared-encoding": {
       "mode": "execute"
@@ -5096,7 +5108,17 @@
       "reason": "At none/off the inverse functions' f64 and f32 routines, with the f64 square root computed from the bits take the image to 38,448 bytes of flash, over the 32 KiB profile by 5,680: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/math-arctangent": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 36168 of this lane's 32 KiB, over by 3400."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33120 of this lane's 32 KiB, over by 352."
+        }
+      }
     },
     "runtime/math-asinh": {
       "mode": "execute",
@@ -5215,7 +5237,17 @@
       "mode": "execute"
     },
     "runtime/math-pow-f64": {
-      "mode": "execute"
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 58372 of this lane's 32 KiB, over by 25604."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 56180 of this lane's 32 KiB, over by 23412."
+        }
+      }
     },
     "runtime/math-remainder": {
       "mode": "execute"
