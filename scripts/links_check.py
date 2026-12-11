@@ -4,7 +4,7 @@
 lychee's own retries (lychee.toml, three two seconds apart) fall inside a
 burst of 5xx answers, and the `links` workflow failed on sixteen
 github.com pages of unrelated repositories answering 503 at once, and on
-a git.sr.ht timeout, each run then read by hand to tell (D4397).  This
+another forge's timeout, each run then read by hand to tell (D4397).  This
 runs lychee once over the documents, then asks again, after WAITS, for
 each link that met a host's trouble rather than a wrong address: a 5xx
 answer or a timeout.  What still fails after the last wait is a host the

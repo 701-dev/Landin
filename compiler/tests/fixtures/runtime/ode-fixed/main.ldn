@@ -7,9 +7,12 @@
 --  exactly, spends a stage's evaluation a step, and halving the step
 --  divides its error by 2^p within a quarter of an order, p its order,
 --  1, 2, 2, 4 and 4; the orders observed are recorded in
---  compiler/tests/ode/README.md.  The program exits 42 when every check
---  holds and otherwise with the number of the first that did not, from
---  1.
+--  compiler/tests/ode/README.md.  Over a span a tenth of the greatest
+--  float in 100 steps, whose span·(step + 1) leaves the range, a
+--  constant solution stays exactly 1 by every fixed-step method and
+--  `verlet` and `forest_ruth`, where a review of 2026-12-10 found it
+--  NaN.  The program exits 42 when every check holds and otherwise with
+--  the number of the first that did not, from 1.
 import core/math
 import numeric/ode
 
@@ -17,6 +20,8 @@ system: (item: type is math.floating, which: usize, t: item, y: []item, slope: [
         -> none =
     if which == 0 then
         slope[0] = item(-2) * t * y[0] * y[0]
+    elsif which == 2 then
+        slope[0] = item(0)
     else
         slope[0] = y[1]
         slope[1] = -y[0]
@@ -91,6 +96,47 @@ exercise: (item: type is math.floating,
     end for
 end exercise
 
+--  Nothing moves: no force and no velocity.
+resting: (item: type is math.floating, by: usize, values: []item, rate: []mut item) -> none =
+    for r in rate do
+        r = item(0)
+    end for
+end resting
+
+resting_wide: (by: usize, values: []f64, rate: []mut f64) -> none =
+    resting(by, values, rate)
+end resting_wide
+
+resting_narrow: (by: usize, values: []f32, rate: []mut f32) -> none =
+    resting(by, values, rate)
+end resting_narrow
+
+--  y' = 0 from 1 by every method over [0, `far`] in 100 steps, and q' = p,
+--  p' = 0 from (1, 0) by both symplectic methods: each stays where it
+--  began and lands on `far`.
+long_span: (item: type is math.floating,
+            f: (by: usize, t: item, y: []item, slope: []mut item) -> none,
+            still: (by: usize, values: []item, rate: []mut item) -> none, far: item)
+           -> (yes: bool) =
+    yes = false
+    mut scratch: [10]item = zeroed
+    for m in usize(0)..<5 do
+        mut y: [1]item = [item(1)]
+        result := ode.fixed_step(methods[m], f, 2, item(0), far, 100, y[0..<1],
+                                 scratch[0..<ode.fixed_scratch(methods[m], 1)])
+        return when result.reached <> far or y[0] <> item(1)
+    end for
+    kinds: [2]ode.symplectic_method = [ode.verlet, ode.forest_ruth]
+    for kind in kinds do
+        mut q: [1]item = [item(1)]
+        mut p: [1]item = [item(0)]
+        result := ode.symplectic(kind, still, still, 0, item(0), far, 100, q[0..<1], p[0..<1],
+                                 scratch[0..<ode.symplectic_scratch(1)])
+        return when result.reached <> far or q[0] <> item(1) or p[0] <> item(0)
+    end for
+    yes = true
+end long_span
+
 run: (observed: []mut f64) -> (failed: u8) =
     failed = exercise(f: wide, steps: steps_wide, observed: observed[0..<10])
     if failed <> 0 then
@@ -99,6 +145,14 @@ run: (observed: []mut f64) -> (failed: u8) =
     failed = exercise(f: narrow, steps: steps_narrow, observed: observed[10..<20])
     if failed <> 0 then
         failed = failed + 10
+        return
+    end if
+    if not long_span(f: wide, still: resting_wide, far: 1.0e307) then
+        failed = 3
+        return
+    end if
+    if not long_span(f: narrow, still: resting_narrow, far: 3.0e37) then
+        failed = 13
     end if
 end run
 

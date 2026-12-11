@@ -1,0 +1,32 @@
+--  D5920: an atom read from memory is checked against its set where it
+--  is loaded, once, and the comparisons that follow read that value.  A
+--  code written into the field through a raw view is none of the set's,
+--  so the first comparison's load traps at size and speed as at none.
+free: atom
+used: atom
+dead: atom
+state: type = free | used | dead
+
+holder: type = struct
+    s: state
+    n: usize
+end holder
+
+--  How the state compares, as core/map's lookup asks of a bucket.
+kind: (h: holder) -> (out: i32) =
+    out = 0
+    if h.s == free then
+        out = 1
+        return
+    end if
+    if h.s == used then out = 2 end if
+end kind
+
+public main: () -> (code: i32) =
+    mut h: holder = (s: dead, n: 0)
+    code = kind(h)
+    if code <> 0 then return end if
+    view: ptr mut u32 = ptr(usize(addr h.s))
+    view.val = 7
+    code = kind(h)
+end main

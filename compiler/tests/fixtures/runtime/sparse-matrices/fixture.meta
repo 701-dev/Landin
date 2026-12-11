@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/sparse's matrices built from scrambled triplets with duplicates in both layouts, their elements, diagonal, transpose, products with vectors and dense matrices on either side and triangular solves, each exact against the dense matrix, the five preconditioners applied and their failures met, and the solvers' reports where they converge, run out of iterations, break down and meet a zero right-hand side
+summary: numeric/sparse's matrices built from scrambled triplets with duplicates in both layouts, their elements, diagonal, transpose, products with vectors and dense matrices on either side and triangular solves, each exact against the dense matrix, the five preconditioners applied and their failures met, and the solvers' reports where they converge, run out of iterations, break down and meet a zero right-hand side or one near either end of the range
 program: main.ldn
 root: ../../../../..
 status: 42

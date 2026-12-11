@@ -63,14 +63,14 @@ class Check(unittest.TestCase):
         self.assertEqual((unreachable, len(commands)), ([], 1))
 
     def test_a_host_down_through_every_wait_is_named_and_not_failed(self):
-        down = {"https://git.sr.ht/~x/y": (None, "Timeout")}
+        down = {"https://down.example.org/x/y": (None, "Timeout")}
         (broken, unreachable), commands = self.check([down, down, down])
         self.assertEqual(broken, [])
-        self.assertEqual([url for _, url, _ in unreachable], ["https://git.sr.ht/~x/y"])
+        self.assertEqual([url for _, url, _ in unreachable], ["https://down.example.org/x/y"])
         self.assertEqual(len(commands), 3)
         out = io.StringIO()
         links.report(broken, unreachable, (60, 240), out)
-        self.assertIn("::warning title=Host not reached::git.sr.ht: 1 links", out.getvalue())
+        self.assertIn("::warning title=Host not reached::down.example.org: 1 links", out.getvalue())
         self.assertNotIn("::error", out.getvalue())
 
     def test_a_link_that_turns_to_404_is_broken(self):

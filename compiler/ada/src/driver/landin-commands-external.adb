@@ -37,15 +37,18 @@ package body Landin.Commands.External is
       return Result;
    end Names;
 
-   --  The directory Path is in, or "" at the top.
+   --  The directory Path is in: "/" for one at the top, such as "/bin"
+   --  (V3-13), and "" for "/" itself or a path with no directory.
    function Parent (Path : String) return String;
 
    function Parent (Path : String) return String is
       Slash : constant Natural :=
         Ada.Strings.Fixed.Index (Path, "/", Ada.Strings.Backward);
    begin
-      if Slash <= Path'First then
+      if Slash = 0 or else Path = "/" then
          return "";
+      elsif Slash = Path'First then
+         return "/";
       end if;
       return Path (Path'First .. Slash - 1);
    end Parent;
@@ -82,10 +85,16 @@ package body Landin.Commands.External is
                Path => US.To_Unbounded_String (Path));
          end;
       end if;
+      --  The program whose own name is exactly refine-NAME: the search
+      --  gives every name that begins so, and one such as
+      --  refine-NAMErefine-NAME also ends so (V3-16).
       for Path of Tools.Programs_On_Path (Prefix & Name) loop
          if Path'Length >= Prefix'Length + Name'Length
            and then Path (Path'Last - Prefix'Length - Name'Length + 1
                           .. Path'Last) = Prefix & Name
+           and then (Path'Length = Prefix'Length + Name'Length
+                     or else Path (Path'Last - Prefix'Length - Name'Length)
+                       = '/')
          then
             return (Of_Kind => Contributed,
                     Path => US.To_Unbounded_String (Path));
@@ -220,7 +229,8 @@ package body Landin.Commands.External is
       Tools       : Landin.Platform.Tool_Runner'Class;
       Shipped     : Landin.Platform.Path_List;
       Digest      : String;
-      Contributed : Boolean := False) return Found_Vectors.Vector
+      Contributed : Boolean := False;
+      Shipped_Only : Boolean := False) return Found_Vectors.Vector
    is
       Result : Found_Vectors.Vector;
    begin
@@ -242,6 +252,9 @@ package body Landin.Commands.External is
                                               Digest))));
             end;
          end loop;
+      end if;
+      if Shipped_Only then
+         return Result;
       end if;
       for Path of Tools.Programs_On_Path (Prefix) loop
          declare

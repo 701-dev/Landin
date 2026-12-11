@@ -1,0 +1,25 @@
+--  D5920: a length carried in a slot from a guard says nothing once the
+--  slice it was read from is assigned between the guard and the read:
+--  the read's range check stays and traps one past the new end.
+holder: type = struct
+    items: []u8
+end holder
+
+mut bytes: [4]u8 = [1, 2, 3, 4]
+
+read: (h: holder, index: usize) -> (value: u8) =
+    mut local: holder = h
+    value = 0
+    count: usize = lenof local.items
+    if index < count then
+        local.items = local.items[0..<1]
+        value = local.items[index]
+    end if
+end read
+
+public main: () -> (code: i32) =
+    h: holder = (items: bytes[0..<4])
+    code = i32(read(h, 0))
+    if code <> 1 then return end if
+    code = i32(read(h, 2))
+end main

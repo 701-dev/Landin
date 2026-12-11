@@ -429,10 +429,13 @@ continuous_beta_quantile_f64: (p: f64, a: f64, b: f64, upper: bool) -> (x: f64) 
     end if
 end continuous_beta_quantile_f64
 
---  (x - mean) / deviation as a pair, for finite x.
+--  (x - mean) / deviation as a pair, for finite x: where x - mean
+--  overflows, from the halves of all three, exact there.
 continuous_standard: (x: f64, mean: f64, deviation: f64) -> (z: continuous_pair) =
     d := continuous_two_sum(x, -mean)
-    if deviation == 1.0 then
+    if not math.is_finite(d.high) then
+        z = continuous_ratio(continuous_two_sum(0.5 * x, -0.5 * mean), 0.5 * deviation)
+    elsif deviation == 1.0 then
         --  The ratio by 1, as `continuous_ratio` forms it: the pair
         --  itself, a negative zero low part made positive, and no low
         --  part outside the range it carries one in.
@@ -444,10 +447,11 @@ continuous_standard: (x: f64, mean: f64, deviation: f64) -> (z: continuous_pair)
     end if
 end continuous_standard
 
---  -z^2 / 2 as a pair.
+--  -z^2 / 2 as a pair: past 2^500, where the density underflows, the
+--  rounded product alone, -∞ where it overflows.
 continuous_half_square: (z: continuous_pair) -> (e: continuous_pair) =
     if math.abs(z.high) > 0x1.0p500 then
-        e = (high: -f64.infinity, low: 0.0)
+        e = (high: (-0.5 * z.high) * z.high, low: 0.0)
     else
         s := continuous_product(z.high, z.high)
         e = continuous_two_sum(-0.5 * s.high, -0.5 * s.low - z.high * z.low)
@@ -458,7 +462,9 @@ end continuous_half_square
 --  its logarithm.
 continuous_normal_at: (z: continuous_pair, over: f64, logarithm: bool) -> (result: f64) =
     e := continuous_half_square(z)
-    if logarithm then
+    if logarithm and math.is_infinite(e.high) then
+        result = e.high
+    elsif logarithm then
         r := continuous_add(continuous_two_sum(e.high, -continuous_log_root_two_pi),
                             continuous_two_sum(e.low - continuous_log_root_two_pi_low,
                                                -math.log(over)))
@@ -521,10 +527,17 @@ continuous_normal_point: (p: f64, upper: bool) -> (z: continuous_pair) =
     end if
 end continuous_normal_point
 
---  mean + deviation z, rounded once.
+--  mean + deviation z, rounded once: where deviation z overflows, as
+--  twice the sum of the halves, which overflows only where the result
+--  does.
 continuous_shift: (z: continuous_pair, mean: f64, deviation: f64) -> (x: f64) =
-    r := continuous_add(continuous_scale(z, deviation), continuous_single(mean))
-    x = r.high + r.low
+    mut s: f64 = 1.0
+    loop do
+        r := continuous_add(continuous_scale(z, s * deviation), continuous_single(s * mean))
+        x = (r.high + r.low) / s
+        break when math.is_finite(x) or s < 1.0
+        s = 0.5
+    end loop
 end continuous_shift
 
 continuous_normal_quantile_f64: (p: f64, mean: f64, deviation: f64, upper: bool) -> (x: f64) =
@@ -570,7 +583,9 @@ continuous_log_normal_density_f64: (x: f64, mean: f64, deviation: f64, logarithm
         else
             e := continuous_half_square(z)
             over := deviation * x
-            if over < f64.infinity and over > 0x1.0p-1000 then
+            if math.is_infinite(e.high) then
+                result = 0.0
+            elsif over < f64.infinity and over > 0x1.0p-1000 then
                 result = continuous_assemble(e, continuous_inverse_root_two_pi, over)
             else
                 l := continuous_log(continuous_single(x))
@@ -619,8 +634,12 @@ continuous_uniform_density_f64: (x: f64, low: f64, high: f64, logarithm: bool) -
     elsif x < low or x > high then
         result = if logarithm then -f64.infinity else 0.0 end if
     else
+        --  Where the interval is wider than the range, by its half width.
         width := high - low
-        result = if logarithm then -math.log(width) else 1.0 / width end if
+        half := 0.5 * high - 0.5 * low
+        result = if not logarithm then 0.5 / half
+                 elsif math.is_finite(width) then -math.log(width)
+                 else -(math.log(half) + continuous_ln_two) end if
     end if
 end continuous_uniform_density_f64
 
@@ -633,8 +652,11 @@ continuous_uniform_tails_f64: (x: f64, low: f64, high: f64, upper: bool) -> (p: 
     elsif x >= high then
         p = if upper then 0.0 else 1.0 end if
     else
-        width := high - low
-        p = if upper then (high - x) / width else (x - low) / width end if
+        --  Each length halved, so that an interval wider than the range
+        --  is finite; the quotient is the same but where an end or x is
+        --  subnormal.
+        half := 0.5 * high - 0.5 * low
+        p = if upper then (0.5 * high - 0.5 * x) / half else (0.5 * x - 0.5 * low) / half end if
     end if
 end continuous_uniform_tails_f64
 
@@ -726,6 +748,11 @@ continuous_weibull_power: (x: f64, k: f64, lambda: f64)
         e := continuous_scale(l, k)
         u = continuous_single(math.exp(e.high) * (1.0 + e.low))
     end if
+    --  u overflowed: +∞ with no low part, whose tails and density are 0
+    --  or 1 rather than NaN.
+    if not math.is_finite(u.high) then
+        u = continuous_single(f64.infinity)
+    end if
 end continuous_weibull_power
 
 continuous_weibull_family: (k: f64, lambda: f64) -> (yes: bool) =
@@ -748,7 +775,10 @@ continuous_weibull_density_f64: (x: f64, k: f64, lambda: f64, logarithm: bool)
         y := power.y
         u := power.u
         e := continuous_negate(u)
-        if not (y.high > 0.0 and y.high < f64.infinity) then
+        if u.high == f64.infinity then
+            --  -(x / lambda)^k is -∞ and outweighs the rest.
+            result = if logarithm then -f64.infinity else 0.0 end if
+        elsif not (y.high > 0.0 and y.high < f64.infinity) then
             l := math.log(x) - math.log(lambda)
             lr := math.log(k) - math.log(lambda) + (k - 1.0) * l - math.exp(k * l)
             result = if logarithm then lr else math.exp(lr) end if
@@ -1176,7 +1206,9 @@ end continuous_f_quantile_f64
 --- The uniform density on [`low`, `high`]: 1 / (high - low) inside the
 --- interval, its ends included, and 0 outside.  NaN unless `low` and
 --- `high` are finite and `low` is below `high`.  Correctly rounded but
---- where high - low rounds.
+--- where high - low rounds.  An interval wider than the greatest float is
+--- measured by its half width, so that its density, the logarithm and
+--- the distribution functions are what they are on a narrower one.
 public uniform_density: (item: type is math.floating, x: item, low: item, high: item)
                         -> (density: item) =
     density = item.from_f64(continuous_uniform_density_f64(item.to_f64(x), item.to_f64(low),
@@ -1239,7 +1271,8 @@ public normal_density: (item: type is math.floating, x: item, mean: item, deviat
 end normal_density
 
 --- The logarithm of `normal_density`, -z^2 / 2 - log(deviation sqrt(2 pi)),
---- finite wherever `x` is.  Measured against mpmath at 40 digits on 400 random
+--- finite wherever `x` is and -z^2 / 2 is within the range, and -infinity
+--- past it.  Measured against mpmath at 40 digits on 400 random
 --- inputs, `mean` in [-10, 10] and `deviation` in [2^-10, 2^10] and `x` the
 --- quantile of a probability drawn uniformly from (0, 1) or log-uniformly down
 --- to 1e-300, from either end: within 1.79 ulp of max(|result|, 1) at f64;

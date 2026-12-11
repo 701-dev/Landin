@@ -357,6 +357,15 @@ package body Landin.Backend.Placement is
      (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
       Heads : out Home_Mask)
    is
+      Entered_Within : Home_Mask (Heads'Range);
+   begin
+      Find_Loop_Heads (Of_Unit, Item, Heads, Entered_Within);
+   end Find_Loop_Heads;
+
+   procedure Find_Loop_Heads
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Heads : out Home_Mask; Entered_Within : out Home_Mask)
+   is
       use type Landin.IR.Block_Id;
       Graph : constant Landin.IR.Control_Flow.Graph :=
         Landin.IR.Control_Flow.Make (Of_Unit, Item);
@@ -424,6 +433,11 @@ package body Landin.Backend.Placement is
                when others => null;
             end case;
          end;
+      end loop;
+      Entered_Within := [others => False];
+      for Index in 2 .. Heads'Last loop
+         Entered_Within (Index) := Heads (Index)
+           and then Depth (Index - 1) >= Depth (Index);
       end loop;
    end Find_Loop_Heads;
 

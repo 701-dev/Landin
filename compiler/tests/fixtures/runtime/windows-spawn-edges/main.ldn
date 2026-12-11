@@ -1,0 +1,99 @@
+--  A Windows child ends with a 32-bit code, and one that crashed ends
+--  with its NTSTATUS, 0xC0000005 for an access violation: the parent
+--  reads it as `exited` with the negative `i32` of the same bits, where
+--  the conversion trapped in the parent (V5-01).  A command line is
+--  limited by the units it takes once quoted, 32,767, not by twice its
+--  bytes: an argument of 20,000 plain bytes reaches the child whole
+--  (V5-17), and one of 40,000 is refused `io_failed`.  The program starts
+--  itself: with `crash` it ends as a crashed child does, and with `long`
+--  and an argument it ends with 9 when that argument is 20,000 bytes of
+--  `a`.  The status says which check failed: 2 the crash's code, 3 the
+--  long line, 4 the refusal.
+import core/io
+import core/text
+import hosted/blocking
+import platform/windows
+
+extern(c) link(symbol: "GetModuleFileNameW") module_file_name:
+    (module: usize, into: ptr mut u16, size: u32) -> (count: u32)
+
+--  An access violation's NTSTATUS, 0xC0000005, the code a crashed child
+--  ends with, as the `i32` of its bits.
+access_violation: i32 = 0 - 1073741819
+
+--  How long the argument that fits is.
+long_length: usize = 20000
+
+mut argument_room: [40000]u8 = zeroed
+
+--  What the child does, as its first argument says.
+child: (host: blocking.host) -> (code: i32) =
+    code = 1
+    first: []u8 = text.os_string_bytes(io.argument(host, 0) else (problem)
+        _ = problem
+        return
+    end)
+    if lenof first == 5 and first[0] == u8('c') then
+        windows.exit_process(access_violation)
+    end if
+    given: []u8 = text.os_string_bytes(io.argument(host, 1) else (problem)
+        _ = problem
+        return
+    end)
+    return when lenof given <> long_length
+    for byte in given do
+        return when byte <> u8('a')
+    end for
+    code = 9
+end child
+
+--  Start this program with `arguments`; how it ended, -1 for a signal.
+ran: (host: blocking.host, program: []u8, arguments: []text.os_string)
+     -> (code: i32) ! ... =
+    started: io.child = try io.spawn(host, text.os_string_over(program),
+                                     arguments, [], io.discarding)
+    ended: io.ending = try io.wait(host, started)
+    code = match ended.how
+        io.exited(code): code
+        io.signalled: -1
+    end match
+end ran
+
+parent: (host: blocking.host) -> (code: i32) ! ... =
+    code = 1
+    mut wide: [1024]u16 = zeroed
+    units: u32 = module_file_name(0, addr wide[0], 1024)
+    return when units == 0 or units >= 1024
+    mut program_room: [4096]u8 = zeroed
+    program_length: usize = windows.to_host(wide[0..<usize(units)], program_room)
+    program: []u8 = program_room[0..<program_length]
+    code = 2
+    crash: [1]text.os_string = [text.os_string_over("crash")]
+    crashed: i32 = try ran(host, program, crash[0..<1])
+    return when crashed <> access_violation
+    code = 3
+    for at in usize(0)..<lenof argument_room do argument_room[at] = u8('a') end for
+    long: [2]text.os_string = [text.os_string_over("long"),
+                               text.os_string_over(argument_room[0..<long_length])]
+    return when try ran(host, program, long[0..<2]) <> 9
+    code = 4
+    too_long: [2]text.os_string = [text.os_string_over("long"),
+                                   text.os_string_over(argument_room[0..<40000])]
+    refused: i32 = ran(host, program, too_long[0..<2]) else (problem)
+        if problem == io.io_failed then code = 42 end if
+        return
+    end
+    _ = refused
+end parent
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    if io.arguments_length(host) > 0 then
+        code = child(host)
+        return
+    end if
+    code = parent(host) else (problem)
+        _ = problem
+        99
+    end
+end main
