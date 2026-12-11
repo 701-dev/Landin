@@ -55,7 +55,7 @@ away from it.
 | artifact | feeds | state |
 |---|---|---|
 | `landin_highlight.py` | the scanner itself; standard library only, no output format | here |
-| `landin_pygments.py` | Pygments: sourcehut's blob view, Sphinx, MkDocs, `pygmentize` | here |
+| `landin_pygments.py` | Pygments: Sphinx, MkDocs, `pygmentize` | here |
 | `docs/site/render_html.py` | the reading copies at www.701.dev, as HTML spans | imports the scanner |
 | `textmate/` | VS Code, VSCodium, Cursor, Windsurf, TextMate, Shiki and `bat`; importable by JetBrains IDEs | generated grammar plus extension |
 | `tree-sitter/` | the incremental concrete-syntax grammar and canonical queries | generated C parser and corpus |

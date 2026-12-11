@@ -137,7 +137,7 @@ puts the steps in order:
 | after a reopen | `item.py resume [ITEM]` | the worktree, every recorded run as running, finished or lost, the gate runs, the journal's last lines and the next step |
 | along the way | `item.py note ITEM TEXT`, `item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND` | a dated journal line; a detached `run_logged.py` run kept in the state, in the item's worktree or DIR |
 | batch | `item.py batch form NAME --integrator WHO [--target BRANCH] [--after BATCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
-| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`; any change: the firmware limits since then, and the paths no lane covers, printed and never refused, where the checkout has those checks), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
+| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`; any change: the firmware limits since then, and the paths no lane covers, printed and never refused, where the checkout has those checks), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
 | figures and Done | `item.py record ITEM [--gate RUN] [--boards RUN]` | records what the passed gate and boards reported and pushes it with the Done commit ([how](#reusing-a-pass)) |
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
@@ -753,27 +753,10 @@ resulting tree under the [reuse rules](#reusing-a-pass). A green gate
 on a stream's old tree does not cover a changed merge. Promote the tested
 tree with a normal fast-forward push; a rejected race calls for another
 fetch and integration, not a force push. Remove only the task's refs and
-worktrees after their owner has released them, comparing GitHub and the
-mirror first, as the next paragraph says.
+worktrees after their owner has released them.
 
-GitHub is canonical and takes pushes directly; git.sr.ht is a mirror, kept
-in step by a second push URL on the same remote rather than by a job. The mirror therefore holds only what a
-push through that remote sent it: a branch or tag made on GitHub itself —
-the release tags, a branch opened from the web — is not on it, and a ref
-deleted on GitHub alone stays on it. A deletion reaches it only when
-`git push origin --delete` runs from a clone with both push URLs, and git
-refuses that whole push to sr.ht when any ref it names is missing there,
-while GitHub still accepts it. Compare `git ls-remote` of
-<https://github.com/701-dev/Landin> and <https://git.sr.ht/~sinnfrei/landin>
-before deleting, and delete what is only on one of them from that one by its
-URL. Nothing reports a disagreement between the two.
-
-A plain `git push origin` pushes both and fails as a whole when only
-git.sr.ht refuses, though GitHub took it; GitHub having taken the push is
-what counts. `item.py push` and `promote` push to GitHub first and judge
-the step by it, then push the mirror and report its refusal with the
-command that brings it up to date, `git push git@git.sr.ht:~sinnfrei/landin
-REFSPEC`, to run once git.sr.ht answers again.
+GitHub, <https://github.com/701-dev/Landin>, is the repository's only
+forge, and `origin` pushes to it alone.
 
 ### Paseo coordination
 
@@ -1988,10 +1971,9 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    archive and the toolchain downloads are what a rehearsal finds broken
    before a tag has been made.
 4. **Tag.** An annotated tag `vX.Y.Z`, message `Landin X.Y.Z`, on that
-   commit, pushed to GitHub through `origin`, whose second push URL sends
-   it to the git.sr.ht mirror too. Only an administrator may push it, and
-   the push asks for no approval: the ruleset's bypass list must name the
-   role, as [the release settings](#the-release-workflow-and-its-settings)
+   commit, pushed to GitHub through `origin`. Only an administrator may
+   push it, and the push asks for no approval: the ruleset's bypass list
+   must name the role, as [the release settings](#the-release-workflow-and-its-settings)
    say.
 5. **Approve.** The tag's push runs `release.yml`: the checks, the three
    builds and the image jobs, as in the rehearsal. The publishing job then
@@ -2110,10 +2092,7 @@ A release also rests on two repository settings and an attestation
   Repository admin, and the ruleset's `current_user_can_bypass` says
   whether the account about to push can. Check it before tagging: a
   transfer of the repository empties the list, and a refused push asks no
-  one for approval. git.sr.ht has no tag protection, so a
-  `v*` tag there proves nothing: a release tag is made on GitHub, by a
-  push of it or with the release, and the mirror holds it only if it was
-  pushed through both URLs.
+  one for approval.
 - The environment `release`, `gh api repos/701-dev/Landin/environments/release`
   and its `deployment-branch-policies`, deploys only from a tag matching
   `v*` and requires JanHaan's approval; it lets JanHaan approve his own

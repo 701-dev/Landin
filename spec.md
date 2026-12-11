@@ -28919,8 +28919,8 @@ race first, which stays the aim for the two met and leaves the next.
 
 **The tour said** nothing. The `links` workflow failed on sixteen
 `github.com` pages of unrelated repositories answering 503 in one burst,
-inside `lychee.toml`'s three retries two seconds apart, and on a
-`git.sr.ht` timeout; each run had to be read to tell a wrong link from a
+inside `lychee.toml`'s three retries two seconds apart, and on another
+forge's timeout; each run had to be read to tell a wrong link from a
 host briefly down.
 
 **Chosen:** `scripts/links_check.py` runs lychee with a JSON report, then
@@ -52084,13 +52084,14 @@ anything is built. That job alone holds `id-token: write` and
 `attestations: write`, and attests every archive with
 `actions/attest-build-provenance`, pinned by commit, before the release
 is published; the release notes give the `gh attestation verify` command
-that checks an archive's signer workflow and tag. The git.sr.ht mirror
-has no tag protection, so a release tag is made on GitHub.
+that checks an archive's signer workflow and tag. A release tag is made
+on GitHub.
 
 **The alternatives:** the approval on the first job, which asks before
 anything is known about the build; a GPG-signed checksum file, which
 needs a key held as a secret by the job it is meant to check; and
-protecting the tag on the mirror too, which SourceHut does not offer.
+protecting the tag on the mirror the repository then had, whose host did
+not offer it.
 All were declined. A tag on a commit older than this decision runs that
 commit's workflow, with neither the environment nor the attestation;
 the ruleset leaves making one to an administrator.
