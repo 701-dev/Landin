@@ -1857,9 +1857,10 @@ over `core/text`, whose `utf8` they read and write.
   that copied or kept it and the copy it stands in (D4541);
   slices and small structs split into scalars; a branch whose arms only
   compute becomes a choice (D338); and on a hosted target a loop's float
-  constants, invariant arithmetic and the addresses of arrays it indexes
-  are made once before it, within a register budget of the target's
-  (D2149, D2150). arm64 makes a value stored into a slot's register in
+  constants, invariant arithmetic, the fields of slots it does not write
+  and the addresses of arrays it indexes are made once before it, within a
+  register budget of the target's, and a slot it stores once with what
+  does not vary is stored before it (D2149, D2150, D6080-D6082). arm64 makes a value stored into a slot's register in
   that register, also when the value is read again after its store
   (D2164, D2714).
 - **Reachability.** A program with a public `main` lowers, emits and

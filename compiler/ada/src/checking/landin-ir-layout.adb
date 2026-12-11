@@ -1,4 +1,5 @@
 with Landin.IR.Control_Flow;
+with Landin.IR.Effects;
 with Landin.IR.Rewriting;
 with Landin.IR.Scratch_Arrays;
 with Landin.IR.Verifier;
@@ -133,9 +134,12 @@ package body Landin.IR.Layout is
 
    --  Places Item's loops as the package comment says.  True when any
    --  block moved.
-   function Place_Loops (Into : in out Unit; Item : Item_Id) return Boolean;
+   --  Pull says whether a preheader follows the block that jumps to it.
+   function Place_Loops
+     (Into : in out Unit; Item : Item_Id; Pull : Boolean) return Boolean;
 
-   function Place_Loops (Into : in out Unit; Item : Item_Id) return Boolean
+   function Place_Loops
+     (Into : in out Unit; Item : Item_Id; Pull : Boolean) return Boolean
    is
       Total : constant Natural := Block_Count (Into, Item);
       Graph : constant Control_Flow.Graph := Control_Flow.Make (Into, Item);
@@ -371,6 +375,102 @@ package body Landin.IR.Layout is
       for Index in 1 .. Head_Total loop
          Place (Heads (Index));
       end loop;
+      --  D6082: a block that one block alone jumps to, laid out after it
+      --  past a block that calls, that holds more than its jump to a loop's
+      --  head other than the block after it, as a loop's preheader holding
+      --  what Hoisting moved does, follows the block that jumps to it,
+      --  which then falls into it.
+      declare
+         Follow_Owner : constant Block_Arrays.Owner :=
+           Block_Arrays.Create (Total);
+         Follow : Block_Arrays.Elements renames Follow_Owner.Data.all;
+         Pulled_Owner : constant Flags.Owner := Flags.Create (Total);
+         Pulled : Flags.Elements renames Pulled_Owner.Data.all;
+         --  How many of the blocks at positions up to each one call.
+         Calling_Owner : constant Counts.Owner := Counts.Create (Total);
+         Calling : Counts.Elements renames Calling_Owner.Data.all;
+         Any : Boolean := False;
+         Filled : Natural := 0;
+      begin
+         for At_Position in 1 .. (if Pull then Total else 0) loop
+            declare
+               Block : constant Block_Id := Sequence (At_Position);
+               Calls : Boolean := False;
+            begin
+               for V in 1 .. Length (Into, Item, Block) loop
+                  Calls := Calls or else Effects.Of_Code
+                    (Op_Of (Into, Item, Nth_Value (Into, Item, Block, V)))
+                    .Calls;
+               end loop;
+               Calling (At_Position) :=
+                 (if At_Position = 1 then 0 else Calling (At_Position - 1))
+                 + (if Calls then 1 else 0);
+            end;
+         end loop;
+         for B in 1 .. (if Pull then Total else 0) loop
+            declare
+               Last : constant Value_Id := Ending (Into, Item, Block_Id (B));
+            begin
+               if Op_Of (Into, Item, Last) = Jump then
+                  declare
+                     Next : constant Block_Id := Target_Of (Into, Item, Last);
+                     Next_Last : constant Value_Id :=
+                       Ending (Into, Item, Next);
+                     Edge : constant Natural :=
+                       Control_Flow.First_Predecessor (Graph, Next);
+                  begin
+                     if Next /= First_Block
+                       and then Position (Positive (Next)) > Position (B) + 1
+                       and then Edge /= 0
+                       and then Control_Flow.Next_Predecessor (Graph, Edge)
+                         = 0
+                       and then Op_Of (Into, Item, Next_Last) = Jump
+                       and then Length (Into, Item, Next) > 1
+                       and then First_Back
+                         (Positive (Target_Of (Into, Item, Next_Last))) /= 0
+                       and then Position
+                         (Positive (Target_Of (Into, Item, Next_Last)))
+                         /= Position (Positive (Next)) + 1
+                       and then Calling (Position (Positive (Next)) - 1)
+                         > Calling (Position (B))
+                     then
+                        Follow (B) := Next;
+                        Pulled (Positive (Next)) := True;
+                        Any := True;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+         if Any then
+            declare
+               Placed_Owner : constant Block_Arrays.Owner :=
+                 Block_Arrays.Create (Total);
+               Placed : Block_Arrays.Elements renames Placed_Owner.Data.all;
+            begin
+               for At_Position in 1 .. Total loop
+                  declare
+                     Block : Block_Id := Sequence (At_Position);
+                  begin
+                     --  A pulled block may have one pulled after it; the
+                     --  chain's positions grow, so it ends.
+                     if not Pulled (Positive (Block)) then
+                        while Block /= No_Block loop
+                           Filled := Filled + 1;
+                           Placed (Filled) := Block;
+                           Block := Follow (Positive (Block));
+                        end loop;
+                     end if;
+                  end;
+               end loop;
+               for At_Position in 1 .. Total loop
+                  Sequence (At_Position) := Placed (At_Position);
+                  Position (Positive (Placed (At_Position))) := At_Position;
+               end loop;
+               Moved := True;
+            end;
+         end if;
+      end;
       if not Moved then
          return False;
       end if;
@@ -439,7 +539,11 @@ package body Landin.IR.Layout is
       end if;
       for I in 1 .. Item_Count (Into) loop
          if Block_Count (Into, Item_Id (I)) > 2 then
-            Placed := Place_Loops (Into, Item_Id (I)) or else Placed;
+            Placed := Place_Loops
+              (Into, Item_Id (I),
+               Pull => Objective = Landin.Optimization.Speed
+                 and then not Landin.Targets.Is_Firmware (Facts))
+              or else Placed;
          end if;
       end loop;
       if Threaded or else Placed then

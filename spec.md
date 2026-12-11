@@ -31272,6 +31272,99 @@ reverse-complement by 3.2%.
 
 **Pinned by** `ir opt/loop invariants`.
 
+### D6080 — A loop's one store of what does not vary is made before it
+
+**The tour said** nothing. D2149 moved values, never stores, so a slot
+the loop wrote with the same value every iteration was written and read
+again every iteration. In fasta's `write_random` the copied
+`select_symbol` received its slice arguments through four 8-byte slots
+the loop stored from `write_random`'s own parameter homes every symbol,
+and the copied `next_random` its `seed` the same way.
+
+**Chosen:** at `speed`, on hosted targets, in a loop D2149 takes that
+makes no call, a scalar slot that nothing names but its loads, its
+stores and the indirect accesses through the address it holds, that the
+loop stores once, in a block of its own rather than an inner loop's,
+with a load of a slot the loop does not store or a field read D6081
+calls invariant, and whose every load lies in the loop after that store,
+in its block or in one the store's block dominates, is stored at the end
+of the preheader instead, ahead of D2149's moved values, which may read
+it; the loop's store and what only it read are dropped, and the slot's
+loads become invariant operands. Every iteration read what the store
+wrote, and nothing after the loop reads the slot, so a loop left at its
+first test differs only in a slot nobody reads. The slot then lives over
+the whole loop, so it takes a register of D2149's budget unless the loop
+already read it across blocks, and on arm64 and RV64 a store moves only
+while the loop's integer slots fit that budget. Nothing is computed from
+a load of an address slot in the preheader: it only feeds a moved
+store.
+
+**The alternatives:** moving a store whose slot is read before it in the
+loop or after the loop, which would change what those reads see; carrying
+the value in a new slot, which left the copy in the loop; moving stores in
+a loop that calls, or of computed values, or on arm64 past its budget,
+each of which cost regex-redux 0.55% to 0.77% on arm64, where
+`next_literal`'s moved slot went to the frame; and moving `lenof
+cumulative - 1`, whose overflow check would trap ahead of a loop that
+might never run its body.
+
+**Pinned by** `ir opt/loop invariants` and fasta's instruction counts
+at `speed`.
+
+### D6081 — A field of a slot the loop does not write is read before it
+
+**The tour said** nothing. D2149 counted only loads of a whole private
+slot as invariant, so a slice parameter's pointer and length, or a field
+of a struct parameter, were read from the frame on every iteration of a
+loop that never wrote them: `numeric/sparse`'s product by a vector read
+six slice fields for each stored element.
+
+**Chosen:** a field read of a slot that nothing names but its whole and
+field loads and stores, through any path of fields, and that no block of
+the loop writes, is an invariant value, moved within D2149's budget. A
+place address of such a slot, which lowering forms to read an atom
+field through, leaves it so when the address is stored once to a slot whose loads only
+address indirect loads; any other use of the address might write the
+place, and pins it as before. Equal field reads moved out of one loop
+share a slot, as equal constants do: `core/fibre`'s `sweep` read each of a
+slice's two fields twice, and two slots each cost a saved register in a
+loop of a few iterations. arm64 then holds `x`'s fields over the
+product's row and `a`'s over its inner loop; x86-64's budget of four
+integer slots keeps its row loop's.
+
+**The alternatives:** x86-64 offering eight integer slots to a loop with no
+call, which took the sparse product from 555.1 to 555.9 million
+instructions rather than lower; and tracking every address of a slot to
+its uses, which no measured program needed.
+
+**Pinned by** `ir opt/loop invariants`.
+
+### D6082 — A preheader follows the block that jumps to it
+
+**The tour said** nothing. Lowering makes a `for` loop's entry block last
+and D2096 keeps it there, after the code that follows the loop, so the
+values D2149 and D6080 make in it lived, in layout order, across that
+code: in fasta across `io.put`'s call, which kept the slices, the line's
+bound and the divisor 139968.0 in the frame on x86-64, where no XMM
+register survives a call.
+
+**Chosen:** at `speed`, on hosted targets, after D2096's placing, a block
+that holds more than a jump to a loop's head, other than the block after
+it, and is laid out after the one block that jumps to it with a block
+that calls between them, is laid out right after the block that jumps
+to it, which then falls into it; a chain of such blocks keeps its order.
+The loop's values live from their preheader to the loop's last block,
+and the entry saves a jump.
+
+**The alternatives:** every block of one predecessor, which would move a
+`for`'s step away from its test; every filled preheader, which put
+`cluster_nearest`'s second inner loop out of x86-64 registers, 22% more
+instructions in it and 4.7% in library-methods; and doing it at `size`
+and on firmware, where no value moves and images would change for
+nothing.
+
+**Pinned by** fasta's instruction counts at `speed` on x86-64.
+
 ### D2100 — D339 weighs a straight routine as it will run
 
 **The tour said** nothing; D339 bounds a copy at 64 of D211's weighted
