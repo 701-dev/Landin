@@ -407,7 +407,9 @@ the checkout takes them; `--remove` takes every Landin hook out of the file.
 
 The environment the hook loads is the one of the checkout the session
 started in; in a worktree whose flake or pins differ,
-`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Codex, whose commands may each start a fresh shell, source the helper's
+`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Antigravity (`agy`), whose `run_command` starts a fresh shell per call
+(leaving `python3` and `gprbuild` off default `PATH` on NixOS), and in
+Codex, whose commands may each start a fresh shell, source the helper's
 cached exports before commands that need the pinned tools:
 
 ```sh
@@ -447,7 +449,11 @@ shell loops that sleep and probe logs. In Claude Code the wait is what goes
 in the background, for the completion notification, with `--timeout 7000`
 under a Bash `timeout` of 7200000: a lost wait loses nothing and is made
 again. For a remote handoff, request the host tool's completion
-notification. In Codex, keep the session id returned by a yielded shell
+notification. In Antigravity (`agy`), `run_command` backgrounds a wait
+automatically when `WaitMsBeforeAsync` expires and wakes reactively when
+it finishes: pass `--timeout 7000` with `NotificationTimeoutSeconds` set
+above the expected run (e.g. `7200`), or leave `--wait` at its 270-second
+default and repeat it on exit 124. In Codex, keep the session id returned by a yielded shell
 call and use its native process continuation tool until completion; a
 running command alone is not evidence that the agent will resume after
 ending its turn. When notifications and
@@ -489,7 +495,9 @@ inspection is appropriate when diagnosing a stall, rather than as a timer.
 A run past two hours, such as `./scripts/parallel-equivalence.sh
 --suite='fixture execution'`, takes a `--limit` above it.
 
-The rule stands without a harness's help, and Codex has none. In Claude
+The rule stands without a harness's help, and Antigravity (`agy`) and
+Codex have none (no background-command guard and no resume listing). In
+Claude
 Code the two hooks after the environment's hold to it, and
 `scripts/session_hook.py`'s help says what each lets through: on a
 `resume` or `fork`, which continue a conversation in a new process, one
@@ -513,8 +521,9 @@ last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
 the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
 `PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
 PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
-the agent where meant, as `item.py start` says. An agent without the hook
-checks the same at its start: `pwd` and `git branch --show-current` against its brief, and `item.py resume ITEM`.
+the agent where meant, as `item.py start` says. An agent without the hook (Antigravity, Codex or any other hookless
+session) checks the same at its start: `pwd` and
+`git branch --show-current` against its brief, and `item.py resume ITEM`.
 Claude Code's WorktreeCreate hook is no place for this: it replaces the
 creation of `claude --worktree`'s worktrees, gets only a name, and never
 sees those `item.py start` cuts from a freshly fetched main.
