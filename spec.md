@@ -29256,6 +29256,140 @@ selection, which read the same table.
 `test_the_scripts_a_job_runs_are_found` and
 `test_a_fix_changing_only_a_script_a_job_runs_runs_that_job`.
 
+### D5800 — A failure is timing alone only when the verdict says so
+
+**The tour said** nothing. `gate_watch.failure_kind` called a boards run's
+failure timing when its failed jobs were `measure-time` ones and the
+aggregate, and `item.py`'s accepted timing added that the aggregate's
+failed step was its verdict; neither read what the verdict found, so one
+that also found a leg's evidence missing or a kept job unconfirmed was
+re-run, or promoted on an accepted slowdown, as noise (the review of
+2026-12-10, V6-07).
+
+**Chosen:** `gate_inputs.py verdict` records its problems in a `gate
+verdict` annotation on the `gate` job, an empty list when it passes. A
+failure is timing alone when every board job passed, the timing jobs and
+the aggregate are the only failed jobs, the verdict step is the
+aggregate's only failed step, and every recorded problem is the timing
+jobs'. Otherwise, with those jobs failed, it is the new kind `verdict`,
+which `--rerun-failed` and the accepted-timing promotion refuse; a run
+older than the annotation reads as one.
+
+**The reason:** the verdict is the one place that knows why the aggregate
+failed, and the moves annotation already carries such a record to the
+same readers.
+
+**The alternatives:** reading the job's log for the verdict's lines,
+which other steps print in the same form; and matching more step names,
+which still says nothing of what one step found.
+
+**Pinned by** `scripts/tests/test_gate_watch.py`'s
+`test_the_failure_kinds` and
+`test_a_verdict_that_found_more_than_timing_is_not_timing`,
+`scripts/tests/test_gate_inputs.py`'s
+`test_the_watch_reads_the_verdict_s_own_words`, and
+`scripts/tests/test_item.py`'s
+`test_a_verdict_that_found_more_than_timing_accepts_nothing`.
+
+### D5801 — A rebuilt batch replaces only the head it was rebuilt from
+
+**The tour said** nothing. A batch rebuilt by `batch drop` was pushed with
+a bare `+` over whatever the clone's last fetch recorded of its branch, so
+a fix another session pushed to it meanwhile was overwritten (V6-06).
+
+**Chosen:** `batch drop` records the head it replaces; the push reads
+GitHub's head with `ls-remote`, refuses when that head holds a commit the
+recorded one does not, and replaces it with `--force-with-lease` on the
+head it read. A mirror, which follows GitHub, takes the push forced.
+
+**The reason:** the only commits a rebuild may discard are the merges and
+fixes it was rebuilt from; anything else is another writer's.
+
+**The alternatives:** a lease on the remote-tracking branch alone, which
+a fetch between the drop and the push moves past the other writer's
+commit; and refusing every rebuilt push for the maintainer to force.
+
+**Pinned by** `scripts/tests/test_item.py`'s
+`test_a_rebuilt_batch_replaces_only_what_it_was_rebuilt_from`.
+
+### D5802 — A logged run ends the group its command leaves behind
+
+**The tour said** nothing. `run_logged.py` ended the command's process
+group when the run was interrupted or passed its limit, but a command that
+exited by itself left its group running with the limit cancelled and the
+result written (V6-10).
+
+**Chosen:** a command that exits leaving programs in its group has them
+sent SIGTERM and, after `--grace`, killed, as an interruption's would be;
+`result.json` says `stragglers`, and the command's own status stands.
+
+**The reason:** a result says the run is over; a straggler outliving it
+holds what it inherited, a build lock or a heavy-job slot, with no limit
+left to end it.
+
+**The alternatives:** waiting for the group to empty under the run's
+limit, which turns a forgotten background process into a run that lasts
+its whole limit.
+
+**Pinned by** `scripts/tests/test_run_logged.py`'s
+`test_a_command_s_leftover_group_is_ended_with_the_run`.
+
+### D5803 — A slot held past its holder stays that holder's tree's
+
+**The tour said** nothing. A heavy-job slot's descriptor is inheritable,
+so that `host_slots.py -- COMMAND` keeps it across its exec, and every
+program the command starts inherits it too. When the recorded holder
+exited first, the listing dropped it while the slot stayed taken, and a
+job in the remaining tree, whose `$LANDIN_HEAVY_SLOT` named the dead
+holder, took a second slot (V6-11).
+
+**Chosen:** a holder is judged by its slot's lock, not its pid alone: a
+record whose pid is gone but whose slot is still locked is listed with
+the words that its recorded holder exited, and a job whose
+`$LANDIN_HEAVY_SLOT` names it runs in that slot. A dead holder's record
+of a slot a live holder has since taken is stale and removed, and a new
+holder of a slot removes the records naming it.
+
+**The reason:** the lock is what the kernel holds, and the tree holding
+it is the job the slot was taken for.
+
+**The alternatives:** a descriptor not inherited, which a command run
+through the `--` form would lose at its exec; and killing the tree when
+the holder exits, which is `run_logged.py`'s to do for its runs, not the
+slots'.
+
+**Pinned by** `scripts/tests/test_host_slots.py`'s
+`test_a_slot_held_past_its_holder_is_named_and_not_taken_twice` and
+`test_a_dead_holder_s_record_of_a_slot_taken_since_is_no_orphan`.
+
+### D5804 — An unproven figures record runs every lane
+
+**The tour said** nothing. `decide` let a recording commit reuse a run
+whose moves annotation could not be read, or whose artifacts lacked
+figures the annotation reported, since it compared the baselines only
+with what the artifacts held (V6-17); and the aggregate's downloads of
+those artifacts were `continue-on-error`, so a lost transfer recorded no
+moves at all (V6-02).
+
+**Chosen:** a run whose annotation is unreadable is no pass to reuse; a
+recording whose run's artifacts do not hold every size or instruction
+figure its annotation reports gets no verdict, so the tree runs every
+lane, on main as on a branch, rather than raising Unrecorded, which no
+commit could clear. The aggregate's downloads fail the run when a
+transfer fails; a pattern no artifact matches is still no failure.
+
+**The reason:** a reuse stands only on figures read from the run itself;
+any doubt runs the lanes, as `keep` already does.
+
+**The alternatives:** refusing main's tree, which leaves no commit that
+could record what the run does not hold.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_a_run_whose_moves_cannot_be_read_is_no_pass_to_reuse`,
+`test_moves_the_artifacts_do_not_hold_are_no_recording`,
+`test_the_artifacts_must_hold_every_move_the_annotation_reports` and
+`test_the_aggregate_s_figure_and_noise_downloads_fail_the_run`.
+
 ### D4338 — The version is written only where a declaration stays explanatory
 
 **The tour said** `Version X.Y.Z` above its pointer to the handoff's

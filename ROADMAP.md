@@ -9433,7 +9433,7 @@ lowering corpus was recorded again (8fae67164).
 
 ### R22.85 — What the review of 2026-12-10 found in the project's tools
 
-Status: planned
+Status: complete
 Depends on: none
 
 The tools' defects from the review R22.81 describes, past the three
@@ -9467,6 +9467,25 @@ phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes, each by a
 script test.
+
+Done: the sixteen tools' defects of the review's table it took, V6-02 and
+V6-05 to V6-17, each fixed and held by a script test that fails on the
+tree before its fix, and V6-18's refusal reworded; the input's rows say
+which. The gate's aggregate fails on a lost transfer of its figures or
+noise retries, keep reads changed paths NUL-separated, a moves record that
+cannot be read or that the run's artifacts do not hold runs every lane
+(D5804), and measure-time's build runs under `pipefail`. A failure is
+timing alone only when the aggregate's verdict, now recorded in a `gate
+verdict` annotation, names the timing jobs alone (D5800). `batch add` and
+`drop` touch only the batch's own branch; a rebuilt batch replaces
+GitHub's head only under a lease on a head it was rebuilt from (D5801);
+`start` takes no shared branch; reservations and claims share one lock and
+write their own temporary files. `run_logged.py` holds a pid to its start
+time and ends the group a command leaves (D5802), a heavy-job slot held
+past its holder stays its tree's (D5803), and the installer puts the
+earlier install back when interrupted between its two moves. It takes
+SR-2534's part on `item.py run`'s printed wait, which now outlasts the
+run's limit, and narrows SR-2336's activation to what that row is about.
 
 ### R22.86 — Six small defects of the test lanes' and measurement scripts
 

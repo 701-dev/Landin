@@ -99,21 +99,32 @@ ids = re.search(r"nodes\\(ids: \\[([^]]*)\\]", query)
 if ids:
     held = states[min(max(seen - 1, 0), len(states) - 1)]
     steps = {"N%%d" %% j["databaseId"]: j["steps"] for j in held["jobs"]}
+    notes = {"N%%d" %% j["databaseId"]: j.get("annotations", [])
+             for j in held["jobs"]}
     data["nodes"] = [{"id": node, "steps": {"nodes": [
         {"name": step["name"], "number": 1,
          "conclusion": step["conclusion"].upper()}
-        for step in steps.get(node, [])]}}
+        for step in steps.get(node, [])]},
+        "annotations": {"nodes": notes.get(node, [])}}
         for node in re.findall(r'"([^"]+)"', ids.group(1))]
 print(json.dumps({"data": data}))
 '''
 
 
-def job(number, name, status="completed", conclusion="success", steps=()):
+def job(number, name, status="completed", conclusion="success", steps=(),
+        verdict=None):
+    """A job; VERDICT, the problems an aggregate recorded, as its annotation."""
     return {"databaseId": number, "name": name, "status": status,
             "conclusion": conclusion if status == "completed" else "",
             "startedAt": "2026-10-16T12:00:00Z",
             "completedAt": "2026-10-16T12:03:00Z",
-            "steps": [{"name": step, "conclusion": "failure"} for step in steps]}
+            "steps": [{"name": step, "conclusion": "failure"} for step in steps],
+            "annotations": [] if verdict is None else [
+                {"title": "gate verdict", "message": json.dumps(verdict)}]}
+
+
+TIMING_VERDICT = ["measure-time is failure, not success: timing evidence"]
+VERDICT_STEP = "Every job succeeded, or was skipped"
 
 
 def attempt(number, held):
@@ -272,12 +283,34 @@ class GateWatch(Fixture):
                                 job(2, "board-rp2040"),
                                 job(3, "measure-time-darwin-arm64",
                                     conclusion="failure"),
-                                job(4, "gate", conclusion="failure")],
+                                job(4, "gate", conclusion="failure",
+                                    steps=[VERDICT_STEP],
+                                    verdict=TIMING_VERDICT)],
                   conclusion="failure"),
         ], "--run=7", "--all")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("a timing failure, not a boards one", result.stdout)
         self.assertIn("gh run rerun 7 --failed", result.stdout)
+
+    def test_a_verdict_that_found_more_than_timing_is_not_timing(self):
+        """V6-07: the job names alone are not the verdict."""
+        for verdict in (TIMING_VERDICT + ["board-rp2040: no evidence: physical"
+                                          " evidence missing is not a pass"], None):
+            with self.subTest(verdict=verdict):
+                result = self.watch([
+                    state("completed", [job(1, "board-bundles"),
+                                        job(2, "board-rp2040"),
+                                        job(3, "measure-time-darwin-arm64",
+                                            conclusion="failure"),
+                                        job(4, "gate", conclusion="failure",
+                                            steps=[VERDICT_STEP],
+                                            verdict=verdict)],
+                          conclusion="failure"),
+                ], "--run=7", "--all")
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn("a timing failure", result.stdout)
+                self.assertNotIn("rerun", result.stdout)
+                self.assertIn("the aggregate's verdict says more", result.stdout)
 
     def test_a_failed_board_leg_is_not_a_timing_failure(self):
         result = self.watch([
@@ -299,9 +332,26 @@ class GateWatch(Fixture):
             return [{"name": name, "conclusion": conclusion}
                     for name, conclusion in pairs]
         self.assertIsNone(gate_watch.failure_kind(jobs(("gate", "success"))))
-        self.assertEqual(gate_watch.failure_kind(jobs(
-            ("board-esp32", "success"), ("measure-time-linux-arm64", "failure"),
-            ("gate", "failure"))), "timing")
+        def gate(*steps):
+            return {"name": "gate", "conclusion": "failure", "steps": [
+                {"name": step, "conclusion": "failure"} for step in steps]}
+        timing = jobs(("board-esp32", "success"),
+                      ("measure-time-linux-arm64", "failure"))
+        self.assertEqual(gate_watch.failure_kind(
+            timing + [gate(VERDICT_STEP)], TIMING_VERDICT), "timing")
+        #  V6-07: not from the names alone, nor past a verdict that found
+        #  more, nor with another of the aggregate's steps failed.
+        for jobs_listed, verdict in (
+                (timing + [gate(VERDICT_STEP)], None),
+                (timing + [gate(VERDICT_STEP)], TIMING_VERDICT + [
+                    "inputs kept compiler on an event that keeps nothing"]),
+                (timing + [gate(VERDICT_STEP)], []),
+                (timing + [gate(VERDICT_STEP, "Every port's cycles")],
+                 TIMING_VERDICT),
+                (timing + [gate()], TIMING_VERDICT)):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(gate_watch.failure_kind(jobs_listed, verdict),
+                                 "verdict")
         self.assertEqual(gate_watch.failure_kind(jobs(
             ("board-esp32", "success"), ("gate", "failure"))), "aggregate")
         self.assertEqual(gate_watch.failure_kind(jobs(
