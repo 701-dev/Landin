@@ -262,10 +262,10 @@ fixed if compiler.os == freestanding then -- the hosted form follows (D5840)
         result = transpose4(rows)
     end inverse4
 else
-    --  Hosted targets invert with the minors in locals and the cofactors
-    --  stored transposed (D5840): the same roundings as `minors` and
-    --  `transpose4` give, without the records copied between them.  On
-    --  firmware the calls are the smaller image.
+    --  Hosted targets store each cofactor where `transpose4` would put it
+    --  (D5840): the same roundings, without the inverse's rows formed and
+    --  copied twice.  `minors` stays a call: written out, its twelve values
+    --  spill on arm64.  On firmware `transpose4`'s call is the smaller image.
 
     --- The inverse, the adjugate over the determinant from the 2×2 minors
     --- `determinant4` uses, or `singular` when the determinant is zero.
@@ -275,43 +275,31 @@ else
     --- invert those transforms more cheaply.
     public inverse4: (item: type is math.floating, m: matrix4(item))
                      -> (result: matrix4(item)) ! singular =
+        (upper: s, lower: c) := minors(m)
+        det := s.x * c.x - s.y * c.y + s.z * c.z + s.w * c.w - s.u * c.u + s.v * c.v
+        fail singular when det == item(0)
         a := m.x_axis
         b := m.y_axis
         p := m.z_axis
         d := m.w_axis
-        --  `minors(m)` written out, `p` for its `c`.
-        sx := a.x * b.y - a.y * b.x
-        sy := a.x * p.y - a.y * p.x
-        sz := a.x * d.y - a.y * d.x
-        sw := b.x * p.y - b.y * p.x
-        su := b.x * d.y - b.y * d.x
-        sv := p.x * d.y - p.y * d.x
-        cx := p.z * d.w - p.w * d.z
-        cy := b.z * d.w - b.w * d.z
-        cz := b.z * p.w - b.w * p.z
-        cw := a.z * d.w - a.w * d.z
-        cu := a.z * p.w - a.w * p.z
-        cv := a.z * b.w - a.w * b.z
-        det := sx * cx - sy * cy + sz * cz + sw * cw - su * cu + sv * cv
-        fail singular when det == item(0)
-        --  The cofactors of each column of `m` make a row of the inverse, so
-        --  each is stored as the `transpose4` of those rows gives it.
-        result = (x_axis: (x: (b.y * cx - p.y * cy + d.y * cz) / det,
-                           y: (-a.y * cx + p.y * cw - d.y * cu) / det,
-                           z: (a.y * cy - b.y * cw + d.y * cv) / det,
-                           w: (-a.y * cz + b.y * cu - p.y * cv) / det),
-                  y_axis: (x: (-b.x * cx + p.x * cy - d.x * cz) / det,
-                           y: (a.x * cx - p.x * cw + d.x * cu) / det,
-                           z: (-a.x * cy + b.x * cw - d.x * cv) / det,
-                           w: (a.x * cz - b.x * cu + p.x * cv) / det),
-                  z_axis: (x: (b.w * sv - p.w * su + d.w * sw) / det,
-                           y: (-a.w * sv + p.w * sz - d.w * sy) / det,
-                           z: (a.w * su - b.w * sz + d.w * sx) / det,
-                           w: (-a.w * sw + b.w * sy - p.w * sx) / det),
-                  w_axis: (x: (-b.z * sv + p.z * su - d.z * sw) / det,
-                           y: (a.z * sv - p.z * sz + d.z * sy) / det,
-                           z: (-a.z * su + b.z * sz - d.z * sx) / det,
-                           w: (a.z * sw - b.z * sy + p.z * sx) / det))
+        --  The cofactors of each column of `m` make a row of the inverse,
+        --  stored here as its column.
+        result = (x_axis: (x: (b.y * c.x - p.y * c.y + d.y * c.z) / det,
+                           y: (-a.y * c.x + p.y * c.w - d.y * c.u) / det,
+                           z: (a.y * c.y - b.y * c.w + d.y * c.v) / det,
+                           w: (-a.y * c.z + b.y * c.u - p.y * c.v) / det),
+                  y_axis: (x: (-b.x * c.x + p.x * c.y - d.x * c.z) / det,
+                           y: (a.x * c.x - p.x * c.w + d.x * c.u) / det,
+                           z: (-a.x * c.y + b.x * c.w - d.x * c.v) / det,
+                           w: (a.x * c.z - b.x * c.u + p.x * c.v) / det),
+                  z_axis: (x: (b.w * s.v - p.w * s.u + d.w * s.w) / det,
+                           y: (-a.w * s.v + p.w * s.z - d.w * s.y) / det,
+                           z: (a.w * s.u - b.w * s.z + d.w * s.x) / det,
+                           w: (-a.w * s.w + b.w * s.y - p.w * s.x) / det),
+                  w_axis: (x: (-b.z * s.v + p.z * s.u - d.z * s.w) / det,
+                           y: (a.z * s.v - p.z * s.z + d.z * s.y) / det,
+                           z: (-a.z * s.u + b.z * s.z - d.z * s.x) / det,
+                           w: (a.z * s.w - b.z * s.y + p.z * s.x) / det))
     end inverse4
 end if
 
