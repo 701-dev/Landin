@@ -9017,7 +9017,7 @@ runs.
 
 ### R22.81 — What the review of 2026-12-10 found in the backends and the checker
 
-Status: planned
+Status: complete
 Depends on: none
 
 A defect review of `main` from `715a45e19` to `53d2bb281`, made on
@@ -9067,6 +9067,30 @@ Exit evidence: each defect it takes answered by a fixture, a test-program
 case or a script test that fails on `53d2bb281` and passes after its fix,
 or by a run showing it is none, and its row in the input brought up to
 date; the complete gate and boards of the batch that lands it.
+
+Done: the four defects are fixed at their roots, each pinned by a case
+that fails with the starting compiler and passes after, and their rows in
+the review input say so. V1-04 was a defect after all: Microsoft's
+`cl.exe` 19.44 and 19.50 split a two-eightbyte composite that reaches x7
+in a variadic call between x7 and the stack, Clang's releases 19 to 23
+do not and its development branch does, so refine follows `cl.exe`
+(D5700), pinned by `backend plans/a Windows arm64 variadic composite
+splits` and `abi/windows-arm64-variadic-split`, whose callees are assembly
+and which failed at all four profiles on a Windows arm64 machine with the
+starting compiler and passed after. Every Windows arm64 teardown is an
+epilogue scope (V1-08, D5701); an x86-64 return to code refine did not
+write clears the upper halves before its restores and teardown rather
+than between `popq %rbp` and `ret` (V1-07, D5702); a CodeView field list
+past 0xFF00 bytes continues by LF_INDEX and a member count past 65,535
+saturates (V1-05, D5703). Looked for beside the instances: every arm64
+`ret` the Windows backend writes now ends an epilogue scope, x86-64 has
+no other epilogue, and the union and enumeration field lists take the
+same continuation as the structure's. A finding met on the way and fixed
+here: a focused `dev-test.sh` run of an ABI fixture for a Windows or
+FreeBSD target named its lane without `--kind=abi`, or with
+`--kind=runtime`, which then refused the fixture as an unknown case; the
+note now names the kind for the fixture's class, and the Windows lane's
+refusal says an ABI fixture needs `--kind=abi`.
 
 ### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
 

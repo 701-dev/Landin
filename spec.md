@@ -39937,6 +39937,8 @@ from RCX on Windows, and `runtime/target-hosted-system-facts`.
 
 ### D2191 — A Windows routine's unwind table describes its frame record
 
+**Amended by D5702.** A return that clears the upper halves clears them before the teardown; the rest stands.
+
 **From** [1550].
 
 **The discrepancy:** Windows walks a stack by each routine's unwind table,
@@ -39960,6 +39962,33 @@ call frames, which Windows' own unwinder does not read.
 
 **Pinned by** every Windows executable the corpus runs, whose failed checks
 end through the exception dispatcher, which walks these tables.
+
+### D5702 — A Windows x64 epilogue clears the upper halves before its teardown
+
+**From** D2191 and D5158.
+
+**The discrepancy:** D5158 clears the YMM registers' upper halves before a
+return to code refine did not write, and wrote `vzeroupper` immediately
+before `ret`, after `popq %rbp`. Windows' x64 unwinder recognises an
+epilogue only as the stack pointer's restore, the pops and the return,
+with nothing between them; at the `vzeroupper` it took the address for the
+body, and recovered the caller's frame through RBP, which the pop had
+already given back, so an unwind at that one instruction misread every
+frame above it.
+
+**Chosen:** the clearing is the epilogue's first instruction, before the
+callee-saved registers are reloaded and before the teardown, on every
+x86-64 target, so the teardown is `leaq (%rbp), %rsp`, `popq %rbp`, `ret`
+on Windows, the form D2191 names. The restores of XMM6 to XMM15 that
+follow are SSE moves with the upper halves already clear, which pay no
+transition.
+
+**The alternatives:** moving it on Windows alone, which keeps two
+orders of one epilogue for no difference in cost; and describing the
+`vzeroupper` in the table, for which the x64 unwind codes have no form.
+
+**Pinned by** `x86 opt/arrays in vector registers`, which reads the order
+of a return to C at `x86-64-v3` on Linux and on Windows.
 
 ### D2192 — A failed check ends a Windows program with the trap's exception
 
@@ -40018,6 +40047,36 @@ stacks keep the limit in that cell.
 **The alternatives:** DWARF in the PE image, which MinGW's tools read and Microsoft's do not, and which links no PDB (D2289); a language code of Landin's own, which no debugger knows; and named base types through `S_UDT` aliases, which a debugger shows only where a type is looked up by name.
 
 **Pinned by** `compiler/tests/windows/debug.py`'s LLDB sessions over `compiler/tests/freebsd/debug.ldn` at the four profiles, which the gate's `windows-debugger` job runs on Windows.
+
+### D5703 — A long CodeView field list is continued by LF_INDEX, and a member count saturates
+
+**From** D2287 and D423.
+
+**The discrepancy:** a CodeView type record's length is sixteen bits, and
+D2287 wrote a structure's, a union's and an enumeration's members in one
+LF_FIELDLIST whatever their number, so a list past 65,535 bytes, a
+structure of some thousands of fields or an atom set of some thousands of
+atoms, wrapped its length and the records after it were read from the
+wrong offsets. The member count of LF_STRUCTURE, LF_UNION and LF_ENUM is
+sixteen bits too, and wrapped past 65,535 members.
+
+**Chosen:** as Microsoft's and LLVM's compilers write it, a field list is
+cut into records of at most 0xFF00 bytes, each but the last ending in an
+LF_INDEX member that names the record continuing it; the last segment is
+added first, since a record names only those before it, and the first
+segment, added last, is the list's index. A member count past 65,535 is
+written as 65,535, the most it can say; the field list itself holds every
+member. A type record still past sixteen bits, which only a name of tens
+of thousands of characters could make, is a compiler defect rather than a
+wrapped length.
+
+**The alternatives:** the count modulo 65,536, which says a large
+structure has few or no members; and refusing a type with
+too many members, which takes the program's debug information away for a
+limit only the encoding has.
+
+**Pinned by** `debugging/a long CodeView field list continues`, which reads
+back the `.debug$T` of a structure of 5,000 fields.
 
 ### D2288 — A COFF object's lines are CodeView's, and name each address once
 
@@ -40526,6 +40585,8 @@ over a loopback connection; the process group below stands.
 
 ### D2347 — Windows arm64 is a hosted target with Microsoft's variant of AAPCS64
 
+**Amended by D5700.** A composite that reaches x7 in a variadic call is split between x7 and the stack; the rest stands.
+
 **From** [1550], [1700], D2188 and D2190.
 
 **The discrepancy:** the roadmap's Windows phase adds arm64 beside x86-64.
@@ -40554,6 +40615,44 @@ difference, which a program would have to combine to say what one names.
 **Pinned by** `targets/Windows arm64 variadic transport`,
 `runtime/target-hosted-system-facts` and the corpus the gate's
 `windows-arm64-runtime` job runs.
+
+### D5700 — A Windows arm64 variadic call splits a composite that reaches x7
+
+**From** D2347.
+
+**The discrepancy:** D2347 passes every argument of a call to a variadic
+signature as integers, and placed a composite of two eightbytes that
+reached x7 wholly on the stack, as the standard convention's C.13 places
+it. Microsoft's convention lays a variadic call's arguments out as if on
+one stack whose first 64 bytes are x0 to x7, so the composite starts in x7
+and continues on the stack. `cl.exe` 19.44 and 19.50 split it so: given
+seven `long long` arguments and a 16-byte structure, the structure's first
+eightbyte is in x7 and its second at the stack's first slot, before the
+variadic tail, and the callee reads it from there. The pinned Clang, and
+Clang's releases 19 to 23 for both `aarch64-pc-windows-msvc` and
+`aarch64-w64-mingw32`, put it wholly on the stack and leave x7 unused;
+Clang's development branch on 2026-12-11 splits it as `cl.exe` does.
+
+**Chosen:** Microsoft's placement: in a call to a variadic signature on
+`windows-arm64`, a composite of two eightbytes, aligned to at most eight,
+that finds x7 the last free integer register has its first eightbyte in x7
+and the rest in the next stack slots, rounded to eight bytes. A composite
+aligned to sixteen would start its slot at 64, past x7, and goes wholly
+on the stack. A fixed signature's call, and the standard convention's
+variadic one, are unchanged; a composite in the variadic tail stays
+refused (L0346), so only a fixed parameter of a variadic C function meets
+this.
+
+**The alternatives:** keeping the pinned Clang's placement, which disagrees
+with the platform's compiler and its documented convention, and with
+LLVM's own once its fix is released, so that a Landin call to a function
+`cl.exe` compiled read the wrong argument; and refusing a composite that
+reaches x7 in a variadic call, which refuses a call the platform defines.
+
+**Pinned by** `backend plans/a Windows arm64 variadic composite splits`
+and `abi/windows-arm64-variadic-split`, whose callees are assembly and so
+read the registers and slots themselves, rather than through the pinned
+Clang that compiles the peer.
 
 ### D2348 — Windows arm64 links through llvm-mingw's arm64 driver, and its gate runs on Windows' arm64 runner
 
@@ -40589,7 +40688,7 @@ runtime`, whose driver names the target's triplet.
 
 ### D2349 — A Windows arm64 routine's unwind table describes its frame record, and its CodeView names ARM64's registers
 
-**Amended by D2480.** The stack switch's table describes its epilogue too, and the start routine has one; the rest stands.
+**Amended by D2480 and D5701.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the rest stands.
 
 **From** [1550], D2191 and D2287.
 
@@ -40618,6 +40717,33 @@ its frames out for the unwinder's sake.
 checks end through the exception dispatcher, which walks these tables, and
 `compiler/tests/windows/debug.py --target=windows-arm64`'s sessions in the
 gate's `windows-arm64-debugger` job.
+
+### D5701 — A Windows arm64 routine's teardown is an epilogue scope of its unwind table
+
+**From** D2349 and D2480.
+
+**The discrepancy:** D2349's table describes the prologue alone. Windows'
+arm64 unwinder takes an address outside every epilogue scope for the body
+and recovers the caller's frame through x29; between `mov sp, x29` and
+`ret` the routine's `ldp x29, x30, [sp], #16` has already given x29 back
+to the caller, so an unwind there, by a sampling profiler, a debugger
+stopping at that instruction or an asynchronous exception, read the frame
+above as the caller's caller's and the return address wrongly.
+
+**Chosen:** the teardown of each routine's frame record is an epilogue
+scope, `.seh_startepilogue` to `.seh_endepilogue` around `mov sp, x29` with
+`.seh_set_fp` and the `ldp` with `.seh_save_fplr_x 16`, the prologue's codes
+undone, and `ret` after it, as D2480 already gave the stack switch. The
+callee-saved registers the routine restores before it stay undescribed, as
+D2349 leaves them, since x29 still holds the frame there.
+
+**The alternatives:** packed unwind data, which D2349 rejected; and leaving
+the one-instruction window, which only an asynchronous unwind meets but
+which a profiler meets on every return it samples.
+
+**Pinned by** `arm64 selection/a Windows epilogue is an unwind scope`, at
+every objective, and the corpus the gate's `windows-arm64-runtime` job runs,
+whose failed checks the exception dispatcher unwinds through these tables.
 
 ### D2350 — Windows arm64 reaches its thread's storage and stack bounds through x18
 
