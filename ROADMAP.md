@@ -10435,7 +10435,7 @@ other workload over its own.
 
 ### R22.105 — The methods part's loops
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Seven costs of the methods part, each prototype keeping every result's
