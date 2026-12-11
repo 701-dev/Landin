@@ -605,6 +605,56 @@ package body Landin.Backend.RiscV is
      with Pre => Reached'First = 1
        and then Reached'Last = Landin.IR.Value_Count (Of_Unit, Item);
 
+   --  D338 and D5941: whether Value is a Choose between the integer
+   --  constants one and zero, no wider than a register, whose result is
+   --  its condition, or with Inverted its condition's complement: 1 when
+   --  it chooses one for a true condition, 0 when it chooses zero, else
+   --  -1.  Selection makes neither constant.
+   function Truth_Choice
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id; Facts : Landin.Targets.Target_Facts)
+      return Integer;
+
+   function Truth_Choice
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id; Facts : Landin.Targets.Target_Facts)
+      return Integer
+   is
+      use type Landin.Types.Magnitude;
+
+      function Is_Number
+        (Which : Positive; Of_Value : Landin.Types.Magnitude)
+         return Boolean;
+      function Is_Number
+        (Which : Positive; Of_Value : Landin.Types.Magnitude)
+         return Boolean
+      is
+         Number : constant Landin.IR.Value_Id :=
+           Landin.IR.Nth_Operand (Of_Unit, Item, Value, Which);
+      begin
+         return Landin.IR.Op_Of (Of_Unit, Item, Number) = Landin.IR.Number
+           and then Landin.IR.Number_Of (Of_Unit, Item, Number) = Of_Value
+           and then (Of_Value = 0
+                     or else not Landin.IR.Is_Negated
+                       (Of_Unit, Item, Number));
+      end Is_Number;
+   begin
+      if Landin.IR.Op_Of (Of_Unit, Item, Value) /= Landin.IR.Choose
+        or else Landin.IR.Result_Of (Of_Unit, Item, Value)
+          not in Landin.Types.Integer_Name
+        or else Landin.Targets.Bytes
+          (Size_Of (Landin.IR.Result_Of (Of_Unit, Item, Value), Facts))
+            > Natural (XLEN (Facts)) / 8
+      then
+         return -1;
+      elsif Is_Number (2, 1) and then Is_Number (3, 0) then
+         return 1;
+      elsif Is_Number (2, 0) and then Is_Number (3, 1) then
+         return 0;
+      end if;
+      return -1;
+   end Truth_Choice;
+
    --  D5042: at size and speed, a constant an addition or subtraction
    --  that checks nothing reads as its only use, of no more than a
    --  register's width, not negated and at most 2047, is made by that
@@ -693,6 +743,17 @@ package body Landin.Backend.RiscV is
             then
                Marks (Positive (Landin.IR.Nth_Operand
                  (Of_Unit, Item, Value, 2))) := True;
+            elsif Truth_Choice (Of_Unit, Item, Value, Facts) >= 0 then
+               --  D5941: a choice of one or zero is its condition, and
+               --  reads neither constant.
+               for Which in 2 .. 3 loop
+                  if Small (Landin.IR.Nth_Operand
+                    (Of_Unit, Item, Value, Which))
+                  then
+                     Marks (Positive (Landin.IR.Nth_Operand
+                       (Of_Unit, Item, Value, Which))) := True;
+                  end if;
+               end loop;
             end if;
          end;
       end loop;
@@ -1458,6 +1519,42 @@ package body Landin.Backend.RiscV is
             return 0;
          end Released_By;
 
+         --  D5941: the register of the condition a choice of one or zero
+         --  reads for the last time, which the choice may go on holding,
+         --  so that it is made by no instruction at all.
+         function Chosen_From (Value : Positive; Position : Natural)
+            return Natural;
+         function Chosen_From (Value : Positive; Position : Natural)
+            return Natural
+         is
+         begin
+            if Truth_Choice
+                 (Of_Unit, Item, Landin.IR.Value_Id (Value), Facts) /= 1
+            then
+               return 0;
+            end if;
+            declare
+               Condition : constant Positive := Positive
+                 (Landin.IR.Nth_Operand
+                    (Of_Unit, Item, Landin.IR.Value_Id (Value), 1));
+               Number : constant Natural :=
+                 Result.Values (Condition).Register;
+            begin
+               if Number /= 0
+                 and then Result.Values (Condition).High = 0
+                 and then Lasts (Condition) = Position
+                 and then Busy_Until (Number) <= Position
+                 and then
+                   (not Reservations.Has_Element (Upcoming (Number))
+                    or else Lasts (Value)
+                      < Reservations.Key (Upcoming (Number)))
+               then
+                  return Number;
+               end if;
+            end;
+            return 0;
+         end Chosen_From;
+
          --  The register of the slot whose placed interval opens at the
          --  store that last uses a value, which the value may hold from
          --  Position on, so that the store moves nothing.
@@ -1810,6 +1907,7 @@ package body Landin.Backend.RiscV is
                      then
                         Share (Read_In_Place (Index));
                         Share (Released_By (Index, Position));
+                        Share (Chosen_From (Index, Position));
                         Share (Stored_Into (Index, Position));
                         if Place.Register = 0 then
                            Share (Stored_Late (Index, Position));
@@ -8525,21 +8623,71 @@ package body Landin.Backend.RiscV is
                      Field_Extent (Of_Unit,
                        Landin.IR.Slice_Element_Shape (Of_Unit, Item, Value),
                        Facts, Bytes, Alignment);
-                     Load_Value (Operand (4), "x7");
-                     Load_Value (Operand (3), "x6");
-                     if not Unchecked then
-                        Load_Value (Operand (2), "x5");
-                        Compare ("x7", "x5");
-                        Branch ((if Landin.IR.Slice_Is_Inclusive
-                          (Of_Unit, Item, Value) then "hs" else "hi"), Trap);
-                        Compare ("x6", "x7");
-                        Branch ("hi", Trap);
-                     end if;
-                     Immediate ("x7", Pattern (Bytes));
-                     Load_Value (Operand (1));
-                     Emit ("mul x18, x6, x7");
-                     Emit ("add x5, x5, x18");
-                     Store_Value (Value);
+                     --  D5940: the operands are read where they are held
+                     --  and the address is formed where it is held: a
+                     --  power-of-two element's offset by a shift, or by
+                     --  Zba's or XTheadBa's shifted add, one byte's by
+                     --  none, and only another size's by a multiply.
+                     declare
+                        Ending : constant String :=
+                          (if Unchecked then ""
+                           else Operand_In (Operand (4), "x7"));
+                        Length : constant String :=
+                          (if Unchecked then ""
+                           else Operand_In (Operand (2), "x5"));
+                        First : constant String :=
+                          Operand_In (Operand (3), "x6");
+                        Shift : Natural := 0;
+                        Scale : Landin.Targets.Byte_Count := Bytes;
+                     begin
+                        if not Unchecked then
+                           Compare (Ending, Length);
+                           Branch ((if Landin.IR.Slice_Is_Inclusive
+                             (Of_Unit, Item, Value) then "hs" else "hi"),
+                             Trap);
+                           if Operand (3) /= Operand (4) then
+                              Compare (First, Ending);
+                              Branch ("hi", Trap);
+                           end if;
+                        end if;
+                        declare
+                           Base : constant String :=
+                             Operand_In (Operand (1), "x5");
+                           Into : constant String := Result_In (Value);
+                        begin
+                           while Scale > 1 and then Scale mod 2 = 0 loop
+                              Scale := Scale / 2;
+                              Shift := Shift + 1;
+                           end loop;
+                           if Scale /= 1 then
+                              Immediate ("x30", Pattern (Bytes));
+                              Emit ("mul x30, " & First & ", x30");
+                              Emit ("add " & Into & ", " & Base & ", x30");
+                           elsif Shift = 0 then
+                              Emit ("add " & Into & ", " & Base & ", "
+                                & First);
+                           elsif Shift > 3
+                             or else not
+                               (Landin.Targets.Levels.Has
+                                  (Level, Landin.Targets.Levels.Zba)
+                                or else Landin.Targets.Levels.Has
+                                  (Level, Landin.Targets.Levels.Xtheadba))
+                           then
+                              Emit ("slli x30, " & First & ", "
+                                & Image (Shift));
+                              Emit ("add " & Into & ", " & Base & ", x30");
+                           else
+                              Emit (RiscV_Instructions.Indexed_Address
+                                (Reg (Into), Reg (Base), Reg (First), 30,
+                                 Shift, Width,
+                                 Landin.Targets.Levels.Has
+                                   (Level, Landin.Targets.Levels.Zba),
+                                 Landin.Targets.Levels.Has
+                                   (Level, Landin.Targets.Levels.Xtheadba)));
+                           end if;
+                           Store_Value (Value, Into, Extended => True);
+                        end;
+                     end;
                   end;
                when Landin.IR.Empty_Slice_Base =>
                   declare
@@ -8966,41 +9114,35 @@ package body Landin.Backend.RiscV is
                   --  D338.  The base ISA has no conditional move: a choice
                   --  of one or zero is the condition's own zero or one,
                   --  and any other keeps a branch around one load.
+                  --  D5941: that condition is read where it is held and
+                  --  the choice made where its result is held.
                   declare
-                     use type Landin.Types.Magnitude;
-
-                     function Is_Number
-                       (Which : Landin.IR.Value_Id;
-                        Of_Value : Landin.Types.Magnitude) return Boolean
-                       is (Landin.IR.Op_Of (Of_Unit, Item, Which)
-                             = Landin.IR.Number
-                           and then Kind (Value) in Landin.Types.Integer_Name
-                           and then not (Pairs and then Size_Of_Value (Value)
-                                           = Landin.Targets.Byte_8)
-                           and then Landin.IR.Number_Of
-                             (Of_Unit, Item, Which) = Of_Value
-                           and then (Of_Value = 0
-                                     or else not Landin.IR.Is_Negated
-                                       (Of_Unit, Item, Which)));
+                     Truth : constant Integer :=
+                       Truth_Choice (Of_Unit, Item, Value, Facts);
                      Done : constant String := Fresh;
                   begin
-                     if Is_Number (Operand (2), 1)
-                       and then Is_Number (Operand (3), 0)
-                     then
-                        Load_Value (Operand (1));
-                     elsif Is_Number (Operand (2), 0)
-                       and then Is_Number (Operand (3), 1)
-                     then
-                        Load_Value (Operand (1));
-                        Emit ("xori x5, x5, 1");
+                     if Truth >= 0 then
+                        declare
+                           Condition : constant String :=
+                             Operand_In (Operand (1), "x5");
+                           Into : constant String := Result_In (Value);
+                        begin
+                           if Truth = 0 then
+                              Emit ("xori " & Into & ", " & Condition
+                                & ", 1");
+                           elsif Into /= Condition then
+                              Emit ("mv " & Into & ", " & Condition);
+                           end if;
+                           Store_Value (Value, Into, Extended => True);
+                        end;
                      else
                         Load_Value (Operand (1), "x7");
                         Load_Value (Operand (2));
                         Emit ("bnez x7, " & Done);
                         Load_Value (Operand (3));
                         Put (Done & ":");
+                        Store_Value (Value);
                      end if;
-                     Store_Value (Value);
                   end;
                when Landin.IR.Range_Check =>
                   Load_Value (Operand (1));
