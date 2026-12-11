@@ -131,6 +131,8 @@ def check_core_idle(core: int, threshold: float = CORE_LOAD_THRESHOLD,
     """Refuse (or warn with allow_busy) when CORE or an SMT sibling is busy."""
     loads = sample_core_loads(duration, stat_path)
     if not loads:
+        print("note: /proc/stat is unavailable on this host; core load was not checked",
+              file=sys.stderr)
         return
     group = core_siblings(core, sysfs)
     busy = [(cpu, loads[cpu]) for cpu in group
@@ -148,18 +150,36 @@ def check_core_idle(core: int, threshold: float = CORE_LOAD_THRESHOLD,
     raise Failure(message)
 
 
+def allowed_cores() -> set[int] | None:
+    """Cores this process's affinity mask allows, or None if unavailable."""
+    if not hasattr(os, "sched_getaffinity"):
+        return None
+    try:
+        return set(os.sched_getaffinity(0))
+    except OSError:
+        return None
+
+
 def choose_idle_core(threshold: float = CORE_LOAD_THRESHOLD,
                      duration: float = CORE_SAMPLE_SECONDS,
                      allow_busy: bool = False,
                      stat_path: Path = Path("/proc/stat"),
-                     sysfs: Path = Path("/sys/devices/system/cpu")) -> int | None:
-    """Pick the quietest core whose own and sibling load are below THRESHOLD."""
+                     sysfs: Path = Path("/sys/devices/system/cpu"),
+                     allowed: set[int] | None = None) -> int | None:
+    """Pick the quietest allowed core whose own and sibling load are below THRESHOLD."""
     loads = sample_core_loads(duration, stat_path)
     if not loads:
+        print("note: /proc/stat is unavailable on this host; no core was pinned",
+              file=sys.stderr)
         return None
+    if allowed is None:
+        allowed = allowed_cores()
+    candidates = [cpu for cpu in sorted(loads) if allowed is None or cpu in allowed]
+    if not candidates:
+        candidates = sorted(loads)
     best_cpu = None
     best_peak = None
-    for cpu in sorted(loads):
+    for cpu in candidates:
         group = core_siblings(cpu, sysfs)
         peak = max(loads.get(c, 0.0) for c in group)
         if best_peak is None or peak < best_peak:

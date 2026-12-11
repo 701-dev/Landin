@@ -1504,6 +1504,107 @@ class ProbeFailures(unittest.TestCase):
             self.assertIn('--jobs', done.stdout)
             self.assertIn('--prune-passed', done.stdout)
 
+    def test_execute_prunes_only_passed_programs(self):
+        from contextlib import redirect_stdout
+        import io
+        from unittest.mock import patch
+        import backend
+        import backend_corpus
+        passed_name = 'runtime/fixed-conditional-runtime'
+        failed_name = 'runtime/sieve-of-eratosthenes'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            refine = root / 'refine'
+            refine.write_bytes(b'compiler')
+            output = root / 'corpus'
+            output.mkdir()
+
+            def fake_fixture(run, ref, name, opt, spec, level, **kwargs):
+                (run.out / 'program.elf').write_bytes(b'elf')
+                (run.out / 'image.json').write_text(json.dumps({
+                    'regions': {'FLASH': {'used': 400, 'limit': 32768},
+                                'RAM': {'used': 0, 'limit': 12288}},
+                    'sections': {'.text': 400},
+                    'routines': {'main': 100}}))
+                if name == failed_name:
+                    raise RuntimeError('simulated failure')
+
+            inventory = {
+                passed_name: {'mode': 'execute'},
+                failed_name: {'mode': 'execute'},
+            }
+            with patch('backend_corpus.fixture', side_effect=fake_fixture), \
+                    patch('backend_corpus.lowering', return_value={}), \
+                    patch('backend_corpus.derived',
+                          side_effect=lambda run, ref, dev, where: backend.recorded(dev)), \
+                    patch('backend_corpus.inventory', return_value=inventory), \
+                    redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, 'Cortex corpus has 1 failures'):
+                    backend_corpus.execute(
+                        output, root, refine, profiles=('none-off',), prune_passed=True)
+
+            passed_dir = output / 'runtime--fixed-conditional-runtime--none-off'
+            failed_dir = output / 'runtime--sieve-of-eratosthenes--none-off'
+            self.assertEqual([p.name for p in passed_dir.iterdir()], ['result.json'])
+            self.assertTrue(json.loads((passed_dir / 'result.json').read_text()).get('pruned'))
+            self.assertIn('program.elf', [p.name for p in failed_dir.iterdir()])
+            self.assertNotIn('pruned', json.loads((failed_dir / 'result.json').read_text()))
+
+    def test_run_cli_forwards_jobs_and_prune_passed_to_backend_corpus(self):
+        from contextlib import redirect_stdout
+        import io
+        from unittest.mock import patch
+        import backend
+        import backend_corpus
+        import run as runner
+        seen = {}
+        name = 'runtime/fixed-conditional-runtime'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            refine = root / 'refine'
+            refine.write_bytes(b'compiler')
+            output = root / 'out'
+
+            def fake_execute(self_run, ref, lanes):
+                seen['workers'] = runner.workers()
+                seen['env_prune'] = os.environ.get('LANDIN_CORTEX_PRUNE_PASSED')
+                corpus_out = self_run.out / 'corpus'
+                corpus_out.mkdir()
+
+                def fake_fixture(r, rf, nm, opt, spec, level, **kw):
+                    (r.out / 'program.elf').write_bytes(b'elf')
+                    (r.out / 'image.json').write_text(json.dumps({
+                        'regions': {'FLASH': {'used': 400, 'limit': 32768},
+                                    'RAM': {'used': 0, 'limit': 12288}},
+                        'sections': {'.text': 400},
+                        'routines': {'main': 100}}))
+
+                with patch('backend_corpus.fixture', side_effect=fake_fixture), \
+                        patch('backend_corpus.lowering', return_value={}), \
+                        patch('backend_corpus.derived',
+                              side_effect=lambda r, rf, dev, where: backend.recorded(dev)), \
+                        patch('backend_corpus.inventory', return_value={name: {'mode': 'execute'}}):
+                    backend_corpus.execute(corpus_out, root, refine, profiles=('none-off',))
+                seen['remaining'] = [
+                    p.name for p in (corpus_out / 'runtime--fixed-conditional-runtime--none-off').iterdir()]
+                return {}
+
+            with patch.dict('os.environ', {}, clear=False), \
+                    patch.object(sys, 'argv', ['run.py', '--output', str(output),
+                                               '--tools', str(root), '--refine', str(refine),
+                                               '--jobs', '3', '--prune-passed']), \
+                    patch('run.supported_host'), \
+                    patch('run.installed_tools', return_value=root), \
+                    patch('run.runner_speed'), \
+                    patch('run.probe_inputs', return_value={}), \
+                    patch.object(Run, 'execute', fake_execute), \
+                    redirect_stdout(io.StringIO()):
+                status = runner.main()
+        self.assertEqual(status, 0)
+        self.assertEqual(seen['workers'], 3)
+        self.assertEqual(seen['env_prune'], '1')
+        self.assertEqual(seen['remaining'], ['result.json'])
+
     def test_the_fixture_guide_states_each_firmware_lanes_limits(self):
         """compiler/tests/README.md's table of the firmware lanes' limits is
         the lanes' own configuration: each corpus lane's machine, level and

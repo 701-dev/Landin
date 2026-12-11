@@ -1211,6 +1211,8 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
             result['past_half_limit'] = past_half(result['steps'])
         result['artifacts'] = {str(p.relative_to(out)): sha(p)
                                for p in sorted(out.rglob('*')) if p.is_file()}
+        if should_prune and result['status'] == 'passed':
+            result['pruned'] = True
         (out / 'result.json').write_text(json.dumps(result, indent=2)+'\n')
         if should_prune and result['status'] == 'passed':
             prune_program(out)

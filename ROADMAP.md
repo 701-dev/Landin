@@ -9495,26 +9495,38 @@ fixture passing the RV64 cross lane under QEMU user emulation.
 
 Done: all six defects fixed and their rows deleted (`SR-3492`, `SR-3341`,
 `SR-3482`, `SR-3483`, `SR-2736`, `SR-2494`). `environments/cortex-m/run.py`'s
-`stop` scales its SIGTERM and SIGKILL waits by `speed.factor()` and reports
-a timeout as an emulator shutdown failure (`SR-3492`).
-`environments/cortex-m/test.py`'s `test_run_measures_the_runner_before_its_lanes`
-captures stdout and scopes `GITHUB_STEP_SUMMARY` inside `patch.dict`
-(`SR-3341`). `scripts/measure.py` bounds its default `--jobs` by available
-physical or cgroup memory (one per 2 GiB, up to processor count) and reports
-SIGKILL as likely out of memory suggesting fewer `--jobs` (`SR-3482`).
-`compiler/tests/cross-lanes.json` lists `runtime/system-preferred-locale`
-for `qemu-aarch64` and `qemu-riscv64` with `needs_binfmt`, verified passing
-under `qemu-riscv64` without a `binfmt_misc` handler, and `check.py`'s
-`check_cross_lanes` now checks that self-starting runtime fixtures are
-listed (`SR-3483`). `scripts/measure.py size` removes each measured image
-and build report once measured unless `--keep-images` is given,
-`environments/cortex-m/run.py` and `backend_corpus.py` add `--jobs` (naming
-`LANDIN_CORTEX_JOBS`) and `--prune-passed`, and `scripts/item.py finish`
-names existing recorded `--output` directories left on disk (`SR-2736`).
-`scripts/dense_timing.py` and `scripts/lapack_timing.py` sample the pinned
-core and its SMT siblings before and between runs, refusing (or warning with
-`--allow-busy`) when busy and picking an idle core when `--core` is omitted
-(`SR-2494`). No new register rows filed.
+`stop` scales its SIGTERM and SIGKILL waits by `speed.factor()` (replayed on
+`speed.py`'s recorded runners: 2.0 s at 0.51 s, 2.4 s at 0.78 s, 2.95 s at
+0.96 s, capped at 5.0 s) and reports a timeout as an emulator shutdown
+failure (`SR-3492`). `environments/cortex-m/test.py`'s
+`test_run_measures_the_runner_before_its_lanes` captures stdout and scopes
+`GITHUB_STEP_SUMMARY` inside `patch.dict` (`SR-3341`). `scripts/measure.py`
+bounds its default `--jobs` by available physical or cgroup memory (one per
+2 GiB, up to processor count; replayed inside a real `run_logged.py`
+21,384 MiB systemd scope giving 10 jobs on 32 CPUs, and 9 jobs for the
+18 GiB / 128-CPU case) and reports SIGKILL as likely out of memory
+suggesting fewer `--jobs` (`SR-3482`). `compiler/tests/cross-lanes.json`
+lists `runtime/system-preferred-locale` as a `needs_binfmt` expected host
+failure for `qemu-aarch64` and `qemu-riscv64`, matching all four profiles
+under `qemu-riscv64` on a host without a `riscv64` `binfmt_misc` handler
+(none of the available local or remote hosts has a `riscv64` handler
+registered, so no handler-backed pass was obtained locally; the gate's
+`rv64-qemu` lane registers one), and `check.py`'s `check_cross_lanes` now
+checks that self-starting runtime fixtures are listed (`SR-3483`).
+`scripts/measure.py size` removes each measured image and build report once
+measured unless `--keep-images` is given, `environments/cortex-m/run.py`
+and `backend_corpus.py` add `--jobs` (naming `LANDIN_CORTEX_JOBS`) and
+`--prune-passed` (recording `pruned: true` in `result.json` while keeping
+failed programs untouched; nothing reads `artifacts` back from disk), and
+`scripts/item.py finish` names existing recorded `--output` directories
+left on disk (`SR-2736`). `scripts/dense_timing.py` and
+`scripts/lapack_timing.py` sample the pinned core and its SMT siblings
+before and between runs, refusing (or warning with `--allow-busy`) when
+busy, picking an idle allowed core within process affinity when `--core` is
+omitted, and noting on stderr when `/proc/stat` is unavailable (`SR-2494`).
+New options are documented in `docs/measurement.md`,
+`environments/cortex-m/README.md`, `compiler/tests/dense/README.md` and
+`compiler/tests/lapack/README.md`. No new register rows filed.
 
 ### R22.90 — The library's first costs
 
