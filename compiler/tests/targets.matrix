@@ -78,6 +78,7 @@ abi/sigpipe-handler-kept | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-
 abi/socket-write-raises-no-sigpipe | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 abi/system-new-records-per-thread | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64
 abi/thread-storage-per-thread | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64
+abi/windows-arm64-variadic-split | windows-arm64
 abi/windows-c-entry-saves | windows-x86-64
 abi/windows-startup-uninitialized | windows-x86-64, windows-arm64
 abi/windows-variadic-floats | windows-x86-64, windows-arm64

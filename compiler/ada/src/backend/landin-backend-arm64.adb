@@ -4142,8 +4142,23 @@ package body Landin.Backend.Arm64 is
                Emit (".cfi_remember_state");
             end if;
             Restore_Saves;
+            --  D5701: on Windows the teardown of the frame record is an
+            --  epilogue scope, the prologue's codes undone, so an unwinder
+            --  stopped between `mov sp, x29` and `ret` reads the record
+            --  where it then is rather than through x29, which the `ldp`
+            --  has already given back to the caller.
+            if COFF then
+               Emit (".seh_startepilogue");
+            end if;
             Emit ("mov sp, x29");
+            if COFF then
+               Emit (".seh_set_fp");
+            end if;
             Emit ("ldp x29, x30, [sp], #16");
+            if COFF then
+               Emit (".seh_save_fplr_x 16");
+               Emit (".seh_endepilogue");
+            end if;
             if Debug /= null then
                Emit (".cfi_def_cfa sp, 0");
                Emit (".cfi_restore w29");
@@ -4747,7 +4762,10 @@ package body Landin.Backend.Arm64 is
                   Slot : constant Landin.IR.Slot_Id :=
                     Landin.IR.Nth_Parameter (Of_Unit, Item, Index + Hidden);
                begin
-                  if Place.On_Stack or else Place.Shape.Indirect then
+                  if Place.Split then
+                     raise Compiler_Defect with
+                       "a variadic C routine defined in Landin";
+                  elsif Place.On_Stack or else Place.Shape.Indirect then
                      if Place.On_Stack then
                         Emit ("mov x10, x29");
                         Add_Offset ("x10", 16 + Place.Stack_At);
@@ -4828,6 +4846,14 @@ package body Landin.Backend.Arm64 is
                           (Natural'Image (Place.Registers (1) - 1))
                           & ", x13");
                      end if;
+                  elsif Place.Split then
+                     --  D5700: the first eightbyte in x7, the rest on the
+                     --  stack.
+                     Load_Value (Argument (Index), "x13");
+                     C_Chunk (Place, 1, False);
+                     Emit ("add x10, x13, #8");
+                     Stack_Address ("x9", Place.Stack_At);
+                     Copy_Bytes (Place.Shape.Size - 8);
                   elsif Place.On_Stack then
                      if Place.Shape.Aggregate then
                         Load_Value (Argument (Index), "x10");

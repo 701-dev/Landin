@@ -1307,6 +1307,13 @@
         }
       }
     },
+    "abi/windows-arm64-variadic-split": {
+      "codes": [
+        "L0346"
+      ],
+      "mode": "refuse",
+      "reason": "Its program calls a variadic C function, which AAPCS32 does not enable (D922), and its peer is Windows arm64 assembly."
+    },
     "abi/windows-c-entry-saves": {
       "mode": "restriction",
       "reason": "Its C peer includes stdio.h, which the freestanding Cortex-M build has none of, and is Win64 assembly that sets and checks x86-64's callee-saved registers by name, so it compiles for no Arm M-profile core.",
