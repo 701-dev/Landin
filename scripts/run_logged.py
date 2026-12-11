@@ -21,9 +21,12 @@ The signal goes to the command's whole process group, and ending the run
 ends the group: whatever is still in it SECONDS after the signal (`--grace`,
 10 by default), the command or a program it started, such as an emulator
 running a hung test, is killed, and the result is written only once the
-group is empty.  `result.json`'s `group_killed` says whether that was
-needed.  A program that left the group, by starting a session of its own,
-is not reached.
+group is empty.  The same holds when the command exits by itself and
+leaves programs in its group: they are ended as an interruption's would be,
+and `result.json` says `stragglers`, so nothing of the run outlives its
+result or its limit.  `result.json`'s `group_killed` says whether a kill
+was needed.  A program that left the group, by starting a session of its
+own, is not reached.
 It does not select tests, enter an environment, or supply acceptance evidence.
 
 `--wait` is the blocking wait for an agent that receives no notification, a
@@ -238,6 +241,33 @@ def alive(pid):
     return True
 
 
+def process_start(pid):
+    """When process PID started, as the kernel counts it, or None when no
+    such process can be read: a later process the pid is given to has
+    another, so a recorded pid is never taken for a stranger (V6-08)."""
+    proc = Path("/proc")
+    if (proc / "self/stat").exists():
+        try:
+            stat = (proc / str(pid) / "stat").read_text()
+        except OSError:
+            return None
+        #  Field 22, counted past the command's name, which may hold spaces.
+        return stat.rsplit(")", 1)[1].split()[19]
+    shown = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)],
+                           capture_output=True, text=True)
+    return shown.stdout.strip() or None
+
+
+def wrapper_alive(running):
+    """Whether the wrapper RUNNING, a running.json's record, is still the
+    process its pid names: alive, and started when it was recorded."""
+    pid = running["pid"]
+    if not alive(pid):
+        return False
+    recorded = running.get("pid_start")
+    return recorded is None or process_start(pid) == recorded
+
+
 def last_line(log):
     """The log's last nonempty line, for a run still going."""
     try:
@@ -292,13 +322,14 @@ def wait(output, timeout, parser):
                 return FINISHED_AS_WAIT_STATUS
             return status
         try:
-            pid = json.loads(running.read_text())["pid"]
+            record = json.loads(running.read_text())
+            pid = record["pid"]
         except (FileNotFoundError, ValueError, KeyError):
             # No run yet, or one a wrapper older than the atomic write is
             # still writing: looked at again below until it appears.
             pid = None
         if pid is not None:
-            if not alive(pid):
+            if not wrapper_alive(record):
                 # The wrapper writes its result before it exits, so look once
                 # more before calling the run lost.
                 if result_path.exists():
@@ -469,6 +500,9 @@ def stop(output, parser):
         pid = running["pid"]
     except (OSError, ValueError, KeyError):
         parser.error("%s holds no run_logged.py run" % output)
+    if not wrapper_alive(running):
+        #  Its pid may name another process by now: nothing is signalled.
+        return wait(output, 0, parser)
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -629,7 +663,8 @@ def main(argv=None):
     # still being written would see no run, or half of one.
     starting = output / "running.json.tmp"
     starting.write_text(json.dumps(
-        {"pid": os.getpid(), "started_at": result["started_at"], "grace": args.grace,
+        {"pid": os.getpid(), "pid_start": process_start(os.getpid()),
+         "started_at": result["started_at"], "grace": args.grace,
          "command": command, "log": str(log)}) + "\n")
     starting.replace(output / "running.json")
     started_detached()
@@ -668,7 +703,19 @@ def main(argv=None):
                 #  An ended run ends its group: a program the command started
                 #  can outlive it, holding what it inherited, a build lock
                 #  among them.  The leader is reaped, so the group id is not
-                #  reused while a member remains.
+                #  reused while a member remains.  A command that exited by
+                #  itself and left some is ended the same way, its limit
+                #  still running until then (V6-10).
+                if ending_since is None and group_alive(child.pid):
+                    result["stragglers"] = True
+                    say("run_logged.py: the command exited %d and left"
+                        " processes in its group; they are ended as an"
+                        " interruption's would be" % returncode)
+                    try:
+                        os.killpg(child.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    ending_since = time.monotonic()
                 if ending_since is not None:
                     signal.setitimer(signal.ITIMER_REAL, 0)
                     deadline = ending_since + args.grace

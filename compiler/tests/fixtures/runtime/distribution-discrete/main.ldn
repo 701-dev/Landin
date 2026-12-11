@@ -14,8 +14,8 @@
 --  the f64 value rounded, a value below the least normal f32 within
 --  that.  The domain's edges give what the routines' comments say.  The
 --  program exits 42 when every check holds and otherwise with the
---  number of the first that did not: an edge 1 to 19 at f64 and 21 to
---  39 at f32, a case 50 + its index at f64 and 80 + its index at f32,
+--  number of the first that did not: an edge 1 to 21 at f64 and 26 to
+--  46 at f32, a case 50 + its index at f64 and 80 + its index at f32,
 --  and a quantile 110 + its law's index at f64 and 130 + it at f32.
 import numeric/distribution
 import core/math
@@ -258,7 +258,19 @@ check_edges: (item: type is math.floating) -> (failed: u8) =
     half := one / item(2)
     nan := math.nan(item: item)
     absent := distribution.no_count
-    checks: [19]bool = [
+    --  A geometric median past the search's former cap of 2^62, ln 2 /
+    --  10^-19 = 6.9·10^18, which a review of 2026-12-10 found reported
+    --  as no count; and, at f64, a Poisson mean below 2^-1024, whose
+    --  quotient 1 / mean overflowed the deviance: log mass of 3 at mean
+    --  2^-1060 is 3 ln(2^-1060) - ln 6 to the mean's first order.  At f32
+    --  the probability below the count before the median rounds to 1/2,
+    --  so only f64 checks that it is the least.
+    rare := math.from_f64(item: item, x: 1.0e-19)
+    median := distribution.geometric_quantile(half, chance: rare)
+    wide := math.precision(item: item) > 24
+    tiny_log := distribution.poisson_log_mass(3, mean: math.from_f64(item: item, x: 0x1.0p-1060))
+    tiny_want := -(item(3180) * math.from_f64(item: item, x: math.ln_2) + math.log(item(6)))
+    checks: [21]bool = [
         distribution.binomial_mass(11, trials: 10, chance: half) == zero
         and distribution.binomial_log_mass(11, trials: 10, chance: half)
             == zero - math.infinity(item: item),
@@ -303,7 +315,12 @@ check_edges: (item: type is math.floating) -> (failed: u8) =
         and distribution.negative_binomial_quantile(half, successes: nan, chance: half) == absent,
         --  A geometric is a negative binomial of one success.
         distribution.geometric_below(7, chance: half)
-        == distribution.negative_binomial_below(7, successes: one, chance: half)]
+        == distribution.negative_binomial_below(7, successes: one, chance: half),
+        median <> absent and median > 0x4000000000000000
+        and distribution.geometric_below(median, chance: rare) >= half
+        and (not wide or distribution.geometric_below(median - 1, chance: rare) < half),
+        not wide or math.abs(tiny_log - tiny_want) <= item(64) * math.epsilon(item: item)
+                                                      * math.abs(tiny_want)]
     for holds, i in checks do
         if not holds then
             failed = u8(i) + 1
@@ -318,7 +335,7 @@ run: () -> (failed: u8) =
     return when failed <> 0
     failed = check_edges(item: f32)
     if failed <> 0 then
-        failed = failed + 20
+        failed = failed + 25
         return
     end if
     failed = check_cases(item: f64)

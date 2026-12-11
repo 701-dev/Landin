@@ -60,12 +60,15 @@ fix branch; from anywhere it skips every other running item's block, so two
 items of one clone do not propose the same number.
 """
 import argparse
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +151,8 @@ def taken(root, question=False):
 #  question numbers filed in any worktree, kept in the clone's item state
 #  until a branch holds them.
 CLAIMS = "decisions-claimed.json"
+#  The lock beside the claims that allocating and recording numbers take.
+IDENTITIES_LOCK = "identities.lock"
 CLAIM_FILES = {"D": CLAIMS, "SR": "rows-claimed.json",
                "Q": "questions-claimed.json"}
 CLAIM_DAYS = 14
@@ -215,6 +220,40 @@ def claims(root, today=None, kind="D"):
             <= CLAIM_DAYS}
 
 
+@contextlib.contextmanager
+def identities_locked(root):
+    """Hold the clone's identity lock: allocating numbers and recording
+    them, a claim here or a reservation `item.py start` saves, is one step
+    under it, so two of them never give out the same number (V6-09).
+    Outside a clone there is nothing to share, and nothing is locked."""
+    path = claims_path(root)
+    if path is None:
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.parent / IDENTITIES_LOCK, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def replace_text(path, text):
+    """Write TEXT to PATH through a temporary file of its own, so writers
+    that meet never share one (V6-13)."""
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent,
+                                             prefix=path.name + ".",
+                                             suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
 def claim(root, numbers, by, kind="D"):
     """Record NUMBERS of KIND, handed out to BY, in the clone's claims."""
     path = claims_path(root, kind)
@@ -224,10 +263,8 @@ def claim(root, numbers, by, kind="D"):
     date = datetime.date.today().isoformat()
     kept.update({number: {"by": by, "date": date} for number in numbers})
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({str(n): kept[n] for n in sorted(kept)},
-                                    indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    replace_text(path, json.dumps({str(n): kept[n] for n in sorted(kept)},
+                                  indent=2) + "\n")
 
 
 def decisions_taken(root):
@@ -373,6 +410,30 @@ def main(argv=None):
         parser.error("--decision files nothing and is no question")
     if arguments.count < 1:
         parser.error("count must be at least 1")
+    with identities_locked(arguments.root):
+        identities = given(arguments)
+    date = datetime.date.today().isoformat()
+    for identity in identities:
+        if arguments.file:
+            if arguments.question:
+                path = (Path(arguments.root) / QUESTION_DIRECTORY
+                        / (identity + ".md"))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                text = QUESTION_TEMPLATE.format(
+                    identity=identity, asker=arguments.asked_by, date=date)
+            else:
+                path = Path(arguments.root) / DIRECTORY / (identity + ".md")
+                text = TEMPLATE.format(date=date)
+            path.write_text(text, encoding="utf-8")
+            print(path.relative_to(arguments.root))
+        else:
+            print(identity)
+    return 0
+
+
+def given(arguments):
+    """The identities ARGUMENTS ask for, allocated and claimed; under the
+    clone's identity lock."""
     identities = allocate(arguments.root, arguments.count, arguments.question,
                           arguments.decision)
     if arguments.decision:
@@ -399,23 +460,7 @@ def main(argv=None):
         claim(arguments.root, [int(identity.split("-")[1])
                                for identity in identities],
               branch or "a checkout", kind="Q" if arguments.question else "SR")
-    date = datetime.date.today().isoformat()
-    for identity in identities:
-        if arguments.file:
-            if arguments.question:
-                path = (Path(arguments.root) / QUESTION_DIRECTORY
-                        / (identity + ".md"))
-                path.parent.mkdir(parents=True, exist_ok=True)
-                text = QUESTION_TEMPLATE.format(
-                    identity=identity, asker=arguments.asked_by, date=date)
-            else:
-                path = Path(arguments.root) / DIRECTORY / (identity + ".md")
-                text = TEMPLATE.format(date=date)
-            path.write_text(text, encoding="utf-8")
-            print(path.relative_to(arguments.root))
-        else:
-            print(identity)
-    return 0
+    return identities
 
 
 if __name__ == "__main__":

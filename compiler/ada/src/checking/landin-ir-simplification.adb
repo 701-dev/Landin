@@ -21,6 +21,21 @@ package body Landin.IR.Simplification is
    subtype Integer_Value is Landin.Types.Folded;
 
    package Flags is new Scratch_Arrays (Boolean, False);
+
+   --  D5920: a field read stored in an eligible slot, which a later block
+   --  on one way on from it may read from the slot instead.
+   type Carried_Read is record
+      Read : Value_Id := No_Value;
+      Slot : Slot_Id := No_Slot;
+   end record;
+   Carried_Limit : constant := 8;
+   type Carried_Array is array (1 .. Carried_Limit) of Carried_Read;
+   type Carried_State is record
+      Count : Natural := 0;
+      Reads : Carried_Array;
+   end record;
+   package Carried_States is new Scratch_Arrays
+     (Carried_State, (others => <>));
    package Values is new Scratch_Arrays (Value_Id, No_Value);
    package Indices is new Scratch_Arrays (Positive, 1);
    package Numbers is new Scratch_Arrays (Integer_Value, 0);
@@ -817,11 +832,6 @@ package body Landin.IR.Simplification is
          Needed_Owner : constant Flags.Owner :=
            Flags.Create (Held.Values.Count);
          Needed : Flags.Elements renames Needed_Owner.Data.all;
-         --  D4820: the sums and products a high product replaced, none of
-         --  which can trap whatever its check says, so removable unused.
-         High_Step_Owner : constant Flags.Owner :=
-           Flags.Create (Held.Values.Count);
-         High_Step : Flags.Elements renames High_Step_Owner.Data.all;
          Required_Proof_Owner : constant Flags.Owner :=
            Flags.Create (Held.Values.Count);
          Required_Proof : Flags.Elements renames Required_Proof_Owner.Data.all;
@@ -831,6 +841,12 @@ package body Landin.IR.Simplification is
          Loaded_Owner : constant Flags.Owner :=
            Flags.Create (Held.Slots.Count);
          Loaded : Flags.Elements renames Loaded_Owner.Data.all;
+         --  A slot a declaration names, or a piece scalar replacement split
+         --  such a slot into: its stores are its variable's home for the
+         --  debugger.
+         Watched_Owner : constant Flags.Owner :=
+           Flags.Create (Held.Slots.Count);
+         Watched : Flags.Elements renames Watched_Owner.Data.all;
          Pending_Owner : constant Values.Owner :=
            Values.Create (Held.Slots.Count);
          Pending : Values.Elements renames Pending_Owner.Data.all;
@@ -1275,6 +1291,21 @@ package body Landin.IR.Simplification is
                end loop;
             end Halves;
 
+            --  D5920: a step D4820 replaced is a product of two 32-bit
+            --  halves, or such a product plus a 32-bit half, so it cannot
+            --  wrap whatever its check says: proved, it is the demand's to
+            --  remove when the high product was all that read it.
+            procedure Cannot_Trap (Step : Value_Id);
+            procedure Cannot_Trap (Step : Value_Id) is
+               Made : Instruction := Code_At (Step);
+            begin
+               if Made.Op in Add | Multiply and then not Made.Unchecked then
+                  Made.Unchecked := True;
+                  Into.Code.Replace_Element
+                    (Held.Values.First + Positive (Step), Made);
+               end if;
+            end Cannot_Trap;
+
             --  The three terms in this order: x1 * y1, t >> 32, w >> 32.
             function Matches (Top, Middle, Carry : Value_Id) return Boolean;
             function Matches (Top, Middle, Carry : Value_Id) return Boolean
@@ -1326,7 +1357,7 @@ package body Landin.IR.Simplification is
                for Step of Step_List'(Top, T, W, Low_Product, Cross,
                                       Other_Cross)
                loop
-                  High_Step (Positive (Step)) := True;
+                  Cannot_Trap (Step);
                end loop;
                Into.Operands.Replace_Element (Code.First_Arg + 1, X);
                Into.Operands.Replace_Element (Code.First_Arg + 2, Y);
@@ -1360,7 +1391,7 @@ package body Landin.IR.Simplification is
                           or else Matches (Outer, A, B)
                           or else Matches (Outer, B, A)
                         then
-                           High_Step (Positive (Inner)) := True;
+                           Cannot_Trap (Inner);
                            return;
                         end if;
                      end;
@@ -1373,14 +1404,13 @@ package body Landin.IR.Simplification is
          --  through it, from an address of the same class, reaching the
          --  same part, with nothing between that writes memory or calls,
          --  reads the value the store wrote: `seed = next(seed)` through
-         --  an `inout` parameter, read again at once.  Hosted targets
-         --  only: a firmware image changing here is a board record's.
+         --  an `inout` parameter, read again at once.  Firmware too
+         --  since D5920 moved every firmware image.
          function Stored_Through (Code : Instruction) return Value_Id;
          function Stored_Through (Code : Instruction) return Value_Id is
          begin
             if Indirect_Store = No_Value or else not Plain (Code)
               or else Code.Args /= 1
-              or else Landin.Targets.Is_Firmware (Facts)
             then
                return No_Value;
             end if;
@@ -1426,13 +1456,12 @@ package body Landin.IR.Simplification is
          --  w bits, where mask's low w bits are all ones, is the narrowing
          --  of x: it keeps only those w bits, which the mask leaves as
          --  they are.  `u32(product & 0xffffffff)` then stores the
-         --  product's low half without forming the mask first.  Hosted
-         --  targets only, as D4717's forwarding, so far.
+         --  product's low half without forming the mask first.  On every
+         --  target, as D4717's forwarding.
          procedure Unmask (Code : Instruction);
          procedure Unmask (Code : Instruction) is
          begin
             if Code.Op /= Conversion or else not Code.Unchecked
-              or else Landin.Targets.Is_Firmware (Facts)
               or else not Plain (Code) or else Code.Args /= 1
               or else Code.Result not in Landin.Types.Integer_Name
             then
@@ -1603,9 +1632,11 @@ package body Landin.IR.Simplification is
             return No_Value;
          end Earlier_Same;
 
-         function Removable (Code : Instruction) return Boolean;
+         function Removable
+           (Value : Value_Id; Code : Instruction) return Boolean;
 
-         function Removable (Code : Instruction) return Boolean is
+         function Removable
+           (Value : Value_Id; Code : Instruction) return Boolean is
             Effect : constant Effects.Effect_Set := Effects.Of_Code (Code.Op);
          begin
             --  D4717: a load of an address slot reads the address it
@@ -1614,8 +1645,7 @@ package body Landin.IR.Simplification is
             if Code.Op = Load then
                return Eligible (Positive (Code.Slot))
                  or else
-                   (not Landin.Targets.Is_Firmware (Facts)
-                    and then Into.Slots.Element
+                   (Into.Slots.Element
                       (Held.Slots.First + Positive (Code.Slot)).Addressed
                     and then not Into.Slots.Element
                       (Held.Slots.First + Positive (Code.Slot)).Aggregate
@@ -1634,12 +1664,34 @@ package body Landin.IR.Simplification is
             then
                return True;
             end if;
+            --  D5920: a field, a pointer's referent or a module value read
+            --  from memory has no effect but the reading, unless the
+            --  backend checks the codes of an atom set as it loads it.
+            if Code.Op in Load_Field | Load_Indirect | Load_Datum then
+               return Code.Atom_Set = No_Atom_Set;
+            end if;
+            --  D5920: an operation whose one edge D187 removes, proved or
+            --  waived, cannot trap: a sum the walk below proved, and the
+            --  steps D4820 replaced by one high product.  So can an
+            --  address whose index is static, which has no edge at all.
+            if Code.Op in Add | Subtract | Multiply | Negation | Conversion
+                 | Slice_Address | Storage_Address
+              and then Effect.Traps and then not Effect.Reads
+              and then not Effect.Writes and then not Effect.Calls
+              and then (Code.Unchecked
+                        or else (Code.Op = Storage_Address
+                                 and then not Code.Indexed_Address))
+              and then (Code.Op in Slice_Address | Storage_Address
+                        or else Check_Is_Removable (Into, Item, Value))
+            then
+               return True;
+            end if;
+            --  An operation with no effect at all is a value, whatever it
+            --  carries: a verified function, code or evidence address, an
+            --  atom.  Demand still keeps every live use.
             return not Effect.Reads and then not Effect.Writes
               and then not Effect.Calls and then not Effect.Traps
-              and then not Effect.Control and then not Effect.Adjacency
-              --  A verified function address is a pure value even though
-              --  it carries a signature. Demand still keeps every live use.
-              and then (Plain (Code) or else Code.Op = Function_Address);
+              and then not Effect.Control and then not Effect.Adjacency;
          end Removable;
 
          --  D2148: an eligible slot whose one store writes an integer,
@@ -1750,6 +1802,99 @@ package body Landin.IR.Simplification is
                end loop;
             end;
          end Propagate_Constants;
+
+         --  D5920: a field read through a slot and stored in an eligible
+         --  slot T is still in T where a later block reads the same field
+         --  again, when the way from the store runs through blocks each
+         --  entered only from the one swept before it, and nothing on it
+         --  writes memory, calls or stores to T.  The later read becomes
+         --  a load of T: `mem.get`'s `index >= length(store)` stores the
+         --  length it compared, and the range check of `store.prefix
+         --  [index]` in the block its false edge enters then compares the
+         --  same slot, which the proof below follows.  Work: one scan of
+         --  the terminators, and a short list kept along such a run.
+         Sole_From_Owner : constant Counts.Owner :=
+           Counts.Create (Held.Blocks.Count);
+         Sole_From : Counts.Elements renames Sole_From_Owner.Data.all;
+         Ways_In_Owner : constant Counts.Owner :=
+           Counts.Create (Held.Blocks.Count);
+         Ways_In : Counts.Elements renames Ways_In_Owner.Data.all;
+         Carried_State_Owner : constant Carried_States.Owner :=
+           Carried_States.Create (Held.Blocks.Count);
+         --  What each block swept so far left carried at its end.
+         Carried_At_Exit : Carried_States.Elements renames
+           Carried_State_Owner.Data.all;
+         Swept_Owner : constant Flags.Owner :=
+           Flags.Create (Held.Blocks.Count);
+         Swept : Flags.Elements renames Swept_Owner.Data.all;
+         Carried : Carried_Array;
+         Carried_Count : Natural := 0;
+         --  The last instruction swept that writes memory or calls: a read
+         --  before it says nothing of memory after it.
+         Last_Barrier : Value_Id := No_Value;
+
+         procedure Way_Into (From : Block_Id; Into_Block : Block_Id);
+         procedure Way_Into (From : Block_Id; Into_Block : Block_Id) is
+         begin
+            if Into_Block /= No_Block then
+               Ways_In (Positive (Into_Block)) :=
+                 Ways_In (Positive (Into_Block)) + 1;
+               Sole_From (Positive (Into_Block)) := Natural (From);
+            end if;
+         end Way_Into;
+
+         --  The same field of the same slot, by the same path.
+         function Same_Read (Earlier : Value_Id; Code : Instruction)
+           return Boolean;
+         function Same_Read (Earlier : Value_Id; Code : Instruction)
+           return Boolean
+         is
+            Prior : constant Instruction := Code_At (Earlier);
+         begin
+            if Prior.Op /= Code.Op or else Prior.Slot /= Code.Slot
+              or else Prior.Part /= Code.Part
+              or else Prior.Result /= Code.Result
+              or else Prior.Pointee /= Code.Pointee
+              or else Prior.Signature /= Code.Signature
+              or else Prior.Atom_Set /= Code.Atom_Set
+              or else Prior.Element_Field /= Code.Element_Field
+              or else Prior.Nested.Count /= Code.Nested.Count
+            then
+               return False;
+            end if;
+            for Step in 1 .. Code.Nested.Count loop
+               if Into.Paths.Element (Prior.Nested.First + Step)
+                 /= Into.Paths.Element (Code.Nested.First + Step)
+               then
+                  return False;
+               end if;
+            end loop;
+            return True;
+         end Same_Read;
+
+         function Carriable (Code : Instruction) return Boolean
+           is (Code.Op = Load_Field and then Code.Args = 0
+               and then Code.Slot /= No_Slot
+               and then Code.Lanes = 0
+               and then Code.Source_Nested.Count = 0
+               and then Code.Below_Element.Count = 0
+               and then Code.Assembly_Run.Count = 0
+               and then Code.Variant_Case = 0
+               and then Code.Variant_Payload_Field = 0
+               and then Code.Result in Landin.Types.Scalar_Name);
+
+         procedure Drop_Carried (Slot : Slot_Id);
+         procedure Drop_Carried (Slot : Slot_Id) is
+            Kept_Count : Natural := 0;
+         begin
+            for Index in 1 .. Carried_Count loop
+               if Carried (Index).Slot /= Slot then
+                  Kept_Count := Kept_Count + 1;
+                  Carried (Kept_Count) := Carried (Index);
+               end if;
+            end loop;
+            Carried_Count := Kept_Count;
+         end Drop_Carried;
       begin
          for S in Eligible'Range loop
             declare
@@ -1761,13 +1906,14 @@ package body Landin.IR.Simplification is
                --  pointer its pointee, which the verifier already held to
                --  agree with the slot's when the value was stored.
                --  D4560: a vector slot read and written only whole is
-               --  one value too.
+               --  one value too.  D5920: so is a function value, which
+               --  keeps its signature, and an atom, which its own load
+               --  checked against its set, so the load of the slot it was
+               --  stored in need not check it again.
                Eligible (S) :=
                  not Slot.Aggregate
                  and then (not Slot.Array_Shape or else Slot.Vector)
-                 and then not Slot.Addressed
-                 and then Slot.Signature = No_Signature
-                 and then Slot.Atom_Set = No_Atom_Set;
+                 and then not Slot.Addressed;
             end;
          end loop;
          for V in Alias'Range loop
@@ -1858,6 +2004,24 @@ package body Landin.IR.Simplification is
                end if;
             end;
          end loop;
+         for B in 1 .. Held.Blocks.Count loop
+            declare
+               Last : constant Instruction := Code_At
+                 (Value_Id (Into.Blocks.Element (Held.Blocks.First + B)
+                    .First_Value - Held.Values.First
+                    + Into.Blocks.Element (Held.Blocks.First + B).Values));
+            begin
+               if Into.Blocks.Element (Held.Blocks.First + B).Values > 0 then
+                  if Last.Op in Jump | Branch then
+                     Way_Into (Block_Id (B), Last.Target);
+                  end if;
+                  if Last.Op = Branch and then Last.Alternative /= Last.Target
+                  then
+                     Way_Into (Block_Id (B), Last.Alternative);
+                  end if;
+               end if;
+            end;
+         end loop;
          Last_Block := No_Block;
          for V in Alias'Range loop
             declare
@@ -1869,6 +2033,23 @@ package body Landin.IR.Simplification is
                      Table (Filled (Index)) := No_Value;
                   end loop;
                   Filled_Count := 0;
+                  --  Blocks are swept in the order of their values, so the
+                  --  one way in may come from any block swept before.
+                  if Last_Block /= No_Block then
+                     Carried_At_Exit (Positive (Last_Block)) :=
+                       (Count => Carried_Count, Reads => Carried);
+                     Swept (Positive (Last_Block)) := True;
+                  end if;
+                  Carried_Count := 0;
+                  if Code.In_Block /= Block_Id (1)
+                    and then Ways_In (Positive (Code.In_Block)) = 1
+                    and then Swept (Sole_From (Positive (Code.In_Block)))
+                  then
+                     Carried := Carried_At_Exit
+                       (Sole_From (Positive (Code.In_Block))).Reads;
+                     Carried_Count := Carried_At_Exit
+                       (Sole_From (Positive (Code.In_Block))).Count;
+                  end if;
                   Last_Block := Code.In_Block;
                   Indirect_Store := No_Value;
                end if;
@@ -1878,6 +2059,35 @@ package body Landin.IR.Simplification is
                     (Code.First_Arg + A, Alias (Positive
                        (Into.Operands.Element (Code.First_Arg + A))));
                end loop;
+               if Carriable (Code) then
+                  for Index in 1 .. Carried_Count loop
+                     --  Within its own block the earlier read is the
+                     --  value itself, which only stretches it across code
+                     --  that may have no register left for it.
+                     if Code_At (Carried (Index).Read).In_Block
+                         /= Code.In_Block
+                       and then Same_Read (Carried (Index).Read, Code)
+                     then
+                        declare
+                           T : constant Slot_Id := Carried (Index).Slot;
+                        begin
+                           Code := Instruction'
+                             (Op => Load,
+                              Result => Type_Of (Into, Item, T),
+                              Site => Code.Site,
+                              In_Block => Code.In_Block,
+                              Slot => T,
+                              Pointee => Pointee_Of (Into, Item, T),
+                              Signature => Signature_Of (Into, Item, T),
+                              Atom_Set => Atom_Set_Of (Into, Item, T),
+                              others => <>);
+                        end;
+                        Into.Code.Replace_Element
+                          (Held.Values.First + V, Code);
+                        exit;
+                     end if;
+                  end loop;
+               end if;
                if Code.Op = Load and then Eligible (Positive (Code.Slot))
                  and then Stored (Positive (Code.Slot)) = No_Value
                  and then Late (Positive (Code.Slot)) /= No_Value
@@ -2012,6 +2222,31 @@ package body Landin.IR.Simplification is
                elsif Code.Op = Assembly then
                   Forget_Stores;
                end if;
+               if Code.Op = Store and then Eligible (Positive (Code.Slot))
+               then
+                  Drop_Carried (Code.Slot);
+                  declare
+                     Given : constant Value_Id :=
+                       Into.Operands.Element (Code.First_Arg + 1);
+                  begin
+                     --  A store dropped above, overwritten later in its
+                     --  block, leaves nothing in the slot to read.
+                     if Keep (Held.Values.First + V)
+                       and then Carriable (Code_At (Given))
+                       and then Given > Last_Barrier
+                       and then Carried_Count < Carried_Limit
+                     then
+                        Carried_Count := Carried_Count + 1;
+                        Carried (Carried_Count) :=
+                          (Read => Given, Slot => Code.Slot);
+                     end if;
+                  end;
+               elsif Effects.Of_Code (Code.Op).Writes
+                 or else Effects.Of_Code (Code.Op).Calls
+               then
+                  Carried_Count := 0;
+                  Last_Barrier := Value_Id (V);
+               end if;
                if Code.Op = Store_Indirect and then Plain (Code)
                  and then Code.Args = 2
                then
@@ -2061,13 +2296,18 @@ package body Landin.IR.Simplification is
                First : constant Slot_Id :=
                  First_Piece (Into, Item, Slot_Id (S));
             begin
+               if Into.Slots.Element (Held.Slots.First + S).Declaration
+                 /= No_Declaration
+               then
+                  Watched (S) := True;
+               end if;
                if First /= No_Slot
                  and then Declares (Into, Item, Slot_Id (S)) /= No_Declaration
                then
                   for Part in 1 .. Natural
                     (Slot_Part_Count (Into, Item, Slot_Id (S)))
                   loop
-                     Loaded (Positive (First) + Part - 1) := True;
+                     Watched (Positive (First) + Part - 1) := True;
                   end loop;
                end if;
             end;
@@ -2078,10 +2318,8 @@ package body Landin.IR.Simplification is
             begin
                if Code.Op = Store and then Eligible (Positive (Code.Slot))
                  and then not Loaded (Positive (Code.Slot))
+                 and then not Watched (Positive (Code.Slot))
                  and then Code.Slot /= Result_Slot (Into, Item)
-                 and then Into.Slots.Element
-                   (Held.Slots.First + Positive (Code.Slot)).Declaration
-                   = No_Declaration
                then
                   Keep (Held.Values.First + V) := False;
                end if;
@@ -2173,6 +2411,11 @@ package body Landin.IR.Simplification is
               Counts.Create (Slot_Total);
             Stored_List : Counts.Elements renames Stored_List_Owner.Data.all;
             Stored_Count : Natural := 0;
+            --  The value the last store in the block being walked wrote
+            --  to each slot Stored_List names.
+            Last_Stored_Owner : constant Values.Owner :=
+              Values.Create (Slot_Total);
+            Last_Stored : Values.Elements renames Last_Stored_Owner.Data.all;
             --  The least static length an index has passed in this block.
             Checked_Below_Owner : constant Numbers.Owner :=
               Numbers.Create (Value_Total);
@@ -3010,6 +3253,51 @@ package body Landin.IR.Simplification is
                        and then Stored_Here (Positive (Of_Term.Slot))
                      then (others => <>) else Of_Term);
 
+               --  D5920: a value this block stored last into an eligible
+               --  slot is that slot's content on the way out, which the
+               --  block entered next names, though the value itself is a
+               --  read no term follows: `n: usize = lenof h.items` then
+               --  `if i < n`, the load of n forwarded to the read.
+               function Leaving (Value : Value_Id) return Term;
+               function Leaving (Value : Value_Id) return Term is
+                  Here : constant Term :=
+                    Current (Value_Term (Positive (Value)));
+               begin
+                  if Here.Kind = No_Term then
+                     for Index_At in 1 .. Stored_Count loop
+                        if Last_Stored (Stored_List (Index_At)) = Value then
+                           return (Kind => Entry_Term,
+                                   Slot => Slot_Id (Stored_List (Index_At)),
+                                   others => <>);
+                        end if;
+                     end loop;
+                  end if;
+                  return Here;
+               end Leaving;
+
+               function Leaving_Relations (Test : Instruction; Holds : Boolean)
+                 return Edge_Relations;
+               function Leaving_Relations (Test : Instruction; Holds : Boolean)
+                 return Edge_Relations
+               is
+                  A, B : Value_Id;
+               begin
+                  if Test.Op not in Comparison_Kind or else not Plain (Test)
+                    or else Test.Args /= 2
+                  then
+                     return (others => <>);
+                  end if;
+                  A := Operand (Test, 1);
+                  B := Operand (Test, 2);
+                  if Kind_Of (A) not in Landin.Types.Integer_Name
+                    or else Kind_Of (B) /= Kind_Of (A)
+                  then
+                     return (others => <>);
+                  end if;
+                  return Relations_Of
+                    (Test.Op, Holds, Leaving (A), Leaving (B), Unsigned (A));
+               end Leaving_Relations;
+
                procedure Record_Edge (Target : Block_Id; Holds : Boolean);
                procedure Record_Edge (Target : Block_Id; Holds : Boolean) is
                begin
@@ -3019,8 +3307,8 @@ package body Landin.IR.Simplification is
                   then
                      return;
                   end if;
-                  Edge (Positive (Target)) := Comparison_Relations
-                    (Code_At (Operand (Last, 1)), Holds, Current'Access);
+                  Edge (Positive (Target)) := Leaving_Relations
+                    (Code_At (Operand (Last, 1)), Holds);
                end Record_Edge;
             begin
                if Last.Op /= Branch or else Last.Target = Last.Alternative
@@ -3492,6 +3780,8 @@ package body Landin.IR.Simplification is
                            Stored_Count := Stored_Count + 1;
                            Stored_List (Stored_Count) := Positive (Code.Slot);
                         end if;
+                        Last_Stored (Positive (Code.Slot)) :=
+                          Operand (Code, 1);
                         if Store_Total (Positive (Code.Slot)) = 1 then
                            Single_Term (Positive (Code.Slot)) :=
                              Value_Term (Positive (Operand (Code, 1)));
@@ -4214,26 +4504,113 @@ package body Landin.IR.Simplification is
                end if;
             end loop;
          end;
-         --  Backward demand marks transitive operands once. Observable
-         --  instructions are roots even when their result is discarded.
-         for V in reverse Alias'Range loop
-            if Keep (Held.Values.First + V) then
+         --  D5920: one demand, from the instructions an observer sees, over
+         --  what copies, specialization and every rewrite above left.  A
+         --  value is kept when a kept instruction reads it; a store to a
+         --  compiler temporary, an eligible slot no declaration names and
+         --  no result, is kept only when a kept load reads the slot, and a
+         --  load kept later keeps the slot's stores then.  So a function's
+         --  or an evidence table's address stored for a copy's parameter
+         --  that specialization made direct goes with its load, and so do
+         --  the sums D4820 replaced, proved unchecked where it formed the
+         --  high product.  A declared slot keeps its stores for the
+         --  debugger.  Work: each value and each store once.
+         declare
+            Slot_Total : constant Natural := Held.Slots.Count;
+            Temporary_Owner : constant Flags.Owner :=
+              Flags.Create (Slot_Total);
+            Temporary : Flags.Elements renames Temporary_Owner.Data.all;
+            Read_Owner : constant Flags.Owner := Flags.Create (Slot_Total);
+            Read : Flags.Elements renames Read_Owner.Data.all;
+            First_Owner : constant Counts.Owner :=
+              Counts.Create (Slot_Total + 1);
+            First : Counts.Elements renames First_Owner.Data.all;
+            Fill_Owner : constant Counts.Owner := Counts.Create (Slot_Total);
+            Fill : Counts.Elements renames Fill_Owner.Data.all;
+            Writers_Owner : constant Values.Owner :=
+              Values.Create (Alias'Length);
+            Writers : Values.Elements renames Writers_Owner.Data.all;
+            Work_Owner : constant Values.Owner :=
+              Values.Create (Alias'Length);
+            Work : Values.Elements renames Work_Owner.Data.all;
+            Top : Natural := 0;
+
+            function Kept (V : Positive) return Boolean
+              is (Keep (Held.Values.First + V));
+
+            procedure Demand (V : Value_Id);
+            procedure Demand (V : Value_Id) is
+            begin
+               if not Needed (Positive (V)) then
+                  Needed (Positive (V)) := True;
+                  Top := Top + 1;
+                  Work (Top) := V;
+               end if;
+            end Demand;
+         begin
+            for S in 1 .. Slot_Total loop
+               Temporary (S) := Eligible (S)
+                 and then not Watched (S)
+                 and then Slot_Id (S) /= Result_Slot (Into, Item);
+            end loop;
+            --  The stores of each temporary, by slot.
+            for V in Alias'Range loop
+               if Kept (V) and then Code_At (Value_Id (V)).Op = Store
+                 and then Temporary (Positive (Code_At (Value_Id (V)).Slot))
+               then
+                  Fill (Positive (Code_At (Value_Id (V)).Slot)) :=
+                    Fill (Positive (Code_At (Value_Id (V)).Slot)) + 1;
+               end if;
+            end loop;
+            First (1) := 1;
+            for S in 1 .. Slot_Total loop
+               First (S + 1) := First (S) + Fill (S);
+               Fill (S) := First (S);
+            end loop;
+            for V in Alias'Range loop
                declare
                   Code : constant Instruction := Code_At (Value_Id (V));
                begin
-                  if Needed (V)
-                    or else not (Removable (Code) or else High_Step (V))
-                  then
-                     for A in 1 .. Code.Args loop
-                        Needed (Positive (Into.Operands.Element
-                          (Code.First_Arg + A))) := True;
-                     end loop;
-                  else
-                     Keep (Held.Values.First + V) := False;
+                  if Kept (V) then
+                     if Code.Op = Store
+                       and then Temporary (Positive (Code.Slot))
+                     then
+                        Writers (Fill (Positive (Code.Slot))) := Value_Id (V);
+                        Fill (Positive (Code.Slot)) :=
+                          Fill (Positive (Code.Slot)) + 1;
+                     elsif not Removable (Value_Id (V), Code) then
+                        Demand (Value_Id (V));
+                     end if;
                   end if;
                end;
-            end if;
-         end loop;
+            end loop;
+            while Top > 0 loop
+               declare
+                  V : constant Value_Id := Work (Top);
+                  Code : constant Instruction := Code_At (V);
+               begin
+                  Top := Top - 1;
+                  for A in 1 .. Code.Args loop
+                     Demand (Into.Operands.Element (Code.First_Arg + A));
+                  end loop;
+                  if Code.Op = Load and then Temporary (Positive (Code.Slot))
+                    and then not Read (Positive (Code.Slot))
+                  then
+                     Read (Positive (Code.Slot)) := True;
+                     for Index in First (Positive (Code.Slot))
+                       .. First (Positive (Code.Slot) + 1) - 1
+                     loop
+                        Demand (Writers (Index));
+                     end loop;
+                  end if;
+               end;
+            end loop;
+            for V in Alias'Range loop
+               if Kept (V) and then not Needed (V) then
+                  Keep (Held.Values.First + V) := False;
+               end if;
+            end loop;
+         end;
       end Simplify;
    begin
       if Objective = Landin.Optimization.None then

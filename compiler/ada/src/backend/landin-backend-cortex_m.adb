@@ -20,6 +20,7 @@ with Landin.Targets.Firmware;
 with Ada.Strings.Fixed;
 with Landin.Backend.Arm32_ABI;
 with Landin.Backend.Site_Counts;
+with Landin.Backend.Soft_Float;
 with Landin.Backend.Work_Arrays;
 with Landin.Backend.Placement;
 with Landin.Types;
@@ -724,7 +725,8 @@ package body Landin.Backend.Cortex_M is
       Result : Register_Plan;
    begin
       Landin.Backend.Placement.Measure
-        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False);
+        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False,
+         Free_Carriers => True);
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then
@@ -2651,6 +2653,24 @@ package body Landin.Backend.Cortex_M is
       Routine_Prefix : constant String := Unused_Local_Prefix ("landin.");
       Stack_Switcher : constant String := Routine_Prefix & "stack_switch";
       Stack_Start : constant String := Routine_Prefix & "stack_start";
+      --  D5900: at armv6-m, the soft-float routines of the program's own
+      --  that its routines call, emitted after them under the same
+      --  prefix.  Thumb-2's libgcc is ARM's assembly and stays.
+      Own_Soft_Float : constant Boolean := not Thumb2 and then not Hard;
+      Soft_Float_Used : Landin.Backend.Soft_Float.Routine_Set :=
+        Landin.Backend.Soft_Float.No_Routines;
+      procedure Call_Soft_Float
+        (Which : Landin.Backend.Soft_Float.Routine;
+         Signed : Boolean := True);
+      procedure Call_Soft_Float
+        (Which : Landin.Backend.Soft_Float.Routine;
+         Signed : Boolean := True) is
+      begin
+         Emit ("bl " & Landin.Backend.Soft_Float.Name
+           (Routine_Prefix, Which, Signed));
+         Helpers_Called := Helpers_Called + 1;
+         Soft_Float_Used (Which) := True;
+      end Call_Soft_Float;
       --  D620: with a float unit the frame also holds d8-d15, FPSCR and a
       --  word keeping it aligned, between the limit and r8 to r11.
       VFP_Frame : constant Landin.Targets.Byte_Count :=
@@ -7028,6 +7048,14 @@ package body Landin.Backend.Cortex_M is
                               Branch ("ne", Trap);
                            end if;
                         end if;
+                     elsif Into_Float and then Own_Soft_Float
+                       and then not Wide
+                       and then Size_Of_Value (Operand (1)) =
+                         Landin.Targets.Byte_8
+                     then
+                        Call_Soft_Float
+                          (Landin.Backend.Soft_Float.F32_From_64,
+                           From_Signed);
                      elsif Into_Float then
                         Emit ("bl __aeabi_"
                           & (if Size_Of_Value (Operand (1)) =
@@ -7286,8 +7314,16 @@ package body Landin.Backend.Cortex_M is
                            if not Wide then
                               Emit ("mov r1, r2");
                            end if;
-                           Emit ("bl __aeabi_" & (if Wide then "d" else "f")
-                             & (if Multiply then "mul" else "div"));
+                           if Multiply and then Own_Soft_Float then
+                              Call_Soft_Float
+                                (if Wide
+                                 then Landin.Backend.Soft_Float.Multiply_F64
+                                 else Landin.Backend.Soft_Float.Multiply_F32);
+                           else
+                              Emit ("bl __aeabi_"
+                                & (if Wide then "d" else "f")
+                                & (if Multiply then "mul" else "div"));
+                           end if;
                         elsif Op = Landin.IR.Wrapping_Multiply
                           and then not Wide
                         then
@@ -7789,9 +7825,16 @@ package body Landin.Backend.Cortex_M is
                         if not Wide then
                            Emit ("mov r1, r2");
                         end if;
-                        Emit ("bl __aeabi_"
-                          & (if Wide then "d" else "f")
-                          & (if Op = Landin.IR.Add then "add" else "sub"));
+                        if Op /= Landin.IR.Add and then Own_Soft_Float then
+                           Call_Soft_Float
+                             (if Wide
+                              then Landin.Backend.Soft_Float.Subtract_F64
+                              else Landin.Backend.Soft_Float.Subtract_F32);
+                        else
+                           Emit ("bl __aeabi_"
+                             & (if Wide then "d" else "f")
+                             & (if Op = Landin.IR.Add then "add" else "sub"));
+                        end if;
                      else
                         case Op is
                            when Landin.IR.Add | Landin.IR.Wrapping_Add =>
@@ -11783,6 +11826,8 @@ package body Landin.Backend.Cortex_M is
          Emit (".size " & Stack_Limit & ", 4");
          Emit (".popsection");
       end if;
+      Unbounded.Append (Out_Text, Landin.Backend.Soft_Float.Armv6_M_Text
+        (Routine_Prefix, Soft_Float_Used, Debug /= null));
       for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
          declare
             Item : constant Landin.IR.Item_Id := Landin.IR.Item_Id (Index);
