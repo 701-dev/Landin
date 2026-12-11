@@ -10634,7 +10634,7 @@ refuses it with L0201 (ab54015f9).
 
 ### R22.108 — `core/sort`'s quicksort, `core/map`'s rebuild and `core/bits`' count
 
-Status: planned
+Status: active
 Depends on: R22.80
 
 Three costs of the data part, each prototype keeping every result the
