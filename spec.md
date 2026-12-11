@@ -47858,7 +47858,11 @@ Windows alone (V5-27).
 
 **Chosen:** an unspecified address of either family gives the choice back
 to the system on a socket of either; another address of the socket's
-other family is `address_unavailable`, on every system.
+other family is `address_unavailable`, on every system. Darwin's
+`IPV6_MULTICAST_IF` refuses interface 0, so there an IPv6 socket that has
+no interface set takes the unspecified address as the choice it already
+has, and one that has an interface set cannot give it back and is
+`address_unavailable`.
 
 **The alternative:** refusing every address of the other family, the
 unspecified one included, which would make a program that asks for the

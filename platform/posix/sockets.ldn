@@ -494,12 +494,26 @@ fixed if compiler.os <> windows then
         try membership(socket, group, through, true)
     end join_group
 
+    --  Darwin's IPV6_MULTICAST_IF takes no interface number 0, refusing
+    --  it `eaddrnotavail`, where Linux and FreeBSD read it as the system's
+    --  choice.
+    no_zero_interface: bool = compiler.os == darwin
+
     --- Send what `socket` sends to multicast groups out through the
     --- interface `through` names, as `join_group` reads it: IP_MULTICAST_IF
-    --- with its address, or IPV6_MULTICAST_IF with its number.
+    --- with its address, or IPV6_MULTICAST_IF with its number, 0 for the
+    --- system's choice.  Darwin cannot give the choice back once an
+    --- interface was set: there 0 is taken when the socket has none set,
+    --- and is `eaddrnotavail` when it has one.
     public set_multicast_interface:
         (socket: descriptor, through: internet_endpoint) -> none ! errno =
         mut record: [4]u8 = zeroed
+        if no_zero_interface and through.family == internet6
+          and through.scope == 0 then
+            held: internet_endpoint = try multicast_interface(socket, internet6)
+            fail eaddrnotavail when held.scope <> 0
+            return
+        end if
         if through.family == internet then
             for index in usize(0)..<4 do
                 record[index] = through.octets[index]
