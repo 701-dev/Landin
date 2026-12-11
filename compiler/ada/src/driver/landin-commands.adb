@@ -880,9 +880,11 @@ package body Landin.Commands is
               & " directory; name the directory that holds them");
             return;
          end if;
+         --  Only the shipped ones are asked: a contributed command on
+         --  PATH is not run for a line it would not get (V3-12).
          for Item of External.Scan
            (Host, Tools, External.Names (Shipped),
-            Landin.Build_Identity.Source_Digest)
+            Landin.Build_Identity.Source_Digest, Shipped_Only => True)
          loop
             if Item.Is_Shipped then
                Splits.Append (Item);

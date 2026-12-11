@@ -1,0 +1,15 @@
+--  A program that runs until it is stopped, for the sessions
+--  compiler/tests/dap/session.py holds while a program runs: a `pause`
+--  and a `disconnect` answered then, not when the program next stops.
+import core/io
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    io.write(host, io.out(host), "spinning\n") else none
+    mut turns: u64 = 0
+    while turns < 1000000000000 do
+        turns += 1
+    end while
+    code = i32(turns % 7)
+end main

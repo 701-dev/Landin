@@ -17,7 +17,12 @@ and holds what every debugger must show alike:
 * the exit status 42 the handler gives, what the program wrote when it was
   launched, and a disconnect that ends the adapter with status 0;
 * an argument holding a line feed, given at a launch, kept whole: what
-  follows the line feed is not run as a debugger command.
+  follows the line feed is not run as a debugger command;
+* over GDB, with spin.ldn, which runs until it is stopped: `pause` and
+  `disconnect` answered while it runs, a request behind `pause` answered
+  too, a frame id no frame has refused, GDB killed under the session
+  reported as `terminated`, and a launch after one that failed, its
+  program and cwd relative (R22.82).
 
 Every message is kept in OUTPUT/LABEL.dap.jsonl.  The lines come from the
 `-- @NAME` markers in main.ldn.  The Linux lanes run it over GDB and over
@@ -285,6 +290,145 @@ def run_session(adapter_argv, program, source, output, label, debugger=None,
         adapter.close()
 
 
+def descendants(pid):
+    """The pids of every process below PID, from Linux's /proc."""
+    children = {}
+    for entry in Path('/proc').iterdir():
+        if entry.name.isdigit():
+            try:
+                fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            except OSError:
+                continue
+            children.setdefault(int(fields[1]), []).append(int(entry.name))
+    found, waiting = [], [pid]
+    while waiting:
+        for child in children.get(waiting.pop(), []):
+            found.append(child)
+            waiting.append(child)
+    return found
+
+
+FAULTS = ('pause', 'killed', 'relaunch')
+
+
+def run_faults(adapter_argv, refine, output, label, limit=20,
+               scenarios=FAULTS):
+    """What the review of 2026-12-10 found in `refine dap` over GDB
+    (R22.82), each with a program that runs until it is stopped.  Returns
+    the checks it made; raises AssertionError at the first that failed.
+    Each answer is awaited LIMIT seconds, well under the 60 a request
+    that waited for a stopped program took.  SCENARIOS names those run,
+    of FAULTS."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    program = output / 'spin'
+    compiled = subprocess.run(
+        [refine, 'compile', '--debug=full', str(HERE / 'spin.ldn'), '-o',
+         str(program)], capture_output=True, text=True)
+    assert compiled.returncode == 0, compiled.stdout + compiled.stderr
+    checks = []
+
+    def ended(adapter):
+        """Close ADAPTER and end everything below it: a failed check can
+        leave GDB and a program that never stops."""
+        for pid in descendants(adapter.process.pid):
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+        adapter.close()
+
+    def started(name):
+        adapter = Adapter(adapter_argv, output / f'{label}-{name}.dap.jsonl',
+                          limit)
+        adapter.require('initialize', clientID='landin-faults',
+                        adapterID='landin', pathFormat='path')
+        return adapter
+
+    def running(adapter):
+        adapter.require('launch', program=str(program), debugger='gdb')
+        adapter.event('initialized')
+        adapter.require('configurationDone')
+
+    #  V3-05, V3-02: `pause` while the program runs, with `threads` sent
+    #  behind it, is answered at once, and the program stops for it.
+    if 'pause' in scenarios:
+        adapter = started('pause')
+        try:
+            running(adapter)
+            time.sleep(0.5)
+            paused = adapter.send('pause', threadId=1)
+            listed = adapter.send('threads')
+            check('pause.answered',
+                  adapter.response(paused, 'pause').get('success'), True,
+                  checks)
+            check('pause.threads',
+                  adapter.response(listed, 'threads').get('success'), True,
+                  checks)
+            check('pause.reason', adapter.event('stopped')['body']['reason'],
+                  'pause', checks)
+            #  V3-04: a frame id as large as JSON writes is refused, and the
+            #  session goes on.
+            answer = adapter.request('scopes', frameId=300000000000000)
+            check('scopes.refused', answer.get('success'), False, checks)
+            check('scopes.after', adapter.request('threads').get('success'),
+                  True, checks)
+            #  V3-05: `disconnect` while it runs again is answered at once.
+            adapter.require('continue', threadId=1)
+            adapter.require('disconnect')
+            check('disconnect.status', adapter.process.wait(timeout=limit), 0,
+                  checks)
+        finally:
+            ended(adapter)
+
+    #  V3-03: GDB killed under a running session: the request that met
+    #  its end is answered, the editor is sent `terminated`, and
+    #  `disconnect` still ends the adapter with status 0.
+    if 'killed' in scenarios:
+        adapter = started('killed')
+        try:
+            running(adapter)
+            debuggers = [pid for pid in descendants(adapter.process.pid)
+                         if Path(f'/proc/{pid}/comm').read_text().strip()
+                         == 'gdb']
+            assert debuggers, 'no GDB below refine dap'
+            os.kill(debuggers[0], 9)
+            answer = adapter.request('pause', threadId=1)
+            check('killed.answered', answer.get('success'), False, checks)
+            adapter.event('terminated')
+            adapter.require('disconnect')
+            check('killed.status', adapter.process.wait(timeout=limit), 0,
+                  checks)
+        finally:
+            ended(adapter)
+
+    #  V3-15: a launch that fails once GDB has started, here on a cwd that
+    #  does not exist, leaves the next launch free; V3-11: that one names
+    #  its program and cwd relative to the editor's directory.
+    if 'relaunch' in scenarios:
+        adapter = Adapter(adapter_argv, output / f'{label}-relaunch.dap.jsonl',
+                          limit)
+        try:
+            adapter.require('initialize', clientID='landin-faults',
+                            adapterID='landin', pathFormat='path')
+            answer = adapter.request('launch', program=str(program),
+                                     debugger='gdb',
+                                     cwd=str(output / 'no-such-directory'))
+            check('relaunch.refused', answer.get('success'), False, checks)
+            here = Path.cwd()
+            adapter.require('launch', debugger='gdb',
+                            program=os.path.relpath(program, output.parent),
+                            cwd=os.path.relpath(output.parent, here))
+            adapter.event('initialized')
+            adapter.require('configurationDone')
+            adapter.require('disconnect')
+            check('relaunch.status', adapter.process.wait(timeout=limit), 0,
+                  checks)
+        finally:
+            ended(adapter)
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     lane_refine.argument(parser,
@@ -355,6 +499,9 @@ def main():
                                  debugger=debugger,
                                  debugger_path=paths.get(debugger or ''),
                                  remote=remote)
+            if debugger == 'gdb' and not args.qemu and not args.program:
+                checks += run_faults(adapter, args.refine, output / 'faults',
+                                     label)
             results[label] = {'status': 'passed', 'checks': len(checks)}
             print(f'LANDIN DAP SESSION PASSED {label}: {len(checks)} checks',
                   flush=True)
