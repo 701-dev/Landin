@@ -4009,13 +4009,18 @@ its entry, about 8% of its cycles by profile, which the item measures
 with its bound. The x86-64 size baselines grow; the item states the bound
 it takes and why. Copying each piece no wider than the stores that made
 it (`SR-3432`) halved `geometry-rotate-f32`'s time but made
-`library-linalg` 3% slower when applied to every copy, and is not taken
-here. Taken after R16.75. Size S.
+`library-linalg` 3% slower when applied to every copy. On the
+maintainer's answer to Q-1193 (2026-12-11) the item takes `SR-3432`'s
+copy width too: it measures fixed copies split at the shape's alignment,
+as R16.54's are on RISC-V and Cortex-M, and keeps that form if
+`geometry-rotate-f32` gains and `library-linalg` does not lose. Taken
+after R16.75. Size S.
 
 Exit evidence: `library-methods`' and `library-linalg`'s time on a
-rented CCX33 against the base, and regex-redux's; the x86-64 size
-baselines re-recorded with the growth stated; no other combination over
-its own.
+rented CCX33 against the base, and regex-redux's; `geometry-rotate-f32`'s
+time with copies split at the shape's alignment and without; the x86-64
+size baselines re-recorded with the growth stated; no other combination
+over its own.
 
 ### R16.91 — A routine weighed on its body after simplification
 
