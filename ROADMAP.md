@@ -9244,7 +9244,7 @@ width as `f32` is merged into `SR-1979`.
 
 ### R22.84 — What the review of 2026-12-10 found in the library
 
-Status: planned
+Status: complete
 Depends on: none
 
 The rest of the library's defects from the review R22.81 describes,
@@ -9298,6 +9298,49 @@ separator among them, is settled by a run there first. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes.
+
+Done: each of the 26 defects of the input this item took is fixed at its
+cause, and each row says how and what pins it. In the Windows host: a
+child's exit code is its bits as an `i32`, so a crashed child is
+`exited` with a negative code, and a command line is limited by the
+units it takes quoted rather than by twice its bytes
+(`runtime/windows-spawn-edges`); WTF-8 refuses a surrogate pair written
+as two three-byte forms, a socket record is read only as far as its
+length, a zone of all sixteen bytes is refused rather than handed on
+unterminated, and a socket's longest limit no longer overflows
+(`runtime/windows-names-wide-and-records`); every datagram socket is
+opened with Windows' report of an ICMP error to its next receive off
+(`runtime/network-datagram-after-unreachable`); a handle another loop's
+completion port has is refused rather than waited on for ever, the
+process recording which port each handle is on (D5764,
+`runtime/windows-events-handle-of-another-loop`); a reparse point is a
+link only when its tag says so, `read_at` and `write_at` hold one lock
+while they move the position (D5762), the events child wait asks the
+child again when a job message does not come, a call whose handle the
+provider closed does not ask its result through it, and
+`close_directory` keeps the code of the call that failed. Everywhere: a
+host name holding a NUL is `unknown_name` (`runtime/network-resolver`),
+`{:#0Nb}` and `{:#0No}` put their zeros after the prefix
+(`runtime/core-text-format-spec`), a braced word boundary needs the
+Unicode tables (`runtime/regex-api`), `core/args` refuses an option and
+a positional of one name and an unreadable default whether it is given
+or not and reads a short option as a scalar (`runtime/args-refusals`),
+and `args.chosen` takes the largest depth (`runtime/args-commands`); a
+name server's zone by number matches its answers' zone by name (D5760),
+a UDP question passes over eight strays at most (D5761,
+`runtime/network-fake-names`), a hosts line past 2,048 bytes is not read
+again from its middle, a static resolver without random bytes fails
+rather than ask with a constant, Darwin's and FreeBSD's `accept` waits
+for the rest of its limit when the connection it polled is gone, and a
+multicast interface of the socket's other family is the system's choice
+when unspecified and refused otherwise on every system (D5763,
+`runtime/network-multicast`). Each pinning fixture fails with the
+library of the item's base and passes with its own, on Linux or on a
+Windows 11 x86-64 machine; the defects a fixture cannot make happen, a
+race or a message Windows drops, are fixed as read and say so in their
+rows. Not run: the Darwin, FreeBSD, Windows arm64 and firmware lanes
+beyond `firmware_limits.py`, and `scaling.sh`, which the batch's gate
+runs.
 
 ### R22.85 — What the review of 2026-12-10 found in the project's tools
 

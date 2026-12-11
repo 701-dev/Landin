@@ -266,11 +266,19 @@ fixed if compiler.os == windows then
     --  parent gives `argv[0]`.
     command_line: (self: host, path: text.os_string,
                    arguments: []text.os_string) -> (made: block) ! io.io_failed =
+        --  The room is what quoting could take at most, twice the bytes;
+        --  the limit is on the units the line takes once quoted, so a
+        --  line of plain arguments may be as long as Windows allows rather
+        --  than half of it (V5-17).
         mut size: usize = quoted_room(text.os_string_bytes(path))
+        mut plain: usize = lenof text.os_string_bytes(path)
         for argument in arguments do
             size += quoted_room(text.os_string_bytes(argument))
+            plain += lenof text.os_string_bytes(argument) + 1
         end for
-        if size >= longest_line then
+        --  No byte takes less than a third of a unit, so a line this long
+        --  is refused before its room is taken.
+        if plain >= 3 * longest_line then
             try lost(self, windows.error_filename_exceeds_range)
         end if
         bytes: block = try taken(self, size + 1)
@@ -287,6 +295,10 @@ fixed if compiler.os == windows then
             try lost(self, windows.code_of(problem))
             fail io.io_failed
         end
+        if count >= longest_line then
+            given_back(made)
+            try lost(self, windows.error_filename_exceeds_range)
+        end if
         units[count] = 0
     end command_line
 
@@ -486,8 +498,12 @@ fixed if compiler.os == windows then
     --- The portable ending of a child whose exit code a provider built over
     --- this handle read: Windows ends a process only with a code, so it is
     --- `exited` with the code's 32 bits, and the last-signal cell is zero.
+    --- A code of 2^31 or more, as a crashed child's NTSTATUS is, reads as
+    --- the negative `i32` of the same bits rather than trap (V5-01).
     public ended: (handle: host, code: u32) -> (result: io.ending) =
         keep_signal(handle, 0)
-        result = (how: io.exited(code: i32(code)))
+        bits: i32 = if code < 0x80000000 then i32(code)
+                    else 0 - i32(~code) - 1 end if
+        result = (how: io.exited(code: bits))
     end ended
 end if

@@ -204,14 +204,147 @@ fixed if compiler.os == windows then
         _ = answered(self, entry)
     end parked
 
-    --  Associate `made` with the loop's port, once: a handle associated
-    --  already, with this port or another, is refused as a bad parameter,
-    --  and is taken as associated.
+    --  Which port each handle a loop of this process associated is on,
+    --  sorted by handle, in pages of its own: Windows refuses to associate
+    --  a handle twice, with this port or another, as a bad parameter, and
+    --  says nothing of which.  A call on a handle another loop's port has
+    --  would send its packet there and leave its fibre waiting for ever
+    --  (V5-07, D5764), so the loops keep the answer here, under a slim
+    --  lock, each association replacing what an earlier handle of the same
+    --  value left.
+    association: type = struct
+        handle: windows.handle
+        port: windows.handle
+    end association
+
+    mut associations_lock: usize = 0
+    mut associations: usize = 0
+    mut associations_count: usize = 0
+    mut associations_room: usize = 0
+
+    --  The entry at `index`.
+    association_at: (index: usize) -> (entry: ptr mut association) =
+        entry = ptr(associations + index * sizeof association)
+    end association_at
+
+    --  The handle of the entry at `index`.
+    handle_at: (index: usize) -> (made: windows.handle) =
+        entry: ptr mut association = association_at(index)
+        made = entry.val.handle
+    end handle_at
+
+    --  The index of `made`'s entry, or of the first entry above it.
+    association_index: (made: windows.handle) -> (index: usize) =
+        mut low: usize = 0
+        mut high: usize = associations_count
+        while low < high do
+            middle: usize = low + (high - low) / 2
+            if usize(handle_at(middle)) < usize(made) then
+                low = middle + 1
+            else
+                high = middle
+            end if
+        end while
+        index = low
+    end association_index
+
+    --  Whether `made` has the entry at `index`.
+    holds_at: (index: usize, made: windows.handle) -> (yes: bool) =
+        yes = index < associations_count and handle_at(index) == made
+    end holds_at
+
+    --  Keep that `made` is on `port`: false when no room could be made.
+    associated: (made: windows.handle, port: windows.handle) -> (kept: bool) =
+        windows.acquire_lock(usize(addr associations_lock))
+        defer windows.release_lock(usize(addr associations_lock))
+        kept = true
+        index: usize = association_index(made)
+        if holds_at(index, made) then
+            found: ptr mut association = association_at(index)
+            found.val.port = port
+            return
+        end if
+        if associations_count == associations_room then
+            room: usize = if associations_room == 0 then 256
+                          else 2 * associations_room end if
+            bytes: usize = room * sizeof association
+            given: usize = windows.virtual_alloc(0, bytes,
+                                                 windows.mem_reserve
+                                                 | windows.mem_commit,
+                                                 windows.page_readwrite)
+            if given == 0 then
+                kept = false
+                return
+            end if
+            old: usize = associations
+            associations = given
+            for at in usize(0)..<associations_count do
+                moved: ptr association = ptr(old + at * sizeof association)
+                into: ptr mut association = association_at(at)
+                into.val = moved.val
+            end for
+            if old <> 0 then
+                _ = windows.virtual_free(old, 0, windows.mem_release)
+            end if
+            associations_room = room
+        end if
+        mut at: usize = associations_count
+        while at > index do
+            into: ptr mut association = association_at(at)
+            source: ptr mut association = association_at(at - 1)
+            into.val = source.val
+            dec at
+        end while
+        placed: ptr mut association = association_at(index)
+        placed.val = (handle: made, port: port)
+        inc associations_count
+    end associated
+
+    --  The port `made` was associated with, or `no_handle` when no loop
+    --  here associated it.
+    port_of: (made: windows.handle) -> (port: windows.handle) =
+        windows.acquire_lock(usize(addr associations_lock))
+        defer windows.release_lock(usize(addr associations_lock))
+        port = windows.no_handle
+        index: usize = association_index(made)
+        if holds_at(index, made) then
+            found: ptr mut association = association_at(index)
+            port = found.val.port
+        end if
+    end port_of
+
+    --  Forget `made`'s entry when it is on `port`: the handle is about to
+    --  be closed.
+    dissociated: (made: windows.handle, port: windows.handle) -> none =
+        windows.acquire_lock(usize(addr associations_lock))
+        defer windows.release_lock(usize(addr associations_lock))
+        index: usize = association_index(made)
+        return when not holds_at(index, made)
+        found: ptr mut association = association_at(index)
+        return when found.val.port <> port
+        for at in (index + 1)..<associations_count do
+            into: ptr mut association = association_at(at - 1)
+            source: ptr mut association = association_at(at)
+            into.val = source.val
+        end for
+        dec associations_count
+    end dissociated
+
+    --  Associate `made` with the loop's port, once.  A handle associated
+    --  already is refused as a bad parameter: it is this loop's when the
+    --  record says so, and a call on one another loop's port has fails
+    --  `io_failed` rather than wait for a packet that goes there.
     joined: (self: host, made: windows.handle) -> none ! io.io_failed =
-        return when windows.completion_port(made, self.state.val.queue,
-                                            call_key, 0) <> windows.no_handle
+        port: windows.handle = self.state.val.queue
+        if windows.completion_port(made, port, call_key, 0)
+          <> windows.no_handle then
+            return when associated(made, port)
+            record(self, windows.error_not_enough_memory)
+            fail io.io_failed
+        end if
         code: u32 = windows.last_error()
         return when code == windows.error_invalid_parameter
+          and port_of(made) == port
         record(self, code)
         fail io.io_failed
     end joined
@@ -238,6 +371,11 @@ fixed if compiler.os == windows then
             end if
         end if
         answer: u8 = answered(self, entry)
+        if entry.val.handle == windows.no_handle then
+            result = (moved: 0, code: windows.error_operation_aborted,
+                      answer: answer)
+            return
+        end if
         mut got: u32 = 0
         mut code: u32 = 0
         if windows.overlapped_result(made, addr entry.val.asked, addr got,
@@ -376,7 +514,8 @@ fixed if compiler.os == windows then
     --  Wake every fibre waiting on `made`, failing its call: the handle is
     --  about to be closed through the provider (D449).  A call in flight is
     --  cancelled, and its fibre wakes when the cancelling's packet comes,
-    --  which the close does not wait for.
+    --  which the close does not wait for; the record forgets the handle,
+    --  so that its fibre does not ask the call's result through it.
     forget: (self: host, made: windows.handle) -> none =
         state: ptr mut loop_state = self.state
         mut at: usize = state.val.first
@@ -389,8 +528,12 @@ fixed if compiler.os == windows then
                 else
                     settle(state, here, failed)
                 end if
+                --  The handle is gone when the fibre wakes, so its call's
+                --  result is not asked through it (V5-28).
+                here.val.handle = windows.no_handle
             end if
         end while
+        dissociated(made, state.val.queue)
     end forget
 
     events_close: (self: host, sink opened: io.file) -> none ! io.io_failed =

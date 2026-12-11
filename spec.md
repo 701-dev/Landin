@@ -41116,6 +41116,33 @@ descriptor at run time from SDDL, `D:P(A;;FA;;;OW)`, which links
 **Pinned by** `runtime/windows-temporary-owner-only`, which reads the
 made file's access list back with `GetFileSecurityW`.
 
+
+### D5762 — On Windows a read or write at an offset holds one lock while it moves the position
+
+**From** D2270.
+
+**The discrepancy:** Windows moves a handle's position for any read or
+write of a handle opened without overlapping, an offset given or not, so
+`read_at` and `write_at` read the position first and put it back after.
+Two of them in two threads on one file could each keep the position the
+other had moved, and the last to put it back left it moved for good
+(V5-22).
+
+**Chosen:** one slim reader/writer lock of the process is held by
+`read_at` and `write_at` from reading the position to putting it back. A
+plain `read` or `write` of the same file in another thread meanwhile
+still finds it moved, which `io.file_system`'s `read_at` says.
+
+**The alternatives:** taking the lock for every plain read and write too,
+which would hold every thread's file reads behind a read of a console
+that waits for a line; reopening the file for each call, with
+`ReOpenFile`, which goes through every filter driver's open at each read;
+and opening every file overlapped, which leaves the position to the
+provider for every handle a program is given.
+
+**Pinned by** nothing a lane can show deterministically; the lock is read
+in `hosted/system/windows_files.ldn`.
+
 ### D2272 — The blocking provider waits a socket's limit out itself on Windows
 
 **From** D580 and D2270.
@@ -41282,6 +41309,36 @@ no deadline of its own to merge.
 `runtime/fibre-same-source-any-provider`,
 `runtime/events-close-wakes-waiter` and
 `runtime/windows-events-child-wait` on the Windows lane.
+
+
+### D5764 — A loop refuses a handle another loop's port has, which the process records
+
+**From** D2277.
+
+**The discrepancy:** Windows associates a handle with one completion port
+for its life and refuses a second association, with this port or another,
+as a bad parameter that does not say which. The loop took every such
+refusal as its own association, so a call on a handle another loop had
+associated sent its packet to that loop's port and its fibre waited for
+ever (V5-07).
+
+**Chosen:** the loops of a process record which port each handle they
+associated is on, sorted by handle under a slim lock, an association
+replacing what an earlier handle of the same value left and a close
+through the provider removing it. A refused association is the loop's own
+when the record says so; a call on a handle another port has, or one no
+loop here associated, fails `io_failed` with the system's code.
+
+**The alternatives:** passing the call to the other loop, through a
+thread-pool wait on an event in its `OVERLAPPED`, which would let one
+handle serve two loops at the cost of a wait registered for every call on
+it; and a record in the loop alone, which a handle value closed by
+another loop and reused would mislead.
+
+**Pinned by** `runtime/windows-events-handle-of-another-loop`, whose
+second loop, on a thread of hosted/thread, is refused a receive on a
+socket the first thread's loop waited on, and whose first loop then
+receives on it still.
 
 ### D2278 — hosted/events learns a Windows child's end from a job
 
@@ -47586,6 +47643,52 @@ reading back are `system.internet_address` and `system.address_of` in
 
 **Pinned by** `runtime/network-resolver` on every hosted target, static on Linux, and `runtime/network-resolver-libc`: `localhost` gives 127.0.0.1, a `.invalid` name is `unknown_name`, or `timed_out` where no server can be reached, and `ask` of a socket that never answers is `timed_out`; and `runtime/network-fake-names`, whose server fibre answers, says a name does not exist and cuts an answer short.
 
+
+### D5760 — A name server's zone given by number matches its answers' zone given by name
+
+**From** D3075 and D581.
+
+**The discrepancy:** `ask` passed over an answer whose sender was not the
+same address as the server, zone included. The system names a received
+address's zone by its interface, as D581 has it, so a name server given
+as `fe80::1%2` answers from `fe80::1%eth0`, and none of its answers was
+ever accepted (V5-11 of the review of 2026-12-10).
+
+**Chosen:** an answer comes from the server when the two are the same
+address, or when they differ only in a zone that one spells by number
+and the other by name, which only the system could tell apart; two
+numbers or two names must still be equal.
+
+**The alternatives:** asking the system for the interface's name of a
+numbered zone before the question, which `core/net` cannot do without a
+provider entry no other caller needs; and passing the zone over entirely,
+which would take an answer from the same address on another link.
+
+**Pinned by** nothing a lane can run: a link-local name server needs a
+second host on the link. The comparison is read in `core/net/names.ldn`.
+
+### D5761 — A UDP question passes over eight strays at most
+
+**From** D3075.
+
+**The discrepancy:** each receive of `ask`'s UDP exchange waits the
+service's limit afresh, so a host that sent a stray datagram, from
+elsewhere or to another question, faster than that kept the question
+waiting for ever (V5-12).
+
+**Chosen:** one UDP question passes over eight such datagrams at most;
+the ninth ends the attempt as unanswered, `timed_out`, and the next
+server or attempt is asked.
+
+**The alternatives:** a deadline over the whole exchange, which needs a
+clock `net.network` does not give, so `ask` would take a second
+capability; and a smaller bound, which a server's late answers to an
+earlier attempt could use up.
+
+**Pinned by** `runtime/network-fake-names`, whose server sends nine
+answers to another question before the right one, and the question is
+`timed_out`.
+
 ### D3076 — A connection by name tries each address in turn and fails as the last did
 
 **The tour said** nothing; the library lane asks for a connection to a host and port that tries each address the name gives, as Go's `Dial` does.
@@ -47615,6 +47718,27 @@ reading back are `system.internet_address` and `system.address_of` in
 **The alternatives:** names in `network_space`, which a test declares `zeroed` and which can hold no slice; and modelling an option's effect, buffer sizes on what a send takes, which no test asks for; and a hosted system's hundred-byte path, which made `runtime/any-generic-provider-network`'s three records overrun Cortex-M33's stack.
 
 **Pinned by** `runtime/network-fake-names`.
+
+
+### D5763 — A multicast interface of the socket's other family is refused unless unspecified
+
+**From** D3074.
+
+**The discrepancy:** `set_multicast_interface` took an address of the
+socket's other family differently on each system: an IPv6 socket given an
+IPv4 address let the system choose on POSIX and was refused on Windows,
+and an IPv4 socket given the unspecified IPv6 address was refused on
+Windows alone (V5-27).
+
+**Chosen:** an unspecified address of either family gives the choice back
+to the system on a socket of either; another address of the socket's
+other family is `address_unavailable`, on every system.
+
+**The alternative:** refusing every address of the other family, the
+unspecified one included, which would make a program that asks for the
+system's choice name the socket's family.
+
+**Pinned by** `runtime/network-multicast`.
 
 ### D325 — The rest of the file system is a concept of its own
 

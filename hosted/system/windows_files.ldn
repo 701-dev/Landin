@@ -251,10 +251,20 @@ fixed if compiler.os == windows then
     system_close_directory: (self: host, sink opened: io.directory)
                             -> none ! io.io_failed =
         keep_failure(self, 0)
-        searched: i32 = windows.find_close(opened.stream)
-        closed: i32 = windows.close_handle(opened.handle)
-        if searched == 0 or closed == 0 then
-            record_last(self)
+        --  The code is read after the call that failed, before the other
+        --  call leaves its own (V5-30).
+        mut failed: bool = false
+        mut code: u32 = 0
+        if windows.find_close(opened.stream) == 0 then
+            failed = true
+            code = windows.last_error()
+        end if
+        if windows.close_handle(opened.handle) == 0 and not failed then
+            failed = true
+            code = windows.last_error()
+        end if
+        if failed then
+            record(self, code)
             fail io.io_failed
         end if
     end system_close_directory
@@ -416,9 +426,19 @@ fixed if compiler.os == windows then
             fail io.io_failed
         end if
         mut kind: io.entry_kind = kind_of(information.attributes, 0)
+        --  A reparse point opened as itself is a link only when its tag
+        --  says so, as a directory's entry is: a deduplicated or a cloud
+        --  file is a reparse point too (V5-19).
         if link and (information.attributes
                      & windows.attribute_reparse_point) <> 0 then
-            kind = io.symbolic_link
+            mut tagged: windows.attribute_tag_information = zeroed
+            if windows.get_file_information_ex(
+                opened, windows.attribute_tag_class, usize(addr tagged),
+                u32(sizeof windows.attribute_tag_information)) == 0 then
+                record_last(self)
+                fail io.io_failed
+            end if
+            kind = kind_of(tagged.attributes, tagged.tag)
         end if
         found = status_from(information, kind,
                             kind == io.regular and runnable(opened))
@@ -513,12 +533,23 @@ fixed if compiler.os == windows then
         _ = windows.set_file_pointer(opened, at, 0, windows.file_begin)
     end restore
 
+    --  The slim lock a read or a write at an offset holds from reading the
+    --  position to putting it back, so that two of them in two threads
+    --  never keep each other's moved position as the one to restore, which
+    --  left it moved for good (V5-22, D5762).  A plain read or write in
+    --  another thread meanwhile still finds it moved: Windows moves it for
+    --  any read of a handle that does not overlap, and a lock that plain
+    --  reads took would hold every thread's file reads behind a console's.
+    mut offset_lock: usize = 0
+
     system_read_at: (self: host, opened: io.file, offset: u64, into: []mut u8)
                     -> (count: usize) ! io.io_failed =
         keep_failure(self, 0)
         count = 0
         return when lenof into == 0
         made: windows.handle = handle_of(opened)
+        windows.acquire_lock(usize(addr offset_lock))
+        defer windows.release_lock(usize(addr offset_lock))
         kept: i64 = position(made) else (problem)
             _ = problem
             record_last(self)
@@ -546,6 +577,8 @@ fixed if compiler.os == windows then
                      -> none ! io.io_failed =
         keep_failure(self, 0)
         made: windows.handle = handle_of(opened)
+        windows.acquire_lock(usize(addr offset_lock))
+        defer windows.release_lock(usize(addr offset_lock))
         kept: i64 = position(made) else (problem)
             _ = problem
             record_last(self)
