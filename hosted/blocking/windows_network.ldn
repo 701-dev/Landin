@@ -83,6 +83,9 @@ fixed if compiler.os == windows then
         code = given
         return when code <> 0
         if at.family == net.ipv6 then code = only_ipv6(socket) end if
+        if code == 0 and kind == sockets.sock_dgram then
+            code = system.datagram_quietened(socket)
+        end if
         if code == 0 then
             record: sockets.socket_address =
                 system.internet_address(at) else (problem)
@@ -496,9 +499,11 @@ fixed if compiler.os == windows then
     end blocking_peer_address
 
     --  A span as Windows Sockets' milliseconds, rounded up so that a limit
-    --  is never shorter than asked, zero for none.
+    --  is never shorter than asked, zero for none; the rounding is added
+    --  after the division, so the longest span does not overflow (V5-20).
     milliseconds_of: (span: time.duration) -> (count: u32) =
-        mut whole: u64 = (u64(span) + 999999) / 1000000
+        mut whole: u64 = u64(span) / 1000000
+        if u64(span) % 1000000 <> 0 then inc whole end if
         if whole > 0x7FFFFFFF then whole = 0x7FFFFFFF end if
         count = u32(whole)
     end milliseconds_of

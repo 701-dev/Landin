@@ -23,6 +23,9 @@ report: (host: blocking.host, parsed: args.found) -> none ! ... =
     try text.append_byte(out, u8(' '))
     try text.append_text(out, second)
     third: utf8 = args.chosen(parsed, 2) else ""
+    --  The deepest depth there is is below the last, not a trap (V5-21).
+    beyond: utf8 = args.chosen(parsed, 0 -% usize(1)) else ""
+    return when lenof text.bytes(beyond) > 0
     if lenof text.bytes(third) == 0 then
         try text.append(out, ", nothing below it")
     end if

@@ -9,6 +9,7 @@
 --  scripted sessions over real GDB and LLDB are
 --  compiler/tests/dap/session.py's.
 
+with Ada.Calendar;
 with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
@@ -57,12 +58,17 @@ package body Landin.Tests.Dap_Suite is
    --  with `^done` when none does.  lldb-dap answers a request from the
    --  first unused answer whose prefix is its command: the reply's first
    --  line is the response's body, or empty, and each later line an event
-   --  sent after it.
+   --  sent after it.  A reply of %END ends the debugger's output there.
+   --  A Slow debugger's answers arrive only when nothing else is ready,
+   --  as a real one's arrive after the editor's pending bytes are seen.
    type Fake_Debugger is limited new P.Debugger_Session with record
       Relay    : Boolean := False;
       Refuse   : Boolean := False;
+      Slow     : Boolean := False;
+      Ended    : Boolean := False;
       Answers  : Answer_Vectors.Vector;
       Sent     : US.Unbounded_String;
+      Held     : US.Unbounded_String;
       Output   : US.Unbounded_String;
       Program  : US.Unbounded_String;
       Started  : US.Unbounded_String;
@@ -87,7 +93,8 @@ package body Landin.Tests.Dap_Suite is
      (Host   : in out Fake_Debugger;
       Client : in out P.Channel'Class;
       Limit  : Duration;
-      Ready  : out P.Ready_Streams);
+      Ready  : out P.Ready_Streams;
+      Watch_Editor : Boolean := True);
    overriding procedure Read
      (Host : in out Fake_Debugger;
       From : P.Session_Input;
@@ -155,6 +162,8 @@ package body Landin.Tests.Dap_Suite is
       Through_Relay   : Boolean := False) is
    begin
       Host.Started := US.To_Unbounded_String (P.Joined (Arguments));
+      Host.Ended := False;
+      Host.Stopped := False;
       Host.Settings := US.To_Unbounded_String (P.Joined (Settings));
       Host.Pipes := Program_Pipes;
       Host.Grouped := Own_Group;
@@ -172,17 +181,30 @@ package body Landin.Tests.Dap_Suite is
      (Host   : in out Fake_Debugger;
       Client : in out P.Channel'Class;
       Limit  : Duration;
-      Ready  : out P.Ready_Streams)
+      Ready  : out P.Ready_Streams;
+      Watch_Editor : Boolean := True)
    is
       pragma Unreferenced (Limit);
+      Editor_Pending : constant Boolean :=
+        Watch_Editor and then Client.Pending;
    begin
+      if US.Length (Host.Output) = 0 and then US.Length (Host.Program) = 0
+        and then not Editor_Pending
+      then
+         --  Time passes, and a slow debugger's answer arrives.
+         US.Append (Host.Output, Host.Held);
+         Host.Held := US.Null_Unbounded_String;
+      end if;
       Ready := [others => False];
-      Ready (P.Debugger) := US.Length (Host.Output) > 0;
+      Ready (P.Debugger) := US.Length (Host.Output) > 0
+        or else (Host.Ended and then US.Length (Host.Held) = 0);
       Ready (P.Program_Output) := US.Length (Host.Program) > 0;
       --  With nothing to say, the scripted editor speaks next, which at
       --  the script's end is its end.
-      Ready (P.Editor) := Client.Pending
-        or else not (Ready (P.Debugger) or else Ready (P.Program_Output));
+      Ready (P.Editor) := Watch_Editor
+        and then (Editor_Pending
+                  or else not (Ready (P.Debugger)
+                               or else Ready (P.Program_Output)));
    end Wait;
 
    overriding procedure Read
@@ -207,6 +229,10 @@ package body Landin.Tests.Dap_Suite is
       if From = P.Program_Errors then
          Last := Into'First - 1;
       elsif From = P.Debugger then
+         if US.Length (Host.Output) = 0 then
+            US.Append (Host.Output, Host.Held);
+            Host.Held := US.Null_Unbounded_String;
+         end if;
          Take (Host.Output);
       else
          Take (Host.Program);
@@ -239,10 +265,17 @@ package body Landin.Tests.Dap_Suite is
                           Line (Line'First .. Digits_End);
                         Command : constant String :=
                           Line (Digits_End + 1 .. Line'Last);
+                        Reply : constant String := Reply_For (Host, Command);
                      begin
                         US.Append (Host.Sent, Command & LF);
-                        US.Append (Host.Output, Replaced
-                          (Reply_For (Host, Command), Token) & LF);
+                        if Reply = "%END" then
+                           Host.Ended := True;
+                        elsif Host.Slow then
+                           US.Append (Host.Held, Replaced (Reply, Token) & LF);
+                        else
+                           US.Append (Host.Output,
+                                      Replaced (Reply, Token) & LF);
+                        end if;
                      end;
                   end;
                   First := Index + 1;
@@ -257,6 +290,14 @@ package body Landin.Tests.Dap_Suite is
          D : J.Document;
       begin
          J.Parse (D, Item (Header_End + 4 .. Item'Last));
+         if J.Text (D, J.Member (D, J.Root (D), "type")) = "response" then
+            --  The editor's answer to a request of the adapter's own.
+            US.Append (Host.Sent, "response "
+                       & J.Text (D, J.Member (D, J.Root (D), "request_seq"))
+                       & " " & J.Text (D, J.Member (D, J.Root (D), "command"))
+                       & LF);
+            return;
+         end if;
          declare
             Root : constant J.Value := J.Root (D);
             Command : constant String :=
@@ -274,11 +315,26 @@ package body Landin.Tests.Dap_Suite is
          begin
             J.Copy (Arguments, D, J.Member (D, Root, "arguments"));
             US.Append (Host.Sent, Command & " " & J.Result (Arguments) & LF);
-            US.Append (Host.Output, Landin.Server.Transport.Framed
-              ("{""seq"":0,""type"":""response"",""request_seq"":" & Seq
-               & ",""success"":true,""command"":""" & Command & """"
-               & (if First_Line = "" then ""
-                  else ",""body"":" & First_Line) & "}"));
+            if Reply = "%END" then
+               Host.Ended := True;
+               return;
+            end if;
+            --  A first line of %FAIL refuses the request.
+            declare
+               Response : constant String := Landin.Server.Transport.Framed
+                 ("{""seq"":0,""type"":""response"",""request_seq"":" & Seq
+                  & ",""success"":"
+                  & (if First_Line = "%FAIL" then "false" else "true")
+                  & ",""command"":""" & Command & """"
+                  & (if First_Line in "" | "%FAIL" then ""
+                     else ",""body"":" & First_Line) & "}");
+            begin
+               if Host.Slow then
+                  US.Append (Host.Held, Response);
+               else
+                  US.Append (Host.Output, Response);
+               end if;
+            end;
             declare
                First : Positive := Rest'First;
             begin
@@ -541,15 +597,20 @@ package body Landin.Tests.Dap_Suite is
             "a launched program gets its pipes through /bin/sh");
          Landin.Testing.Check
            (Item, Contains (Sent, "-interpreter-exec console ""set"
-                            & " substitute-path /landin-library/core"
-                            & " /lib/landin/core""")
-            and then Contains (Sent, "/landin-library/platform"
-                               & " /lib/landin/platform")
-            and then Contains (Sent, "/landin-library/numeric"
-                               & " /lib/landin/numeric")
-            and then Contains (Sent, "/landin-library/strings"
-                               & " /lib/landin/strings"),
-            "each library namespace is mapped");
+                            & " substitute-path \""/landin-library/core\"""
+                            & " \""/lib/landin/core\""""")
+            and then Contains (Sent, "/landin-library/platform\"""
+                               & " \""/lib/landin/platform")
+            and then Contains (Sent, "/landin-library/numeric\"""
+                               & " \""/lib/landin/numeric")
+            and then Contains (Sent, "/landin-library/strings\"""
+                               & " \""/lib/landin/strings"),
+            "each library namespace is mapped, each path one word of"
+            & " GDB's (V3-07)");
+         Landin.Testing.Check
+           (Item, Contains (Sent, "-gdb-set mi-async on" & LF
+                            & "-gdb-set confirm off"),
+            "GDB reads commands while the program runs (V3-05)");
          Landin.Testing.Check
            (Item, Contains (Sent, "-environment-cd ""/work""")
             and then Contains (Sent, "-file-exec-and-symbols ""/work/app""")
@@ -647,7 +708,7 @@ package body Landin.Tests.Dap_Suite is
       Answer_With (Debugger, "-data-evaluate-expression --thread 1"
                    & " --frame 0 site", "%T^done,value=""136""");
       declare
-         Said : constant String := Served (Script, Debugger, Files, "3");
+         Said : constant String := Served (Script, Debugger, Files, "2 3");
       begin
          Landin.Testing.Check
            (Item, Contains (Said, """reason"":""exception"",""description"""
@@ -965,6 +1026,246 @@ package body Landin.Tests.Dap_Suite is
       end;
    end Attach_Reaches_A_Stub;
 
+   --  What the review of 2026-12-10 found in the adapter (D5721).  A
+   --  launched program over GDB, for the cases that follow.
+   Launched : constant String :=
+     Request (1, "initialize")
+     & Request (2, "launch", "{""program"":""/work/app""}")
+     & Request (3, "configurationDone");
+
+   procedure Answer_Launch (Debugger : in out Fake_Debugger);
+   procedure Answer_Launch (Debugger : in out Fake_Debugger) is
+   begin
+      Answer_With (Debugger, "-exec-run",
+                   "%T^running" & LF & "*running,thread-id=""all""");
+   end Answer_Launch;
+
+   --  V3-03: a debugger that ends inside a request has the request
+   --  answered, the editor told, and the session goes on to answer
+   --  `disconnect`; a large frame id is refused, not converted (V3-04).
+   procedure A_Debugger_That_Ends_Is_Reported
+     (Item : in out Landin.Testing.Context);
+   procedure A_Debugger_That_Ends_Is_Reported
+     (Item : in out Landin.Testing.Context)
+   is
+      Files : Fakes.Fake_Filesystem;
+      Debugger : aliased Fake_Debugger;
+      Script : constant String :=
+        Launched
+        & Request (4, "scopes", "{""frameId"":300000000000000}")
+        & Request (5, "scopes", "{""frameId"":-1}")
+        & Request (6, "stackTrace", "{""threadId"":1}")
+        & Request (7, "threads")
+        & Request (8, "disconnect");
+   begin
+      Fakes.Add_File (Files, "/work/app", ELF_Header);
+      Answer_Launch (Debugger);
+      Answer_With (Debugger, "-stack-list-frames", "%END");
+      declare
+         Said : constant String := Served (Script, Debugger, Files);
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":4,""success"":false,"
+                            & """command"":""scopes"",""message"":""frame"
+                            & " 300000000000000 is not one refine-dap"
+                            & " named""")
+            and then Contains (Said, """request_seq"":5,""success"":false"),
+            "a frame id no frame has is refused (V3-04): " & Said);
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":6,""success"":false,"
+                            & """command"":""stackTrace"",""message"":"
+                            & """the debugger ended before it answered"
+                            & " stackTrace""")
+            and then Contains (Said, """event"":""terminated""")
+            and then Debugger.Stopped,
+            "a debugger that ends is ended and the editor told (V3-03)");
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":7,""success"":false,"
+                            & """command"":""threads"",""message"":""no"
+                            & " program is being debugged")
+            and then Contains (Said, """request_seq"":8,""success"":true,"
+                               & """command"":""disconnect"""),
+            "the session goes on after it: " & Said);
+      end;
+   end A_Debugger_That_Ends_Is_Reported;
+
+   --  V3-22: a frame's id is its thread and level, and no frame at level
+   --  Frame_Stride or deeper is named, whose id would be another
+   --  thread's.
+   procedure Frame_Ids_Stay_Apart (Item : in out Landin.Testing.Context);
+   procedure Frame_Ids_Stay_Apart (Item : in out Landin.Testing.Context) is
+      Files : Fakes.Fake_Filesystem;
+      Debugger : aliased Fake_Debugger;
+      Script : constant String :=
+        Launched
+        & Request (4, "stackTrace",
+                   "{""threadId"":1,""startFrame"":99990,""levels"":20}")
+        & Request (5, "stackTrace",
+                   "{""threadId"":1,""startFrame"":100000}")
+        & Request (6, "stackTrace", "{""threadId"":2}")
+        & Request (7, "disconnect");
+   begin
+      Fakes.Add_File (Files, "/work/app", ELF_Header);
+      Answer_Launch (Debugger);
+      Answer_With (Debugger, "-stack-list-frames --thread 1 99990 99999",
+                   "%T^done,stack=[frame={level=""99999"",func=""f""}]");
+      Answer_With (Debugger, "-stack-list-frames --thread 2 0 99999",
+                   "%T^done,stack=[frame={level=""0"",func=""g""}]");
+      declare
+         Said : constant String := Served (Script, Debugger, Files);
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Said, "{""id"":199999,""name"":""f""")
+            and then Contains (Said, "{""id"":200000,""name"":""g"""),
+            "the deepest frame named keeps its own id: " & Said);
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":5,""success"":true,"
+                            & """command"":""stackTrace"",""body"":"
+                            & "{""stackFrames"":[]")
+            and then Count (US.To_String (Debugger.Sent),
+                            "-stack-list-frames") = 2,
+            "frames from level 100000 are not asked for");
+      end;
+   end Frame_Ids_Stay_Apart;
+
+   --  V3-15: a launch that fails once GDB has started ends it, and the
+   --  next launch starts another; V3-11: a relative cwd is the working
+   --  directory's, and a relative program the cwd's, each once.
+   procedure A_Failed_Launch_Leaves_None
+     (Item : in out Landin.Testing.Context);
+   procedure A_Failed_Launch_Leaves_None
+     (Item : in out Landin.Testing.Context)
+   is
+      Files : Fakes.Fake_Filesystem;
+      Debugger : aliased Fake_Debugger;
+      Script : constant String :=
+        Request (1, "initialize")
+        & Request (2, "launch", "{""program"":""app"",""cwd"":""gone""}")
+        & Request (3, "launch", "{""program"":""app"",""cwd"":""work""}")
+        & Request (4, "disconnect");
+   begin
+      Fakes.Add_File (Files, "/virtual/compile/gone/app", ELF_Header);
+      Fakes.Add_File (Files, "/virtual/compile/work/app", ELF_Header);
+      Answer_With (Debugger, "-environment-cd ""/virtual/compile/gone""",
+                   "%T^error,msg=""gone: No such file or directory.""");
+      declare
+         Said : constant String := Served (Script, Debugger, Files);
+         Sent : constant String := US.To_String (Debugger.Sent);
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":2,""success"":false,"
+                            & """command"":""launch"",""message"":""gone:"
+                            & " No such file or directory.""")
+            and then Contains (Said, """request_seq"":3,""success"":true,"
+                               & """command"":""launch""")
+            and then not Contains (Said, "already being debugged"),
+            "the launch after a failed one starts (V3-15): " & Said);
+         Landin.Testing.Check
+           (Item, Contains (Sent, "-environment-cd"
+                            & " ""/virtual/compile/work""" & LF)
+            and then Contains (Sent, "-file-exec-and-symbols"
+                               & " ""/virtual/compile/work/app""" & LF),
+            "a relative cwd and program are made absolute once (V3-11): "
+            & Sent);
+      end;
+   end A_Failed_Launch_Leaves_None;
+
+   --  V3-02: a debugger's answer is waited for, whatever the editor
+   --  sends meanwhile: over GDB, and over lldb-dap's relay.
+   procedure An_Answer_Outwaits_The_Editor
+     (Item : in out Landin.Testing.Context);
+   procedure An_Answer_Outwaits_The_Editor
+     (Item : in out Landin.Testing.Context)
+   is
+      function Script (Relay : Boolean) return String is
+        (Request (1, "initialize")
+         & Request (2, "launch", "{""program"":""/work/app"""
+                    & (if Relay then ",""debugger"":""lldb""" else "")
+                    & "}")
+         & Request (3, "configurationDone")
+         & Request (4, "threads")
+         & Request (5, "disconnect"));
+   begin
+      for Relay in Boolean loop
+         declare
+            Files : Fakes.Fake_Filesystem;
+            Debugger : aliased Fake_Debugger;
+            Started : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+            Said : US.Unbounded_String;
+         begin
+            Fakes.Add_File (Files, "/work/app", ELF_Header);
+            Debugger.Slow := True;
+            Debugger.Relay := Relay;
+            if Relay then
+               Answer_With (Debugger, "launch",
+                            LF & "{""seq"":0,""type"":""event"","
+                            & """event"":""initialized""}");
+               Answer_With (Debugger, "threads",
+                            "{""threads"":[{""id"":1,""name"":""t""}]}");
+            else
+               Answer_Launch (Debugger);
+               Answer_With (Debugger, "-thread-info",
+                            "%T^done,threads=[{id=""1"",name=""t""}]");
+            end if;
+            Said := US.To_Unbounded_String
+              (Served (Script (Relay), Debugger, Files));
+            Landin.Testing.Check
+              (Item, Contains (US.To_String (Said),
+                               """request_seq"":4,""success"":true,"
+                               & """command"":""threads""")
+               and then Ada.Calendar."-" (Ada.Calendar.Clock, Started) < 30.0,
+               (if Relay then "lldb-dap" else "GDB")
+               & " is waited for while the editor has sent more: "
+               & US.To_String (Said));
+         end;
+      end loop;
+   end An_Answer_Outwaits_The_Editor;
+
+   --  V3-14: the editor's answer to a request of lldb-dap's own reaches
+   --  lldb-dap under lldb-dap's number; and V3-15 over lldb-dap: a launch
+   --  it refused leaves no session.
+   procedure LLDB_Hears_Its_Answers (Item : in out Landin.Testing.Context);
+   procedure LLDB_Hears_Its_Answers (Item : in out Landin.Testing.Context)
+   is
+      Files : Fakes.Fake_Filesystem;
+      Debugger : aliased Fake_Debugger;
+      Script : constant String :=
+        Request (1, "initialize")
+        & Request (2, "launch", "{""program"":""/work/app"","
+                   & """debugger"":""lldb""}")
+        & Request (3, "launch", "{""program"":""/work/app"","
+                   & """debugger"":""lldb""}")
+        & Landin.Server.Transport.Framed
+            ("{""seq"":4,""type"":""response"",""request_seq"":4,"
+             & """success"":true,""command"":""runInTerminal"","
+             & """body"":{""processId"":42}}")
+        & Request (5, "disconnect");
+   begin
+      Fakes.Add_File (Files, "/work/app", ELF_Header);
+      Debugger.Relay := True;
+      Answer_With (Debugger, "launch", "%FAIL");
+      Answer_With (Debugger, "launch",
+                   LF & "{""seq"":31,""type"":""request"","
+                   & """command"":""runInTerminal"","
+                   & """arguments"":{""args"":[""/work/app""]}}");
+      declare
+         Said : constant String := Served (Script, Debugger, Files, "2 3");
+         Sent : constant String := US.To_String (Debugger.Sent);
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Said, """request_seq"":2,""success"":false")
+            and then Contains (Said, """request_seq"":3,""success"":true")
+            and then Count (Sent, "initialize ") = 2,
+            "a launch lldb-dap refused leaves no session (V3-15): " & Said);
+         Landin.Testing.Check
+           (Item, Contains (Said, "{""seq"":4,""type"":""request"","
+                            & """command"":""runInTerminal""")
+            and then Contains (Sent, "response 31 runInTerminal"),
+            "the editor's answer reaches lldb-dap as its own (V3-14): "
+            & Sent);
+      end;
+   end LLDB_Hears_Its_Answers;
+
    procedure Refusals_Say_What_To_Do (Item : in out Landin.Testing.Context);
    procedure Refusals_Say_What_To_Do (Item : in out Landin.Testing.Context)
    is
@@ -1053,6 +1354,20 @@ package body Landin.Tests.Dap_Suite is
       Landin.Testing.Register
         (Into, "dap", "refusals say what to do",
          Refusals_Say_What_To_Do'Access);
+      Landin.Testing.Register
+        (Into, "dap", "a debugger that ends is reported",
+         A_Debugger_That_Ends_Is_Reported'Access);
+      Landin.Testing.Register
+        (Into, "dap", "frame ids stay apart", Frame_Ids_Stay_Apart'Access);
+      Landin.Testing.Register
+        (Into, "dap", "a failed launch leaves none",
+         A_Failed_Launch_Leaves_None'Access);
+      Landin.Testing.Register
+        (Into, "dap", "an answer outwaits the editor",
+         An_Answer_Outwaits_The_Editor'Access);
+      Landin.Testing.Register
+        (Into, "dap", "LLDB hears its answers",
+         LLDB_Hears_Its_Answers'Access);
    end Register;
 
 end Landin.Tests.Dap_Suite;

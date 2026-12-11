@@ -2219,7 +2219,9 @@ def merge_main(arguments):
             changed = [path for path in (git(
                 "diff", "--name-only", head, tree, cwd=worktree) or ""
             ).splitlines() if path not in gate_inputs.CONTENT_FREE
-                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)]
+                and not path.startswith(gate_inputs.CONTENT_FREE_TREES)
+                and not (path in gate_inputs.PROSE_FREE and gate_inputs.same_prose(
+                    path, head, tree, cwd=worktree))]
             reasons.append("paths outside the explanatory set differ: %s" % (
                 ", ".join(changed[:8]) + (" and %d more" % (len(changed) - 8)
                                           if len(changed) > 8 else "")

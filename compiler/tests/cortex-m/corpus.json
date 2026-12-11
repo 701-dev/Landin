@@ -5627,6 +5627,12 @@
       "mode": "refuse",
       "reason": "Firmware has no network stack here."
     },
+    "runtime/network-datagram-after-unreachable": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/network-datagram-memory-firmware": {
       "mode": "execute"
     },
@@ -7980,7 +7986,19 @@
       ],
       "mode": "refuse"
     },
+    "runtime/windows-events-handle-of-another-loop": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/windows-level-check": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/windows-names-wide-and-records": {
       "codes": [
         "L0015"
       ],
@@ -7994,6 +8012,12 @@
       "reason": "a Windows fixture: it declares kernel32's calls, which no firmware image links, and asserts compiler.os == windows (L0324)"
     },
     "runtime/windows-run-programs": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/windows-spawn-edges": {
       "codes": [
         "L0015"
       ],
