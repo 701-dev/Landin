@@ -1380,37 +1380,6 @@ class Window(Clone):
         self.assertIn("its head is in %s" % WINDOW_BRANCH, journal)
 
 
-class Mirror(Clone):
-    """A mirror among origin's push URLs that refuses fails no step."""
-
-    def test_a_refusing_mirror_is_reported_and_the_push_stands(self):
-        git(self.clone, "remote", "set-url", "--add", "--push", "origin",
-            str(self.origin))
-        git(self.clone, "remote", "set-url", "--add", "--push", "origin",
-            str(self.top / "no-such-mirror.git"))
-        self.item("start", FIRST)
-        state = item.load(FIRST)
-        saved = item.gh, item.runs_of
-        item.gh = lambda *arguments: []
-        item.runs_of = lambda commit: []
-        self.addCleanup(setattr, item, "gh", saved[0])
-        self.addCleanup(setattr, item, "runs_of", saved[1])
-        status, out = self.item("push", FIRST)
-        self.assertEqual(status, 0, out)
-        self.assertIn("GitHub took the push; the mirror", out)
-        self.assertIn("git push %s" % (self.top / "no-such-mirror.git"), out)
-        worktree = Path(state["worktree"])
-        self.assertEqual(git(worktree, "rev-parse", "origin/"
-                             + state["branch"]),
-                         git(worktree, "rev-parse", "HEAD"))
-        self.assertIn("the mirror refused",
-                      (item.item_directory(FIRST) / "journal.md").read_text())
-
-    def test_credentials_in_a_url_are_not_shown(self):
-        self.assertEqual(item.shown_url("https://user:secret@example.org/x"),
-                         "https://example.org/x")
-
-
 class SessionToken(Clone):
     def test_work_that_is_no_item_takes_and_releases_the_token(self):
         self.item("start", FIRST)

@@ -55,6 +55,11 @@
 -o x 1 a
   out of memory: out of memory
   usage: refusals [options] --output PATH COUNT FILE [SPARE]
+-éx a
+  unknown option: unknown option -x
+  usage: accented [options] FILE
+-é a
+  not refused
 (no words)
   missing command: missing command, expected one of: remote
   usage: vc [options] COMMAND
@@ -91,6 +96,12 @@ a
 a
   invalid argument table: invalid argument table: the default of --lines, "ten", is not an unsigned number
   usage: default [options] FILE
+-n 3 a
+  invalid argument table: invalid argument table: the default of --lines, "ten", is not an unsigned number
+  usage: default [options] FILE
+a
+  invalid argument table: invalid argument table: two arguments are named FILE
+  usage: shared [options] FILE
 a
   invalid argument table: invalid argument table: mixed has both positional arguments and commands
   usage: mixed [options] FILE COMMAND

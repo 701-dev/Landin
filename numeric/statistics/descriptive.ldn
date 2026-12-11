@@ -137,14 +137,16 @@ public combine: (item: type is math.floating, inout m: moments(item), other: mom
     m.count = count
 end combine
 
---  The mean of `values` by Neumaier's compensated sum: the sum itself
---  where it is not finite, and the values' common value where all are
---  equal, so that constant data have no deviation at all.
-descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) =
-    mut sum := item(0)
+--  Neumaier's compensated sum of `values`, each times `factor` where
+--  `scaled`, whether every value is finite, and whether all are equal.
+descriptive_sum: (item: type is math.floating, values: []item, scaled: bool, factor: item)
+                 -> (sum: item, finite: bool, same: bool) =
+    sum = item(0)
+    finite = true
+    same = true
     mut compensation := item(0)
-    mut same := true
-    for x in values do
+    for value in values do
+        x := if scaled then value * factor else value end if
         total := sum + x
         if math.abs(sum) >= math.abs(x) then
             compensation = compensation + ((sum - total) + x)
@@ -152,11 +154,36 @@ descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) 
             compensation = compensation + ((x - total) + sum)
         end if
         sum = total
-        same = same and x == values[0]
+        finite = finite and math.is_finite(x)
+        same = same and value == values[0]
     end for
-    mean = if not math.is_finite(sum) then sum
-           elsif same then values[0]
-           else (sum + compensation) / item(lenof values) end if
+    if math.is_finite(sum) then
+        sum = sum + compensation
+    end if
+end descriptive_sum
+
+--  The mean of `values` by Neumaier's compensated sum: the sum itself
+--  where it is not finite and a value is not, the values' common value
+--  where all are equal, so that constant data have no deviation at all,
+--  and where finite values' sum overflows, the sum of the values times
+--  a power of 2 at most 1/n, which cannot, scaled back.
+descriptive_mean: (item: type is math.floating, values: []item) -> (mean: item) =
+    n := item(lenof values)
+    (sum: total, finite: finite, same: same) := descriptive_sum(values, false, item(1))
+    if not math.is_finite(total) and finite then
+        mut factor := item(1)
+        mut left := lenof values
+        while left > 0 do
+            factor = factor / item(2)
+            left = left / 2
+        end while
+        (sum: scaled, finite: kept, same: alike) := descriptive_sum(values, true, factor)
+        mean = scaled / n / factor
+    else
+        mean = if not math.is_finite(total) then total
+               elsif same then values[0]
+               else total / n end if
+    end if
 end descriptive_mean
 
 --- The moments of `values` in two passes, the more accurate way when
@@ -168,9 +195,10 @@ end descriptive_mean
 --- recommendations", The American Statistician 37, 1983).  The relative
 --- error of the central sums is of order n ε plus (n ε κ)², κ as for
 --- `add`.  Constant data give central sums of exactly zero.  A NaN or an
---- infinity among the values gives the moments `add` would, and so do
---- finite values whose sum overflows the width.  Empty `values` give the
---- empty accumulator.
+--- infinity among the values gives the moments `add` would.  Finite
+--- values whose sum overflows the width still give their mean, as `add`
+--- keeps it; central sums past the width are then infinite or NaN.
+--- Empty `values` give the empty accumulator.
 public moments_of: (item: type is math.floating, values: []item) -> (m: moments(item)) =
     m = zeroed
     if lenof values == 0 then
@@ -198,6 +226,13 @@ public moments_of: (item: type is math.floating, values: []item) -> (m: moments(
         s3 = s3 + d2 * d
         s4 = s4 + d2 * d2
     end for
+    if not math.is_finite(s1) then
+        m.mean = mean
+        m.m2 = descriptive_nan(item: item)
+        m.m3 = m.m2
+        m.m4 = m.m2
+        return
+    end if
     --  Recentre the sums on mean + shift, by the binomial expansion of
     --  Σ(d - shift)^k with Σd = n shift.
     shift := s1 / n
@@ -396,6 +431,15 @@ public pairs_of: (item: type is math.floating, xs: []item, ys: []item,
         syy = syy + dy * dy
         sxy = sxy + dx * dy
     end for
+    if not (math.is_finite(sx) and math.is_finite(sy)) then
+        --  A distance from a mean overflowed.
+        p.mean_x = mean_x
+        p.mean_y = mean_y
+        p.m2_x = descriptive_nan(item: item)
+        p.m2_y = p.m2_x
+        p.c_xy = p.m2_x
+        return
+    end if
     p.mean_x = mean_x + sx / n
     p.mean_y = mean_y + sy / n
     p.m2_x = sxx - sx * sx / n

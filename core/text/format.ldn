@@ -267,8 +267,12 @@ padded: (inout into: builder, start: usize, spec: format_spec, numeric: bool)
         if byte_at(piece, 0) == u8('-') or byte_at(piece, 0) == u8('+') then
             inc lead
         end if
+        --  The radix prefix is `0x`, `0o` or `0b` (V5-09): `b` is a
+        --  hexadecimal digit, so the letter is named rather than read
+        --  as one that is no digit.
+        radix: u8 = byte_at(piece, lead + 1)
         if spec.alternate and byte_at(piece, lead) == u8('0')
-          and hex_value(byte_at(piece, lead + 1)) == 16 then
+          and (radix == u8('x') or radix == u8('o') or radix == u8('b')) then
             lead += 2
         end if
         --  An infinity or a NaN has no digits to pad.

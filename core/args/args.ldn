@@ -453,6 +453,32 @@ short_row: (table: []argument_value, letter: u32) -> (at: usize) =
     end while
 end short_row
 
+--  The short option at `at` of `word`, a scalar of one to four bytes,
+--  and how many bytes it takes; a byte that begins no well-formed UTF-8
+--  scalar is letter 0, which names no row (V5-14).
+short_at: (word: []u8, at: usize) -> (letter: u32, width: usize) =
+    lead: u8 = word[at]
+    width = if lead < 0x80 then 1
+            elsif lead < 0xC2 then 0
+            elsif lead < 0xE0 then 2
+            elsif lead < 0xF0 then 3
+            elsif lead < 0xF5 then 4
+            else 0 end if
+    if width == 0 or lenof word - at < width
+      or not text.valid(word[at..<at + width]) then
+        letter = 0
+        width = 1
+        return
+    end if
+    letter = if width == 1 then u32(lead)
+             elsif width == 2 then u32(lead) & 31
+             elsif width == 3 then u32(lead) & 15
+             else u32(lead) & 7 end if
+    for step in usize(1)..<width do
+        letter = (letter << 6) | (u32(word[at + step]) & 63)
+    end for
+end short_at
+
 --  The command below `parent` named `word`, or its commands' length.
 command_row: (parent: command_value, word: []u8) -> (at: usize) =
     at = 0
@@ -518,9 +544,10 @@ check_table: (escaping into result current: command_value,
             optional_seen = optional_seen or not table[at].required
             repeated_seen = table[at].repeats
         end if
+        --  A positional and an option of one name would leave one of
+        --  them unreadable, since a name finds a row (V5-13).
         for other in usize(0)..<at do
-            if (table[other].shape == positional_shape) == positional
-              and same(text.bytes(table[other].long), text.bytes(table[at].long))
+            if same(text.bytes(table[other].long), text.bytes(table[at].long))
             then
                 wrong = name_twice
             elsif table[at].short <> 0 and table[other].short == table[at].short
@@ -532,6 +559,19 @@ check_table: (escaping into result current: command_value,
             refuse_row(result, invalid_table, level, current, at, 0, "")
             result.refused.fault = wrong
             fail invalid_table
+        end if
+        --  A default its type cannot read is the table's mistake whether
+        --  the option is given or not (V5-15).
+        if table[at].defaulted then
+            read := read_value(table[at], text.bytes(table[at].default))
+                else (problem)
+                _ = problem
+                refuse_row(result, invalid_table, level, current, at, 0,
+                           text.bytes(table[at].default))
+                result.refused.fault = unread_default
+                fail invalid_table
+            end
+            _ = read
         end if
     end for
     if positionals and lenof current.commands > 0 then
@@ -692,10 +732,12 @@ follow: (provider: type is mem.allocator, memory: provider,
         elsif not ended and optionlike(word) then
             mut letter_at: usize = 1
             while letter_at < lenof word do
-                letter: u32 = u32(word[letter_at])
-                inc letter_at
+                (letter, width) := short_at(word, letter_at)
+                letter_at += width
                 at: usize = short_row(current.table, letter)
-                if at == lenof current.table then
+                if at == lenof current.table and letter == 0 then
+                    try refuse_unknown(result, level, 0, word)
+                elsif at == lenof current.table then
                     try refuse_unknown(result, level, letter, "")
                 end if
                 try take(memory, words, index, result, level, current, at,
@@ -878,7 +920,7 @@ end get_at
 --- first positional word named.  Reports `mem.not_found` below the last.
 public chosen: (parsed: found, depth: usize)
                -> (name: utf8 from parsed) ! mem.not_found =
-    fail mem.not_found when depth + 1 >= parsed.depth
+    fail mem.not_found when depth >= parsed.depth or depth + 1 >= parsed.depth
     name = parsed.chain[depth + 1].name
 end chosen
 

@@ -4,7 +4,9 @@
    the debugger holds as descriptors 3 and 4 for the program it debugs to
    write its output to (GDB starts that program through a shell, whose
    redirections name them).  Waiting polls the editor's standard input
-   beside the session's read ends, so one thread serves both.
+   beside the session's read ends, so one thread serves both, unless the
+   caller waits for the debugger alone: then the editor's bytes do not
+   end the wait (V3-02).
 
    Every descriptor refine-dap keeps is close-on-exec, and SIGPIPE is
    ignored while a session is open: a debugger that has ended makes a
@@ -34,6 +36,7 @@
 #include <netinet/in.h>
 #include <stdio.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -43,6 +46,10 @@ extern char **environ;
 
 enum { LANDIN_DEBUGGER_ABOVE = 10 };
 
+/* What landin_debugger_start returns when a relay failed: negative, so
+   no errno is one (V3-21). */
+enum { LANDIN_DEBUGGER_NO_PORT = -1, LANDIN_DEBUGGER_REFUSED = -2 };
+
 /* 127.0.0.1, which Darwin's headers name INADDR_LOOPBACK only outside
    strict POSIX. */
 #define LANDIN_DEBUGGER_LOOPBACK 0x7f000001UL
@@ -51,7 +58,7 @@ int landin_debugger_start(char *const args[], char *const settings[],
                           int pipes, int own_group, int through_relay,
                           int *child, int descriptors[4]);
 int landin_debugger_wait(const int descriptors[4], int milliseconds,
-                         int ready[5]);
+                         int watch_input, int ready[5]);
 long landin_debugger_read(int descriptor, char *into, long length);
 int landin_debugger_write(int descriptor, const char *item, long length);
 int landin_debugger_stop(int child, int descriptors[4], int milliseconds,
@@ -122,7 +129,7 @@ static int landin_debugger_token(char token[66])
 }
 
 /* The port the relay names on DESCRIPTOR, one line of decimal digits,
-   read within 20 s; 0 when none came. */
+   read within 20 s; 0 when none came, at once when the relay ended. */
 static int landin_debugger_relay_port(int descriptor)
 {
     char line[16];
@@ -169,6 +176,44 @@ static int landin_debugger_relay_port(int descriptor)
     return port > 0 && port < 65536 ? (int)port : 0;
 }
 
+/* NAME as the search path finds it, in FOUND, which holds SIZE bytes: a
+   name with a slash is itself, and one without is looked for in each
+   element of PATH.  An empty element, or an unset PATH, is no directory,
+   as refine's own tool lookup reads them, where posix_spawnp would take
+   the working directory (V3-18).  0, or an errno. */
+static int landin_debugger_find(const char *name, char *found, size_t size)
+{
+    const char *search = getenv("PATH"), *element;
+    size_t length = strlen(name);
+
+    if (strchr(name, '/') != NULL) {
+        if (length + 1 > size)
+            return ENAMETOOLONG;
+        memcpy(found, name, length + 1);
+        return 0;
+    }
+    if (search == NULL || length == 0)
+        return ENOENT;
+    for (element = search; ; ) {
+        const char *end = strchr(element, ':');
+        size_t directory = end ? (size_t)(end - element) : strlen(element);
+        if (directory > 0 && directory + 1 + length + 1 <= size) {
+            memcpy(found, element, directory);
+            found[directory] = '/';
+            memcpy(found + directory + 1, name, length + 1);
+            if (access(found, X_OK) == 0) {
+                struct stat item;
+                if (stat(found, &item) == 0 && S_ISREG(item.st_mode))
+                    return 0;
+            }
+        }
+        if (end == NULL)
+            break;
+        element = end + 1;
+    }
+    return ENOENT;
+}
+
 /* A connection to PORT on the loopback address that has said TOKEN; -1
    when none was made. */
 static int landin_debugger_connect(int port, const char *token)
@@ -189,19 +234,22 @@ static int landin_debugger_connect(int port, const char *token)
     return landin_debugger_lift(made);
 }
 
-/* Start ARGS[0], found on PATH when it has no slash, with ARGS, in this
-   process's environment with each NAME=VALUE of SETTINGS in place of the
-   inherited one, in a process group of its own when OWN_GROUP.
-   DESCRIPTORS receives the write end of its standard
-   input, the read end of its standard output and, when PIPES, the read
-   ends of the pipes it holds as 3 and 4; else -1.  When THROUGH_RELAY,
+/* Start ARGS[0], found as landin_debugger_find finds it, with ARGS, in
+   this process's environment with each NAME=VALUE of SETTINGS in place
+   of the inherited one, in a process group of its own when OWN_GROUP.
+   DESCRIPTORS receives the write end of its standard input, the read end
+   of its standard output and, when PIPES, the read ends of the pipes it
+   holds as 3 and 4; else -1.  When THROUGH_RELAY,
    ARGS[0] is a relay as above, and the first two are the connection's
-   ends instead.  0, or an errno. */
+   ends instead.  0, an errno, or LANDIN_DEBUGGER_NO_PORT when the relay
+   ended, or named no port, before the connection was made, or
+   LANDIN_DEBUGGER_REFUSED when it refused the connection. */
 int landin_debugger_start(char *const args[], char *const settings[],
                           int pipes, int own_group, int through_relay,
                           int *child, int descriptors[4])
 {
     char token[66];
+    char program_path[4096];
     int input[2] = {-1, -1}, output[2] = {-1, -1};
     int program[2] = {-1, -1}, errors[2] = {-1, -1};
     posix_spawn_file_actions_t actions;
@@ -232,6 +280,9 @@ int landin_debugger_start(char *const args[], char *const settings[],
         environment[count++] = settings[other];
     environment[count] = NULL;
 
+    error = landin_debugger_find(args[0], program_path, sizeof program_path);
+    if (error != 0)
+        goto failed;
     if (through_relay) {
         error = landin_debugger_token(token);
         if (error != 0)
@@ -275,8 +326,8 @@ int landin_debugger_start(char *const args[], char *const settings[],
     if (error == 0 && pipes)
         error = posix_spawn_file_actions_adddup2(&actions, errors[1], 4);
     if (error == 0)
-        error = posix_spawnp(&pid, args[0], &actions, &attributes,
-                             args, environment);
+        error = posix_spawn(&pid, program_path, &actions, &attributes,
+                            args, environment);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     if (error != 0)
@@ -313,7 +364,8 @@ int landin_debugger_start(char *const args[], char *const settings[],
                 close(program[0]);
                 close(errors[0]);
             }
-            return ECONNREFUSED;
+            return port == 0 ? LANDIN_DEBUGGER_NO_PORT
+                : LANDIN_DEBUGGER_REFUSED;
         }
     }
     descriptors[0] = input[1];
@@ -335,16 +387,17 @@ failed:
 }
 
 /* Wait up to MILLISECONDS, or without end when negative, until standard
-   input or one of the read ends DESCRIPTORS[1..3] has bytes, an end or a
-   hang-up.  READY[0] is standard input's, READY[1..3] those descriptors';
-   a descriptor of -1 is never ready.  0, or -1 when the host refuses. */
+   input, when WATCH_INPUT, or one of the read ends DESCRIPTORS[1..3] has
+   bytes, an end or a hang-up.  READY[0] is standard input's, READY[1..3]
+   those descriptors'; a descriptor of -1 is never ready.  0, or -1 when
+   the host refuses. */
 int landin_debugger_wait(const int descriptors[4], int milliseconds,
-                         int ready[5])
+                         int watch_input, int ready[5])
 {
     struct pollfd watched[4];
     int index;
 
-    watched[0].fd = 0;
+    watched[0].fd = watch_input ? 0 : -1;
     for (index = 1; index < 4; index++)
         watched[index].fd = descriptors[index];
     for (index = 0; index < 4; index++) {

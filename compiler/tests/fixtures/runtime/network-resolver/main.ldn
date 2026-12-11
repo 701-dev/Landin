@@ -7,7 +7,8 @@
 --  whichever address the resolver gives first; a name under `.invalid`,
 --  which no name server knows (RFC 6761), is `unknown_name`, or
 --  `timed_out` where no name server can be reached at all; a name too
---  long for DNS is `unknown_name` before anyone is asked; and a name
+--  long for DNS, or one holding a NUL, is `unknown_name` before anyone
+--  is asked; and a name
 --  server that never answers, a socket of this program's that reads
 --  nothing, makes `net.ask` fail `timed_out` once its limit has passed.
 import core/io
@@ -67,6 +68,9 @@ names: (host: blocking.host) -> none ! ... =
     fail wrong when not unknown(host, "no-such-host.invalid", true)
     long: [300]u8 = [300 of u8('a')]
     fail wrong when not unknown(host, long[0..<300], false)
+    --  A NUL would end the name where the system's resolver reads it,
+    --  so `localhost<NUL>.invalid` is no host name (V5-04).
+    fail wrong when not unknown(host, "localhost\x00.invalid", false)
     quiet: io.file = try net.open_datagram(host, net.loopback(net.ipv4, 0))
     defer net.close(host, quiet) else none
     mut service: net.name_service =
