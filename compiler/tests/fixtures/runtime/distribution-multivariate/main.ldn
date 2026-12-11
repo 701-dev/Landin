@@ -12,9 +12,11 @@
 --  of the mean and a sample covariance within four standard errors of
 --  the covariance, bounds the script computes, and the first two draws
 --  at f64 are pinned as Linux x86-64 drew them, so a change to the
---  method shows.  The program exits 42 when every check holds and
---  otherwise with the number of the first that did not, 1 to 8 at f64
---  and 11 to 18 at f32.
+--  method shows.  Where an intermediate leaves the range and the result
+--  need not, the log density is finite, or -∞ at f32 where z leaves
+--  f32's range.  The program exits 42 when every check holds and
+--  otherwise with the number of the first that did not, 1 to 9 at f64
+--  and 11 to 19 at f32.
 import numeric/dense
 import numeric/distribution
 import core/math
@@ -163,8 +165,60 @@ check: (item: type is math.floating, values: []mut item, mean: []mut item, x: []
     values[3] = math.nan(item: item)
     if not refuses(m) then
         failed = 8
+        return
+    end if
+    if not edges(values, mean, x, scratch) then
+        failed = 9
     end if
 end check
+
+--  The log density of x under diag(variance, 1, 1) at mean (centre, 0,
+--  0), x = (at, 0, 0).
+diagonal: (item: type is math.floating, values: []mut item, mean: []mut item, x: []mut item,
+           scratch: []mut item, variance: f64, at: f64, centre: f64) -> (result: item) =
+    for value in values do
+        value = item(0)
+    end for
+    values[0] = math.from_f64(item: item, x: variance)
+    values[4] = item(1)
+    values[8] = item(1)
+    m := dense.rows_over(values, 3, 3)
+    distribution.multivariate_normal_factor(m) else begin
+        result = math.nan(item: item)
+        return
+    end
+    for i in usize(0)..<3 do
+        x[i] = item(0)
+        mean[i] = item(0)
+    end for
+    x[0] = math.from_f64(item: item, x: at)
+    mean[0] = math.from_f64(item: item, x: centre)
+    result = distribution.multivariate_normal_log_density(dense.vector_over(x),
+                                                          dense.vector_over(mean), m, scratch)
+end diagonal
+
+--  Where an intermediate leaves the range and the result need not, as a
+--  review of 2026-12-10 found: z² past the range where z²/2 is not, and
+--  x - mean past it, at f64; z past f32's range, where the f32 result
+--  is -∞ and not NaN from the 0·∞ of the next row's substitution.
+edges: (item: type is math.floating, values: []mut item, mean: []mut item, x: []mut item,
+        scratch: []mut item) -> (yes: bool) =
+    beyond := diagonal(values, mean, x, scratch, 1.0e-30, 1.0e30, 0.0)
+    if math.precision(item: item) <= 24 then
+        yes = beyond == -math.infinity(item: item)
+        return
+    end if
+    yes = math.is_finite(beyond) and beyond < math.from_f64(item: item, x: -1.0e89)
+    --  z = 1.6e154, z²/2 = 1.28e308.
+    half := item.to_f64(diagonal(values, mean, x, scratch, 1.0e300, 1.6e304, 0.0))
+    yes = yes and math.abs(half + 1.28e308) <= 1.0e-12 * 1.28e308
+    --  x - mean = 1.8e308, z²/2 = 2 (0.9e308 / L)², L = sqrt(1.7e308).
+    variance: f64 = 1.7e308
+    ratio := 0.9e308 / math.sqrt(variance)
+    want := -2.0 * ratio * ratio
+    apart := item.to_f64(diagonal(values, mean, x, scratch, 1.7e308, 1.0e308, -0.8e308))
+    yes = yes and math.abs(apart - want) <= 1.0e-12 * -want
+end edges
 
 public main: () -> (code: i32) =
     mut failed: u8 = check(item: f64, values: values_wide, mean: mean_wide, x: x_wide,

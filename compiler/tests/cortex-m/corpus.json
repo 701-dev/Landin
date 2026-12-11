@@ -1307,6 +1307,13 @@
         }
       }
     },
+    "abi/windows-arm64-variadic-split": {
+      "codes": [
+        "L0346"
+      ],
+      "mode": "refuse",
+      "reason": "Its program calls a variadic C function, which AAPCS32 does not enable (D922), and its peer is Windows arm64 assembly."
+    },
     "abi/windows-c-entry-saves": {
       "mode": "restriction",
       "reason": "Its C peer includes stdio.h, which the freestanding Cortex-M build has none of, and is Win64 assembly that sets and checks x86-64's callee-saved registers by name, so it compiles for no Arm M-profile core.",
@@ -5629,6 +5636,12 @@
       "mode": "refuse",
       "reason": "Firmware has no network stack here."
     },
+    "runtime/network-datagram-after-unreachable": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/network-datagram-memory-firmware": {
       "mode": "execute"
     },
@@ -7982,7 +7995,19 @@
       ],
       "mode": "refuse"
     },
+    "runtime/windows-events-handle-of-another-loop": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/windows-level-check": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/windows-names-wide-and-records": {
       "codes": [
         "L0015"
       ],
@@ -7996,6 +8021,12 @@
       "reason": "a Windows fixture: it declares kernel32's calls, which no firmware image links, and asserts compiler.os == windows (L0324)"
     },
     "runtime/windows-run-programs": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/windows-spawn-edges": {
       "codes": [
         "L0015"
       ],

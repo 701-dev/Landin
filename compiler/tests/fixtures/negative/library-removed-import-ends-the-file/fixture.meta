@@ -1,0 +1,10 @@
+class: negative
+summary: an import of the removed `core/failure` that ends the file, with no line feed after it, is refused as any other, where reading past its end was an internal defect
+program: main.ldn
+root: ../../../../..
+args: --target=linux-x86-64
+codes: L0696
+fixed: main.fixed
+constructs: 1420
+targets: linux-x86-64
+expect: expected.txt

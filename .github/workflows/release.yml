@@ -22,8 +22,7 @@
 #
 #  Three repository settings hold the rest (D1337), and docs/process.md
 #  says how to read them.  The ruleset "version tags" lets only an
-#  administrator create, move or delete a `v*` tag on GitHub; the mirror
-#  on git.sr.ht has no such rule, so a release tag is made on GitHub.  The
+#  administrator create, move or delete a `v*` tag on GitHub.  The
 #  publishing job runs in the environment `release`, which deploys only
 #  from a `v*` tag and waits for JanHaan's approval.  And each archive is
 #  attested before it is published, so a user can check with

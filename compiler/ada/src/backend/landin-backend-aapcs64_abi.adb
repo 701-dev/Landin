@@ -4,6 +4,7 @@ package body Landin.Backend.AAPCS64_ABI is
 
    use type Landin.IR.Opcode;
    use type Landin.IR.Parameter_Convention;
+   use type Landin.Targets.Byte_Alignment;
    use type Landin.Targets.Byte_Count;
    use type Landin.Targets.C_ABI_Kind;
    use type Landin.Types.Type_Kind;
@@ -221,6 +222,23 @@ package body Landin.Backend.AAPCS64_ABI is
                   Answer.GP_Used := Answer.GP_Used + 1;
                   Item.Registers (Chunk) := Answer.GP_Used;
                end loop;
+            elsif Integers_Only and then Answer.GP_Used = 7
+              and then Item.Shape.Alignment <= 8
+            then
+               --  D5700: Microsoft's variadic convention lays every
+               --  argument out as if on one stack whose first 64 bytes are
+               --  x0 to x7, so a composite reaching x7 is split there,
+               --  as `cl.exe` splits it: its first eightbyte in x7, the
+               --  second on the stack.  Only a composite of two eightbytes
+               --  is wider than one register and not passed by reference;
+               --  one aligned to sixteen would start its imaginary slot at
+               --  64, past x7, and goes wholly on the stack.
+               Answer.GP_Used := 8;
+               Item.Registers (1) := 8;
+               Item.Split := True;
+               Item.On_Stack := True;
+               Bytes := Bytes - 8;
+               Alignment := 8;
             else
                Answer.GP_Used := 8;
                Item.On_Stack := True;

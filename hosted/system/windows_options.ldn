@@ -302,13 +302,34 @@ fixed if compiler.os == windows then
         end if
     end socket_membership
 
+    --- Make the UDP socket `socket` receive as a POSIX socket that is not
+    --- connected does: an ICMP error that a datagram it sent met is not
+    --- reported by its next receive, `WSAECONNRESET` or `WSAENETRESET`,
+    --- which would fail a receive that has datagrams waiting (V5-06).
+    --- Zero or the Windows Sockets code it failed with.
+    public datagram_quietened: (socket: windows.handle) -> (code: u32) =
+        code = 0
+        mut off: u32 = 0
+        mut unused: usize = 0
+        mut returned: u32 = 0
+        codes: [2]u32 = [sockets.udp_connection_reset, sockets.udp_network_reset]
+        for which in codes do
+            if sockets.socket_control(socket, which, ptr(usize(addr off)), 4,
+                                      addr unused, 0, addr returned, 0, 0) <> 0 then
+                code = sockets.socket_last_error()
+                return
+            end if
+        end for
+    end datagram_quietened
+
     --- Send what the socket `socket` sends to a multicast group through the
     --- interface `through` names, IP_MULTICAST_IF with its IPv4 address or
     --- IPV6_MULTICAST_IF with its zone's interface number, by the socket's
     --- family; an unspecified address, or one with no zone, lets the system
-    --- choose.  A zone that names no interface is
+    --- choose, whichever its family.  A zone that names no interface is
     --- `wsa_address_unavailable`, and a `through` of the socket's other
-    --- family `wsa_invalid`.
+    --- family that is not unspecified `wsa_invalid`, as elsewhere (V5-27,
+    --- D5763).
     public set_multicast_interface: (socket: io.file, through: net.address)
                                     -> (code: u32) =
         made: windows.handle = handle_of(socket)
@@ -318,10 +339,13 @@ fixed if compiler.os == windows then
         if family == sockets.af_inet then
             code = sockets.wsa_invalid
             return when through.family <> net.ipv4
+              and not net.is_unspecified(through)
             mut chosen: [4]u8 = zeroed
-            for index in usize(0)..<4 do
-                chosen[index] = through.octets[index]
-            end for
+            if through.family == net.ipv4 then
+                for index in usize(0)..<4 do
+                    chosen[index] = through.octets[index]
+                end for
+            end if
             code = 0
             if sockets.set_option(made, sockets.ipproto_ip,
                                   sockets.ip_multicast_interface,
@@ -334,11 +358,15 @@ fixed if compiler.os == windows then
         return when family <> sockets.af_inet6
         code = sockets.wsa_invalid
         return when through.family <> net.ipv6
-        scope: u32 = scope_of(through) else (problem)
-            _ = problem
-            code = sockets.wsa_address_unavailable
-            return
-        end
+          and not net.is_unspecified(through)
+        mut scope: u32 = 0
+        if through.family == net.ipv6 then
+            scope = scope_of(through) else (problem)
+                _ = problem
+                code = sockets.wsa_address_unavailable
+                return
+            end
+        end if
         code = set_word(made, sockets.ipproto_ipv6,
                         sockets.ipv6_multicast_interface, scope)
     end set_multicast_interface

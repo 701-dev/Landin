@@ -123,12 +123,12 @@ compiler test. Its `concurrency` group serializes publications and never
 cancels one in flight, because a cancelled deploy can leave the site
 half-replaced.
 `scripts/site.sh` renders and packages for local previews; it does not
-publish. Its former `--publish` option uploaded to pages.sr.ht and went with
-the SourceHut gate. The retired acceptance procedure is recorded in
+publish. Its former `--publish` option uploaded to the previous host and went
+with the gate that used it. The retired acceptance procedure is recorded in
 [`environments/native-ci/README.md`](../../environments/native-ci/README.md).
 
 The site is served at `www.701.dev`, and GitHub redirects `701.dev` to it.
-That is the one thing the move simplified: pages.sr.ht served one site per
+That is the one thing the move simplified: the previous host served one site per
 domain and could not redirect between them, so both had to be published
 separately and either could go stale. Every page still declares which of the
 two it wants to be found at, because a reader who arrives at the other one
@@ -145,8 +145,7 @@ For a failed publication, inspect the `pages` run in GitHub Actions. The
 If a deploy is still running or its result is unclear, check that run's status
 before starting recovery. Once the cause is resolved, run the `pages` workflow
 manually on `main` from GitHub Actions to publish the current commit. Its
-`concurrency` group handles overlap with another publication; recovery does
-not involve a SourceHut lock tag.
+`concurrency` group handles overlap with another publication.
 
 The rendered pages and the tarball are not committed: they are generated,
 and a generated file in the history is a file that goes stale in the

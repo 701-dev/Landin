@@ -800,7 +800,11 @@ def integer_cases(draw, width=W32):
     def root(value, degree):
         size = abs(value)
         x = 0
-        if size:
+        if size and degree >= size.bit_length():
+            #  2^degree is past the magnitude, and 2^(degree - 1) would
+            #  not fit in memory for the greatest u32 degree.
+            x = 1
+        elif size:
             x = 1 << (-(-size.bit_length() // degree))
             while True:
                 y = ((degree - 1) * x + size // x ** (degree - 1)) // degree
@@ -860,7 +864,10 @@ def integer_cases(draw, width=W32):
             record(22, a, r=abs(a))
             for p in (0, 1, 2, 5):
                 record(6, a, p=p, r=a ** p)
-            for p in (1, 2, 3, 7):
+            #  The greatest degree, whose ceil(bits / degree) overflowed a
+            #  32-bit usize as bits + degree - 1 before the review of
+            #  2026-12-10.
+            for p in (1, 2, 3, 7, 0xffffffff):
                 if a >= 0 or p % 2:
                     record(7, a, p=p, r=root(a, p))
             record(29, a, w=digest_text(str(a), width))

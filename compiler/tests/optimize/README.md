@@ -472,13 +472,16 @@ given, by forward and by central differences. Evaluations:
 
 ## Edges
 
-`runtime/optimize-edges` holds four behaviours a review of the routines
+`runtime/optimize-edges` holds five behaviours reviews of the routines
 found missing, at f64: Nelder–Mead from a point where the function is
 NaN ranks it as +∞ and converges to (2, 2) in 158 evaluations rather
 than reporting the NaN converged; Nelder–Mead in one variable takes the
 classic coefficients, so a shrink does not collapse the simplex, and
-finds sin 5x's minimum in 122; the limited-memory BFGS by forward
+finds sin 5x's minimum in 94; the limited-memory BFGS by forward
 differences beside a variable whose bounds are equal steps past neither
 and converges in 6; and Powell's hybrid method refuses a trial outside
 the logarithm's domain without taking Broyden's update from it and finds
-ln x = 1's root in 11.
+ln x = 1's root in 11; and Nelder–Mead in one variable takes the
+centroid of its one best point as that point, not half of it, and
+finds (x − 10)²'s minimum from 8 with a step of 0.1 in 70, where it
+reported 8.8 converged before the review of 2026-12-10.

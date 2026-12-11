@@ -90,13 +90,15 @@ package Landin.Commands.External is
    --  D1384: every external command, described: each shipped one, there
    --  or missing, then each contributed one on the search path whose name
    --  no built-in or shipped command has, sorted by name.  Contributed
-   --  only leaves the shipped ones out.
+   --  only leaves the shipped ones out, and Shipped_Only the contributed
+   --  ones, which are then not run (V3-12).
    function Scan
      (Host        : Landin.Platform.Filesystem'Class;
       Tools       : Landin.Platform.Tool_Runner'Class;
       Shipped     : Landin.Platform.Path_List;
       Digest      : String;
-      Contributed : Boolean := False) return Found_Vectors.Vector;
+      Contributed : Boolean := False;
+      Shipped_Only : Boolean := False) return Found_Vectors.Vector;
 
    --  The lines `refine help` adds under its own heading, or "" when the
    --  scan found nothing.

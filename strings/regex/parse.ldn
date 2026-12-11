@@ -504,6 +504,8 @@ parse_escape: (provider: type is mem.allocator, inout p: parser,
     if byte == u8('b') and peek_at(p, 1) == u8('{') then
         p.at += 2
         kind: u8 = try special_word_boundary(p)
+        --  A Unicode word boundary of any kind needs the tables (V5-10).
+        fail unicode_unavailable when unicode and not p.source.present
         node = try look_node(tree, memory, word_base + kind)
     elsif byte == u8('b') or byte == u8('B') or byte == u8('<')
       or byte == u8('>') or byte == u8('A') or byte == u8('z') then

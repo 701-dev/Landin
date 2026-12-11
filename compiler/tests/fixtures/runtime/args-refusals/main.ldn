@@ -110,6 +110,17 @@ words_refused: (host: blocking.host) -> none ! ... =
     try refuse(host, program, long_help[0..<1])
     memory: [4][]u8 = ["-o", "x", "1", "a"]
     try refuse_with(host, program, memory[0..<4], 16)
+    --  A short option is a scalar, not a byte (V5-14): `-éx` is `-é`
+    --  then the unknown `-x`.
+    accented: [2]args.argument = [
+        args.flag('é', "accent", "mark it"),
+        args.positional("FILE", "the file to read")
+    ]
+    marked := args.command_of("accented", "", accented[0..<2])
+    accent_unknown: [2][]u8 = ["-éx", "a"]
+    try refuse(host, marked, accent_unknown[0..<2])
+    accent_taken: [2][]u8 = ["-é", "a"]
+    try refuse(host, marked, accent_taken[0..<2])
 end words_refused
 
 --  Each refusal of a command that has commands.
@@ -173,6 +184,18 @@ tables_refused: (host: blocking.host) -> none ! ... =
         args.positional("FILE", "a file")
     ]
     try refuse(host, args.command_of("default", "", default[0..<2]),
+               words[0..<1])
+    --  Refused when the option is given too, not only when it is absent
+    --  (V5-15).
+    given: [3][]u8 = ["-n", "3", "a"]
+    try refuse(host, args.command_of("default", "", default[0..<2]),
+               given[0..<3])
+    --  An option and a positional of one name (V5-13).
+    shared: [2]args.argument = [
+        args.option('f', "FILE", "PATH", "another file"),
+        args.positional("FILE", "a file")
+    ]
+    try refuse(host, args.command_of("shared", "", shared[0..<2]),
                words[0..<1])
     none_table: []args.argument = []
     below: [1]args.command = [args.command_of("a", "", none_table)]

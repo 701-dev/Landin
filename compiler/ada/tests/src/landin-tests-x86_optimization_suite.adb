@@ -1186,15 +1186,17 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "    k := d * d" & LF
         & "    r = k[1]" & LF
         & "end returns_to_c" & LF;
-      Facts : constant Landin.Targets.Target_Facts :=
+      Linux : constant Landin.Targets.Target_Facts :=
         Landin.Targets.Linux_X86_64;
       HT : constant Character := Character'Val (9);
 
       function At_Level
-        (Name : String; Objective : Opt.Objective) return String;
+        (Name : String; Objective : Opt.Objective;
+         Facts : Landin.Targets.Target_Facts := Linux) return String;
 
       function At_Level
-        (Name : String; Objective : Opt.Objective) return String
+        (Name : String; Objective : Opt.Objective;
+         Facts : Landin.Targets.Target_Facts := Linux) return String
       is
          Level : constant Landin.Targets.Levels.Feature_Level :=
            Landin.Targets.Levels.Level_Named (Facts, Name);
@@ -1248,8 +1250,29 @@ package body Landin.Tests.X86_Optimization_Suite is
                Contains (Routine (Three, "calls_out"),
                          "vzeroupper" & LF & HT & "call seen")
                and then Contains (Routine (Three, "returns_to_c"),
-                                  "vzeroupper" & LF & HT & "ret"),
-               "a call to C and a return to C clear the upper halves");
+                                  "vzeroupper" & LF & HT & "movq %rbp, %rsp"
+                                  & LF & HT & "popq %rbp" & LF & HT & "ret"),
+               "a call to C and a return to C clear the upper halves,"
+               & " the return before its teardown");
+            --  D5702: Windows' unwinder reads an epilogue only as the
+            --  stack pointer's restore, the pops and `ret`, so the clear
+            --  comes before them.
+            declare
+               Windows : constant String := At_Level
+                 ("x86-64-v3", Objective, Landin.Targets.Windows_X86_64);
+            begin
+               Check_Assembly
+                 (Item, Windows,
+                  Contains (Windows, "vzeroupper")
+                  and then Contains (Windows, "leaq (%rbp), %rsp" & LF
+                                     & HT & "popq %rbp" & LF & HT & "ret")
+                  and then not Contains (Windows, "popq %rbp" & LF & HT
+                                         & "vzeroupper")
+                  and then not Contains (Windows, "vzeroupper" & LF & HT
+                                         & "ret"),
+                  "a Windows return to C clears the upper halves before"
+                  & " its epilogue");
+            end;
             Check_Assembly
               (Item, Base_Lanes & Three_Lanes,
                not Contains (Base_Lanes, "paddd ")

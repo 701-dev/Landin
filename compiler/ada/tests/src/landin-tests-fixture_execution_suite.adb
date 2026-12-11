@@ -163,6 +163,16 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Selected := Paths;
    end Select_Fixtures;
 
+   --  The lane's kind for a fixture of Label's class: an ABI fixture is
+   --  linked with its C peer by its lane's ABI kind, every other by its
+   --  runtime kind; a note that said `--kind=runtime`, or no kind on
+   --  Windows, where the lane's default is the runtime corpus, named an
+   --  ABI fixture as an unknown case.
+   function Lane_Kind (Label : String) return String is
+     (if Label'Length > 4
+        and then Label (Label'First .. Label'First + 3) = "abi/"
+      then "abi" else "runtime");
+
    function Lane_Command (Label, Target : String) return String is
      (if Target = "linux-x86-64" then
          "./scripts/dev-test.sh --fixture=" & Label
@@ -181,20 +191,22 @@ package body Landin.Tests.Fixture_Execution_Suite is
       elsif Target in "freebsd-x86-64" | "freebsd-arm64" then
          "compiler/tests/freebsd/check.py --arch="
          & (if Target = "freebsd-x86-64" then "amd64" else "arm64")
-         & " --kind=runtime --case="
+         & " --kind=" & Lane_Kind (Label) & " --case="
          & Label (Ada.Strings.Fixed.Index (Label, "/") + 1 .. Label'Last)
          & " --refine=REFINE --output=DIR, or the gate's freebsd-"
          & (if Target = "freebsd-x86-64" then "amd64" else "arm64")
          & " jobs (compiler/tests/freebsd/README.md)"
       elsif Target = "windows-x86-64" then
-         "compiler/tests/windows/check.py --target=" & Target & " --case="
+         "compiler/tests/windows/check.py --target=" & Target
+         & " --kind=" & Lane_Kind (Label) & " --case="
          & Label (Ada.Strings.Fixed.Index (Label, "/") + 1 .. Label'Last)
          & " --refine=REFINE --output=DIR on Linux with --runner=wine,"
          & " or the gate's windows jobs (compiler/tests/windows/README.md)"
       elsif Target = "windows-arm64" then
          --  Wine runs an arm64 program only on an arm64 host: emit here and
          --  execute the bundle on a Windows arm64 host.
-         "compiler/tests/windows/check.py --target=" & Target & " --case="
+         "compiler/tests/windows/check.py --target=" & Target
+         & " --kind=" & Lane_Kind (Label) & " --case="
          & Label (Ada.Strings.Fixed.Index (Label, "/") + 1 .. Label'Last)
          & " --refine=REFINE --prepare-only --output=DIR on Linux, then"
          & " --prepared=DIR on a Windows arm64 host, or the gate's"
@@ -224,7 +236,19 @@ package body Landin.Tests.Fixture_Execution_Suite is
      (Item : in out Landin.Testing.Context);
 
    procedure Every_Target_Names_Its_Lane
-     (Item : in out Landin.Testing.Context) is
+     (Item : in out Landin.Testing.Context)
+   is
+      procedure Kind_Named (Name : String);
+      procedure Kind_Named (Name : String) is
+      begin
+         Landin.Testing.Check
+           (Item,
+            Ada.Strings.Fixed.Index
+              (Lane_Command ("abi/example", Name), "--kind=abi") > 0
+            and then Ada.Strings.Fixed.Index
+              (Lane_Command ("runtime/example", Name), "--kind=runtime") > 0,
+            Name & "'s note names the lane's kind for the fixture's class");
+      end Kind_Named;
    begin
       for Index in 1 .. Landin.Targets.Selection.Described_Count loop
          declare
@@ -255,6 +279,10 @@ package body Landin.Tests.Fixture_Execution_Suite is
            (Lane_Command ("runtime/example", "xtensa"),
             "--chip=esp32s3") > 0,
          "xtensa's note names the exact-core corpus on both levels");
+      Kind_Named ("windows-x86-64");
+      Kind_Named ("windows-arm64");
+      Kind_Named ("freebsd-x86-64");
+      Kind_Named ("freebsd-arm64");
    end Every_Target_Names_Its_Lane;
 
    function Lane_Note (Path : String) return String is
