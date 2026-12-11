@@ -4005,7 +4005,7 @@ the other arm64 targets' baselines are the batch's gate's to record.
 
 ### R16.85 — An element's address formed once
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 n-body's `advance` on arm64 forms each body's address by `movz x14, #56;
@@ -4018,6 +4018,27 @@ and R16.68 did for a single access. Size M.
 
 Exit evidence: n-body's arm64 and x86-64 instructions against the base;
 no other combination over its own.
+
+Done: at `speed` on a hosted target, `Landin.IR.Hoisting` moves an
+unchecked element address whose index and base a loop leaves alone to
+the loop's preheader, reads one a straight run of blocks made before
+from a slot rather than forming it again, and reads the compiler's
+address temporaries such an address fills as that slot (D6100); arm64
+forms an element address whose stride no shift makes, from an array
+address a register holds, as one `madd` (D6101). n-body's pair loop
+makes body i's address once for each i and body j's once an iteration,
+where it made each twice. Against the base, n-body at the fixture's
+argument executes 10.7% fewer arm64 instructions at `speed` (797,867 to
+712,867) and 2.2% fewer at `size` (1,153,045 to 1,128,045), 3.5% fewer
+at x86-64-v3 `speed` (706,239 to 681,239) and 3.2% at x86-64-v1, and
+RV64 at `speed` 7.9% (822,181 to 757,181); x86-64 at `size` executes
+what it did. n-body's image is 12 to 32 bytes smaller on arm64 and RV64,
+no x86-64 image moves, and no other workload moves on any target or
+profile. A loop that calls keeps its element addresses, and no address
+is carried across a call: with `--specialize off`, where `math.sqrt` is
+a call, the first form had cost RV64's n-body 1.5% more instructions. `ir opt/element addresses made once`
+and `arm64 selection/a stride no shift makes is one madd` hold the
+forms. `SR-3050` keeps a `Kept:` line.
 
 ### R16.86 — Branch reach measured by the lines that hold code
 

@@ -15,6 +15,7 @@ with Landin.IR.Dump;
 with Landin.IR.Hoisting;
 with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
+with Landin.IR.Inlining;
 with Landin.IR.Liveness;
 with Landin.IR.Pipeline;
 with Landin.IR.Scalar_Replacement;
@@ -120,6 +121,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Constant_Slots (Item : in out Landin.Testing.Context);
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
    procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
+   procedure Element_Addresses (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Bit_Casts (Item : in out Landin.Testing.Context);
 
@@ -4117,6 +4119,78 @@ package body Landin.Tests.IR_Optimization_Suite is
          "RV64 measured no better holding an array's address");
    end Loop_Invariants;
 
+   --  D6100: at speed, on a hosted target, an element address whose index
+   --  and base an inner loop leaves alone is made once before it, and one
+   --  a straight run of blocks made before is read from a slot rather
+   --  than formed again; the compiler's address temporaries read the
+   --  carrier.  n-body's pair loop: four addresses an iteration become one.
+   procedure Element_Addresses (Item : in out Landin.Testing.Context) is
+      type Facts_List is array (Positive range <>)
+        of Landin.Targets.Target_Facts;
+
+      Pairs : constant String :=
+        "p: type = struct a: f64 b: f64 c: f64 end p "
+        & "h: (x: f64) -> (r: f64) = r = x * x + 1.0 end h "
+        & "public f: (inout s: [4]p, k: f64) -> none = "
+        & "first: usize = 0 "
+        & "for i in first..<4 do for j in i + 1..<4 do "
+        & "d := s[i].a - s[j].a e := h(d) "
+        & "s[i].b -= e * s[j].c s[j].b += e * s[i].c "
+        & "end for end for end f";
+
+      --  Storage_Address values before and after hoisting, the call to h
+      --  inlined first so that the loop's body is three blocks.
+      procedure Made
+        (Facts : Landin.Targets.Target_Facts; Objective : Opt.Objective;
+         Before, After : out Natural);
+      procedure Made
+        (Facts : Landin.Targets.Target_Facts; Objective : Opt.Objective;
+         Before, After : out Natural)
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Pairs);
+         IR.Inlining.Run
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed, Evidence);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Facts, Objective);
+         Before := Count (Landin.Stages.Code (Work).all, IR.Storage_Address);
+         IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Objective);
+         After := Count (Landin.Stages.Code (Work).all, IR.Storage_Address);
+      end Made;
+
+      Before, After : Natural;
+   begin
+      for Facts of Facts_List'
+        (Landin.Targets.Linux_X86_64, Landin.Targets.Linux_Arm64,
+         Landin.Targets.Linux_RV64)
+      loop
+         Made (Facts, Opt.Speed, Before, After);
+         Landin.Testing.Check_Equal
+           (Item, Before, 4,
+            "each of the loop's two blocks forms both, on "
+            & Landin.Targets.Name (Facts));
+         Landin.Testing.Check_Equal
+           (Item, After, 2,
+            "s[i]'s address made before the inner loop and s[j]'s once in"
+            & " it, on " & Landin.Targets.Name (Facts));
+         Made (Facts, Opt.Size, Before, After);
+         Landin.Testing.Check_Equal
+           (Item, After, Before, "at size nothing moves, on "
+            & Landin.Targets.Name (Facts));
+      end loop;
+      declare
+         Before_Firmware, After_Firmware : Natural;
+      begin
+         Made (Landin.Targets.Cortex_M, Opt.Speed, Before_Firmware,
+               After_Firmware);
+         Landin.Testing.Check_Equal
+           (Item, After_Firmware, Before_Firmware,
+            "firmware is left alone");
+      end;
+   end Element_Addresses;
+
    --  D4780: at speed, on a hosted x86-64 or arm64 target, a counted loop
    --  over slices gets a vector copy in front of it: lanewise operations,
    --  and for a search a test of its lanes.  A reduction, a load an
@@ -4554,6 +4628,9 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Into, "ir opt", "contradictory bounds", Contradictory_Bounds'Access);
       Landin.Testing.Register
         (Into, "ir opt", "dominators", Dominators'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "element addresses made once",
+         Element_Addresses'Access);
       Landin.Testing.Register
         (Into, "ir opt", "slot intervals", Slot_Intervals'Access);
       Landin.Testing.Register

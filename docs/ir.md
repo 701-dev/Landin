@@ -996,8 +996,22 @@ it instead through an address slot the preheader fills with the array's
 integer budget. arm64 does this for both, since it forms either address
 with an instruction of its own each time; x86-64 only for a datum, whose
 `leaq` it saves, since it indexes a frame array from rbp in the access
-itself; RV64 measured no better with either. Firmware targets, Cortex-M, RV32 and Xtensa, are left alone.
-A field read is an invariant value too when its slot is named by nothing
+itself; RV64 measured no better with either. An element's address,
+an unchecked `Storage_Address` with an index and no path below the
+element, is invariant too when its index is and its base is a frame or
+module array or an address slot that nothing but its own stores changes
+and the loop, which makes no call, does not store; it moves when the value fills a compiler
+temporary that is an address slot, whose shape its new slot takes, and
+equal addresses moved out of one loop share it (D6100). n-body's pair
+loop so makes body i's address once for each i. The same pass then reads
+an element address that a straight run of blocks, each the only way into
+the next and ending in a jump to it, made before, up to eight blocks back,
+from a slot the earlier address is stored in right after it is made,
+while neither its index slot nor its base was stored and no call lies between: body j's,
+which an inlined square root's block separates from its second use. An
+undeclared address temporary that one store fills with such an address,
+and that only accesses later in its block reach through, is then read as
+that slot itself, its store dropped. A field read is an invariant value too when its slot is named by nothing
 but whole and field loads and stores and no block of the loop writes it,
 as a slice parameter's pointer and length are; a place address of the
 slot, which lowering forms to read an atom field, leaves it so when the
@@ -1013,9 +1027,10 @@ register of the budget unless the loop already read it across blocks,
 and on arm64 and RV64 a store moves only while the loop's integer slots
 fit the budget. Nothing that can trap moves, so the overflow check
 of fasta's copied `lenof cumulative - 1` stays in its loop.
-The work is linear in the routine plus the blocks each loop spans, and one
-rebuild of the unit adds a load for each moved value and its copy before
-the loop.
+Firmware targets, Cortex-M, RV32 and Xtensa, are left alone.
+The work is linear in the routine plus the blocks each loop spans and,
+for each element address, the eight blocks before it, and one rebuild of
+the unit adds a load for each moved value and its copy before the loop.
 
 Under size and speed, `Landin.IR.Layout` then orders every target's
 blocks (D2096, D2408). Every backend lays a routine's blocks out in the
