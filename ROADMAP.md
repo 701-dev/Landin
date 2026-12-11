@@ -9168,7 +9168,7 @@ fail on the base and pass after.
 
 ### R22.83 — What the review of 2026-12-10 found in the numerical libraries
 
-Status: planned
+Status: complete
 Depends on: none
 
 The review R22.81 describes read `numeric/*` and `core/big` closely.
@@ -9208,6 +9208,39 @@ that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes, with each
 module's firmware images within their limits.
+
+Done: every finding of the review's numerical part this item took is
+fixed, each with a check that the base's library fails, and the routines
+beside each were read for the same fault. Nelder–Mead's centroid in one
+variable is the best point (`optimize-edges`); the Krylov solvers scale
+the system by a power of 2, bit for bit where `b` is near 1, and
+BiCGSTAB stops at a breakdown on a fresh shadow (D5740,
+`sparse-matrices`); `complex.pow` takes pi as a pair, turns by a large
+low part exactly, and `exp_times` gives a zero, infinite or NaN factor as
+itself (D5741, MPC's values for the review's inputs in `complex-pow`).
+The continuous families keep z, deviation·z, −z²/2, the uniform's width
+and Weibull's (x/lambda)^k from turning NaN where an intermediate leaves the
+range (`distribution-continuous-symmetric` and `-exponential`, mpmath's
+values); the Poisson and binomial deviance takes log x − log m where x /
+m leaves it, and the quantile search reaches the count below `no_count`
+(D5744, `distribution-discrete`); the multivariate normal sums half of
+each z², solves a row whose x − mean overflows at half scale and gives minus infinity
+once z leaves the width (`distribution-multivariate`); and Student's t
+draw takes its chi-squared draw's logarithm where it underflows (D5746,
+`distribution-draws-continuous`). A naive Bayes class of prior 0 is minus infinity
+without smoothing too (D5742, `learn-bayes`); an adaptive integration's
+first step measures a component with no scale at its trial point (D5745,
+`ode-adaptive`), and the fixed-step and symplectic methods form a step's
+end from halves where span·(step + 1) overflows (`ode-fixed`);
+`big.root` takes a degree of at least the magnitude's bits as root 1, so
+32 bits no longer trap (`big-integer-roots`); `fractional.shift` negates
+its power as an i64 (`fractional-arithmetic`); and `coefficient_test`,
+`simple_regression` of two equal xs and `moments_of`'s mean of finite
+values whose sum overflows now do what their doc comments say (D5743,
+`statistics-regression`, `statistics-moments`). The review input's rows
+say so. R22.103's text records D5741's rule for its `complex.exp`
+rewrite. The friction of a float literal deciding a generic routine's
+width as `f32` is merged into `SR-1979`.
 
 ### R22.84 — What the review of 2026-12-10 found in the library
 
@@ -10443,6 +10476,9 @@ result's bits:
   `exp_times`' edge and scaling each part as that routine does: 25.7% and
   27.0% fewer instructions. One reduction for sine and cosine together
   would need a public `math.sin_cos`, a new form not proposed here.
+  R22.83 made `exp_times` give a zero, infinite or NaN factor as its own
+  result (D5741), so that `pow`'s 2^2000 is not infinity times 0; the rewrite keeps
+  that rule.
 - **`complex.multiply` and `complex.divide` on firmware without the fused
   instruction at their width**, past the 32 KiB reference (the `SR-2756`
   `f32` clause, in part). There `math.fma` at `f32` computes in double

@@ -124,6 +124,11 @@ def exact(name, bits, a, b):
             return (highest(bits) if a > 0 else lowest(bits) if a < 0 else 0), 0
         return saturate(half_up(Fraction(a * one, b)), bits), 0
     if name == 'shift':
+        if b < -(bits + 2):
+            #  Below half the last place, which 2^b need not be formed for.
+            return 0, 0
+        if b > bits + 1:
+            return saturate(a * (1 << (bits + 2)), bits), 0
         return saturate(half_up(Fraction(a) * Fraction(2) ** b), bits), 0
     if name == 'sqrt':
         if a <= 0:
@@ -595,8 +600,10 @@ def rows_for(name, bits, source, pool_values=None):
         fixed = pairs[:21]
         return fixed + source.sample(pairs[21:], RANDOM_ROWS)
     if name == 'shift':
+        #  The ends of the i32 power among them: -2^31 had no negative
+        #  until the review of 2026-12-10.
         chosen = [(a, p) for a in (1, -1, highest(bits), lowest(bits))
-                  for p in (-bits - 2, -bits - 1, -1, 1, bits + 1)]
+                  for p in (-2 ** 31, -bits - 2, -bits - 1, -1, 1, bits + 1, 2 ** 31 - 1)]
         return chosen + source.sample(pairs[len(edges(bits)) * 16:], RANDOM_ROWS)
     if name in BINARY:
         ends = (0, -1, highest(bits), lowest(bits), 1 << (bits - 1))

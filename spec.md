@@ -55212,6 +55212,90 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/distribution-continuous-symmetric`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-exponential` and `runtime/distribution-continuous-beta`.
 
+### D5740 — The Krylov solvers scale the system by a power of 2, and BiCGSTAB stops at a breakdown it cannot restart from
+
+**The tour said** nothing; D3656 left the solvers' arithmetic to their sources.
+
+**The discrepancy:** BiCGSTAB's breakdown test compares the dot product of the residual and its shadow, the square of the residual's size, with zero. Where `b` is near either end of the range that square underflows or overflows: the 2×2 identity with b = [1e-170, 1e-170] found it zero on every restart and restarted without counting an iteration, so the solve never returned and `limit` was not honoured; conjugate gradients broke down there (the review of 2026-12-10, V4-02).
+
+**Chosen:** each of the three solvers solves A·(s·x) = s·b, s the power of 2 that brings the norm of b into [1/2, 1), scaling `x` on entry and back in its report. A power of 2 changes no rounding while nothing leaves the range, so every iterate, and every recorded iteration count, is the one the unscaled solve takes; a solve whose `b` was already near 1 is unchanged bit for bit. BiCGSTAB that meets the breakdown on a shadow just taken from the residual reports `broke_down`, since restarting would meet it again.
+
+**The alternatives:** a breakdown threshold relative to the residual's size, which still squares it; counting each restart as an iteration, which returns but does not solve the system; and normalizing the shadow alone, which leaves the stabilizing step's squared norm of t to underflow.
+
+**Pinned by** `runtime/sparse-matrices`.
+
+### D5741 — `numeric/complex`'s scaled exponential gives a zero, infinite or NaN factor as itself, and `pow` turns by its angle's low part exactly where it is large
+
+**From** D2634.
+
+**The discrepancy:** `exp_times(x, factor, shift)` multiplied e^x by a zero factor, so 2^2000 was (infinity, NaN) from infinity times 0; `pow` took pi with no low part on the negative real axis, so (-1)^1000 was (1, -1.22e-13), past its stated 3.44 ulp; and it added the angle's low part to first order even past 1, so i^(2^54) was 1.435 - 0.395i (the review of 2026-12-10, V4-03 to V4-05).
+
+**Chosen:** a zero, infinite or NaN factor is its own result, e^x being positive and finite. The argument of a negative real is the pair plus or minus pi, its sign the imaginary zero's. Where the angle's low part l is past 2^-(p/2 + 2), its square no longer below the precision, the result takes cos l and sin l and adds the angles exactly; below, the first-order form stands and its bits are unchanged. A rewrite of `complex.exp` through `exp_times` keeps the first rule.
+
+**The alternatives:** testing for the special factors in each caller, three places for one rule; and reducing the angle in a triple-length pair, which costs every call for inputs only a huge exponent reaches.
+
+**Pinned by** `runtime/complex-pow`, whose MPC table holds the review's inputs.
+
+### D5742 — A naive Bayes class with no samples is minus infinity without smoothing too
+
+**From** D3936.
+
+**The discrepancy:** a Gaussian class with no samples has variances of epsilon, and with `smoothing` 0 that is 0: its joint log-likelihood was minus infinity plus infinity, NaN, which poisoned the posteriors and, as class 0, was predicted. A categorical class with no samples under an `alpha` of 0 was log 0 − log 0 in every entry of its table (the review of 2026-12-10, V4-07).
+
+**Chosen:** the joint log-likelihood of a class of prior 0 is minus infinity before anything else is read, as the doc comments said it was; and that class's categorical table is 1/k_j, the value they give it under any `alpha`.
+
+**The alternatives:** refusing a smoothing or `alpha` of 0, which scikit-learn takes; and leaving the class out of the posteriors, which changes their shape.
+
+**Pinned by** `runtime/learn-bayes`.
+
+### D5743 — A statistic's edge follows its doc comment where the two disagreed
+
+**From** D3837.
+
+**The discrepancy:** `coefficient_test` gave t = estimate / error for an error of 0 or below, where its doc says NaN; `simple_regression` of two pairs with equal xs gave p 0 and errors 0, where its doc gives all-equal xs a NaN; and `moments_of` gave the infinite sum as the mean of finite values whose sum overflows, where its doc promised `add`'s moments, whose mean is finite (the review of 2026-12-10, V4-21, V4-22 and V4-24).
+
+**Chosen:** the code follows the documents: the test is NaN where the error or the degrees are not positive; two pairs give their line only when their xs differ; and `moments_of` sums the values scaled by 2^-k, n below 2^k, where finite values' sum overflows, which cannot overflow, then scales the mean back. Its central sums past the range stay infinite or NaN, as `add`'s do.
+
+**The alternatives:** documenting what the code did, which keeps an infinite mean of finite data and a line through two points one above the other.
+
+**Pinned by** `runtime/statistics-regression` and `runtime/statistics-moments`.
+
+### D5744 — A discrete quantile searches every count below `no_count`
+
+**From** D3843.
+
+**The discrepancy:** the search for a quantile of an unbounded family stopped at 2^62, so a geometric median of ln 2 / 10^-19 = 6.9·10^18, a representable count, was `no_count` (the review of 2026-12-10, V4-16).
+
+**Chosen:** the search's bound is the greatest count below `no_count`; its steps still double only to 2^62, so no step overflows, and a guess past 4·10^18 starts there.
+
+**The alternatives:** a documented cap, which a caller cannot foresee from the parameters.
+
+**Pinned by** `runtime/distribution-discrete`.
+
+### D5745 — An adaptive integration's first step measures a component with no scale at its trial point
+
+**From** D3776.
+
+**The discrepancy:** under `absolute` 0 a component that starts at 0 has a scale of 0, so its slope made Hairer, Nørsett and Wanner's estimate infinite and the first step 0, and the run ended `step_too_small` at once (the review of 2026-12-10, V4-08).
+
+**Chosen:** such a component is left out of the slope's size, and the change of slope over the trial step is measured against the relative tolerance at the trial point, which the slope has moved from 0. A component with a scale keeps its bits.
+
+**The alternatives:** a least scale, which would put an absolute tolerance the caller declined back into the error test.
+
+**Pinned by** `runtime/ode-adaptive`.
+
+### D5746 — Student's t draw takes its chi-squared draw through its logarithm where it underflows
+
+**From** D3845.
+
+**The discrepancy:** `student_t_draw` divided by the square root of the gamma draw's value, which below about 0.002 degrees underflows to 0 about half the time: the draw was an infinity where the t value is finite (the review of 2026-12-10, V4-17).
+
+**Chosen:** below 2^-1000 the scale sqrt(V/n) is e^((log V - log n)/2) from the gamma draw's logarithm, which `beta_draw` and `f_draw` already take; above, the draw and its bits are unchanged.
+
+**The alternatives:** always the logarithm, which moves every pinned draw for no gain.
+
+**Pinned by** `runtime/distribution-draws-continuous`.
+
 ### D3936 — Learning from data is one module, `core/learn`, over a dense matrix of samples by features, and nothing in it allocates
 
 **The tour said** nothing; the roadmap asks for k-means, principal components, nearest neighbours, linear and logistic regression, naive Bayes and decision trees, with the scalings and splits they are used with, and naming its modules is the maintainer's, asked among the roadmap's questions; the maintainer chose one module.
