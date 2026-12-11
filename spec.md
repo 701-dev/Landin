@@ -31293,7 +31293,8 @@ out of one loop share a slot. An element address that a straight run of
 blocks made before, each block the only way into the next and ending in a
 jump to it, up to eight blocks back, is read from a slot the earlier
 address is stored in right after it is made, while neither its index
-slot nor its base was stored between. An undeclared address temporary
+slot nor its base was stored and no call lies between, since across a
+call the slot would wait in memory. An undeclared address temporary
 that one store fills with an address such a slot carries, and that only
 accesses later in its block reach through, is read as that slot, its
 store dropped, so the accesses read through the slot's register. Against

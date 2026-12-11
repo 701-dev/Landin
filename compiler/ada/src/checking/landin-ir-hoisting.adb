@@ -926,7 +926,13 @@ package body Landin.IR.Hoisting is
                                     Earlier : constant Instruction :=
                                       Code_At (Value_Id (At_Value));
                                  begin
-                                    if Changes (Earlier, Code) then
+                                    --  Across a call the slot would wait
+                                    --  in memory where forming it again
+                                    --  costs less.
+                                    if Changes (Earlier, Code)
+                                      or else Effects.Of_Code (Earlier.Op)
+                                        .Calls
+                                    then
                                        Stopped := True;
                                     elsif Same_Address (Earlier, Code)
                                       and then Free (At_Value)

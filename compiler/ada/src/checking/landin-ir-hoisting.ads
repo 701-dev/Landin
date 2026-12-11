@@ -40,7 +40,8 @@ with Landin.Targets;
 --  shape its slot takes, and equal ones share a slot.  An element
 --  address a straight run of blocks made before, each block the only
 --  way into the next, is read from a slot the earlier one is stored in,
---  while its index slot and base stay unstored; and an undeclared
+--  while its index slot and base stay unstored and no call lies
+--  between; and an undeclared
 --  address temporary one store fills with an address a slot now
 --  carries, reached only by accesses later in its block, is read as
 --  that slot, its store dropped.

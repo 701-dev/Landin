@@ -986,7 +986,7 @@ loop so makes body i's address once for each i. The same pass then reads
 an element address that a straight run of blocks, each the only way into
 the next and ending in a jump to it, made before, up to eight blocks back,
 from a slot the earlier address is stored in right after it is made,
-while neither its index slot nor its base was stored between: body j's,
+while neither its index slot nor its base was stored and no call lies between: body j's,
 which an inlined square root's block separates from its second use. An
 undeclared address temporary that one store fills with such an address,
 and that only accesses later in its block reach through, is then read as
