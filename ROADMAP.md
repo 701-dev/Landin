@@ -9096,7 +9096,7 @@ Exit evidence: as R22.81's, for the defects this item takes.
 
 ### R22.83 — What the review of 2026-12-10 found in the numerical libraries
 
-Status: planned
+Status: active
 Depends on: none
 
 The review R22.81 describes read `numeric/*` and `core/big` closely.
