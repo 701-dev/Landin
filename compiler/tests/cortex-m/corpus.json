@@ -1794,13 +1794,9 @@
     "runtime/big-integer-gcd": {
       "mode": "execute",
       "lanes": {
-        "sifive-e": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33696 of this lane's 32 KiB, over by 928."
-        },
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 34216 of this lane's 32 KiB, over by 1448."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33072 of this lane's 32 KiB, over by 304, since D5940 and D5941; sifive-e's map fits it."
         }
       }
     },
@@ -2583,13 +2579,7 @@
       "mode": "execute"
     },
     "runtime/core-text-builder": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: since D3175 every Cortex-M0 profile fits the reference's 32 KiB, the largest at none/off with about 31 KiB; on RV32 none/off still needs FLASH 33,248 of this lane's 32 KiB, over by 480, every builder append at each width's extremes kept in its own frame homes, while size and speed fit at about 22 KiB and execute. runtime/core-text-format-firmware runs a bounded builder within the image and requires execution."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/core-text-byte-positions": {
       "mode": "execute"

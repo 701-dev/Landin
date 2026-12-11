@@ -3642,7 +3642,7 @@ each check's edge; no other combination over its own.
 
 ### R16.79 — RV64 forms a slice element's address and a comparison's value in registers
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 fasta takes 2.53 times x86-64's instructions on RV64, most of it in
@@ -3658,6 +3658,32 @@ takes 9.5% of fasta by removing some of the same copies. Size M.
 
 Exit evidence: fasta's and reverse-complement's RV64 instructions and the
 RV32 boards' cycles against the base; no other combination over its own.
+
+Done: RISC-V forms a slice element's address from its operands where they
+are held and writes it where it is held, by a shift, Zba's `sh3add` or
+XTheadBa's `th.addsl`, or a plain add for bytes, multiplying only an
+element whose size is no power of two (D5940); a choice of one or zero
+makes neither constant, reads its condition where it is held and may
+take over its register, so a comparison's `bool` is added from the
+register `fle.d` wrote (D5941). fasta's `select_symbol` loop is five
+instructions where it was fourteen. Over the seventeen hosted workloads
+none of RV64's 612 instruction counts rose against the base; at
+`speed/auto` fasta's fell 37.2% at `rv64gc` and 40.8% at `rv64gc_zba`,
+reverse-complement's 14.4% and 15.3%, spectral-norm's 16.0% and 20.0%,
+`library-linalg`'s 13.4% and 17.0%, and `library-data`'s,
+`library-methods`'s and pidigits' 10% to 14.5%. No section of any of
+RV64's 612 or RV32's 324 measured images grew: RV64's `.text` falls 2.6%
+to 5.4% at `speed/auto`, RV32's by up to 10.2%. The baselines are left to
+the batch, which records them from its gate. `runtime/big-integer-gcd` on
+sifive-e and `runtime/core-text-builder` on esp32c3 now fit those lanes'
+32 KiB at `none/off` and execute there, so their lane limits are gone
+from `compiler/tests/cortex-m/corpus.json`. `backend/RISC-V slice
+elements and choices are formed in registers` pins both decisions.
+`scripts/scaling.sh` passed on a rented server for the head and for the
+base, each measuring `lent fields at speed` again at 16,000 declarations.
+x18 left free where an address is formed moved one unmeasured routine's
+placement the wrong way, `runtime/library-map-reserve-after-removal`'s
+`main` at RV32 `size/auto`, which SR-2543 now records for RISC-V.
 
 ### R16.80 — Cortex-M reaches an element through a register offset
 
