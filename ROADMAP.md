@@ -3867,7 +3867,7 @@ the other arm64 targets' baselines are the batch's gate's to record.
 
 ### R16.85 — An element's address formed once
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 n-body's `advance` on arm64 forms each body's address by `movz x14, #56;
