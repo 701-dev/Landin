@@ -346,11 +346,7 @@ public cascade: (item: type is math.floating, sections: []section(item), state: 
         mut s1 := state[2 * i]
         mut s2 := state[2 * i + 1]
         if i + 1 < count then
-            c0 := sections[i + 1].b0
-            c1 := sections[i + 1].b1
-            c2 := sections[i + 1].b2
-            d1 := sections[i + 1].a1
-            d2 := sections[i + 1].a2
+            next := i + 1
             mut t1 := state[2 * i + 2]
             mut t2 := state[2 * i + 3]
             for n in usize(0)..<lenof input do
@@ -358,10 +354,16 @@ public cascade: (item: type is math.floating, sections: []section(item), state: 
                 y := b0 * x + s1
                 s1 = b1 * x - a1 * y + s2
                 s2 = b2 * x - a2 * y
-                z := c0 * y + t1
-                t1 = c1 * y - d1 * z + t2
-                t2 = c2 * y - d2 * z
-                output[n] = z
+                --  The second section's coefficients are read from its
+                --  record each sample: with them held too, x86-64's
+                --  sixteen float registers spill a product on a
+                --  recurrence's path.
+                unchecked begin
+                    z := sections[next].b0 * y + t1
+                    t1 = sections[next].b1 * y - sections[next].a1 * z + t2
+                    t2 = sections[next].b2 * y - sections[next].a2 * z
+                    output[n] = z
+                end unchecked
             end for
             state[2 * i + 2] = t1
             state[2 * i + 3] = t2
