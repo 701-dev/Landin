@@ -4006,6 +4006,41 @@ rented CCX33 against the base, and regex-redux's; the x86-64 size
 baselines re-recorded with the growth stated; no other combination over
 its own.
 
+### R16.91 — A routine weighed on its body after simplification
+
+Status: planned
+Depends on: R16.10
+
+Takes `SR-3301`'s weighing. At `speed` the inliner weighs a routine again
+in each round on its current body (`Landin.IR.Inlining`, D4540), before
+simplification has removed a generic's branch for the width it is not
+instantiated at or folded a bit read's pointer chain into one move (D5141),
+so whether a call is copied depends on the round that reaches it. Measured
+on main `97816f0de` at `x86-64-v3` and `-v1` in `measure-library-numbers`:
+`numeric/complex`'s `outside` weighs 40 where its compiled body is 16
+instructions, `all_ordinary`, which calls it four times, is copied into
+`multiply` at 59, and `multiply`, kept at 48 in `multiply_f64` for its
+array-element argument, is weighed past the bound of 64 in `run`, the
+round after `multiply_f64` was copied there; `complex-multiply-f64` retires
+163 instructions a product at `-v3` and 275 at `-v1`, against C's 20.
+R22.100 copied `multiply` there by a sound rule for reading such an
+argument in place, and its `all_ordinary` was then refused at 65. Keeping
+a routine that was within the bound as written eligible in later rounds
+took `-v3`'s product from 178.8 to 154.8 instructions, 13.4% fewer, but
+made its divide and both operations at `-v1` larger, since the dead
+branches still counted against the caller's budget (branch
+`r22-100-complex-inline-wip`, not merged). The item weighs each callee on its body after simplification, or
+orders the rounds so a callee's own copies are made before its callers
+copy it, and states which it took and why. `SR-3301`'s array-element
+carrier waits for it. Taken after R16.78, which changes the simplification
+after inlining. Size M.
+
+Exit evidence: the build report weighing `outside`, `all_ordinary` and
+`multiply` alike in every round; `measure-library-numbers`' complex
+operations and every library workload's instructions on x86-64 and arm64
+against the base; `scaling.sh` and the size baselines with any growth
+stated; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
@@ -9035,7 +9070,7 @@ date; the complete gate and boards of the batch that lands it.
 
 ### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
 
-Status: planned
+Status: complete
 Depends on: none
 
 The review R22.81 describes found most of its driver defects in the
@@ -9093,6 +9128,43 @@ debugger each needs. Placed here so
 that no phase gate waits for it; it depends on no other item.
 
 Exit evidence: as R22.81's, for the defects this item takes.
+Done: every defect the item takes is fixed, each row of
+`roadmap/inputs/review-2026-12-10.md` saying how and what pins it. In
+`refine dap` (D5721): GDB runs `mi-async on`, so `pause` and `disconnect`
+are answered while the program runs (V3-05); a wait for the debugger's
+answer watches the debugger alone, and an lldb-dap frame begun is read
+within the answer's limit (V3-02, V3-10); a debugger that ends or falls
+silent has the request that met it answered, is ended, and the editor is
+sent `terminated`, the session going on to `disconnect` or launch again,
+and anything else ends the adapter with status 1 after the same (V3-03);
+a launch that fails once its debugger started, over GDB or lldb-dap,
+ends it (V3-15); `scopes` refuses a frame id before taking it apart
+(V3-04), and no frame at level 100,000 or deeper is listed (V3-22); the
+library's path is one quoted word of `set substitute-path` (V3-07); a
+relative `cwd` is made absolute once (V3-11); the editor's answer to an
+lldb-dap request goes back under lldb-dap's number (V3-14); and
+a Windows adapter that cannot start, or ends at once, fails `launch`
+within a second, saying so in words where it was error 111 after 20
+seconds, run on Windows 11 from WSL (V3-21). In the driver: a directive in a `/* */` comment is
+still found (D5720, V3-08); an import of a removed module that ends the
+file is refused, not read past (V3-09); `refine version` runs only the
+shipped commands (V3-12); `refine` at the prefix `/` finds them in
+`/libexec/landin` (V3-13); a contributed command is the program named
+exactly `refine-NAME` (V3-16); `--describe` runs without the caller's
+`LANDIN_REFINE` (V3-17); every tool and debugger lookup takes an empty
+`PATH` element, or an unset `PATH`, for no directory, and the scan passes
+an entry it cannot read (D5722, V3-18, V3-19); and every descriptor the
+compiler's C duplicates is close-on-exec, `check.py`'s
+`check_descriptors_close_on_exec` naming a bare `dup` (V3-20). L0010's
+suggestion for names before a call's `:=` writes each after the result it
+binds, `(RESULT: low, RESULT: high) := ...`, the form L0308 accepts.
+Pinned by the dap suite's five new cases, `compiler/tests/dap/session.py`'s
+faults over real GDB with `spin.ldn`, the commands suite's `the
+dispatcher`, the driver case `assembly directives cannot hide`,
+`negative/library-removed-import-ends-the-file`, four
+`scripts/tests/test_cli_native.py` cases and the control
+`DescriptorsCloseOnExec`; the faults, the native cases and the control
+fail on the base and pass after.
 
 ### R22.83 — What the review of 2026-12-10 found in the numerical libraries
 

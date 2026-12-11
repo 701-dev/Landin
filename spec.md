@@ -22148,6 +22148,35 @@ hiding place refused before any tool runs, a hidden absolute directive's
 file protected from the output, and a string holding the word accepted,
 and `tool file directives protect their inputs`, the plain forms.
 
+### D5720 — A directive inside a `/* */` comment is still found
+
+**From** D1060.
+
+**The discrepancy:** D1060 skips a `/* */` comment as every assembler
+does, but an assembler that reads `#` as a line comment never sees a
+`/*` written after one: `# /*`, a directive on the next line and `# */`
+assembled the directive the scan had skipped, so an `.incbin` of the
+output's own path was taken where alone it is refused (the review of
+2026-12-10, V3-08).
+
+**Chosen:** a `/* */` comment's quotes open nothing, but the words in it
+are scanned as everywhere else: `.include` or `.incbin` there names its
+file plainly or is refused, and a macro word there is refused. The scan
+still decides nothing an assembler might read otherwise.
+
+This refuses inputs that were accepted: one that mentions a file
+directive inside a block comment, without a plain file after it.
+
+**The alternatives:** deciding, per target, which characters begin a
+line comment, which is D1060's rejected lexer of each assembler; and
+skipping a block comment only when no line comment's marker precedes its
+`/*` on the line, which a marker inside a string or another comment
+defeats again.
+
+**Pinned by** the driver case `assembly directives cannot hide`, a
+directive between a line comment's `/*` and `*/` protected from the
+output and one in a block comment refused.
+
 ### D1061 — A standard output that cannot be written is the host's failure
 
 **The tour said** nothing. `refine version > /dev/full`, or any command
@@ -28388,6 +28417,56 @@ as they stood.
 name every tracked file that mentions one of them, the scripts tests a lane
 runs included, and why no lane the key lets skip reads it.
 
+### D5980 — The decision register's prose leaves an explanatory edit's key
+
+**The tour said** nothing. D586, D1373 and D1648 left documents no lane
+reads out of the key an explanatory edit is compared by, and `spec.md`
+stayed in it whole, since lanes read its grammar and the test program
+reads D255's table. So a commit that only recorded a maintainer's answer
+in a decision's sentence changed a path the key counts: on 2026-12-08 the
+push recording one in D5254, declared `Gate: explanatory`, ran 72 jobs
+for 59 minutes (run 48169001450), the same as a compiler change.
+
+**Chosen:** of `spec.md`, past its heading `THE DECISIONS THIS DOCUMENT
+TOOK`, each run of prose lines, the blank lines between them included,
+counts in the key as one run and not by its words; every heading, table
+row, indented line and fenced block counts by its bytes, as does
+everything before the register. Of `citations.txt`, which `check.py`
+copies from the two documents, an unheld decision's text, the sixth field
+that `refine explain --full` prints, is left out the same way, and every
+other field and row counts. A decision a lane reads by number counts whole
+in both, `scripts/gate_inputs.py`'s `HELD`: D255, whose table the targets
+suite reads, and D275 and D280, which the test program and
+`scripts/outside_user.py` ask `refine explain` for. So a declared edit that
+records an answer or rewords a decision reuses the pass; adding a
+decision, retitling one, or changing a table, a code block or the grammar
+does not. A file not in the expected shape counts whole. The key cannot
+tell a reworded decision from a changed one: the declaration does, as for
+every explanatory edit, and a change to what a decision decides is not
+one. Everything else in D586, D1373 and D1648 stands, and a candidate's
+own key, which identical-tree reuse compares, still counts every byte.
+
+**The reason:** a decision's prose explains and records; the lanes read
+the grammar, the tables and three decisions by number, and `check.py`,
+which reads the rest, runs on every event, reused or not. Replayed over
+`main`'s history since 2026-11-20, 29 of the 354 commits that changed
+`spec.md` keep their parent's key under this rule and none loses it, each
+one an answer recorded or a decision reworded; three gate runs since
+2026-11-25 that ran every lane, 48169001450, `main`'s 48179852212 and
+batch 11's 46600112477, 58, 93 and 65 minutes, would have reused a pass,
+and no failed run would have.
+
+**The alternatives:** leaving the whole register out of the key, which
+would let a new decision's heading and D255's table pass unrun; listing
+the decisions an edit may touch by number; and keeping `spec.md` whole.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_the_decision_registers_prose_does_not_count`,
+`test_what_a_lane_reads_of_the_register_counts`,
+`test_a_register_not_in_its_shape_counts_whole` and its `DecisionReaders`
+cases, which name every file a lane may run that opens `spec.md` and hold
+every decision a lane names by number to `HELD`.
+
 ### D1375 — Generated code is measured against committed baselines, size exactly in both directions
 
 **The tour said** nothing of measuring what `refine` emits; D791's build
@@ -33713,6 +33792,33 @@ every corpus image with a constant.
 
 **Pinned by** fake-filesystem driver cases of the dispatch order and a native case finding a test tool on PATH.
 
+### D5722 — An empty PATH element is no directory to any lookup of `refine`'s
+
+**From** D1384.
+
+**The discrepancy:** the scan for contributed commands passed over an
+empty PATH element, as a directory that names none, but the lookup of a
+tool and of a debugger took it, and an unset PATH, for the working
+directory, as GNAT's search and `posix_spawnp` do: a `cc` or `gdb` in the
+directory `refine` ran in was run (the review of 2026-12-10, V3-18). The
+scan itself abandoned a directory at the first entry whose attributes it
+could not read (V3-19).
+
+**Chosen:** every lookup `refine` and `refine dap` make reads PATH alike:
+a name with a slash is itself, and one without is looked for in each
+non-empty element; an empty element, or an unset PATH, is no directory.
+An entry the scan cannot read, a link to itself among them, is passed
+over and the directory's later entries still read.
+
+**The alternatives:** the working directory for an empty element, as a
+shell takes it, which runs whatever the directory a build starts in
+holds under a tool's name; and a default PATH when none is set, which
+names directories the caller did not.
+
+**Pinned by** `scripts/tests/test_cli_native.py`'s `tools not found in
+the working directory`, with an empty element and with PATH unset, and
+`path scan passes what it cannot read`.
+
 ### D1385 — A shipped command is held to the compiler's rules; a contributed one to none, and stays out of the catalogue
 
 **The tour said** nothing.
@@ -33968,6 +34074,43 @@ quoting, which a CLI command's operand does not get.
 **Pinned by** the dap suite's `a line feed stays in its argument` and `a
 GDB session`, and `compiler/tests/dap/session.py`'s `arguments.stay`,
 whose launch argument would make a file if it ran.
+
+### D5721 — `refine dap` keeps the session when GDB runs on or the debugger ends
+
+**From** D1523 and D1524.
+
+**The discrepancy:** GDB ran in synchronous GDB/MI mode, so a `pause` or
+a `disconnect` sent while the program ran waited until it stopped and
+failed after 60 seconds; a wait for the debugger's answer ended at once,
+or spun, whenever the editor had sent more; and a debugger that ended,
+or stopped answering, ended `refine dap` itself, its request unanswered
+and no `terminated` sent (the review of 2026-12-10, V3-02, V3-03, V3-05,
+V3-10, V3-15).
+
+**Chosen:** GDB is set to `mi-async on` before the program runs, so it
+reads every command while the program runs, and `pause`, `kill` and
+`detach` are answered then. A wait for the debugger's answer watches the
+debugger alone, and a frame of lldb-dap's that has begun to arrive is
+read within the same 60 seconds as a whole answer. When the debugger
+ends or stops answering, the request that met it is answered as failed,
+the debugger is ended, the editor is sent `terminated`, and the session
+goes on: it answers `disconnect`, and a later `launch` starts another
+debugger, as it does after a launch that failed once its debugger had
+started. Anything else, the host refusing to poll among it, ends
+`refine dap` with status 1 after the debugger is ended and `terminated`
+sent.
+
+**The alternatives:** GDB's non-stop mode, which changes what a stop
+means to the editor; interrupting the program before each request, which
+stops a program the editor did not ask to stop; and ending `refine dap`
+when its debugger ends, which leaves an editor waiting on a request no
+one answers.
+
+**Pinned by** the dap suite's `a debugger that ends is reported`, `a
+failed launch leaves none`, `an answer outwaits the editor` and `LLDB
+hears its answers`, and `compiler/tests/dap/session.py`'s faults over
+GDB: `pause` and `disconnect` while the program runs, GDB killed under
+the session, and a launch after a failed one.
 
 ### D1525 — The library's files are shown from the library `refine` was shipped with, one namespace at a time
 
