@@ -180,6 +180,31 @@ read -r Finish
         end()
         self.assertEqual(outside.wait(timeout=HANG), 0)
 
+    def test_a_dead_holder_s_record_of_a_slot_taken_since_is_no_orphan(self):
+        one, _ = self.trees
+        first = self.start(one)
+        self.read_until(first, first.stdout, "ready")
+        gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"],
+                              capture_output=True, text=True).stdout.strip()
+        stale = self.slots / ("holder-%s" % gone)
+        stale.write_text("slot-0\nin %s: an earlier job\n" % one)
+        listed = subprocess.run([sys.executable, str(one / "scripts/host_slots.py")],
+                                env=self.environment(), capture_output=True,
+                                text=True, timeout=HANG)
+        self.assertIn("slot-0: pid %d" % first.pid, listed.stdout)
+        self.assertNotIn("an earlier job", listed.stdout)
+        self.assertNotIn("its recorded holder exited", listed.stdout)
+        self.assertFalse(stale.exists())
+        #  Nor does a job whose $LANDIN_HEAVY_SLOT names it run in that slot.
+        stale.write_text("slot-0\nin %s: an earlier job\n" % one)
+        named = self.start(one, [sys.executable, str(one / "scripts/host_slots.py"),
+                                 "--", "true"], LANDIN_HEAVY_SLOT=gone)
+        self.read_until(named, named.stderr, "waiting for")
+        first.stdin.write("done\n")
+        first.stdin.flush()
+        self.assertEqual(first.wait(timeout=HANG), 0)
+        self.assertEqual(named.wait(timeout=HANG), 0)
+
     def test_a_light_run_and_a_limit_of_zero_take_no_slot(self):
         one, two = self.trees
         first = self.start(one)

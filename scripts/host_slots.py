@@ -128,10 +128,29 @@ def holders(where=None):
     nobody holds is removed."""
     where = where or directory()
     found = []
+    records = _records(where)
+    live = {slot for slot, pid, _, alive in records if alive}
+    for slot, pid, text, alive in records:
+        if not alive and (slot in live or not _locked(where, slot)):
+            #  Its slot is free, or another holder's since.
+            try:
+                _record_path(where, pid).unlink()
+            except OSError:
+                pass
+            continue
+        if not alive:
+            text = "%s (%s)" % (text, ORPHANED)
+        found.append((slot, pid, text))
+    return sorted(found)
+
+
+def _records(where):
+    """(slot, pid, text, alive) of every holder record in WHERE."""
+    out = []
     try:
         entries = sorted(where.glob("holder-*"))
     except OSError:
-        return found
+        return out
     for entry in entries:
         pid = entry.name.partition("-")[2]
         if not pid.isdigit():
@@ -140,18 +159,8 @@ def holders(where=None):
             slot, _, text = entry.read_text().partition("\n")
         except OSError:
             continue
-        alive = _alive(int(pid))
-        if not alive and not _locked(where, slot):
-            try:
-                entry.unlink()
-            except OSError:
-                pass
-            continue
-        text = text.strip()
-        if not alive:
-            text = "%s (%s)" % (text, ORPHANED)
-        found.append((slot, int(pid), text))
-    return sorted(found)
+        out.append((slot, int(pid), text.strip(), _alive(int(pid))))
+    return out
 
 
 def _inherited(where):
@@ -165,12 +174,14 @@ def _inherited(where):
     pid = int(held)
     if pid == os.getpid():
         return True
-    record = _record_path(where, pid)
-    try:
-        slot = record.read_text().partition("\n")[0]
-    except OSError:
+    records = _records(where)
+    mine = [(slot, alive) for slot, other, _, alive in records if other == pid]
+    if not mine:
         return False
-    return _alive(pid) or _locked(where, slot)
+    slot, alive = mine[0]
+    return alive or (_locked(where, slot) and not any(
+        other_alive for other_slot, _, _, other_alive in records
+        if other_slot == slot and other_alive))
 
 
 def _forget(where):

@@ -29227,8 +29227,9 @@ holder, took a second slot (V6-11).
 **Chosen:** a holder is judged by its slot's lock, not its pid alone: a
 record whose pid is gone but whose slot is still locked is listed with
 the words that its recorded holder exited, and a job whose
-`$LANDIN_HEAVY_SLOT` names it runs in that slot. A new holder of a slot
-removes the stale records naming it.
+`$LANDIN_HEAVY_SLOT` names it runs in that slot. A dead holder's record
+of a slot a live holder has since taken is stale and removed, and a new
+holder of a slot removes the records naming it.
 
 **The reason:** the lock is what the kernel holds, and the tree holding
 it is the job the slot was taken for.
@@ -29239,7 +29240,8 @@ the holder exits, which is `run_logged.py`'s to do for its runs, not the
 slots'.
 
 **Pinned by** `scripts/tests/test_host_slots.py`'s
-`test_a_slot_held_past_its_holder_is_named_and_not_taken_twice`.
+`test_a_slot_held_past_its_holder_is_named_and_not_taken_twice` and
+`test_a_dead_holder_s_record_of_a_slot_taken_since_is_no_orphan`.
 
 ### D5804 — An unproven figures record runs every lane
 
