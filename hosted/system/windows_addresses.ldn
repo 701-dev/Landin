@@ -74,6 +74,9 @@ fixed if compiler.os == windows then
         scope = 0
         length: usize = net.zone_length(at)
         return when length == 0
+        --  A zone of all sixteen bytes, written into the field by hand, has
+        --  no NUL to end it where `if_nametoindex` reads (V5-24).
+        fail no_interface when length > net.zone_room
         name: []u8 = at.zone[0..<length]
         scope = text.parse_u32(name) else (problem)
             _ = problem
@@ -98,10 +101,14 @@ fixed if compiler.os == windows then
     --- The internet address and port Windows Sockets' record `at` holds.
     --- An IPv6 scope becomes its zone: the interface's name, or its number
     --- in decimal when no interface has that number now.  It fails
-    --- `no_interface` for a record of another family.
+    --- `no_interface` for a record of another family, or one shorter than
+    --- its family's, whose bytes past its length are not its own (V5-29).
     public address_of: (at: sockets.socket_address)
                        -> (result: net.address) ! no_interface =
+        fail no_interface when at.length < 2
         family: u16 = get_u16(at.bytes, 0)
+        fail no_interface when (family == u16(sockets.af_inet) and at.length < 16)
+          or (family == u16(sockets.af_inet6) and at.length < 28)
         port: u16 = (u16(at.bytes[2]) << 8) | u16(at.bytes[3])
         if family == u16(sockets.af_inet) then
             result = net.ipv4_address(at.bytes[4], at.bytes[5], at.bytes[6],

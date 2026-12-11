@@ -312,8 +312,11 @@ if [ "$native" = yes ]; then
 fi
 
 #  The new install is complete before the old one is moved aside, so an
-#  interrupted run leaves one or the other.
+#  interrupted run leaves one or the other: an interruption between the
+#  two moves puts the earlier install back before the work directory it
+#  was moved into is deleted.
 if [ "$replacing" = yes ]; then
+    trap 'if [ ! -e "$dir" ] && [ -d "$work/earlier" ]; then mv "$work/earlier" "$dir"; fi; rm -rf "$work"' EXIT
     mv "$dir" "$work/earlier"
 elif [ -d "$dir" ]; then
     rmdir "$dir"

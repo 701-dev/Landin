@@ -739,8 +739,8 @@ revision.
 
 [The site](https://www.701.dev) is rendered from these files by
 `./scripts/site.sh` and published only from `main`; see
-[the site guide](docs/site/README.md). GitHub is canonical, and
-git.sr.ht is a mirror.
+[the site guide](docs/site/README.md). The repository is hosted on
+GitHub.
 
 ### Where the history is
 

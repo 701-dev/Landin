@@ -12,8 +12,9 @@
 --  a whole eight-byte slot.  Microsoft's differs in one: a variadic call
 --  passes every argument, named or not, as integers, a float in an integer
 --  register and a homogeneous floating aggregate as any other composite
---  (D2347).  The convention comes from the description's C ABI, never from
---  its architecture.
+--  (D2347), and a composite that reaches x7 is split between x7 and the
+--  stack (D5700).  The convention comes from the description's C ABI,
+--  never from its architecture.
 with Landin.IR;
 with Landin.Targets;
 
@@ -42,6 +43,10 @@ package Landin.Backend.AAPCS64_ABI is
       Shape     : Classification;
       On_Stack  : Boolean := False;
       Stack_At  : Landin.Targets.Byte_Count := 0;
+      --  D5700: a composite of a Windows variadic call that reaches x7
+      --  with a second eightbyte left: its first eightbyte is x7, in
+      --  Registers (1), and the rest is on the stack at Stack_At.
+      Split     : Boolean := False;
       --  One-based x0..x7 or v0..v7; indirect results use x8.
       Registers : Register_Run := [others => 0];
    end record;

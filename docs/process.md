@@ -137,7 +137,7 @@ puts the steps in order:
 | after a reopen | `item.py resume [ITEM]` | the worktree, every recorded run as running, finished or lost, the gate runs, the journal's last lines and the next step |
 | along the way | `item.py note ITEM TEXT`, `item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND` | a dated journal line; a detached `run_logged.py` run kept in the state, in the item's worktree or DIR |
 | batch | `item.py batch form NAME --integrator WHO [--target BRANCH] [--after BATCH]`, `batch add\|drop NAME MEMBER ...`, `batch route NAME [--run RUN] [JOB ...]`, `batch list [NAME]` | forms, adds to, drops from, routes a failed job of and lists [a batch](#a-batch), whose gate and boards are every member's evidence |
-| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`; any change: the firmware limits since then, and the paths no lane covers, printed and never refused, where the checkout has those checks), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub, then to [the mirror](#integration-publication-and-ci), whose refusal is no failed push and is reported with the command to retry; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
+| push | `item.py push ITEM [--watch] [--boards] [--no-check]` | refuses an item that does not gate alone, which [a batch](#a-batch) takes instead; refuses a stale `citations.txt`, which a merge can stale, saying how to remake it; refuses a tree the register's age check refuses, or the whole `check.py` when the push changes the roadmap; runs the pre-push checks the paths changed since the last push select, in one `dev-test.sh` run where it can (an `.ldn` file: the formatting case; a fixture source: the corpus's layout case; `compiler/` or the library: the `lowering` suite; `compiler/ada/` or the library, not `.md`: the recorded expectations, or `--fixture=` per changed recorded fixture; a new library module: the debugger workloads' closures; the library: `script_tests.py test_library_docs`; a merge: the whole `check.py`; any change: the firmware limits since then, and the paths no lane covers, printed and never refused, where the checkout has those checks), refusing with the failed command, its log and the repair named, `--no-check` to push anyway; notes when the measured sizes may move; pushes the head to GitHub; records the head's gate runs as `gate` does; `--boards` dispatches its boards beside the gate |
 | figures and Done | `item.py record ITEM [--gate RUN] [--boards RUN]` | records what the passed gate and boards reported and pushes it with the Done commit ([how](#reusing-a-pass)) |
 | gate | `item.py gate ITEM [--main] [--watch]` | records the pushed head's runs, or main's after promotion, naming each run's branch; follows a branch's run, again when a watch ended at its limit before the run, in two detached runs, `gate_watch.py`, which returns at the first failed job so the fix starts at once, and `gate_watch.py --all`, which names every failure at the end for the push that fixes them; follows main's with `--verdict`, to its aggregate `gate` job, where the token is released; a failed boards run is named a timing failure when only timing jobs failed |
 | boards | `item.py boards ITEM [--watch] [--unmerged] [--rerun-failed] [--again]` | dispatches `scope=boards` on the pushed head, records the run and with `--watch` follows it in a detached run; a queued, running or passed one is followed or named instead (`--again` dispatches anyway); refuses while `main` is not an ancestor of the head, since promotion would refuse that tree (`--unmerged` dispatches anyway, for early board feedback); `--rerun-failed` re-runs only the failed jobs of a boards run that [failed in timing alone](#a-timing-failure-is-not-a-boards-failure) |
@@ -753,27 +753,10 @@ resulting tree under the [reuse rules](#reusing-a-pass). A green gate
 on a stream's old tree does not cover a changed merge. Promote the tested
 tree with a normal fast-forward push; a rejected race calls for another
 fetch and integration, not a force push. Remove only the task's refs and
-worktrees after their owner has released them, comparing GitHub and the
-mirror first, as the next paragraph says.
+worktrees after their owner has released them.
 
-GitHub is canonical and takes pushes directly; git.sr.ht is a mirror, kept
-in step by a second push URL on the same remote rather than by a job. The mirror therefore holds only what a
-push through that remote sent it: a branch or tag made on GitHub itself —
-the release tags, a branch opened from the web — is not on it, and a ref
-deleted on GitHub alone stays on it. A deletion reaches it only when
-`git push origin --delete` runs from a clone with both push URLs, and git
-refuses that whole push to sr.ht when any ref it names is missing there,
-while GitHub still accepts it. Compare `git ls-remote` of
-<https://github.com/701-dev/Landin> and <https://git.sr.ht/~sinnfrei/landin>
-before deleting, and delete what is only on one of them from that one by its
-URL. Nothing reports a disagreement between the two.
-
-A plain `git push origin` pushes both and fails as a whole when only
-git.sr.ht refuses, though GitHub took it; GitHub having taken the push is
-what counts. `item.py push` and `promote` push to GitHub first and judge
-the step by it, then push the mirror and report its refusal with the
-command that brings it up to date, `git push git@git.sr.ht:~sinnfrei/landin
-REFSPEC`, to run once git.sr.ht answers again.
+GitHub, <https://github.com/701-dev/Landin>, is the repository's only
+forge, and `origin` pushes to it alone.
 
 ### Paseo coordination
 
@@ -1352,6 +1335,17 @@ boards only when its manifests and `agree` ran and passed. `item.py
 promote` refuses a candidate whose boards run did not, naming the jobs;
 `item.py boards ITEM --again` dispatches another.
 
+A dispatch of scope `boards` takes the three hosts' manifests and their
+agreement from a passed run, under a week old, that ran them itself and
+whose emission key is its own, and emits none (D6020, with the evidence).
+`gate_inputs.py`'s `emission_key` covers every path the lane table's
+`determinism` lanes name, by mode and blob, less Markdown under
+`compiler/ada/` and the library roots, and `gate.yml` by its `determinism`
+job. `inputs` names the run in its annotation `hosts' manifests`; the
+aggregate reads that run again, and `main`'s push and `item.py promote`
+follow the annotation. The schedule, `main`'s own boards and a dispatch
+of scope `full` emit their own.
+
 ### Reusing a pass
 
 Identical-tree reuse: a branch push or same-repository pull request by an
@@ -1375,7 +1369,8 @@ An explanatory edit: a declared edit confined to the content of `README.md`,
 `ROADMAP.md`, `handoff.md`, `AGENTS.md` and the guides under `docs/` that
 `gate_inputs.py`'s `DOCUMENTS` names, and to anything under `roadmap/` and
 `docs/site/` and the boards' `*.cycles.json` baselines, files added and
-deleted there included (D1373, D1648, D1650), may reuse a
+deleted there included (D1373, D1648, D1650), and to the prose of
+`spec.md`'s decision register (D5980), may reuse a
 complete successful push run of this repository from the preceding seven
 days, of `main` or of any other branch, whose commit is an ancestor of the
 edit (D586). So a
@@ -1390,7 +1385,8 @@ or a same-repository pull request whose author has write access. Declare
 only changes to explanation, with no
 change to language rules, targets, scope or acceptance claims: an
 explanatory edit never covers generated Ada or catalogues, executable
-examples or fixtures, or the grammar and semantic rules in `spec.md`, and
+examples or fixtures, or the grammar and semantic rules in `spec.md`,
+and a change to what a decision decides is not explanatory. And
 a guide the key does not leave out, `docs/commands.md`, `docs/library.md`,
 `docs/format.md` and `docs/from-c.md` among them, is read by lanes and is
 not explanatory. A declaration on a commit changing a file the key holds
@@ -1578,7 +1574,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 
 | file | what it holds of `gate.yml` |
 |---|---|
-| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
+| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `EmissionKey`, `EmissionInputs`, `ManifestsReuse`, `ManifestsFollowed`: the manifests' reuse (D6020); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
 | `scripts/tests/test_rv64_lanes.py` | the RV64 jobs: the two hardware jobs are suspended, by a `false` conjunct in their condition, and absent from the aggregate and the reuse list; the emulated job is not suspended, has both shards and its packages, and its evidence is packaged. It compares conditions by that conjunct alone, so a scope change does not concern it. |
 | `scripts/tests/test_build_inventory.py` | `BuildArchives`: the archives the build jobs hand to their consumers hold the executables and both stamps. |
 | `scripts/tests/test_compare_builds.py` | the comparison over ELF and Mach-O files written by the test, a Mach-O debug map alone still failing, every file under `libexec/` compared unnamed. `Workflow`: only `linux-release-compare` takes Linux x86-64's clean release build, `release` and `outside-user-stock` the cached one, the clean build never touches the cache, `linux-release-compare` compares both builds' `refine` and `landin_tests` and is among the jobs `gate` needs, and only `linux-release-cache`, after the comparison, and `board-bundles` save a release object tree; the key names the C headers and compiler, not the image, and every saved tree carries the sources' times, which the cached build gives back before it builds. `DarwinWorkflow`: only `darwin-release-compare` takes Darwin's clean build, both Darwin builds set `ZERO_AR_DATE=1`, only the cached one restores the cache and only `darwin-release-cache`, after the comparison, which `gate` needs, and `darwin-release-main-cache`, a clean build on a push to `main`, save it, with the same key and times, and `darwin-host-release` starts at the cached build's end. |
@@ -1688,8 +1684,9 @@ reaches `main` in three steps:
    `Gate: explanatory`, `gh workflow run gate.yml --ref BRANCH -f
    scope=boards`, which may be dispatched as soon as that tree is
    pushed, beside its gate. Its run compares the three hosts' determinism
-   manifests, which a push no longer does, and a promotion takes no boards
-   run in which they did not agree. An edit declared `Gate: explanatory` skips
+   manifests, which a push no longer does, or takes them from a passed run
+   whose emission inputs are its own (D6020), and a promotion takes no
+   boards run in which they did not agree. An edit declared `Gate: explanatory` skips
    this step: its main push takes the boards of a passed run before it, or
    runs them when there is none.
 3. `main`'s own push gate, which takes the boards of that dispatch, is
@@ -1807,10 +1804,10 @@ A boards dispatch also runs the `measure-time` shards and each
 leg's timing runs, unless its branch already timed its key (D1649), and the aggregate compares the boards' cycles with the
 base's baselines. A run whose board legs all passed and whose only failed
 jobs are `measure-time` ones, with the aggregate after them, failed in
-timing, not in the boards: `gate_watch.py`, the aggregate's summary and
-`item.py gate` say so. Read the failed timing job's log; when it reads as
-noise, `item.py boards ITEM --rerun-failed` (`gh run rerun RUN --failed`)
-runs only those jobs and the aggregate again as the run's next attempt,
+timing, not in the boards, if its verdict says only that:
+`gate_watch.py`, the aggregate's summary and `item.py gate` say so. Read
+the failed timing job's log; when it reads as noise, `item.py boards ITEM
+--rerun-failed` runs only those jobs and the aggregate again as the run's next attempt,
 which judges each port by its latest attempt and keeps the passed legs'
 evidence, rather than a new dispatch.
 
@@ -1986,10 +1983,9 @@ comments of `.github/workflows/release.yml` and of `flake.nix` beside
    archive and the toolchain downloads are what a rehearsal finds broken
    before a tag has been made.
 4. **Tag.** An annotated tag `vX.Y.Z`, message `Landin X.Y.Z`, on that
-   commit, pushed to GitHub through `origin`, whose second push URL sends
-   it to the git.sr.ht mirror too. Only an administrator may push it, and
-   the push asks for no approval: the ruleset's bypass list must name the
-   role, as [the release settings](#the-release-workflow-and-its-settings)
+   commit, pushed to GitHub through `origin`. Only an administrator may
+   push it, and the push asks for no approval: the ruleset's bypass list
+   must name the role, as [the release settings](#the-release-workflow-and-its-settings)
    say.
 5. **Approve.** The tag's push runs `release.yml`: the checks, the three
    builds and the image jobs, as in the rehearsal. The publishing job then
@@ -2108,10 +2104,7 @@ A release also rests on two repository settings and an attestation
   Repository admin, and the ruleset's `current_user_can_bypass` says
   whether the account about to push can. Check it before tagging: a
   transfer of the repository empties the list, and a refused push asks no
-  one for approval. git.sr.ht has no tag protection, so a
-  `v*` tag there proves nothing: a release tag is made on GitHub, by a
-  push of it or with the release, and the mirror holds it only if it was
-  pushed through both URLs.
+  one for approval.
 - The environment `release`, `gh api repos/701-dev/Landin/environments/release`
   and its `deployment-branch-policies`, deploys only from a tag matching
   `v*` and requires JanHaan's approval; it lets JanHaan approve his own

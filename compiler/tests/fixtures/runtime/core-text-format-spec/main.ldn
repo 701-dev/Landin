@@ -104,6 +104,11 @@ checked: () -> (ok: bool) ! mem.out_of_memory | text.invalid_format =
                      any(addr small), any(addr wide), any(addr most), any(addr count)])
     return when not holds(line, "[ff][FF][0xff][0x000000ff][377][0o377][11111111][0b11111111][ff][ffffffffffffffff][FFFFFFFFFFFFFFFF][255]")
     text.clear(line)
+    --  The zeros go after a binary or octal prefix too (V5-09).
+    try text.format(line, "[{:#012b}][{:#08o}][{:#08X}]",
+                    [any(addr count), any(addr count), any(addr count)])
+    return when not holds(line, "[0b0011111111][0o000377][0x0000FF]")
+    text.clear(line)
     pi: f64 = 3.141592653589793
     third: f32 = 0.33333334
     tiny: f64 = 0.000012

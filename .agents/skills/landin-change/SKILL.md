@@ -146,11 +146,9 @@ branches from it, a batch formed with `--target BRANCH` takes it,
 without step 5's boards, and `finish` follows at once. The window reaches main once, at its phase's gate, by
 the ordinary steps.
 
-A push the mirror refuses while GitHub takes it is no failed push:
-`push` and `promote` say so and print the command that brings the mirror
-up to date. Work that is no item takes a token with `item.py queue
---take NAME --why TEXT`, decision numbers with `register_next.py
---decision`, and asks a question with `--asked-by` saying what it is.
+Work that is no item takes a token with `item.py queue --take NAME
+--why TEXT`, decision numbers with `register_next.py --decision`, and
+asks a question with `--asked-by` saying what it is.
 
 A decision only the maintainer can take is a question file, never only a
 line in a report: `python3 scripts/register_next.py --question --file

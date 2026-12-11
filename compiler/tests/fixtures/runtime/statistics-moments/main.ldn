@@ -25,9 +25,10 @@
 --  290,940.56 at f64 and 14,336 for their 7,867.19 at f32.
 --
 --  Then the edges: no values, one value, constant values, a NaN and the
---  infinities among them.  The program exits 42 when every check holds
---  and otherwise with 42 plus the number of the first that did not,
---  from 1; the f32 checks add 92.
+--  infinities among them, and finite values whose sum overflows, whose
+--  mean both ways is still within 4 ε of theirs.  The program exits 42
+--  when every check holds and otherwise with 42 plus the number of the
+--  first that did not, from 1; the f32 checks add 94.
 import core/math
 import numeric/statistics
 
@@ -174,11 +175,22 @@ edges: (item: type is math.floating) -> (failed: u8) =
     for x in both do
         statistics.add(streamed_both, x)
     end for
+    --  Finite values whose sum overflows: 0.5, 0.75 and 0.875 of the
+    --  greatest float, whose mean, 0.7083 of it, `add` keeps and
+    --  `moments_of` gave as +∞ before the review of 2026-12-10.
+    greatest := math.largest(item: item)
+    large: [3]item = [greatest / item(2), greatest / item(4) * item(3),
+                      greatest / item(8) * item(7)]
+    large_mean := greatest / item(24) * item(17)
+    mut streamed_large: statistics.moments(item) = zeroed
+    for x in large do
+        statistics.add(streamed_large, x)
+    end for
     mut joined := single
     statistics.combine(joined, empty)
     mut joined_empty := empty
     statistics.combine(joined_empty, single)
-    checks: [26]bool = [math.is_nan(statistics.mean(empty)),
+    checks: [28]bool = [math.is_nan(statistics.mean(empty)),
                         math.is_nan(statistics.variance(empty)),
                         math.is_nan(statistics.population_variance(empty)),
                         math.is_nan(statistics.skewness(empty)),
@@ -213,7 +225,11 @@ edges: (item: type is math.floating) -> (failed: u8) =
                         joined_empty.count == 1 and joined_empty.mean == tenth,
                         streamed_rising.count == 3 and paired_rising.count == 3,
                         math.is_nan(statistics.skewness(streamed_rising)),
-                        math.is_nan(statistics.kurtosis(statistics.moments_of(both)))]
+                        math.is_nan(statistics.kurtosis(statistics.moments_of(both))),
+                        math.abs(statistics.mean(statistics.moments_of(large)) - large_mean)
+                        <= item(4) * math.epsilon(item: item) * large_mean,
+                        math.abs(statistics.mean(streamed_large) - large_mean)
+                        <= item(4) * math.epsilon(item: item) * large_mean]
     for holds, i in checks do
         if not holds then
             failed = u8(i) + 67
@@ -243,7 +259,7 @@ public main: () -> (code: i32) =
     if failed == 0 then
         failed = run(long_f32, 1.0e4, 33, 64.0, answers_f32)
         if failed <> 0 then
-            failed = failed + 92
+            failed = failed + 94
         end if
     end if
     code = 42 + i32(failed)

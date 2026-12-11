@@ -12,8 +12,8 @@
 
 `scripts/ci/policy.json` is the
 canonical acceptance job list; `scripts/ci/common.py` independently requires
-every job and command for the committed scope. SourceHut runs only approved-main Pages publication
-and GitHub mirroring. A development run cannot authorize publication.
+every job and command for the committed scope. A development run cannot
+authorize publication.
 
 ## Commands
 
@@ -252,7 +252,7 @@ previous repository-controlled CI. The runner account can modify its own
 storage: these are durable operational records, not tamper-proof attestations
 or protection against a hostile maintainer.
 
-Promotion uses canonical `git@git.sr.ht:~sinnfrei/landin` with the maintainer's
+Promotion used the canonical repository of the time with the maintainer's
 existing Git SSH credentials. It validates the tag, fetches canonical main,
 requires fast-forward ancestry and atomically pushes the tag plus main without
 force. Pages reads canonical refs over HTTPS. Tag collisions
@@ -289,8 +289,8 @@ nix develop --command sh -eu -c './scripts/toolchain.sh; ./scripts/test.sh'
 ```
 
 This checks the Nix environment and is supplemental. It is neither an automatic
-SourceHut job nor a required job in the native acceptance policy. Historical
-Nix and SourceHut results remain in `docs/environments.md`.
+job nor a required job in the native acceptance policy. Historical Nix results
+remain in `docs/environments.md`.
 
 
 ## Matching Darwin evidence
