@@ -9035,7 +9035,7 @@ date; the complete gate and boards of the batch that lands it.
 
 ### R22.82 — What the review of 2026-12-10 found in the driver and `refine dap`
 
-Status: planned
+Status: active
 Depends on: none
 
 The review R22.81 describes found most of its driver defects in the
