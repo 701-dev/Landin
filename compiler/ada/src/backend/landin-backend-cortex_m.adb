@@ -4125,10 +4125,16 @@ package body Landin.Backend.Cortex_M is
 
          --  Each ordinary Thumb instruction occupies at most four bytes;
          --  the compiler's in-routine data and alignment lines also occupy
-         --  at most four. Four bytes per source line, plus room for both
-         --  endpoints, bounds the span before branches are shortened. Do not
-         --  cross an inline-assembly or literal-pool boundary, whose size is
-         --  not known here. The assembler remains the final range check.
+         --  at most four. At the Thumb-2 levels the assembler chooses an
+         --  instruction's narrow or wide form, so a line there counts four.
+         --  Thumb-1 has a 32-bit form only for BL, the barriers, MRS and
+         --  MSR, so there each line counts its own bytes (D6120): two for
+         --  an instruction, none for a label, and a data or alignment
+         --  line what it can occupy. Those bytes, plus room for both
+         --  endpoints, bound the span before branches are shortened. Do
+         --  not cross an inline-assembly or literal-pool boundary, whose
+         --  size is not known here. The assembler remains the final range
+         --  check.
          procedure Shorten_Local_Branches is
             --  Index this routine once. Branch spans then use prefix line
             --  counts and ordered barriers rather than rescanning the text.
@@ -4138,6 +4144,9 @@ package body Landin.Backend.Cortex_M is
               (String, Positive, Ada.Strings.Hash, "=");
             Labels : Label_Maps.Map;
             Lines, Pools : Position_Vectors.Vector;
+            --  Sums (K): the bytes lines 1 .. K of Lines can occupy.
+            Sums : Position_Vectors.Vector;
+            Total : Natural := 0;
             Rewritten : Unbounded.Unbounded_String;
             Cursor : Positive := Text'First;
             Line_First : Positive := Text'First;
@@ -4172,6 +4181,71 @@ package body Landin.Backend.Cortex_M is
               (Points : Position_Vectors.Vector; Low, High : Positive)
                return Boolean
               is (Before (Points, High + 1) /= Before (Points, Low));
+
+            --  The bytes the indexed lines from Low up to High can occupy.
+            function Span (Low, High : Positive) return Natural;
+            function Span (Low, High : Positive) return Natural is
+               Upper : constant Natural := Before (Lines, High + 1);
+               Lower : constant Natural := Before (Lines, Low);
+            begin
+               return (if Upper = 0 then 0 else Sums (Upper))
+                 - (if Lower = 0 then 0 else Sums (Lower));
+            end Span;
+
+            --  The most bytes Line can occupy, by D6120's count.
+            function Line_Bytes (Line : String) return Natural;
+            function Line_Bytes (Line : String) return Natural is
+               HT : constant Character := Character'Val (9);
+               Space : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, " ");
+               Word : constant String :=
+                 (if Line'Length < 2 or else Line (Line'First) /= HT
+                  then ""
+                  elsif Space = 0 then Line (Line'First + 1 .. Line'Last)
+                  else Line (Line'First + 1 .. Space - 1));
+               --  The operand of a one-operand directive, else -1.
+               function Operand return Integer;
+               function Operand return Integer is
+               begin
+                  if Space = 0
+                    or else Ada.Strings.Fixed.Index (Line, ",") /= 0
+                  then
+                     return -1;
+                  end if;
+                  return Integer'Value (Line (Space + 1 .. Line'Last));
+               exception
+                  when Constraint_Error =>
+                     return -1;
+               end Operand;
+            begin
+               if Thumb2 then
+                  return 4;
+               elsif Line'Length > 0 and then Line (Line'First) /= HT
+                 and then Line (Line'Last) = ':'
+               then
+                  return 0;
+               elsif Word'Length = 0 then
+                  return 4;
+               elsif Word (Word'First) /= '.' then
+                  return
+                    (if Word in "bl" | "dmb" | "dsb" | "isb" | "mrs" | "msr"
+                       or else Ada.Strings.Fixed.Index (Word, ".") /= 0
+                     then 4 else 2);
+               elsif Word in ".short" | ".hword" | ".2byte" then
+                  return 2;
+               elsif Word in ".balign" | ".space" | ".zero" | ".skip" then
+                  declare
+                     Value : constant Integer := Operand;
+                  begin
+                     return
+                       (if Value < 0 then 2_000
+                        elsif Word = ".balign" then Natural'Max (Value - 2, 0)
+                        else Value);
+                  end;
+               else
+                  return 4;
+               end if;
+            end Line_Bytes;
          begin
             if Sites.Is_Empty then
                return;
@@ -4197,6 +4271,8 @@ package body Landin.Backend.Cortex_M is
                          (Line, Debug_Prefix & "debug_") /= Line'First
                      then
                         Lines.Append (Index);
+                        Total := Total + Line_Bytes (Line);
+                        Sums.Append (Total);
                      end if;
                   end;
                   if Index > Line_First
@@ -4240,8 +4316,7 @@ package body Landin.Backend.Cortex_M is
                         Destination : constant Positive :=
                           Label_Maps.Element (Found);
                         Bound : constant Integer :=
-                          4 * (Before (Lines, Destination + 1)
-                               - Before (Lines, First)) + 4;
+                          Span (First, Destination) + 4;
                      begin
                         if Destination > First
                           and then not Crosses
@@ -4272,8 +4347,7 @@ package body Landin.Backend.Cortex_M is
                         High : constant Positive :=
                           Positive'Max (First, Destination);
                         Bound : constant Natural :=
-                          4 * (Before (Lines, High + 1)
-                               - Before (Lines, Low)) + 8;
+                          Span (Low, High) + 8;
                         Last : constant Positive :=
                           Site.Last - Routine_Start + Text'First;
                         Clear : constant Boolean :=

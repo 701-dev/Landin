@@ -2043,8 +2043,7 @@ package body Landin.Backend.Arm64 is
                 = Prefix;
          end Starts;
       begin
-         if COFF and then Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-         then
+         if COFF and then Starts (".cfi_") then
             return;
          end if;
          Lines.Append (Line_Entry'
@@ -2070,16 +2069,15 @@ package body Landin.Backend.Arm64 is
             Offset := Offset + 4;
          elsif Instruction'Length = 0
            or else Starts ("//")
-           or else Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_func_id ") = 1
-           or else Ada.Strings.Fixed.Index
-             (Instruction, ".cv_inline_site_id ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".seh_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".file ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".globl ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".arch ") = 1
+           or else Starts (".cfi_")
+           or else Starts (".loc ")
+           or else Starts (".cv_loc ")
+           or else Starts (".cv_func_id ")
+           or else Starts (".cv_inline_site_id ")
+           or else Starts (".seh_")
+           or else Starts (".file ")
+           or else Starts (".globl ")
+           or else Starts (".arch ")
          then
             null;
          else
