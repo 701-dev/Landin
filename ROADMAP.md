@@ -3883,7 +3883,7 @@ no other combination over its own.
 
 ### R16.86 — Branch reach measured by the lines that hold code
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Takes `SR-3290`, a defect. arm64's `Put` tests each line's prefix at
