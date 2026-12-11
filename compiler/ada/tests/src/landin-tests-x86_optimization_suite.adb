@@ -1609,7 +1609,7 @@ package body Landin.Tests.X86_Optimization_Suite is
       Lower
         (Item, Work,
          "mut pair: [2]usize mut other: [2]usize "
-         & "mut wide: [9]usize mut wider: [9]usize "
+         & "mut wide: [49]usize mut wider: [49]usize "
          & "public move: () -> none = other = pair wider = wide "
          & "pair = zeroed end move");
       for Objective in Opt.Objective loop
@@ -1625,9 +1625,8 @@ package body Landin.Tests.X86_Optimization_Suite is
                  (Item, Text,
                   Copies = 1 and then Clears = 0
                   and then Shaped (Text, "movq 8(%rsi), %@")
-                  and then Contains (Text, "movq $0, 8(%rdi)"),
-                  "speed moves sixteen bytes as words, seventy-two as a"
-                  & " string");
+                  and then Contains (Text, "movq %rax, 8(%rdi)"),
+                  "speed moves sixteen bytes as words, 392 as a string");
             else
                Check_Assembly
                  (Item, Text,
