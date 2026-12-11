@@ -130,8 +130,9 @@ def select(cases):
         known = {base.name for base, _ in found}
         unknown = sorted(set(cases) - known)
         require(not unknown, 'unknown exact case ' + ', '.join(unknown)
-                + ': --case takes the bare directory name of a fixture whose'
-                + ' targets name ' + TARGET)
+                + ': --case takes the bare directory name of a ' + KIND
+                + ' fixture whose targets name ' + TARGET
+                + ('; an ABI fixture needs --kind=abi' if KIND == 'runtime' else ''))
         found = [(base, meta) for base, meta in found if base.name in cases]
     return found
 

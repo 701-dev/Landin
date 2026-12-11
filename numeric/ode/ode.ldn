@@ -467,7 +467,12 @@ first_step: (item: type is math.floating, context: type, inout s: stepper(item),
     for i in 0..<n do
         scale := s.control.absolute + s.control.relative * math.abs(s.y[i])
         d0 = d0 + square(scaled(s.y[i], scale))
-        d1 = d1 + square(scaled(s.slope[i], scale))
+        --  A component zero under a zero absolute tolerance has no scale
+        --  to measure its slope by, which would make the step 0: it is
+        --  measured at the trial point below instead.
+        if scale > item(0) then
+            d1 = d1 + square(scaled(s.slope[i], scale))
+        end if
     end for
     d0 = math.sqrt(d0 / item(n))
     d1 = math.sqrt(d1 / item(n))
@@ -484,7 +489,10 @@ first_step: (item: type is math.floating, context: type, inout s: stepper(item),
     inc s.counts.evaluations
     mut d2 := item(0)
     for i in 0..<n do
-        scale := s.control.absolute + s.control.relative * math.abs(s.y[i])
+        mut scale := s.control.absolute + s.control.relative * math.abs(s.y[i])
+        if scale == item(0) then
+            scale = s.control.relative * math.abs(s.work[i])
+        end if
         d2 = d2 + square(scaled(trial[i] - s.slope[i], scale))
     end for
     d2 = math.sqrt(d2 / item(n)) / h0

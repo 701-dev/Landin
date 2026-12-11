@@ -90,6 +90,9 @@ fixed if compiler.os == windows then
                 code = last()
             end if
         end if
+        if code == 0 and kind == sockets.sock_dgram then
+            code = system.datagram_quietened(socket)
+        end if
         if code == 0 then
             record_of: sockets.socket_address =
                 system.internet_address(at) else (problem)
@@ -145,9 +148,11 @@ fixed if compiler.os == windows then
     end events_open_datagram
 
     --  A span as Windows Sockets' milliseconds, rounded up so that a limit
-    --  is never shorter than asked, zero for none.
+    --  is never shorter than asked, zero for none; the rounding is added
+    --  after the division, so the longest span does not overflow (V5-20).
     milliseconds_of: (span: time.duration) -> (count: u32) =
-        mut whole: u64 = (u64(span) + 999999) / 1000000
+        mut whole: u64 = u64(span) / 1000000
+        if u64(span) % 1000000 <> 0 then inc whole end if
         if whole > 0x7FFFFFFF then whole = 0x7FFFFFFF end if
         count = u32(whole)
     end milliseconds_of
@@ -184,6 +189,13 @@ fixed if compiler.os == windows then
             end if
         end if
         answer: u8 = answered(self, entry)
+        --  A socket closed through the provider while the call waited is
+        --  not asked for its result (V5-28).
+        if entry.val.handle == windows.no_handle then
+            result = (moved: 0, code: windows.error_operation_aborted,
+                      answer: answer)
+            return
+        end if
         mut got: u32 = 0
         mut flags: u32 = 0
         mut code: u32 = 0

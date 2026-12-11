@@ -23,6 +23,44 @@ package body Landin.Platform.Native.Tools is
    use type OS.File_Descriptor;
    use type OS.String_Access;
 
+   --  Program as the search path finds it, absolute, or null.  A name
+   --  with a slash is itself; one without is looked for in each element
+   --  of PATH, and an empty element, or an unset PATH, is no directory,
+   --  as Programs_On_Path reads them: a program in whatever directory
+   --  refine was started from is not one it was given (V3-18).
+   function Locate_On_Path (Program : String) return OS.String_Access;
+
+   function Locate_On_Path (Program : String) return OS.String_Access is
+      function Runnable (Path : String) return Boolean is
+        (OS.Is_Executable_File (Path) and then not OS.Is_Directory (Path));
+      Search : constant String :=
+        (if Ada.Environment_Variables.Exists ("PATH")
+         then Ada.Environment_Variables.Value ("PATH") else "");
+      First : Positive := Search'First;
+   begin
+      if Program = "" then
+         return null;
+      elsif Ada.Strings.Fixed.Index (Program, "/") > 0 then
+         return (if Runnable (Program)
+                 then new String'(OS.Normalize_Pathname
+                                    (Program, Resolve_Links => False))
+                 else null);
+      end if;
+      for Index in Search'First .. Search'Last + 1 loop
+         if Index > Search'Last or else Search (Index) = ':' then
+            if Index > First
+              and then Runnable (Search (First .. Index - 1) & "/" & Program)
+            then
+               return new String'(OS.Normalize_Pathname
+                                    (Search (First .. Index - 1) & "/"
+                                     & Program, Resolve_Links => False));
+            end if;
+            First := Index + 1;
+         end if;
+      end loop;
+      return null;
+   end Locate_On_Path;
+
    function Begin_Cancellation return Interfaces.C.int
      with Import, Convention => C,
        External_Name => "landin_cancellation_begin";
@@ -394,19 +432,26 @@ package body Landin.Platform.Native.Tools is
          end if;
          Start_Search (Walk, Directory, Prefix & "*");
          while More_Entries (Walk) loop
-            Get_Next_Entry (Walk, Item);
-            declare
-               Name : constant String := Simple_Name (Item);
-               Path : constant String := Directory & "/" & Name;
+            --  An entry whose attributes cannot be read, a link to
+            --  nothing among them, is passed over, and the directory's
+            --  later entries are still read (V3-19).
             begin
-               if Name'Length >= Prefix'Length
-                 and then not Names.Contains (Name)
-                 and then OS.Is_Executable_File (Path)
-                 and then not OS.Is_Directory (Path)
-               then
-                  Names.Append (Name);
-                  Found.Append (Path);
-               end if;
+               Get_Next_Entry (Walk, Item);
+               declare
+                  Name : constant String := Simple_Name (Item);
+                  Path : constant String := Directory & "/" & Name;
+               begin
+                  if Name'Length >= Prefix'Length
+                    and then not Names.Contains (Name)
+                    and then OS.Is_Executable_File (Path)
+                    and then not OS.Is_Directory (Path)
+                  then
+                     Names.Append (Name);
+                     Found.Append (Path);
+                  end if;
+               end;
+            exception
+               when Ada.IO_Exceptions.Use_Error => null;
             end;
          end loop;
          End_Search (Walk);
@@ -458,7 +503,7 @@ package body Landin.Platform.Native.Tools is
      (Host : Native_Tool_Runner; Program : String) return Boolean
    is
       pragma Unreferenced (Host);
-      Located : OS.String_Access := OS.Locate_Exec_On_Path (Program);
+      Located : OS.String_Access := Locate_On_Path (Program);
       Found : constant Boolean := Located /= null;
    begin
       OS.Free (Located);
@@ -469,7 +514,7 @@ package body Landin.Platform.Native.Tools is
      (Host : Native_Tool_Runner; Program : String) return String
    is
       pragma Unreferenced (Host);
-      Located : OS.String_Access := OS.Locate_Exec_On_Path (Program);
+      Located : OS.String_Access := Locate_On_Path (Program);
    begin
       if Located = null then
          return "";
@@ -658,7 +703,7 @@ package body Landin.Platform.Native.Tools is
          Fail ("a tool argument holds a NUL byte, which no program can be"
                & " given: " & Program);
       end if;
-      Located := OS.Locate_Exec_On_Path (Program);
+      Located := Locate_On_Path (Program);
 
       if Located = null then
          Fail ("tool not found on PATH: " & Program);
@@ -968,9 +1013,21 @@ package body Landin.Platform.Native.Tools is
       Arguments : Path_List;
       Seconds   : Duration;
       Result    : out Tool_Result;
-      Capture   : Capture_Mode := Merged) is
+      Capture   : Capture_Mode := Merged)
+   is
+      --  D1486: a description does not depend on its caller, so the
+      --  variable a dispatcher sets is not passed on (V3-17).
+      Environment : Path_List;
+      procedure Keep (Name, Value : String);
+      procedure Keep (Name, Value : String) is
+      begin
+         if Name /= "LANDIN_REFINE" then
+            Environment.Append (Name & "=" & Value);
+         end if;
+      end Keep;
    begin
-      Run_Tool (Host, Program, Arguments, No_Arguments, False, Result,
+      Ada.Environment_Variables.Iterate (Keep'Access);
+      Run_Tool (Host, Program, Arguments, Environment, True, Result,
                 Capture, Seconds);
    end Run_Within;
 

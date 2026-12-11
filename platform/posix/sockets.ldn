@@ -294,8 +294,11 @@ fixed if compiler.os <> windows then
     --- `eagain` when the listener's receive time limit passed first,
     --- `econnaborted` for a connection reset before it was taken. Linux limits
     --- the wait itself; Darwin and FreeBSD do not, so it is waited out here
-    --- with `poll` for the limit `receive_timeout` reads. On Darwin the new
-    --- socket is marked closed on exec just after it is made.
+    --- with `poll` for the limit `receive_timeout` reads, which makes the
+    --- listener non-blocking there, and a connection gone before it is
+    --- taken leaves the wait to go on for what is left of the limit. On
+    --- Darwin the new socket is marked closed on exec just after it is
+    --- made.
     public accept:
         (listener: descriptor) -> (accepted: descriptor) ! errno =
         accepted = try system_accept(listener)
@@ -491,12 +494,26 @@ fixed if compiler.os <> windows then
         try membership(socket, group, through, true)
     end join_group
 
+    --  Darwin's IPV6_MULTICAST_IF takes no interface number 0, refusing
+    --  it `eaddrnotavail`, where Linux and FreeBSD read it as the system's
+    --  choice.
+    no_zero_interface: bool = compiler.os == darwin
+
     --- Send what `socket` sends to multicast groups out through the
     --- interface `through` names, as `join_group` reads it: IP_MULTICAST_IF
-    --- with its address, or IPV6_MULTICAST_IF with its number.
+    --- with its address, or IPV6_MULTICAST_IF with its number, 0 for the
+    --- system's choice.  Darwin cannot give the choice back once an
+    --- interface was set: there 0 is taken when the socket has none set,
+    --- and is `eaddrnotavail` when it has one.
     public set_multicast_interface:
         (socket: descriptor, through: internet_endpoint) -> none ! errno =
         mut record: [4]u8 = zeroed
+        if no_zero_interface and through.family == internet6
+          and through.scope == 0 then
+            held: internet_endpoint = try multicast_interface(socket, internet6)
+            fail eaddrnotavail when held.scope <> 0
+            return
+        end if
         if through.family == internet then
             for index in usize(0)..<4 do
                 record[index] = through.octets[index]
@@ -961,20 +978,49 @@ fixed if compiler.os <> windows then
                                                 libc.so_nosigpipe, given, 4) <> 0
         end quiet
 
+        --  A monotonic reading in milliseconds.
+        now_milliseconds: () -> (milliseconds: i64) ! errno =
+            reading: time_value = try clock_time(monotonic_clock)
+            milliseconds = reading.seconds * 1000
+                           + i64(reading.nanoseconds / 1000000)
+        end now_milliseconds
+
         --  Darwin and FreeBSD do not limit `accept` by the receive limit, as
-        --  Linux does, so the wait for a connection is limited here: a poll
-        --  for one for as long as the limit, `eagain` when none came.
-        limit_waited: (listener: descriptor) -> none ! errno =
+        --  Linux does, so the wait for a connection is a poll here, for as
+        --  long as the limit, `eagain` when none came.  The listener is made
+        --  non-blocking, and an `accept` that finds the connection the poll
+        --  saw already gone waits again for what is left of the limit, or
+        --  for ever without one, rather than block past it (V5-08).
+        limited_accept: (listener: descriptor) -> (result: i32) ! errno =
+            try set_non_blocking(listener, true)
             limit: time_value = try system_get_time(listener, receive_limit)
-            return when limit.seconds == 0 and limit.nanoseconds == 0
-            milliseconds: i64 = limit.seconds * 1000
-                                + i64((limit.nanoseconds + 999999) / 1000000)
-            bounded: i32 = if milliseconds > 2147483647 then 2147483647
-                           else i32(milliseconds) end if
-            mut entries: [1]poll_entry = [watch(listener, poll_input)]
-            found: usize = try system_poll(entries[0..<1], bounded)
-            fail eagain when found == 0
-        end limit_waited
+            limited: bool = limit.seconds <> 0 or limit.nanoseconds <> 0
+            mut deadline: i64 = 0
+            if limited then
+                started: i64 = try now_milliseconds()
+                deadline = started + limit.seconds * 1000
+                           + i64((limit.nanoseconds + 999999) / 1000000)
+            end if
+            loop do
+                mut bounded: i32 = -1
+                if limited then
+                    now: i64 = try now_milliseconds()
+                    left: i64 = deadline - now
+                    fail eagain when left <= 0
+                    bounded = if left > 2147483647 then 2147483647
+                              else i32(left) end if
+                end if
+                mut entries: [1]poll_entry = [watch(listener, poll_input)]
+                found: usize = try system_poll(entries[0..<1], bounded)
+                fail eagain when found == 0 and limited
+                continue when found == 0
+                result = system_accept_now(listener)
+                return when result >= 0
+                problem: errno = failure()
+                continue when problem == eagain
+                fail problem
+            end loop
+        end limited_accept
 
         fixed if compiler.os == darwin then
             --  Darwin has no SOCK_CLOEXEC, so the flag is set just after the
@@ -1019,14 +1065,22 @@ fixed if compiler.os <> windows then
                 ends = (first: descriptor(made[0]), second: descriptor(made[1]))
             end system_socket_pair
 
+            system_accept_now: (listener: descriptor) -> (result: i32) =
+                result = libc.accept(i32(listener), libc.no_address,
+                                     libc.no_address)
+            end system_accept_now
+
+            --  Darwin's `accept` gives the new socket the listener's
+            --  O_NONBLOCK, which `limited_accept` set, so it is cleared.
             system_accept: (listener: descriptor) -> (accepted: descriptor)
                            ! errno =
-                try limit_waited(listener)
-                result: i32 = libc.accept(i32(listener), libc.no_address,
-                                          libc.no_address)
-                fail failure() when result < 0
+                result: i32 = try limited_accept(listener)
                 try kept(result)
                 accepted = descriptor(result)
+                set_non_blocking(accepted, false) else (problem)
+                    _ = libc.close(result)
+                    fail problem
+                end
             end system_accept
 
             --  Darwin's `accept` gives the new socket the listener's
@@ -1082,12 +1136,16 @@ fixed if compiler.os <> windows then
                 ends = (first: descriptor(made[0]), second: descriptor(made[1]))
             end system_socket_pair
 
+            system_accept_now: (listener: descriptor) -> (result: i32) =
+                result = libc.accept4(i32(listener), libc.no_address,
+                                      libc.no_address, libc.sock_cloexec)
+            end system_accept_now
+
+            --  FreeBSD's `accept4` leaves the new socket blocking whatever
+            --  the listener's O_NONBLOCK is.
             system_accept: (listener: descriptor) -> (accepted: descriptor)
                            ! errno =
-                try limit_waited(listener)
-                result: i32 = libc.accept4(i32(listener), libc.no_address,
-                                           libc.no_address, libc.sock_cloexec)
-                fail failure() when result < 0
+                result: i32 = try limited_accept(listener)
                 try quieted(result)
                 accepted = descriptor(result)
             end system_accept

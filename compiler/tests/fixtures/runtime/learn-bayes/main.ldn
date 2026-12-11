@@ -11,7 +11,8 @@
 --  and 0.5: the table of log-probabilities and the priors within the
 --  tolerance, the log-posteriors for alpha 1 within it, and the
 --  predictions exactly.  Then the edges: a class with no samples has a
---  prior of 0 and a log-posterior of -∞ and is never predicted.  The
+--  prior of 0 and a log-posterior of -∞ and is never predicted, without
+--  smoothing too.  The
 --  tolerances are about 16 times the largest error measured:
 --  TOLERANCES below.  The program exits 42 when every check holds and
 --  otherwise with the number of the first that did not, from 1.
@@ -1463,6 +1464,30 @@ edges: (item: type is math.floating, s: storage(item)) -> (failed: u8) =
         if not (s.priors[1] == item(0) and s.posteriors[3 * i + 1] == -math.infinity(item: item)
                 and predicted[i] <> 1 and s.table[4] == half and s.table[5] == half) then
             failed = 2
+            return
+        end if
+    end for
+    --  The same with no smoothing: the empty class's variances of 0 made
+    --  its joint log-likelihood NaN, and its log 0 - log 0 table NaN,
+    --  until the review of 2026-12-10; it is -∞, and its table 1/2.
+    _ = learn.gaussian_bayes_fit(data, classes[0..<4], model, item(0))
+    learn.gaussian_bayes_log_posteriors(model, data, into)
+    learn.gaussian_bayes_classify(model, data, predicted[0..<4])
+    for i in usize(0)..<4 do
+        if not (s.posteriors[3 * i + 1] == -math.infinity(item: item)
+                and math.is_finite(s.posteriors[3 * i]) and predicted[i] <> 1) then
+            failed = 3
+            return
+        end if
+    end for
+    learn.categorical_bayes_fit(data, classes[0..<4], cm, item(0))
+    learn.categorical_bayes_log_posteriors(cm, data, into)
+    learn.categorical_bayes_classify(cm, data, predicted[0..<4])
+    for i in usize(0)..<4 do
+        if not (s.posteriors[3 * i + 1] == -math.infinity(item: item)
+                and math.is_finite(s.posteriors[3 * i]) and predicted[i] <> 1
+                and s.table[2] == half and s.table[3] == half and s.table[8] == half) then
+            failed = 4
             return
         end if
     end for

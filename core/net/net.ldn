@@ -285,9 +285,11 @@ public network: type = concept (provider: type) is io.reader, io.writer
                   through: address) -> none ! address_unavailable | io.io_failed
     --- Send what `socket` sends to a multicast group out through the
     --- interface `through` names, as `join_group` reads it: IP_MULTICAST_IF
-    --- or IPV6_MULTICAST_IF.  An unspecified address gives the choice back
-    --- to the system; an interface it does not have is
-    --- `address_unavailable`.
+    --- or IPV6_MULTICAST_IF.  An unspecified address of either family
+    --- gives the choice back to the system; an interface it does not have
+    --- is `address_unavailable`, and so is another address of the
+    --- socket's other family.  On Darwin an IPv6 socket given an
+    --- interface cannot give the choice back (D5763).
     set_multicast_interface: (self: provider, socket: io.file,
                               through: address)
                              -> none ! address_unavailable | io.io_failed

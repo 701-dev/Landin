@@ -29,6 +29,10 @@ package Landin.Server.Transport is
 
    type Reader is limited private;
 
+   --  Forget the bytes held past the last message, as when the stream
+   --  they came from has ended and another will take its place.
+   procedure Clear (From : in out Reader);
+
    --  The next message's body.  Bytes read past it are kept for the next.
    procedure Next
      (From    : in out Reader;

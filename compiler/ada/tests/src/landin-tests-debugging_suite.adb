@@ -1228,6 +1228,8 @@ package body Landin.Tests.Debugging_Suite is
 
    procedure Implicit_Return_Uses_Closing_Line
      (Item : in out Landin.Testing.Context);
+   procedure Long_Field_Lists_Continue
+     (Item : in out Landin.Testing.Context);
 
    procedure Implicit_Return_Uses_Closing_Line
      (Item : in out Landin.Testing.Context)
@@ -1254,6 +1256,177 @@ package body Landin.Tests.Debugging_Suite is
             "implicit return maps to the closing line after elided break");
       end;
    end Implicit_Return_Uses_Closing_Line;
+
+   --  D5703: a CodeView field list longer than one record is continued in
+   --  another by an LF_INDEX member, as Microsoft's and LLVM's compilers
+   --  write it, and no type record is longer than 0xFF00 bytes; before,
+   --  the record's sixteen-bit length wrapped.  A Windows object, whose
+   --  `.debug$T` the case reads back byte by byte from the assembly.
+   procedure Long_Field_Lists_Continue
+     (Item : in out Landin.Testing.Context)
+   is
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Args : Landin.Platform.Path_List;
+      Fields : constant := 5000;
+      Source : US.Unbounded_String :=
+        US.To_Unbounded_String ("wide: type = struct" & LF);
+      function Image (Value : Natural) return String is
+        (Ada.Strings.Fixed.Trim (Natural'Image (Value), Ada.Strings.Left));
+   begin
+      for Field in 1 .. Fields loop
+         US.Append (Source, "    field_number_" & Image (Field) & ": u64"
+                    & LF);
+      end loop;
+      US.Append (Source, "end wide" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    mut w: wide = zeroed" & LF
+        & "    w.field_number_7 = 3" & LF
+        & "    code = i32(w.field_number_7)" & LF
+        & "end main" & LF);
+      Host.Add_File ("main.ldn", US.To_String (Source));
+      Args.Append ("--target=windows-x86-64");
+      Args.Append ("main.ldn");
+      Args.Append ("--emit=asm");
+      Args.Append ("--debug=full");
+      Args.Append ("-o");
+      Args.Append ("out.s");
+      declare
+         Result : constant Landin.Driver.Outcome :=
+           Landin.Driver.Execute (Args, Host, Tools);
+         Text : constant String :=
+           (if Result.Status = 0 then Host.Written ("out.s") else "");
+         Types : US.Unbounded_String;
+         At_Line : Natural :=
+           Ada.Strings.Fixed.Index (Text, ".section .debug$T");
+         function Byte_At (Offset : Natural) return Natural is
+           (Character'Pos (US.Element (Types, Offset + 1)));
+         function U16_At (Offset : Natural) return Natural is
+           (Byte_At (Offset) + 256 * Byte_At (Offset + 1));
+         function U32_At (Offset : Natural) return Natural is
+           (U16_At (Offset) + 65536 * U16_At (Offset + 2));
+         type Offsets is array (Positive range <>) of Natural;
+         Starts : Offsets (1 .. 30_000) := [others => 0];
+         Count : Natural := 0;
+         Position : Natural := 4;
+         Longest : Natural := 0;
+         Continued : Natural := 0;
+         Backward : Boolean := True;
+         Members : Natural := 0;
+         Structure_Count : Natural := 0;
+      begin
+         Landin.Testing.Check
+           (Item, Result.Status = 0 and then At_Line > 0,
+            "a Windows object with a long structure carries CodeView types");
+         if At_Line = 0 then
+            return;
+         end if;
+         --  The section's `.long 4` and the `.byte` lines that follow it.
+         Types := US.To_Unbounded_String (String'[1 .. 4 => ' ']);
+         loop
+            declare
+               Line_End : constant Natural := Ada.Strings.Fixed.Index
+                 (Text (At_Line .. Text'Last), [1 => LF]);
+               Line : constant String :=
+                 Text (At_Line .. (if Line_End = 0 then Text'Last
+                                   else Line_End - 1));
+               Bytes_At : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, ".byte ");
+            begin
+               if Bytes_At > 0 then
+                  declare
+                     Value : Natural := 0;
+                  begin
+                     for Each of Line (Bytes_At + 6 .. Line'Last) loop
+                        if Each = ',' then
+                           US.Append (Types, Character'Val (Value));
+                           Value := 0;
+                        else
+                           Value := Value * 10
+                             + (Character'Pos (Each) - Character'Pos ('0'));
+                        end if;
+                     end loop;
+                     US.Append (Types, Character'Val (Value));
+                  end;
+               elsif US.Length (Types) > 4
+                 and then Ada.Strings.Fixed.Index (Line, ".section") > 0
+               then
+                  exit;
+               end if;
+               exit when Line_End = 0;
+               At_Line := Line_End + 1;
+            end;
+         end loop;
+         --  Walk the records: each a sixteen-bit length and its kind.
+         while Position + 4 <= US.Length (Types) loop
+            declare
+               Length : constant Natural := U16_At (Position);
+               Kind : constant Natural := U16_At (Position + 2);
+            begin
+               Count := Count + 1;
+               Starts (Count) := Position;
+               Longest := Natural'Max (Longest, Length + 2);
+               if Kind = 16#1505# and then U16_At (Position + 4) > 4000 then
+                  Structure_Count := U16_At (Position + 4);
+                  --  Count the members along the list's continuations.
+                  declare
+                     List : Natural := U32_At (Position + 8);
+                  begin
+                     while List >= 16#1000# and then List - 16#1000# < Count
+                     loop
+                        declare
+                           At_Field : Natural :=
+                             Starts (List - 16#1000# + 1) + 4;
+                           Ends : constant Natural :=
+                             Starts (List - 16#1000# + 1) + 2
+                             + U16_At (Starts (List - 16#1000# + 1));
+                           Next : Natural := 0;
+                        begin
+                           while At_Field < Ends loop
+                              exit when Byte_At (At_Field) >= 16#F0#;
+                              if U16_At (At_Field) = 16#1404# then
+                                 Next := U32_At (At_Field + 4);
+                                 Backward := Backward
+                                   and then Next < List;
+                                 Continued := Continued + 1;
+                                 At_Field := At_Field + 8;
+                              else
+                                 --  LF_MEMBER: attributes, type, offset
+                                 --  leaf, name, padding to four bytes.
+                                 Members := Members + 1;
+                                 At_Field := At_Field + 8;
+                                 At_Field := At_Field
+                                   + (if U16_At (At_Field) < 16#8000# then 2
+                                      else 6);
+                                 while Byte_At (At_Field) /= 0 loop
+                                    At_Field := At_Field + 1;
+                                 end loop;
+                                 At_Field := At_Field + 1;
+                                 At_Field := At_Field
+                                   + (4 - (At_Field - Starts
+                                        (List - 16#1000# + 1)) mod 4) mod 4;
+                              end if;
+                           end loop;
+                           List := Next;
+                        end;
+                     end loop;
+                  end;
+               end if;
+               Position := Position + 2 + Length;
+            end;
+         end loop;
+         Landin.Testing.Check
+           (Item, Position = US.Length (Types) and then Longest <= 16#FF00#,
+            "every CodeView type record fits its length, the longest"
+            & Natural'Image (Longest) & " bytes");
+         Landin.Testing.Check
+           (Item, Structure_Count = Fields and then Members = Fields
+            and then Continued >= 1 and then Backward,
+            "a long field list continues by LF_INDEX to earlier records:"
+            & Natural'Image (Members) & " members in"
+            & Natural'Image (Continued + 1) & " records");
+      end;
+   end Long_Field_Lists_Continue;
 
    procedure Retained_Facts_On_Failure
      (Item : in out Landin.Testing.Context)
@@ -1741,6 +1914,9 @@ package body Landin.Tests.Debugging_Suite is
       Landin.Testing.Register
         (Into, "debugging", "implicit return uses closing line",
          Implicit_Return_Uses_Closing_Line'Access);
+      Landin.Testing.Register
+        (Into, "debugging", "a long CodeView field list continues",
+         Long_Field_Lists_Continue'Access);
       Landin.Testing.Register
         (Into, "debugging", "opaque pointees are declarations",
          Opaque_Pointees_Are_Declarations'Access);

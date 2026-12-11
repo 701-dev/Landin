@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: a UDP socket that sent a datagram to a port nothing holds, on 127.0.0.1 and on ::1, then receives the next datagram another socket sends it, as an unconnected socket does on every system, where Windows' receive would fail on the port-unreachable its first datagram met
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0680, 0940, 1030, 1660
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

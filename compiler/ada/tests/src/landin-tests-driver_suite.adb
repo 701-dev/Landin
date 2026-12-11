@@ -10122,6 +10122,14 @@ package body Landin.Tests.Driver_Suite is
             & ".incbin ""secret.txt""" & LF, Relative);
       Scan ("after a quote in a comment",
             "/* "" */ .incbin ""secret.txt""" & LF, Relative);
+      --  V3-08: `/*` behind a line comment's marker opens nothing for
+      --  an assembler that reads the marker, so what a `/* */` holds is
+      --  still scanned for directives.
+      Scan ("between a line comment's `/*` and `*/`",
+            "# /*" & LF & ".incbin ""/external.inc""" & LF & "# */" & LF,
+            "", Output => "/external.inc");
+      Scan ("in a block comment",
+            "/* .incbin ""secret.txt"" */" & LF, Relative);
       Scan ("in another case", "nop" & LF & HT & ".INCBIN ""secret.txt""",
             Relative);
       Scan ("with a NUL in the text",

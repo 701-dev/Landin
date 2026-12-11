@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: numeric/ode's adaptive methods, Bogacki and Shampine's and Dormand and Prince's pairs and Rodas5P, solve the harmonic oscillator forward and back, y' = -2ty² and Kepler's orbit to known solutions within twenty times the tolerance, six hundred for the orbit, their dense output too, at f64 and f32, with the steps and evaluations recorded
+summary: numeric/ode's adaptive methods, Bogacki and Shampine's and Dormand and Prince's pairs and Rodas5P, solve the harmonic oscillator forward and back, y' = -2ty² and Kepler's orbit to known solutions within twenty times the tolerance, six hundred for the orbit, their dense output too, at f64 and f32, with the steps and evaluations recorded; y' = 1 from 0 under a zero absolute tolerance finishes by each method
 program: main.ldn
 root: ../../../../..
 status: 42

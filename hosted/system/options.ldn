@@ -148,8 +148,13 @@ fixed if compiler.os <> windows then
             try posix.family_of(try posix.socket_name(made))
         mut by: posix.internet_endpoint =
             (family: family, octets: through.octets, port: 0, scope: 0)
+        --  An unspecified address of either family is the system's choice
+        --  and another of the socket's other family is refused, as on
+        --  Windows (V5-27, D5763).
         if family == posix.internet6 then
             by.octets = zeroed
+            fail posix.einval when through.family <> net.ipv6
+              and not net.is_unspecified(through)
             if through.family == net.ipv6 then by.scope = try scope_of(through) end if
         else
             fail posix.einval when through.family <> net.ipv4

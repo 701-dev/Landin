@@ -60,6 +60,16 @@ fixed if compiler.os == windows then
     --- `SIO_GET_EXTENSION_FUNCTION_POINTER`.
     public get_extension_function: u32 = 0xC8000006
 
+    --- `SIO_UDP_CONNRESET`: given a BOOL of zero, a UDP socket no longer
+    --- fails its next receive with `WSAECONNRESET` after a datagram it sent
+    --- met an ICMP port-unreachable.
+    public udp_connection_reset: u32 = 0x9800000C
+
+    --- `SIO_UDP_NETRESET`: given a BOOL of zero, a UDP socket no longer
+    --- fails its next receive with `WSAENETRESET` after a datagram it sent
+    --- met an ICMP time-exceeded.
+    public udp_network_reset: u32 = 0x9800000F
+
     --- The GUID that names `ConnectEx`, `WSAID_CONNECTEX`, as the 16 bytes
     --- `socket_control` is given.
     public connect_extension: [16]u8 =
