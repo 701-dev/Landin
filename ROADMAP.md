@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R22.86, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -3924,10 +3924,21 @@ eighteen firmware workloads (Thumb-2 0.6%, RV32 up to 0.4%). It gives up
 the debugger's view of such a local at `speed` where its value is kept
 nowhere else, so a build with `--debug=full` keeps them and every named
 local stays visible there. The rule is stated in `docs/ir.md` and the
-guide that explains optimization, which the row also asks for. Size S.
+guide that explains optimization, which the row also asks for.
+
+Since it moves every firmware image and re-records the boards, it also
+takes `SR-3052` (scheduled by the register sweep of 2026-12-11): D4704's
+narrowing without its mask, D4717's forwarding through an address and
+D4718's free `for` element carrier, which R16.65 left to the hosted
+targets so that no board record moved, hold on Cortex-M, RV32 and Xtensa
+too. Measured by the planning round of 2026-12-10 they take 2.1% to 3.3%
+of the `core/big` fixtures' Cortex-M0 counts and at most 0.14% of a
+firmware workload's, under R16's bar alone, and left to the next item
+that re-records the boards. Size S.
 
 Exit evidence: the Cortex-M counts and the firmware
-and hosted size baselines against the base; a debugging case naming what
+and hosted size baselines against the base, the `core/big` fixtures'
+Cortex-M0 counts among them; a debugging case naming what
 a `speed` build shows of such a local with and without `--debug=full`;
 the boards re-recorded under the
 rig's lock.
@@ -9403,6 +9414,41 @@ phase gate waits for it; it depends on no other item.
 Exit evidence: as R22.81's, for the defects this item takes, each by a
 script test.
 
+### R22.86 — Six small defects of the test lanes' and measurement scripts
+
+Status: planned
+Depends on: none
+
+Scheduled by the register sweep of 2026-12-11, the register at its cap
+of 60: six rows of size S whose cause and remedy are each one script's,
+met by items that routed around them.
+
+- `SR-3492`: `environments/cortex-m/run.py`'s `stop` gives QEMU two
+  seconds after each signal, unscaled by the runner speed the lane
+  measures, and reports an emulator slow to exit as the program's
+  failure.
+- `SR-3341`: `environments/cortex-m/test.py` prints its mocked runner
+  speed into the gate's log and leaves `GITHUB_STEP_SUMMARY` pointing at
+  a temporary file for every later control.
+- `SR-3482`: `scripts/measure.py`'s `size` and `instructions` default
+  `--jobs` to the processor count whatever the memory behind it, and
+  report a compiler the kernel killed at the cap as "did not build".
+- `SR-3483`: `compiler/tests/cross-lanes.json` misses
+  `runtime/system-preferred-locale`, which starts itself by its own name
+  as the four fixtures it lists do.
+- `SR-2736`: `scripts/emit_manifest.py modes` keeps every emitted file
+  until the run ends, 15 GB by most of its requests.
+- `SR-2494`: `scripts/lapack_timing.py` and `scripts/dense_timing.py` pin
+  their runs to a core without checking that nothing else holds it.
+
+Each is fixed as its row's completion asks. None is a change to CI, the
+toolchain or the rig, so the item joins a batch. Placed here so that no
+phase gate waits for it; it depends on no other item. Size S.
+
+Exit evidence: a script test for each of the six, failing at the base
+where the defect can be shown without a host's load, and the named
+fixture passing the RV64 cross lane under QEMU user emulation.
+
 ### R22.90 — The library's first costs
 
 Status: complete
@@ -11597,7 +11643,7 @@ and `core/args` is what a program with a command line reaches for first.
 back is `core/io/fake`'s memory network, the one-way dependency D348
 chose. The maintainer answered the four questions with option 1 each:
 the test doubles stay (Q-910), `core/line` stays (Q-911), and `core/diag`
-stays, SR-3200 holding the coming logging library to it (Q-912). The read
+stays, `SR-3200` holding the coming logging library to it (Q-912). The read
 found the gate's condition that no `core` module imports every other
 held by no check, and one cycle, `core/text` with `core/big/limbs`;
 Q-913's answer adds R24.70 for both. No module leaves `core/*` beyond
@@ -11737,7 +11783,9 @@ waits for its activation.
   makefile was discussed when this roadmap was written and left out of it.
 - **Broader standard library:** library facilities beyond what the prototypes
   needed. The maintainer chose on 2026-11-27 what the next roadmap's library
-  takes first: dates, calendars and time zones over `core/time`; logging;
+  takes first: dates, calendars and time zones over `core/time`; logging,
+  whose log is written over `core/diag`'s `diag.log`, which stays in
+  `core` (Q-912), or whose decision records why the two concepts stay apart;
   base64, hex, UUIDs and URLs with their percent encoding; and
   cryptographic hashes, cryptography and TLS bound from an existing
   library, since Landin writes no cryptography of its own. Serialization
