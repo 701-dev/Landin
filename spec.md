@@ -55531,6 +55531,36 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** D5257's fixtures and measurement, whose combinations put parts at, just inside and just outside each bound at both widths.
 
+### D5820 — `core/complex`'s exact product errors on Cortex-M and RV32 are the float unit's fused instruction at the width, and Dekker's product elsewhere
+
+**The tour said** nothing; D4138 and D5257 left firmware forming each exact product error with `math.fma`, which is the float unit's instruction where the unit has one at the width and otherwise software: at `f64` the 128-bit routine, and at `f32` an exact product in `f64` with Knuth's sum, which links libgcc's soft double into an `f32` program on a target with no double float unit. The planning round of 2026-12-10 measured complex-multiply-f32 on Cortex-M0 at `size/auto` at 23,180 bytes of flash and complex-divide-f32 at 25,332.
+
+**Chosen:** on Cortex-M, the error is `math.fma` where the description's float unit has the fused multiply-add at the item's width, `compiler.feature.fp_dp` at both widths and `compiler.feature.fp` at `f32`, and Dekker's product of Veltkamp's halves, a dozen operations of the width's own, where it has not; RV32 takes Dekker's product at both widths, and x86-64 below `x86-64-v3` keeps it. Xtensa keeps `math.fma`. An exact error is one value however it is formed, so every result keeps its bits. At `size/auto` on Cortex-M0 complex-multiply-f32 fell from 23,180 bytes to 14,712 and complex-divide-f32 from 25,332 to 16,864; complex-multiply-f64 at `none/off` from 43,900 to 32,444, now within 32 KiB; complex-divide-f64 from 34,884 to 29,756 at `size/auto`, within it at every profile but `none/off`, 49,316 to 37,940; and on RV32 both `f32` fixtures and `runtime/library-shared-complex` fit the lanes' 32 KiB at `none/off`, 9 to 11 kilobytes smaller at every profile, while complex-multiply-f64 at `none/off` is still past esp32c3's, by 892 bytes, and keeps a limit there. No other Cortex-M or RV32 image grew.
+
+**The alternatives:** `math.fma` at every width, the soft double it links; the choice by architecture alone, under which a program that links `math.fma` for itself, such as `runtime/filter-butterworth` on a single-precision unit, carries both; and Dekker's product on Xtensa too, which took `runtime/library-shared-complex` there 3,652 bytes lower but grew each program that links `math.fma` for itself, the filters, Schur's form and `pow` among them, by 216 to 568 bytes, on images far from their limits.
+
+**Pinned by** `runtime/complex-multiply-f32`, `runtime/complex-multiply-f64`, `runtime/complex-divide-f32` and `runtime/complex-divide-f64` on every Cortex-M, RV32 and Xtensa place, whose bounds against MPC stay 1 and 4 units, and the limits `compiler/tests/cortex-m/corpus.json` no longer holds for them.
+
+### D5821 — `core/complex`'s `exp` computes e^x once for both parts below `exp_times`' edge on the 64-bit architectures
+
+**The tour said** nothing; D2636's `exp` took each part as `exp_times(x, cos y, 0)` and `exp_times(x, sin y, 0)`, each computing e^x, which the library's measurement put at 4.80 and 4.69 times openlibm's `cexp` and 2.78 and 5.09 times `cexpf` (the library's runs of 2026-12-09).
+
+**Chosen:** on x86-64, arm64 and RV64, where |x| is below `exp_times`' edge, 708 at `f64` and 87 at `f32`, where e^x is normal, `exp` computes e^x once and scales each factor as `exp_times` does there: scaled to [1, 2) by its exponent, multiplied once and scaled back, a zero, infinite or NaN factor being its own product. Beyond the edge each part keeps `exp_times`. Firmware keeps two calls of `exp_times`, since the second path only grew its images, by 408 to 992 bytes. Every result keeps its bits: an FNV hash of 400,000 results at each width over every region of `exp_times`, of 20,000 powers and of 6,000 polynomials' roots was the same before and after at `x86-64-v3` and `x86-64-v1`. On a rented CCX33's EPYC Milan core `complex-exp-f64` took 0.95 of its time at `x86-64-v3` and 0.91 at `x86-64-v1`, and `complex-exp-f32` 0.97 at both; on the arm64 workstation's Cortex-X925, 0.73 and 0.69.
+
+**The alternatives:** one reduction for the sine and cosine together, which needs a public `math.sin_cos`, a new form; and `pow`'s exponential, `pow_pairs`, taking the same pair, left as it is, since the review of 2026-12-10 changes that routine.
+
+**Pinned by** `runtime/complex-exp-f64`, `runtime/complex-exp-f32` and `runtime/measure-library-numbers`, whose results are unchanged.
+
+### D5822 — `polynomial.roots` iterates on pairs of floats on the 64-bit architectures, and a NaN estimate never converges
+
+**The tour said** nothing; D3683's iteration kept p, p′ and each sum as `complex.number` records, so every Horner step stored its value to a temporary and copied it back, and its sum called a complex quotient n² times a sweep; the library's measurement put `polynomial-roots-f64` at 5.41 and 6.61 times GSL's companion-matrix solver. The defect review of 2026-12-10 found that `roots` reports `converged` true with NaN roots (V4-23 of `roadmap/inputs/review-2026-12-10.md`): a NaN change failed the test `change > epsilon·|z|`, which is what marked an estimate unsettled, and a linear polynomial's NaN root was converged by definition.
+
+**Chosen:** on x86-64, arm64 and RV64 the iteration's values are pairs of floats, each Horner step, sum and Smith's quotient written out in the order the record routines formed them, so every root and every count of evaluations keeps its bits; the quotients of the sum have the dividend 1, and Smith's terms with it are written as their values. Firmware keeps the record routines, whose calls take less flash than the arithmetic written out, which grew its images by up to 2 kilobytes. On every target an estimate is settled only where its change is at most epsilon·|z|, so a NaN change never settles it, and a linear polynomial's root converges only when it is not NaN; that costs 32 bytes of Cortex-M0 flash at `size` and 56 at `none/off`. `polynomial-roots-f64` took 0.49 of its time at `x86-64-v3`, 0.51 at `x86-64-v1` and 0.39 on the Cortex-X925, 2.67, 2.73 and 2.55 times GSL's.
+
+**The alternatives:** one division by |gap|² in place of Smith's quotient in the sum, which the planning round measured at 12% fewer instructions again but which moves the last bits and loses Smith's guard against overflow; the iteration on pairs on firmware too; and the iteration in a routine of its own shared by both forms, which cost Cortex-M0 120 bytes of calling it.
+
+**Pinned by** `runtime/polynomial-roots`, whose evaluations are unchanged and which now checks that a NaN coefficient's roots at both widths, and a linear one's, are reported unconverged, and `runtime/measure-library-numbers`.
+
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
 **The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).

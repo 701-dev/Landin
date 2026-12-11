@@ -2312,18 +2312,12 @@
       "reason": "At every profile the image holding cos at f64 and f32 with the hyperbolic functions, exponentials and trigonometric argument reduction it calls, and libgcc's soft float, is past the 32 KiB profile: 65,424 bytes of flash at size/auto, over by 32,656. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/complex-divide-f32": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38796 of this lane's 32 KiB, over by 6028."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/complex-divide-f64": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding divide's f64 routine with the software fma it calls, and libgcc's soft float, is past the 32 KiB profile: 35,740 bytes of flash at size/auto, over by 2,972. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At none/off the image holding divide's f64 routine with the software multiplication and division it calls, and libgcc's soft float, is 37,940 bytes of flash, over the 32 KiB profile by 5,172: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
     },
     "runtime/complex-exp-f32": {
       "mode": "execute",
@@ -2354,8 +2348,12 @@
     },
     "runtime/complex-multiply-f64": {
       "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "At none/off the image holding multiply's f64 routine with the software fma it calls is 44,080 bytes of flash, over the 32 KiB profile by 11,312: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit and execute the whole fixture, its results checked; this image limit is not runtime evidence."
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 33660 of this lane's 32 KiB, over by 892."
+        }
+      }
     },
     "runtime/complex-polar": {
       "mode": "execute",
@@ -4714,13 +4712,7 @@
       "mode": "execute"
     },
     "runtime/library-shared-complex": {
-      "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "limit",
-          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38036 of this lane's 32 KiB, over by 5268."
-        }
-      }
+      "mode": "execute"
     },
     "runtime/library-shared-dense": {
       "mode": "execute",

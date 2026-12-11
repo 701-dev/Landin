@@ -10785,7 +10785,7 @@ refuses it with L0201 (ab54015f9).
 
 ### R22.103 — `numeric/polynomial`'s roots and `numeric/complex`'s exponential and firmware products
 
-Status: planned
+Status: complete
 Depends on: R22.80
 
 Three costs of the numbers part, each measured apart on main `b097f4094`
@@ -10835,6 +10835,50 @@ oracles; the complex fixtures' Cortex-M0 and RV32 images against the
 start, the limits that go removed from `compiler/tests/cortex-m/corpus.json`;
 every other firmware image within its limit and no larger; no other
 workload over its own.
+
+Done: on x86-64, arm64 and RV64 `polynomial.roots` iterates on pairs of
+floats and `complex.exp` computes e^x once below `exp_times`' edge;
+Cortex-M and RV32 form `complex.multiply`'s and `divide`'s exact product
+errors by Dekker's product where the float unit lacks the fused
+instruction at the width (D5820-D5822). Every result keeps its bits: the
+fixtures' evaluations are unchanged, and a hash of 400,000 exponentials
+at each width, 20,000 powers and 6,000 polynomials' roots was the same
+at the start and the end at both x86-64 levels. The rewritten iteration
+answers the defect review's V4-23: a NaN estimate, or a linear
+polynomial's NaN root, no longer reports `converged`, which
+`runtime/polynomial-roots` now checks.
+
+Timed on a rented CCX33's EPYC Milan core at `x86-64-v3` and `x86-64-v1`
+and on the arm64 workstation's Cortex-X925, start against end, the runs
+under `library-runs/2026-12-11-roots-*`, each operation's results
+agreeing with its reference. The arm64 runs' absolute times were taken
+beside a neighbour's timing run on the same core, three lock files then
+being in use, so their start-to-end ratios are the evidence and the
+batch's one whole-library run on the merged tree replaces their absolute
+times. Multiples of the reference, start to end:
+`polynomial-roots-f64` 5.37, 5.27, 6.50 to 2.67, 2.73, 2.55 times GSL's;
+`complex-exp-f64` 4.81, 5.22, 4.48 to 4.58, 4.84, 3.28 and
+`complex-exp-f32` 2.62, 2.74, 4.95 to 2.55, 2.72, 3.45 times openlibm's.
+On x86-64 the exponential gains 3 to 9% of its time, not the quarter its
+instructions promised: its two parts' sine, cosine and exponential
+remain. The median end over start of the numbers, linear algebra and
+methods parts' 65 operations is 0.997, 0.991 and 0.998, none above 1.05
+but `big-decimal` in one pair, whose reference moved as much.
+
+On firmware the record form of the iteration and the two calls of
+`exp_times` stay, each fewer bytes there, and Xtensa keeps `math.fma`,
+whose programs that link it for themselves grew by Dekker's product. At
+`size/auto` on Cortex-M0 complex-multiply-f32 fell from 23,180 bytes to
+14,712 and complex-divide-f32 from 25,332 to 16,864; recorded limits
+went from `compiler/tests/cortex-m/corpus.json`: complex-multiply-f64's
+on Cortex-M0 and sifive-e, its image still 892 bytes past esp32c3's at
+`none/off`, where a lane limit stays, and the `f32` fixtures' and
+`runtime/library-shared-complex`'s on the RV32 lanes; complex-divide-f64
+is over 32 KiB only at `none/off`. No other Cortex-M, RV32 or Xtensa image grew but those
+reaching `roots`, by the 32 bytes at `size` and 56 at `none/off` of the
+NaN test, and `runtime/polynomial-roots`, by its new checks.
+`exp_times` and `pow_pairs` are left as they were for the review's fixes
+to them (`SR-2756` records the firmware part taken).
 
 ### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
 
