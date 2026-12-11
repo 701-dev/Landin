@@ -3671,9 +3671,19 @@ none of RV64's 612 instruction counts rose against the base; at
 `speed/auto` fasta's fell 37.2% at `rv64gc` and 40.8% at `rv64gc_zba`,
 reverse-complement's 14.4% and 15.3%, spectral-norm's 16.0% and 20.0%,
 `library-linalg`'s 13.4% and 17.0%, and `library-data`'s,
-`library-methods`'s and pidigits' 10% to 14.5%. The baselines are left to
-the batch, which records them from its gate. `backend/RISC-V slice
-elements and choices are formed in registers` pins both.
+`library-methods`'s and pidigits' 10% to 14.5%. No section of any of
+RV64's 612 or RV32's 324 measured images grew: RV64's `.text` falls 2.6%
+to 5.4% at `speed/auto`, RV32's by up to 10.2%. The baselines are left to
+the batch, which records them from its gate. `runtime/big-integer-gcd` on
+sifive-e and `runtime/core-text-builder` on esp32c3 now fit those lanes'
+32 KiB at `none/off` and execute there, so their lane limits are gone
+from `compiler/tests/cortex-m/corpus.json`. `backend/RISC-V slice
+elements and choices are formed in registers` pins both decisions.
+`scripts/scaling.sh` passed on a rented server for the head and for the
+base, each measuring `lent fields at speed` again at 16,000 declarations.
+x18 left free where an address is formed moved one unmeasured routine's
+placement the wrong way, `runtime/library-map-reserve-after-removal`'s
+`main` at RV32 `size/auto`, which SR-2543 now records for RISC-V.
 
 ### R16.80 — Cortex-M reaches an element through a register offset
 
