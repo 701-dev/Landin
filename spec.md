@@ -28417,6 +28417,56 @@ as they stood.
 name every tracked file that mentions one of them, the scripts tests a lane
 runs included, and why no lane the key lets skip reads it.
 
+### D5980 — The decision register's prose leaves an explanatory edit's key
+
+**The tour said** nothing. D586, D1373 and D1648 left documents no lane
+reads out of the key an explanatory edit is compared by, and `spec.md`
+stayed in it whole, since lanes read its grammar and the test program
+reads D255's table. So a commit that only recorded a maintainer's answer
+in a decision's sentence changed a path the key counts: on 2026-12-08 the
+push recording one in D5254, declared `Gate: explanatory`, ran 72 jobs
+for 59 minutes (run 48169001450), the same as a compiler change.
+
+**Chosen:** of `spec.md`, past its heading `THE DECISIONS THIS DOCUMENT
+TOOK`, each run of prose lines, the blank lines between them included,
+counts in the key as one run and not by its words; every heading, table
+row, indented line and fenced block counts by its bytes, as does
+everything before the register. Of `citations.txt`, which `check.py`
+copies from the two documents, an unheld decision's text, the sixth field
+that `refine explain --full` prints, is left out the same way, and every
+other field and row counts. A decision a lane reads by number counts whole
+in both, `scripts/gate_inputs.py`'s `HELD`: D255, whose table the targets
+suite reads, and D275 and D280, which the test program and
+`scripts/outside_user.py` ask `refine explain` for. So a declared edit that
+records an answer or rewords a decision reuses the pass; adding a
+decision, retitling one, or changing a table, a code block or the grammar
+does not. A file not in the expected shape counts whole. The key cannot
+tell a reworded decision from a changed one: the declaration does, as for
+every explanatory edit, and a change to what a decision decides is not
+one. Everything else in D586, D1373 and D1648 stands, and a candidate's
+own key, which identical-tree reuse compares, still counts every byte.
+
+**The reason:** a decision's prose explains and records; the lanes read
+the grammar, the tables and three decisions by number, and `check.py`,
+which reads the rest, runs on every event, reused or not. Replayed over
+`main`'s history since 2026-11-20, 29 of the 354 commits that changed
+`spec.md` keep their parent's key under this rule and none loses it, each
+one an answer recorded or a decision reworded; three gate runs since
+2026-11-25 that ran every lane, 48169001450, `main`'s 48179852212 and
+batch 11's 46600112477, 58, 93 and 65 minutes, would have reused a pass,
+and no failed run would have.
+
+**The alternatives:** leaving the whole register out of the key, which
+would let a new decision's heading and D255's table pass unrun; listing
+the decisions an edit may touch by number; and keeping `spec.md` whole.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s
+`test_the_decision_registers_prose_does_not_count`,
+`test_what_a_lane_reads_of_the_register_counts`,
+`test_a_register_not_in_its_shape_counts_whole` and its `DecisionReaders`
+cases, which name every file a lane may run that opens `spec.md` and hold
+every decision a lane names by number to `HELD`.
+
 ### D1375 — Generated code is measured against committed baselines, size exactly in both directions
 
 **The tour said** nothing of measuring what `refine` emits; D791's build
