@@ -9460,7 +9460,7 @@ run's limit, and narrows SR-2336's activation to what that row is about.
 
 ### R22.86 — Six small defects of the test lanes' and measurement scripts
 
-Status: planned
+Status: active
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11, the register at its cap
