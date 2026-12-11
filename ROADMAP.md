@@ -3567,7 +3567,7 @@ SR-3482, SR-3483.
 
 ### R16.77 — Soft float's subtraction, multiplication and 64-bit conversions in the firmware runtime
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Firmware without a float unit links libgcc's soft float, whose
