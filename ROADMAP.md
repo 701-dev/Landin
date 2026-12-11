@@ -4006,6 +4006,41 @@ rented CCX33 against the base, and regex-redux's; the x86-64 size
 baselines re-recorded with the growth stated; no other combination over
 its own.
 
+### R16.91 — A routine weighed on its body after simplification
+
+Status: planned
+Depends on: R16.10
+
+Takes `SR-3301`'s weighing. At `speed` the inliner weighs a routine again
+in each round on its current body (`Landin.IR.Inlining`, D4540), before
+simplification has removed a generic's branch for the width it is not
+instantiated at or folded a bit read's pointer chain into one move (D5141),
+so whether a call is copied depends on the round that reaches it. Measured
+on main `97816f0de` at `x86-64-v3` and `-v1` in `measure-library-numbers`:
+`numeric/complex`'s `outside` weighs 40 where its compiled body is 16
+instructions, `all_ordinary`, which calls it four times, is copied into
+`multiply` at 59, and `multiply`, kept at 48 in `multiply_f64` for its
+array-element argument, is weighed past the bound of 64 in `run`, the
+round after `multiply_f64` was copied there; `complex-multiply-f64` retires
+163 instructions a product at `-v3` and 275 at `-v1`, against C's 20.
+R22.100 copied `multiply` there by a sound rule for reading such an
+argument in place, and its `all_ordinary` was then refused at 65. Keeping
+a routine that was within the bound as written eligible in later rounds
+took `-v3`'s product from 178.8 to 154.8 instructions, 13.4% fewer, but
+made its divide and both operations at `-v1` larger, since the dead
+branches still counted against the caller's budget (branch
+`r22-100-complex-inline-wip`, not merged). The item weighs each callee on its body after simplification, or
+orders the rounds so a callee's own copies are made before its callers
+copy it, and states which it took and why. `SR-3301`'s array-element
+carrier waits for it. Taken after R16.78, which changes the simplification
+after inlining. Size M.
+
+Exit evidence: the build report weighing `outside`, `all_ordinary` and
+`multiply` alike in every round; `measure-library-numbers`' complex
+operations and every library workload's instructions on x86-64 and arm64
+against the base; `scaling.sh` and the size baselines with any growth
+stated; no other combination over its own.
+
 ### The continuous items
 
 Numbered on from R16.20, each is added when it is taken up, or planned when
