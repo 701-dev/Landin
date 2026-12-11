@@ -1,0 +1,43 @@
+--  D5920: a guard on a length stored in a slot proves the range check of
+--  the same length read again on the guard's false edge, as `mem.get`
+--  guards `store.prefix[index]`.  Each read here sits at the edge the
+--  guard allows: the last element is read, and the index one past it
+--  fails the guard rather than reaching the check.  Returns 42 when
+--  every result agrees, else the number of the first that does not.
+
+holder: type = struct
+    items: []u8
+end holder
+
+missing: atom
+
+--  The element at index, or `missing` when the guard fails.
+get: (h: holder, index: usize) -> (value: u8) ! missing =
+    count: usize = lenof h.items
+    fail missing when index >= count
+    value = h.items[index]
+end get
+
+mut bytes: [4]u8 = [1, 2, 3, 4]
+
+public main: () -> (code: i32) =
+    code = 42
+    h: holder = (items: bytes[0..<4])
+    if (get(h, 3) else 0) <> 4 then
+        code = 1
+        return
+    end if
+    if (get(h, 4) else 9) <> 9 then
+        code = 2
+        return
+    end if
+    if (get(h, 0) else 9) <> 1 then
+        code = 3
+        return
+    end if
+    empty: holder = (items: bytes[0..<0])
+    if (get(empty, 0) else 9) <> 9 then
+        code = 4
+        return
+    end if
+end main

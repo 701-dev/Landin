@@ -2460,6 +2460,12 @@ package body Landin.Backend.X86_64 is
 
          --  Each failed check's trap, laid out after the body.
          Traps : Trap_Vectors.Vector;
+         --  D6061: the rare paths a body optimized for speed branches out
+         --  to and back from, laid out after it ahead of the traps, so the
+         --  common path falls straight through.  A line ending in a colon
+         --  is a label, one starting with a tab is written as it is, and
+         --  any other is an instruction.
+         Rare_Paths : Operand_Vectors.Vector;
          --  D467: the largest area the body reserves or pushes below its
          --  frame, and whether a failed check calls out on this stack.
          Deepest_Area : Landin.Targets.Byte_Count := 0;
@@ -3919,7 +3925,19 @@ package body Landin.Backend.X86_64 is
          end Emit_Epilogue;
 
          procedure Emit_Epilogue_Body is
+            --  D5702: a return to code refine did not write clears the
+            --  upper halves before the teardown, not between its last pop
+            --  and `ret`: Windows' unwinder reads an epilogue only as the
+            --  stack pointer's restore, the pops and the return, with
+            --  nothing between them, and takes an instruction there for
+            --  the body, whose frame register the pop has given back.
+            Clears : constant Boolean :=
+              Upper_Written and then Returns_To_Foreign;
          begin
+            if Clears then
+               Emit ("vzeroupper");
+               Upper_Written := False;
+            end if;
             for Register in Allocation.Saved_Register loop
                if Allocation_Plan.Used (Register) then
                   Emit ("movq " & Cell (Save_Offset
@@ -3957,6 +3975,9 @@ package body Landin.Backend.X86_64 is
                Emit (".cfi_restore %rbp");
             end if;
             Emit ("ret");
+            if Clears then
+               Upper_Written := True;
+            end if;
          end Emit_Epilogue_Body;
 
          --  D232: a selected handler receives the failed check's kind and
@@ -4064,15 +4085,24 @@ package body Landin.Backend.X86_64 is
          --  a loop's head to thirty-two bytes when nothing falls through
          --  into it, since then no padding is executed: a word counter's
          --  loop starting sixteen bytes into a line ran a fifth slower
-         --  than at thirty-two.  A head that is fallen into is aligned as
-         --  GCC's -O2 does, to sixteen bytes when that pads ten or fewer,
-         --  else to eight, because its padding runs on every entry.
+         --  than at thirty-two.  A head that is fallen into from before
+         --  its loop is aligned as GCC's -O2 does, to sixteen bytes when
+         --  that pads ten or fewer, else to eight, because its padding runs
+         --  on every entry.  A head fallen into from within its loop, as a
+         --  loop's test after its step is, is not padded where it is
+         --  fallen into, since that padding would run on every iteration
+         --  (D6060): Loop_Heads holds 2 for it.
          procedure Find_Loop_Heads is
-            Heads : Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
+            Heads, Within :
+              Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
          begin
-            Landin.Backend.Placement.Find_Loop_Heads (Of_Unit, Item, Heads);
+            Landin.Backend.Placement.Find_Loop_Heads
+              (Of_Unit, Item, Heads, Within);
             for Index in Heads'Range loop
-               Loop_Heads (Index) := (if Heads (Index) then 1 else 0);
+               Loop_Heads (Index) :=
+                 (if not Heads (Index) then 0
+                  elsif Within (Index) then 2
+                  else 1);
             end loop;
          end Find_Loop_Heads;
 
@@ -6373,17 +6403,54 @@ package body Landin.Backend.X86_64 is
                               Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
                               Emit (Convert & " " & Converts & ", %xmm0");
-                              Emit ("jmp " & Converted);
-                              Put (High_Unsigned & ":");
-                              if Held_In /= "" then
-                                 Emit ("movq " & Held_In & ", %rax");
+                              if Options.Optimize =
+                                Landin.Optimization.Speed
+                              then
+                                 --  D6061: the upper half is rare, so at
+                                 --  speed it is laid out after the body
+                                 --  and the common half falls through.
+                                 --  Size keeps it here, where both its
+                                 --  branches stay short.
+                                 declare
+                                    procedure Later (Line : String);
+                                    procedure Later (Line : String) is
+                                    begin
+                                       Rare_Paths.Append
+                                         (Unbounded.To_Unbounded_String
+                                            (Line));
+                                    end Later;
+                                 begin
+                                    Later (High_Unsigned & ":");
+                                    if Debug /= null
+                                      and then Value_Line_Of (Item, Value)
+                                        /= ""
+                                    then
+                                       Later (Value_Line_Of (Item, Value));
+                                    end if;
+                                    if Held_In /= "" then
+                                       Later ("movq " & Held_In & ", %rax");
+                                    end if;
+                                    Later ("movq %rax, %rdx");
+                                    Later ("shrq $1, %rax");
+                                    Later ("andq $1, %rdx");
+                                    Later ("orq %rdx, %rax");
+                                    Later (Convert & " %rax, %xmm0");
+                                    Later (Add & " %xmm0, %xmm0");
+                                    Later ("jmp " & Converted);
+                                 end;
+                              else
+                                 Emit ("jmp " & Converted);
+                                 Put (High_Unsigned & ":");
+                                 if Held_In /= "" then
+                                    Emit ("movq " & Held_In & ", %rax");
+                                 end if;
+                                 Emit ("movq %rax, %rdx");
+                                 Emit ("shrq $1, %rax");
+                                 Emit ("andq $1, %rdx");
+                                 Emit ("orq %rdx, %rax");
+                                 Emit (Convert & " %rax, %xmm0");
+                                 Emit (Add & " %xmm0, %xmm0");
                               end if;
-                              Emit ("movq %rax, %rdx");
-                              Emit ("shrq $1, %rax");
-                              Emit ("andq $1, %rdx");
-                              Emit ("orq %rdx, %rax");
-                              Emit (Convert & " %rax, %xmm0");
-                              Emit (Add & " %xmm0, %xmm0");
                               Put (Converted & ":");
                            else
                               Emit (Convert & " " & Converts & ", %xmm0");
@@ -10522,9 +10589,11 @@ package body Landin.Backend.X86_64 is
                Keeps_Rax : Boolean := False;
             begin
                Current_Block := Block;
-               if Loop_Heads'Length > 0 and then Loop_Heads (Index) = 1 then
+               if Loop_Heads'Length > 0 and then Loop_Heads (Index) /= 0 then
                   if Transferred then
                      Emit (".p2align 5");
+                  elsif Loop_Heads (Index) = 2 then
+                     null;
                   else
                      Emit (".p2align 4,,10");
                      Emit (".p2align 3");
@@ -10568,15 +10637,33 @@ package body Landin.Backend.X86_64 is
 
          if Exit_Count > 1 then
             Put (Shared_Epilogue & ":");
-            --  The traps after this teardown run in the body's frame.
-            if CFI and then not Traps.Is_Empty then
+            --  The rare paths and traps after this teardown run in the
+            --  body's frame.
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_remember_state");
             end if;
             Emit_Epilogue_Body;
-            if CFI and then not Traps.Is_Empty then
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_restore_state");
             end if;
          end if;
+         for Line of Rare_Paths loop
+            declare
+               Text : constant String := Unbounded.To_String (Line);
+            begin
+               if Text (Text'Last) = ':'
+                 or else Text (Text'First) = Character'Val (9)
+               then
+                  Put (Text);
+               else
+                  Emit (Text);
+               end if;
+            end;
+         end loop;
          Emit_Traps;
          --  D471: a frame or an area that does not fit traps at the
          --  routine's own site.  Nothing below the frame record has been

@@ -147,7 +147,7 @@ face is the site quietly not being itself, which no word count can see,
 and the gate's coverage check is what keeps a character out of it.
 
 The family used to live in a private repository, `landin-fonts`, that a
-developer checked out beside this one and a builds.sr.ht task cloned with
+developer checked out beside this one and a hosted build task cloned with
 a deploy key. That repository is retired: it was a second copy for every
 host to keep in step with the storage the publish fetched from, and the
 storage, pinned here, is the one source (D1336).

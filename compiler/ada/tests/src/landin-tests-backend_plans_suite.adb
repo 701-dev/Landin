@@ -2,6 +2,7 @@ with Ada.Assertions;
 with Ada.Strings.Unbounded;
 
 with Landin.Backend;
+with Landin.Backend.AAPCS64_ABI;
 with Landin.Backend.C_ABI;
 with Landin.Backend.RiscV_Instructions;
 with Landin.Backend.RiscV_ABI;
@@ -767,6 +768,76 @@ package body Landin.Tests.Backend_Plans_Suite is
       end;
    end Windows_X64_Positions;
 
+   --  D5700: Microsoft's arm64 variadic call lays its arguments out as one
+   --  stack whose first 64 bytes are x0 to x7, so a two-eightbyte
+   --  composite that reaches x7 is split between x7 and the stack, as
+   --  cl.exe splits it; a fixed call, and the standard AAPCS64's variadic
+   --  one, put it wholly on the stack.
+   procedure Windows_Arm64_Split (Item : in out Landin.Testing.Context);
+
+   procedure Windows_Arm64_Split (Item : in out Landin.Testing.Context) is
+      package ABI renames Landin.Backend.AAPCS64_ABI;
+      Unit : IR.Unit;
+      Site : Landin.Provenance.Origin;
+      Pair, Twelve : IR.Nominal_Type_Id;
+      type Nominals is array (Positive range <>) of IR.Nominal_Type_Id;
+      function Scalar (Kind : Landin.Types.Type_Kind)
+        return IR.Signature_Part is (Kind => Kind, others => <>);
+      function Parts (Nominal : IR.Nominal_Type_Id)
+        return IR.Signature_Part_Array
+      is ([1 .. 7 => Scalar (Landin.Types.I64),
+           8 => (Kind => Landin.Types.Aggregate, Nominal => Nominal,
+                 others => <>),
+           9 => Scalar (Landin.Types.I32)]);
+   begin
+      Prepare (Item, Unit, Site);
+      Pair := IR.Add_Nominal_Type (Unit, 1);
+      IR.Set_Nominal_Shape
+        (Unit, Pair, [1 .. 2 => (Element => Landin.Types.I64, others => <>)],
+         Landin.Layouts.C);
+      Twelve := IR.Add_Nominal_Type (Unit, 2);
+      IR.Set_Nominal_Shape
+        (Unit, Twelve,
+         [(Element => Landin.Types.I64, others => <>),
+          (Element => Landin.Types.I32, others => <>)],
+         Landin.Layouts.C);
+      for Nominal of Nominals'[Pair, Twelve] loop
+         declare
+            Variadic : constant ABI.Plan := ABI.Assign
+              (Unit, Parts (Nominal), Scalar (Landin.Types.I32),
+               Targets.Windows_Arm64, Fixed_Count => 8,
+               Variadic_Callee => True);
+            Fixed : constant ABI.Plan := ABI.Assign
+              (Unit, Parts (Nominal), Scalar (Landin.Types.I32),
+               Targets.Windows_Arm64);
+            Standard : constant ABI.Plan := ABI.Assign
+              (Unit, Parts (Nominal), Scalar (Landin.Types.I32),
+               Targets.Linux_Arm64, Fixed_Count => 8,
+               Variadic_Callee => True);
+         begin
+            Landin.Testing.Check
+              (Item, Variadic.Arguments (8).Split
+               and then Variadic.Arguments (8).Registers (1) = 8
+               and then Variadic.Arguments (8).Stack_At = 0
+               and then Variadic.Arguments (9).On_Stack
+               and then Variadic.Arguments (9).Stack_At = 8
+               and then Variadic.GP_Used = 8
+               and then Variadic.Stack_Bytes = 16,
+               "a composite reaching x7 in a Windows variadic call is split");
+            Landin.Testing.Check
+              (Item, not Fixed.Arguments (8).Split
+               and then Fixed.Arguments (8).On_Stack
+               and then Fixed.Arguments (8).Registers (1) = 0
+               and then Fixed.Arguments (8).Stack_At = 0
+               and then Fixed.Arguments (9).Stack_At = 16
+               and then not Standard.Arguments (8).Split
+               and then Standard.Arguments (8).On_Stack
+               and then Standard.Arguments (8).Stack_At = 0,
+               "a fixed call and the standard variadic one do not split");
+         end;
+      end loop;
+   end Windows_Arm64_Split;
+
    procedure Native_Argument_Counts_Stay_Encodable
      (Item : in out Landin.Testing.Context);
 
@@ -1524,6 +1595,9 @@ package body Landin.Tests.Backend_Plans_Suite is
       Landin.Testing.Register
         (Into, "backend plans", "Windows x64 positions",
          Windows_X64_Positions'Access);
+      Landin.Testing.Register
+        (Into, "backend plans", "a Windows arm64 variadic composite splits",
+         Windows_Arm64_Split'Access);
       Landin.Testing.Register
         (Into, "backend plans", "stack limits keep defects",
          Stack_Limits_Keep_Defects'Access);

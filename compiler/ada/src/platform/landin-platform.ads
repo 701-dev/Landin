@@ -411,7 +411,9 @@ package Landin.Platform is
 
    --  Run as Run does, stopped after Seconds rather than the runner's own
    --  limit and reported as Timed_Out (D1387): how `refine` asks a
-   --  command it would dispatch to describe itself.
+   --  command it would dispatch to describe itself.  The caller's
+   --  LANDIN_REFINE is not passed on, since a description does not
+   --  depend on who asked (D1486).
    procedure Run_Within
      (Host      : Tool_Runner;
       Program   : String;
@@ -568,12 +570,16 @@ package Landin.Platform is
      (Host : Debugger_Session; Name : String) return String is abstract;
 
    --  Wait up to Limit, or without end when Limit is negative, until the
-   --  editor or a stream has bytes or has ended.
+   --  editor, when Watch_Editor, or a stream has bytes or has ended.
+   --  Without Watch_Editor the editor is never ready: a wait for the
+   --  debugger's answer is not ended by what the editor sends meanwhile
+   --  (V3-02).
    procedure Wait
      (Host   : in out Debugger_Session;
       Client : in out Channel'Class;
       Limit  : Duration;
-      Ready  : out Ready_Streams) is abstract;
+      Ready  : out Ready_Streams;
+      Watch_Editor : Boolean := True) is abstract;
 
    --  Up to Into'Length bytes of From, waiting for one; Last is
    --  Into'First - 1 exactly when the stream has ended.

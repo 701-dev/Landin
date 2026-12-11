@@ -1,0 +1,49 @@
+--  A UDP socket that is not connected is told nothing of an ICMP error a
+--  datagram it sent met.  The socket sends to a port whose socket was
+--  just closed, which on the loopback answers with a port-unreachable at
+--  once, and then receives the datagram a third socket sends it.  Windows
+--  reports such an error by failing the socket's next receive, which the
+--  hosted providers turn off for every datagram socket they open (V5-06);
+--  elsewhere the system never reports it.  The program's status says
+--  which family failed: 2 for IPv4, 3 for IPv6.
+import core/cmp
+import core/io
+import core/net
+import core/time
+import hosted/blocking
+
+--- A datagram did not come back as it was sent.
+wrong: atom
+
+after_unreachable: (host: blocking.host, family: net.address_family)
+                   -> none ! ... =
+    gone: io.file = try net.open_datagram(host, net.loopback(family, 0))
+    nowhere: net.address = try net.local_address(host, gone)
+    try net.close(host, gone)
+    socket: io.file = try net.open_datagram(host, net.loopback(family, 0))
+    defer net.close(host, socket) else none
+    try net.set_timeouts(host, socket, time.seconds(5), time.seconds(5))
+    at: net.address = try net.local_address(host, socket)
+    other: io.file = try net.open_datagram(host, net.loopback(family, 0))
+    defer net.close(host, other) else none
+    try net.send_to(host, socket, "lost", nowhere)
+    try net.send_to(host, other, "after", at)
+    mut buffer: [16]u8 = zeroed
+    got: net.datagram = try net.receive_from(host, socket, buffer[0..<16])
+    fail wrong when cmp.compare(buffer[0..<got.count], "after") <> cmp.equal
+end after_unreachable
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 2
+    after_unreachable(host, net.ipv4) else (problem)
+        _ = problem
+        return
+    end
+    code = 3
+    after_unreachable(host, net.ipv6) else (problem)
+        _ = problem
+        return
+    end
+    code = 42
+end main

@@ -8,7 +8,10 @@
 --  joined it; and a name server that never answers, `timed_out` at once.
 --  Over a network whose calls take turns: a name server in one fibre that
 --  answers one name, says another does not exist and cuts a third's
---  answer short, which the client in the other fibre asks again over TCP.
+--  answer short, which the client in the other fibre asks again over TCP;
+--  for a fourth it sends nine answers to another question before the
+--  right one, and the client, which passes over eight, gives up on it
+--  as unanswered (D5761).
 import core/cmp
 import core/fibre
 import core/fibre/stacks
@@ -145,8 +148,8 @@ party: type = struct
 end party
 
 --  What the client found, for main to read.
-mut answers: [4]usize = zeroed
-mut outcome: [4]u8 = zeroed
+mut answers: [5]usize = zeroed
+mut outcome: [5]u8 = zeroed
 
 --  An answer to `query` of `length` bytes: its header and question, and
 --  for `kind` one record, `rdata`, after it; `code` is the response code,
@@ -224,6 +227,20 @@ serve: (inout state: party) -> none ! failures =
         kind: u8 = query[got.count - 3]
         mut message: [400]u8 = zeroed
         if label == u8('q') then continue end if
+        --  Nine answers to another question come before the right one,
+        --  one more than a question passes over (V5-12).
+        if label == u8('s') then
+            mut stray: [300]u8 = zeroed
+            for index in usize(0)..<got.count do
+                stray[index] = query[index]
+            end for
+            stray[1] = stray[1] ^ 0x55
+            for index in usize(0)..<9 do
+                _ = index
+                try net.send_to(host, state.datagrams, stray[0..<got.count],
+                                got.sender)
+            end for
+        end if
         code: u8 = if label == u8('g') then 3 else 0 end if
         cut: bool = label == u8('b')
         rdata: []u8 = if cut then "" else rdata_of(label, kind) end if
@@ -264,7 +281,9 @@ call: (inout state: party) -> none ! failures =
     asked(state, 0, "one.test")
     asked(state, 1, "gone.test")
     asked(state, 2, "big.test")
-    asked(state, 3, "quiet.test")
+    --  Before the silent name, after which the server stops serving.
+    asked(state, 3, "stray.test")
+    asked(state, 4, "quiet.test")
 end call
 
 mut backing: [2 * 32768]u8 = zeroed
@@ -341,7 +360,7 @@ public main: () -> (code: i32) =
         return
     end
     code = 7
-    return when cmp.compare(outcome[0..<4], "auat") <> cmp.equal
+    return when cmp.compare(outcome[0..<5], "auatt") <> cmp.equal
       or answers[0] <> 2 or answers[2] <> 1
     code = 42
 end main

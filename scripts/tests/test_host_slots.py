@@ -145,6 +145,66 @@ read -r Finish
         result = json.loads((output / "result.json").read_text())
         self.assertEqual(result["heavy_job_slot"], "slot-0")
 
+    def test_a_slot_held_past_its_holder_is_named_and_not_taken_twice(self):
+        """V6-11: a holder that exits while a process it started keeps the
+        slot's descriptor is listed as such, and a job in that process's
+        tree runs in the slot rather than taking a second one."""
+        one, _ = self.trees
+        slots = str(one / "scripts/host_slots.py")
+        started = subprocess.run(
+            [sys.executable, slots, "--", "sh", "-c",
+             "sleep 120 </dev/null >/dev/null 2>&1 & echo $! $$"],
+            cwd=one, env=self.environment(), capture_output=True, text=True,
+            timeout=HANG)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        orphan, holder = (int(each) for each in started.stdout.split())
+
+        def end():
+            try:
+                os.kill(orphan, 9)
+            except ProcessLookupError:
+                pass
+        self.addCleanup(end)
+        listed = subprocess.run([sys.executable, slots], env=self.environment(),
+                                capture_output=True, text=True, timeout=HANG)
+        self.assertIn("slot-0: pid %d" % holder, listed.stdout)
+        self.assertIn("its recorded holder exited", listed.stdout)
+        inside = subprocess.run([sys.executable, slots, "--", "true"],
+                                env=self.environment(LANDIN_HEAVY_SLOT=str(holder)),
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(inside.returncode, 0, inside.stderr)
+        self.assertNotIn("waiting for", inside.stderr)
+        #  Outside that tree the slot is taken, until the orphan lets it go.
+        outside = self.start(one, [sys.executable, slots, "--", "true"])
+        self.read_until(outside, outside.stderr, "waiting for")
+        end()
+        self.assertEqual(outside.wait(timeout=HANG), 0)
+
+    def test_a_dead_holder_s_record_of_a_slot_taken_since_is_no_orphan(self):
+        one, _ = self.trees
+        first = self.start(one)
+        self.read_until(first, first.stdout, "ready")
+        gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"],
+                              capture_output=True, text=True).stdout.strip()
+        stale = self.slots / ("holder-%s" % gone)
+        stale.write_text("slot-0\nin %s: an earlier job\n" % one)
+        listed = subprocess.run([sys.executable, str(one / "scripts/host_slots.py")],
+                                env=self.environment(), capture_output=True,
+                                text=True, timeout=HANG)
+        self.assertIn("slot-0: pid %d" % first.pid, listed.stdout)
+        self.assertNotIn("an earlier job", listed.stdout)
+        self.assertNotIn("its recorded holder exited", listed.stdout)
+        self.assertFalse(stale.exists())
+        #  Nor does a job whose $LANDIN_HEAVY_SLOT names it run in that slot.
+        stale.write_text("slot-0\nin %s: an earlier job\n" % one)
+        named = self.start(one, [sys.executable, str(one / "scripts/host_slots.py"),
+                                 "--", "true"], LANDIN_HEAVY_SLOT=gone)
+        self.read_until(named, named.stderr, "waiting for")
+        first.stdin.write("done\n")
+        first.stdin.flush()
+        self.assertEqual(first.wait(timeout=HANG), 0)
+        self.assertEqual(named.wait(timeout=HANG), 0)
+
     def test_a_light_run_and_a_limit_of_zero_take_no_slot(self):
         one, two = self.trees
         first = self.start(one)

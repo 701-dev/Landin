@@ -64,8 +64,18 @@ fixed if compiler.os == linux and not compiler.c_runtime then
         end while
     end last_newline
 
+    --  Where the first newline in `bytes` is, or its length when none is.
+    first_newline: (bytes: []u8) -> (index: usize) =
+        index = 0
+        while index < lenof bytes and bytes[index] <> u8('\n') do
+            inc index
+        end while
+    end first_newline
+
     --  The addresses /etc/hosts gives `name`, read a chunk of whole lines at
-    --  a time; a line longer than a chunk is cut where the chunk ends.
+    --  a time; a line longer than a chunk is cut where the chunk ends, and
+    --  the rest of it, up to its newline, is passed over rather than read
+    --  as a line of its own (V5-16).
     hosts_named: (name: []u8, port: u16, into: []mut net.address)
                  -> (count: usize) ! posix.errno =
         count = 0
@@ -73,6 +83,7 @@ fixed if compiler.os == linux and not compiler.c_runtime then
         return when not found
         mut chunk: [2048]u8 = zeroed
         mut held: usize = 0
+        mut skipping: bool = false
         loop do
             got: usize = read_some(opened, chunk[held..<chunk_room])
                 else (problem)
@@ -80,9 +91,20 @@ fixed if compiler.os == linux and not compiler.c_runtime then
                 fail problem
             end
             total: usize = held + got
+            mut begins: usize = 0
+            if skipping then
+                first: usize = first_newline(chunk[0..<total])
+                if first == total then
+                    held = 0
+                    break when got == 0
+                    continue
+                end if
+                begins = first + 1
+                skipping = false
+            end if
             if got == 0 then
-                count = net.hosts_lookup(chunk[0..<total], name, port, into,
-                                         count)
+                count = net.hosts_lookup(chunk[begins..<total], name, port,
+                                         into, count)
                 break
             end if
             ends: usize = last_newline(chunk[0..<total])
@@ -92,12 +114,16 @@ fixed if compiler.os == linux and not compiler.c_runtime then
                     count = net.hosts_lookup(chunk[0..<total], name, port,
                                              into, count)
                     held = 0
+                    skipping = true
                 else
                     held = total
                 end if
                 continue
             end if
-            count = net.hosts_lookup(chunk[0..<ends], name, port, into, count)
+            if begins < ends then
+                count = net.hosts_lookup(chunk[begins..<ends], name, port,
+                                         into, count)
+            end if
             held = total - (ends + 1)
             for index in usize(0)..<held do
                 chunk[index] = chunk[ends + 1 + index]
@@ -133,15 +159,21 @@ fixed if compiler.os == linux and not compiler.c_runtime then
     end service
 
     --  A question's number, drawn from the system's random bytes so that an
-    --  answer forged by another host is unlikely to match it.
-    question_id: () -> (id: u16) =
+    --  answer forged by another host is unlikely to match it.  A system
+    --  that gives none fails the question rather than ask with a number
+    --  anyone could guess (V5-25).
+    question_id: () -> (id: u16) ! posix.errno =
         mut drawn: [2]u8 = zeroed
-        id = 0x5aa5
-        count: usize = posix.random_bytes(drawn[0..<2]) else (problem)
-            _ = problem
-            return
-        end
-        if count == 2 then id = (u16(drawn[0]) << 8) | u16(drawn[1]) end if
+        mut count: usize = 0
+        while count < 2 do
+            got: usize = posix.random_bytes(drawn[count..<2]) else (problem)
+                continue when problem == posix.eintr
+                fail problem
+            end
+            fail posix.eio when got == 0
+            count += got
+        end while
+        id = (u16(drawn[0]) << 8) | u16(drawn[1])
     end question_id
 
     --  Those /etc/hosts gives it, in its order, or when it gives none, the
@@ -162,7 +194,11 @@ fixed if compiler.os == linux and not compiler.c_runtime then
             fail io.io_failed
         end
         return when count > 0
-        count = try net.ask(host, service(), name, port, into, question_id())
+        id: u16 = question_id() else (problem)
+            _ = problem
+            fail io.io_failed
+        end
+        count = try net.ask(host, service(), name, port, into, id)
     end resolve_over
 elsif compiler.os <> windows then
     --  As the C library's `getaddrinfo` gives them, through every source

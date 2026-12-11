@@ -27,6 +27,14 @@
 #include <sys/syscall.h>
 #endif
 
+/* A duplicate of DESCRIPTOR, close-on-exec like every descriptor this
+   file opens, so none of them reaches a tool the compiler runs (V3-20);
+   -1 when the host refuses. */
+static int landin_dup(int descriptor)
+{
+    return fcntl(descriptor, F_DUPFD_CLOEXEC, 0);
+}
+
 int landin_private_open(const char *, int, mode_t);
 int landin_private_parent(const char *, char **, char **);
 
@@ -213,7 +221,7 @@ static struct tree_entry *snapshot_entry(int parent, const char *name)
     if (fd < 0 || fstat(fd, &actual) != 0
         || !same(&actual, &entry->identity)) { errno = EAGAIN; goto fail; }
     if (S_ISDIR(actual.st_mode)) {
-        DIR *directory = fdopendir(dup(fd));
+        DIR *directory = fdopendir(landin_dup(fd));
         struct dirent *child;
         if (!directory) goto fail;
         errno = 0;
@@ -321,7 +329,7 @@ static int stage_open(const char *path, int flags, mode_t mode)
     if (!a->refs) { errno = ESTALE; return -1; }
     if (!*relative) { errno = EISDIR; return -1; }
     char *walk = strdup(relative), *save = NULL, *part;
-    int fd = dup(a->private_fd), result = -1;
+    int fd = landin_dup(a->private_fd), result = -1;
     if (!walk || fd < 0) { free(walk); if (fd >= 0) close(fd); return -1; }
     part = strtok_r(walk, "/", &save);
     while (part) {
@@ -350,7 +358,7 @@ static int landin_publication_stage_mkdir_locked(const char *path)
         return fstat(a->private_fd, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : -1;
     }
     char *walk = strdup(relative), *save = NULL, *part;
-    int fd = dup(a->private_fd), result = -1;
+    int fd = landin_dup(a->private_fd), result = -1;
     if (!walk || fd < 0) { free(walk); if (fd >= 0) close(fd); return -1; }
     part = strtok_r(walk, "/", &save);
     while (part) {
@@ -379,7 +387,7 @@ static int landin_publication_stage_directory_locked(const char *text)
             && (!found[strlen(a->path)] || found[strlen(a->path)] == '/'
                 || found[strlen(a->path)] == '=')) {
             /* The tool's working directory, beside the stage it writes. */
-            int fd = dup(a->work_fd);
+            int fd = landin_dup(a->work_fd);
             return fd < 0 ? -2 : fd;
         }
     }
@@ -580,7 +588,7 @@ static int parent_for(const char *path, const char *root, char **parent_path,
             if (!known || !(known->path = strdup(root_abs))) {
                 free(known); close(fd); fd = -1; goto done;
             }
-            known->fd = dup(fd);
+            known->fd = landin_dup(fd);
             if (known->fd < 0) {
                 free(known->path); free(known); close(fd); fd = -1; goto done;
             }
@@ -829,7 +837,7 @@ static int retire_work(struct arena *a)
     if (unlinkat(a->root_fd, "work", AT_REMOVEDIR) == 0 || errno == ENOENT)
         return 0;
     if (errno != ENOTEMPTY && errno != EEXIST) return -1;
-    if (empty_directory(dup(a->work_fd)) != 0) return -1;
+    if (empty_directory(landin_dup(a->work_fd)) != 0) return -1;
     return unlinkat(a->root_fd, "work", AT_REMOVEDIR) != 0 && errno != ENOENT
         ? -1 : 0;
 }
@@ -901,7 +909,7 @@ static int entries_known(int root, const char *directory, struct known_name *nam
    or uncertain, rather than an acceptable empty snapshot. */
 static int disconnected_workspace_empty(int root, int parent, const char *name)
 {
-    int fd = dup(root);
+    int fd = landin_dup(root);
     if (fd < 0) return 0;
     DIR *contents = fdopendir(fd);
     if (!contents) { close(fd); return 0; }
@@ -1001,7 +1009,7 @@ static int retained_workspace(int parent, const char *parent_path,
             errno = EBUSY; return -1;
         }
     }
-    int listed = dup(parent);
+    int listed = landin_dup(parent);
     DIR *directory = listed < 0 ? NULL : fdopendir(listed);
     struct dirent *item;
     int refused = 0;
@@ -1075,7 +1083,7 @@ static int retained_workspace(int parent, const char *parent_path,
                 }
                 if (pinned.st_nlink > 0 && found == 0
                     && S_ISDIR(named.st_mode) && same(&pinned, &named)) {
-                    int record_fd = dup(root);
+                    int record_fd = landin_dup(root);
                     if (record_fd >= 0) {
                         records = fdopendir(record_fd);
                         if (!records) close(record_fd);
