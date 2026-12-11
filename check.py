@@ -11474,7 +11474,9 @@ PROCESS_SECTION_BUDGETS = {
     #  land beside them.  And when the documents job fetched the code
     #  face, main's push followed a dispatch's taken legs (D5277) and a
     #  declaration on a file the key holds was said to keep nothing.
-    "The mechanical gate": 75300,
+    #  And when a boards dispatch took the hosts' manifests of a run with
+    #  its emission inputs (D6020).
+    "The mechanical gate": 76200,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

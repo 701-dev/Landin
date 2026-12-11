@@ -1352,6 +1352,17 @@ boards only when its manifests and `agree` ran and passed. `item.py
 promote` refuses a candidate whose boards run did not, naming the jobs;
 `item.py boards ITEM --again` dispatches another.
 
+A dispatch of scope `boards` takes the three hosts' manifests and their
+agreement from a passed run, under a week old, that ran them itself and
+whose emission key is its own, and emits none (D6020, with the evidence).
+`gate_inputs.py`'s `emission_key` covers every path the lane table's
+`determinism` lanes name, by mode and blob, less Markdown under
+`compiler/ada/` and the library roots, and `gate.yml` by its `determinism`
+job. `inputs` names the run in its annotation `hosts' manifests`; the
+aggregate reads that run again, and `main`'s push and `item.py promote`
+follow the annotation. The schedule, `main`'s own boards and a dispatch
+of scope `full` emit their own.
+
 ### Reusing a pass
 
 Identical-tree reuse: a branch push or same-repository pull request by an
@@ -1578,7 +1589,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 
 | file | what it holds of `gate.yml` |
 |---|---|
-| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
+| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `EmissionKey`, `EmissionInputs`, `ManifestsReuse`, `ManifestsFollowed`: the manifests' reuse (D6020); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
 | `scripts/tests/test_rv64_lanes.py` | the RV64 jobs: the two hardware jobs are suspended, by a `false` conjunct in their condition, and absent from the aggregate and the reuse list; the emulated job is not suspended, has both shards and its packages, and its evidence is packaged. It compares conditions by that conjunct alone, so a scope change does not concern it. |
 | `scripts/tests/test_build_inventory.py` | `BuildArchives`: the archives the build jobs hand to their consumers hold the executables and both stamps. |
 | `scripts/tests/test_compare_builds.py` | the comparison over ELF and Mach-O files written by the test, a Mach-O debug map alone still failing, every file under `libexec/` compared unnamed. `Workflow`: only `linux-release-compare` takes Linux x86-64's clean release build, `release` and `outside-user-stock` the cached one, the clean build never touches the cache, `linux-release-compare` compares both builds' `refine` and `landin_tests` and is among the jobs `gate` needs, and only `linux-release-cache`, after the comparison, and `board-bundles` save a release object tree; the key names the C headers and compiler, not the image, and every saved tree carries the sources' times, which the cached build gives back before it builds. `DarwinWorkflow`: only `darwin-release-compare` takes Darwin's clean build, both Darwin builds set `ZERO_AR_DATE=1`, only the cached one restores the cache and only `darwin-release-cache`, after the comparison, which `gate` needs, and `darwin-release-main-cache`, a clean build on a push to `main`, save it, with the same key and times, and `darwin-host-release` starts at the cached build's end. |
@@ -1688,8 +1699,9 @@ reaches `main` in three steps:
    `Gate: explanatory`, `gh workflow run gate.yml --ref BRANCH -f
    scope=boards`, which may be dispatched as soon as that tree is
    pushed, beside its gate. Its run compares the three hosts' determinism
-   manifests, which a push no longer does, and a promotion takes no boards
-   run in which they did not agree. An edit declared `Gate: explanatory` skips
+   manifests, which a push no longer does, or takes them from a passed run
+   whose emission inputs are its own (D6020), and a promotion takes no
+   boards run in which they did not agree. An edit declared `Gate: explanatory` skips
    this step: its main push takes the boards of a passed run before it, or
    runs them when there is none.
 3. `main`'s own push gate, which takes the boards of that dispatch, is

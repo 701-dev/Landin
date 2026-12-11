@@ -35052,6 +35052,59 @@ reader of the job names would have had to learn.
 `scripts/tests/test_host_determinism.py`'s
 `test_every_host_s_legs_take_the_same_steps`.
 
+### D6020 — A boards dispatch takes the hosts' manifests of a run with its emission inputs
+
+**The tour said** nothing. Once timing was sharded, the eleven
+`determinism / manifest` jobs and `agree` were the last jobs of 15 of the
+18 boards runs from 2026-12-08 to 12-11. They ended at 64 to 89 minutes,
+against 29 to 56 for the last timing shard. In the other three the board
+legs ran and were last. A boards dispatch is part of every promotion, and
+D4178 kept the three hosts' agreement as part of one.
+
+**Chosen:** a dispatch of scope `boards` takes the three hosts' manifests
+and `agree` from a passed run of a board-scope event, under a week old,
+that ran them itself, when the two commits' emission keys are equal.
+`gate_inputs.py`'s `emission_key` covers every tracked path the lane
+table's `determinism` lanes name, by mode and blob. Markdown under
+`compiler/ada/` and the library roots is left out, and `gate.yml` counts by
+its `determinism` job and the lines before its jobs. The lane table's
+`emit-manifest` set gains every `.ldn` file, since a fixture whose root
+is the checkout may import any of them, and `scripts/library_roots.py`,
+which `emit_manifest.py` loads. Reused evidence names its run: `inputs`
+writes the annotation `hosts' manifests` and outputs `manifests-from`.
+The aggregate reads that run's jobs again. `main`'s push and `item.py
+promote` follow the annotation and take that run's agreement when its
+commit's emission key is the dispatch's. The schedule, `main`'s own boards
+and a dispatch of scope `full` emit their own.
+
+**The reason:** a manifest is a function of the debug compiler, the
+library, the fixtures and the script that compiles them, so equal inputs
+give equal manifests. The inputs were derived from what emission reads.
+The jobs build with `scripts/build.sh` from `compiler/ada/` and the pins,
+then run `emit_manifest.py`. A trace of `emit` over every positive fixture
+at two profiles on every target, 7,128 compilations under `strace -f`,
+opened no tracked file outside the list; the library's README and
+licence files were only listed, never read. Replayed over the 44 boards
+dispatches from 2026-12-04 to 12-11, the rule took the manifests in 17.
+In each of the 15 of those pairs whose artifacts both runs kept, the
+x86-64 manifests were identical in all 64,152 entries, and the one pair a
+backend change separated differed in 10,092. D4178's rule holds: a
+promotion still needs the three hosts' agreement on its emission inputs,
+from a run it names.
+
+**The alternatives:** leaving every dispatch to emit, which keeps the run
+twice as long as its timing; more Darwin and arm64 shards, which the
+macOS runner cap would queue, and the longest shard was x86-64's in 11 of
+the 15 runs; comparing the hosts only daily and at phase gates, which
+reverses the maintainer's choice in D4178; and keying by the commit's whole tree, which a batch's
+second dispatch after a fix to its records or harness does not match.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s `EmissionKey`
+(`test_a_changed_input_changes_the_key` is the control that a changed
+input refuses the reuse), `EmissionInputs`, `ManifestsReuse` and
+`ManifestsFollowed`, and `scripts/tests/test_item.py`'s
+`test_unagreed_follows_the_run_its_manifests_came_from`.
+
 ### D4179 — A complete gate is known by its Linux debug build
 
 **The tour said** nothing. D2796 recognised a run that ran its software

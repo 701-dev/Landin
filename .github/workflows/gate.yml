@@ -28,7 +28,9 @@
 #  its diagnostics for 14-day retention.  The gate is a safety net over
 #  every target.
 #  Cross-host determinism also contributes to the aggregate gate status:
-#  every host's manifests where the boards run, x86-64's alone otherwise.
+#  every host's manifests where the boards run, x86-64's alone otherwise;
+#  a boards-only dispatch takes them from a passed run of its emission
+#  inputs (D6020).
 #
 #  docs/process.md's gate reference describes every job.  Shared build
 #  artifacts are not acceptance records.
@@ -112,6 +114,11 @@ jobs:
       timing: ${{ steps.scope.outputs.timing == 'true' && steps.physical.outputs.timing-reuse != 'true' }}
       timing-reuse: ${{ steps.physical.outputs.timing-reuse }}
       timing-from: ${{ steps.physical.outputs.timing-from }}
+      #  A boards-only dispatch takes the three hosts' manifests and their
+      #  agreement from a passed run whose emission inputs are this
+      #  tree's (D6020); the run is named, and the aggregate reads it again.
+      manifests-reuse: ${{ steps.physical.outputs.manifests-reuse }}
+      manifests-from: ${{ steps.physical.outputs.manifests-from }}
       scope: ${{ steps.scope.outputs.scope }}
       #  The jobs kept across a fix push (D4318): passed on an ancestor
       #  run of this branch with no input of their lanes changed since.
@@ -172,7 +179,7 @@ jobs:
           REUSE: ${{ steps.reuse.outputs.reuse }}
           SOFTWARE: ${{ steps.scope.outputs.software }}
         run: python3 scripts/gate_inputs.py keep gate.yml >> "$GITHUB_OUTPUT"
-      - name: Whether main's boards, a dispatch's timing or the schedule's were already passed
+      - name: Whether main's boards, a dispatch's timing and manifests or the schedule's were already passed
         id: physical
         env:
           GH_TOKEN: ${{ github.token }}
@@ -3745,13 +3752,16 @@ jobs:
   #  Linux x86-64's alone on any other run of the software lanes (D4178).
   #  An event that runs no software lane has no debug builds to
   #  take, so each leg builds its own.  A boards pass main's push or the
-  #  schedule takes is one whose three hosts agreed (gate_inputs.py).
+  #  schedule takes is one whose three hosts agreed (gate_inputs.py).  A
+  #  boards-only dispatch whose emission inputs are a passed run's takes
+  #  that run's manifests and emits none (D6020).
   determinism:
     needs: [inputs, linux-debug-build, arm64-debug-build, darwin-debug-build]
     if: >-
       !cancelled() && needs.inputs.result == 'success'
       && !contains(needs.*.result, 'failure')
       && (needs.inputs.outputs.boards == 'true'
+      && needs.inputs.outputs.manifests-reuse != 'true'
       || needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
       && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'determinism'))
     uses: ./.github/workflows/determinism.yml

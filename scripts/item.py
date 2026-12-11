@@ -917,9 +917,26 @@ def unagreed(run_number):
     stands in for main's boards stands in for their agreement."""
     jobs, _ = gate_module("gate_watch").jobs_of(run_number)
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    missing = [name for name in gate_module("gate_inputs").AGREEMENT
-               if name not in passed]
-    return ", ".join(missing) or None
+    inputs = gate_module("gate_inputs")
+    missing = [name for name in inputs.AGREEMENT if name not in passed]
+    if not missing:
+        return None
+    #  A boards dispatch that took the three hosts' manifests names the
+    #  run they ran in (D6020): that run's agreement stands for this one's
+    #  when its commit's emission inputs are this run's.
+    try:
+        run = inputs.github_cli("actions/runs/%d" % int(run_number))
+        source, why = inputs.manifests_source(
+            inputs.github_cli, run, inputs.run_jobs(inputs.github_cli, run["id"]))
+        if source is not None and source is not run:
+            key_of = inputs.fetched_emission_key()
+            if key_of(source["head_sha"]) == key_of(run["head_sha"]):
+                return None
+            why = ("run %s, whose manifests it took, has other emission inputs"
+                   % source["id"])
+    except Exception as error:  # noqa: BLE001 -- unconfirmed refuses
+        why = "%s: %s" % (type(error).__name__, error)
+    return "%s; %s" % (", ".join(missing), why)
 
 
 # ------------------------------------------- timing the maintainer accepted
