@@ -31,7 +31,10 @@ Landin is a language specification with a working Ada bootstrap compiler.
 [What refine does today](docs/capabilities.md) is the maintained inventory
 of language, library, targets, execution and debugging coverage, and the
 [README's current compiler capabilities](README.md#current-compiler-capabilities)
-summarise it. Update the inventory in place when a capability changes, and the summary when a newcomer would notice; this file covers the repository and its commands.
+summarise it. Update the inventory when a capability changes, editing the
+entry it changes rather than appending to it, and the summary when the
+change is one a newcomer would notice; this file describes the repository
+and the commands used to work on it.
 
 Under `compiler/ada/` are the Ada 2022 GPRbuild projects, the `refine`
 executable, source and diagnostic foundations, host adapters, target facts,
@@ -84,9 +87,10 @@ local suite precedes a push. Use one `dev-test.sh` invocation with all
 affected exact `--suite`, `--case` and `--fixture` selectors, and one with every `--record=` a change needs,
 rather than a shell loop invoking it once per selector. It already
 checks the build; run `dev-build.sh` separately when compilation feedback is
-needed. Enter `nix develop` once around related commands, or source
-`scripts/agent_env.sh`'s cached exports (see
-[local agent feedback](docs/process.md#local-agent-feedback)). Keep the existing host, worker, target and verification
+needed. Enter `nix develop` once around related commands, or source the file
+`scripts/agent_env.sh` names, the same environment at no cost per command
+([the local feedback recipe](docs/process.md#local-agent-feedback) says how a
+harness takes it). Keep the existing host, worker, target and verification
 requirements.
 
 A session refresh, an account move, an update or a restart, ends the
@@ -95,25 +99,23 @@ without a word. Start a command that can take over ten minutes, a suite or
 a gate watch, in that environment with `scripts/run_logged.py --detach
 --limit SECONDS`, which outlives it, and do independent work meanwhile. Wait with `python3 scripts/run_logged.py --wait DIR`:
 in Claude Code in the background, for its completion notification; in
-Antigravity (`agy`), where `run_command` backgrounds a wait past
-`WaitMsBeforeAsync` and wakes on completion (set
-`NotificationTimeoutSeconds`, or repeat on exit 124); in Codex with its
-native process continuation tool, keeping the turn open while the result
-is needed; otherwise blocking below the tool's timeout, repeated on exit
-124 (the 270-second default keeps a subagent inside its five-minute prompt
-cache). Long helper work runs as a Paseo agent or a detached run, not an
-in-process subagent.
-Claude Code takes hooks from `.claude/settings.json` (no install step):
-they refuse a longer background command, list surviving runs on resume,
-and flag a session outside its item's worktree or branch. Antigravity
-(`agy`) and Codex have no hooks: source `agent_env.sh` in fresh shells,
-check `pwd` and the branch at start, and detach long commands yourself.
-Never wait in a `sleep` loop, nor on `pgrep -f`, whose pattern matches its
-own shell so the wait never ends (`pkill -f` kills its own shell too);
-`run_logged.py --stop DIR` ends a run. Then inspect `result.json` and the retained log, and
+Antigravity (`agy`) via `run_command` backgrounding; in
+Codex resumed with the native process continuation tool, keeping the turn
+open while the result is needed; otherwise with a wait shorter than the
+calling tool's timeout, repeated on exit 124, its 270-second default
+keeping a subagent inside its five-minute prompt cache. Long helper work
+runs as a Paseo agent or a detached run, not an in-process subagent.
+Claude Code takes hooks from the checked-in `.claude/settings.json`, no
+install step: they refuse a longer background command, tell a resumed
+session what survived, and name a session outside its item's worktree or
+branch. Without them (`agy`, Codex or any other), check at the start that `pwd` and the branch are
+the brief's. Never wait in a `sleep` loop, nor on
+`pgrep -f`, whose pattern matches the waiting shell's own command line, so
+the wait never ends; `pkill -f` kills its own shell for the same reason,
+and `run_logged.py --stop DIR` ends a run. Then inspect `result.json` and the retained log, and
 report the command's scope and status, `FILTERED` or `HOST-ONLY` included;
 an exit-zero summary alone is not full-suite evidence. Never pipe a check
-through a filter that hides its failure status. See [the local feedback recipe](docs/process.md#local-agent-feedback).
+through a filter that hides its failure status.
 
 An item does not push or gate alone. Check it with the exact selectors
 for what it touches, commit it complete on its branch, its closing commit
@@ -150,8 +152,8 @@ operations are never independent. Existing authorization carries into the brief;
 silence or an idle agent is not permission to take its resources.
 
 Reduce repeated orchestration, not reasoning effort, model capability, required
-checks or review depth. Keep design context; return concise results
-and log paths rather than complete transcripts.
+checks or review depth. Keep relevant design context; return concise results
+and log paths instead of repeatedly pasting complete transcripts.
 
 ## The mechanical gate
 

@@ -11439,8 +11439,10 @@ PROCESS_SECTION_BUDGETS = {
     #  and again when the hooks became the checked-in .claude/settings.json
     #  and the rule for a session's checkout joined them; and again when
     #  --base read what the tests read, --uncovered the runs' trees and
-    #  firmware_limits.py the firmware limits from images.
-    "Local agent feedback": 23200,
+    #  firmware_limits.py the firmware limits from images; and again when
+    #  Antigravity (agy) joined Claude Code and Codex in the fresh-shell,
+    #  wait and hookless-harness notes.
+    "Local agent feedback": 23800,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,

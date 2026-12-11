@@ -305,7 +305,10 @@ Choose the selectors for the change. `dev-test.sh` checks its own build;
 a preceding `dev-build.sh` is useful when compilation feedback is needed,
 rather than a mandatory separate step before each suite. Leave its worker
 count at the project's `-j0`, every core (a release build caps it at one
-job per 2 GiB of memory), and add no `taskset`: a `-j4` build takes 2.6x longer than the default, and the kernel shares cores between concurrent builds better than a manual `-j` or `taskset`. When several related commands are necessary, enter
+job per 2 GiB of memory), and add no `taskset`: a build of
+the whole compiler at `-j4` takes 2.6 times as long as at the default on a
+32-core host, and the kernel shares the cores between concurrent builds
+better than a `-j` or a `taskset` chosen for each one. When several related commands are necessary, enter
 `nix develop` once and run them inside it. Use `sh -eu -c` for dependent
 commands, so an earlier failure stops the sequence.
 
@@ -341,7 +344,9 @@ of what the suite costs. It is one by default and reaches only the two
 corpus-wide cases of `fixture execution`; a run that selects that suite, or
 runs the complete one, sets `LANDIN_TEST_JOBS=8`, since at one worker it
 runs for hours on a loaded host. `scripts/parallel-equivalence.sh` is what
-holds a wider run to the same verdicts. In the `checking-and-lowering` example above, `LANDIN_TEST_JOBS` has no effect.
+holds a wider run to the same verdicts. The `checking-and-lowering`
+example selects two suites it does not reach, so the count there changes
+nothing.
 
 `./scripts/dev-test.sh --cases=SUITE` lists a suite's cases as `--case=`
 takes them, so a brief's exact selectors are read from the test program
@@ -414,8 +419,9 @@ if [ -n "$landin_agent_env" ]; then
 fi
 ```
 
-With nothing to add it prints `/dev/null`; `-n` only guards against a
-failed helper. Re-run after changing the flake or pins.
+With nothing to add the helper prints `/dev/null`, which sources as
+nothing; the snippet's `-n` test only guards against a helper that failed
+and printed nothing. Re-run it after changing the flake or pins.
 
 A session refresh, an account move at a usage limit, an update or a
 restart of the agent's service, ends the agent's process and everything
@@ -423,7 +429,10 @@ inside it, Bash commands started with `run_in_background`, Monitor watches
 and Agent-tool subagents, with nothing in the conversation saying so. A
 run started with `--detach` goes on in a session and, where the user's
 systemd runs, a scope of its own, which a restart of the service's cgroup
-does not reach; so does a Paseo agent. So a command that
+does not reach; so does a Paseo agent. A Claude Code process ended with
+SIGTERM on 2026-11-28 took its plain background command and an attached
+`run_logged.py` with it, the latter's `result.json` saying
+`interrupted_by` 15, and left the detached run going. So a command that
 can take over ten minutes, a suite or a gate watch, starts detached:
 
 ```sh
@@ -440,10 +449,11 @@ shell loops that sleep and probe logs. In Claude Code the wait is what goes
 in the background, for the completion notification, with `--timeout 7000`
 under a Bash `timeout` of 7200000: a lost wait loses nothing and is made
 again. For a remote handoff, request the host tool's completion
-notification. In Antigravity (`agy`), `run_command` backgrounds a long
-wait automatically when `WaitMsBeforeAsync` expires and wakes reactively
-when it finishes; set `NotificationTimeoutSeconds`, or repeat `--wait` on
-exit 124. In Codex, keep the session id returned by a yielded shell
+notification. In Antigravity (`agy`), `run_command` backgrounds a wait
+automatically when `WaitMsBeforeAsync` expires and wakes reactively when
+it finishes: pass `--timeout 7000` with `NotificationTimeoutSeconds` set
+above the expected run (e.g. `7200`), or leave `--wait` at its 270-second
+default and repeat it on exit 124. In Codex, keep the session id returned by a yielded shell
 call and use its native process continuation tool until completion; a
 running command alone is not evidence that the agent will resume after
 ending its turn. When notifications and
@@ -477,16 +487,17 @@ descriptor, and elsewhere the `fuser -v` or `lsof` command that finds one.
 A run whose wrapper died without a result exits 125 at once. Those two
 statuses are the wait's own: a finished run whose command itself exited 124
 or 125, as `timeout` does, makes the wait exit 1 and say so, and the first
-line it prints is `state=finished`, `state=running` or `state=lost`. Do not wait in `sleep` loops or on `pgrep -f`, which matches its own shell
-and never ends (`pkill -f` kills its own shell too); `--stop DIRECTORY`
-ends a run. A live progress
+line it prints is `state=finished`, `state=running` or `state=lost`. Do not wait with `sleep`
+loops over the log, nor with `pgrep -f`, whose pattern also matches the
+waiting shell's own command line, so the wait never ends; `pkill -f`
+kills its own shell the same way, and `--stop DIRECTORY` ends a run. A live progress
 inspection is appropriate when diagnosing a stall, rather than as a timer.
 A run past two hours, such as `./scripts/parallel-equivalence.sh
 --suite='fixture execution'`, takes a `--limit` above it.
 
 The rule stands without a harness's help, and Antigravity (`agy`) and
-Codex have none (no `.claude/settings.json` hooks, so do not rely on a
-background-command guard). In Claude
+Codex have none (no background-command guard and no resume listing). In
+Claude
 Code the two hooks after the environment's hold to it, and
 `scripts/session_hook.py`'s help says what each lets through: on a
 `resume` or `fork`, which continue a conversation in a new process, one
@@ -505,10 +516,13 @@ nothing otherwise: at a session's start or resume in an item's worktree,
 a branch other than the recorded one (`git switch BRANCH`, then
 `item.py resume ITEM`) or hooks main changed after the branch left it
 (merge main, then a fresh session); at the first prompt, a brief naming
-`landin-items/ITEM` whose worktree is not the session's checkout. Inside a Paseo agent, `paseo run --cwd` obeys inherited `PASEO_AGENT_CWD`,
-`PASEO_WORKSPACE_ID` and `PASEO_AGENT_ID` over `--cwd`, so unset those
-three (`item.py start` prints the command). An agent without the hook
-(Antigravity, Codex) checks the same at its start: `pwd` and
+`landin-items/ITEM` whose worktree is not the session's checkout. That
+last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
+the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
+`PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
+PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
+the agent where meant, as `item.py start` says. An agent without the hook (Antigravity, Codex or any other hookless
+session) checks the same at its start: `pwd` and
 `git branch --show-current` against its brief, and `item.py resume ITEM`.
 Claude Code's WorktreeCreate hook is no place for this: it replaces the
 creation of `claude --worktree`'s worktrees, gets only a name, and never
