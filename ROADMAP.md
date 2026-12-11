@@ -97,7 +97,7 @@ without boards, which the window's one promotion dispatches on the
 integrated tree.
 
 ```text
-Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R22.86, R22.87, R22.88, R23, R24
+Execution order: R17, R16.10, R18, R19, R20, R21, R22.10, R22.11, R22.13, R22.20, R22.21, R22.22, R22.23, R22.24, R22.26, R22.27, R22.28, R22.29, R22.30, R22.31, R22.32, R22.33, R22.34, R22.35, R22.36, R22.37, R22.38, R22.39, R22.46, R22.47, R22.48, R22.49, R22.51, R22.52, R22.40, R22.41, R22.42, R22.43, R22.44, R22.45, R22.50, R22.53, R22.60, R22.61, R22.62, R22.63, R22.12, R22.14, R22.15, R22.16, R22.17, R22.18, R22.19, R22.70, R22.71, R22.72, R22.73, R22.74, R22.75, R22.76, R22.80, R22.81, R22.82, R22.83, R22.84, R22.85, R22.86, R22.87, R22.88, R22.89, R23, R24
 Continuous: R16.20 onward, R22.90 onward
 ```
 
@@ -9695,15 +9695,15 @@ Exit evidence: a script test for each of the six, failing at the base
 where the defect can be shown without a host's load, and the named
 fixture passing the RV64 cross lane under QEMU user emulation.
 
-### R22.87 — Process, batching and local harness scripts
+### R22.87 — Process, batching and records scripts
 
 Status: planned
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b to bring the register
-well below its cap: seven small tooling, batching and local harness rows
-that touch only `scripts/`, `environments/cortex-m/`, `compiler/tests/`
-and documentation, and no CI, toolchain or rig paths.
+well below its cap: three process, batching and records rows plus two
+`docs/process.md` fixes that touch only `scripts/` and documentation,
+and no CI, toolchain or rig paths.
 
 - `SR-2336`: `scripts/item.py`'s `batch add`, `batch route` and
   `batch form` (measuring a member from the merge's first parent so a
@@ -9713,24 +9713,17 @@ and documentation, and no CI, toolchain or rig paths.
 - `SR-2534`: `scripts/item.py`'s `merge-main`, `finish` (cleaning extra
   fix branches and worktrees and handling `OSError 39`), `start`
   refusing a completed name, `record` (accepting a local `Done:` commit
-  and `--boards` on an ancestor), `batch add` explanatory merge commits
-  and two-state-file sync, and `docs/process.md` naming that a routed
-  fix runs `--base` selectors before pushing.
-- `SR-2746`: `scripts/firmware_limits.py` allowing `--case` with
-  `--base` and following library changes to every firmware fixture whose
-  import closure reaches them.
-- `SR-2892`: RV32 QEMU corpus sessions guarding the 4 KiB stack without
-  sending every stack access through QEMU's watched-page slow path, and
-  scaling the Xtensa corpus guest limit as D5254 scales Cortex-M's.
-- `SR-3303`: `./scripts/dev-test.sh --record=CLASS/NAME` recording a
-  runtime fixture's `run_expect` file (`output.txt`) or refusing with
-  the command to record it, documented in `compiler/tests/README.md`.
-- `SR-3774`: `scripts/scaling.sh`'s "lent fields at speed" check, whose
-  ratio (2.40 to 2.56 against a 2.5 bound) has no margin on base or
-  changed trees.
+  and `--boards` on an ancestor), and `batch add` explanatory merge
+  commits and two-state-file sync.
 - `SR-3775`: `scripts/records.py` writing a completed records run into
   its record file and `stamp` working without a prebuilt `refine` of the
   stamped tree.
+- `docs/process.md`: state that a routed or late fix runs the `--base`
+  selectors before pushing (so a host-specific fix cannot leave
+  `compiler/tests/lowering.ir` or other generated records stale, as met
+  in batch 32), and fix the Mac check wording that directs a developer
+  to `--host` where `--fixture` is needed (the documentation part of
+  `SR-3240`, met by R22.104).
 
 Each is fixed as its row's completion asks. None touches `.github/`,
 `environments/pins.sh`, `flake.nix`, `flake.lock`,
@@ -9738,10 +9731,9 @@ Each is fixed as its row's completion asks. None touches `.github/`,
 batch. Placed here so that no phase gate waits for it; it depends on no
 other item. Size M.
 
-Exit evidence: script tests for each of the seven rows (failing at the
-base where reproducible without host load), `firmware_limits.py --base`
-selecting library-reaching fixtures, the RV32 watchpoint loop timed
-again against D4387's figures, and `scaling.sh` passing with margin.
+Exit evidence: script tests for each of the three rows (failing at the
+base where reproducible without host load), and `python3 check.py` clean
+on the `docs/process.md` updates.
 
 ### R22.88 — Gate lane inputs, toolchain cache and boards dispatch reuse
 
@@ -9750,7 +9742,10 @@ Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b: four CI-scoped rows that
 touch `.github/` or `environments/pins.sh` and therefore gate alone as a
-batch of one.
+batch of one. External prerequisite outside this repository: `SR-2895`
+(an `aarch64-linux` `qemu-user`) and `SR-3663` (the pinned GNAT 16.1.0-1
+and GPRbuild 26.0.0-1 archives) require adding those packages to the
+separate `nix-packages` cache before the CI jobs can switch to them.
 
 - `SR-2990`: `.github/gate-lanes.json` adding rules for the `fixes`
   suite's "every pinned fix compiles clean" and `spec.md` in the
@@ -9774,13 +9769,49 @@ batch of one.
 
 Each is fixed as its row's completion asks. Because it changes CI and
 toolchain files, this item gates alone as a batch of one. Placed here so
-that no phase gate waits for it; it depends on no other item. Size M.
+that no phase gate waits for it; it depends on no other roadmap item
+(only on the `nix-packages` cache additions noted above). Size M.
 
 Exit evidence: script tests in `test_local_selection.py`,
 `test_gate_inputs.py`, `test_noise.py` and `test_item.py`, and a passed
 push gate and boards dispatch exercising the cached toolchain fetch,
 `documents` cache, `measure-time-linux-arm64` counter and noise
 aggregate.
+
+### R22.89 — Firmware limits, corpus harness, scaling margin and fixture recording
+
+Status: planned
+Depends on: none
+
+Scheduled by the register sweep of 2026-12-11b (split from R22.87 so
+each item stays a coherent size M): four local test, firmware-harness
+and measurement script rows that touch only `scripts/`,
+`environments/cortex-m/`, `compiler/tests/` and documentation, and no
+CI, toolchain or rig paths.
+
+- `SR-2746`: `scripts/firmware_limits.py` allowing `--case` with
+  `--base` and following library changes to every firmware fixture whose
+  import closure reaches them.
+- `SR-2892`: RV32 QEMU corpus sessions guarding the 4 KiB stack without
+  sending every stack access through QEMU's watched-page slow path, and
+  scaling the Xtensa corpus guest limit as D5254 scales Cortex-M's.
+- `SR-3303`: `./scripts/dev-test.sh --record=CLASS/NAME` recording a
+  runtime fixture's `run_expect` file (`output.txt`) or refusing with
+  the command to record it, documented in `compiler/tests/README.md`.
+- `SR-3774`: `scripts/scaling.sh`'s "lent fields at speed" check, whose
+  ratio (2.40 to 2.56 against a 2.5 bound) has no margin on base or
+  changed trees.
+
+Each is fixed as its row's completion asks. None touches `.github/`,
+`environments/pins.sh`, `flake.nix`, `flake.lock`,
+`environments/boards/` or `compiler/tests/board/`, so the item joins a
+batch. Placed here so that no phase gate waits for it; it depends on no
+other item. Size M.
+
+Exit evidence: script tests for each of the four rows (failing at the
+base where reproducible without host load), `firmware_limits.py --base`
+selecting library-reaching fixtures, the RV32 watchpoint loop timed
+again against D4387's figures, and `scaling.sh` passing with margin.
 
 ### R22.90 — The library's first costs
 
