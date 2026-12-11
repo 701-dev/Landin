@@ -15,18 +15,34 @@ public clustering: type (item: type is math.floating) = struct
     converged: bool
 end clustering
 
+--  Whether every element of `m` lies within its values.
+cluster_within: (item: type is math.floating, m: dense.matrix(item)) -> (yes: bool) =
+    yes = true
+    if m.rows > 0 and m.columns > 0 then
+        yes = (m.rows - 1) * m.row_step + (m.columns - 1) * m.column_step < lenof m.values
+    end if
+end cluster_within
+
 --  The squared Euclidean distance from row `sample` of `data` to row
---  `centre` of `centres`, summed in feature order.
+--  `centre` of `centres`, summed in feature order.  Both rows are
+--  within their matrices, which `cluster_within` held on entry.
 cluster_distance: (item: type is math.floating, data: dense.matrix(item), sample: usize,
                    centres: dense.matrix(item), centre: usize) -> (distance: item) =
     distance = item(0)
-    at := sample * data.row_step
-    base := centre * centres.row_step
-    for f in 0..<data.columns do
-        x := data.values[at + f * data.column_step]
-        d := x - centres.values[base + f * centres.column_step]
-        distance += d * d
-    end for
+    xs := data.values
+    cs := centres.values
+    x_step := data.column_step
+    c_step := centres.column_step
+    unchecked begin
+        mut at := sample * data.row_step
+        mut base := centre * centres.row_step
+        for f in 0..<data.columns do
+            d := xs[at] - cs[base]
+            distance += d * d
+            at += x_step
+            base += c_step
+        end for
+    end unchecked
 end cluster_distance
 
 --  The squared Euclidean distance between rows `a` and `b` of `data`.
@@ -110,8 +126,9 @@ end kmeans_plus_plus_scratch
 --- distinct, every distance reaches zero and the remaining centres are sample
 --- 0, as scikit-learn's are.  Samples holding NaN are outside the
 --- domain.  Stops the program unless 1 <= k <= `rows`, `centres` has `columns`
---- columns, `chosen` is k long and `scratch` at least
---- `learn.kmeans_plus_plus_scratch(rows)` long.
+--- columns, `chosen` is k long, `scratch` at least
+--- `learn.kmeans_plus_plus_scratch(rows)` long and every element of `data`
+--- within its `values`.
 public kmeans_plus_plus: (item: type is math.floating, data: dense.matrix(item),
                           inout source: random.generator, centres: dense.matrix(item),
                           chosen: []mut usize, scratch: []mut item, caller where: site)
@@ -119,7 +136,7 @@ public kmeans_plus_plus: (item: type is math.floating, data: dense.matrix(item),
     n := data.rows
     k := centres.rows
     require(k >= 1 and k <= n and centres.columns == data.columns and lenof chosen == k
-            and lenof scratch >= n, where: where)
+            and lenof scratch >= n and cluster_within(data), where: where)
     closest := scratch[0..<n]
     first := usize(random.below(source, u64(n)))
     cluster_copy_row(centres, 0, data, first)
@@ -283,8 +300,9 @@ end cluster_relocate
 --- sample almost equally near two centres could be assigned otherwise.
 --- Samples holding NaN are outside the domain.  Stops the program unless 1 <=
 --- k <= `rows`, `centres` has `columns` columns, `labels` is `rows` long,
---- `limit` is at least 1 and `scratch` is at least `learn.kmeans_scratch(rows,
---- columns, k)` long.
+--- `limit` is at least 1, `scratch` is at least `learn.kmeans_scratch(rows,
+--- columns, k)` long and every element of `data` and `centres` within its
+--- matrix's `values`.
 public kmeans: (item: type is math.floating, data: dense.matrix(item),
                 centres: dense.matrix(item), labels: []mut usize, limit: usize,
                 scratch: []mut item, caller where: site) -> (result: clustering(item)) =
@@ -292,7 +310,8 @@ public kmeans: (item: type is math.floating, data: dense.matrix(item),
     d := data.columns
     k := centres.rows
     require(k >= 1 and k <= n and centres.columns == d and lenof labels == n and limit >= 1
-            and lenof scratch >= k * (d + 1) + n, where: where)
+            and lenof scratch >= k * (d + 1) + n and cluster_within(data)
+            and cluster_within(centres), where: where)
     sums := dense.rows_over(scratch[0..<k * d], k, d)
     sizes := scratch[k * d..<k * (d + 1)]
     distances := scratch[k * (d + 1)..<k * (d + 1) + n]
@@ -332,13 +351,15 @@ end kmeans
 --- into `labels`, `rows` long, and return the sum of the squared
 --- distances, the inertia: scikit-learn's `KMeans.predict` and the
 --- negative of its `score`.  A sample holding NaN is put in cluster 0.
---- Stops the program unless k >= 1, `centres` has `columns` columns
---- and `labels` is `rows` long.
+--- Stops the program unless k >= 1, `centres` has `columns` columns,
+--- `labels` is `rows` long and every element of `data` and `centres`
+--- within its matrix's `values`.
 public nearest_centres: (item: type is math.floating, data: dense.matrix(item),
                          centres: dense.matrix(item), labels: []mut usize,
                          caller where: site) -> (inertia: item) =
     require(centres.rows >= 1 and centres.columns == data.columns
-            and lenof labels == data.rows, where: where)
+            and lenof labels == data.rows and cluster_within(data) and cluster_within(centres),
+            where: where)
     inertia = item(0)
     for i in 0..<data.rows do
         nearest := cluster_nearest(data, i, centres)
