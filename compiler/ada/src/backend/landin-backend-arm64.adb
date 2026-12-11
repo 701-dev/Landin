@@ -5875,6 +5875,27 @@ package body Landin.Backend.Arm64 is
                   Scale := Scale / 2;
                   Shift := Shift + 1;
                end loop;
+               --  D6101: a stride no shift makes, from a base a register
+               --  holds, is one multiply-add.
+               if Scale /= 1 and then Optimized
+                 and then Storage.Kind = Landin.IR.Runtime_Address
+                 and then Field = 0 and then Payload = 0
+                 and then Nested'Length = 0
+                 and then Plan.Slots (Positive (Storage.Address)).Register
+                   /= No_Register
+               then
+                  Immediate ("x14", Pattern (Stride));
+                  Emit ("madd " & Into & ", " & Index & ", x14, "
+                        & Name (Plan.Slots
+                                  (Positive (Storage.Address)).Register));
+                  if Below'Length > 0 then
+                     Add_Offset (Into, Path_Offset
+                       (Element_Shape_Of
+                          (Storage, Field, Which, Payload, Nested),
+                        Below));
+                  end if;
+                  return Into;
+               end if;
                if Scale /= 1 then
                   Immediate ("x14", Pattern (Stride));
                   Emit ("mul x13, " & Index & ", x14");

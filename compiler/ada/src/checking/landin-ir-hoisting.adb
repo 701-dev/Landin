@@ -113,6 +113,14 @@ package body Landin.IR.Hoisting is
            Flags.Create (Natural (Into.Code.Length));
          Reach_Owner : constant Counts.Owner :=
            Counts.Create (Natural (Into.Code.Length));
+         --  By index in Into.Code: the chain move whose slot a value is
+         --  stored in right after it is made (D6100).
+         Carry_Owner : constant Counts.Owner :=
+           Counts.Create (Natural (Into.Code.Length));
+         --  By index in Into.Slots: the carrier an address temporary is
+         --  read as in its place, once its one store is dropped (D6100).
+         Alias_Owner : constant Counts.Owner :=
+           Counts.Create (Natural (Into.Slots.Length));
          First_Move_Owner : constant Counts.Owner :=
            Counts.Create (Natural (Into.Blocks.Length));
 
@@ -123,6 +131,8 @@ package body Landin.IR.Hoisting is
             Root : Counts.Elements renames Root_Owner.Data.all;
             Drop : Flags.Elements renames Drop_Owner.Data.all;
             Reach : Counts.Elements renames Reach_Owner.Data.all;
+            Carry : Counts.Elements renames Carry_Owner.Data.all;
+            Alias : Counts.Elements renames Alias_Owner.Data.all;
             First_Move : Counts.Elements renames First_Move_Owner.Data.all;
             Total : constant Natural := Held.Blocks.Count;
             Graph : constant Control_Flow.Graph :=
@@ -184,6 +194,11 @@ package body Landin.IR.Hoisting is
             Parameter_Owner : constant Flags.Owner :=
               Flags.Create (Held.Slots.Count);
             Parameter : Flags.Elements renames Parameter_Owner.Data.all;
+            --  A slot only its own stores change: nothing but a load or a
+            --  store names it, and no access reaches into it as a place.
+            Fixed_Owner : constant Flags.Owner :=
+              Flags.Create (Held.Slots.Count);
+            Fixed : Flags.Elements renames Fixed_Owner.Data.all;
             Compared_Owner : constant Flags.Owner :=
               Flags.Create (Held.Values.Count);
             Compared : Flags.Elements renames Compared_Owner.Data.all;
@@ -217,6 +232,7 @@ package body Landin.IR.Hoisting is
                   when Frame_Slot =>
                      if Place.Slot /= No_Slot then
                         Eligible (Positive (Place.Slot)) := False;
+                        Fixed (Positive (Place.Slot)) := False;
                      end if;
                   when Runtime_Address =>
                      if Place.Address /= No_Slot then
@@ -303,6 +319,93 @@ package body Landin.IR.Hoisting is
                end case;
             end Movable;
 
+            --  D6100: an element's address that is a function of its index
+            --  and of a base that only a store to its address slot
+            --  changes: no check, path, variant or field below the
+            --  element's own.
+            function Element_Address (Code : Instruction) return Boolean
+              is (Code.Op = Storage_Address and then Plain (Code)
+                  and then Code.Indexed_Address and then Code.Unchecked
+                  and then Code.Args = 1
+                  and then Code.Nested.Count = 0
+                  and then Code.Below_Element.Count = 0
+                  and then Code.Variant_Case = 0
+                  and then Code.Variant_Payload_Field = 0
+                  and then Code.Result in Landin.Types.Integer_Name
+                  and then
+                    (Code.Destination.Kind /= Runtime_Address
+                     or else (Code.Destination.Address /= No_Slot
+                              and then Fixed
+                                (Positive (Code.Destination.Address)))));
+
+            --  Whether two element addresses are the same address when
+            --  their indexes are loads of one slot, or one constant.
+            function Same_Address (Left, Right : Instruction) return Boolean;
+            function Same_Address (Left, Right : Instruction) return Boolean
+            is
+            begin
+               if not Element_Address (Left)
+                 or else not Element_Address (Right)
+                 or else Left.Destination /= Right.Destination
+                 or else Left.Element_Field /= Right.Element_Field
+                 or else Left.Result /= Right.Result
+               then
+                  return False;
+               end if;
+               declare
+                  L : constant Instruction := Code_At (Operand (Left, 1));
+                  R : constant Instruction := Code_At (Operand (Right, 1));
+               begin
+                  return L.Result = R.Result and then L.Op = R.Op
+                    and then
+                      ((L.Op = Load and then L.Slot = R.Slot
+                        and then Eligible (Positive (L.Slot)))
+                       or else (L.Op = Number and then L.Number = R.Number
+                                and then L.Negated = R.Negated));
+               end;
+            end Same_Address;
+
+            --  The address slot an element address V is carried to in its
+            --  block, as a carrier of V's own made elsewhere would be:
+            --  its shape, with no name, home or origin of its own.  A
+            --  carrier that is not Addressed says V fills none.
+            function Carrier_Of (V : Positive) return Slot_Record;
+            function Carrier_Of (V : Positive) return Slot_Record is
+               Made : constant Instruction := Code_At (Value_Id (V));
+               Block : constant Block_Id := Made.In_Block;
+            begin
+               for Later in V + 1
+                 .. Block_Start (Block) + Block_Length (Block)
+               loop
+                  declare
+                     Code : constant Instruction :=
+                       Code_At (Value_Id (Later));
+                  begin
+                     if Code.Op = Store and then Code.Args = 1
+                       and then Operand (Code, 1) = Value_Id (V)
+                     then
+                        declare
+                           Filled : Slot_Record := Into.Slots.Element
+                             (Held.Slots.First + Positive (Code.Slot));
+                        begin
+                           if Filled.Addressed then
+                              Filled.Declaration := No_Declaration;
+                              Filled.Home := No_Slot;
+                              Filled.Origin := No_Slot;
+                              Filled.First_Piece := No_Slot;
+                              Filled.Site := Made.Site;
+                              Filled.Inlined := Into.Blocks.Element
+                                (Held.Blocks.First + Positive (Block))
+                                .Inlined;
+                              return Filled;
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+               return (others => <>);
+            end Carrier_Of;
+
             --  Whether Code indexes a whole array of plain scalars, a frame
             --  slot that is not a parameter or a module datum: the storage,
             --  and the shape an address slot reaching it has.
@@ -379,7 +482,17 @@ package body Landin.IR.Hoisting is
                function Same_Constant (Code : Instruction) return Natural;
                function Same_Constant (Code : Instruction) return Natural is
                begin
-                  if Code.Op = Number then
+                  if Code.Op = Storage_Address then
+                     for Index in Loop_Moves + 1 .. Natural (Moves.Length)
+                     loop
+                        if not Moves.Element (Index).Address
+                          and then Same_Address
+                            (Code_At (Moves.Element (Index).Value), Code)
+                        then
+                           return Index;
+                        end if;
+                     end loop;
+                  elsif Code.Op = Number then
                      for Index in Loop_Moves + 1 .. Natural (Moves.Length)
                      loop
                         declare
@@ -473,9 +586,7 @@ package body Landin.IR.Hoisting is
                            Code : constant Instruction :=
                              Code_At (Value_Id (V));
                         begin
-                           if Code.Op = Store
-                             and then Eligible (Positive (Code.Slot))
-                           then
+                           if Code.Op = Store then
                               Stored_In (Positive (Code.Slot)) := Head;
                            end if;
                         end;
@@ -548,6 +659,21 @@ package body Landin.IR.Hoisting is
                                  Class (V) :=
                                    (if Code.Result in Landin.Types.Float_Name
                                     then Invariant else Operand_Only);
+                              elsif Element_Address (Code) then
+                                 --  D6100: an element of a base the loop
+                                 --  does not change, at an invariant index.
+                                 Class (V) :=
+                                   (if Class (Positive (Operand (Code, 1)))
+                                         /= Varies
+                                      and then
+                                        (Code.Destination.Kind
+                                           /= Runtime_Address
+                                         or else Stored_In
+                                           (Positive
+                                              (Code.Destination.Address))
+                                           /= Head)
+                                      and then Carrier_Of (V).Addressed
+                                    then Invariant else Varies);
                               elsif Movable (Code) then
                                  for A in 1 .. Code.Args loop
                                     All_Invariant := All_Invariant
@@ -600,12 +726,15 @@ package body Landin.IR.Hoisting is
                                      Slot => Slot_Id
                                        (Held.Slots.Count + Added),
                                      Carrier =>
-                                       (Of_Type => Code.Result,
-                                        Site => Code.Site,
-                                        Inlined => Into.Blocks.Element
-                                          (Held.Blocks.First
-                                           + Positive (Block)).Inlined,
-                                        others => <>),
+                                       (if Code.Op = Storage_Address
+                                        then Carrier_Of (V)
+                                        else
+                                          (Of_Type => Code.Result,
+                                           Site => Code.Site,
+                                           Inlined => Into.Blocks.Element
+                                             (Held.Blocks.First
+                                              + Positive (Block)).Inlined,
+                                           others => <>)),
                                      Address => False,
                                      Place => <>));
                                  Root (At_Code) := Moves.Last_Index;
@@ -694,6 +823,307 @@ package body Landin.IR.Hoisting is
                   end;
                end loop;
             end Analyse;
+            --  D6100: an element address a straight run of blocks made
+            --  before, in a block that jumps to the next and is its only
+            --  way in, is read from a slot the earlier one is stored in,
+            --  while neither its index slot nor its base was stored since.
+            procedure Reuse_Chains;
+            procedure Reuse_Chains is
+               --  How many blocks back an earlier address is looked for.
+               Reach_Limit : constant := 8;
+
+               function Only_Way_In (Block : Block_Id) return Block_Id;
+               function Only_Way_In (Block : Block_Id) return Block_Id is
+                  Edge : constant Natural :=
+                    Control_Flow.First_Predecessor (Graph, Block);
+                  Source : Block_Id;
+               begin
+                  if Edge = 0
+                    or else Control_Flow.Next_Predecessor (Graph, Edge) /= 0
+                  then
+                     return No_Block;
+                  end if;
+                  Source := Control_Flow.Predecessor (Graph, Edge);
+                  if Source = Block or else Ending (Source).Op /= Jump
+                    or else Ending (Source).Target /= Block
+                  then
+                     return No_Block;
+                  end if;
+                  return Source;
+               end Only_Way_In;
+
+               --  Whether Code stores the index slot or the base of Code.
+               function Changes (Code, Of_Address : Instruction)
+                 return Boolean
+                 is (Code.Op = Store
+                     and then
+                       (Code.Slot = Code_At (Operand (Of_Address, 1)).Slot
+                        or else
+                          (Of_Address.Destination.Kind = Runtime_Address
+                           and then Code.Slot
+                             = Of_Address.Destination.Address)));
+
+               --  Whether the only reader of Value in Block is Reader.
+               function Read_Once (Value : Value_Id; Block : Block_Id)
+                 return Boolean;
+               function Read_Once (Value : Value_Id; Block : Block_Id)
+                 return Boolean
+               is
+                  Readers : Natural := 0;
+               begin
+                  for V in Block_Start (Block) + 1
+                    .. Block_Start (Block) + Block_Length (Block)
+                  loop
+                     declare
+                        Code : constant Instruction := Code_At (Value_Id (V));
+                     begin
+                        for A in 1 .. Code.Args loop
+                           if Operand (Code, A) = Value then
+                              Readers := Readers + 1;
+                           end if;
+                        end loop;
+                     end;
+                  end loop;
+                  return Readers = 1;
+               end Read_Once;
+
+               function Free (V : Positive) return Boolean
+                 is (Root (Held.Values.First + V) = 0
+                     and then not Drop (Held.Values.First + V));
+            begin
+               for B in 1 .. Total loop
+                  for V in Block_Start (Block_Id (B)) + 1
+                    .. Block_Start (Block_Id (B)) + Block_Length (Block_Id (B))
+                  loop
+                     declare
+                        Code : constant Instruction := Code_At (Value_Id (V));
+                        Within : Block_Id := Block_Id (B);
+                        At_Value : Natural := V - 1;
+                        Steps : Natural := 0;
+                        Found : Natural := 0;
+                        Stopped : Boolean := False;
+                     begin
+                        if Element_Address (Code) and then Free (V)
+                          and then Code_At (Operand (Code, 1)).Op = Load
+                          and then Eligible
+                            (Positive (Code_At (Operand (Code, 1)).Slot))
+                        then
+                           while Found = 0 and then not Stopped loop
+                              if At_Value = Block_Start (Within) then
+                                 Within := Only_Way_In (Within);
+                                 Steps := Steps + 1;
+                                 if Within = No_Block
+                                   or else Within = Block_Id (B)
+                                   or else Steps > Reach_Limit
+                                 then
+                                    Stopped := True;
+                                 else
+                                    At_Value := Block_Start (Within)
+                                      + Block_Length (Within);
+                                 end if;
+                              else
+                                 declare
+                                    Earlier : constant Instruction :=
+                                      Code_At (Value_Id (At_Value));
+                                 begin
+                                    if Changes (Earlier, Code) then
+                                       Stopped := True;
+                                    elsif Same_Address (Earlier, Code)
+                                      and then Free (At_Value)
+                                      and then Carrier_Of (At_Value).Addressed
+                                    then
+                                       Found := At_Value;
+                                       --  Its index read where it is made.
+                                       for Between in
+                                         Natural (Operand (Earlier, 1)) + 1
+                                           .. At_Value - 1
+                                       loop
+                                          if Changes
+                                            (Code_At (Value_Id (Between)),
+                                             Code)
+                                          then
+                                             Found := 0;
+                                             Stopped := True;
+                                          end if;
+                                       end loop;
+                                    end if;
+                                 end;
+                                 At_Value := At_Value - 1;
+                              end if;
+                           end loop;
+                        end if;
+                        if Found /= 0 then
+                           if Carry (Held.Values.First + Found) = 0 then
+                              Added := Added + 1;
+                              Moves.Append
+                                (Move'(Item => Item, Preheader => No_Block,
+                                       Value => Value_Id (Found),
+                                       Slot => Slot_Id
+                                         (Held.Slots.Count + Added),
+                                       Carrier => Carrier_Of (Found),
+                                       Address => False,
+                                       Place => <>));
+                              Carry (Held.Values.First + Found) :=
+                                Moves.Last_Index;
+                           end if;
+                           Root (Held.Values.First + V) :=
+                             Carry (Held.Values.First + Found);
+                           if Read_Once (Operand (Code, 1), Block_Id (B)) then
+                              Drop (Held.Values.First
+                                    + Positive (Operand (Code, 1))) := True;
+                           end if;
+                        end if;
+                     end;
+                  end loop;
+               end loop;
+            end Reuse_Chains;
+            --  D6100: an undeclared address slot that one store fills with
+            --  an element address a carrier now holds, and that only
+            --  accesses later in that block reach through, is read as the
+            --  carrier itself: the store is dropped, and so is the load of
+            --  the carrier when nothing else reads it.
+            procedure Alias_Temporaries;
+            procedure Alias_Temporaries is
+               Stores_Owner : constant Counts.Owner :=
+                 Counts.Create (Held.Slots.Count);
+               Stores : Counts.Elements renames Stores_Owner.Data.all;
+               --  The value of each slot's one store, and whether anything
+               --  but an access reaching through it as a runtime address
+               --  in that store's block, after it, names the slot.
+               Filled_At_Owner : constant Counts.Owner :=
+                 Counts.Create (Held.Slots.Count);
+               Filled_At : Counts.Elements renames Filled_At_Owner.Data.all;
+               Named_Owner : constant Flags.Owner :=
+                 Flags.Create (Held.Slots.Count);
+               Named : Flags.Elements renames Named_Owner.Data.all;
+
+               procedure Reached (Place : Storage; V : Positive);
+               procedure Reached (Place : Storage; V : Positive) is
+               begin
+                  case Place.Kind is
+                     when Frame_Slot =>
+                        if Place.Slot /= No_Slot then
+                           Named (Positive (Place.Slot)) := True;
+                        end if;
+                     when Runtime_Address =>
+                        if Place.Address /= No_Slot then
+                           declare
+                              T : constant Positive :=
+                                Positive (Place.Address);
+                           begin
+                              if Filled_At (T) = 0 or else Filled_At (T) >= V
+                                or else Code_At (Value_Id (Filled_At (T)))
+                                  .In_Block
+                                  /= Code_At (Value_Id (V)).In_Block
+                              then
+                                 Named (T) := True;
+                              end if;
+                           end;
+                        end if;
+                     when Module_Datum => null;
+                  end case;
+               end Reached;
+            begin
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                  begin
+                     if Code.Op = Store then
+                        Stores (Positive (Code.Slot)) :=
+                          Stores (Positive (Code.Slot)) + 1;
+                        Filled_At (Positive (Code.Slot)) := V;
+                     elsif Code.Slot /= No_Slot then
+                        Named (Positive (Code.Slot)) := True;
+                     end if;
+                     for A in 1 .. Code.Assembly_Run.Count loop
+                        declare
+                           Output : constant Slot_Id :=
+                             Into.Assembly_Operands.Element
+                               (Code.Assembly_Run.First + A).Output;
+                        begin
+                           if Output /= No_Slot then
+                              Named (Positive (Output)) := True;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end loop;
+               --  A store is seen before the accesses after it, so a reach
+               --  is judged against the one store when it is the only one.
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                  begin
+                     Reached (Code.Source, V);
+                     Reached (Code.Destination, V);
+                  end;
+               end loop;
+               for V in 1 .. Held.Values.Count loop
+                  declare
+                     At_Code : constant Positive := Held.Values.First + V;
+                     Code : constant Instruction := Code_At (Value_Id (V));
+                     Moved : constant Natural :=
+                       (if Carry (At_Code) /= 0 then Carry (At_Code)
+                        elsif Code.Op = Storage_Address
+                          and then Root (At_Code) /= 0
+                          and then not Moves.Element (Root (At_Code)).Address
+                        then Root (At_Code)
+                        else 0);
+                     Readers : Natural := 0;
+                     Dropped : Natural := 0;
+                  begin
+                     if Moved /= 0 and then not Drop (At_Code) then
+                        for Later in V + 1 .. Block_Start (Code.In_Block)
+                          + Block_Length (Code.In_Block)
+                        loop
+                           declare
+                              Reader : constant Instruction :=
+                                Code_At (Value_Id (Later));
+                           begin
+                              for A in 1 .. Reader.Args loop
+                                 if Operand (Reader, A) = Value_Id (V) then
+                                    Readers := Readers + 1;
+                                    if Reader.Op = Store and then A = 1
+                                      and then Stores
+                                        (Positive (Reader.Slot)) = 1
+                                      and then not Named
+                                        (Positive (Reader.Slot))
+                                    then
+                                       declare
+                                          T : constant Slot_Record :=
+                                            Into.Slots.Element
+                                              (Held.Slots.First
+                                               + Positive (Reader.Slot));
+                                          C : constant Slot_Record :=
+                                            Moves.Element (Moved).Carrier;
+                                       begin
+                                          if T.Addressed
+                                            and then T.Declaration
+                                              = No_Declaration
+                                            and then Same_Shape
+                                              (Into, T.Element, C.Element)
+                                          then
+                                             Alias (Held.Slots.First
+                                                    + Positive (Reader.Slot))
+                                               := Natural
+                                                 (Moves.Element (Moved).Slot);
+                                             Drop (Held.Values.First
+                                                   + Later) := True;
+                                             Dropped := Dropped + 1;
+                                          end if;
+                                       end;
+                                    end if;
+                                 end if;
+                              end loop;
+                           end;
+                        end loop;
+                        if Readers = Dropped and then Carry (At_Code) = 0 then
+                           Drop (At_Code) := True;
+                        end if;
+                     end if;
+                  end;
+               end loop;
+            end Alias_Temporaries;
          begin
             for P in 1 .. Parameter_Count (Into, Item) loop
                Parameter (Positive (Nth_Parameter (Into, Item, P))) := True;
@@ -703,6 +1133,7 @@ package body Landin.IR.Hoisting is
                   Slot : constant Slot_Record :=
                     Into.Slots.Element (Held.Slots.First + S);
                begin
+                  Fixed (S) := True;
                   Eligible (S) :=
                     not Slot.Aggregate and then not Slot.Array_Shape
                     and then not Slot.Addressed
@@ -720,6 +1151,7 @@ package body Landin.IR.Hoisting is
                   if Code.Slot /= No_Slot and then Code.Op not in Load | Store
                   then
                      Eligible (Positive (Code.Slot)) := False;
+                     Fixed (Positive (Code.Slot)) := False;
                   end if;
                   for A in 1 .. Code.Assembly_Run.Count loop
                      declare
@@ -729,6 +1161,7 @@ package body Landin.IR.Hoisting is
                      begin
                         if Output /= No_Slot then
                            Eligible (Positive (Output)) := False;
+                           Fixed (Positive (Output)) := False;
                         end if;
                      end;
                   end loop;
@@ -792,6 +1225,8 @@ package body Landin.IR.Hoisting is
                   end if;
                end;
             end loop;
+            Reuse_Chains;
+            Alias_Temporaries;
          end Plan_Item;
 
          --  Copy every item into fresh slot, code and operand runs: each
@@ -802,6 +1237,8 @@ package body Landin.IR.Hoisting is
             Root : Counts.Elements renames Root_Owner.Data.all;
             Drop : Flags.Elements renames Drop_Owner.Data.all;
             Reach : Counts.Elements renames Reach_Owner.Data.all;
+            Carry : Counts.Elements renames Carry_Owner.Data.all;
+            Alias : Counts.Elements renames Alias_Owner.Data.all;
             First_Move : Counts.Elements renames First_Move_Owner.Data.all;
             Slots : Slot_Vectors.Vector;
             Code : Code_Vectors.Vector;
@@ -820,6 +1257,19 @@ package body Landin.IR.Hoisting is
                   function Old_Code (Value : Value_Id) return Instruction
                     is (Into.Code.Element
                           (Old.Values.First + Positive (Value)));
+
+                  --  A runtime address read through a temporary a carrier
+                  --  stands for reads through the carrier.
+                  function Through (Place : Storage) return Storage
+                    is (if Place.Kind = Runtime_Address
+                          and then Place.Address /= No_Slot
+                          and then Alias
+                            (Old.Slots.First + Positive (Place.Address)) /= 0
+                        then (Kind => Runtime_Address,
+                              Address => Slot_Id
+                                (Alias (Old.Slots.First
+                                        + Positive (Place.Address))))
+                        else Place);
 
                   function Append
                     (Made : Instruction; Operands : Value_Ref_Vectors.Vector)
@@ -994,17 +1444,30 @@ package body Landin.IR.Hoisting is
                                  Operands.Append (Map (Positive (Before)));
                               end;
                            end loop;
-                           if Reach (At_Code) /= 0 then
-                              declare
-                                 Now : Instruction := Was;
-                              begin
+                           declare
+                              Now : Instruction := Was;
+                           begin
+                              Now.Source := Through (Was.Source);
+                              Now.Destination := Through (Was.Destination);
+                              if Reach (At_Code) /= 0 then
                                  Now.Slot := Moves.Element
                                    (Reach (At_Code)).Slot;
                                  Now.Named := No_Item;
-                                 Map (V) := Append (Now, Operands);
-                              end;
-                           else
-                              Map (V) := Append (Was, Operands);
+                              end if;
+                              Map (V) := Append (Now, Operands);
+                           end;
+                           if Carry (At_Code) /= 0
+                             and then Append
+                               (Instruction'
+                                  (Op => Store, Site => Was.Site,
+                                   In_Block => Was.In_Block,
+                                   Slot => Moves.Element
+                                     (Carry (At_Code)).Slot,
+                                   others => <>),
+                                Value_Ref_Vectors.To_Vector (Map (V), 1))
+                               = No_Value
+                           then
+                              raise Landin.Compiler_Defect;
                            end if;
                         end if;
                      end;
