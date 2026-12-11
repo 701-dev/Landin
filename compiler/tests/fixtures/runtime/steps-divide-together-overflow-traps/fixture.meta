@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D6160 the third of four steps whose float divisions the speed objective makes one vector division overflows its checked product, and the program traps at that product's site as the steps one at a time do
+program: main.ldn
+traps: yes
+trap_report: main.ldn:11:27: trap: overflow
+constructs: 0300, 0590, 1950, 1960
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

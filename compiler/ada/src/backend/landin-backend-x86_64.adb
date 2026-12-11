@@ -2679,6 +2679,21 @@ package body Landin.Backend.X86_64 is
             end if;
          end Compare_Accumulator;
 
+         --  D6161: an integer converted to a float writes only the low
+         --  lane of its register and keeps the rest, so the conversion
+         --  waits for whatever wrote that register last, a division the
+         --  step before when D6160 packed it.  At speed the register is
+         --  cleared first, which waits for nothing.
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0");
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0") is
+         begin
+            if Options.Optimize = Landin.Optimization.Speed then
+               Emit ("xorps " & Register & ", " & Register);
+            end if;
+         end Clear_Conversion_Destination;
+
          --  Value zero-extended into the whole of %rax from Width.
          procedure Load_Unsigned
            (Value : Landin.IR.Value_Id; Width : Held_Size);
@@ -4819,6 +4834,24 @@ package body Landin.Backend.X86_64 is
                     & (if Lane_Bytes = 8 then "0xee" else Image (Within))
                     & ", " & Half & ", %xmm0";
                begin
+                  if Float and then In_Register (Into) then
+                     --  D6160: the lane made where it is wanted, which a
+                     --  packed operation's steps each read in turn.
+                     if Index >= Per_Half then
+                        Emit ("vextractf128 $1, " & Source & ", " & Into);
+                     end if;
+                     if Within /= 0 then
+                        Emit (V & "pshufd $"
+                              & (if Lane_Bytes = 8 then "0xee"
+                                 else Image (Within))
+                              & ", "
+                              & (if Index >= Per_Half then Into else Narrow)
+                              & ", " & Into);
+                     elsif Index < Per_Half and then Narrow /= Into then
+                        Emit (V & "movapd " & Narrow & ", " & Into);
+                     end if;
+                     return;
+                  end if;
                   if Index >= Per_Half then
                      Emit ("vextractf128 $1, " & Source & ", %xmm0");
                   end if;
@@ -6327,6 +6360,7 @@ package body Landin.Backend.X86_64 is
                               then "cvtsi2ssq" else "cvtsi2sdq");
                         begin
                            Load_Unsigned (Source, Landin.Targets.Byte_1);
+                           Clear_Conversion_Destination;
                            Emit (Convert & " %rax, %xmm0");
                            Emit
                              (Float_Move
@@ -6378,6 +6412,19 @@ package body Landin.Backend.X86_64 is
                               else "");
                            Converts : constant String :=
                              (if Held_In /= "" then Held_In else "%rax");
+                           --  D6161: at speed, a result held in a register
+                           --  is converted there, cleared first, rather
+                           --  than in %xmm0 and moved.
+                           Result_Place : constant String :=
+                             Value_Operand (Value);
+                           Direct : constant Boolean :=
+                             Options.Optimize = Landin.Optimization.Speed
+                             and then Result_Place'Length > 4
+                             and then Result_Place
+                               (Result_Place'First .. Result_Place'First + 3)
+                               = "%xmm";
+                           Made_In : constant String :=
+                             (if Direct then Result_Place else "%xmm0");
                         begin
                            if Held_In /= "" then
                               null;
@@ -6402,7 +6449,9 @@ package body Landin.Backend.X86_64 is
                               --  answer as converting the unsigned value.
                               Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
-                              Emit (Convert & " " & Converts & ", %xmm0");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
                               if Options.Optimize =
                                 Landin.Optimization.Speed
                               then
@@ -6434,11 +6483,15 @@ package body Landin.Backend.X86_64 is
                                     Later ("shrq $1, %rax");
                                     Later ("andq $1, %rdx");
                                     Later ("orq %rdx, %rax");
-                                    Later (Convert & " %rax, %xmm0");
-                                    Later (Add & " %xmm0, %xmm0");
+                                    Later ("xorps " & Made_In & ", "
+                                           & Made_In);
+                                    Later (Convert & " %rax, " & Made_In);
+                                    Later (Add & " " & Made_In & ", "
+                                           & Made_In);
                                     Later ("jmp " & Converted);
                                  end;
                               else
+                                 pragma Assert (not Direct);
                                  Emit ("jmp " & Converted);
                                  Put (High_Unsigned & ":");
                                  if Held_In /= "" then
@@ -6448,17 +6501,22 @@ package body Landin.Backend.X86_64 is
                                  Emit ("shrq $1, %rax");
                                  Emit ("andq $1, %rdx");
                                  Emit ("orq %rdx, %rax");
+                                 Clear_Conversion_Destination;
                                  Emit (Convert & " %rax, %xmm0");
                                  Emit (Add & " %xmm0, %xmm0");
                               end if;
                               Put (Converted & ":");
                            else
-                              Emit (Convert & " " & Converts & ", %xmm0");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
                            end if;
-                           Emit
-                             (Float_Move
-                                (Into_Type = Landin.Types.F32,
-                                 "%xmm0", Value_Operand (Value)));
+                           if not Direct then
+                              Emit
+                                (Float_Move
+                                   (Into_Type = Landin.Types.F32,
+                                    "%xmm0", Value_Operand (Value)));
+                           end if;
                         end;
                      elsif Into_Kind = Landin.Types.Bool then
                         if From_Kind in Landin.Types.Float_Name then
