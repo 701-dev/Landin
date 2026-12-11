@@ -6801,7 +6801,7 @@ losing a `thread step-inst` about one session in fifty, never the
 switch's code: the lane recognises a lost step exactly and runs the
 session again, three attempts at most (D2970). The friction items the
 Windows VM's build met were already settled by R21.70; `SR-2113` records
-a probe branch's delete failing at the sr.ht mirror.
+a probe branch's delete failing at the mirror the repository then had.
 Landed in batch-1, with every other item of it, on gate 46067889013
 and boards 46067909961, whose figures 1a4d01a49 records.
 
