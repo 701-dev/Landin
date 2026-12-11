@@ -3818,7 +3818,7 @@ reaching lowering; the batch's fix refuses it with L0201 (ab54015f9).
 
 ### R16.81 — x86-64 keeps a loop's straight path straight
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 spectral-norm's inner step on x86-64 takes a `jmp` every iteration,
@@ -3835,6 +3835,20 @@ Taken after R16.75. Size S.
 
 Exit evidence: spectral-norm's, fasta's and n-body's x86-64 instructions
 against the base; no other combination over its own.
+
+Done: D6060, D6061. At `speed`, x86-64 writes no padding before a loop
+head that the block laid before it falls into from within its loop, where
+it ran every iteration; a head only a jump reaches keeps its 32-byte
+alignment and one fallen into from before its loop its bounded padding.
+The `u64` conversion's upper half is laid out after the body at `speed`,
+so the common half falls through to the join. Counted under QEMU on the
+fixtures' own arguments at `speed` against the base `3293b631c`:
+spectral-norm 8,514,949 to 7,710,941 instructions at `x86-64-v3` (−9.4%)
+and 8,914,171 to 8,110,168 at `x86-64-v1` (−9.0%), fasta 726,157 to
+717,304 (−1.2%), n-body 706,239 to 706,215; the item's own figure was at
+a larger order. Not timed: the planning round's CCX33 runs found the step
+bound by the divider, which R16.89 takes. `x86 opt/straight loop paths`
+pins both.
 
 ### R16.82 — The release compiler without the containers' own checks
 
