@@ -610,11 +610,13 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
 
     A run that reported figures no baseline records (MOVES_OF), or whose
     tree differs in the size and instruction baselines too, is reused only
-    by a commit that records its figures: RECORDING(run, base) answers
-    (same, recorded, why), whether the trees differ in nothing else and
-    whether this tree's baselines hold the run's figures, read from its
-    artifacts (D2854).  Main's push of a tree whose newest such run's
-    figures it does not record raises Unrecorded.
+    by a commit that records its figures: RECORDING(run, base, moves)
+    answers (same, recorded, why), whether the trees differ in nothing else
+    and whether this tree's baselines hold the run's figures, read from its
+    artifacts (D2854), RECORDED None when those artifacts do not hold every
+    figure MOVES reports.  Main's push of a tree whose newest such run's
+    figures it does not record raises Unrecorded.  A run whose report of
+    its moves could not be read is no pass to reuse.
     """
     tips, why = tips_of(event_name, event, checked_out)
     if tips is None:
@@ -630,8 +632,14 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
         base = run["head_sha"]
         moves = moves_of(run, listing)
         records = ""
+        if "unreadable" in moves:
+            #  What it moved is not known, so no tree can be shown to
+            #  record it: every lane runs (V6-17).
+            reasons.append("%s: its record of the figures no baseline records"
+                           " could not be read" % base[:12])
+            continue
         if key_of(base) != here or moves:
-            same, recorded, why = recording(run, base) if recording else (
+            same, recorded, why = recording(run, base, moves) if recording else (
                 False, False, "")
             if not same:
                 reasons.append("%s: more than the explanatory files differ"
@@ -644,6 +652,10 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
                                                  recognised=records_only(api))]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
+                continue
+            if recorded is None:
+                #  The figures are not the run's to record: no commit can.
+                reasons.append("%s: %s" % (base[:12], why))
                 continue
             if not recorded:
                 if moves and main_push(event_name, event):
@@ -1689,15 +1701,38 @@ def run_figures(run_id, patterns=("measure-size-*", "measure-instructions-*")):
     return figures, moved
 
 
-def recording(run, base):
+def unheld_moves(moves, figures, moved):
+    """Each size or instruction figure MOVES, {class: {target: count}} from
+    the run's annotation, reports that FIGURES and MOVED, read from the
+    run's artifacts, do not hold, as a line; [] when they hold all."""
+    measured = {(kind, target) for kind, found in figures
+                for target in found.get("targets", {})}
+    held = {}
+    for kind, names in moved.items():
+        for name in names:
+            target = name.split(" ", 1)[0]
+            held[kind, target] = held.get((kind, target), 0) + 1
+    return ["%d %s on %s" % (count, kind, target)
+            for kind, targets in sorted(moves.items()) if kind in ("size", "instructions")
+            for target, count in sorted(targets.items())
+            if (kind, target) not in measured or held.get((kind, target), 0) < count]
+
+
+def recording(run, base, moves=None):
     """(same, recorded, why) for `decide`: whether HEAD differs from BASE
     only where an explanatory edit or a recording may, and whether its
-    baselines record the figures RUN's artifacts hold."""
+    baselines record the figures RUN's artifacts hold; RECORDED None when
+    those artifacts do not hold every figure MOVES, the run's annotation,
+    reports, as when a job the run kept measured them in another run."""
     if fetched_key(base, measured=True) != fetched_key("HEAD", measured=True):
         return False, False, "more than the explanatory files and the baselines differ"
     changed = subprocess.run(["git", "diff", "--name-only", "-z", base, "HEAD"],
                              check=True, capture_output=True, text=True).stdout
     figures, moved = run_figures(run["id"])
+    unheld = unheld_moves(moves or {}, figures, moved)
+    if unheld:
+        return True, None, ("its artifacts do not hold figures its annotation reports"
+                            " no baseline records (%s)" % ", ".join(unheld))
     recorded, why = figures_record(git_read, base, figures, moved,
                                    [path for path in changed.split("\0") if path])
     return True, recorded, why
@@ -2193,6 +2228,16 @@ def git_lines(*arguments):
                           text=True).stdout.splitlines()
 
 
+def changed_paths(rev, cwd=None):
+    """The paths HEAD changed since REV, each as the tree names it.  `-z`,
+    because `--name-only` otherwise quotes a path with a byte core.quotePath
+    escapes, and a quoted path matches no lane's inputs (V6-14)."""
+    listed = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", rev,
+                             "HEAD"], check=True, stdout=subprocess.PIPE, cwd=cwd).stdout
+    return [path for path in listed.decode("utf-8", "surrogateescape").split("\0")
+            if path]
+
+
 def command_keep(workflow):
     """`inputs`' keep step: print kept= and kept-from=, write the summary
     and a `kept jobs` annotation; any doubt keeps nothing."""
@@ -2219,7 +2264,7 @@ def command_keep(workflow):
                 datetime.now(timezone.utc))
             kept, why = plan_keep(
                 table_units, candidates,
-                lambda rev: git_lines("diff", "--name-only", "--no-renames", rev, "HEAD"),
+                changed_paths,
                 lambda run, listing: reported_moves(github, listing))
             summary, minutes = keep_summary(kept, why, table_units, candidates)
             print("::notice title=%s::%s" % (KEPT_TITLE, json.dumps(

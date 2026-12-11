@@ -1458,8 +1458,9 @@ class FiguresReuse(unittest.TestCase):
     def moves_of(self, run, listing):
         return self.moves
 
-    def recording(self, run, base):
+    def recording(self, run, base, moves):
         self.recordings.append(base)
+        self.assertEqual(moves, self.moves)
         return self.answer
 
     def decide(self):
@@ -1542,6 +1543,42 @@ class FiguresReuse(unittest.TestCase):
         self.moves = {}
         self.assertFalse(self.decide()[0])
 
+    def test_a_run_whose_moves_cannot_be_read_is_no_pass_to_reuse(self):
+        """V6-17: the unreadable sentinel is never taken as recorded, and
+        main runs every lane rather than refusing a tree no commit could
+        make recorded."""
+        self.moves = {"unreadable": {"annotation": 1}}
+        self.keys["HEAD"] = "recorded"
+        for event in ("topic", "main"):
+            self.event = {"ref": "refs/heads/" + event, "after": HEAD}
+            reuse, why = self.decide()
+            self.assertFalse(reuse)
+            self.assertIn("could not be read", why)
+        self.assertEqual(self.recordings, [])
+
+    def test_moves_the_artifacts_do_not_hold_are_no_recording(self):
+        """V6-17: a run whose annotation reports figures its artifacts do
+        not hold is no pass for a recording commit, on main either."""
+        self.keys["HEAD"] = "recorded"
+        self.answer = (True, None, "its artifacts do not hold figures (1 size on t)")
+        for event in ("topic", "main"):
+            self.event = {"ref": "refs/heads/" + event, "after": HEAD}
+            reuse, why = self.decide()
+            self.assertFalse(reuse)
+            self.assertIn("do not hold", why)
+
+    def test_the_artifacts_must_hold_every_move_the_annotation_reports(self):
+        figures = [size_figures(a=11, b=20)]
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, figures, {"size": {"t a"}}), [])
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, figures, {}), ["1 size on t"])
+        self.assertEqual(gate_inputs.unheld_moves(MOVED, [], {"size": {"t a"}}),
+                         ["1 size on t"])
+        self.assertEqual(gate_inputs.unheld_moves(
+            {"size": {"t": 2}, "instructions": {"u": 1}}, figures, {"size": {"t a"}}),
+            ["1 instructions on u", "2 size on t"])
+        #  Cycles are the boards' to judge, not this reuse's.
+        self.assertEqual(gate_inputs.unheld_moves({"cycles": {"esp32": 1}}, [], {}), [])
+
     def test_a_run_without_moves_and_the_same_key_needs_no_recording(self):
         self.moves = {}
         self.assertTrue(self.decide()[0])
@@ -1593,6 +1630,29 @@ class Workflow(unittest.TestCase):
         self.assertIn("python3 scripts/gate_inputs.py moves", source)
         self.assertIn("INHERITED: ${{ needs.inputs.outputs.moves }}", source)
         self.assertIn("moves: ${{ steps.reuse.outputs.moves }}", source)
+
+    def test_the_aggregate_s_figure_and_noise_downloads_fail_the_run(self):
+        """V6-02: a lost transfer of the figures or the noise retries fails
+        the aggregate rather than recording no unrecorded figure and no
+        noise regression; a pattern no artifact matches is no failure."""
+        source = (ROOT / ".github/workflows/gate.yml").read_text()
+        for pattern in ("measure-size-*", "measure-instructions-*", "noise-retries-*"):
+            with self.subTest(pattern=pattern):
+                steps = re.findall(r"\n      - name: [^\n]*\n((?:        [^\n]*\n)+?)"
+                                   r"(?:          [^\n]*\n)*?          pattern: "
+                                   + re.escape(pattern) + "\n", source)
+                self.assertEqual(len(steps), 1, steps)
+                self.assertNotIn("continue-on-error", steps[0])
+
+    def test_a_step_piping_into_tee_keeps_the_command_s_status(self):
+        """V6-16: a failed build piped into `tee` fails its step."""
+        source = (ROOT / ".github/workflows/gate.yml").read_text()
+        blocks = re.findall(r"\n        run: \|\n((?:          [^\n]*\n|\n)+)", source)
+        piped = [block for block in blocks if re.search(r"\| tee\b", block)]
+        self.assertTrue(piped)
+        for block in piped:
+            with self.subTest(block=block.splitlines()[0]):
+                self.assertRegex(block.lstrip(), r"^set -[a-z]*o pipefail\b")
 
     def test_every_needed_job_is_required_for_reuse(self):
         directory = ROOT / ".github/workflows"
@@ -3113,6 +3173,28 @@ class Keep(unittest.TestCase):
         #  Xtensa runs, so the build it needs runs with it.
         self.assertIn("linux-debug-build", why)
         self.assertEqual(why["documents"], "never kept")
+
+    def test_a_path_git_would_quote_reaches_its_lane(self):
+        """V6-14: keep reads the changed paths NUL-separated, so a path
+        core.quotePath escapes is the tree's own and reaches its lane."""
+        with tempfile.TemporaryDirectory() as directory:
+            def run(*arguments):
+                subprocess.run(["git", *arguments], cwd=directory, check=True,
+                               env=environment(), capture_output=True)
+            run("init", "-q")
+            run("config", "core.quotePath", "true")
+            run("commit", "-q", "--allow-empty", "-m", "base")
+            base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=directory, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+            Path(directory, "compiler/tests/xtensa").mkdir(parents=True)
+            Path(directory, "compiler/tests/xtensa/ä b.ldn").write_text("x\n")
+            run("add", "-A")
+            run("commit", "-q", "-m", "a quoted path")
+            changed = gate_inputs.changed_paths(base, cwd=directory)
+        self.assertEqual(changed, ["compiler/tests/xtensa/ä b.ldn"])
+        kept, why = self.plan([keep_run(1, "a")], changed)
+        self.assertIn("xtensa", why)
+        self.assertNotIn("xtensa", kept)
 
     def test_a_job_the_diff_reaches_runs(self):
         kept, why = self.plan([keep_run(1, "a")], ["compiler/ada/src/x.adb"])
