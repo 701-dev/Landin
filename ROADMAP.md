@@ -3926,7 +3926,12 @@ took a 1000-line body for its edge past B's reach, which 400 lines no
 longer are. Of the boards only rp2040's boot and RAM images move, the one
 ARMv6-M port; its records are re-recorded on the batch's merged tree under
 the rig's lock, as the batch's sizes and counts are recorded from its
-gate. The new driver case failed on the base compiler.
+gate. The new driver case failed on the base compiler. Two ARMv6-M images
+now fit the reference's 32 KiB at every profile, so
+`runtime/map-firmware-seed` and `runtime/r420-small-real-exhaustion` lose
+their stale `profile_limit` and name `cortex-m0`; the first keeps lane
+limits on esp32c3 and sifive-e, where RV32 at `none/off` still overflows
+(`firmware_limits.py`, its two cases on 56 images).
 
 ### R16.87 — A named local's stores at `speed`
 
