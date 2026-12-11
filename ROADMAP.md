@@ -3945,7 +3945,7 @@ rig's lock.
 
 ### R16.88 — Another system's files not compiled
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 Planned on the maintainer's answer to Q-1044 (2026-12-10): a file whose
@@ -3967,6 +3967,35 @@ Exit evidence: refine's instructions on the first
 program and the ten Benchmarks Game programs against the base, emitted
 code unchanged; `commands/every library module checks whole` still
 reporting a fault in each system's files on its own target.
+
+Done: the syntax stage reads an imported file's scan with
+`Landin.Configuration.Files` and parses a file whose top level after its
+imports is one `fixed if` arm, with no other arm, on a `compiler.os` or
+`compiler.arch` condition the target makes false, as an empty file: it
+keeps its place among the sources and gives no declaration, import or
+fault (D6140, beside D139, which it amends). The reading decides only that
+shape, keeps a recovery `else` and an `if` beginning a line after a bare
+`end` apart from the arm's own, and matches the library's layout on every
+file for Linux, Windows, Darwin, FreeBSD and Cortex-M0. first-program's
+Linux compile read 21 other-system files; it now reads 19, no longer
+reaching `platform/windows/sockets`, which only skipped files import, and
+parses 18 of them as empty, `platform/windows`'s `windows.ldn` kept for the
+`compiler.assert` before its arm. The lowering record and the debugger
+workloads' source closures were regenerated for the same reason, the IR
+differing only in its scope numbers. Release refine
+against the base, `instructions:u` median of three compiling to assembly
+at `--optimize=speed`: first-program -5.6%, fasta -4.9%, fannkuch-redux
+-4.4%, reverse-complement -3.9%, mandelbrot -3.5%, binary-trees -3.2%,
+n-body -2.6%, spectral-norm -2.4%, k-nucleotide -2.0%, pidigits -2.0%,
+regex-redux -0.7%, every assembly byte-identical to the base's. The bound
+on this tree, the base against a library without the skipped files, is
+-9.0% on first-program: scanning them keeps 3.4 points, not the estimated
+1.5. A fault put into `hosted/system/windows.ldn` is reported by `refine
+check --target=windows-x86-64` and not by the Linux one, as the driver
+case `another system's file is not compiled` pins with a fake library.
+Deciding in the loader, before the scan, read every file's header twice
+and gained 1.7% at most; the tour's `compiler.os` row gained `windows`,
+which it lacked.
 
 ### R16.89 — Independent divisions in one instruction
 
