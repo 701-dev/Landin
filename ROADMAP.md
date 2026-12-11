@@ -3801,7 +3801,7 @@ sets its job count.
 
 ### R16.83 — Loads no store reaches leave the loop
 
-Status: planned
+Status: active
 Depends on: R16.10
 
 Takes the part of `SR-2543` left after R16.65: loads that no store in the
