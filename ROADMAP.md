@@ -10511,9 +10511,11 @@ and 5.66 (`optimize-bfgs`) and 6.14 and 7.49 to 4.98 and 5.67
 the part's other operations retired the same instructions and none took
 over 1.03 of its start's time unless its reference moved with it. The
 part's geometric mean went from 1.33 to 1.09 on x86-64 and from 1.18 to
-0.99 on arm64. `firmware_limits.py` judged 9,100 images the change since
-`97816f0de538` reaches, and the final cascade's 224 again: every
-recorded limit holds and every image fits.
+0.99 on arm64. `firmware_limits.py` judged the 9,100 images the change since
+`97816f0de538` reaches, the eight Xtensa images of
+`r450-review-backend-large-routine` again alone at two workers after a
+run's memory cap stopped their assembly, and the final cascade's 224
+again: every recorded limit holds and every image fits.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
