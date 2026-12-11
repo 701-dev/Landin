@@ -1,0 +1,2 @@
+--  V3-09: an import of a removed module that ends the file, with no
+--  line feed after it, is refused as any other is, its fix dropping it.
