@@ -26899,8 +26899,11 @@ Checked bit for bit before it was emitted: 320 million operand sets on
 each architecture under QEMU, each through all six routines, against
 libgcc's routines on the same machine and, by a hash of every result, the
 host's own arithmetic, a quarter of them exact ties and products at the
-ends of the normal range. Measured on the base, 97816f0de: see the item's
-`Done:` paragraph in ROADMAP.md for the sizes and counts.
+ends of the normal range. Against 97816f0de, mandelbrot at `speed/auto`
+went from 45,756,628 instructions to 32,727,500 on Cortex-M0 (-28.5%) and
+from 28,441,993 to 18,745,662 at `rv32imc` (-34.1%), the `f32` workloads
+by 11% to 20%, and its `.text` at `size/auto` from 9,832 bytes to 8,088 and
+from 12,216 to 9,616; no workload at another level moved.
 
 **The alternatives:** routines that take libgcc's names, which link only
 while libgcc keeps each in a member of its own and leave the multiply's
