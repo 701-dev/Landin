@@ -2078,9 +2078,10 @@ package body Landin.Tests.Cortex_Suite is
 
    procedure Local_Branches (Item : in out Landin.Testing.Context) is
       --  0 adds: a near branch; 80: past a conditional branch's reach,
-      --  within B's (D2407); 400: past B's.
+      --  within B's (D2407); 1000: past B's, counted by each line's own
+      --  two bytes (D6120).
       type Body_Sizes is array (Positive range <>) of Natural;
-      Sizes : constant Body_Sizes := [0, 80, 400];
+      Sizes : constant Body_Sizes := [0, 80, 1000];
    begin
       for Adds of Sizes loop
          declare
