@@ -4145,7 +4145,9 @@ package body Landin.Backend.Cortex_M is
             Labels : Label_Maps.Map;
             Lines, Pools : Position_Vectors.Vector;
             --  Sums (K): the bytes lines 1 .. K of Lines can occupy.
-            Sums : Position_Vectors.Vector;
+            package Sum_Vectors is new Ada.Containers.Vectors
+              (Positive, Natural);
+            Sums : Sum_Vectors.Vector;
             Total : Natural := 0;
             Rewritten : Unbounded.Unbounded_String;
             Cursor : Positive := Text'First;
@@ -4182,9 +4184,10 @@ package body Landin.Backend.Cortex_M is
                return Boolean
               is (Before (Points, High + 1) /= Before (Points, Low));
 
-            --  The bytes the indexed lines from Low up to High can occupy.
-            function Span (Low, High : Positive) return Natural;
-            function Span (Low, High : Positive) return Natural is
+            --  The bytes the indexed lines from Low up to High can occupy,
+            --  negative when High is before Low.
+            function Span (Low, High : Positive) return Integer;
+            function Span (Low, High : Positive) return Integer is
                Upper : constant Natural := Before (Lines, High + 1);
                Lower : constant Natural := Before (Lines, Low);
             begin
