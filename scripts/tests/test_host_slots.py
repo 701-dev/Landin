@@ -145,6 +145,41 @@ read -r Finish
         result = json.loads((output / "result.json").read_text())
         self.assertEqual(result["heavy_job_slot"], "slot-0")
 
+    def test_a_slot_held_past_its_holder_is_named_and_not_taken_twice(self):
+        """V6-11: a holder that exits while a process it started keeps the
+        slot's descriptor is listed as such, and a job in that process's
+        tree runs in the slot rather than taking a second one."""
+        one, _ = self.trees
+        slots = str(one / "scripts/host_slots.py")
+        started = subprocess.run(
+            [sys.executable, slots, "--", "sh", "-c",
+             "sleep 120 </dev/null >/dev/null 2>&1 & echo $! $$"],
+            cwd=one, env=self.environment(), capture_output=True, text=True,
+            timeout=HANG)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        orphan, holder = (int(each) for each in started.stdout.split())
+
+        def end():
+            try:
+                os.kill(orphan, 9)
+            except ProcessLookupError:
+                pass
+        self.addCleanup(end)
+        listed = subprocess.run([sys.executable, slots], env=self.environment(),
+                                capture_output=True, text=True, timeout=HANG)
+        self.assertIn("slot-0: pid %d" % holder, listed.stdout)
+        self.assertIn("its recorded holder exited", listed.stdout)
+        inside = subprocess.run([sys.executable, slots, "--", "true"],
+                                env=self.environment(LANDIN_HEAVY_SLOT=str(holder)),
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(inside.returncode, 0, inside.stderr)
+        self.assertNotIn("waiting for", inside.stderr)
+        #  Outside that tree the slot is taken, until the orphan lets it go.
+        outside = self.start(one, [sys.executable, slots, "--", "true"])
+        self.read_until(outside, outside.stderr, "waiting for")
+        end()
+        self.assertEqual(outside.wait(timeout=HANG), 0)
+
     def test_a_light_run_and_a_limit_of_zero_take_no_slot(self):
         one, two = self.trees
         first = self.start(one)

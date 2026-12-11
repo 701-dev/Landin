@@ -1807,10 +1807,10 @@ A boards dispatch also runs the `measure-time` shards and each
 leg's timing runs, unless its branch already timed its key (D1649), and the aggregate compares the boards' cycles with the
 base's baselines. A run whose board legs all passed and whose only failed
 jobs are `measure-time` ones, with the aggregate after them, failed in
-timing, not in the boards: `gate_watch.py`, the aggregate's summary and
-`item.py gate` say so. Read the failed timing job's log; when it reads as
-noise, `item.py boards ITEM --rerun-failed` (`gh run rerun RUN --failed`)
-runs only those jobs and the aggregate again as the run's next attempt,
+timing, not in the boards, if its verdict says only that:
+`gate_watch.py`, the aggregate's summary and `item.py gate` say so. Read
+the failed timing job's log; when it reads as noise, `item.py boards ITEM
+--rerun-failed` runs only those jobs and the aggregate again as the run's next attempt,
 which judges each port by its latest attempt and keeps the passed legs'
 evidence, rather than a new dispatch.
 

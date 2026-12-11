@@ -34,6 +34,9 @@ that finds it.  A job
 started by a job that holds a slot -- the test program's build inside
 `dev-test.sh`, a suite inside `run_logged.py` -- runs in its caller's slot:
 the holder's pid is in `$LANDIN_HEAVY_SLOT`, which its children inherit.
+A program the holder started keeps the slot's descriptor, so the slot
+stays taken after the holder exits while that program runs: the listing
+says so, and a job that program starts runs in the slot still.
 
     python3 scripts/host_slots.py                   who holds the slots
     python3 scripts/host_slots.py --set N           the host's number
@@ -98,8 +101,31 @@ def _record_path(where, pid):
     return where / ("holder-%d" % pid)
 
 
+def _locked(where, slot):
+    """Whether some process holds SLOT's lock: its recorded holder, or a
+    process that inherited the descriptor from it and outlived it."""
+    try:
+        fd = os.open(where / slot, os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+ORPHANED = "its recorded holder exited; a process it started holds the slot"
+
+
 def holders(where=None):
-    """(slot, pid, text) for every live recorded holder, by slot."""
+    """(slot, pid, text) for every recorded holder whose slot is held, by
+    slot.  A holder that exited while a process it started still holds the
+    slot's descriptor, which a program it execs inherits, is listed with
+    ORPHANED in its text, not taken as gone (V6-11); a record whose slot
+    nobody holds is removed."""
     where = where or directory()
     found = []
     try:
@@ -114,24 +140,37 @@ def holders(where=None):
             slot, _, text = entry.read_text().partition("\n")
         except OSError:
             continue
-        if not _alive(int(pid)):
+        alive = _alive(int(pid))
+        if not alive and not _locked(where, slot):
             try:
                 entry.unlink()
             except OSError:
                 pass
             continue
-        found.append((slot, int(pid), text.strip()))
+        text = text.strip()
+        if not alive:
+            text = "%s (%s)" % (text, ORPHANED)
+        found.append((slot, int(pid), text))
     return sorted(found)
 
 
 def _inherited(where):
-    """Whether this process runs inside a job that holds a slot."""
+    """Whether this process runs inside a job that holds a slot: the
+    holder named in $LANDIN_HEAVY_SLOT, alive, or exited with the slot
+    still held by the tree it started, this process among them, which then
+    takes no second slot (V6-11)."""
     held = os.environ.get(HELD, "")
     if not held.isdigit():
         return False
     pid = int(held)
-    return pid == os.getpid() or (
-        _alive(pid) and _record_path(where, pid).exists())
+    if pid == os.getpid():
+        return True
+    record = _record_path(where, pid)
+    try:
+        slot = record.read_text().partition("\n")[0]
+    except OSError:
+        return False
+    return _alive(pid) or _locked(where, slot)
 
 
 def _forget(where):
@@ -242,6 +281,14 @@ def _take(where, slots, command, say, give_up, ticket):
                 continue
             os.set_inheritable(fd, True)
             _held.append(fd)
+            #  A record of this slot left by a holder whose tree has since
+            #  let it go names no one now.
+            for stale in where.glob("holder-*"):
+                try:
+                    if stale.read_text().partition("\n")[0] == name:
+                        stale.unlink()
+                except OSError:
+                    pass
             _record_path(where, os.getpid()).write_text(
                 "%s\nin %s: %s\n" % (name, os.getcwd(), command))
             os.environ[HELD] = str(os.getpid())
