@@ -3,8 +3,8 @@
 #
 #  scripts/scaling.py generates programs of 1,000 to 16,000 declarations,
 #  checks and emits each five times and fails a doubling whose median
-#  frontend or emission time grows more than 2.8 times, or whose largest
-#  reported peak memory grows more than 2.5 times, at size and at speed.  A ratio compares two runs on one
+#  frontend or emission time, or largest reported peak memory, grows more
+#  than 2.5 times (2.8 for lent fields at speed), at size and at speed.  A ratio compares two runs on one
 #  machine, so the verdict does not depend on how fast that machine is.  It
 #  does depend on how busy the machine is, so every row gives the host's
 #  load, a doubling over its limit is measured again before it fails, and

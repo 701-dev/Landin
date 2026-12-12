@@ -99,6 +99,25 @@ class WhichFixtures(unittest.TestCase):
             #  A library README moves no firmware image.
             self.assertEqual(firmware_limits.fixtures_of(
                 ROWS, ROWS, ["core/text/README.md"], root=root), {})
+            #  A deleted library module still selects fixtures that import it.
+            (root / "core/text/text.ldn").unlink()
+            (root / "core/text").rmdir()
+            chosen = firmware_limits.fixtures_of(
+                ROWS, ROWS, ["core/text/text.ldn"], root=root)
+            self.assertEqual(list(chosen), ["runtime/plain"])
+
+    def test_default_tools_root_falls_back_to_cache_location(self):
+        with tempfile.TemporaryDirectory(prefix="landin-tools-root-") as name:
+            root = Path(name)
+            default = root / "default"
+            fallback = root / "fallback"
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), default)
+            fallback.mkdir()
+            (fallback / "installation.json").write_text("{}\n")
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), fallback)
+            default.mkdir()
+            (default / "installation.json").write_text("{}\n")
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), default)
 
     def test_unregistered_new_fixture_is_detected(self):
         with tempfile.TemporaryDirectory(prefix="landin-unreg-") as name:

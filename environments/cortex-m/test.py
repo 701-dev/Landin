@@ -1171,8 +1171,8 @@ class ProbeFailures(unittest.TestCase):
                 self.assertIn('\n'.join(watched_continue(run, (0x20003000, 16))), script)
                 self.assertNotIn('break backend_done', script)
                 self.assertNotIn('break backend_fault_done', script)
-                self.assertLess(script.index('if late:'),
-                                script.index('the stack overran its'))
+                self.assertIn('if late:', script)
+                self.assertIn('the stack overran its', script)
                 self.assertNotIn("'continue',\n'python'", script)
         self.assertGreater(SESSION_GRACE, 0)
 

@@ -581,6 +581,11 @@ def rv32_session(run, port, expected, traps, before=(), profile=None, watch_guar
         'pc = value("$pc")',
         'if pc not in (value("&backend_done"), value("&backend_fault_done")):',
         '    sp = value("$sp")',
+        f'    if list(struct.unpack("<4I", bytes(gdb.selected_inferior().read_memory({bottom}, 16)))) != [0xa55ac33c]*4:',
+        f'        state = "{stop_reason}"',
+        f'        check(False, "the stack overran its {reserved}-byte reservation: %s wrote into'
+        f' its lowest 16 bytes at {bottom:#x}, called from %s, with sp %#x and %d bytes of the'
+        f' stack in use" % (where(pc), where(value("$ra")), sp, {top} - sp))',
         *still_running('value("$ra")'),
         f'    state = "{stop_reason}"',
         f'    check(False, "the stack overran its {reserved}-byte reservation: %s wrote into'

@@ -699,6 +699,16 @@ def default_refine():
     return Path(found[-1])
 
 
+def default_tools_root(default, fallback=FALLBACK_TOOLS):
+    """DEFAULT when it holds an installation, else FALLBACK when it does,
+    else DEFAULT."""
+    if (Path(default) / "installation.json").is_file():
+        return Path(default)
+    if (Path(fallback) / "installation.json").is_file():
+        return Path(fallback)
+    return Path(default)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1],
@@ -776,9 +786,7 @@ def main(argv=None):
             return taken
     sys.path.insert(0, str(ROOT / "environments/cortex-m"))
     import setup  # noqa: E402 - the lanes' tools
-    default_tools = (setup.DEFAULT if (setup.DEFAULT / "installation.json").is_file()
-                     else (FALLBACK_TOOLS if (FALLBACK_TOOLS / "installation.json").is_file()
-                           else setup.DEFAULT))
+    default_tools = default_tools_root(setup.DEFAULT)
     try:
         tools = setup.installed_tools(args.tools or os.environ.get(TOOLS_VARIABLE)
                                       or default_tools)
