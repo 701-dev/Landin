@@ -1,0 +1,18 @@
+--  D6160: the third step's product overflows.  At speed the loop's four
+--  steps run as one block, their divisions as one vector division after
+--  every step's product; the trap is still the third step's, at its site,
+--  before anything the steps after it would have done.
+mut v: [8]f64 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+mut i: usize = 4294967294
+
+summed: (i: usize, v: []f64) -> (sum: f64) =
+    sum = 0.0
+    for j in usize(0)..<lenof v do
+        sum += 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1) * v[j]
+    end for
+end summed
+
+public main: () -> (code: i32) =
+    _ = summed(i, v[0..<8])
+    code = 42
+end main

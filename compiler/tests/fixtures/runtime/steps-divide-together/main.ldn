@@ -1,0 +1,101 @@
+--  D6160: at speed, a loop whose float divisions of several steps do not
+--  depend on each other makes them one vector division.  Each workload is
+--  computed twice, by the loop the speed objective packs and by a loop
+--  that first writes each step's quotient to an array, which it leaves
+--  alone, and the two are compared exactly.
+mut f64_v: [40]f64 = zeroed
+mut f64_terms: [40]f64 = zeroed
+mut f32_x: [40]f32 = zeroed
+mut f32_terms: [40]f32 = zeroed
+mut f64_chain: [40]f64 = zeroed
+
+--- spectral-norm's step: one over a converted count, times an element,
+--- summed in order.
+packed_f64: (i: usize, first: usize, v: []f64) -> (sum: f64) =
+    sum = 0.0
+    for j in first..<lenof v do
+        sum += 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1) * v[j]
+    end for
+end packed_f64
+
+reference_f64: (i: usize, first: usize, v: []f64, terms: []mut f64)
+               -> (sum: f64) =
+    for j in first..<lenof v do
+        terms[j] = 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1)
+    end for
+    sum = 0.0
+    for j in first..<lenof v do
+        sum += terms[j] * v[j]
+    end for
+end reference_f64
+
+--- Both operands of the division differ from step to step.
+packed_f32: (x: []f32, scale: f32) -> (sum: f32) =
+    sum = 0.0
+    for j in usize(0)..<lenof x do
+        sum += x[j] / (f32(j) + scale)
+    end for
+end packed_f32
+
+reference_f32: (x: []f32, scale: f32, terms: []mut f32) -> (sum: f32) =
+    for j in usize(0)..<lenof x do
+        terms[j] = x[j] / (f32(j) + scale)
+    end for
+    sum = 0.0
+    for j in usize(0)..<lenof x do
+        sum += terms[j]
+    end for
+end reference_f32
+
+--- Each division divides the one before: no two steps' are independent.
+chained: (n: usize) -> (q: f64) =
+    q = 1.0e300
+    for j in usize(0)..<n do
+        q = q / (f64(j) + 1.5)
+    end for
+end chained
+
+chained_reference: (n: usize, terms: []mut f64) -> (q: f64) =
+    q = 1.0e300
+    for j in usize(0)..<n do
+        q = q / (f64(j) + 1.5)
+        terms[j] = q
+    end for
+end chained_reference
+
+public main: () -> (code: i32) =
+    code = 42
+    for k in usize(0)..<40 do
+        f64_v[k] = f64(k) * 0.375 - 3.0
+        f32_x[k] = f32(k) * 1.25 + 0.5
+    end for
+    for start in usize(0)..<6 do
+        for n in usize(0)..<34 do
+            for i in usize(0)..<3 do
+                v := f64_v[start..<start + n]
+                if packed_f64(i * 7, 0, v)
+                  <> reference_f64(i * 7, 0, v, f64_terms[0..<n]) then
+                    code = 1
+                    return
+                end if
+                --  A counter that starts within, at and past its bound.
+                start_at: usize = n / 2 + i * n
+                if packed_f64(i, start_at, v)
+                  <> reference_f64(i, start_at, v, f64_terms[0..<n]) then
+                    code = 2
+                    return
+                end if
+            end for
+            x := f32_x[start..<start + n]
+            if packed_f32(x, 0.75) <> reference_f32(x, 0.75,
+                                                    f32_terms[0..<n]) then
+                code = 3
+                return
+            end if
+            if chained(n) <> chained_reference(n, f64_chain[0..<n]) then
+                code = 4
+                return
+            end if
+        end for
+    end for
+end main

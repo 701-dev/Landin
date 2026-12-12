@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D6160 a loop whose float divisions of several steps do not depend on each other, which the speed objective makes one vector division over a vector register's steps, gives the steps' own answers bit for bit at every length around the steps a vector holds, from every start, with a counter that starts past its bound, with both operands of the division varying, and with a division that depends on the step before
+constructs: 0300, 0310, 0570, 0590, 1140
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+levels: x86-64-v1, x86-64-v2

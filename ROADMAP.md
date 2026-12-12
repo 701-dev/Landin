@@ -4210,7 +4210,7 @@ every leg and timing pair.
 
 ### R16.89 — Independent divisions in one instruction
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 spectral-norm's step is bound by the scalar divider, one `vdivsd` an
@@ -4229,6 +4229,26 @@ R16.81. Size M-L.
 Exit evidence: spectral-norm's x86-64 instructions and its time on a
 rented CCX33 against the base; results bit for bit; no other combination
 over its own.
+
+Done: D6160, D6161. At `speed` on hosted x86-64, `Landin.IR.Step_Vectors`
+runs a vector's worth of a counted loop's steps as one block in front of
+it, their float divisions one `Lanewise` division and the float operations
+those feed packed with them, every lane rounded as the scalar step and the
+sum added in the steps' order; a conversion of an integer to a float
+clears its destination first. On a rented CCX33 at 5,500, five
+interleaved rounds against the base (R16.81's layout), spectral-norm took
+1.082 s against 1.450 s (−25.4%), its output identical, and fasta 1.230 s
+against 1.232 s. Counted under QEMU at `speed` it retires more
+instructions than the base, 8,546,941 against 7,710,941 at `x86-64-v3`
+(+10.8%) and 9,150,168 against 8,110,168 at `x86-64-v1`: making and
+unmaking the vectors costs more than the divisions save, where the
+planning round's image retired 27.2% fewer. fasta retires 1.1% more and
+the library programs at most 0.16% more, the clearing; no other program
+moved. arm64 is not taken: there spectral-norm retired 6.6% more and took
+0.763 s against 0.762 s on the arm64 host's fastest core. SR-3453 kept, its
+line naming the pass. `runtime/steps-divide-together`,
+`runtime/steps-divide-together-overflow-traps` and
+`x86 opt/steps divide together` pin it.
 
 ### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
 

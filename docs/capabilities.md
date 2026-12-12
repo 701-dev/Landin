@@ -304,7 +304,10 @@ what each selects.
   shifted integers, fills and copies, `core/big`'s limb shifts, and
   searches that stop at the first element that matches (D4780-D4782).
   A loop that carries a value from one iteration to the next, such as a
-  sum, stays scalar.
+  sum, stays scalar; but on x86-64 its float divisions of a vector's worth
+  of steps, spectral-norm's `1.0 / f64(...)` among them, are one vector
+  division, with whatever else the steps do still done one step at a time
+  and in order (D6160).
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).

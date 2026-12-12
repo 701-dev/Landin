@@ -522,6 +522,26 @@ preheader -> guard -> guard -> ... -> broadcasts -> copy head <-----+
          original body: the tail, and every iteration when a guard fails
 ```
 
+A loop that carries a value, such as a sum, or converts, calls or checks
+its integer arithmetic stays scalar there. `Landin.IR.Step_Vectors` runs
+next (D6160) on x86-64: a loop counted the same way, `counter < bound` stepped up by
+one, whose body is a chain of blocks each jumping to the next and holds a
+float division whose operands differ from step to step, gets one block in
+front of it that runs a vector's worth W of its steps. The block is the W
+steps one after another with each read of a slot taken from the write
+before it, so the steps' instructions read values rather than slots; the W
+steps' divisions are then one `Lanewise` division over a vector made by
+`Broadcast` and `Insert_Lane` from their operands, and a float operation
+that reads such a vector's lanes and otherwise only values every step
+shares or W adjacent elements of one slice becomes one too. Each step reads
+its lane back with `Extract_Lane`. The block's instructions are ordered by
+their steps as far as what they read allows: an instruction that can trap
+keeps its order among the others that can, a read of memory never moves
+before one, the body writes no memory, and the sum each step adds to is
+still added in the steps' order. A guard once before the loop asks that W
+iterations can remain at all, and one before each W steps that the counter
+is below the bound less W − 1; the original loop runs the rest.
+
 ## Calls, evidence and failure
 
 A function value needs more than an address. Its signature descriptor

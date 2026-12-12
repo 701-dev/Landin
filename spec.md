@@ -7772,6 +7772,18 @@ which Landin does not promise.
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
 `add_strided` reads its steps from parameters as `numeric/dense` does.
 
+### D6160 — A loop's independent float divisions of several steps are one
+
+**From** D4780.
+
+**The discrepancy:** D4780 keeps scalar a loop that carries a sum from one iteration to the next, converts, or checks its integer arithmetic, so no sum is reordered and no trap moves. spectral-norm's step is such a loop: `sum += 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1) * v[j]`, with a checked product and a conversion in each step, and one float division a step, which the divider runs one at a time while C's compiler divides four at once. Its time on a rented CCX33 was bound by the divider: D6060's straighter layout retired 9.4% fewer instructions and took no less time.
+
+**Chosen:** at `speed`, on a hosted x86-64 target, `Landin.IR.Step_Vectors` takes a loop that is counted as D4780's are, `counter < bound` with the counter stepped up by one and the bound unchanged, whose body is a chain of blocks each the one way into the next, reads and writes only slots no address is taken of and reads memory only through `Load_Indirect`, and divides floats with operands that differ from step to step. It puts in front of the loop one block of W of its steps, W the lanes a vector register of the first such division's float holds at the level, entered while the counter is below the bound less W − 1, which a guard once before shows cannot wrap; the original loop runs the rest. In the block the W steps follow one another with each read of a slot taken from the write before it, and only the last write of a slot code after the loop reads is kept. The W steps' divisions are one `Lanewise` division over a vector made of their operands, a value every step shares broadcast once before the loop into a vector slot, and a float `+ - * /` that reads such a vector's lanes and otherwise only shared values or W adjacent elements of one slice, read as one vector, is one too; each step reads its lane back where something else uses it. A grouping that would make a lane wait for its own vector, a division that divides the step before's, is not made. The instructions are ordered by their steps, a vector operation where its last step's instruction stood and a value that neither traps nor reads a slot just before its first reader, as far as what each reads allows; an instruction that can trap keeps its order among those that can, a read of memory never moves before one, and the sum each step adds to is added in the steps' order. Every lane rounds as the scalar operation does ([0590]), so every answer is bit for bit the steps' own, and a trap is the step's that made it, at its site. Counted under QEMU on the fixture's argument at `speed`, spectral-norm retires more instructions than D6060's layout, 8,546,941 against 7,710,941 at `x86-64-v3`, the vectors' making and unmaking costing more than the three divisions and multiplications they save; on a rented CCX33 at an order of 5,500, five interleaved rounds, it took 1.082 s against 1.450 s, 25.4% less, its output identical. arm64 does not take it: there it retired 6.6% more instructions, 6,940,445 against 6,508,405, and on the arm64 host's fastest core took 0.763 s against 0.762 s, a divider fast enough that a step is not bound by it.
+
+**The alternatives:** D4780 reordering the sum into lanes, which changes its bits; unrolling the loop in place and leaving the packing to the backends, which see no step's instructions as another's; keeping the scalar form with a reciprocal multiplied in, which changes the quotient's rounding; and taking arm64 too, which measured no faster on the core at hand.
+
+**Pinned by** `runtime/steps-divide-together`, whose packed loops agree exactly with loops that write each step's quotient to an array first, at every length around a vector's steps, from every start and with a counter past its bound, with both operands varying and with a division of the step before's; `runtime/steps-divide-together-overflow-traps`, whose third step's product traps at its site; and `x86 opt/steps divide together`.
+
 ### D5159 — A search's lanes are 16 bytes at every level
 
 **From** D4780 and D5154.
@@ -33599,6 +33611,18 @@ fasta's counts.
 **The alternatives:** converting through AVX-512's unsigned conversion, which no level refine selects has; and a branch-free form, which executes the halving on every conversion.
 
 **Pinned by** `x86 opt/straight loop paths`, which finds the upper half after the routine's return at `speed` and no jump between the sign test and the join, and in line at `size`.
+
+### D6161 — At speed an integer converts to a float in its cleared register
+
+**From** D4707.
+
+**The discrepancy:** SSE's and AVX's conversion of an integer to a float writes the low lane of its register and keeps the rest, so it waits for whatever wrote that register last. x86-64 converted into `%xmm0` and moved the result to its register; with D6160's vectors, `%xmm0` was last written while a lane was put in or taken out of the vector the step before divided, so each conversion waited for the previous W steps' division: the planning round's image of D6160's packing, without the conversion's register cleared, took 78% more time on a rented CCX33 than with it.
+
+**Chosen:** at `speed`, a conversion of an integer to a float whose result has a register clears that register with `xorps`, which waits for nothing, and converts into it; one whose result lives in memory clears `%xmm0` and converts there. `size` and `none` neither clear nor move it.
+
+**The alternatives:** converting from a register nothing in the loop writes, which no register is in general; and clearing only after a vector operation, which the backend does not track.
+
+**Pinned by** `x86 opt/steps divide together`, which finds the clearing before the conversion at `speed` and none at `size`.
 
 ### D4708 — x86-64 divides an unsigned integer by a power of two in place
 
