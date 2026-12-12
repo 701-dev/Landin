@@ -33457,6 +33457,31 @@ stored length, a call between and a block with two ways in as the
 controls; `runtime/guarded-reads-at-their-edges` and
 `runtime/guarded-read-past-a-changed-length-traps`.
 
+
+### D5922 — x86-64 writes no DWARF line row for a value without code
+
+**The tour said** nothing. A value that emits no instruction, such as an
+`if` statement's own site before the comparison's code, kept a `.loc` row
+on x86-64's DWARF targets, at the address of the next row. LLDB 19 reads
+such a row, when it lies among the first rows after a routine's start, as
+the end of the prologue: D5920's shorter `panic_handler` brought one to
+the fourth row, and FreeBSD's LLDB put the DAP session's function
+breakpoint at line 28's `stop(1)` arm, which the panic does not take, so
+the program ran to its end and the session waited for a stop.
+
+**Chosen:** as a COFF object's lines are (D2288) and arm64's rows are, an
+x86-64 DWARF row is written only when code follows it before the next
+row; a value without code keeps the labels its location lists name. The
+instructions are unchanged.
+
+**The alternatives:** a `prologue_end` flag on the first row after the
+prologue, which mends LLDB's prologue skip but leaves the rows that cover
+no instruction, which a line breakpoint also reads; and dropping such a
+row only when the next row names the same line, which keeps the rest.
+
+**Pinned by** `debugging/line rows cover instructions` on linux-x86-64
+and freebsd-x86-64, and the FreeBSD amd64 debugger lane's DAP session.
+
 ### D2249 — x86-64 widens a loaded byte where it was loaded
 
 **The tour said** nothing. At size and speed a byte or halfword loaded
@@ -40745,6 +40770,8 @@ limit only the encoding has.
 back the `.debug$T` of a structure of 5,000 fields.
 
 ### D2288 — A COFF object's lines are CodeView's, and name each address once
+
+**Amended by D5922:** x86-64's DWARF rows follow the same rule.
 
 **The tour said** nothing; D192 makes source matching exact.
 
