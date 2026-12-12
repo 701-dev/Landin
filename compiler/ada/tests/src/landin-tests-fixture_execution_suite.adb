@@ -1271,12 +1271,24 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Check_Compiler_Outcome (Case_Item, Outcome, Item);
    end Run_Recorded;
 
+   --  Record_Runtime_Output builds and runs a runtime fixture with
+   --  `run_expect` on the host and writes its recorded output.  Its body
+   --  lives after the runtime execution helpers below.
+   procedure Record_Runtime_Output
+     (Case_Item : Fixture;
+      Path      : String;
+      Host      : in out Landin.Platform.Filesystem'Class;
+      Runner    : in out Landin.Platform.Tool_Runner'Class;
+      Program   : String;
+      Wrote     : out Boolean;
+      Said      : out Unbounded.Unbounded_String);
+
    --  Record_Report over any host and runner, so a case can hold it to
    --  its refusals without a compiler or the real tree.
    procedure Record_Report_With
      (Path    : String;
       Host    : in out Landin.Platform.Filesystem'Class;
-      Runner  : Landin.Platform.Tool_Runner'Class;
+      Runner  : in out Landin.Platform.Tool_Runner'Class;
       Program : String;
       Wrote   : out Boolean;
       Said    : out Unbounded.Unbounded_String);
@@ -1284,7 +1296,7 @@ package body Landin.Tests.Fixture_Execution_Suite is
    procedure Record_Report_With
      (Path    : String;
       Host    : in out Landin.Platform.Filesystem'Class;
-      Runner  : Landin.Platform.Tool_Runner'Class;
+      Runner  : in out Landin.Platform.Tool_Runner'Class;
       Program : String;
       Wrote   : out Boolean;
       Said    : out Unbounded.Unbounded_String)
@@ -1311,41 +1323,62 @@ package body Landin.Tests.Fixture_Execution_Suite is
            (Path & " names no fixture; name it CLASS/NAME, as --fixture"
             & " does");
          return;
-      elsif Expect (Nth (Found, 1)) = "" then
+      elsif Expect (Nth (Found, 1)) = ""
+        and then Run_Expect (Nth (Found, 1)) = ""
+      then
          Said := Unbounded.To_Unbounded_String
-           (Path & " records no report: its metadata names no `expect`");
+           (Path & " records no report: its metadata names neither `expect`"
+            & " nor `run_expect`");
          return;
       end if;
 
       declare
          Case_Item : constant Fixture := Nth (Found, 1);
-         Where     : constant String :=
-           Fixture_Root & "/" & Path & "/" & Expect (Case_Item);
+         Directory : constant String := Fixture_Root & "/" & Path;
          Outcome   : Landin.Platform.Tool_Result;
          Verdict   : Landin.Testing.Context;
          Status    : Landin.Platform.Write_Status;
       begin
-         Run_With_Stream
-           (Case_Item, Path, Runner, Program,
-            Lane_Arguments (Invocation (Case_Item)), Outcome, Verdict);
-         Check_Compiler_Outcome (Case_Item, Outcome, Verdict);
-         if Landin.Testing.Failures (Verdict) /= 0 then
-            Said := Unbounded.To_Unbounded_String
-              (Path & ": not recorded, because the run no longer meets"
-               & " the fixture's metadata:" & ASCII.LF
-               & Landin.Testing.Failure_Text (Verdict));
+         if Expect (Case_Item) = "" then
+            if Class (Case_Item) /= Runtime then
+               Said := Unbounded.To_Unbounded_String
+                 (Path & ": recording `run_expect` is supported for runtime"
+                  & " fixtures only; run `./scripts/dev-test.sh --fixture="
+                  & Path & "` to inspect its output");
+               return;
+            end if;
+            Record_Runtime_Output
+              (Case_Item, Path, Host, Runner, Program, Wrote, Said);
             return;
          end if;
-         Host.Write_File
-           (Where,
-            Landin.Testing.Reports.Recorded_Form
-              (Unbounded.To_String (Outcome.Output),
-               Fixture_Root & "/" & Path),
-            Status);
-         Wrote := Status = Landin.Platform.Write_Ok;
-         Said := Unbounded.To_Unbounded_String
-           ((if Wrote then "wrote " else "could not write ")
-            & "compiler/tests/fixtures/" & Path & "/" & Expect (Case_Item));
+
+         declare
+            Where : constant String :=
+              Directory & "/" & Expect (Case_Item);
+         begin
+            Run_With_Stream
+              (Case_Item, Path, Runner, Program,
+               Lane_Arguments (Invocation (Case_Item)), Outcome, Verdict);
+            Check_Compiler_Outcome (Case_Item, Outcome, Verdict);
+            if Landin.Testing.Failures (Verdict) /= 0 then
+               Said := Unbounded.To_Unbounded_String
+                 (Path & ": not recorded, because the run no longer meets"
+                  & " the fixture's metadata:" & ASCII.LF
+                  & Landin.Testing.Failure_Text (Verdict));
+               return;
+            end if;
+            Host.Write_File
+              (Where,
+               Landin.Testing.Reports.Recorded_Form
+                 (Unbounded.To_String (Outcome.Output),
+                  Directory),
+               Status);
+            Wrote := Status = Landin.Platform.Write_Ok;
+            Said := Unbounded.To_Unbounded_String
+              ((if Wrote then "wrote " else "could not write ")
+               & "compiler/tests/fixtures/" & Path & "/"
+               & Expect (Case_Item));
+         end;
       end;
    exception
       when Landin.External_Tool_Failed =>
@@ -1657,6 +1690,61 @@ package body Landin.Tests.Fixture_Execution_Suite is
         (Item, not Wrote and then Unbounded.Index (Said, "CLASS/NAME") > 0,
          "an unknown fixture is refused with the naming rule: "
          & Unbounded.To_String (Said));
+
+      --  A fixture with neither expect nor run_expect names both in its
+      --  refusal; an ABI fixture with run_expect names the runtime-only rule.
+      declare
+         Host   : Landin.Testing.Fakes.Fake_Filesystem;
+         Runner : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Plain  : constant String := Fixture_Root & "/positive/plain";
+         Abi_D  : constant String := Fixture_Root & "/abi/sample";
+      begin
+         Host.Add_File ("/bin/refine", "");
+         Host.Add_Directory (Fixture_Root);
+         Host.Add_Directory (Fixture_Root & "/positive");
+         Host.Add_Directory (Plain);
+         Host.Add_File
+           (Plain & "/fixture.meta",
+            "class: positive" & ASCII.LF
+            & "summary: a positive fixture with no recorded report" & ASCII.LF
+            & "program: program.ldn" & ASCII.LF
+            & "constructs: 0380" & ASCII.LF
+            & "targets: linux-x86-64" & ASCII.LF);
+         Host.Add_File (Plain & "/program.ldn", "x: i32 = 1" & ASCII.LF);
+         Record_Report_With
+           ("positive/plain", Host, Runner, "/bin/refine", Wrote, Said);
+         Landin.Testing.Check
+           (Item, not Wrote
+            and then Unbounded.Index (Said, "`expect`") > 0
+            and then Unbounded.Index (Said, "`run_expect`") > 0,
+            "a fixture with neither expect nor run_expect names both: "
+            & Unbounded.To_String (Said));
+
+         Host.Add_Directory (Fixture_Root & "/abi");
+         Host.Add_Directory (Abi_D);
+         Host.Add_File
+           (Abi_D & "/fixture.meta",
+            "class: abi" & ASCII.LF
+            & "summary: an ABI fixture with run_expect" & ASCII.LF
+            & "program: program.ldn" & ASCII.LF
+            & "c-sources: peer.c" & ASCII.LF
+            & "constructs: 0380" & ASCII.LF
+            & "targets: linux-x86-64" & ASCII.LF
+            & "profiles: standard" & ASCII.LF
+            & "run_expect: expected.txt" & ASCII.LF);
+         Host.Add_File (Abi_D & "/program.ldn", "x: i32 = 1" & ASCII.LF);
+         Host.Add_File
+           (Abi_D & "/peer.c", "int main(void) { return 0; }" & ASCII.LF);
+         Host.Add_File (Abi_D & "/expected.txt", "ok" & ASCII.LF);
+         Record_Report_With
+           ("abi/sample", Host, Runner, "/bin/refine", Wrote, Said);
+         Landin.Testing.Check
+           (Item, not Wrote
+            and then Unbounded.Index (Said, "runtime fixtures only") > 0
+            and then Unbounded.Index (Said, "--fixture=abi/sample") > 0,
+            "an ABI fixture with run_expect refuses with the command: "
+            & Unbounded.To_String (Said));
+      end;
    end A_Report_Is_Recorded_By_Name;
 
 
@@ -3856,6 +3944,148 @@ package body Landin.Tests.Fixture_Execution_Suite is
          end if;
       end if;
    end Run_Runtime;
+
+   procedure Record_Runtime_Output
+     (Case_Item : Fixture;
+      Path      : String;
+      Host      : in out Landin.Platform.Filesystem'Class;
+      Runner    : in out Landin.Platform.Tool_Runner'Class;
+      Program   : String;
+      Wrote     : out Boolean;
+      Said      : out Unbounded.Unbounded_String)
+   is
+      Directory         : constant String := Fixture_Root & "/" & Path;
+      Where             : constant String :=
+        Directory & "/" & Run_Expect (Case_Item);
+      Built             : constant String :=
+        Output_Directory & "record-runtime-" & Name (Case_Item);
+      Args              : Landin.Platform.Path_List;
+      Runtime_Arguments : Landin.Platform.Path_List;
+      Objects           : Landin.Platform.Path_List;
+      Ready             : Boolean := False;
+      Shared            : Boolean := False;
+      Compiled_Out      : Unbounded.Unbounded_String;
+      Outcome           : Landin.Platform.Tool_Result;
+      Verdict           : Landin.Testing.Context;
+      Status            : Landin.Platform.Write_Status;
+   begin
+      Wrote := False;
+      Said := Unbounded.Null_Unbounded_String;
+      Args.Append ("compile");
+      if C_Archives (Case_Item) = "" then
+         Append_Module_Arguments (Case_Item, Fixture_Root, Args);
+      else
+         Prepare_Archives
+           (Case_Item, Host, Directory,
+            Ada.Directories.Full_Name (Built & "-work"), Path,
+            Verdict, Args, Ready);
+         if not Ready then
+            Said := Unbounded.To_Unbounded_String
+              (Path & ": not recorded, because the build no longer"
+               & " meets the fixture's metadata:" & ASCII.LF
+               & Landin.Testing.Failure_Text (Verdict));
+            return;
+         end if;
+      end if;
+      Append_Profile (Args, 1);
+      Landin.Platform.Add (Args, "--emit=exe");
+      if Link_Mode (Case_Item) /= ""
+        and then Landin.Targets.Capabilities.Hosted_System_Of (Lanes.Target)
+          /= Landin.Targets.Capabilities.No_Hosted_System
+      then
+         Landin.Platform.Add (Args, "--link=" & Link_Mode (Case_Item));
+      end if;
+      Landin.Platform.Add (Args, "-o");
+      Landin.Platform.Add (Args, Built);
+      if Lanes.Toolchain /= "" then
+         Landin.Platform.Add (Args, "--toolchain=" & Lanes.Toolchain);
+      end if;
+      Produce_Output
+        (Host, Runner, Program, Path, Built, Lane_Arguments (Args),
+         Verdict, Ready, Compiled_Out);
+      if Ready then
+         Check_Accepted_Report
+           (Case_Item, Path, Unbounded.To_String (Compiled_Out), Verdict);
+      end if;
+      if not Ready or else Landin.Testing.Failures (Verdict) /= 0 then
+         Said := Unbounded.To_Unbounded_String
+           (Path & ": not recorded, because the build no longer"
+            & " meets the fixture's metadata:" & ASCII.LF
+            & Landin.Testing.Failure_Text (Verdict));
+         return;
+      end if;
+      Build_Shared_Objects
+        (Case_Item, Host, Directory, Built, Path, Verdict, Objects, Shared);
+      if not Shared then
+         Said := Unbounded.To_Unbounded_String
+           (Path & ": not recorded, because the build no longer"
+            & " meets the fixture's metadata:" & ASCII.LF
+            & Landin.Testing.Failure_Text (Verdict));
+         return;
+      end if;
+      Runtime_Arguments := Objects;
+      Append_Program_Arguments (Case_Item, Directory, Runtime_Arguments);
+      if Runner in Landin.Platform.Native.Tools.Native_Tool_Runner'Class then
+         Feed_Standard_Input
+           (Landin.Platform.Native.Tools.Native_Tool_Runner (Runner),
+            Case_Item, Directory);
+         Landin.Platform.Native.Tools.Set_Limit
+           (Landin.Platform.Native.Tools.Native_Tool_Runner (Runner),
+            Outcome_Limit);
+      end if;
+      Run_With_Stream
+        (Case_Item, Path, Runner, Built, Runtime_Arguments, Outcome,
+         Verdict, Compiled => True);
+      if Runner in Landin.Platform.Native.Tools.Native_Tool_Runner'Class then
+         Landin.Platform.Native.Tools.Set_Limit
+           (Landin.Platform.Native.Tools.Native_Tool_Runner (Runner),
+            Landin.Platform.Native.Tools.Default_Limit);
+      end if;
+      if Outcome.Ended = Landin.Platform.Timed_Out then
+         Landin.Testing.Fail
+           (Verdict, Path
+            & ": the program exceeded its execution time limit");
+      elsif Traps (Case_Item) then
+         Landin.Testing.Check
+           (Verdict,
+            Satisfies_Termination_Expectation
+              (Outcome.Ended, Traps => True),
+            Path & ": the program trapped rather than returning a status");
+         if Trap_Report (Case_Item) /= "" then
+            Landin.Testing.Check
+              (Verdict,
+               Reports_Trap
+                 (Unbounded.To_String (Outcome.Output)
+                  & Unbounded.To_String (Outcome.Error_Output),
+                  Trap_Report (Case_Item)),
+               Path & ": no line `" & Trap_Report (Case_Item)
+               & "` was written");
+         end if;
+      else
+         Landin.Testing.Check
+           (Verdict,
+            Satisfies_Termination_Expectation
+              (Outcome.Ended, Traps => False),
+            Path & ": the program returned a status");
+         if Outcome.Ended = Landin.Platform.Exited then
+            Landin.Testing.Check_Equal
+              (Verdict, Outcome.Exit_Code, Status_At (Case_Item, ""),
+               Path & ": the program's own exit status");
+         end if;
+      end if;
+      if Landin.Testing.Failures (Verdict) /= 0 then
+         Said := Unbounded.To_Unbounded_String
+           (Path & ": not recorded, because the run no longer meets"
+            & " the fixture's metadata:" & ASCII.LF
+            & Landin.Testing.Failure_Text (Verdict));
+         return;
+      end if;
+      Host.Write_File (Where, Unbounded.To_String (Outcome.Output), Status);
+      Wrote := Status = Landin.Platform.Write_Ok;
+      Said := Unbounded.To_Unbounded_String
+        ((if Wrote then "wrote " else "could not write ")
+         & "compiler/tests/fixtures/" & Path & "/" & Run_Expect (Case_Item));
+   end Record_Runtime_Output;
 
    --  ABI fixtures deliberately stop refine at assembly.  Their C sources
    --  belong to this repository-owned test harness, not to a product C-input

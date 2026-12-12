@@ -507,7 +507,7 @@ def still_running(caller):
         f' unmapped space reads zero runs on without a fault" % (where(pc), where({caller}), sp))']
 
 
-def rv32_session(run, port, expected, traps, before=(), profile=None):
+def rv32_session(run, port, expected, traps, before=(), profile=None, watch_guard=False):
     """`session`'s counterpart for an RV32 harness image (rv32-start.S).
 
     The same result loops, guard and oracle: a trap is the illegal-instruction
@@ -515,6 +515,14 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
     either its compressed form, all zero, or `csrrw x0, cycle, x0`; a
     return holds a0's byte, sp at the stack top, s0 zero and s1-s11, gp
     and tp as the harness painted them.
+
+    QEMU's RISC-V watched-page size is 4 KiB, the whole RV32 stack
+    reservation, so setting a hardware write watchpoint sends every stack
+    access through QEMU's slow path.  The first run therefore runs with
+    `watch_guard=False` and holds the painted guard both at each look of
+    `watched_continue` and after the run before checking the oracle; only
+    when the guard paint changed does `execute` run the image a second time
+    with `watch_guard=True` to stop at the exact instruction that wrote it.
     """
     top, bottom, reserved = profile['stack_top'], stack_bottom(profile), profile['stack_reserved']
     unimp = ('(value("*(unsigned short*)%d" % mepc) == 0'
@@ -548,15 +556,19 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
             '"a callee-saved register s1-s11 was not preserved")',
             'check([value("$gp") & 0xffffffff, value("$tp") & 0xffffffff] == [0x9e9e9e9e, 0x7e7e7e7e], '
             '"gp or tp, which the compiler does not use, changed")']
+    watch = [
+        'python', 'import gdb',
+        f'guard = gdb.Breakpoint("*(unsigned char (*)[16]){bottom}", gdb.BP_WATCHPOINT, gdb.WP_WRITE)',
+        'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
+        'end'] if watch_guard else []
+    stop_reason = ('stopped by the write watchpoint on the guard' if watch_guard
+                   else 'stopped by the guard paint check')
     return '\n'.join([
         'set pagination off', 'set confirm off', 'set architecture riscv:rv32',
         f'target remote 127.0.0.1:{port}',
         'break backend_painted', 'continue', 'delete breakpoints', *before,
         'delete breakpoints',
-        'python', 'import gdb',
-        f'guard = gdb.Breakpoint("*(unsigned char (*)[16]){bottom}", gdb.BP_WATCHPOINT, gdb.WP_WRITE)',
-        'assert guard.type == gdb.BP_HARDWARE_WATCHPOINT, "the stack guard is no hardware watchpoint"',
-        'end',
+        *watch,
         *watched_continue(run, (bottom, 16)),
         'python', 'import json, struct',
         'def value(expr): return int(gdb.parse_and_eval(expr))',
@@ -569,8 +581,13 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
         'pc = value("$pc")',
         'if pc not in (value("&backend_done"), value("&backend_fault_done")):',
         '    sp = value("$sp")',
+        f'    if list(struct.unpack("<4I", bytes(gdb.selected_inferior().read_memory({bottom}, 16)))) != [0xa55ac33c]*4:',
+        f'        state = "{stop_reason}"',
+        f'        check(False, "the stack overran its {reserved}-byte reservation: %s wrote into'
+        f' its lowest 16 bytes at {bottom:#x}, called from %s, with sp %#x and %d bytes of the'
+        f' stack in use" % (where(pc), where(value("$ra")), sp, {top} - sp))',
         *still_running('value("$ra")'),
-        '    state = "stopped by the write watchpoint on the guard"',
+        f'    state = "{stop_reason}"',
         f'    check(False, "the stack overran its {reserved}-byte reservation: %s wrote into'
         f' its lowest 16 bytes at {bottom:#x}, called from %s, with sp %#x and %d bytes of the'
         f' stack in use" % (where(pc), where(value("$ra")), sp, {top} - sp))',
@@ -582,34 +599,25 @@ def rv32_session(run, port, expected, traps, before=(), profile=None):
         '    state += " mcause=%d mepc=%s mtval=%#x sp=%#x" % (cause, where(mepc),'
         ' value("*((unsigned int*)&backend_fault+3)"), value("*((unsigned int*)&backend_fault+4)"))',
         'print("LANDIN-STATE " + state)',
-        *finish,
+        #  Check the painted guard before the oracle so a stack overrun that
+        #  also caused a fault or wrong result is still diagnosed as an overrun
+        #  and re-run with the hardware watchpoint.
         f'words=list(struct.unpack("<{reserved // 4}I", bytes(gdb.selected_inferior().read_memory({bottom}, {reserved}))))',
         f'check(words[:4] == [0xa55ac33c]*4, "the stack overran its {reserved}-byte reservation")',
+        *finish,
         f'check(value("$sp") >= {bottom}, "sp is below the stack reservation")',
         'first=next((i for i,w in enumerate(words) if w != 0xa55ac33c), len(words))',
         f'with open({str(run.out / "stack-observation.json")!r}, "w") as f: json.dump({{"lowest_changed_word":{bottom}+4*first,"reserved_bytes":{reserved},"stack_top":{bottom}+{reserved},"is_stack_bound":False}},f)',
         'print("R650_GENERATED_QEMU_PASS")', 'end', 'quit', ''])
 
 
-def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
-            plugin=()):
-    """Run ELF under QEMU and hold it to its oracle; see `session`.
-
-    PROFILE is the one the image was linked for, which must be the level's
-    own: QEMU's machines have the reference's map or a lane profile's, not
-    a chip's.  PLUGIN is QEMU's `-plugin` argument and its value, the
-    instruction counter's (scripts/measure_count.py), or nothing.
-    """
-    machine = LEVELS[level]['profile']
-    require(profile is None or profile['device'] == machine,
-            'an image linked for %s does not run on QEMU\'s %s, whose map is %s\'s;'
-            ' a chip\'s images are linked, not run'
-            % (profile and profile['device'], LEVELS[level]['machine'], machine))
-    profile = profile or recorded(machine)
+def _execute_once(run, elf, expected, traps, before, level, profile, plugin, watch_guard=True):
+    """One QEMU + GDB session for `execute`."""
     listener, port, stub = gdb_listener()
     script = run.out / 'backend.gdb'
     if rv32(level):
-        script.write_text(rv32_session(run, port, expected, traps, before, profile))
+        script.write_text(rv32_session(run, port, expected, traps, before, profile,
+                                       watch_guard=watch_guard))
     else:
         script.write_text(session(run, port, expected, traps, before, profile,
                                   vfp=hard_float(level)))
@@ -644,6 +652,34 @@ def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
             record['seconds'] = time.monotonic() - tick
             record['exit'] = process.returncode
             (run.out / 'commands.json').write_text(json.dumps(run.commands, indent=2)+'\n')
+
+
+def execute(run, elf, expected, traps, before=(), level='armv6-m', profile=None,
+            plugin=()):
+    """Run ELF under QEMU and hold it to its oracle; see `session`.
+
+    PROFILE is the one the image was linked for, which must be the level's
+    own: QEMU's machines have the reference's map or a lane profile's, not
+    a chip's.  PLUGIN is QEMU's `-plugin` argument and its value, the
+    instruction counter's (scripts/measure_count.py), or nothing.
+    """
+    machine = LEVELS[level]['profile']
+    require(profile is None or profile['device'] == machine,
+            'an image linked for %s does not run on QEMU\'s %s, whose map is %s\'s;'
+            ' a chip\'s images are linked, not run'
+            % (profile and profile['device'], LEVELS[level]['machine'], machine))
+    profile = profile or recorded(machine)
+    if not rv32(level):
+        _execute_once(run, elf, expected, traps, before, level, profile, plugin, watch_guard=True)
+        return
+    try:
+        _execute_once(run, elf, expected, traps, before, level, profile, plugin, watch_guard=False)
+    except RuntimeError as error:
+        if 'the stack overran its' not in str(error) and 'sp is below the stack reservation' not in str(error):
+            raise
+        #  Re-run with the hardware write watchpoint so the failure names the
+        #  exact routine and instruction that wrote into the guard.
+        _execute_once(run, elf, expected, traps, before, level, profile, plugin, watch_guard=True)
 
 
 #  How long one program may take, from its harness's paint to its result

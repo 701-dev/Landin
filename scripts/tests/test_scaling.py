@@ -257,6 +257,60 @@ class ScalingUnderLoad(unittest.TestCase):
         self.assertTrue(scaling.contended(self.QUIET, {"wall_ratio": 1.6}))
         self.assertFalse(scaling.contended({"processors": 2, "load": None}, {}))
 
+    def test_repeats_interleave_smaller_and_larger_runs(self):
+        order = []
+
+        def fake_measure(_refine, root, *_args):
+            order.append(root)
+            val = 1.0 if root == "small" else 2.2
+            return {"frontend": val, "emission": val, "peak_kib": 100,
+                    "stages": {s: val / 6 for s in scaling.FRONTEND + scaling.EMISSION},
+                    "sizes": {"declarations": 1000}, "wall_ratio": 1.0}
+
+        with mock.patch.object(scaling, "measure", side_effect=fake_measure):
+            smaller, larger = scaling.alternating_median_of(
+                "refine", "small", "large", "/tmp", 3, 60)
+        self.assertEqual(order, ["small", "large", "small", "large", "small", "large"])
+        self.assertEqual(smaller["emission"], 1.0)
+        self.assertEqual(larger["emission"], 2.2)
+
+    def test_per_family_limit_gives_margin_for_lent_fields_at_speed_only(self):
+        self.assertEqual(scaling.LIMIT, 2.5)
+        self.assertEqual(scaling.MEMORY_LIMIT, 2.5)
+        self.assertEqual(scaling.FAMILY_LIMITS, {"lent fields at speed": 2.8})
+        #  General families still fail above 2.5x.
+        status, _, errors, _ = self.run_with(
+            {2000: [2600.0, 2600.0, 2600.0]}, self.QUIET)
+        self.assertEqual(status, 1)
+        self.assertIn("grew 2.60x, more than 2.5x", errors)
+        #  `lent fields at speed` allows 2.60x under its 2.8x bound.
+        given = {2000: iter([2600.0])}
+
+        def sample(_refine, directory, *_args):
+            size = int(directory.rsplit("-", 1)[1])
+            emission = next(given[size]) if size in given else float(size)
+            return {"frontend": float(size), "emission": emission,
+                    "peak_kib": size, "sizes": {"declarations": size}}
+
+        stdout, stderr = CapturedOutput(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "measurements.json"
+            with (mock.patch.object(scaling, "build_launcher", return_value=None),
+                  mock.patch.object(scaling, "library_declarations", return_value=0),
+                  mock.patch.object(scaling, "FAMILIES", (("lent fields", lambda _: {}),)),
+                  mock.patch.object(scaling, "write_program"),
+                  mock.patch.object(scaling, "median_of", side_effect=sample),
+                  mock.patch.object(scaling, "host_load", return_value=self.QUIET),
+                  contextlib.redirect_stdout(stdout),
+                  contextlib.redirect_stderr(stderr)):
+                status = scaling.main(["--refine", sys.executable, "--runs=1",
+                                       "--no-derived", "--optimize=speed",
+                                       "--json", str(report)])
+            record = json.loads(report.read_text())
+        self.assertEqual(status, 0, stderr.getvalue())
+        self.assertNotIn("repeats", record["families"]["lent fields at speed"][1])
+        self.assertEqual(record["family_limits"], {"lent fields at speed": 2.8})
+
     def test_a_measurement_records_its_wall_to_processor_ratio(self):
         with tempfile.TemporaryDirectory() as work:
             report = Path(work) / "stages.json"

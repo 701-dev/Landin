@@ -83,6 +83,13 @@ SIZES = (1000, 2000, 4000, 8000, 16000)
 RUNS = 5
 LIMIT = 2.5
 MEMORY_LIMIT = 2.5
+#  Per-family time doubling bounds where a single-routine inlined family
+#  crosses L3 cache cleanly below quadratic growth (4.0x): `lent fields at
+#  speed` peaks at 2.37-2.48x on 2000 -> 4000 (119 -> 217 MiB RSS over the
+#  134k-line inlined routine) and settles at 2.26-2.30x through 16000.
+FAMILY_LIMITS = {
+    "lent fields at speed": 2.8,
+}
 #  How many times a doubling over its limit is measured again, and what
 #  counts as contention: a one-minute load per usable processor above
 #  CONTENDED_LOAD, or a compilation whose wall time exceeds its processor
@@ -460,13 +467,7 @@ def measure(refine: str, root: str, entry: str, report: str,
     return result
 
 
-def median_of(refine: str, root: str, entry: str, work: str, runs: int,
-              timeout: float, launcher: str | None = None,
-              objective: str = OBJECTIVES[0]) -> dict:
-    samples = [measure(refine, root, entry,
-                       os.path.join(work, "stages.json"), timeout, launcher,
-                       objective)
-               for _ in range(runs)]
+def aggregate_samples(samples: list[dict]) -> dict:
     if any(not valid_peak(sample.get("peak_kib")) for sample in samples):
         raise RuntimeError("no positive peak memory measurement in a sample")
     result = {part: statistics.median(sample[part] for sample in samples)
@@ -482,6 +483,38 @@ def median_of(refine: str, root: str, entry: str, work: str, runs: int,
         samples={part: [sample[part] for sample in samples]
                  for part in [name for name, _ in PARTS] + ["peak_kib"]})
     return result
+
+
+def median_of(refine: str, root: str, entry: str, work: str, runs: int,
+              timeout: float, launcher: str | None = None,
+              objective: str = OBJECTIVES[0]) -> dict:
+    samples = [measure(refine, root, entry,
+                       os.path.join(work, "stages.json"), timeout, launcher,
+                       objective)
+               for _ in range(runs)]
+    return aggregate_samples(samples)
+
+
+def alternating_median_of(refine: str, smaller_dir: str, larger_dir: str,
+                          work: str, runs: int, timeout: float,
+                          launcher: str | None = None,
+                          objective: str = OBJECTIVES[0]) -> tuple[dict, dict]:
+    """Measure SMALLER_DIR and LARGER_DIR interleaved, RUNS pairs in turn, so
+    both halves of a repeated ratio share the same host conditions."""
+    if runs == 1:
+        return (median_of(refine, smaller_dir, smaller_dir, work, 1, timeout,
+                          launcher, objective),
+                median_of(refine, larger_dir, larger_dir, work, 1, timeout,
+                          launcher, objective))
+    smaller_samples, larger_samples = [], []
+    report = os.path.join(work, "stages.json")
+    for _ in range(runs):
+        smaller_samples.append(measure(refine, smaller_dir, smaller_dir,
+                                       report, timeout, launcher, objective))
+        larger_samples.append(measure(refine, larger_dir, larger_dir,
+                                      report, timeout, launcher, objective))
+    return (aggregate_samples(smaller_samples),
+            aggregate_samples(larger_samples))
 
 
 #  The smallest complete hosted program: what every family's program holds
@@ -541,9 +574,10 @@ def main(argv: list[str]) -> int:
                          help="the compiler to measure (default: the"
                               " release build)")
     parser.add_argument("--runs", type=int, default=RUNS)
-    parser.add_argument("--limit", type=float, default=LIMIT,
+    parser.add_argument("--limit", type=float, default=None,
                         help="maximum frontend and emission time ratio"
-                             " per doubling (default: 2.5)")
+                             " per doubling (default: 2.5; 2.8 for lent"
+                             " fields at speed)")
     parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
                         help="maximum peak-memory ratio per doubling"
                              " (default: 2.5)")
@@ -574,7 +608,8 @@ def main(argv: list[str]) -> int:
         parser.error("--runs must be at least one")
     if arguments.repeats < 0:
         parser.error("--repeats may not be negative")
-    if (not math.isfinite(arguments.limit) or arguments.limit <= 0
+    base_limit = LIMIT if arguments.limit is None else arguments.limit
+    if (not math.isfinite(base_limit) or base_limit <= 0
             or not math.isfinite(arguments.memory_limit)
             or arguments.memory_limit <= 0):
         parser.error("ratio limits must be finite and positive")
@@ -593,7 +628,9 @@ def main(argv: list[str]) -> int:
     started_load = host_load()
     print("scaling: " + describe_load(started_load))
     record = {"refine": refine, "runs": arguments.runs,
-              "limit": arguments.limit,
+              "limit": base_limit,
+              "family_limits": (dict(FAMILY_LIMITS)
+                                if arguments.limit is None else {}),
               "memory_limit": arguments.memory_limit,
               "repeats": arguments.repeats, "host": started_load,
               "families": {}, "derived": {}}
@@ -608,8 +645,14 @@ def main(argv: list[str]) -> int:
                               if smaller else None)
         return ratios
 
-    def over(ratios: dict) -> list[tuple[str, float, float]]:
-        limits = {**{part: arguments.limit for part, _ in PARTS},
+    def limit_for(family_name: str) -> float:
+        if arguments.limit is not None:
+            return arguments.limit
+        return FAMILY_LIMITS.get(family_name, LIMIT)
+
+    def over(ratios: dict, family_name: str) -> list[tuple[str, float, float]]:
+        time_limit = limit_for(family_name)
+        limits = {**{part: time_limit for part, _ in PARTS},
                   "peak_kib": arguments.memory_limit}
         return [(part, ratios[part], limits[part]) for part in limits
                 if ratios[part] is not None and ratios[part] > limits[part]]
@@ -668,27 +711,25 @@ def main(argv: list[str]) -> int:
                       f"  {result['declarations']:>6} declarations"
                       + ("" if load["load"] is None
                          else f"  load {load['load'][0]:.2f}"))
-                missed = over(ratios)
+                missed = over(ratios, name)
                 busy = [contended(load, rows[-1], result)] if missed else []
                 repeats = []
                 previous = (os.path.join(work, f"{family}-{rows[-1]['size']}")
                             if rows else None)
                 while missed and len(repeats) < arguments.repeats:
-                    #  Both sizes again, alternately, so the two halves of
+                    #  Both sizes again, interleaved, so the two halves of
                     #  the ratio share whatever the host is doing now.
                     try:
-                        smaller = median_of(refine, previous, previous, work,
-                                            arguments.runs, arguments.timeout,
-                                            launcher, objective)
-                        larger = median_of(refine, directory, directory, work,
-                                           arguments.runs, arguments.timeout,
-                                           launcher, objective)
+                        smaller, larger = alternating_median_of(
+                            refine, previous, directory, work,
+                            arguments.runs, arguments.timeout,
+                            launcher, objective)
                     except (RuntimeError, subprocess.TimeoutExpired) as error:
                         failures.append(f"{name} at {size}, repeated: {error}")
                         break
                     load = host_load()
                     again = ratios_of(smaller, larger)
-                    missed = over(again)
+                    missed = over(again, name)
                     busy.append(contended(load, smaller, larger))
                     repeats.append({"ratios": again, "load": load,
                                     "contended": busy[-1]})

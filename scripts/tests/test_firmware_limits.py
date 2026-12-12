@@ -63,6 +63,71 @@ class WhichFixtures(unittest.TestCase):
         self.assertNotIn("runtime/refused", chosen)
         self.assertIn("runtime/plain", chosen)
 
+    def test_library_change_follows_transitive_import_closure_and_narrows(self):
+        #  A library change selects every executing fixture whose import
+        #  closure reaches the changed module (limit or no limit), and does
+        #  not select unrelated limited rows.
+        with tempfile.TemporaryDirectory(prefix="landin-closure-") as name:
+            root = Path(name)
+            (root / "core/text").mkdir(parents=True)
+            (root / "core/text/text.ldn").write_text("public a: i32 = 1\n")
+            (root / "strings/unicode").mkdir(parents=True)
+            (root / "strings/unicode/unicode.ldn").write_text("import core/text\n")
+            (root / "numeric/distribution").mkdir(parents=True)
+            (root / "numeric/distribution/dist.ldn").write_text("public d: i32 = 1\n")
+            (root / "compiler/tests/fixtures/runtime/plain").mkdir(parents=True)
+            (root / "compiler/tests/fixtures/runtime/plain/main.ldn").write_text(
+                "import strings/unicode\n")
+            (root / "compiler/tests/fixtures/runtime/reference-limit").mkdir(parents=True)
+            (root / "compiler/tests/fixtures/runtime/reference-limit/main.ldn").write_text(
+                "import numeric/distribution\n")
+            (root / "compiler/tests/fixtures/runtime/refused").mkdir(parents=True)
+            (root / "compiler/tests/fixtures/runtime/refused/main.ldn").write_text(
+                "import core/text\n")
+            #  Changing core/text reaches runtime/plain through strings/unicode
+            #  (even though plain has no limit), skips refused, and skips
+            #  unrelated limited rows.
+            chosen = firmware_limits.fixtures_of(
+                ROWS, ROWS, ["core/text/text.ldn"], root=root)
+            self.assertEqual(list(chosen), ["runtime/plain"])
+            self.assertIn("core/text", chosen["runtime/plain"])
+            #  Changing numeric/distribution reaches only reference-limit, not
+            #  lane-limit or xtensa-limit.
+            chosen = firmware_limits.fixtures_of(
+                ROWS, ROWS, ["numeric/distribution/dist.ldn"], root=root)
+            self.assertEqual(list(chosen), ["runtime/reference-limit"])
+            #  A library README moves no firmware image.
+            self.assertEqual(firmware_limits.fixtures_of(
+                ROWS, ROWS, ["core/text/README.md"], root=root), {})
+            #  A deleted library module still selects fixtures that import it.
+            (root / "core/text/text.ldn").unlink()
+            (root / "core/text").rmdir()
+            chosen = firmware_limits.fixtures_of(
+                ROWS, ROWS, ["core/text/text.ldn"], root=root)
+            self.assertEqual(list(chosen), ["runtime/plain"])
+
+    def test_default_tools_root_falls_back_to_cache_location(self):
+        with tempfile.TemporaryDirectory(prefix="landin-tools-root-") as name:
+            root = Path(name)
+            default = root / "default"
+            fallback = root / "fallback"
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), default)
+            fallback.mkdir()
+            (fallback / "installation.json").write_text("{}\n")
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), fallback)
+            default.mkdir()
+            (default / "installation.json").write_text("{}\n")
+            self.assertEqual(firmware_limits.default_tools_root(default, fallback), default)
+
+    def test_unregistered_new_fixture_is_detected(self):
+        with tempfile.TemporaryDirectory(prefix="landin-unreg-") as name:
+            root = Path(name)
+            (root / "compiler/tests/fixtures/runtime/new-one").mkdir(parents=True)
+            (root / "compiler/tests/fixtures/runtime/new-one/fixture.meta").write_text("class: runtime\n")
+            missing = firmware_limits.unregistered_fixtures(
+                ROWS, ["compiler/tests/fixtures/runtime/new-one/main.ldn"], root=root)
+            self.assertEqual(missing, ["runtime/new-one"])
+
 
 class Judgement(unittest.TestCase):
 
@@ -126,6 +191,18 @@ class Judgement(unittest.TestCase):
         _, notes, _, _ = firmware_limits.judge(ROWS, [
             verdict("runtime/reference-limit", "xtensa-esp32", "fits")])
         self.assertEqual(notes, [])
+
+    def test_stale_reference_limit_warns_about_dependent_lanes(self):
+        #  When reference fits but an RV32 lane relied on the reference
+        #  profile_limit and still overflows, warn to move the limit there
+        #  before dropping profile_limit.
+        findings, _, candidates, _ = firmware_limits.judge(ROWS, [
+            verdict("runtime/reference-limit", "reference", "fits", what="FLASH 30000/32768"),
+            verdict("runtime/reference-limit", "sifive-e", "over", what="FLASH over by 500")])
+        self.assertEqual(findings, [])
+        self.assertEqual(len(candidates), 1)
+        self.assertIn("sifive-e", candidates[0][3])
+        self.assertIn("move the limit there before removing", candidates[0][3])
 
 
 class ProgramsLanes(unittest.TestCase):
@@ -242,6 +319,8 @@ class Command(unittest.TestCase):
             repo = Path(name)
             for one in ("scripts/firmware_limits.py", "scripts/lane_refine.py",
                         "scripts/refine_revision.py", "scripts/build_identity.py",
+                        "scripts/library_roots.py",
+                        "compiler/ada/src/modules/landin-library_roots.ads",
                         firmware_limits.INVENTORY):
                 (repo / one).parent.mkdir(parents=True, exist_ok=True)
                 (repo / one).write_text((ROOT / one).read_text())
@@ -266,6 +345,21 @@ class Command(unittest.TestCase):
         self.assertEqual(said.returncode, 2, said.stdout)
         self.assertIn("could not judge", said.stdout)
         self.assertIn(firmware_limits.TOOLS_VARIABLE, said.stdout)
+
+    def test_base_and_case_can_be_combined(self):
+        #  --case with --base is accepted (not refused as mutually exclusive);
+        #  with missing tools it reaches the tools check (exit 2) rather than
+        #  an argparse error ("not allowed with argument").
+        with tempfile.TemporaryDirectory(prefix="landin-base-case-") as name:
+            said = subprocess.run(
+                [sys.executable, str(ROOT / "scripts/firmware_limits.py"),
+                 "--base=HEAD", "--case", "runtime/word-count",
+                 "--tools", name, "--refine", "/bin/true"],
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=120)
+        self.assertEqual(said.returncode, 2, said.stdout)
+        self.assertIn("could not judge", said.stdout)
+        self.assertNotIn("not allowed with argument", said.stdout)
 
     def test_the_inventory_is_where_the_script_reads_it(self):
         rows = json.loads((ROOT / firmware_limits.INVENTORY).read_text())["fixtures"]

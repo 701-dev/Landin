@@ -5,7 +5,21 @@ from pathlib import Path
 import select
 import socket
 import subprocess
+import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cortex-m'))
+import speed  # noqa: E402
+
+#  One corpus program's base guest time limit, grown by the runner's measured
+#  speed factor (D5254) as Cortex-M's SESSION_LIMIT is.
+GUEST_LIMIT = 20
+
+
+def guest_limit(base=GUEST_LIMIT):
+    """BASE seconds grown by the runner's measured speed factor (D5254),
+    at most speed.MAX_FACTOR, or BASE where none was measured."""
+    return round(base * speed.factor(), 1)
 
 
 def configuration(chip, memory_profile='chip'):
@@ -245,13 +259,15 @@ def unstarted(initial, registers):
             and before[:CORE_REGISTER_BYTES] == after[:CORE_REGISTER_BYTES])
 
 
-def observe(qemu, chip, elf, symbols, output, timeout=20, extra_breakpoint=None,
+def observe(qemu, chip, elf, symbols, output, timeout=None, extra_breakpoint=None,
             memory_profile='chip', starts=STARTS):
     """Stop at wrapper completion or firmware failure; read independent cells.
 
     A guest that never started, on a host too loaded to schedule it before
     the limit, is started again, up to STARTS times in all, each start's
     evidence kept; one that started and did not stop is a guest timeout."""
+    if timeout is None:
+        timeout = guest_limit()
     for attempt in range(1, starts + 1):
         try:
             result = observe_once(qemu, chip, elf, symbols, output, timeout,
@@ -372,6 +388,7 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
                                       'seconds': round(remote.clock.seconds(), 2),
                                       'wall_seconds': round(remote.clock.wall(), 2),
                                       'limit_seconds': timeout,
+                                      'speed_factor': speed.factor(),
                                       'looks': remote.looks}}
             premature = (pc == stop and completed is not None
                          and not values['_landin_firmware_trap_count'])
@@ -385,12 +402,12 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
         except (TimeoutError, Starved) as error:
             starved = isinstance(error, Starved)
             if remote is None:
-                raise RuntimeError('QEMU did not accept the remote-protocol connection in %d'
+                raise RuntimeError('QEMU did not accept the remote-protocol connection in %g'
                                    ' seconds; inspect qemu.log' % timeout) from None
             if not continued:
                 (output / 'timeout-remote.json').write_text(
                     json.dumps(remote.transcript, indent=2) + '\n')
-                raise RuntimeError('QEMU did not answer the remote protocol in %d seconds'
+                raise RuntimeError('QEMU did not answer the remote protocol in %g seconds'
                                    ' before the guest was continued; inspect'
                                    ' timeout-remote.json and qemu.log' % timeout) from None
             try:
@@ -401,7 +418,7 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
                 (output / 'timeout-remote.json').write_text(
                     json.dumps(remote.transcript, indent=2) + '\n')
                 raise RuntimeError('QEMU answered neither the guest\'s stop nor an interrupt'
-                                   ' in %d seconds; inspect timeout-remote.json and qemu.log'
+                                   ' in %g seconds; inspect timeout-remote.json and qemu.log'
                                    % timeout) from None
             clock = remote.clock
             if not unstarted(initial, registers):
@@ -409,15 +426,15 @@ def observe_once(qemu, chip, elf, symbols, output, timeout, extra_breakpoint,
                     json.dumps(remote.transcript, indent=2) + '\n')
                 if starved:
                     raise RuntimeError(
-                        'the host starved the guest: it had %.1f of its %d seconds in %.0f'
+                        'the host starved the guest: it had %.1f of its %g seconds in %.0f'
                         ' wall seconds, the rest waiting to run; that is a host too loaded'
                         ' to judge it, not a guest that hangs; inspect timeout-remote.json'
                         % (clock.seconds(), timeout, clock.wall())) from None
-                raise RuntimeError('guest timed out: it ran %d seconds without stopping;'
+                raise RuntimeError('guest timed out: it ran %g seconds without stopping;'
                                    ' inspect timeout-remote.json' % timeout) from None
             (output / 'not-started.json').write_text(
                 json.dumps(remote.transcript, indent=2) + '\n')
-            raise NotStarted('after %d seconds its PC is still its reset PC %#x and no'
+            raise NotStarted('after %g seconds its PC is still its reset PC %#x and no'
                              ' address register has changed'
                              % (timeout if not starved else clock.wall(),
                                 int.from_bytes(bytes.fromhex(initial)[:4], 'little')))

@@ -321,7 +321,8 @@ class CorpusOptions(unittest.TestCase):
         status, called = self.main('--all', '--qemu', '/q')
         self.assertEqual(status, 0)
         args, kwargs = called['inventory']
-        self.assertEqual(kwargs, {'locked': False, 'shard': (1, 1), 'library': None})
+        self.assertEqual(kwargs, {'locked': False, 'shard': (1, 1), 'library': None,
+                                  'tools_root': None})
         self.assertEqual(args[-1], 'sim')
         self.assertEqual(corpus.scope_of([], [], False)[0], 'UNLOCKED')
         self.assertIn('not COMPLETE', corpus.scope_of([], [], False)[1])
@@ -335,13 +336,15 @@ class CorpusOptions(unittest.TestCase):
         _, called = self.main('--all', '--tools', '/t', root=Path('/t'))
         args, kwargs = called['inventory']
         self.assertEqual((args[-1], kwargs), ('sim', {'locked': True, 'shard': (1, 1),
-                                                      'library': None}))
+                                                      'library': None,
+                                                      'tools_root': Path('/t')}))
 
     def test_a_shard_of_the_complete_run_is_not_complete_alone(self):
         status, called = self.main('--all', '--shard=2/3', root=Path('/t'))
         self.assertEqual(status, 0)
         self.assertEqual(called['inventory'][1], {'locked': True, 'shard': (2, 3),
-                                                  'library': None})
+                                                  'library': None,
+                                                  'tools_root': Path('/t')})
         label, said = corpus.scope_of([], [], True, (2, 3))
         self.assertEqual(label, 'SHARD')
         self.assertIn('SHARD 2 of 3', said)
@@ -464,6 +467,45 @@ class CorpusOptions(unittest.TestCase):
             '_landin_firmware_trap_count': 1, '_landin_firmware_trap_cause': 0,
             '_landin_firmware_trap_pc': 0x60000e19, 'trap_instruction': '000000'}),
             'trapped: cause 0 at 0x60000e19, an ILL trap')
+
+    def test_guest_limit_scales_by_runner_speed_factor(self):
+        """D5254: Xtensa's guest limit scales with LANDIN_CORTEX_SPEED and
+        caps at speed.MAX_FACTOR, as Cortex-M's SESSION_LIMIT does."""
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('LANDIN_CORTEX_SPEED', None)
+            self.assertEqual(remote.guest_limit(), 20.0)
+        with patch.dict(os.environ, {'LANDIN_CORTEX_SPEED': '1.5'}):
+            self.assertEqual(remote.guest_limit(), 30.0)
+        with patch.dict(os.environ, {'LANDIN_CORTEX_SPEED': '4.0'}):
+            self.assertEqual(remote.guest_limit(), 50.0)
+        with patch.dict(os.environ, {'LANDIN_CORTEX_SPEED': '0.5'}):
+            self.assertEqual(remote.guest_limit(), 20.0)
+
+    def test_runner_speed_records_factor_and_speed_json(self):
+        import json
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(prefix='landin-xtensa-speed-') as tmp:
+            root = Path(tmp)
+            tools = root / 'tools'
+            (tools / 'gcc-arm-eabi/bin').mkdir(parents=True)
+            (tools / 'gcc-arm-eabi/bin/arm-eabi-gcc').write_text('')
+            (tools / 'qemu-arm/bin').mkdir(parents=True)
+            (tools / 'qemu-arm/bin/qemu-system-arm').write_text('')
+            out = root / 'out'
+            out.mkdir()
+            fake = {'seconds': 0.96, 'samples': [0.96], 'workers': 4,
+                    'reference_seconds': 0.65, 'reference': 'ref',
+                    'factor': 1.477, 'max_factor': 2.5}
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop('LANDIN_CORTEX_SPEED', None)
+                with patch.object(corpus.speed, 'measure', return_value=fake):
+                    measured = corpus.runner_speed(tools, 4, out)
+                self.assertEqual(measured, fake)
+                self.assertEqual(os.environ.get('LANDIN_CORTEX_SPEED'), '1.477')
+                self.assertEqual(json.loads((out / 'speed.json').read_text())['factor'], 1.477)
 
 
 if __name__ == '__main__':
