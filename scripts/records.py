@@ -2,10 +2,10 @@
 """Checks too long for any gate, by record: whether each record still
 covers the code it checked.
 
-    python3 scripts/records.py check [RECORD...] [--refine PATH] [--fail-stale] [--github]
-    python3 scripts/records.py update RECORD --from FILE... [--date YYYY-MM-DD] [--host TEXT] [--commit REV] [--note TEXT] [--stamp] [--build]
-    python3 scripts/records.py stamp RECORD [--refine PATH | --build] [--commit REV]
-    python3 scripts/records.py digest PROGRAM --target T --symbol S [--refine PATH]
+    python3 scripts/records.py [--refine PATH] [--library PATH] check [RECORD...] [--fail-stale] [--github]
+    python3 scripts/records.py [--refine PATH] [--library PATH] update RECORD --from FILE... [--date YYYY-MM-DD] [--host TEXT] [--commit REV] [--note TEXT] [--stamp] [--build]
+    python3 scripts/records.py [--refine PATH] [--library PATH] stamp RECORD [--build] [--commit REV]
+    python3 scripts/records.py [--refine PATH] [--library PATH] digest PROGRAM --target T --symbol S
 
 A check that takes hours, such as the run of every f32 input of
 core/math against MPFR, runs on a host, never in a gate (D2874), and is
@@ -431,14 +431,36 @@ def match_routine(record, entry):
                   % (function, ', '.join(matches)))
 
 
+def warn_refine_mismatch(refine, revision):
+    """Warn on stderr when REFINE reports a revision differing from REVISION."""
+    try:
+        done = subprocess.run([str(refine), 'version', '--json'],
+                              capture_output=True, text=True, check=False,
+                              timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if done.returncode != 0:
+        return
+    try:
+        info = json.loads(done.stdout)
+    except ValueError:
+        return
+    built_rev = info.get('revision') or ''
+    if built_rev and not revision.startswith(built_rev) and not built_rev.startswith(revision):
+        print('records: warning: %s was built from %s, not --commit %s;'
+              ' pass --build or --refine for the stamped tree'
+              % (refine, built_rev[:12], revision[:12]), file=sys.stderr)
+
+
 def stamp_record(record, refine, commit, library=None):
+    revision = resolve_commit(commit)
+    warn_refine_mismatch(refine, revision)
     found = measure(record, refine, library)
     missing = [(s, t) for s, by in found.items() for t, d in by.items() if d is None]
     if missing:
         raise Failure('no section defines %s' % ', '.join('%s on %s' % m for m in missing))
     for symbol, by in found.items():
         record['routines'][symbol]['digests'] = {t: by[t] for t in record['targets']}
-    revision = resolve_commit(commit)
     record['commit'] = revision
     return revision
 

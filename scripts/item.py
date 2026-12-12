@@ -3545,20 +3545,23 @@ def record(arguments):
     boards_entry = passed("boards", arguments.boards)
     if arguments.boards and boards_entry is None:
         #  If --boards names a passed run on an ancestor whose commit was
-        #  not yet queried, look up its view directly so `--boards RUN`
-        #  works on any ancestor run, not only the newest pushed head.
+        #  not yet queried, look up its view directly and verify its commit
+        #  is an ancestor of HEAD before accepting it.
         try:
             watch = gate_module("gate_watch")
             view = watch.Direct().view(arguments.boards)
         except Exception:  # noqa: BLE001 -- offline or unknown run
             view = None
+        head_sha = view.get("headSha") if view is not None else ""
         if view is not None and view.get("conclusion") == "success" and (
+                head_sha and git("merge-base", "--is-ancestor", head_sha, head,
+                                 cwd=worktree, check=False) is not None and
                 kind_of({"event": view.get("event"),
                          "displayTitle": view.get("displayTitle"),
                          "headBranch": view.get("headBranch")},
                         target_of(state)) == "boards"):
             boards_entry = {"run": arguments.boards, "kind": "boards",
-                            "commit": software["commit"],
+                            "commit": head_sha,
                             "conclusion": "success"}
     if arguments.boards and boards_entry is None:
         raise Refused("boards run %s is no passed boards run of an ancestor"

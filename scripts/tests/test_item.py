@@ -2119,7 +2119,8 @@ class PrePush(Promote):
         self.assertIn("no passed push gate", out)
         self.assertEqual(len(pushed), 2)
         #  Refreshes runs from pushed origin/BRANCH even when a local Done
-        #  commit is ahead of it, and accepts --boards on an ancestor.
+        #  commit is ahead of it (without --boards), and validates --boards
+        #  against HEAD's ancestors.
         git(self.worktree, "push", "-q", "origin",
             "%s:refs/heads/%s" % (passed, self.state["branch"]))
         item.runs_of = lambda commit: (
@@ -2131,9 +2132,41 @@ class PrePush(Promote):
               "conclusion": "success", "displayTitle": "gate: boards",
               "attempt": 1}]
             if commit == passed else [])
-        status, out = self.item("record", FIRST, "--boards", "2")
+        #  `record` with a local Done commit ahead of pushed origin/BRANCH
+        #  refreshes and succeeds without naming --boards.
+        status, out = self.item("record", FIRST)
         self.assertEqual(status, 0, out)
         self.assertEqual(len(pushed), 3)
+        #  `record --boards RUN` accepts an ancestor boards run via Direct().view
+        #  and refuses an unrelated passed boards run whose headSha is not an
+        #  ancestor of HEAD.
+        watch = item.gate_module("gate_watch")
+        unrelated = git(self.clone, "rev-parse", "HEAD")
+        (self.clone / "unrelated.txt").write_text("x\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "unrelated")
+        unrelated = git(self.clone, "rev-parse", "HEAD")
+        with mock.patch.object(
+                watch.Direct, "view",
+                lambda self, run: {
+                    "run": run, "status": "completed", "conclusion": "success",
+                    "event": "workflow_dispatch",
+                    "displayTitle": "gate: boards",
+                    "headBranch": "other",
+                    "headSha": unrelated if run == 999 else passed,
+                    "checks": [], "attempt": 1}):
+            status, out = self.item("record", FIRST, "--boards", "999")
+            self.assertEqual(status, 2, out)
+            self.assertIn("no passed boards run of an ancestor", out)
+            status, out = self.item("record", FIRST, "--boards", "998")
+            self.assertEqual(status, 0, out)
+            self.assertEqual(len(pushed), 4)
+        #  `gate` with HEAD ahead of pushed origin/BRANCH reads runs for the
+        #  pushed ancestor and notes that HEAD is ahead.
+        status, out = self.item("gate", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertIn("ahead of pushed origin/%s" % self.state["branch"], out)
+        self.assertIn("run 1", out)
 
     def test_push_with_boards_dispatches_beside_the_gate(self):
         saved_runs, saved_boards = item.runs_of, item.boards
@@ -2701,6 +2734,17 @@ class Batch(Clone):
         state = item.load("batch-based")
         self.assertEqual(state["target"], "main")
         self.assertEqual(state["base"], base_sha)
+
+    def test_batch_form_notes_waiting_maintainer_candidate(self):
+        waiting = item.load(SECOND)
+        waiting["maintainer"] = True
+        waiting["phase"] = "gate-passed"
+        item.save(waiting)
+        status, out = self.item("batch", "form", "batch-warn")
+        self.assertEqual(status, 0, out)
+        self.assertIn("%s waits for the maintainer's promotion on main" % SECOND,
+                      out)
+        self.assertIn("spend its passed gate", out)
 
     def test_batch_route_refuses_non_gate_workflow_run(self):
         self.complete(FIRST, "compiler/first.ldn")

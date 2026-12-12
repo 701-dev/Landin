@@ -190,7 +190,7 @@ CHECKS_PAGE = 100
 
 RUN_FIELDS = """databaseId runAttempt event url displayTitle createdAt
 file { path }
-checkSuite { status conclusion branch { name }
+checkSuite { status conclusion branch { name } commit { oid }
   checkRuns(first: %d%%s, filterBy: {checkType: ALL}) {
     totalCount pageInfo { hasNextPage endCursor }
     nodes { id databaseId name status conclusion startedAt completedAt } } }
@@ -270,6 +270,7 @@ def ask(repo, runs=(), commits=()):
                       "url": found["url"], "attempt": found["runAttempt"],
                       "event": found["event"],
                       "workflow": (found.get("file") or {}).get("path") or "",
+                      "headSha": (suite.get("commit") or {}).get("oid") or "",
                       "headBranch": (suite.get("branch") or {}).get("name")
                       or "",
                       "displayTitle": found.get("displayTitle") or "",

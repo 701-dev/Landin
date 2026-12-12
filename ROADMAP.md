@@ -9870,8 +9870,10 @@ base where reproducible without host load), and `python3 check.py` clean
 on the `docs/process.md` updates.
 
 Done: Fixed `scripts/item.py`, `scripts/gate_watch.py`, `scripts/records.py`,
-`check.py`, `compiler/tests/records/README.md` and `docs/process.md`, and
-deleted `SR-2336`, `SR-2534` and `SR-3775`. `batch add` and `batch route`
+`check.py`, `compiler/tests/records/README.md` and `docs/process.md`; deleted
+`SR-3775`, narrowed `SR-2336` and `SR-2534` to their remaining unfixed parts
+(`status: open`), and updated `SR-3240` for its settled `docs/process.md`
+wording fix. `batch add` and `batch route`
 now measure a member from its merge base with the batch / merge first parent,
 pre-validate all operands before merging, allow re-recorded board records
 (`environments/boards/*/record.json`, `ram-record.json`) in batches, handle
@@ -9885,13 +9887,14 @@ jobs cancelled without the whole run being cancelled in its closing
 avoids `OSError 39` via dated `done/` paths, cleans landed extra fix branches
 and worktrees, accepts a passed main gate on a descendant commit, and names
 plain-branch cleanup; `gate` and `record` refresh runs on the pushed ancestor
-with a local `Done:` commit and `--boards` on an ancestor; `resume` directs a
-started non-alone item to a batch. `records.py` adds `update --from` (with
-optional `--stamp`, `--archive-earlier` and bound refusal) and `stamp
---build`; `check.py` counts uncommitted working-tree `Kept:` edits and raises
-two `docs/process.md` section budgets for the Mac `--fixture` and routed-fix
-`--base` wording updates. No new register rows filed. Gate and boards runs
-pending batch integration.
+with a local `Done:` commit and verify `--boards` run commits are ancestors
+of HEAD; `resume` directs a started non-alone item to a batch. `records.py`
+adds `update --from` (with optional `--stamp`, `--archive-earlier` and bound
+refusal) and `stamp --build` (warning if `refine`'s revision differs from
+`--commit`); `check.py` counts uncommitted working-tree `Kept:` edits and
+raises two `docs/process.md` section budgets for the Mac `--fixture` and
+routed-fix `--base` wording updates. Gate and boards runs pending batch
+integration.
 
 ### R22.88 — Gate lane inputs, toolchain cache and boards dispatch reuse
 

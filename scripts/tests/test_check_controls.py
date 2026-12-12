@@ -3425,6 +3425,43 @@ class RoadmapStructure(unittest.TestCase):
         self.assertEqual(during, after)
         self.assertEqual(after, {kept: 0})
 
+    def test_working_tree_kept_edit_restarts_age_while_unchanged_committed_does_not(self):
+        from temporary_git import environment
+        def roadmap(statuses):
+            return "".join("### R9.%d — Item\n\nStatus: %s\n\n" % (n, status)
+                           for n, status in enumerate(statuses, 1))
+        row = real_rows()[OPEN_ROW]
+        kept = "SR-%d" % 99022
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            rows = root / checker.REGISTER_DIRECTORY
+            rows.mkdir(parents=True)
+            def git(*arguments, check=True):
+                return subprocess.run(["git", *arguments], cwd=root,
+                                      check=check, env=environment(),
+                                      stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, text=True)
+            def commit(statuses, *files):
+                (root / "ROADMAP.md").write_text(roadmap(statuses))
+                for name, text in files:
+                    (rows / (name + ".md")).write_text(text)
+                git("add", "-A")
+                git("commit", "-q", "-m", "x")
+            git("init", "-q", "-b", "main")
+            first_kept = row + "Kept: Earlier review.\n"
+            commit(["planned"] * 4, (kept, first_kept))
+            commit(["complete"] * 3 + ["planned"])
+            #  Unchanged committed Kept: line still ages with completed items.
+            self.assertEqual(checker.register_ages(str(root)), {kept: 3})
+            #  Adding a new uncommitted Kept: line in the working tree resets
+            #  the age to 0 before committing.
+            (rows / (kept + ".md")).write_text(
+                first_kept + "Kept: Still needed.\n")
+            self.assertEqual(checker.register_ages(str(root)), {kept: 0})
+            #  Reverting the working-tree edit restores the committed age.
+            (rows / (kept + ".md")).write_text(first_kept)
+            self.assertEqual(checker.register_ages(str(root)), {kept: 3})
+
     def test_a_roadmap_identity_cited_elsewhere_is_reported(self):
         #  An item or record of any roadmap: the earlier roadmaps' are
         #  closed and in the history, and no more welcome outside it.
