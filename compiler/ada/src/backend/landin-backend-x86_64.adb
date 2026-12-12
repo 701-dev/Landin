@@ -456,14 +456,10 @@ package body Landin.Backend.X86_64 is
         (if Facts = Landin.Targets.Synthetic_32
          then Landin.Targets.Linux_X86_64 else Facts);
       Out_Text : Unbounded.Unbounded_String;
-      --  A COFF object's line not yet written, which Put writes before the
-      --  next instruction (D2288).
+      --  A line not yet written, which Put writes before the next
+      --  instruction (D2288, D5922).
       Pending_Line : Unbounded.Unbounded_String;
-      Defers_Lines : constant Boolean :=
-        Debug /= null
-        and then Landin.Targets.Capabilities."="
-          (Landin.Targets.Capabilities.Object_Format_Of (Facts),
-           Landin.Targets.Capabilities.COFF);
+      Defers_Lines : constant Boolean := Debug /= null;
       --  Dense nonzero u32 atom codes, in declaration-identity order; zero
       --  stays available for the successful half of the failing-call
       --  carrier.
@@ -740,17 +736,22 @@ package body Landin.Backend.X86_64 is
          --  D2288: CodeView keeps every line its assembly names at an
          --  address, where DWARF keeps the last, and LLDB reads the first;
          --  so a COFF object names the line of the value whose code is
-         --  next, and none for a value without code.
+         --  next, and none for a value without code.  D5922: so does a
+         --  DWARF line program, where a row covering no instruction is one
+         --  LLDB's prologue skip reads as the line after it, as arm64's
+         --  rows already are.
          if Defers_Lines then
-            if Starts (HT & ".cv_loc ") then
+            if Starts (HT & ".cv_loc ") or else Starts (HT & ".loc ") then
                Pending_Line := Unbounded.To_Unbounded_String (Line);
                return;
             elsif Starts (HT & ".cv_func_id ")
               or else Starts (HT & ".seh_endproc")
+              or else Starts (HT & ".cfi_endproc")
             then
                Pending_Line := Unbounded.Null_Unbounded_String;
             elsif Line'Length > 0 and then Line (Line'Last) /= ':'
               and then not Starts (HT & ".seh_")
+              and then not Starts (HT & ".cfi_")
               and then Unbounded.Length (Pending_Line) > 0
             then
                Unbounded.Append (Out_Text, Pending_Line);
@@ -2501,6 +2502,12 @@ package body Landin.Backend.X86_64 is
 
          --  Each failed check's trap, laid out after the body.
          Traps : Trap_Vectors.Vector;
+         --  D6061: the rare paths a body optimized for speed branches out
+         --  to and back from, laid out after it ahead of the traps, so the
+         --  common path falls straight through.  A line ending in a colon
+         --  is a label, one starting with a tab is written as it is, and
+         --  any other is an instruction.
+         Rare_Paths : Operand_Vectors.Vector;
          --  D467: the largest area the body reserves or pushes below its
          --  frame, and whether a failed check calls out on this stack.
          Deepest_Area : Landin.Targets.Byte_Count := 0;
@@ -2713,6 +2720,21 @@ package body Landin.Backend.X86_64 is
                Emit ("cmpq %rcx, %rax");
             end if;
          end Compare_Accumulator;
+
+         --  D6161: an integer converted to a float writes only the low
+         --  lane of its register and keeps the rest, so the conversion
+         --  waits for whatever wrote that register last, a division the
+         --  step before when D6160 packed it.  At speed the register is
+         --  cleared first, which waits for nothing.
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0");
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0") is
+         begin
+            if Options.Optimize = Landin.Optimization.Speed then
+               Emit ("xorps " & Register & ", " & Register);
+            end if;
+         end Clear_Conversion_Destination;
 
          --  Value zero-extended into the whole of %rax from Width.
          procedure Load_Unsigned
@@ -4204,15 +4226,24 @@ package body Landin.Backend.X86_64 is
          --  a loop's head to thirty-two bytes when nothing falls through
          --  into it, since then no padding is executed: a word counter's
          --  loop starting sixteen bytes into a line ran a fifth slower
-         --  than at thirty-two.  A head that is fallen into is aligned as
-         --  GCC's -O2 does, to sixteen bytes when that pads ten or fewer,
-         --  else to eight, because its padding runs on every entry.
+         --  than at thirty-two.  A head that is fallen into from before
+         --  its loop is aligned as GCC's -O2 does, to sixteen bytes when
+         --  that pads ten or fewer, else to eight, because its padding runs
+         --  on every entry.  A head fallen into from within its loop, as a
+         --  loop's test after its step is, is not padded where it is
+         --  fallen into, since that padding would run on every iteration
+         --  (D6060): Loop_Heads holds 2 for it.
          procedure Find_Loop_Heads is
-            Heads : Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
+            Heads, Within :
+              Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
          begin
-            Landin.Backend.Placement.Find_Loop_Heads (Of_Unit, Item, Heads);
+            Landin.Backend.Placement.Find_Loop_Heads
+              (Of_Unit, Item, Heads, Within);
             for Index in Heads'Range loop
-               Loop_Heads (Index) := (if Heads (Index) then 1 else 0);
+               Loop_Heads (Index) :=
+                 (if not Heads (Index) then 0
+                  elsif Within (Index) then 2
+                  else 1);
             end loop;
          end Find_Loop_Heads;
 
@@ -4929,6 +4960,24 @@ package body Landin.Backend.X86_64 is
                     & (if Lane_Bytes = 8 then "0xee" else Image (Within))
                     & ", " & Half & ", %xmm0";
                begin
+                  if Float and then In_Register (Into) then
+                     --  D6160: the lane made where it is wanted, which a
+                     --  packed operation's steps each read in turn.
+                     if Index >= Per_Half then
+                        Emit ("vextractf128 $1, " & Source & ", " & Into);
+                     end if;
+                     if Within /= 0 then
+                        Emit (V & "pshufd $"
+                              & (if Lane_Bytes = 8 then "0xee"
+                                 else Image (Within))
+                              & ", "
+                              & (if Index >= Per_Half then Into else Narrow)
+                              & ", " & Into);
+                     elsif Index < Per_Half and then Narrow /= Into then
+                        Emit (V & "movapd " & Narrow & ", " & Into);
+                     end if;
+                     return;
+                  end if;
                   if Index >= Per_Half then
                      Emit ("vextractf128 $1, " & Source & ", %xmm0");
                   end if;
@@ -6437,6 +6486,7 @@ package body Landin.Backend.X86_64 is
                               then "cvtsi2ssq" else "cvtsi2sdq");
                         begin
                            Load_Unsigned (Source, Landin.Targets.Byte_1);
+                           Clear_Conversion_Destination;
                            Emit (Convert & " %rax, %xmm0");
                            Emit
                              (Float_Move
@@ -6488,6 +6538,19 @@ package body Landin.Backend.X86_64 is
                               else "");
                            Converts : constant String :=
                              (if Held_In /= "" then Held_In else "%rax");
+                           --  D6161: at speed, a result held in a register
+                           --  is converted there, cleared first, rather
+                           --  than in %xmm0 and moved.
+                           Result_Place : constant String :=
+                             Value_Operand (Value);
+                           Direct : constant Boolean :=
+                             Options.Optimize = Landin.Optimization.Speed
+                             and then Result_Place'Length > 4
+                             and then Result_Place
+                               (Result_Place'First .. Result_Place'First + 3)
+                               = "%xmm";
+                           Made_In : constant String :=
+                             (if Direct then Result_Place else "%xmm0");
                         begin
                            if Held_In /= "" then
                               null;
@@ -6512,26 +6575,74 @@ package body Landin.Backend.X86_64 is
                               --  answer as converting the unsigned value.
                               Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
-                              Emit (Convert & " " & Converts & ", %xmm0");
-                              Emit ("jmp " & Converted);
-                              Put (High_Unsigned & ":");
-                              if Held_In /= "" then
-                                 Emit ("movq " & Held_In & ", %rax");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
+                              if Options.Optimize =
+                                Landin.Optimization.Speed
+                              then
+                                 --  D6061: the upper half is rare, so at
+                                 --  speed it is laid out after the body
+                                 --  and the common half falls through.
+                                 --  Size keeps it here, where both its
+                                 --  branches stay short.
+                                 declare
+                                    procedure Later (Line : String);
+                                    procedure Later (Line : String) is
+                                    begin
+                                       Rare_Paths.Append
+                                         (Unbounded.To_Unbounded_String
+                                            (Line));
+                                    end Later;
+                                 begin
+                                    Later (High_Unsigned & ":");
+                                    if Debug /= null
+                                      and then Value_Line_Of (Item, Value)
+                                        /= ""
+                                    then
+                                       Later (Value_Line_Of (Item, Value));
+                                    end if;
+                                    if Held_In /= "" then
+                                       Later ("movq " & Held_In & ", %rax");
+                                    end if;
+                                    Later ("movq %rax, %rdx");
+                                    Later ("shrq $1, %rax");
+                                    Later ("andq $1, %rdx");
+                                    Later ("orq %rdx, %rax");
+                                    Later ("xorps " & Made_In & ", "
+                                           & Made_In);
+                                    Later (Convert & " %rax, " & Made_In);
+                                    Later (Add & " " & Made_In & ", "
+                                           & Made_In);
+                                    Later ("jmp " & Converted);
+                                 end;
+                              else
+                                 pragma Assert (not Direct);
+                                 Emit ("jmp " & Converted);
+                                 Put (High_Unsigned & ":");
+                                 if Held_In /= "" then
+                                    Emit ("movq " & Held_In & ", %rax");
+                                 end if;
+                                 Emit ("movq %rax, %rdx");
+                                 Emit ("shrq $1, %rax");
+                                 Emit ("andq $1, %rdx");
+                                 Emit ("orq %rdx, %rax");
+                                 Clear_Conversion_Destination;
+                                 Emit (Convert & " %rax, %xmm0");
+                                 Emit (Add & " %xmm0, %xmm0");
                               end if;
-                              Emit ("movq %rax, %rdx");
-                              Emit ("shrq $1, %rax");
-                              Emit ("andq $1, %rdx");
-                              Emit ("orq %rdx, %rax");
-                              Emit (Convert & " %rax, %xmm0");
-                              Emit (Add & " %xmm0, %xmm0");
                               Put (Converted & ":");
                            else
-                              Emit (Convert & " " & Converts & ", %xmm0");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
                            end if;
-                           Emit
-                             (Float_Move
-                                (Into_Type = Landin.Types.F32,
-                                 "%xmm0", Value_Operand (Value)));
+                           if not Direct then
+                              Emit
+                                (Float_Move
+                                   (Into_Type = Landin.Types.F32,
+                                    "%xmm0", Value_Operand (Value)));
+                           end if;
                         end;
                      elsif Into_Kind = Landin.Types.Bool then
                         if From_Kind in Landin.Types.Float_Name then
@@ -10671,9 +10782,11 @@ package body Landin.Backend.X86_64 is
                Keeps_Rax : Boolean := False;
             begin
                Current_Block := Block;
-               if Loop_Heads'Length > 0 and then Loop_Heads (Index) = 1 then
+               if Loop_Heads'Length > 0 and then Loop_Heads (Index) /= 0 then
                   if Transferred then
                      Emit (".p2align 5");
+                  elsif Loop_Heads (Index) = 2 then
+                     null;
                   else
                      Emit (".p2align 4,,10");
                      Emit (".p2align 3");
@@ -10717,15 +10830,33 @@ package body Landin.Backend.X86_64 is
 
          if Exit_Count > 1 then
             Put (Shared_Epilogue & ":");
-            --  The traps after this teardown run in the body's frame.
-            if CFI and then not Traps.Is_Empty then
+            --  The rare paths and traps after this teardown run in the
+            --  body's frame.
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_remember_state");
             end if;
             Emit_Epilogue_Body;
-            if CFI and then not Traps.Is_Empty then
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_restore_state");
             end if;
          end if;
+         for Line of Rare_Paths loop
+            declare
+               Text : constant String := Unbounded.To_String (Line);
+            begin
+               if Text (Text'Last) = ':'
+                 or else Text (Text'First) = Character'Val (9)
+               then
+                  Put (Text);
+               else
+                  Emit (Text);
+               end if;
+            end;
+         end loop;
          Emit_Traps;
          --  D471: a frame or an area that does not fit traps at the
          --  routine's own site.  Nothing below the frame record has been

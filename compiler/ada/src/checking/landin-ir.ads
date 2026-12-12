@@ -410,7 +410,9 @@ package Landin.IR is
       --  Equal_To, whose lanes are all ones where the two lanes are equal
       --  and zero elsewhere; and Any_Lane, a bool that is true when some
       --  lane of its one operand, such a mask, is not zero.  Lowering
-      --  makes none of these.
+      --  makes none of these.  D6160: Landin.IR.Step_Vectors makes such a
+      --  Load_Indirect, and Broadcast, Insert_Lane, Extract_Lane and float
+      --  Lanewise operations over the steps of a loop it runs together.
       Broadcast,
       Lanewise,
       Extract_Lane,

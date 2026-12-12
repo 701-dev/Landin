@@ -20,6 +20,7 @@ with Landin.Targets.Firmware;
 with Ada.Strings.Fixed;
 with Landin.Backend.Arm32_ABI;
 with Landin.Backend.Site_Counts;
+with Landin.Backend.Soft_Float;
 with Landin.Backend.Work_Arrays;
 with Landin.Backend.Placement;
 with Landin.Types;
@@ -724,7 +725,8 @@ package body Landin.Backend.Cortex_M is
       Result : Register_Plan;
    begin
       Landin.Backend.Placement.Measure
-        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False);
+        (Of_Unit, Item, Speed, Use_Of, Debugger_Spans => False,
+         Free_Carriers => True);
       if Use_Of.Has_Assembly or else Writes'First /= 0
         or else Writes'Last /= Value_Count
       then
@@ -2651,6 +2653,24 @@ package body Landin.Backend.Cortex_M is
       Routine_Prefix : constant String := Unused_Local_Prefix ("landin.");
       Stack_Switcher : constant String := Routine_Prefix & "stack_switch";
       Stack_Start : constant String := Routine_Prefix & "stack_start";
+      --  D5900: at armv6-m, the soft-float routines of the program's own
+      --  that its routines call, emitted after them under the same
+      --  prefix.  Thumb-2's libgcc is ARM's assembly and stays.
+      Own_Soft_Float : constant Boolean := not Thumb2 and then not Hard;
+      Soft_Float_Used : Landin.Backend.Soft_Float.Routine_Set :=
+        Landin.Backend.Soft_Float.No_Routines;
+      procedure Call_Soft_Float
+        (Which : Landin.Backend.Soft_Float.Routine;
+         Signed : Boolean := True);
+      procedure Call_Soft_Float
+        (Which : Landin.Backend.Soft_Float.Routine;
+         Signed : Boolean := True) is
+      begin
+         Emit ("bl " & Landin.Backend.Soft_Float.Name
+           (Routine_Prefix, Which, Signed));
+         Helpers_Called := Helpers_Called + 1;
+         Soft_Float_Used (Which) := True;
+      end Call_Soft_Float;
       --  D620: with a float unit the frame also holds d8-d15, FPSCR and a
       --  word keeping it aligned, between the limit and r8 to r11.
       VFP_Frame : constant Landin.Targets.Byte_Count :=
@@ -4125,10 +4145,16 @@ package body Landin.Backend.Cortex_M is
 
          --  Each ordinary Thumb instruction occupies at most four bytes;
          --  the compiler's in-routine data and alignment lines also occupy
-         --  at most four. Four bytes per source line, plus room for both
-         --  endpoints, bounds the span before branches are shortened. Do not
-         --  cross an inline-assembly or literal-pool boundary, whose size is
-         --  not known here. The assembler remains the final range check.
+         --  at most four. At the Thumb-2 levels the assembler chooses an
+         --  instruction's narrow or wide form, so a line there counts four.
+         --  Thumb-1 has a 32-bit form only for BL, the barriers, MRS and
+         --  MSR, so there each line counts its own bytes (D6120): two for
+         --  an instruction, none for a label, and a data or alignment
+         --  line what it can occupy. Those bytes, plus room for both
+         --  endpoints, bound the span before branches are shortened. Do
+         --  not cross an inline-assembly or literal-pool boundary, whose
+         --  size is not known here. The assembler remains the final range
+         --  check.
          procedure Shorten_Local_Branches is
             --  Index this routine once. Branch spans then use prefix line
             --  counts and ordered barriers rather than rescanning the text.
@@ -4138,6 +4164,11 @@ package body Landin.Backend.Cortex_M is
               (String, Positive, Ada.Strings.Hash, "=");
             Labels : Label_Maps.Map;
             Lines, Pools : Position_Vectors.Vector;
+            --  Sums (K): the bytes lines 1 .. K of Lines can occupy.
+            package Sum_Vectors is new Ada.Containers.Vectors
+              (Positive, Natural);
+            Sums : Sum_Vectors.Vector;
+            Total : Natural := 0;
             Rewritten : Unbounded.Unbounded_String;
             Cursor : Positive := Text'First;
             Line_First : Positive := Text'First;
@@ -4172,6 +4203,72 @@ package body Landin.Backend.Cortex_M is
               (Points : Position_Vectors.Vector; Low, High : Positive)
                return Boolean
               is (Before (Points, High + 1) /= Before (Points, Low));
+
+            --  The bytes the indexed lines from Low up to High can occupy,
+            --  negative when High is before Low.
+            function Span (Low, High : Positive) return Integer;
+            function Span (Low, High : Positive) return Integer is
+               Upper : constant Natural := Before (Lines, High + 1);
+               Lower : constant Natural := Before (Lines, Low);
+            begin
+               return (if Upper = 0 then 0 else Sums (Upper))
+                 - (if Lower = 0 then 0 else Sums (Lower));
+            end Span;
+
+            --  The most bytes Line can occupy, by D6120's count.
+            function Line_Bytes (Line : String) return Natural;
+            function Line_Bytes (Line : String) return Natural is
+               HT : constant Character := Character'Val (9);
+               Space : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, " ");
+               Word : constant String :=
+                 (if Line'Length < 2 or else Line (Line'First) /= HT
+                  then ""
+                  elsif Space = 0 then Line (Line'First + 1 .. Line'Last)
+                  else Line (Line'First + 1 .. Space - 1));
+               --  The operand of a one-operand directive, else -1.
+               function Operand return Integer;
+               function Operand return Integer is
+               begin
+                  if Space = 0
+                    or else Ada.Strings.Fixed.Index (Line, ",") /= 0
+                  then
+                     return -1;
+                  end if;
+                  return Integer'Value (Line (Space + 1 .. Line'Last));
+               exception
+                  when Constraint_Error =>
+                     return -1;
+               end Operand;
+            begin
+               if Thumb2 then
+                  return 4;
+               elsif Line'Length > 0 and then Line (Line'First) /= HT
+                 and then Line (Line'Last) = ':'
+               then
+                  return 0;
+               elsif Word'Length = 0 then
+                  return 4;
+               elsif Word (Word'First) /= '.' then
+                  return
+                    (if Word in "bl" | "dmb" | "dsb" | "isb" | "mrs" | "msr"
+                       or else Ada.Strings.Fixed.Index (Word, ".") /= 0
+                     then 4 else 2);
+               elsif Word in ".short" | ".hword" | ".2byte" then
+                  return 2;
+               elsif Word in ".balign" | ".space" | ".zero" | ".skip" then
+                  declare
+                     Value : constant Integer := Operand;
+                  begin
+                     return
+                       (if Value < 0 then 2_000
+                        elsif Word = ".balign" then Natural'Max (Value - 2, 0)
+                        else Value);
+                  end;
+               else
+                  return 4;
+               end if;
+            end Line_Bytes;
          begin
             if Sites.Is_Empty then
                return;
@@ -4197,6 +4294,8 @@ package body Landin.Backend.Cortex_M is
                          (Line, Debug_Prefix & "debug_") /= Line'First
                      then
                         Lines.Append (Index);
+                        Total := Total + Line_Bytes (Line);
+                        Sums.Append (Total);
                      end if;
                   end;
                   if Index > Line_First
@@ -4240,8 +4339,7 @@ package body Landin.Backend.Cortex_M is
                         Destination : constant Positive :=
                           Label_Maps.Element (Found);
                         Bound : constant Integer :=
-                          4 * (Before (Lines, Destination + 1)
-                               - Before (Lines, First)) + 4;
+                          Span (First, Destination) + 4;
                      begin
                         if Destination > First
                           and then not Crosses
@@ -4272,8 +4370,7 @@ package body Landin.Backend.Cortex_M is
                         High : constant Positive :=
                           Positive'Max (First, Destination);
                         Bound : constant Natural :=
-                          4 * (Before (Lines, High + 1)
-                               - Before (Lines, Low)) + 8;
+                          Span (Low, High) + 8;
                         Last : constant Positive :=
                           Site.Last - Routine_Start + Text'First;
                         Clear : constant Boolean :=
@@ -6951,6 +7048,14 @@ package body Landin.Backend.Cortex_M is
                               Branch ("ne", Trap);
                            end if;
                         end if;
+                     elsif Into_Float and then Own_Soft_Float
+                       and then not Wide
+                       and then Size_Of_Value (Operand (1)) =
+                         Landin.Targets.Byte_8
+                     then
+                        Call_Soft_Float
+                          (Landin.Backend.Soft_Float.F32_From_64,
+                           From_Signed);
                      elsif Into_Float then
                         Emit ("bl __aeabi_"
                           & (if Size_Of_Value (Operand (1)) =
@@ -7209,8 +7314,16 @@ package body Landin.Backend.Cortex_M is
                            if not Wide then
                               Emit ("mov r1, r2");
                            end if;
-                           Emit ("bl __aeabi_" & (if Wide then "d" else "f")
-                             & (if Multiply then "mul" else "div"));
+                           if Multiply and then Own_Soft_Float then
+                              Call_Soft_Float
+                                (if Wide
+                                 then Landin.Backend.Soft_Float.Multiply_F64
+                                 else Landin.Backend.Soft_Float.Multiply_F32);
+                           else
+                              Emit ("bl __aeabi_"
+                                & (if Wide then "d" else "f")
+                                & (if Multiply then "mul" else "div"));
+                           end if;
                         elsif Op = Landin.IR.Wrapping_Multiply
                           and then not Wide
                         then
@@ -7712,9 +7825,16 @@ package body Landin.Backend.Cortex_M is
                         if not Wide then
                            Emit ("mov r1, r2");
                         end if;
-                        Emit ("bl __aeabi_"
-                          & (if Wide then "d" else "f")
-                          & (if Op = Landin.IR.Add then "add" else "sub"));
+                        if Op /= Landin.IR.Add and then Own_Soft_Float then
+                           Call_Soft_Float
+                             (if Wide
+                              then Landin.Backend.Soft_Float.Subtract_F64
+                              else Landin.Backend.Soft_Float.Subtract_F32);
+                        else
+                           Emit ("bl __aeabi_"
+                             & (if Wide then "d" else "f")
+                             & (if Op = Landin.IR.Add then "add" else "sub"));
+                        end if;
                      else
                         case Op is
                            when Landin.IR.Add | Landin.IR.Wrapping_Add =>
@@ -11706,6 +11826,8 @@ package body Landin.Backend.Cortex_M is
          Emit (".size " & Stack_Limit & ", 4");
          Emit (".popsection");
       end if;
+      Unbounded.Append (Out_Text, Landin.Backend.Soft_Float.Armv6_M_Text
+        (Routine_Prefix, Soft_Float_Used, Debug /= null));
       for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
          declare
             Item : constant Landin.IR.Item_Id := Landin.IR.Item_Id (Index);

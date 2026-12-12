@@ -65,6 +65,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
    procedure Narrowed_Shifts_Move_Nothing
      (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
+   procedure Strides_Multiply_Add (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Fused_Products_And_Bits
      (Item : in out Landin.Testing.Context);
@@ -1618,6 +1619,31 @@ package body Landin.Tests.Arm64_Selection_Suite is
          "none keeps every shift");
    end Shifts_Rotate;
 
+   --  D6101: an element whose stride no shift makes, reached from an
+   --  address a register holds, is one madd at size and speed.
+   procedure Strides_Multiply_Add (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "p: type = struct a: f64 b: f64 c: f64 end p "
+        & "public pick: (inout s: [4]p, i: usize) -> (r: f64) = "
+        & "r = s[i].b + s[i].c end pick";
+   begin
+      for Objective in Opt.Size .. Opt.Speed loop
+         declare
+            Pick : constant String :=
+              Routine (Converted (Item, Source, Objective), "pick");
+         begin
+            Landin.Testing.Check
+              (Item, Contains (Pick, HT & "madd ")
+                     and then not Contains (Pick, HT & "mul "),
+               "a 24-byte stride is one madd at "
+               & Opt.Objective'Image (Objective));
+         end;
+      end loop;
+      Landin.Testing.Check
+        (Item, not Contains (Converted (Item, Source, Opt.None), "madd "),
+         "none keeps its mul and add");
+   end Strides_Multiply_Add;
+
    --  D4820: core/bits' high word of a u64 product, four products of
    --  32-bit halves, is one umulh at size and speed.
    procedure High_Products (Item : in out Landin.Testing.Context) is
@@ -1862,6 +1888,9 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "an address reaches every access",
          Addresses_Reach_Accesses'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "a stride no shift makes is one madd",
+         Strides_Multiply_Add'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "a field is reached at its offset",
          Fields_Reached_At_Offsets'Access);

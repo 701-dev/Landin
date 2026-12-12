@@ -4463,7 +4463,10 @@ end if
 ```
 
 The compiler parses every arm, so a syntax error in an arm you are not
-building is still an error. Only the selected arm's declarations join the
+building is still an error. The one exception is a file of a module you
+import that holds nothing but one arm for another system, after its
+imports: the compiler reads it only to that arm's end and leaves it out,
+and the build for that system is the one that reports its errors. Only the selected arm's declarations join the
 module; the declarations of the other arms have no names, no types and no
 effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 
@@ -4472,7 +4475,7 @@ effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 | fact | what it says |
 |---|---|
 | `compiler.arch` | `x86_64`, `arm64`, `rv64`, `cortex_m0`, `rv32`, `xtensa` or `synthetic_32` |
-| `compiler.os` | `linux`, `darwin`, `freebsd` or `freestanding` |
+| `compiler.os` | `linux`, `darwin`, `freebsd`, `windows` or `freestanding` |
 | `compiler.word_size` | the width of `usize`, in bits |
 | `compiler.byte_order` | `little` or `big` |
 | `compiler.build_mode` | `debug`, the default, or `release` |

@@ -507,20 +507,10 @@ rehash: (key: type is cmp.hashable, item: type,
         (item: bucket, base: bucket_block, slots: want)
     undo mem.release_storage(new_buckets, memory)
 
-    mut initialized: usize = 0
-    while initialized < want do
-        empty_bucket: bucket =
-            (state: slot_free, dense_index: 0,
-             previous_used: want, next_used: want)
-        admitted: usize = mem.admit
-            (new_buckets, empty_bucket)
-            else (problem)
-            _ = problem
-            fail mem.out_of_memory
-        end
-        _ = admitted
-        inc initialized
-    end while
+    empty_bucket: bucket =
+        (state: slot_free, dense_index: 0,
+         previous_used: want, next_used: want)
+    try mem.admit_copies(new_buckets, empty_bucket, want)
 
     key_block: ptr mut u8 = try provider.alloc
         (memory, key_extent, alignof key)

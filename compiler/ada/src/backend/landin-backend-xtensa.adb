@@ -5245,7 +5245,8 @@ package body Landin.Backend.Xtensa is
             --  homed by the prologue, x15 (D1627).
             Native_Scratch_Registers := True;
             Landin.Backend.Placement.Measure
-              (Of_Unit, Item, False, Use_Of, Debugger_Spans => False);
+              (Of_Unit, Item, False, Use_Of, Debugger_Spans => False,
+               Free_Carriers => True);
             Words := True;
             Layout := Addressed_Frame;
             Landin.Backend.Xtensa_Machine.Begin_Routine (Placing);

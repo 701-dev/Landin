@@ -7772,6 +7772,18 @@ which Landin does not promise.
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
 `add_strided` reads its steps from parameters as `numeric/dense` does.
 
+### D6160 — A loop's independent float divisions of several steps are one
+
+**From** D4780.
+
+**The discrepancy:** D4780 keeps scalar a loop that carries a sum from one iteration to the next, converts, or checks its integer arithmetic, so no sum is reordered and no trap moves. spectral-norm's step is such a loop: `sum += 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1) * v[j]`, with a checked product and a conversion in each step, and one float division a step, which the divider runs one at a time while C's compiler divides four at once. Its time on a rented CCX33 was bound by the divider: D6060's straighter layout retired 9.4% fewer instructions and took no less time.
+
+**Chosen:** at `speed`, on a hosted x86-64 target, `Landin.IR.Step_Vectors` takes a loop that is counted as D4780's are, `counter < bound` with the counter stepped up by one and the bound unchanged, whose body is a chain of blocks each the one way into the next, reads and writes only slots no address is taken of and reads memory only through `Load_Indirect`, and divides floats with operands that differ from step to step. It puts in front of the loop one block of W of its steps, W the lanes a vector register of the first such division's float holds at the level, entered while the counter is below the bound less W − 1, which a guard once before shows cannot wrap; the original loop runs the rest. In the block the W steps follow one another with each read of a slot taken from the write before it, and only the last write of a slot code after the loop reads is kept. The W steps' divisions are one `Lanewise` division over a vector made of their operands, a value every step shares broadcast once before the loop into a vector slot, and a float `+ - * /` that reads such a vector's lanes and otherwise only shared values or W adjacent elements of one slice, read as one vector, is one too; each step reads its lane back where something else uses it. A grouping that would make a lane wait for its own vector, a division that divides the step before's, is not made. The instructions are ordered by their steps, a vector operation where its last step's instruction stood and a value that neither traps nor reads a slot just before its first reader, as far as what each reads allows; an instruction that can trap keeps its order among those that can, a read of memory never moves before one, and the sum each step adds to is added in the steps' order. Every lane rounds as the scalar operation does ([0590]), so every answer is bit for bit the steps' own, and a trap is the step's that made it, at its site. Counted under QEMU on the fixture's argument at `speed`, spectral-norm retires more instructions than D6060's layout, 8,546,941 against 7,710,941 at `x86-64-v3`, the vectors' making and unmaking costing more than the three divisions and multiplications they save; on a rented CCX33 at an order of 5,500, five interleaved rounds, it took 1.082 s against 1.450 s, 25.4% less, its output identical. arm64 does not take it: there it retired 6.6% more instructions, 6,940,445 against 6,508,405, and on the arm64 host's fastest core took 0.763 s against 0.762 s, a divider fast enough that a step is not bound by it.
+
+**The alternatives:** D4780 reordering the sum into lanes, which changes its bits; unrolling the loop in place and leaving the packing to the backends, which see no step's instructions as another's; keeping the scalar form with a reciprocal multiplied in, which changes the quotient's rounding; and taking arm64 too, which measured no faster on the core at hand.
+
+**Pinned by** `runtime/steps-divide-together`, whose packed loops agree exactly with loops that write each step's quotient to an array first, at every length around a vector's steps, from every start and with a counter past its bound, with both operands varying and with a division of the step before's; `runtime/steps-divide-together-overflow-traps`, whose third step's product traps at its site; and `x86 opt/steps divide together`.
+
 ### D5159 — A search's lanes are 16 bytes at every level
 
 **From** D4780 and D5154.
@@ -19091,6 +19103,8 @@ ordinary resolution begins.
 
 ### D139 — Fixed conditionals select module declarations without execution
 
+**Amended by D6140.** An imported file wholly one false arm is not parsed.
+
 **The tour said** that `fixed` marks compile-time knowledge [1490], showed a
 conditional on `compiler.arch` [1500], and forbade compile-time calls [1540].
 It did not say where a conditional may occur, whether a false arm is parsed,
@@ -19165,6 +19179,44 @@ cases, generated lexical, construct and IR records;
 nested generic and inactive-template boundaries are
 `positive/fixed-conditional-generic-activity` and the lowering seam records
 that only a selected generic instance receives an item.
+
+### D6140 — An imported file wholly for another system is not compiled
+
+**D139 said** that every arm of a module-level `fixed if` is parsed on
+every target and its faults reported, so a hosted Linux compile read,
+scanned, parsed, configured and resolved the twenty library files, 283 KB
+and a fifth of its source, that are wholly one arm for Windows, Darwin or
+FreeBSD after their imports.
+
+**Chosen:** a file of an imported module whose top level, after its
+imports, is one `fixed if` arm with no `elsif` or `else`, on a condition
+the selected target makes false, is scanned only to that arm's end and
+parsed as an empty file: it keeps its place among the sources, and so in
+the source table and the build's dependencies, but none of its
+declarations or imports take part, and a fault in it is not reported.
+That system's own compile
+parses it as D139 says and reports what is wrong in it, which is how the
+library's every module is held to its source on each system
+(`commands/every library module checks whole`).
+
+The reading is the scanner's tokens, not a parse. It decides conditions
+over `compiler.os` and `compiler.arch` written with `==`, `<>`, a
+parenthesised `not` and one of `and` and `or`; an `else` at the arm's
+depth followed by a declaration or by `end if` is the conditional's own
+arm, while a call's recovery `else` [1030] is not; and an `if` that
+begins a line after `end` begins a statement after a block's bare `end`,
+as the parser reads it, rather than closing an `if`. A file it does not read
+to the end in that shape, a condition over any other fact, and every file
+of the entry module, which an editor or `refine check` names, are compiled
+as D139 says, so the narrower reading never decides what the configuration
+stage would decide otherwise.
+
+**Rejected:** a file-level clause naming the systems a file is for, a new
+form; deciding by the `windows*.ldn` names D2270's files carry, a naming
+rule the other systems' files do not follow; and compiling every file. The
+maintainer chose this on 2026-12-10.
+
+**Pinned by** the driver case `another system's file is not compiled`.
 
 ### D150 — The reached module graph has one deterministic identity order
 
@@ -24304,6 +24356,44 @@ and FreeBSD's lane run; `scripts/tests/test_records.py`, whose digest drops
 a record's position; `deployed_source_names`, which reads the table as
 report text; and `measure.py size`'s baselines.
 
+### D6121 — arm64's debugger lines end no branch-reach region
+
+**The tour said** nothing. arm64's emitter divides a routine into regions
+whose byte offsets it knows, and keeps a conditional branch's near form
+only within one; a line it cannot size ends a region. It tested a
+directive's prefix at the first character of a line that still had its
+leading tab, so `.cfi_`, `.loc`, `.cv_loc`, `.cv_func_id`,
+`.cv_inline_site_id`, `.seh_`, `.file`, `.globl` and `.arch` each ended a
+region as an unknown instruction does, and the test that drops `.cfi_` from
+a COFF object (D2349) never matched. D5020 had matched its own two
+prefixes past the tab.
+
+**Chosen:** every prefix is matched past the tab. An image built without
+`--debug=full` is byte for byte what it was, since its directives lie
+outside the regions that matter; one built with it keeps its near
+branches. Over the seventeen hosted workloads at every profile, linux-arm64
+`.text` at `--debug=full` is 2.9% smaller, and at `speed/auto`
+k-nucleotide's 8.0%, n-body's 8.4%, spectral-norm's 8.7% and fasta's
+8.0%, each now within 1% of its image without debug information; those
+four execute 3.1%, 2.7%, 5.9% and 8.5% fewer instructions with the same
+output.
+
+The test that dropped `.cfi_` from a COFF object goes rather than being
+made to match. A Windows arm64 object keeps its call frame lines beside its
+`.seh_` table, as it always had: the assembler writes them as `.eh_frame`,
+and LLDB, which reads no arm64 unwind table of Windows', unwinds by them.
+When the test first matched, LLDB at the stack switch's return named the
+resumed fibre without the `hand_over` that called the switch, in every
+`switch` session of the `windows-arm64-debugger` job.
+
+**The alternatives:** leaving the debugger's lines to end regions, which
+made a debug image run code the program it debugs does not; dropping
+`.cfi_` on Windows arm64 as D2349 said, which loses that frame.
+
+**Pinned by** `driver/debug lines end no branch region`,
+`driver/report sites are reached directly` and the `switch` sessions of
+`compiler/tests/windows/debug.py --target=windows-arm64`.
+
 ### D365 — `--emit=ir` writes the IR the backend receives
 
 **The tour said** at [1550] that the compiler optimizes a verified,
@@ -26893,6 +26983,63 @@ an out-of-range or NaN operand is not the language's trap.
 calls `__muldf3`, `__adddf3`, `__ltdf2` and the width conversions and no
 `__fix` helper, `driver/rv32 checks assembly text`, which refuses a
 `link(symbol: "__adddf3")`, and the corpus on the RV32 lanes.
+
+### D5900 — Soft float's subtraction, product and 64-bit conversion to f32 are the firmware runtime's own at armv6-m and RV32
+
+**The tour said** that f32 and f64 are IEEE binary32 and binary64 rounded
+to nearest even, and nothing of how a core without a float unit computes
+them. D672 and docs/targets.md's Cortex-M0 selection call libgcc's helper
+for every operation, and the pinned libgcc's armv6-m and RV32 builds are
+GCC's soft-fp in C: subtraction a second whole routine beside addition, a
+multiply one path for every operand, and `__floatdisf` and `__floatundisf`
+by way of double.
+
+**Chosen:** at `armv6-m` and both RV32 levels the backend emits three
+routines of its own, after the program's routines and only those a routine
+calls, each in a section of its own, under the local prefix of D469's
+stack switcher: `landin.fsub` and `landin.dsub` flip the right operand's
+sign and go to libgcc's `__aeabi_fadd` and `__aeabi_dadd` (`__addsf3`,
+`__adddf3` on RV32), as libgcc's own ARM-mode and Xtensa assembly do;
+`landin.fmul` and `landin.dmul` round the product of two normal operands
+whose result is normal from 16-bit partial products on armv6-m and from
+`mul` and `mulhu` on RV32, and give every other pair, a zero, a subnormal,
+an infinity, a NaN or a product past either end of the normal range, to
+libgcc's routine with the operands it came with; and `landin.l2f` and
+`landin.ul2f` round an `i64` or `u64` once to f32, normalising the top word
+without a count-leading-zeros instruction, which neither level has. A
+result's bits are IEEE's, as libgcc's are, except which NaN a subtraction
+gives: the addition's of the negated operand, whose sign may differ from
+libgcc's subtraction's. A call of one is a helper call to the build
+report and the stack report (D468), and with line tables each describes
+its frame. Thumb-2 levels keep libgcc, whose ARM assembly already
+subtracts by addition and converts directly, as do a level with a float
+unit and Xtensa.
+
+Checked bit for bit before it was emitted: 320 million operand sets on
+each architecture under QEMU, each through all six routines, against
+libgcc's routines on the same machine and, by a hash of every result, the
+host's own arithmetic, a quarter of them exact ties and products at the
+ends of the normal range. Against 97816f0de, mandelbrot at `speed/auto`
+went from 45,756,628 instructions to 32,727,500 on Cortex-M0 (-28.5%) and
+from 28,441,993 to 18,745,662 at `rv32imc` (-34.1%), the `f32` workloads
+by 11% to 20%, and its `.text` at `size/auto` from 9,832 bytes to 8,088 and
+from 12,216 to 9,616; no workload at another level moved.
+
+**The alternatives:** routines that take libgcc's names, which link only
+while libgcc keeps each in a member of its own and leave the multiply's
+slow path no name to call; the same fast path for addition, which the
+planning round measured slower than libgcc's on armv6-m (41.4 M
+instructions against 37.2 M); routines written in Landin, which the
+backend's own selection makes slower than hand-written assembly; inline
+code at each subtraction, a few instructions a site where one routine
+serves all; and every slow case done here too, which would duplicate
+libgcc's subnormal and special handling in every program.
+
+**Pinned by** `cortex ABI/armv6-m soft float is the runtime's own`,
+`backend/rv32 lowering is RV64's at XLEN 32`, whose product calls
+`landin.dmul`, `runtime/integer-to-f32-rounding-edges` on every target,
+Cortex-M0 and RV32's lanes among them, and the firmware corpus, every
+float fixture of which now subtracts and multiplies through them.
 
 ### D673 — RV32's language convention carries an eight-byte argument in two registers
 
@@ -30452,6 +30599,33 @@ not reach; and exact byte counts, the assembler's own choice of encoding.
 **Pinned by** `cortex ABI/local branches` and
 `compiler/tests/measure/baselines/`.
 
+### D6120 — ARMv6-M bounds a branch's span by each line's own bytes
+
+**The tour said** nothing. Branch shortening bounded the distance from a
+branch to its label as four bytes for every line between them (D2407),
+where an ARMv6-M instruction other than BL, the barriers, MRS and MSR is
+two, so a conditional branch whose target lay past about half its real
+reach kept its long form.
+
+**Chosen:** at ARMv6-M a line counts its own bytes: two for an
+instruction, four for one of those six or a data word, none for a label
+or a debug directive, and for an alignment or a reservation what it can
+occupy; an operand it cannot read counts as past every reach. At the
+Thumb-2 levels the assembler chooses an instruction's narrow or wide form,
+so a line there still counts four. Over the eighteen firmware workloads at
+ARMv6-M's nine profiles, `.text` is 0.9% smaller (merge-sort 1.9%,
+fannkuch-redux 1.7%), none larger, and at `size` and `speed` with
+`auto` the long jumps through r7 fall from 87 to 23; sieve-of-eratosthenes
+executes 2.6% fewer instructions at `speed` and binary-search 1.5% fewer
+at `size`, and no count rose. The Thumb-2 levels' images are unchanged.
+
+**The alternatives:** four bytes a line, the measured cost; the
+assembler's own relaxation, which GNU as does not do for Thumb-1's
+conditional branch.
+
+**Pinned by** `cortex ABI/local branches` and
+`compiler/tests/measure/baselines/`.
+
 ### D1565 — A Cortex-M call loads its scalar register arguments directly
 
 **The tour said** nothing. Every call stored its register arguments in an
@@ -30694,6 +30868,10 @@ target, `x86 opt/shifts that rotate` and `arm64 selection/shifts that
 rotate`.
 
 ### D4820 — Four products of halves that make a high word are one high multiply
+
+**Amended by D5920:** the replaced sums and products are marked proved
+where the high product is formed and go with D5920's demand, which
+removes every unchecked sum or product nothing reads.
 
 **The tour said** nothing; [0290] has no product wider than its
 operands. `core/bits`' `multiply_wide_u64` formed the high word of a
@@ -31415,6 +31593,18 @@ faster code.
 `x86 opt/caller-saved slots`, the debugger lanes on linux-x86-64 and
 linux-arm64, and `compiler/tests/measure/baselines/`.
 
+### D6060 — A loop's head fallen into from within its loop is not padded
+
+**From** D2096.
+
+**The discrepancy:** at `speed` x86-64 aligns each loop's head, to thirty-two bytes where only a jump reaches it and by GCC's bounded padding, `.p2align 4,,10` then `.p2align 3`, where control falls into it. A loop whose entry block is laid after it, as spectral-norm's step is with the block that loads its constant, is entered by a jump to its test, so the test is a head; but its step falls into it, and the padding there ran on every iteration, a `nopl` in spectral-norm's step and in loops of fasta and n-body.
+
+**Chosen:** `Landin.Backend.Placement` also says which heads the block laid before them is nested at least as deeply as, and x86-64 writes no padding before such a head where control falls into it; where a jump reaches it, the thirty-two-byte alignment stays, since then no padding runs. A head fallen into from before its loop keeps the bounded padding, which runs once on entry.
+
+**The alternatives:** dropping the bounded padding everywhere, which loses the alignment of a loop entered by falling into its top; and aligning the loop's whole layout to its body's top, a change of block order the backends share.
+
+**Pinned by** `x86 opt/straight loop paths`, which finds no sixteen-byte padding in a loop shaped like spectral-norm's step at `speed`, and `x86 opt/speed places code`.
+
 ### D2408 — A firmware loop is tested at its foot
 
 **The tour said** nothing. D2096 laid out hosted targets' blocks alone, so
@@ -31563,6 +31753,153 @@ reverse-complement by 3.2%.
 0.65%; either kind on RV64, which measured no gain.
 
 **Pinned by** `ir opt/loop invariants`.
+
+### D6080 — A loop's one store of what does not vary is made before it
+
+**The tour said** nothing. D2149 moved values, never stores, so a slot
+the loop wrote with the same value every iteration was written and read
+again every iteration. In fasta's `write_random` the copied
+`select_symbol` received its slice arguments through four 8-byte slots
+the loop stored from `write_random`'s own parameter homes every symbol,
+and the copied `next_random` its `seed` the same way.
+
+**Chosen:** at `speed`, on hosted targets, in a loop D2149 takes that
+makes no call, a scalar slot that nothing names but its loads, its
+stores and the indirect accesses through the address it holds, that the
+loop stores once, in a block of its own rather than an inner loop's,
+with a load of a slot the loop does not store or a field read D6081
+calls invariant, and whose every load lies in the loop after that store,
+in its block or in one the store's block dominates, is stored at the end
+of the preheader instead, ahead of D2149's moved values, which may read
+it; the loop's store and what only it read are dropped, and the slot's
+loads become invariant operands. Every iteration read what the store
+wrote, and nothing after the loop reads the slot, so a loop left at its
+first test differs only in a slot nobody reads. The slot then lives over
+the whole loop, so it takes a register of D2149's budget unless the loop
+already read it across blocks, and on arm64 and RV64 a store moves only
+while the loop's integer slots fit that budget. Nothing is computed from
+a load of an address slot in the preheader: it only feeds a moved
+store.
+
+**The alternatives:** moving a store whose slot is read before it in the
+loop or after the loop, which would change what those reads see; carrying
+the value in a new slot, which left the copy in the loop; moving stores in
+a loop that calls, or of computed values, or on arm64 past its budget,
+each of which cost regex-redux 0.55% to 0.77% on arm64, where
+`next_literal`'s moved slot went to the frame; and moving `lenof
+cumulative - 1`, whose overflow check would trap ahead of a loop that
+might never run its body.
+
+**Pinned by** `ir opt/loop invariants` and fasta's instruction counts
+at `speed`.
+
+### D6081 — A field of a slot the loop does not write is read before it
+
+**The tour said** nothing. D2149 counted only loads of a whole private
+slot as invariant, so a slice parameter's pointer and length, or a field
+of a struct parameter, were read from the frame on every iteration of a
+loop that never wrote them: `numeric/sparse`'s product by a vector read
+six slice fields for each stored element.
+
+**Chosen:** a field read of a slot that nothing names but its whole and
+field loads and stores, through any path of fields, and that no block of
+the loop writes, is an invariant value, moved within D2149's budget. A
+place address of such a slot, which lowering forms to read an atom
+field through, leaves it so when the address is stored once to a slot whose loads only
+address indirect loads; any other use of the address might write the
+place, and pins it as before. Equal field reads moved out of one loop
+share a slot, as equal constants do: `core/fibre`'s `sweep` read each of a
+slice's two fields twice, and two slots each cost a saved register in a
+loop of a few iterations. arm64 then holds `x`'s fields over the
+product's row and `a`'s over its inner loop; x86-64's budget of four
+integer slots keeps its row loop's.
+
+**The alternatives:** x86-64 offering eight integer slots to a loop with no
+call, which took the sparse product from 555.1 to 555.9 million
+instructions rather than lower; and tracking every address of a slot to
+its uses, which no measured program needed.
+
+**Pinned by** `ir opt/loop invariants`.
+
+### D6082 — A preheader follows the block that jumps to it
+
+**The tour said** nothing. Lowering makes a `for` loop's entry block last
+and D2096 keeps it there, after the code that follows the loop, so the
+values D2149 and D6080 make in it lived, in layout order, across that
+code: in fasta across `io.put`'s call, which kept the slices, the line's
+bound and the divisor 139968.0 in the frame on x86-64, where no XMM
+register survives a call.
+
+**Chosen:** at `speed`, on hosted targets, after D2096's placing, a block
+that holds more than a jump to a loop's head, other than the block after
+it, and is laid out after the one block that jumps to it with a block
+that calls between them, is laid out right after the block that jumps
+to it, which then falls into it; a chain of such blocks keeps its order.
+The loop's values live from their preheader to the loop's last block,
+and the entry saves a jump.
+
+**The alternatives:** every block of one predecessor, which would move a
+`for`'s step away from its test; every filled preheader, which put
+`cluster_nearest`'s second inner loop out of x86-64 registers, 22% more
+instructions in it and 4.7% in library-methods; and doing it at `size`
+and on firmware, where no value moves and images would change for
+nothing.
+
+**Pinned by** fasta's instruction counts at `speed` on x86-64.
+
+### D6100 — An element's address is made once for a loop or a run of blocks
+
+**The tour said** nothing. D2573 reaches an element address's accesses
+within its block, and D2150 holds a whole array's address over a loop,
+but an element's own address was formed again in every block that used
+it. n-body's `advance` formed body i's and body j's addresses in the
+block before its inlined square root and again in the block after it,
+four multiplications and additions a pair where body i's does not change
+in the inner loop and body j's is needed once.
+
+**Chosen:** at `speed` on a hosted target, within `Landin.IR.Hoisting`,
+an unchecked element address with an index and no path, variant or field
+below its element is invariant in a loop when its index is and its base
+is a frame or module array or an address slot that nothing but its own
+stores changes and the loop does not store, in a loop that makes no
+call, where the held address would push the loop's own slots out of
+the saved registers. It moves to the preheader,
+within D2149's integer budget, when it fills a compiler temporary that is
+an address slot, whose shape the new slot takes; equal addresses moved
+out of one loop share a slot. An element address that a straight run of
+blocks made before, each block the only way into the next and ending in a
+jump to it, up to eight blocks back, is read from a slot the earlier
+address is stored in right after it is made, while neither its index
+slot nor its base was stored and no call lies between, since across a
+call the slot would wait in memory. An undeclared address temporary
+that one store fills with an address such a slot carries, and that only
+accesses later in its block reach through, is read as that slot, its
+store dropped, so the accesses read through the slot's register. Against
+the base, n-body at `speed` executes 10.7% fewer arm64 instructions
+(797,867 to 712,867 at the fixture's argument, with D6101) and 3.5% fewer
+at x86-64-v3 (706,239 to 681,239), 3.2% at x86-64-v1, and 7.9% fewer
+RV64 instructions (822,181 to 757,181).
+
+**The alternatives:** merging the run of blocks, which the inlined
+body's scope keeps apart for the debugger; and value numbering across
+blocks in simplification, a larger change for the same addresses.
+
+**Pinned by** `ir opt/element addresses made once`.
+
+### D6101 — arm64 forms a scaled element address with one multiply-add
+
+**The tour said** nothing. arm64 formed an element address whose stride
+no shift makes, n-body's 56-byte body, as `movz`, `mul` and `add`.
+
+**Chosen:** at `size` and `speed`, when the array's address is held in a
+register, the address is `madd` of the index, the stride and that
+register, one instruction fewer; the stride's `movz` stays. n-body at
+`size` executes 2.2% fewer arm64 instructions.
+
+**The alternatives:** holding the stride in a register over a loop,
+which costs one of D2149's budget for one instruction an iteration.
+
+**Pinned by** `arm64 selection/a stride no shift makes is one madd`.
 
 ### D2100 — D339 weighs a straight routine as it will run
 
@@ -31845,6 +32182,9 @@ home, which holds nothing once the slot lives in a register.
 `debugging/registers.ldn`.
 
 ### D4718 — A `for` element's carrier need not keep a home
+
+**Amended by D5920:** firmware's carriers are free too, since D5920
+moves every firmware image and its boards are recorded again.
 
 **The tour said** nothing. The carrier a `for` element of a slice is
 reached through, the address slot each iteration fills, was kept in its
@@ -32180,6 +32520,62 @@ a branch and about 20 instructions.
 right and `i64` arithmetically right by every count from 0 to 63 on every
 hosted target, Cortex-M0, esp32c3 and sifive-e, and `backend/RISC-V
 constant shifts are immediates`.
+
+### D5940 — RISC-V forms a slice element's address by a shift where it is held
+
+**The tour said** nothing. RISC-V formed the address of a slice's element,
+or of a subslice's first, with its operands copied into fixed working
+registers, the element's size made by `li` and multiplied, a multiply by
+one for bytes, through x18, and the address written to x5 and moved from
+there. In fasta's `select_symbol` loop that was `mv`, `li`, `mv`, `mul`
+and `add` before every `fld`, and the boards' in-order RISC-V cores take
+three to five cycles for the `mul`.
+
+**Chosen:** the address reads its base, index and bounds where they are
+held and is written where it is held. An element of one byte adds its
+index; one whose size is a power of two shifts it, by Zba's `shNadd` or
+XTheadBa's `th.addsl` where the level has one and the shift is at most
+three, else by `slli` into x30; only another size multiplies, through x30.
+A subslice whose first and end are the same value is not tested for the
+first passing the end. x18 is no longer a working register here, so it
+stays free to hold a location. Over the seventeen hosted workloads none of
+RV64's 612 instruction counts rose; at `speed/auto` fasta's fell 37.2% at
+`rv64gc` and reverse-complement's 14.4%, with D5941.
+
+**The alternatives:** the multiply kept for every size, which costs a
+`li` and a three-to-five-cycle `mul` on the in-order cores for a shift's
+work; and the bounds tests moved after the address, which would read the
+index where it is changed.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
+
+### D5941 — A RISC-V choice of one or zero is its condition in its register
+
+**The tour said** nothing. D338 makes a choice of the integers one and
+zero its condition's own zero or one, but RISC-V made both constants in
+registers of their own, which no instruction read, stored a comparison's
+`bool` to its frame home and loaded it back, and wrote the choice through
+x5 to a home of its own before an addition read it: in fasta's
+`select_symbol`, `li`, `li`, `fle.d`, `sb`, `lbu`, `sd` and `mv` before the
+`add`, with the constants taking two of the registers the loop's values
+needed.
+
+**Chosen:** at size and speed neither constant is made or given a
+location, as D5042's addend is not. The choice reads its condition where it
+is held and is made where it is held, `mv` or nothing for one when true and
+`xori` for zero when true; and where the condition is read last by a
+choice of one when true, the choice may hold the condition's register, so
+that it is made by no instruction. fasta's loop is `slli`, `add`, `fld`,
+`fle.d` and the `add` that counts.
+
+**The alternatives:** a conversion from `bool` formed in simplification,
+which every backend would then have to select; and the choice of zero when
+true holding its condition's register too, whose `xori` writes it where the
+condition is read last, which D1503's record refuses.
+
+**Pinned by** `backend/RISC-V slice elements and choices are formed in
+registers` and the baselines under `compiler/tests/measure/baselines/`.
 
 ### D1768 — At the Thumb-2 levels a test against zero is CBZ or CBNZ
 
@@ -33033,6 +33429,9 @@ targets where it needs a register.
 
 ### D4704 — Narrowing `x & mask` narrows x when the mask keeps the narrow bits
 
+**Amended by D5920:** on every target, firmware too, since D5920 moves
+every firmware image and its boards are recorded again.
+
 **The tour said** nothing. `core/big`'s limb loops write
 `u32(product & 0xffffffff)`, which formed the mask and the conjunction
 before a narrowing that keeps only those bits anyway: `movabsq` and `andq`
@@ -33050,6 +33449,9 @@ is a board record's.
 
 ### D4717 — A load right after a store through the same address reads the stored value
 
+**Amended by D5920:** on every target, firmware too, and so is the
+removal of an address slot's load nothing uses.
+
 **The tour said** nothing. fasta's `next_random` stores the seed through its
 `inout` parameter and its caller reads it straight back to make the
 random number: `movl %r8d, (%rsi)` then `movl (%rsi), %esi`.
@@ -33066,6 +33468,120 @@ load of a scalar slot already did.
 needs to know the two places apart.
 
 **Pinned by** fasta's count and the runtime fixtures at `speed`.
+
+### D5920 — What nothing reads goes, and a temporary's stores with it
+
+**The tour said** nothing. After copying and specialization a routine
+kept what its copies' parameters were given and nothing read: `core/random`'s
+`next` formed `rotate_left_u64`'s and `width_u64`'s addresses and its
+evidence table's in registers on every draw, and saved two callee-saved
+registers to hold them, though specialization had made each call direct;
+k-nucleotide's lookup formed `same_frame`'s address on every probe. The
+demand that removes such values ran once, after the stores of compiler
+temporaries had been judged, so a temporary whose one load went with the
+demand kept its store and the value stored. A slot of an atom set or of a
+function's signature was never forwarded, so `record.state == slot_free`
+loaded the field, checked its code against the set, stored it in the
+comparison's carrier, loaded the carrier and checked the code again,
+twice a probe. A field read from memory that nothing used stayed, and so
+did a sum proved unchecked, its effect counted as a trap's; D4820 removed
+the sums it replaced itself.
+
+**Chosen:** at `size` and `speed` on every target, one demand after every
+rewrite of simplification keeps a value only when a kept instruction reads
+it. A store to a compiler temporary, an eligible slot no declaration
+names that is no result, is kept only when a kept load reads the slot,
+and a load kept later keeps that slot's stores then, so a chain of
+temporaries goes at once. A declared slot keeps its stores for the
+debugger, as before. A field, a pointer's referent or a module value read
+from memory has no effect but the reading unless its type is an atom set,
+whose code the backend checks as it loads it; an operation whose one edge
+D187 removes has no effect once that edge is proved or waived, and an
+address with no index has no edge; an operation with no effect at all is
+a value whatever type it carries, an atom or a function's, code's or
+evidence table's address. A slot of an atom set and one of a signature are
+eligible as any scalar slot is, so a load of one is forwarded the value
+stored: an atom's code is checked once, where it is read from memory.
+D4820's steps are marked proved where the high product is formed, since
+none can wrap, and this demand removes them. k-nucleotide executes 9.7%
+fewer x86-64 instructions at `speed` with this alone, `random-next`
+20.6% fewer and `library-data` 3.3% fewer; the stores of a copy's named
+parameters that remain are a declared slot's.
+
+**The alternatives:** removing each rewrite's leftovers in that rewrite,
+as D4820 did, which every later rewrite would have to repeat; repeating the
+demand and the temporaries' stores until nothing changes, which costs a
+walk a round; sealing the comparison's carrier in lowering as a `match`'s
+subject is (D3176), which leaves the second load and serves no other
+temporary; and dropping a declared slot's stores too, which takes the debugger's
+view of an optimized build and is decided apart.
+
+**Pinned by** `ir opt/values nothing reads`, `ir opt/high products`,
+`runtime/atom-out-of-its-set-traps` and the runtime fixtures at `size`
+and `speed`.
+
+### D5921 — A length a guard compared is the length read again on its false edge
+
+**The tour said** nothing. `core/mem`'s `get` fails when `index >=
+length(store)` and then reads `store.prefix[index]`; copied into
+`core/map`'s lookup, the guard compared the length its copy of `length`
+stored in a slot, and the read on the guard's false edge loaded the
+length through the storage's address again and checked the index against
+that, twice a probe in k-nucleotide. The two lengths were one value, but
+the proofs (D2207, D4740) follow a slot's content, not a read through an
+address in another block.
+
+**Chosen:** at `size` and `speed`, a field read through a slot with no
+index and stored in an eligible slot is still that slot's content where a
+later read of the same field by the same path stands in a later block,
+when every block from the store to the read is entered only from the one
+before it and nothing on the way writes memory, calls or stores to the
+slot; the later read becomes a load of the slot. A read in the store's
+own block is left as it is: the first read's value would stretch across
+code that may have no register left for it, which made Cortex-M0's
+`cmp-siphash-vectors` 0.7% slower at armv6-m. And a value a block stored last in an
+eligible slot is that slot's content on the edges out of the block, so a
+comparison of the value itself, the slot's load forwarded to it, bounds
+the slot in the block its branch enters. The guard's relation then reaches
+the range check, which is proved. With D5920, k-nucleotide executes 14.0%
+fewer x86-64 instructions and 14.9% fewer arm64 ones at `speed`.
+
+**The alternatives:** a term for a read through an address, invalidated
+at every write, which the proofs would carry beside the slots' for one
+shape; reading the slot in the store's own block too, which is the
+regression above; global value numbering of memory reads across blocks, which needs
+to know two places apart; and writing `get` without its guard, routing
+round the compiler.
+
+**Pinned by** the IR optimization suite's `proved checks`, a guard on a
+stored length, a call between and a block with two ways in as the
+controls; `runtime/guarded-reads-at-their-edges` and
+`runtime/guarded-read-past-a-changed-length-traps`.
+
+
+### D5922 — x86-64 writes no DWARF line row for a value without code
+
+**The tour said** nothing. A value that emits no instruction, such as an
+`if` statement's own site before the comparison's code, kept a `.loc` row
+on x86-64's DWARF targets, at the address of the next row. LLDB 19 reads
+such a row, when it lies among the first rows after a routine's start, as
+the end of the prologue: D5920's shorter `panic_handler` brought one to
+the fourth row, and FreeBSD's LLDB put the DAP session's function
+breakpoint at line 28's `stop(1)` arm, which the panic does not take, so
+the program ran to its end and the session waited for a stop.
+
+**Chosen:** as a COFF object's lines are (D2288) and arm64's rows are, an
+x86-64 DWARF row is written only when code follows it before the next
+row; a value without code keeps the labels its location lists name. The
+instructions are unchanged.
+
+**The alternatives:** a `prologue_end` flag on the first row after the
+prologue, which mends LLDB's prologue skip but leaves the rows that cover
+no instruction, which a line breakpoint also reads; and dropping such a
+row only when the next row names the same line, which keeps the rest.
+
+**Pinned by** `debugging/line rows cover instructions` on linux-x86-64
+and freebsd-x86-64, and the FreeBSD amd64 debugger lane's DAP session.
 
 ### D2249 — x86-64 widens a loaded byte where it was loaded
 
@@ -33164,6 +33680,28 @@ quadword with its top bit set still halves in %rax.
 
 **Pinned by** the runtime fixtures at `speed` and spectral-norm's and
 fasta's counts.
+
+### D6061 — At speed an unsigned quadword's upper half converts out of line
+
+**The discrepancy:** a `u64` converted to a float tests its sign, converts it as signed when clear, and otherwise halves it keeping the sticky bit, converts and doubles it (D4707). The rare half was laid between the common half and the join, so every conversion of a value below 2**63, every one spectral-norm makes, jumped over it.
+
+**Chosen:** at `speed` the upper half is laid out after the routine's body, ahead of its traps and in its frame, ending in a jump back to the join; the common half falls through to it. `size` and `none` keep it in line, where both branches stay short. The instructions each half executes are unchanged, so the bits are too. With D6060, counted under QEMU on the fixtures' own arguments at `speed` against the base: spectral-norm 8,514,949 to 7,710,941 instructions at `x86-64-v3` (−9.4%) and 8,914,171 to 8,110,168 at `x86-64-v1` (−9.0%); fasta 726,157 to 717,304 (−1.2%); n-body 706,239 to 706,215.
+
+**The alternatives:** converting through AVX-512's unsigned conversion, which no level refine selects has; and a branch-free form, which executes the halving on every conversion.
+
+**Pinned by** `x86 opt/straight loop paths`, which finds the upper half after the routine's return at `speed` and no jump between the sign test and the join, and in line at `size`.
+
+### D6161 — At speed an integer converts to a float in its cleared register
+
+**From** D4707.
+
+**The discrepancy:** SSE's and AVX's conversion of an integer to a float writes the low lane of its register and keeps the rest, so it waits for whatever wrote that register last. x86-64 converted into `%xmm0` and moved the result to its register; with D6160's vectors, `%xmm0` was last written while a lane was put in or taken out of the vector the step before divided, so each conversion waited for the previous W steps' division: the planning round's image of D6160's packing, without the conversion's register cleared, took 78% more time on a rented CCX33 than with it.
+
+**Chosen:** at `speed`, a conversion of an integer to a float whose result has a register clears that register with `xorps`, which waits for nothing, and converts into it; one whose result lives in memory clears `%xmm0` and converts there. `size` and `none` neither clear nor move it.
+
+**The alternatives:** converting from a register nothing in the loop writes, which no register is in general; and clearing only after a vector operation, which the backend does not track.
+
+**Pinned by** `x86 opt/steps divide together`, which finds the clearing before the conversion at `speed` and none at `size`.
 
 ### D4708 — x86-64 divides an unsigned integer by a power of two in place
 
@@ -35407,6 +35945,59 @@ reader of the job names would have had to learn.
 `test_boards_whose_hosts_did_not_agree_are_no_promotion`; and
 `scripts/tests/test_host_determinism.py`'s
 `test_every_host_s_legs_take_the_same_steps`.
+
+### D6020 — A boards dispatch takes the hosts' manifests of a run with its emission inputs
+
+**The tour said** nothing. Once timing was sharded, the eleven
+`determinism / manifest` jobs and `agree` were the last jobs of 15 of the
+18 boards runs from 2026-12-08 to 12-11. They ended at 64 to 89 minutes,
+against 29 to 56 for the last timing shard. In the other three the board
+legs ran and were last. A boards dispatch is part of every promotion, and
+D4178 kept the three hosts' agreement as part of one.
+
+**Chosen:** a dispatch of scope `boards` takes the three hosts' manifests
+and `agree` from a passed run of a board-scope event, under a week old,
+that ran them itself, when the two commits' emission keys are equal.
+`gate_inputs.py`'s `emission_key` covers every tracked path the lane
+table's `determinism` lanes name, by mode and blob. Markdown under
+`compiler/ada/` and the library roots is left out, and `gate.yml` counts by
+its `determinism` job and the lines before its jobs. The lane table's
+`emit-manifest` set gains every `.ldn` file, since a fixture whose root
+is the checkout may import any of them, and `scripts/library_roots.py`,
+which `emit_manifest.py` loads. Reused evidence names its run: `inputs`
+writes the annotation `hosts' manifests` and outputs `manifests-from`.
+The aggregate reads that run's jobs again. `main`'s push and `item.py
+promote` follow the annotation and take that run's agreement when its
+commit's emission key is the dispatch's. The schedule, `main`'s own boards
+and a dispatch of scope `full` emit their own.
+
+**The reason:** a manifest is a function of the debug compiler, the
+library, the fixtures and the script that compiles them, so equal inputs
+give equal manifests. The inputs were derived from what emission reads.
+The jobs build with `scripts/build.sh` from `compiler/ada/` and the pins,
+then run `emit_manifest.py`. A trace of `emit` over every positive fixture
+at two profiles on every target, 7,128 compilations under `strace -f`,
+opened no tracked file outside the list; the library's README and
+licence files were only listed, never read. Replayed over the 44 boards
+dispatches from 2026-12-04 to 12-11, the rule took the manifests in 17.
+In each of the 15 of those pairs whose artifacts both runs kept, the
+x86-64 manifests were identical in all 64,152 entries, and the one pair a
+backend change separated differed in 10,092. D4178's rule holds: a
+promotion still needs the three hosts' agreement on its emission inputs,
+from a run it names.
+
+**The alternatives:** leaving every dispatch to emit, which keeps the run
+twice as long as its timing; more Darwin and arm64 shards, which the
+macOS runner cap would queue, and the longest shard was x86-64's in 11 of
+the 15 runs; comparing the hosts only daily and at phase gates, which
+reverses the maintainer's choice in D4178; and keying by the commit's whole tree, which a batch's
+second dispatch after a fix to its records or harness does not match.
+
+**Pinned by** `scripts/tests/test_gate_inputs.py`'s `EmissionKey`
+(`test_a_changed_input_changes_the_key` is the control that a changed
+input refuses the reuse), `EmissionInputs`, `ManifestsReuse` and
+`ManifestsFollowed`, and `scripts/tests/test_item.py`'s
+`test_unagreed_follows_the_run_its_manifests_came_from`.
 
 ### D4179 — A complete gate is known by its Linux debug build
 
@@ -40293,6 +40884,8 @@ back the `.debug$T` of a structure of 5,000 fields.
 
 ### D2288 — A COFF object's lines are CodeView's, and name each address once
 
+**Amended by D5922:** x86-64's DWARF rows follow the same rule.
+
 **The tour said** nothing; D192 makes source matching exact.
 
 **Chosen:** a Windows routine's lines are the assembler's `.cv_loc` directives under its own function identity, with no columns, as Microsoft's tools write none. CodeView keeps every line its assembly names at an address, where DWARF's line program keeps the last, and LLDB reads the first; so a COFF object names the line of the value whose code comes next, and none for a value that emits no code. A COFF object has no DWARF call frame information: Windows' unwind tables describe its frames (D2191).
@@ -40901,7 +41494,7 @@ runtime`, whose driver names the target's triplet.
 
 ### D2349 — A Windows arm64 routine's unwind table describes its frame record, and its CodeView names ARM64's registers
 
-**Amended by D2480 and D5701.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the rest stands.
+**Amended by D2480, D5701 and D6121.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the object keeps DWARF call frame information beside the tables, which LLDB unwinds by (D6121); the rest stands.
 
 **From** [1550], D2191 and D2287.
 
@@ -49358,6 +49951,8 @@ them.
 
 ### D387 — `core/sort` takes a comparison with a context
 
+**Partly superseded by D5880.** Its comparison with a context stands. Its algorithm does not: `sort` and `sort_by` are introsort on every target but freestanding, which keeps the heapsort this decision named; what it says of heapsort is history there.
+
 **The tour said** at [1290] that a generic function takes a type as an
 ordinary parameter and at [0870] and [1000] that a function is a value of
 an ordinary function type. D270 and D273 made `core/sort` order items by
@@ -49387,6 +49982,16 @@ through a function value.
 
 **Pinned by** `runtime/core-sort-context` on every target, Cortex-M0 among
 them, and `negative/core-sort-context-mismatch`.
+
+### D5880 — `core/sort` sorts by introsort, and firmware keeps heapsort
+
+**The tour said** nothing of how the library sorts; D387 made `sort_by` the same heapsort as `sort`. Heapsort was 1.86 and 1.75 times C++'s `std::sort` on `sort-f64` and `sort-u64` on x86-64 and 2.86 and 1.99 on arm64, `sift_down` 96% of it: every step of the heap's descent reads two children far apart in the view.
+
+**Chosen:** on every target but freestanding, `sort` and `sort_by` are introsort, as `std::sort` is. A view of more than sixteen items is partitioned about the median of its second, middle and last items; the smaller part is sorted by a recursive call and the larger by the loop, so the call depth stays below the bits of the length. After twice the base-2 logarithm of the length in partitions the range is heapsorted, so the worst case is still O(n log n) comparisons, and a range of sixteen items or fewer is sorted by insertion. Nothing is allocated, and the storage beyond the view is the frames of that bounded recursion. `sort` partitions by Lomuto's scheme without a branch on the comparison: each item is swapped to the end of the items below the pivot, and that end moves past it by a conditional move when it is below, so a random order mispredicts no branch; when nothing is below the pivot, the items equal to it are gathered after it in one more pass and skipped, so many equal items cost a pass and not a partition each. `sort_by` partitions by Hoare's two scans, which swap only the items on the wrong side: its comparison is a call through a function value whose own branches mispredict either way, and on `sort-by-record` the branchless scheme's swap of every item took 95.6 million cycles a rep on x86-64 against Hoare's 80.6. Equal items may come out in another order than heapsort's, which neither promised to keep. Freestanding targets keep D387's heapsort by `fixed if`: introsort added 1.5 to 5.1 KB to a firmware image that sorts when it was first measured, and no firmware workload asks for its speed.
+
+**The alternatives:** Hoare's partition for `sort` as well, which took 50.7% fewer instructions on `sort-f64` than heapsort but mispredicted ten times as many branches, 693,000 a rep, and was 1.15 times heapsort's time on the EPYC Milan where the comparison of two floats is dearer than of two integers; pattern-defeating quicksort, which adds the detection of sorted runs and a block partition, more code for orders no recorded workload has; a merge sort, stable but needing storage the caller supplies (D387); and introsort on firmware too, whose size is a tenth of a Cortex-M0 image of a small consumer.
+
+**Pinned by** `runtime/core-sort-introsort`, which sorts every length to eighty and four hundred items in eight arrangements by `sort` and `sort_by` and answers McIlroy's adversary through each, which only the turn to heapsort keeps within twice heapsort's bound; `runtime/core-sort-context` and `runtime/library-shared-sort`, which run on Cortex-M0 through heapsort; and `sort-f64`, `sort-u64` and `sort-by-record` in `compiler/tests/measure/library-costs.md`.
 
 ### D388 — A library failure atom has words for a person
 
@@ -54579,6 +55184,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** the `dense-lapack-*`, `dense-blas-level-1`, `dense-blas-level-2` and `dense-blas-level-3-*` fixtures, whose results are unchanged, and `measure-library-linalg`'s workloads.
 
+### D5842 — On hosted targets a lower triangle stored by columns is solved down its columns
+
+**The tour said** nothing; LAPACK's `trsv` chooses its loop by the layout, and the library's measurement put `dense-lu-solve-f32` at 4.11 and 4.00 times OpenBLAS's `sgesv` and `-f64` at 2.99 and 3.91, a third of the `f32` time in `solve_triangular_vector`, called by `factor_lu`'s panel, which read L along a row with a column's length as its stride.
+
+**Chosen:** when the triangle is the lower one and its rows step by 1, `solve_triangular_vector` takes each `x[j]`, divided by its diagonal when the diagonal is stored, from every later element down column `j`. Each element still subtracts the products of `j` ascending before its own division, as the substitution by rows does, so every result is the same to the bit. The upper triangle is left by rows: down its columns its subtractions would come in the reverse order. Counted on one Zen 2 core at `x86-64-v3`, `dense-lu-solve-f32` runs 9.6% fewer instructions and `-f64` 8.4%. The loop is hosted only, by a `fixed if` on the system: it took `runtime/dense-lapack-lu-f64-columns` 412 to 1,280 bytes more on firmware, which keeps the one loop on its start's lines, as D5840 does.
+
+**The alternatives:** the upper triangle down its columns too, which changes its roundings; and the loop on firmware too, which grows every image that solves a triangle.
+
+**Pinned by** `runtime/measure-library-linalg`, the `dense-lapack-lu-*`, `dense-blas-level-2` and `dense-linear-systems` fixtures, whose results are unchanged.
+
 ### D3459 — A condition estimate is Higham's 1-norm estimator, driven by reverse communication
 
 **The tour said** nothing; LAPACK's `gecon`, `pocon`, `sycon` and `gtcon` estimate the norm of `A`'s inverse with `lacn2`, which returns to its caller for each product.
@@ -54839,6 +55454,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** the three `sparse-poisson-*` fixtures and their corpus rows.
 
+### D5841 — On hosted targets the sparse product by rows takes a contiguous `x` by a loop of its own
+
+**The tour said** nothing; D3658 makes `x` a `core/dense` vector of any step, and the library's measurement put `sparse-cg-f64` at 3.00 and 3.05 times a plain C loop over GSL's arrays, 64% of it `sparse.multiply_vector`, whose inner loop reloaded six slice fields, checked three bounds and multiplied each column index by `x.step` for every stored element.
+
+**Chosen:** when the matrix is laid out by rows and `x.step` is 1, the product reads the matrix's three slices and `x`'s values through locals and indexes `x` by the column index alone, summing the same products in the same order, so every result is the same to the bit; the indices are still checked. Counted on one Zen 2 core at `x86-64-v3`, `sparse-multiply-vector-f64` runs 14.8% fewer instructions, `sparse-cg-f64` 10.6% and `sparse-gmres-f64` 5.8%. The loop is hosted only, by a `fixed if` on the system: it took `runtime/library-shared-sparse` 438 to 1,160 bytes more on firmware, which keeps the one loop on its start's lines, as D5840 does. What is left is the loop-invariant slices the backend keeps in the frame, the compiler's to move out of the loop.
+
+**The alternatives:** the slices through locals in the one loop for every step, which still multiplies by the step; and the loop on firmware too, behind a `bool` the `fixed if` sets, which the optimizer folds away at `size` and `speed` but not at `none`, where the images still grew by 681 to 1,185 bytes.
+
+**Pinned by** `runtime/measure-library-linalg`, `runtime/sparse-matrices`, the `sparse-poisson-*` and `sparse-collection-*` fixtures, whose results are unchanged.
+
 ### D3475 — `core/geometry` is plain structs of two, three and four elements over `math.floating`, each routine named for its size
 
 **The tour said** nothing about small vectors; the roadmap asks for vectors and matrices of two, three and four elements as plain values, with no allocator.
@@ -54920,6 +55545,16 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 **The alternatives:** both widths in one fixture, which made every image past 32 KiB at `none/off`; and the angles split three ways, whose images came within 124 bytes of the limit at `size/auto` and would fail at the next change to `core/math`.
 
 **Pinned by** the `geometry-*` rows of `compiler/tests/cortex-m/corpus.json`, which the corpus lanes hold to their sizes.
+
+### D5840 — On hosted targets `rotate` and `multiply_matrices4` are written by element and `inverse4` stores its result transposed, and firmware keeps the helpers' form
+
+**The tour said** nothing; D3475 makes every value a struct the caller holds, and the library's measurement put `geometry-rotate-f32` at 18.50 and 11.68 times a plain C loop on x86-64 and arm64, `geometry-multiply4-f64` at 5.36 and 3.53 and `geometry-inverse4-f64` at 2.52. `rotate` formed six `vector3` results of `cross`, `scale3` and `add3` in its frame and copied each into a named local, the copy reading with one 8-byte load what three 4-byte stores had just written, which the processor cannot forward; `multiply_matrices4` called `multiply_vector4` four times and copied each column out; `inverse4` copied the records of `minors` and of the inverse's rows that `transpose4` read.
+
+**Chosen:** on hosted targets the three are written by element, each with the products, sums and roundings the helpers' form gives in the same order: `rotate`'s `2·c` as `c + c`, exact as the product is, `multiply_matrices4`'s columns as `multiply_vector4`'s sums, and `inverse4`'s cofactors each stored where `transpose4` put it, so that the inverse's rows are neither formed nor copied; `minors` stays a call, since with its twelve values written out as locals the arm64 backend spilled each of them and `geometry-inverse4-f64` took 31% more time there. Counted on one Zen 2 core at `x86-64-v3`, `geometry-rotate-f32` runs 41.1% fewer instructions, `geometry-multiply4-f64` and `-f32` 40.5% and 28.5% fewer, and `geometry-inverse4-f64` and `-f32` 14.0% and 13.1% fewer, every result the same to the bit. A `fixed if` on the system keeps the helpers' form on firmware, where it is the smaller image: written by element, `runtime/geometry-matrices-f32` took 715 to 3,700 bytes more on Cortex-M0, its M7 level, RV32 and Xtensa, and `runtime/geometry-quaternions-f64` 318 to 1,296. The firmware form keeps its start's source lines, its `fixed if` taking the blank lines around it and the hosted form placed after the file's last routine, since an image holds each check's line as an immediate: with the hosted form beside it, `runtime/sparse-matrices` grew by 1 to 5 bytes on Xtensa, a line past `movi.n`'s 95. Measured on 38 fixtures that reach `numeric/geometry`, `numeric/sparse` and `numeric/dense`'s solve, every image is the start's to the byte on Cortex-M0, its M7 level, RV32 and Xtensa at `none`, `size` and `speed`.
+
+**The alternatives:** both forms written by element everywhere, which grows every firmware image these routines reach; `minors` written out in `inverse4`, which took 29% off `geometry-inverse4-f64`'s time on x86-64 but added 31% on arm64; and leaving the copies to the compiler, which keeps a small record in registers on no target yet and splits a copy at the width its elements were stored on none but RISC-V and Cortex-M (D4460): the library form takes the gain now and keeps it when those come. What is left of the product against C is C's vector code and its contraction to fused multiply-adds, which compute other roundings.
+
+**Pinned by** `runtime/measure-library-linalg`, whose results are the start's to the bit, and the `geometry-matrices-*` and `geometry-quaternions-*` fixtures on every hosted and firmware target.
 
 ### D3676 — The functions of one variable are three modules: `core/calculus`, `core/polynomial` and `core/interpolation`
 
@@ -55103,6 +55738,36 @@ Measured on 8 December 2026 with debug-built compilers, D4981's tree against thi
 
 **Pinned by** D5257's fixtures and measurement, whose combinations put parts at, just inside and just outside each bound at both widths.
 
+### D5820 — `core/complex`'s exact product errors on Cortex-M and RV32 are the float unit's fused instruction at the width, and Dekker's product elsewhere
+
+**The tour said** nothing; D4138 and D5257 left firmware forming each exact product error with `math.fma`, which is the float unit's instruction where the unit has one at the width and otherwise software: at `f64` the 128-bit routine, and at `f32` an exact product in `f64` with Knuth's sum, which links libgcc's soft double into an `f32` program on a target with no double float unit. The planning round of 2026-12-10 measured complex-multiply-f32 on Cortex-M0 at `size/auto` at 23,180 bytes of flash and complex-divide-f32 at 25,332.
+
+**Chosen:** on Cortex-M, the error is `math.fma` where the description's float unit has the fused multiply-add at the item's width, `compiler.feature.fp_dp` at both widths and `compiler.feature.fp` at `f32`, and Dekker's product of Veltkamp's halves, a dozen operations of the width's own, where it has not; RV32 takes Dekker's product at both widths, and x86-64 below `x86-64-v3` keeps it. Xtensa keeps `math.fma`. An exact error is one value however it is formed, so every result keeps its bits. At `size/auto` on Cortex-M0 complex-multiply-f32 fell from 23,180 bytes to 14,712 and complex-divide-f32 from 25,332 to 16,864; complex-multiply-f64 at `none/off` from 43,900 to 32,444, now within 32 KiB; complex-divide-f64 from 34,884 to 29,756 at `size/auto`, within it at every profile but `none/off`, 49,316 to 37,940; and on RV32 both `f32` fixtures and `runtime/library-shared-complex` fit the lanes' 32 KiB at `none/off`, 9 to 11 kilobytes smaller at every profile, while complex-multiply-f64 at `none/off` is still past esp32c3's, by 892 bytes, and keeps a limit there. No other Cortex-M or RV32 image grew.
+
+**The alternatives:** `math.fma` at every width, the soft double it links; the choice by architecture alone, under which a program that links `math.fma` for itself, such as `runtime/filter-butterworth` on a single-precision unit, carries both; and Dekker's product on Xtensa too, which took `runtime/library-shared-complex` there 3,652 bytes lower but grew each program that links `math.fma` for itself, the filters, Schur's form and `pow` among them, by 216 to 568 bytes, on images far from their limits.
+
+**Pinned by** `runtime/complex-multiply-f32`, `runtime/complex-multiply-f64`, `runtime/complex-divide-f32` and `runtime/complex-divide-f64` on every Cortex-M, RV32 and Xtensa place, whose bounds against MPC stay 1 and 4 units, and the limits `compiler/tests/cortex-m/corpus.json` no longer holds for them.
+
+### D5821 — `core/complex`'s `exp` computes e^x once for both parts below `exp_times`' edge on the 64-bit architectures
+
+**The tour said** nothing; D2636's `exp` took each part as `exp_times(x, cos y, 0)` and `exp_times(x, sin y, 0)`, each computing e^x, which the library's measurement put at 4.80 and 4.69 times openlibm's `cexp` and 2.78 and 5.09 times `cexpf` (the library's runs of 2026-12-09).
+
+**Chosen:** on x86-64, arm64 and RV64, where |x| is below `exp_times`' edge, 708 at `f64` and 87 at `f32`, where e^x is normal, `exp` computes e^x once and scales each factor as `exp_times` does there: scaled to [1, 2) by its exponent, multiplied once and scaled back, a zero, infinite or NaN factor being its own product. Beyond the edge each part keeps `exp_times`. Firmware keeps two calls of `exp_times`, since the second path only grew its images, by 408 to 992 bytes. Every result keeps its bits: an FNV hash of 400,000 results at each width over every region of `exp_times`, of 20,000 powers and of 6,000 polynomials' roots was the same before and after at `x86-64-v3` and `x86-64-v1`. On a rented CCX33's EPYC Milan core `complex-exp-f64` took 0.95 of its time at `x86-64-v3` and 0.91 at `x86-64-v1`, and `complex-exp-f32` 0.97 at both; on the arm64 workstation's Cortex-X925, 0.73 and 0.69.
+
+**The alternatives:** one reduction for the sine and cosine together, which needs a public `math.sin_cos`, a new form; and `pow`'s exponential, `pow_pairs`, taking the same pair, left as it is, since the review of 2026-12-10 changes that routine.
+
+**Pinned by** `runtime/complex-exp-f64`, `runtime/complex-exp-f32` and `runtime/measure-library-numbers`, whose results are unchanged.
+
+### D5822 — `polynomial.roots` iterates on pairs of floats on the 64-bit architectures, and a NaN estimate never converges
+
+**The tour said** nothing; D3683's iteration kept p, p′ and each sum as `complex.number` records, so every Horner step stored its value to a temporary and copied it back, and its sum called a complex quotient n² times a sweep; the library's measurement put `polynomial-roots-f64` at 5.41 and 6.61 times GSL's companion-matrix solver. The defect review of 2026-12-10 found that `roots` reports `converged` true with NaN roots (V4-23 of `roadmap/inputs/review-2026-12-10.md`): a NaN change failed the test `change > epsilon·|z|`, which is what marked an estimate unsettled, and a linear polynomial's NaN root was converged by definition.
+
+**Chosen:** on x86-64, arm64 and RV64 the iteration's values are pairs of floats, each Horner step, sum and Smith's quotient written out in the order the record routines formed them, so every root and every count of evaluations keeps its bits; the quotients of the sum have the dividend 1, and Smith's terms with it are written as their values. Firmware keeps the record routines, whose calls take less flash than the arithmetic written out, which grew its images by up to 2 kilobytes. On every target an estimate is settled only where its change is at most epsilon·|z|, so a NaN change never settles it, and a linear polynomial's root converges only when it is not NaN; that costs 32 bytes of Cortex-M0 flash at `size` and 56 at `none/off`. `polynomial-roots-f64` took 0.49 of its time at `x86-64-v3`, 0.51 at `x86-64-v1` and 0.39 on the Cortex-X925, 2.67, 2.73 and 2.55 times GSL's.
+
+**The alternatives:** one division by |gap|² in place of Smith's quotient in the sum, which the planning round measured at 12% fewer instructions again but which moves the last bits and loses Smith's guard against overflow; the iteration on pairs on firmware too; and the iteration in a routine of its own shared by both forms, which cost Cortex-M0 120 bytes of calling it.
+
+**Pinned by** `runtime/polynomial-roots`, whose evaluations are unchanged and which now checks that a NaN coefficient's roots at both widths, and a linear one's, are reported unconverged, and `runtime/measure-library-numbers`.
+
 ### D3818 — `core/fourier` makes a plan once in the caller's storage and transforms in place with the caller's work space
 
 **The tour said** nothing; the library's linear algebra takes its scratch from the caller and states how much a call needs (D2700).
@@ -55138,6 +55803,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** the arrays holding complex values as they lie, real and imaginary parts alternating, which needs each pair's parts exchanged for a product, an exchange refine gives only as each lane extracted and replaced; two passes of radix 4 run as one, each block sixteen values in registers, which halves the passes over memory, but measured slower than two single passes on arrays, 5.4 against 3.4 million cycles for the `f32` transform at `x86-64-v3`, and slower in single parts for the first pass, its 32 values spilled; the first pass on arrays too, across p rather than q, whose values go to every fourth place and would be stored a lane at a time; the copy fixed in the backend, every small struct copied in moves no wider than its alignment, which would serve every `f32` complex value in the library but changes every hosted image and is the backend's to decide; and the passes fused, which the maintainer's answer allows on arrays but which changes the bits on every target.
 
 **Pinned by** `runtime/fourier-vector-passes`, which holds the bits of `forward` and `inverse` at every length from 1 to 72 and at 96 to 4096, and of `forward_real` and `inverse_real` at 1 to 40, 64, 256 and 1024, at both widths and of drawn data and signed zeros, to one record made by the scalar passes before this change, at `x86-64-v3` and the baseline, on every hosted target, and with `library_kernels` false (`fixture execution/the library's kernels can be switched off`); and `runtime/fourier-complex-f64` and `-f32`, `fourier-real-*`, `fourier-cosine-*` and `fourier-convolution` against their direct transforms.
+
+### D5860 — `prepare` computes the first eighth of a table whose length is a multiple of 8 and takes the rest by the symmetries `turn` folds with, and the real transform's post-pass works on parts
+
+**From** the library's measured costs: `fourier-prepare-f64` was 9.43 times FFTW's plan on x86-64 and 9.11 on arm64, its 65,536 table entries each an 11-step series with 22 divisions, though `turn` folds every angle exactly into the first octant, so only 8,193 differ; and `fourier-real-f64` was 2.32 and 3.82 times FFTW's, its post-pass forming every `complex.number` temporary on the stack, about 228 instructions an output for ten operations.
+
+**Chosen:** when the length `prepare` tabulates is a multiple of 8, it computes `turn` for the first eighth of the circle and its end, k up to n/8, and fills the rest by the symmetries `turn` folds with: from pi/4 to pi/2 the parts exchanged and negated, to 3pi/4 exchanged with the cosine negated, to pi the cosine negated, and past pi the conjugates. Each entry is then a rounded part of the first eighth or its negation, which commute with rounding, so every entry is the one `turn` gives, signed zeros included. Other lengths, and Bluestein's chirp, keep a `turn` for every entry. `forward_real`'s post-pass computes on the parts of each value in the order `plus(even, times(odd, turn))` takes them, and the packing loop writes the parts one by one, so no complex temporary goes through memory, and at `f32` no 8-byte load waits on two 4-byte stores.
+
+**The alternatives:** multiplying by reciprocals in the series rather than dividing, which removes most of what is left but changes bits; a per-entry folding routine in place of the fills, which took 14.3 million instructions against 7.2 million, its checked multiplications and float exchanges under `if` going through memory; and the copy fixed in the backend, every small struct copied in moves no wider than its alignment, which would serve the real post-pass without the rewrite but is the backend's to decide. `inverse_real` has the same shape and was left as it was.
+
+**Pinned by** `runtime/fourier-vector-passes`, whose record of `forward` and `inverse` at every length to 72 and from 96 to 4096 and of `forward_real` and `inverse_real` made before this change still holds; `runtime/fourier-complex-*`, `fourier-real-*`, `fourier-cosine-*` and `fourier-convolution` against their direct transforms; and, while the item was made, every table entry compared with `turn`'s for every length from 1 to 600 and from 1,200 to 38,400, at both widths and at `speed` and `none`.
 
 ### D3820 — Real data take half their spectrum, and two dimensions are rows and then columns
 
@@ -55299,6 +55974,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** the routines' requirements, read in review; each would need a trapping fixture of its own.
 
+### D5861 — The FIR's taps run over the input and then the state, and the cascade runs two sections a pass over the block
+
+**From** the library's measured costs: `filter-fir-f64` at 1.81 and `filter-cascade-f64` at 1.78 times the C loop on x86-64. The FIR chose its sample under `if` on every tap, 16.4 instructions a tap against C's 3.8; the cascade copied each section's record and read and wrote its state through memory every sample.
+
+**Chosen:** each output of `filter.fir` sums the taps over the block's input, k up to n, and then those over the kept state, in the order of k as before, with the indices checked once by the call's requirements. `filter.cascade` runs two sections at a time over the whole block, the first section's coefficients and both sections' state in locals and the second's coefficients read from its record each sample, the second section taking each value the first makes, then the next two over the block's output; with an odd count the last runs alone. A section's values depend only on its own state and on what the section before it makes, so every value is the one a sample at a time through every section gives, and the two sections' recurrences overlap where one section a pass waits on its own. On firmware the two-section loop adds about 1 KiB to `library-shared-filter` at `size` and `speed` and 3 KiB at `none`.
+
+**The alternatives:** both sections' coefficients in locals, which leaves x86-64's sixteen float registers short, so a product on a recurrence's path went through the stack and the operation took 1.12 times its old time on an EPYC Milan core, though about half on the EPYC 7302 where it was first measured; every coefficient read from the records, which was slower than half of them; one section a pass, which retired fewer instructions than the old loop but was bound by its recurrence's latency; the two-section form only on hosted targets under `fixed if`, which keeps the firmware images as they were, at 9.5 to 12.6 KiB of 32; and more sections a pass, whose state no longer stays in registers.
+
+**Pinned by** `runtime/filter-run`, `runtime/filter-butterworth` and `runtime/library-shared-filter` against SciPy's values.
+
 ### D3756 — Optimization is one module, `core/optimize`, by what it solves rather than by method
 
 **The tour said** nothing; the roadmap asks for minimizers, least squares, systems of equations and linear programs. D3676 split the functions of one variable into three modules by what each works on, and the maintainer's question that chose them has optimization a module of its own beside them by default.
@@ -55348,6 +56033,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** the two-loop recursion without bounds beside a bounded method, a second routine for the case one already covers; Morales and Nocedal's 2011 projection of the subspace step, which changes the iterates the 1995 paper describes for a gain on some problems; and the Cholesky factorizations of the 2m by 2m matrices the authors' code uses, which need `M`'s structure kept by hand where LU takes it as it comes.
 
 **Pinned by** `runtime/optimize-bounds` and `runtime/optimize-quasi-newton`.
+
+### D5863 — BFGS takes its three rank-one updates of the inverse Hessian in one pass
+
+**From** the library's measured costs: `optimize-bfgs-f64` at 5.56 times GSL's on x86-64 and 8.84 on arm64, 42 per cent of it in three `dense.add_outer` passes over the n by n inverse Hessian each step. Most of the multiple is the method: GSL's `vector_bfgs2` keeps no dense inverse, and D3760 keeps one.
+
+**Chosen:** the update `H − rho·(H·y·sᵀ + s·(H·y)ᵀ) + (rho²·yᵀ·H·y + rho)·s·sᵀ` is one pass over `H`, each element adding the three products in the order the three calls added them and with the same factors, so every bit is theirs. A factor of zero, which `add_outer` skips, or a matrix with gaps between its rows takes the three calls as before.
+
+**The alternatives:** forming the next direction `-H·g` in the same pass, which took more instructions than the separate product; and a memoryless or limited-memory method in place of BFGS, which `optimize.limited_memory_bfgs` already is and D3760 keeps apart.
+
+**Pinned by** `runtime/optimize-quasi-newton`, `runtime/optimize-narrow` and `runtime/library-shared-optimize`.
 
 ### D3761 — Conjugate gradients take Fletcher–Reeves's, Polak–Ribière's or Hager–Zhang's beta, and restart every `n` steps but Hager–Zhang's
 
@@ -55549,6 +56244,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** passing the rounded argument and stating the error as its rounding times the slope; and leaving the beta inverse as Boost.Math has it, which fails the same way for such p. The fix is in the module that owns the defect, and inputs where Halley converged are unchanged.
 
 **Pinned by** `runtime/distribution-continuous-gamma`, `runtime/distribution-continuous-student-t`, `runtime/distribution-continuous-beta` and `runtime/special-beta`.
+
+### D5865 — A normal family of unit deviation standardizes without dividing
+
+**From** the library's measured costs: `distribution-normal-below-f64` at 6.37 times GSL's on x86-64 and 7.63 on arm64; the standardization's division and Dekker product are a tenth of it, and by a deviation of 1 they give back the pair they were given.
+
+**Chosen:** with `deviation == 1`, the standardization `(x − mean)/deviation` gives the difference's pair as `continuous_ratio` would, a negative zero low part made positive and no low part outside the range it carries one in, without dividing or multiplying.
+
+**The alternatives:** the correction's third exponential taken from `erfc`'s own, which would remove most of a sixth of the operation but can move the last bit and the stated 1.77 ulp.
+
+**Pinned by** `runtime/distribution-continuous-symmetric` and `runtime/library-shared-distribution`; while the item was made, the normal's functions, the quantile, the log-normal and the gamma were hashed over 400,000 inputs, unit deviation and others, signed zeros, subnormals and extremes, against the library before it, at `speed` and `none`: identical.
 
 ### D4141 — Student's t quantile starts from a closed form and finishes with Halley's steps
 
@@ -55824,6 +56529,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/learn-kmeans`.
 
+### D5862 — k-means checks its matrices at the call and walks a distance's elements by their steps
+
+**From** the library's measured costs: `learn-kmeans-f64` at 8.04 times the C loop on x86-64 and 3.76 on arm64, 86 per cent of it in the distance, which reloaded the matrices' fields, multiplied each feature by its column step with an overflow check and checked both indices, 22 instructions a feature.
+
+**Chosen:** the distance takes the values and steps into locals and steps both rows' indices by addition, unchecked; `kmeans`, `nearest_centres` and `kmeans_plus_plus` require at the call that the last element of `data`, and of `centres` where it reads them, lies within its matrix's values, as `numeric/dense` requires of its operands. A matrix whose steps reach past its values now stops the program at the call rather than at the first index outside them, and the routines' comments say so.
+
+**The alternatives:** the checks left on every index, which keeps the old place of stopping for a malformed matrix at a third of the operation's cost; and the remaining cost, a per-centre copy of a slice's view and a four-trip loop left a loop, which are the compiler's.
+
+**Pinned by** `runtime/learn-kmeans` and `runtime/library-shared-learn`, whose labels, centres and inertias are unchanged.
+
 ### D3942 — Principal components are the SVD of a centred copy, each component signed by its largest element
 
 **The tour said** nothing; the roadmap asks for principal component analysis.
@@ -55974,6 +56689,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 **Pinned by** `runtime/pde-grid` and `runtime/library-shared-pde`.
 
+### D5864 — The grid's diffusion counts each node's place along its axes as the nodes go by
+
+**From** the library's measured costs: `pde-grid-diffusion-f64` at 3.95 times the C loop on x86-64 and 3.66 on arm64. Each node found its place along each axis by a 64-bit division and remainder, again for every other axis when it formed a width.
+
+**Chosen:** `add_grid_diffusion` computes the axes' strides once a call and keeps the node's place on each axis as a counter that the walk over the nodes advances, first axis fastest; the widths and areas are formed from those places as `width` and `across` form them, in the same order, so every coefficient is the one before.
+
+**The alternatives:** the division kept and its quotient shared between axes, which still divides once a node; and a loop for each dimension count, three copies of the assembly.
+
+**Pinned by** `runtime/pde-grid`, `runtime/example-heat-and-transport` and `runtime/library-shared-pde`.
+
 ### D3918 — A mesh is OpenFOAM's points, faces, owners and neighbours, its geometry computed as OpenFOAM's primitiveMesh computes it, in two dimensions with faces of two points
 
 **The tour said** nothing; the roadmap asks for unstructured polygonal and polyhedral meshes in OpenFOAM's form.
@@ -56118,6 +56843,8 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 
 ### D3034 — `core/bits` counts and moves bits at each unsigned width, written once from shifts
 
+**Partly superseded by D5881.** Its routines and their answers stand. `ones` on a `u64` where the word is 64 bits counts the word at once rather than its two halves.
+
 **The tour said** nothing about counting or moving bits, and `core/big` and `core/random` each kept a private copy of what they needed: a limb's leading and trailing zeros, a rotation and a little-endian read. The roadmap asks for Go's `math/bits` and Rust's integer methods at each unsigned width.
 
 **Chosen:** `core/bits` declares the concept `bits.unsigned`, which `u8`, `u16`, `u32` and `u64` meet, and the routines over it, as `core/math` does over `math.floating`: `ones`, `leading_zeros`, `trailing_zeros`, `bit_length`, `rotate_left`, `rotate_right`, `reverse_bytes`, `reverse_bits`, `multiply_wide`, `add_carry` and `subtract_borrow`. A count is a `u32`, as Rust's are; a rotation takes any count, modulo the width; a carry or a borrow is a `bool` in and out. Each is written in Landin from shifts, masks and additions: the narrow widths widen to the `u32` routine and a `u64` works on its two halves, so a 32-bit target does it in its own registers and every target gives the same answer. Selecting `popcnt`, `lzcnt` or `rbit` for them stays the optimization lane's. `bit_length`, not Go's `Len`, because `length` is how many items a value holds (D2031).
@@ -56125,6 +56852,16 @@ Measured on 9 December 2026 with a release refine, `library_costs.py`'s median, 
 **The alternatives:** one routine per width, `ones_u32` and the like, which is four names for each idea (D1953); and the instructions in assembly per target, which Cortex-M0 and RV32 lack and which is R16's to choose.
 
 **Pinned by** `runtime/bits-every-u8`, which checks every input of each one-operand routine at every rotation count to twice the width, and every pair of operands, against references written bit by bit in the program; `runtime/bits-every-u16`, which checks every input of each one-operand routine against byte tables the program builds bit by bit and against arithmetic, with three rotation counts each so that every count meets almost two thousand inputs, and `runtime/bits-every-u16-pairs` and `runtime/bits-every-u16-pairs-high`, each half of the inputs against three second operands that meet every carry and borrow at its edge, each with an alternating carry in, split so that each fits the twenty seconds an emulator gives a firmware run; `runtime/bits-oracle`, whose digests of 2048 drawn cases a width at `u32` and `u64` `scripts/bits_oracle.py` computes with Python's integers; each runs on every target, the firmware lanes included; and `runtime/library-shared-bits`.
+
+### D5881 — `ones` counts a `u64` in one 64-bit count where the word is 64 bits
+
+**The tour said** nothing; D3034 wrote every `u64` routine of `core/bits` on the word's two halves, so that a 32-bit target works in its own registers. On a 64-bit target that doubles `ones`' work: `bits-ones-u64` was 7.82 and 5.63 times C's `__builtin_popcountll` on x86-64 and arm64.
+
+**Chosen:** where `compiler.word_size` is 64, `ones` on a `u64` is one count of the whole word, the bits summed by pairs, nibbles and bytes, and the bytes' counts gathered into the top byte by one wrapping multiplication by `0x0101010101010101`, as Hacker's Delight's `pop` writes it. Where the word is 32 bits it keeps D3034's two halves, since a 64-bit multiplication is a library call there. The answer is the same everywhere.
+
+**The alternatives:** the population-count instruction, `popcnt` at `x86-64-v2` and arm64's `cnt`, which would take three quarters of the instructions rather than about two fifths, but is the backends' selection to make and under R16's bar on the recorded workload that has it; and the 64-bit count on every target, which is a multiplication routine's call on Cortex-M0 and RV32.
+
+**Pinned by** `runtime/bits-oracle`, whose digests of 2048 drawn `u64` cases `scripts/bits_oracle.py` computes with Python's integers on every target, `runtime/bits-every-u8`, `runtime/library-shared-bits`, and `bits-ones-u64` in `compiler/tests/measure/library-costs.md`.
 
 ### D3035 — Bytes are read and written at an offset the caller passes `inout`, and a failed call moves nothing
 

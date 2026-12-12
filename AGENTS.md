@@ -99,6 +99,7 @@ without a word. Start a command that can take over ten minutes, a suite or
 a gate watch, in that environment with `scripts/run_logged.py --detach
 --limit SECONDS`, which outlives it, and do independent work meanwhile. Wait with `python3 scripts/run_logged.py --wait DIR`:
 in Claude Code in the background, with `item.py run`'s `--timeout`; in
+Antigravity (`agy`) via `run_command` backgrounding; in
 Codex resumed with the native process continuation tool, keeping the turn
 open while the result is needed; otherwise with a wait shorter than the
 calling tool's timeout, repeated on exit 124, its 270-second default
@@ -107,14 +108,14 @@ runs as a Paseo agent or a detached run, not an in-process subagent.
 Claude Code takes hooks from the checked-in `.claude/settings.json`, no
 install step: they refuse a longer background command, tell a resumed
 session what survived, and name a session outside its item's worktree or
-branch. Without them, check at the start that `pwd` and the branch are
+branch. Without them (`agy`, Codex or any other), check at the start that `pwd` and the branch are
 the brief's. Never wait in a `sleep` loop, nor on
 `pgrep -f`, whose pattern matches the waiting shell's own command line, so
 the wait never ends; `pkill -f` kills its own shell for the same reason,
 and `run_logged.py --stop DIR` ends a run. Then inspect `result.json` and the retained log, and
 report the command's scope and status, `FILTERED` or `HOST-ONLY` included;
 an exit-zero summary alone is not full-suite evidence. Never pipe a check
-through a filter that hides its failure status. See [the local feedback recipe](docs/process.md#local-agent-feedback).
+through a filter that hides its failure status.
 
 An item does not push or gate alone. Check it with the exact selectors
 for what it touches, commit it complete on its branch, its closing commit

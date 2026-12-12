@@ -122,12 +122,39 @@ public bfgs: (item: type is math.floating, context: type,
             rho := item(1) / sy
             --  H ← (I − ρ·s·yᵀ)·H·(I − ρ·y·sᵀ) + ρ·s·sᵀ
             --    = H − ρ·(H·y·sᵀ + s·(H·y)ᵀ) + (ρ²·yᵀ·H·y + ρ)·s·sᵀ
-            dense.add_outer(h, -rho, hy, s)
-            dense.add_outer(h, -rho, s, hy)
-            dense.add_outer(h, rho * rho * yhy + rho, s, s)
+            update_inverse(h, -rho, rho * rho * yhy + rho, d, space.kept_gradient)
         end if
     end while
 end bfgs
+
+--  H ← H + a·hy·sᵀ + a·s·hyᵀ + c·s·sᵀ, `h` square of `lenof s` with
+--  no gap between rows: the three rank-one updates `dense.add_outer`
+--  makes, in one pass, each element taking the three in the same order
+--  and with the same factors, so that every bit is theirs.
+update_inverse: (item: type is math.floating, h: dense.matrix(item), a: item, c: item,
+                 s: []mut item, hy: []mut item) -> none =
+    n := lenof s
+    if a == item(0) or c == item(0) or h.row_step <> n or h.column_step <> 1
+      or lenof hy <> n or h.rows <> n or h.columns <> n or lenof h.values < n * n then
+        dense.add_outer(h, a, dense.vector_over(hy), dense.vector_over(s))
+        dense.add_outer(h, a, dense.vector_over(s), dense.vector_over(hy))
+        dense.add_outer(h, c, dense.vector_over(s), dense.vector_over(s))
+        return
+    end if
+    values := h.values
+    unchecked begin
+        for i in 0..<n do
+            f_hy := a * hy[i]
+            f_s := a * s[i]
+            f_ss := c * s[i]
+            mut at := i * n
+            for j in 0..<n do
+                values[at] = ((values[at] + f_hy * s[j]) + f_s * hy[j]) + f_ss * s[j]
+                inc at
+            end for
+        end for
+    end unchecked
+end update_inverse
 
 --- How many elements of scratch `optimize.limited_memory_bfgs` needs for
 --- `variables` variables keeping `history` pairs: eight vectors, the

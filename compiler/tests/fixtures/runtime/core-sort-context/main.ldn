@@ -64,7 +64,8 @@ indices_sorted: () -> (ok: bool) =
     for at in usize(0)..<usize(8) do
         return when order[at] <> wanted[at]
     end for
-    --  Heapsort of eight items asks at most 2n log2 n, 48, comparisons.
+    --  Eight items take at most 2n log2 n, 48, comparisons: heapsort's bound,
+    --  which insertion's 28 on a hosted target is within.
     return when counter.comparisons == 0 or counter.comparisons > 48
     --  No items and one item are sorted without a comparison.
     counter.comparisons = 0

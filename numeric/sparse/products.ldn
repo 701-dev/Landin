@@ -19,43 +19,43 @@ scale_vector: (item: type is math.floating, into: dense.vector(item), beta: item
         to += into.step
     end for
 end scale_vector
-
---- `y ← α·A·x + β·y`, `into` being `y`: the sparse matrix-vector
---- product, the inner loop of every iterative solver.  When `beta` is 0
---- `into` is not read, and when `alpha` is 0 neither `a` nor `x` is.
---- `into` and `x` must not overlap.  Stops the program unless `a` is
---- `into.length` by `x.length`.
-public multiply_vector: (item: type is math.floating, into: dense.vector(item),
-                         alpha: item, a: matrix(item), x: dense.vector(item),
-                         beta: item, caller where: site) -> none =
-    require(a.rows == into.length and a.columns == x.length, where: where)
-    scale_vector(into, beta)
-    if alpha == item(0) then
-        return
-    end if
-    if a.order == by_rows then
-        mut to: usize = 0
-        for i in 0..<a.rows do
-            mut total := item(0)
-            for at in a.starts[i]..<a.starts[i + 1] do
-                total = total + a.values[at] * x.values[a.indices[at] * x.step]
+fixed if compiler.os == freestanding then -- the hosted form is at the end (D5841)
+    --- `y ← α·A·x + β·y`, `into` being `y`: the sparse matrix-vector
+    --- product, the inner loop of every iterative solver.  When `beta` is 0
+    --- `into` is not read, and when `alpha` is 0 neither `a` nor `x` is.
+    --- `into` and `x` must not overlap.  Stops the program unless `a` is
+    --- `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: dense.vector(item),
+                             alpha: item, a: matrix(item), x: dense.vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        scale_vector(into, beta)
+        if alpha == item(0) then
+            return
+        end if
+        if a.order == by_rows then
+            mut to: usize = 0
+            for i in 0..<a.rows do
+                mut total := item(0)
+                for at in a.starts[i]..<a.starts[i + 1] do
+                    total = total + a.values[at] * x.values[a.indices[at] * x.step]
+                end for
+                into.values[to] = into.values[to] + alpha * total
+                to += into.step
             end for
-            into.values[to] = into.values[to] + alpha * total
-            to += into.step
-        end for
-    else
-        mut at_x: usize = 0
-        for j in 0..<a.columns do
-            factor := alpha * x.values[at_x]
-            for at in a.starts[j]..<a.starts[j + 1] do
-                to := a.indices[at] * into.step
-                into.values[to] = into.values[to] + factor * a.values[at]
+        else
+            mut at_x: usize = 0
+            for j in 0..<a.columns do
+                factor := alpha * x.values[at_x]
+                for at in a.starts[j]..<a.starts[j + 1] do
+                    to := a.indices[at] * into.step
+                    into.values[to] = into.values[to] + factor * a.values[at]
+                end for
+                at_x += x.step
             end for
-            at_x += x.step
-        end for
-    end if
-end multiply_vector
-
+        end if
+    end multiply_vector
+end if
 --- `C ← α·A·B + β·C`, `into` being `C`, for a sparse `A` and dense `B`
 --- and `C` of any layout: each stored element `A[i, k]` adds `α·A[i, k]`
 --- times row `k` of `B` to row `i` of `C`.  A dense matrix times a
@@ -142,3 +142,61 @@ public solve_triangular: (item: type is math.floating, into: dense.vector(item),
         end if
     end for
 end solve_triangular
+
+fixed if compiler.os <> freestanding then
+    --  Hosted targets take a contiguous `x` by a loop of its own (D5841),
+    --  which sums the same products in the same order; firmware keeps the one
+    --  loop, the smaller image.
+
+    --- `y ← α·A·x + β·y`, `into` being `y`: the sparse matrix-vector
+    --- product, the inner loop of every iterative solver.  When `beta` is 0
+    --- `into` is not read, and when `alpha` is 0 neither `a` nor `x` is.
+    --- `into` and `x` must not overlap.  Stops the program unless `a` is
+    --- `into.length` by `x.length`.
+    public multiply_vector: (item: type is math.floating, into: dense.vector(item),
+                             alpha: item, a: matrix(item), x: dense.vector(item),
+                             beta: item, caller where: site) -> none =
+        require(a.rows == into.length and a.columns == x.length, where: where)
+        scale_vector(into, beta)
+        if alpha == item(0) then
+            return
+        end if
+        if a.order == by_rows and x.step == 1 then
+            --  `x` contiguous: no product by its step, and the three slices
+            --  read once rather than at every stored element.
+            values := a.values
+            indices := a.indices
+            starts := a.starts
+            xs := x.values
+            mut to: usize = 0
+            for i in 0..<a.rows do
+                mut total := item(0)
+                for at in starts[i]..<starts[i + 1] do
+                    total = total + values[at] * xs[indices[at]]
+                end for
+                into.values[to] = into.values[to] + alpha * total
+                to += into.step
+            end for
+        elsif a.order == by_rows then
+            mut to: usize = 0
+            for i in 0..<a.rows do
+                mut total := item(0)
+                for at in a.starts[i]..<a.starts[i + 1] do
+                    total = total + a.values[at] * x.values[a.indices[at] * x.step]
+                end for
+                into.values[to] = into.values[to] + alpha * total
+                to += into.step
+            end for
+        else
+            mut at_x: usize = 0
+            for j in 0..<a.columns do
+                factor := alpha * x.values[at_x]
+                for at in a.starts[j]..<a.starts[j + 1] do
+                    to := a.indices[at] * into.step
+                    into.values[to] = into.values[to] + factor * a.values[at]
+                end for
+                at_x += x.step
+            end for
+        end if
+    end multiply_vector
+end if

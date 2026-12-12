@@ -240,29 +240,52 @@ public add_grid_diffusion: (item: type is math.floating, s: system(item), g: gri
                            -> none =
     require(s.matrix.rows == nodes(g), where: where)
     check_sides(g, sides, where: where)
+    --  Each node's place along every axis, counted as the nodes go by,
+    --  and the axes' strides, rather than divided out of the node's
+    --  number at each use; the widths and areas as `width` and `across`
+    --  form them.
+    strides: [3]usize = [1, g.counts[0], g.counts[0] * g.counts[1]]
+    mut index: [3]usize = [0, 0, 0]
     for node in 0..<nodes(g) do
         if not s.held[node] then
             for a in 0..<g.dimensions do
-                area := across(g, node, a)
+                mut area := item(1)
+                for other in 0..<g.dimensions do
+                    if other <> a then
+                        mut w := g.spacing[other]
+                        if index[other] == 0 or index[other] == g.counts[other] - 1 then
+                            w = w / item(2)
+                        end if
+                        area = area * w
+                    end if
+                end for
                 coefficient := diffusivity * area / g.spacing[a]
-                index := index_along(g, node, a)
-                if index > 0 then
+                if index[a] > 0 then
                     couple(s, node, node, coefficient)
-                    couple(s, node, node - stride(g, a), -coefficient)
+                    couple(s, node, node - strides[a], -coefficient)
                 else
                     side := 2 * a
                     k := side_place(g, side, node)
                     s.source[node] = s.source[node] + diffusivity * area * sides[side].values[k]
                 end if
-                if index + 1 < g.counts[a] then
+                if index[a] + 1 < g.counts[a] then
                     couple(s, node, node, coefficient)
-                    couple(s, node, node + stride(g, a), -coefficient)
+                    couple(s, node, node + strides[a], -coefficient)
                 else
                     side := 2 * a + 1
                     k := side_place(g, side, node)
                     s.source[node] = s.source[node] + diffusivity * area * sides[side].values[k]
                 end if
             end for
+        end if
+        inc index[0]
+        if index[0] == g.counts[0] then
+            index[0] = 0
+            inc index[1]
+            if index[1] == g.counts[1] then
+                index[1] = 0
+                inc index[2]
+            end if
         end if
     end for
 end add_grid_diffusion
