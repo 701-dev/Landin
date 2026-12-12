@@ -11529,6 +11529,59 @@ timed; the stated limit refused as the module says; every firmware image
 that reaches `core/map` the same size or within its limit; no other
 workload over its own.
 
+### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
+
+Status: planned
+Depends on: R22.80
+
+Planned on the maintainer's word of 2026-12-12 for the library half of
+SR-3783, split into SR-3785 (the compiler half — promoting named results
+to registers across a loop — stays open in SR-3783 for planning of the
+next roadmap's optimization items). R22.83 (`0ba98f0e9`, merged into
+batch 32 at `f3789f75e`) moved `descriptive_mean`'s loop in
+`numeric/statistics/descriptive.ldn` into `descriptive_sum`, which has
+named results `(sum, finite, same)` and tests `math.is_finite(x)` and
+selects `value * factor` on every element. In the emitted arm64 code the
+loop grew from 54 to 127 instructions: `is_finite` inlines `classify_f64`'s
+ladder per element, and the named results are loaded from and stored to
+the stack at every iteration.
+
+On the Cortex-X925 (core 9, release `refine`), **`statistics-variance-f64`**
+and **`statistics-variance-f32`** (`statistics.moments_of`) slowed by
+1.66× and 1.68×, from 2.05 to 3.41 ms and from 2.00 to 3.36 ms
+(`632f7463c` against `f3789f75e`), with batch 33 (`79804b1c6`) at 3.00
+and 2.95 ms (1.47× and 1.48×) and the GSL reference unchanged at about
+121 ms; on x86-64 the whole-library runs of 2026-12-10 and 2026-12-11
+show the same step, 1.62× and 1.87× (pre-R22.83 about 2.4 ms on a CCX33;
+`library-costs.md`). The item's agent measures these operations again on
+its own base before acting on the cited figures.
+
+Bounded to `numeric/statistics/descriptive.ldn` (no compiler or backend
+change): keep `sum`, `finite` and `same` in locals inside
+`descriptive_sum` and assign the named results after the loop; hoist the
+per-element scaled select (`value * factor`) out of the unscaled loop
+where the code allows (the loop also carries the `same`-value test
+`value == values[0]` that the pre-R22.83 loop lacked); and drop the
+per-element `math.is_finite(x)` test. A finite final sum proves every
+element finite; only on a non-finite sum does `descriptive_mean` need to
+tell overflow of finite values from a real NaN or infinity, by rescanning
+`values` on that rare path only (which also serves the scaled retry).
+Results remain bit-identical on finite inputs, and R22.83's non-finite
+and sum-overflow behaviour remains pinned by `runtime/statistics-moments`.
+Size S.
+
+Exit evidence: by `library_costs.py --part methods`, measured base
+against change on the item's own base on one machine of each recorded
+kind (x86-64 and arm64), `statistics-variance-f64` and
+`statistics-variance-f32` back to at most their pre-R22.83 times (about
+2.05 and 2.00 ms on the Cortex-X925, about 2.4 ms on a CCX33) — or, if
+the library change alone does not reach the old time, the item states
+what remains for SR-3783's compiler half and records the measured
+remainder in SR-3783; results bit-identical; R22.83's non-finite and
+overflow-handling behaviour (D5743) kept and pinned by
+`runtime/statistics-moments` and `runtime/measure-library-methods`; no
+other workload over its own baseline; SR-3785 deleted on completion.
+
 ### The library's continuous items
 
 Numbered on from R22.90, each is added when it is taken up, or planned
