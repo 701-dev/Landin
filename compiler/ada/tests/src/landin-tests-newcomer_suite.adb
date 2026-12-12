@@ -726,8 +726,8 @@ package body Landin.Tests.Newcomer_Suite is
    --  D6121: arm64's debugger lines, `.loc` and `.cfi_`, occupy no
    --  code and end no branch-reach region, so an image built with
    --  `--debug=full` reaches its report sites directly as one built
-   --  without does; and a COFF object, which describes its frames with
-   --  `.seh_`, carries no `.cfi_` line (D2349).
+   --  without does, on Windows too, whose object keeps its `.cfi_` lines
+   --  beside its `.seh_` table for LLDB.
    procedure Debug_Lines_End_No_Region
      (Item : in out Landin.Testing.Context);
 
@@ -767,8 +767,8 @@ package body Landin.Tests.Newcomer_Suite is
       begin
          Landin.Testing.Check
            (Item, Contains (Text, HT & ".seh_")
-              and then not Contains (Text, HT & ".cfi_"),
-            "a COFF object describes its frames by .seh_ alone");
+              and then Contains (Text, HT & ".cfi_"),
+            "a COFF object keeps its call frame lines beside .seh_");
          Check_Report_Sites (Item, Text);
       end;
    end Debug_Lines_End_No_Region;
