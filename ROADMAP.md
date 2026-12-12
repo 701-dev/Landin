@@ -4248,7 +4248,8 @@ moved. arm64 is not taken: there spectral-norm retired 6.6% more and took
 0.763 s against 0.762 s on the arm64 host's fastest core. SR-3453 kept, its
 line naming the pass. `runtime/steps-divide-together`,
 `runtime/steps-divide-together-overflow-traps` and
-`x86 opt/steps divide together` pin it.
+`x86 opt/steps divide together` pin it. Gate `48966378411` and boards
+`48967007209` passed on `batch-34` (`44da3e289`).
 
 ### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
 
@@ -4316,7 +4317,8 @@ re-records baselines via `record --from-run`, including `freebsd-x86-64`,
 and runs paired `measure-time` across all other combinations (non-x86-64
 targets are untouched, checked by `emit_manifest.py modes`/`emit` and
 target suites; Windows runtime checked on the four affected fixtures,
-16/16 outcomes). Settled and deleted `SR-3432`.
+16/16 outcomes). Settled and deleted `SR-3432`. Gate `48966378411` and
+boards `48967007209` passed on `batch-34` (`44da3e289`).
 
 ### R16.91 — A routine weighed on its body after simplification
 
@@ -9823,7 +9825,9 @@ core and its SMT siblings before and between runs, refusing (or warning with
 affinity when `--core` is omitted, and noting on stderr when `/proc/stat` is
 unavailable (`SR-2494`). New options are documented in `docs/measurement.md`,
 `environments/cortex-m/README.md`, `compiler/tests/dense/README.md` and
-`compiler/tests/lapack/README.md`. No new register rows filed.
+`compiler/tests/lapack/README.md`. No new register rows filed. Gate
+`48966378411` and boards `48967007209` passed on `batch-34` (`44da3e289`),
+with `rv64-qemu` passing `runtime/system-preferred-locale` (644 of 735).
 
 ### R22.87 — Process, batching and records scripts
 
