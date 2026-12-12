@@ -100,14 +100,32 @@ def limit_text(seconds):
     return '%g-second' % seconds
 
 
+STOP_WAIT = 2
+
+
 def stop(process):
     if process.poll() is None:
-        os.killpg(process.pid, signal.SIGTERM)
+        import speed
+        factor = speed.factor()
+        wait = STOP_WAIT * factor
         try:
-            process.wait(timeout=2)
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=wait)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=2)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=wait)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(
+                    'emulator shutdown timed out: process %d did not exit within'
+                    ' %g s after SIGTERM and %g s after SIGKILL (factor %g)'
+                    % (process.pid, wait, wait, factor)) from None
 
 
 def oracle(output, marker):
@@ -541,7 +559,18 @@ def main():
                              ' is not FILTERED' % '; '.join(
                                  '%s is %s' % (name, ', '.join(lanes))
                                  for name, lanes in PARTS.items()))
+    parser.add_argument('--jobs', type=int,
+                        help='how many programs a corpus lane runs at once (1 to 64;'
+                             ' default: LANDIN_CORTEX_JOBS, or 1)')
+    parser.add_argument('--prune-passed', action='store_true',
+                        help='remove a passed corpus program\'s images, assembly and logs'
+                             ' once its result.json is written; failed programs keep everything')
     args = parser.parse_args()
+    if args.jobs is not None:
+        require(1 <= args.jobs <= 64, '--jobs must be 1 to 64')
+        os.environ['LANDIN_CORTEX_JOBS'] = str(args.jobs)
+    if args.prune_passed:
+        os.environ['LANDIN_CORTEX_PRUNE_PASSED'] = '1'
     #  First, since on NixOS it runs this lane again inside the flake's FHS
     #  environment, and nothing before it should happen twice.
     supported_host(args.output)

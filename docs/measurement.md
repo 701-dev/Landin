@@ -52,7 +52,11 @@ checksum in a named word that the emulator and the probe read after the run.
 ## Size
 
 Size is the byte count of each allocated section of the linked image, read
-from the image by `scripts/measure.py`'s own ELF, Mach-O and PE readers. Debug
+from the image by `scripts/measure.py`'s own ELF, Mach-O and PE readers.
+`measure.py size` removes each measured image and build report once measured
+unless `--keep-images` is given, and defaults `--jobs` to at most one worker
+per 2 GiB of available physical or cgroup memory (up to the processor count).
+Debug
 sections, symbol and string tables, `.comment` and notes are not allocated
 and not counted; a PE section counts its size in memory, and the DWARF
 sections a MinGW link keeps under long names are left out. For a firmware image the build report's `flash_used`, the

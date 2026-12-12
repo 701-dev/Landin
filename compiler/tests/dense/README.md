@@ -50,7 +50,10 @@ python3 scripts/dense_timing.py \
     --core 15 --output "$(mktemp -d)"
 ```
 
-Run it inside `nix develop`, alone on its host. `--level=x86-64-v3`
+Run it inside `nix develop`, alone on its host. On Linux it samples the
+pinned core and its SMT siblings via `/proc/stat` before and between runs,
+refusing when either is busy (pass `--allow-busy` to warn instead, or omit
+`--core` to pick an idle allowed core automatically). `--level=x86-64-v3`
 builds `timing.ldn` at that level, where refine holds 32-byte arrays in
 YMM registers (D4560); without it refine builds at its baseline.
 `--option=library_kernels=false` builds the product with its scalar

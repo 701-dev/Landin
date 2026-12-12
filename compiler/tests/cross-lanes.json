@@ -65,6 +65,13 @@
       "runners": ["qemu-aarch64", "qemu-riscv64"],
       "failures": ["the program's own exit status (expected 42, actual 5)", "the program's own exit status (expected 42, actual 2)"],
       "reason": "QEMU's user emulation answers getsockopt(IP_MULTICAST_IF) and getsockopt(IPV6_MULTICAST_IF) with ENOPROTOOPT, which the lane's own Linux reads: the IPv6 socket's interface cannot be read back, the fixture's fifth check, status 5, and the exchange cannot take the loopback interface, whose read-back fails, so it goes through the system's own, which a host's firewall may drop, status 2, as on a workstation; on the gate's runner the exchange passes"
+    },
+    {
+      "fixture": "runtime/system-preferred-locale",
+      "runners": ["qemu-aarch64", "qemu-riscv64"],
+      "needs_binfmt": true,
+      "failures": ["recorded standard output", "the program's own exit status (expected 42, actual 1)"],
+      "reason": "the program starts itself again by its own name, and QEMU's user emulation runs another architecture's executable started from inside it only through a binfmt_misc handler"
     }
   ]
 }

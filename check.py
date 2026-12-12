@@ -12264,11 +12264,13 @@ def check_cross_lanes(full_run):
         return [(path, 1, "cross-lane record: %s" % error)]
     records = fixture_records()
     seen = set()
+    listed_runners = {}
     for row in rows:
         name = row.get("fixture", "")
         if name in seen:
             out.append((path, 1, "%s has two rows" % name))
         seen.add(name)
+        listed_runners.setdefault(name, set()).update(row.get("runners", []))
         if not row.get("reason") or not row.get("failures"):
             out.append((path, 1, "%s needs a reason and its failure lines"
                         % name))
@@ -12286,6 +12288,29 @@ def check_cross_lanes(full_run):
                 out.append((path, 1, "%s lists %s, whose lane %s the fixture "
                                      "does not name in its targets:"
                             % (name, runner, lane)))
+    for name, (meta_path, fields) in sorted(records.items()):
+        if fields.get("class") != "runtime":
+            continue
+        program = fields.get("program", "").strip()
+        if not program:
+            continue
+        source = os.path.join(os.path.dirname(meta_path), program)
+        if not os.path.isfile(source):
+            continue
+        with io.open(source, encoding="utf-8") as stream:
+            body = stream.read()
+        if not ("hosted/blocking" in body
+                and re.search(r"\bio\.spawn(?:_in)?\b", body)
+                and re.search(r"\b(?:posix|io)\.program_name\b", body)):
+            continue
+        targets = {one.strip() for one in fields.get("targets", "").split(",")}
+        have = listed_runners.get(name, set())
+        for runner in ("qemu-aarch64", "qemu-riscv64"):
+            lane = CROSS_RUNNERS[runner]
+            if lane in targets and runner not in have:
+                out.append((path, 1, "%s starts itself by its own name but is"
+                                     " not listed for %s in %s"
+                            % (name, runner, CROSS_LANES)))
     return out
 
 

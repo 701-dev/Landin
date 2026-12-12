@@ -280,7 +280,11 @@ exactly those parts. Each lane's verdict in `result.json` gives the seconds
 it took, which is what to rebalance the parts by.
 
 Every image a lane links stays under its output directory, and a run keeps
-no image of another compiler's. To show which images a compiler change
+no image of another compiler's. `--jobs N` sets how many corpus programs run
+at once (1 to 64; default `LANDIN_CORTEX_JOBS`, or 1), and `--prune-passed`
+removes each passed corpus program's images, assembly and logs once its
+`result.json` is written (recording `pruned: true` alongside its artifact
+hashes; failed programs keep everything). To show which images a compiler change
 alters, run the same part or lanes once with the compiler built before it
 and once with the one after, into two directories, and compare them with
 `python3 scripts/compare_images.py BASE_DIR NEW_DIR`, which names each

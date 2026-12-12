@@ -3555,8 +3555,8 @@ x6, so no source program yet reaches `lw` after a wider store:
 compacted` holds RV32's, whose results are unchanged. The RV64 corpus
 under QEMU passed but for `runtime/system-preferred-locale`, which starts
 itself again and needs a binfmt_misc handler the measuring host lacked
-(SR-3483); RV64's GDB sessions and DAP session passed. Rows filed:
-SR-3482, SR-3483.
+(`SR-3483`); RV64's GDB sessions and DAP session passed. Rows filed:
+`SR-3482`, `SR-3483`.
 - **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
   figures recorded in 7da4bc30c (gate 48642943775), and its boards run
   48651734709 passed every leg and every timing pair; boards 48630089453
@@ -6687,7 +6687,7 @@ code, so the general eigenvalue images past 256 KiB did not link: each
 literal pool now lies beside its code (D3646), no board record moving.
 Filed: `SR-2493`, `core/dense`'s matrix-vector products and symmetric
 rank-k updates are unpacked loops, where the reductions lose most;
-SR-2494, the timing scripts do not check that their core is idle; and
+`SR-2494`, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
 fails the site's check without saying why. Met again: SR-1979 and
 `SR-2173`; `SR-2292`'s activation measured.
@@ -9756,7 +9756,7 @@ run's limit, and narrows SR-2336's activation to what that row is about.
 
 ### R22.86 — Six small defects of the test lanes' and measurement scripts
 
-Status: planned
+Status: complete
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11, the register at its cap
@@ -9788,6 +9788,42 @@ phase gate waits for it; it depends on no other item. Size S.
 Exit evidence: a script test for each of the six, failing at the base
 where the defect can be shown without a host's load, and the named
 fixture passing the RV64 cross lane under QEMU user emulation.
+
+Done: all six defects fixed and their rows deleted (`SR-3492`, `SR-3341`,
+`SR-3482`, `SR-3483`, `SR-2736`, `SR-2494`). `environments/cortex-m/run.py`'s
+`stop` scales its SIGTERM and SIGKILL waits by `speed.factor()` (replayed on
+`speed.py`'s recorded runners in `landin-items/R22.86/runs/replay-stop-wait`:
+2.0 s at 0.51 s, 2.4 s at 0.78 s, 2.95 s at 0.96 s, capped at 5.0 s) and
+reports a timeout as an emulator shutdown failure (`SR-3492`).
+`environments/cortex-m/test.py`'s
+`test_run_measures_the_runner_before_its_lanes` captures stdout and scopes
+`GITHUB_STEP_SUMMARY` inside `patch.dict` (`SR-3341`). `scripts/measure.py`
+bounds its default `--jobs` by available physical or cgroup memory (one per
+2 GiB, up to processor count; replayed inside a real `run_logged.py`
+21,384 MiB systemd scope in `landin-items/R22.86/runs/replay-measure-jobs`,
+giving 10 jobs on 32 CPUs) and reports SIGKILL as likely out of memory
+suggesting fewer `--jobs` (`SR-3482`). `compiler/tests/cross-lanes.json`
+lists `runtime/system-preferred-locale` as a `needs_binfmt` expected host
+failure for `qemu-aarch64` and `qemu-riscv64`, matching all four profiles
+under `qemu-riscv64` on a host without a `riscv64` `binfmt_misc` handler
+(`landin-items/R22.86/runs/rv64-locale`; none of the available local or
+remote hosts has a `riscv64` handler registered, so no handler-backed pass
+was obtained locally; the gate's `rv64-qemu` lane registers one), and
+`check.py`'s `check_cross_lanes` now checks that self-starting runtime
+fixtures are listed (`SR-3483`). `scripts/measure.py size` removes each
+measured image and build report once measured unless `--keep-images` is
+given, `environments/cortex-m/run.py` and `backend_corpus.py` add `--jobs`
+(naming `LANDIN_CORTEX_JOBS`) and `--prune-passed` (recording `pruned: true`
+in `result.json` while keeping failed programs untouched; nothing reads
+`artifacts` back from disk), and `scripts/item.py finish` names existing
+recorded `--output` directories left on disk (`SR-2736`).
+`scripts/dense_timing.py` and `scripts/lapack_timing.py` sample the pinned
+core and its SMT siblings before and between runs, refusing (or warning with
+`--allow-busy`) when busy, picking an idle allowed core within process
+affinity when `--core` is omitted, and noting on stderr when `/proc/stat` is
+unavailable (`SR-2494`). New options are documented in `docs/measurement.md`,
+`environments/cortex-m/README.md`, `compiler/tests/dense/README.md` and
+`compiler/tests/lapack/README.md`. No new register rows filed.
 
 ### R22.87 — Process, batching and records scripts
 
