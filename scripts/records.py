@@ -2,9 +2,10 @@
 """Checks too long for any gate, by record: whether each record still
 covers the code it checked.
 
-    python3 scripts/records.py check [RECORD...] [--refine PATH] [--fail-stale] [--github]
-    python3 scripts/records.py stamp RECORD [--refine PATH] [--commit REV]
-    python3 scripts/records.py digest PROGRAM --target T --symbol S [--refine PATH]
+    python3 scripts/records.py [--refine PATH] [--library PATH] check [RECORD...] [--fail-stale] [--github]
+    python3 scripts/records.py [--refine PATH] [--library PATH] update RECORD --from FILE... [--date YYYY-MM-DD] [--host TEXT] [--commit REV] [--note TEXT] [--stamp] [--build]
+    python3 scripts/records.py [--refine PATH] [--library PATH] stamp RECORD [--build] [--commit REV]
+    python3 scripts/records.py [--refine PATH] [--library PATH] digest PROGRAM --target T --symbol S
 
 A check that takes hours, such as the run of every f32 input of
 core/math against MPFR, runs on a host, never in a gate (D2874), and is
@@ -21,9 +22,19 @@ push: `check` exits 0 unless `--fail-stale` is given, which a release or
 a phase-gate claim that cites a record runs.  An unreadable record, a
 program refine refuses or a target it does not know exit 2.
 
+`update` writes completed run outputs (JSON or newline-delimited JSON from
+`scripts/math_oracle.py exhaustive` or `digest`) into a record file,
+updating its `date`, optional `host`, `commit` and `check` note, and
+checking that no routine failed its bound; with `--stamp` it stamps the
+code digests in the same step.
+
 `stamp` writes the digests of the current tree's code into a record,
 for each routine and target it already names, and its commit, after its
-check has been run again.  `digest` prints one routine's digest.
+check has been run again.  It uses `--refine`, `--build` (which builds
+this checkout's `refine` with `./scripts/dev-build.sh`), or the newest
+`refine` already built under `compiler/ada/build/`; `--commit` names the
+commit whose code the runs checked, which must match the checkout and
+`refine`.  `digest` prints one routine's digest.
 
 A routine's code is the assembly refine emits for the program, from the
 section holding the routine's label through every section it reaches by
@@ -41,6 +52,7 @@ constants and what each trap reports remain.
 
 import argparse
 import concurrent.futures
+import datetime
 import hashlib
 import json
 import os
@@ -343,18 +355,209 @@ def command_check(args, refine):
     return 1 if stale and args.fail_stale else 0
 
 
-def command_stamp(args, refine):
-    path = Path(args.record)
-    record = load(path)
-    found = measure(record, refine, args.library)
+def build_refine():
+    """Build this checkout's `refine` via `./scripts/dev-build.sh` and return
+    the resulting binary path."""
+    built = subprocess.run([str(ROOT / 'scripts/dev-build.sh')], cwd=ROOT,
+                           check=False)
+    if built.returncode != 0:
+        raise Failure('./scripts/dev-build.sh failed (exit %d)' % built.returncode)
+    return default_refine()
+
+
+def resolve_commit(rev):
+    done = subprocess.run(['git', 'rev-parse', '--verify', rev + '^{commit}'],
+                          cwd=ROOT, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise Failure('git rev-parse %s failed: %s' % (rev, done.stderr.strip()))
+    return done.stdout.strip()
+
+
+def read_run_entries(path):
+    """Read JSON objects from PATH: a single JSON object, a JSON list of
+    objects, or newline-delimited JSON objects."""
+    try:
+        text = Path(path).read_text(encoding='utf-8').strip()
+    except OSError as error:
+        raise Failure('%s: %s' % (path, error))
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        entries = []
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                item = json.loads(stripped)
+            except ValueError as error:
+                raise Failure('%s:%d: %s' % (path, lineno, error))
+            if not isinstance(item, dict):
+                raise Failure('%s:%d: expected a JSON object' % (path, lineno))
+            entries.append(item)
+        return entries
+    if isinstance(parsed, dict):
+        return [parsed]
+    if isinstance(parsed, list) and all(isinstance(item, dict) for item in parsed):
+        return parsed
+    raise Failure('%s: expected a JSON object, list of objects, or JSONL' % path)
+
+
+def match_routine(record, entry):
+    """The symbol key in RECORD['routines'] that ENTRY describes."""
+    routines = record['routines']
+    symbol = entry.get('symbol')
+    if symbol is not None:
+        if symbol not in routines:
+            raise Failure('record has no routine %s' % symbol)
+        return symbol
+    function = entry.get('function')
+    if not function:
+        raise Failure('run entry has neither `symbol` nor `function`: %r' % (entry,))
+    width = entry.get('width')
+    if width is not None:
+        candidate = '%s_f%s' % (function, width)
+        if candidate in routines:
+            return candidate
+    matches = [sym for sym, info in routines.items()
+               if isinstance(info, dict) and info.get('function') == function]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise Failure('record has no routine for function %s' % function)
+    raise Failure('function %s matches multiple routines (%s): specify `symbol`'
+                  % (function, ', '.join(matches)))
+
+
+def warn_refine_mismatch(refine, revision):
+    """Warn on stderr when REFINE reports a revision differing from REVISION."""
+    try:
+        done = subprocess.run([str(refine), 'version', '--json'],
+                              capture_output=True, text=True, check=False,
+                              timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if done.returncode != 0:
+        return
+    try:
+        info = json.loads(done.stdout)
+    except ValueError:
+        return
+    built_rev = info.get('revision') or ''
+    if built_rev and not revision.startswith(built_rev) and not built_rev.startswith(revision):
+        print('records: warning: %s was built from %s, not --commit %s;'
+              ' pass --build or --refine for the stamped tree'
+              % (refine, built_rev[:12], revision[:12]), file=sys.stderr)
+
+
+def stamp_record(record, refine, commit, library=None):
+    revision = resolve_commit(commit)
+    warn_refine_mismatch(refine, revision)
+    found = measure(record, refine, library)
     missing = [(s, t) for s, by in found.items() for t, d in by.items() if d is None]
     if missing:
         raise Failure('no section defines %s' % ', '.join('%s on %s' % m for m in missing))
     for symbol, by in found.items():
         record['routines'][symbol]['digests'] = {t: by[t] for t in record['targets']}
-    revision = subprocess.run(['git', 'rev-parse', args.commit], cwd=ROOT, check=True,
-                              capture_output=True, text=True).stdout.strip()
     record['commit'] = revision
+    return revision
+
+
+def command_update(args, refine):
+    path = Path(args.record)
+    record = load(path)
+    entries = []
+    for source in args.sources:
+        entries.extend(read_run_entries(source))
+    if not entries:
+        raise Failure('no run entries found in %s' % ', '.join(args.sources))
+    host_target = args.host_target or record['targets'][0]
+    if host_target not in record['targets']:
+        raise Failure('--host-target %s is not in record targets (%s)'
+                      % (host_target, ', '.join(record['targets'])))
+    primary_target = record['targets'][0]
+    exhaustive_count = 0
+    digest_count = 0
+    for item in entries:
+        symbol = match_routine(record, item)
+        routine = record['routines'][symbol]
+        if 'records' in item and 'past_bound' in item:
+            if item['past_bound']:
+                raise Failure('%s failed its bound (%s past_bound); refusing'
+                              ' to record a failing run'
+                              % (symbol, item['past_bound']))
+            if args.archive_earlier and 'exhaustive' in routine:
+                prior = {'exhaustive': dict(routine['exhaustive'])}
+                if isinstance(routine.get('outputs'), dict) and (
+                        primary_target in routine['outputs']):
+                    prior['outputs'] = routine['outputs'][primary_target]
+                    prior['outputs_same'] = True
+                routine['earlier'] = prior
+            verdict = {k: item[k] for k in ('records', 'not_correctly_rounded',
+                                            'past_bound', 'max_ulp')
+                       if k in item}
+            for optional in ('at', 'gives', 'parts'):
+                if optional in item:
+                    verdict[optional] = item[optional]
+            routine['exhaustive'] = verdict
+            exhaustive_count += 1
+        elif 'digest' in item and 'target' in item:
+            target = host_target if item['target'] == 'host' else item['target']
+            if target not in record['targets']:
+                raise Failure('%s: target %s is not in record targets (%s)'
+                              % (symbol, target, ', '.join(record['targets'])))
+            value = str(item['digest'])
+            if not re.fullmatch(r'[0-9a-f]{64}', value):
+                raise Failure('%s on %s: output digest is not SHA-256'
+                              % (symbol, target))
+            outputs = routine.setdefault('outputs', {})
+            outputs[target] = value
+            if all(t in outputs for t in record['targets']):
+                routine['outputs_agree'] = (
+                    len({outputs[t] for t in record['targets']}) == 1)
+            if isinstance(routine.get('earlier'), dict) and (
+                    'outputs' in routine['earlier'] and primary_target in outputs):
+                routine['earlier']['outputs_same'] = (
+                    outputs[primary_target] == routine['earlier']['outputs'])
+            digest_count += 1
+        else:
+            raise Failure('unrecognized run entry for %s: %r' % (symbol, item))
+    record['date'] = args.date or datetime.datetime.now(
+        datetime.timezone.utc).strftime('%Y-%m-%d')
+    if args.host:
+        record['host'] = args.host
+    if args.note:
+        note = args.note.strip()
+        if note:
+            record['check'] = record['check'].rstrip() + '  ' + note
+    revision = None
+    if args.stamp:
+        revision = stamp_record(record, refine, args.commit or 'HEAD',
+                                args.library)
+    elif args.commit:
+        revision = resolve_commit(args.commit)
+        record['commit'] = revision
+    problems = validate(record)
+    if problems:
+        raise Failure('%s after update: %s' % (path, '; '.join(problems)))
+    path.write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    parts = []
+    if exhaustive_count:
+        parts.append('%d exhaustive verdict(s)' % exhaustive_count)
+    if digest_count:
+        parts.append('%d output digest(s)' % digest_count)
+    if args.stamp:
+        parts.append('stamped at %s' % revision[:12])
+    print('updated %s: %s' % (relative(path), ', '.join(parts)))
+    return 0
+
+
+def command_stamp(args, refine):
+    path = Path(args.record)
+    record = load(path)
+    revision = stamp_record(record, refine, args.commit, args.library)
     path.write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
     print('stamped %s at %s' % (relative(path), revision[:12]))
     return 0
@@ -378,8 +581,9 @@ def default_refine():
     found = sorted(ROOT.glob('compiler/ada/build/*/*/bin/refine'),
                    key=lambda path: path.stat().st_mtime)
     if not found:
-        raise Failure('no refine: build one with ./scripts/dev-build.sh, or name one'
-                      ' with --refine')
+        raise Failure('no refine: build one with ./scripts/dev-build.sh,'
+                      ' pass --build (with stamp/update), or name one with'
+                      ' --refine')
     return found[-1]
 
 
@@ -396,10 +600,39 @@ def main(argv=None):
     checked.add_argument('--github', action='store_true',
                          help='also write a warning annotation and a summary line for'
                               ' each stale record, as the gate does')
-    stamped = commands.add_parser('stamp', help="write the current tree's digests into a record")
+    updated = commands.add_parser(
+        'update', help='write completed run results (JSON/JSONL) into a record file')
+    updated.add_argument('record')
+    updated.add_argument('--from', dest='sources', action='append', required=True,
+                         metavar='FILE',
+                         help='JSON or JSONL file of completed run outputs'
+                              ' (may be repeated)')
+    updated.add_argument('--date', help='run date YYYY-MM-DD (today UTC by default)')
+    updated.add_argument('--host', help='host description to record')
+    updated.add_argument('--commit', help='commit the runs checked')
+    updated.add_argument('--note', help='sentence appended to the record\'s `check` field')
+    updated.add_argument('--host-target',
+                         help='target name for entries reporting target "host"'
+                              ' (first target in the record by default)')
+    updated.add_argument('--archive-earlier', action='store_true',
+                         help='move the previous exhaustive verdict and primary'
+                              ' output digest into `earlier` before writing')
+    updated.add_argument('--stamp', action='store_true',
+                         help='also stamp each routine\'s code digests from the'
+                              ' current checkout')
+    updated.add_argument('--build', action='store_true',
+                         help='with --stamp, build refine via ./scripts/dev-build.sh'
+                              ' when --refine is not given')
+    stamped = commands.add_parser(
+        'stamp', help="write the current tree's digests into a record"
+                      ' (uses --refine, --build, or the latest built refine;'
+                      ' --commit must match the checkout)')
     stamped.add_argument('record')
     stamped.add_argument('--commit', default='HEAD',
                          help='the commit the record\'s run checked; HEAD by default')
+    stamped.add_argument('--build', action='store_true',
+                         help='build this checkout\'s refine via ./scripts/dev-build.sh'
+                              ' when --refine is not given')
     one = commands.add_parser('digest', help="print one routine's digest")
     one.add_argument('program')
     one.add_argument('--target', required=True)
@@ -409,11 +642,17 @@ def main(argv=None):
                           ' --option=--optimize --option=speed')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'update':
+            refine = None
+            if args.stamp:
+                refine = args.refine or (build_refine() if args.build else default_refine())
+            return command_update(args, refine)
+        if args.command == 'stamp':
+            refine = args.refine or (build_refine() if args.build else default_refine())
+            return command_stamp(args, refine)
         refine = args.refine or default_refine()
         if args.command == 'check':
             return command_check(args, refine)
-        if args.command == 'stamp':
-            return command_stamp(args, refine)
         return command_digest(args, refine)
     except Failure as failure:
         print('records: %s' % failure, file=sys.stderr)

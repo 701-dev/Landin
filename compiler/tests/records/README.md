@@ -47,15 +47,24 @@ target that calls it names that in its `check`.
 ## Making or renewing a record
 
 Run the commands on a host, with `nix develop` and this checkout's
-`refine`, then write the results into the record and stamp it with the
-same `refine` and tree:
+`refine`, then write the completed run's JSON/JSONL output into the record
+and stamp it with the same `refine` and tree:
 
 ```sh
-python3 scripts/records.py stamp compiler/tests/records/NAME.json --commit REV
+python3 scripts/records.py update compiler/tests/records/NAME.json \
+    --from results.jsonl --commit REV --stamp
 python3 scripts/records.py check compiler/tests/records/NAME.json
 ```
 
+`update` merges completed exhaustive verdicts and output digests from one or
+more `--from` files, refuses any failing run (`past_bound > 0`), updates
+`date`, `outputs_agree` and optional `host`/`check` notes, and with `--stamp`
+writes the code digests in the same step.
+
 `stamp` writes each routine's digest on each target and the commit; the
 routines and targets come from the record itself, so a new record is
-written first with zero digests. `digest PROGRAM --target T --symbol S`
-prints one routine's.
+written first with zero digests. `stamp` emits assembly from the current
+checkout using `--refine PATH`, `--build` (which runs `./scripts/dev-build.sh`),
+or the newest `refine` already built under `compiler/ada/build/`; `--commit REV`
+names the commit whose code the runs checked and must match the checkout and
+`refine`. `digest PROGRAM --target T --symbol S` prints one routine's.

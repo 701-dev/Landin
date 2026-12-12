@@ -243,6 +243,38 @@ class GateWatch(Fixture):
                       result.stdout)
         self.assertIn("  scripts: no failed step listed", result.stdout)
 
+    def test_a_job_cancelled_by_timeout_is_listed_in_failed_jobs(self):
+        result = self.watch([
+            state("completed", [job(1, "documents"),
+                                job(2, "scripts", conclusion="failure"),
+                                job(3, "build-modes-1",
+                                    conclusion="cancelled")],
+                  conclusion="failure"),
+        ], "--run=7", "--all")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("failed jobs: scripts, build-modes-1 (cancelled)",
+                      result.stdout)
+        self.assertIn("build-modes-1: cancelled (stopped, e.g. timeout-minutes",
+                      result.stdout)
+        #  A run cancelled as a whole by a newer push still exits 2 without
+        #  claiming failed jobs.
+        superseded = self.watch([
+            state("completed", [job(1, "documents", conclusion="cancelled")],
+                  conclusion="cancelled"),
+        ], "--run=7", "--all")
+        self.assertEqual(superseded.returncode, 2, superseded.stdout)
+        self.assertNotIn("failed jobs:", superseded.stdout)
+
+    def test_verdict_lists_cancelled_job_when_aggregate_fails(self):
+        result = self.watch([
+            state("in_progress", [job(1, "build-modes-1",
+                                      conclusion="cancelled"),
+                                  job(2, "gate", conclusion="failure")]),
+        ], "--run=7", "--verdict")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("cancelled (stopped, e.g. timeout-minutes): build-modes-1",
+                      result.stdout)
+
     def test_verdict_returns_when_the_aggregate_concludes(self):
         #  Main's cache jobs run on after the aggregate; the verdict is the
         #  aggregate's, and the watch does not wait for them.

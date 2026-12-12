@@ -2118,6 +2118,55 @@ class PrePush(Promote):
         self.assertEqual(status, 2, out)
         self.assertIn("no passed push gate", out)
         self.assertEqual(len(pushed), 2)
+        #  Refreshes runs from pushed origin/BRANCH even when a local Done
+        #  commit is ahead of it (without --boards), and validates --boards
+        #  against HEAD's ancestors.
+        git(self.worktree, "push", "-q", "origin",
+            "%s:refs/heads/%s" % (passed, self.state["branch"]))
+        item.runs_of = lambda commit: (
+            [{"databaseId": 1, "event": "push",
+              "headBranch": self.state["branch"], "status": "completed",
+              "conclusion": "success", "displayTitle": "gate", "attempt": 1},
+             {"databaseId": 2, "event": "workflow_dispatch",
+              "headBranch": self.state["branch"], "status": "completed",
+              "conclusion": "success", "displayTitle": "gate: boards",
+              "attempt": 1}]
+            if commit == passed else [])
+        #  `record` with a local Done commit ahead of pushed origin/BRANCH
+        #  refreshes and succeeds without naming --boards.
+        status, out = self.item("record", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(len(pushed), 3)
+        #  `record --boards RUN` accepts an ancestor boards run via Direct().view
+        #  and refuses an unrelated passed boards run whose headSha is not an
+        #  ancestor of HEAD.
+        watch = item.gate_module("gate_watch")
+        unrelated = git(self.clone, "rev-parse", "HEAD")
+        (self.clone / "unrelated.txt").write_text("x\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "unrelated")
+        unrelated = git(self.clone, "rev-parse", "HEAD")
+        with mock.patch.object(
+                watch.Direct, "view",
+                lambda self, run: {
+                    "run": run, "status": "completed", "conclusion": "success",
+                    "event": "workflow_dispatch",
+                    "displayTitle": "gate: boards",
+                    "headBranch": "other",
+                    "headSha": unrelated if run == 999 else passed,
+                    "checks": [], "attempt": 1}):
+            status, out = self.item("record", FIRST, "--boards", "999")
+            self.assertEqual(status, 2, out)
+            self.assertIn("no passed boards run of an ancestor", out)
+            status, out = self.item("record", FIRST, "--boards", "998")
+            self.assertEqual(status, 0, out)
+            self.assertEqual(len(pushed), 4)
+        #  `gate` with HEAD ahead of pushed origin/BRANCH reads runs for the
+        #  pushed ancestor and notes that HEAD is ahead.
+        status, out = self.item("gate", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertIn("ahead of pushed origin/%s" % self.state["branch"], out)
+        self.assertIn("run 1", out)
 
     def test_push_with_boards_dispatches_beside_the_gate(self):
         saved_runs, saved_boards = item.runs_of, item.boards
@@ -2560,16 +2609,24 @@ class Batch(Clone):
         for path in ("flake.nix", ".github/actionlint.yaml",
                      "environments/boards/rig.json"):
             self.assertEqual(item.alone_paths(["docs/x.md", path]), [path])
+        #  Re-recorded hardware board records join a batch with others.
+        self.assertEqual(item.alone_paths([
+            "environments/boards/stm32h753/record.json",
+            "environments/boards/esp32/ram-record.json"]), [])
         head = self.complete(FIRST, "flake.nix")
         self.complete(THIRD, "third.txt")
         state = item.load(FIRST)
         self.assertIsNone(item.lone_problem(state, head))
         self.formed()
+        #  Pre-validation refuses the whole call before merging any operand.
         status, out = self.item("batch", "add", "batch-1", FIRST, THIRD)
         self.assertEqual(status, 1, out)
         self.assertIn("not added: %s: it changes flake.nix, which gates"
                       " alone" % FIRST, out)
-        #  Not beside a member already there either.
+        self.assertEqual(item.load("batch-1")["batch"]["members"], [])
+        #  Add THIRD alone, then FIRST is refused beside a member already there.
+        status, out = self.item("batch", "add", "batch-1", THIRD)
+        self.assertEqual(status, 0, out)
         status, out = self.item("batch", "add", "batch-1", FIRST)
         self.assertEqual(status, 1, out)
         self.assertIn("which gates alone, as a batch of one", out)
@@ -2586,13 +2643,19 @@ class Batch(Clone):
         self.complete(FIRST, "same.txt")
         self.complete(THIRD, "same.txt")
         batch = self.formed()
-        status, out = self.item("batch", "add", "batch-1", FIRST, THIRD,
-                                "absent", SECOND)
+        #  Unknown or incomplete operands are refused before any merge runs.
+        status, out = self.item("batch", "add", "batch-1", FIRST, "absent",
+                                SECOND)
         self.assertEqual(status, 1, out)
-        self.assertIn("conflicts outside the generated files: same.txt", out)
         self.assertIn("there is no item or branch absent", out)
         self.assertIn("%s is not complete in its own ROADMAP.md" % SECOND,
                       out)
+        self.assertEqual(item.load("batch-1")["batch"]["members"], [])
+        #  Valid operands merge in order; a source conflict leaves the
+        #  conflicting member out cleanly.
+        status, out = self.item("batch", "add", "batch-1", FIRST, THIRD)
+        self.assertEqual(status, 1, out)
+        self.assertIn("conflicts outside the generated files: same.txt", out)
         self.assertEqual(git(batch, "status", "--porcelain"), "")
         self.assertNotIn("in_batch", item.load(THIRD))
 
@@ -2603,13 +2666,182 @@ class Batch(Clone):
         git(self.clone, "commit", "-q", "-m", "sweep")
         git(self.clone, "checkout", "-q", "main")
         batch = self.formed()
+        #  Naming an item's branch refuses the call before merging any member.
         status, out = self.item("batch", "add", "batch-1", "sweep",
                                 item.load(THIRD)["branch"])
         self.assertEqual(status, 1, out)
+        self.assertIn("is an item's branch: name the item", out)
+        self.assertFalse((batch / "sweep.txt").exists())
+        status, out = self.item("batch", "add", "batch-1", "sweep")
+        self.assertEqual(status, 0, out)
         self.assertIn("  branch sweep %s" % git(self.clone, "rev-parse",
                                                 "sweep")[:12], out)
-        self.assertIn("is an item's branch: name the item", out)
         self.assertTrue((batch / "sweep.txt").exists())
+
+    def test_route_measures_from_first_parent_past_member_cut_from_batch(self):
+        #  Member A changes compiler/first.ldn; member B is cut from the
+        #  batch's head after A joined and changes only docs/b.md.
+        #  batch route must route lowering-x86 to A, not B.
+        self.complete(FIRST, "compiler/first.ldn")
+        batch = self.formed()
+        status, out = self.item("batch", "add", "batch-1", FIRST)
+        self.assertEqual(status, 0, out)
+        git(self.clone, "checkout", "-q", "-b", "sweep", "batch-1")
+        (self.clone / "docs").mkdir(exist_ok=True)
+        (self.clone / "docs/b.md").write_text("sweep\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "sweep\n\n" + item.EXPLANATORY)
+        git(self.clone, "checkout", "-q", "main")
+        status, out = self.item("batch", "add", "batch-1", "sweep")
+        self.assertEqual(status, 0, out)
+        routed = item.route(item.load("batch-1"), ["lowering-x86"])
+        self.assertEqual(routed, [
+            ("lowering-x86", "lowering", FIRST, "compiler/first.ldn")])
+
+    def test_batch_add_ignores_batch_rig_changes_on_member_that_merged_batch(self):
+        #  Batch holds a rig file; member merges the batch and changes only
+        #  a non-rig file; batch add accepts it.
+        batch = self.formed()
+        (batch / "environments/boards").mkdir(parents=True, exist_ok=True)
+        (batch / "environments/boards/rig.json").write_text("{}\n")
+        git(batch, "add", "-A")
+        git(batch, "commit", "-q", "-m", "rig on batch")
+        git(self.clone, "checkout", "-q", "-b", "records-fix", "batch-1")
+        (self.clone / "records.txt").write_text("renewed\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "renew records")
+        git(self.clone, "checkout", "-q", "main")
+        status, out = self.item("batch", "add", "batch-1", "records-fix")
+        self.assertEqual(status, 0, out)
+        self.assertTrue((batch / "records.txt").exists())
+
+    def test_batch_form_base_and_non_window_target_refusal(self):
+        #  --target refuses a non-window branch and names --base;
+        #  --base starts from that commit while landing on main.
+        git(self.clone, "checkout", "-q", "-b", "other-base", "main")
+        (self.clone / "other.txt").write_text("base\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "other base")
+        base_sha = git(self.clone, "rev-parse", "HEAD")
+        git(self.clone, "checkout", "-q", "main")
+        status, out = self.item("batch", "form", "batch-bad",
+                                "--target", "other-base")
+        self.assertEqual(status, 2, out)
+        self.assertIn("--base other-base", out)
+        status, out = self.item("batch", "form", "batch-based",
+                                "--base", base_sha)
+        self.assertEqual(status, 0, out)
+        state = item.load("batch-based")
+        self.assertEqual(state["target"], "main")
+        self.assertEqual(state["base"], base_sha)
+
+    def test_batch_form_notes_waiting_maintainer_candidate(self):
+        waiting = item.load(SECOND)
+        waiting["maintainer"] = True
+        waiting["phase"] = "gate-passed"
+        item.save(waiting)
+        status, out = self.item("batch", "form", "batch-warn")
+        self.assertEqual(status, 0, out)
+        self.assertIn("%s waits for the maintainer's promotion on main" % SECOND,
+                      out)
+        self.assertIn("spend its passed gate", out)
+
+    def test_batch_route_refuses_non_gate_workflow_run(self):
+        self.complete(FIRST, "compiler/first.ldn")
+        self.formed()
+        self.assertEqual(self.item("batch", "add", "batch-1", FIRST)[0], 0)
+        watch = item.gate_module("gate_watch")
+        fake_view = {"run": 99, "status": "completed", "conclusion": "failure",
+                     "workflow": ".github/workflows/links.yml", "checks": [],
+                     "attempt": 1}
+        with mock.patch.object(watch.Direct, "view", lambda self, run: fake_view):
+            status, out = self.item("batch", "route", "batch-1", "--run", "99")
+        self.assertEqual(status, 2, out)
+        self.assertIn("not the gate workflow", out)
+        self.assertIn("gh run view 99 --log-failed", out)
+
+    def test_batch_add_explanatory_merge_and_sync_moved_head(self):
+        #  An explanatory member (changing only explanatory paths) gets
+        #  Gate: explanatory on merge commit; re-adding a member whose branch
+        #  moved forward syncs both state files.
+        batch = self.formed()
+        wt = Path(item.load(FIRST)["worktree"])
+        self.complete(FIRST, "roadmap/note.md")
+        #  Make the completing commit explanatory.
+        git(wt, "commit", "--amend", "-q", "-m",
+            "Complete FIRST\n\n" + item.EXPLANATORY)
+        status, out = self.item("batch", "add", "batch-1", FIRST)
+        self.assertEqual(status, 0, out)
+        merge_msg = git(batch, "log", "-1", "--format=%B")
+        self.assertIn(item.EXPLANATORY, merge_msg)
+        #  Now advance FIRST's branch and re-add to sync both state files.
+        (wt / "roadmap/note2.md").write_text("more\n")
+        git(wt, "add", "-A")
+        git(wt, "commit", "-q", "-m", "Follow-up\n\n" + item.EXPLANATORY)
+        new_head = git(wt, "rev-parse", "HEAD")
+        status, out = self.item("batch", "add", "batch-1", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertEqual(item.load("batch-1")["batch"]["members"][0]["head"],
+                         new_head)
+        self.assertEqual(item.load(FIRST)["in_batch"]["head"], new_head)
+
+    def test_start_refuses_finished_name_and_finish_handles_existing_done_dir(self):
+        #  start refuses a name in done/, and finish avoids OSError 39
+        #  if done/<item> already exists.
+        status, out = self.item("start", "repeat-work", "--work", "first run",
+                                "--no-fetch")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("finish", "repeat-work", "--unpromoted")
+        self.assertEqual(status, 0, out)
+        status, out = self.item("start", "repeat-work", "--work", "second run",
+                                "--no-fetch")
+        self.assertEqual(status, 2, out)
+        self.assertIn("was already finished", out)
+        #  Simulate pre-existing done/<item> for an already-running item.
+        done_existing = item.state_root() / item.DONE_DIRECTORY / THIRD
+        done_existing.mkdir(parents=True, exist_ok=True)
+        (done_existing / "old.txt").write_text("old\n")
+        status, out = self.item("finish", THIRD, "--unpromoted")
+        self.assertEqual(status, 0, out)
+        self.assertTrue((done_existing / "old.txt").exists())
+
+    def test_finish_removes_landed_fix_branches_and_accepts_descendant_main_gate(self):
+        #  finish cleans extra fix branches and accepts a passed main
+        #  gate on a descendant commit of promoted.
+        wt = Path(item.load(FIRST)["worktree"])
+        head = self.complete(FIRST, "compiler/first.ldn")
+        fix_br = item.load(FIRST)["branch"] + "-batch-1-fix"
+        git(wt, "branch", fix_br, head)
+        #  Land head on origin/main, then add a descendant commit on origin/main.
+        git(self.clone, "merge", "-q", "--no-edit", head)
+        git(self.clone, "push", "-q", "origin", "main")
+        (self.clone / "later.txt").write_text("later\n")
+        git(self.clone, "add", "-A")
+        git(self.clone, "commit", "-q", "-m", "later on main")
+        later = git(self.clone, "rev-parse", "HEAD")
+        git(self.clone, "push", "-q", "origin", "main")
+        state = item.load(FIRST)
+        state["promoted"] = head
+        state["phase"] = "promoted"
+        item.save(state)
+        saved_runs = item.runs_of
+        item.runs_of = lambda commit: (
+            [{"databaseId": 500, "event": "push", "headBranch": "main",
+              "status": "completed", "conclusion": "success",
+              "displayTitle": "gate", "attempt": 1}]
+            if commit == later else [])
+        self.addCleanup(setattr, item, "runs_of", saved_runs)
+        status, out = self.item("finish", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertIn("removed fix branches: " + fix_br, out)
+        self.assertEqual(git(self.clone, "branch", "--list", fix_br), "")
+
+    def test_resume_next_step_says_batch_for_started_item(self):
+        #  A newly started item (whose only commit is explanatory
+        #  Start ITEM) tells the agent to report for a batch, not push alone.
+        step = item.next_step(item.load(FIRST))
+        self.assertIn("does not push or gate alone", step)
+        self.assertIn("batch add BATCH", step)
 
 
 class Lone(Promote):

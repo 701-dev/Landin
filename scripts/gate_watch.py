@@ -190,7 +190,7 @@ CHECKS_PAGE = 100
 
 RUN_FIELDS = """databaseId runAttempt event url displayTitle createdAt
 file { path }
-checkSuite { status conclusion branch { name }
+checkSuite { status conclusion branch { name } commit { oid }
   checkRuns(first: %d%%s, filterBy: {checkType: ALL}) {
     totalCount pageInfo { hasNextPage endCursor }
     nodes { id databaseId name status conclusion startedAt completedAt } } }
@@ -269,6 +269,8 @@ def ask(repo, runs=(), commits=()):
                       "conclusion": lower(suite["conclusion"]),
                       "url": found["url"], "attempt": found["runAttempt"],
                       "event": found["event"],
+                      "workflow": (found.get("file") or {}).get("path") or "",
+                      "headSha": (suite.get("commit") or {}).get("oid") or "",
                       "headBranch": (suite.get("branch") or {}).get("name")
                       or "",
                       "displayTitle": found.get("displayTitle") or "",
@@ -963,6 +965,8 @@ def watch(run, interval, every=False, verdict=False, source=None, view=None,
                      and job["status"] == "completed"]
         if verdict and aggregate and not ended:
             failed = [job for job in jobs if job["conclusion"] in FAILED]
+            cancelled = [job for job in jobs
+                         if job["conclusion"] == "cancelled"]
             going = [job["name"] for job in jobs
                      if job["status"] != "completed"]
             conclusion = aggregate[0]["conclusion"]
@@ -972,13 +976,23 @@ def watch(run, interval, every=False, verdict=False, source=None, view=None,
                 step = failed_step(job)
                 print("  failed: %s%s" % (job["name"], " at %s" % step
                                           if step else ""))
+            if conclusion != "cancelled":
+                for job in cancelled:
+                    print("  cancelled (stopped, e.g. timeout-minutes): %s"
+                          % job["name"])
             if going:
                 print("still running, outside the verdict: %s"
                       % ", ".join(going))
             return 0 if conclusion == "success" else 1
         if ended:
             #  The verdict: this listing's failures and nothing remembered.
+            #  A job cancelled while the run itself was not cancelled by a
+            #  newer push was stopped on its own (typically timeout-minutes)
+            #  and counts as a failed job in the closing summary.
             failed = [job["name"] for job in jobs if job["conclusion"] in FAILED]
+            stopped = ([job["name"] for job in jobs
+                        if job["conclusion"] == "cancelled"]
+                       if view["conclusion"] != "cancelled" else [])
             earlier = sorted({job["name"] for job in replaced
                               if job["conclusion"] in FAILED}
                              - set(failed))
@@ -987,14 +1001,18 @@ def watch(run, interval, every=False, verdict=False, source=None, view=None,
             if earlier:
                 print("failed in an earlier attempt and since replaced, "
                       "not part of the verdict: %s" % ", ".join(earlier))
-            if failed:
-                print("failed jobs: %s" % ", ".join(failed))
+            if failed or stopped:
+                listed = failed + ["%s (cancelled)" % name for name in stopped]
+                print("failed jobs: %s" % ", ".join(listed))
                 for job in jobs:
                     if job["conclusion"] in FAILED:
                         step = failed_step(job)
                         print("  %s: %s" % (job["name"], "at %s" % step
                                             if step else "no failed step"
                                             " listed"))
+                    elif job["name"] in stopped:
+                        print("  %s: cancelled (stopped, e.g. timeout-minutes,"
+                              " not a newer push)" % job["name"])
                 kind = failure_kind(jobs, verdict_problems(jobs))
                 if kind == "verdict":
                     print("timing jobs failed, and the aggregate's verdict"

@@ -36,15 +36,19 @@ gate, or from a host you run yourself; the
 [gate reference](#the-mechanical-gate) says where each lane runs.
 
 On a Mac, run `./scripts/dev-test.sh --host --target=linux-x86-64` with the
-affected exact cases or suites, and expect every selected case to pass. The
-host selector takes a suite or a case, not a fixture. The unfiltered
-harness emits and runs Linux workloads and fails without their toolchain,
-so a Mac runs no Linux containers, no Linux workload emission and no
-repeated complete suites. With the default `darwin-arm64` build tag:
+affected exact cases or suites for host compiler checks, and expect every
+selected case to pass. The `--host` selector takes a suite or a case, never
+a `--fixture`; to run native Darwin fixtures on a Mac, run plain
+`./scripts/dev-test.sh --fixture=...` without `--host` or
+`--target=linux-x86-64`. The unfiltered harness emits and runs Linux
+workloads and fails without their toolchain, so a Mac runs no Linux
+containers, no Linux workload emission and no repeated complete suites. With
+the default `darwin-arm64` build tag:
 
 ```sh
 ./scripts/dev-build.sh
 LANDIN_TEST_JOBS=1 ./scripts/dev-test.sh --host --target=linux-x86-64 --suite=checking
+./scripts/dev-test.sh --fixture=runtime/math-fma-edges-f64
 ```
 
 A Darwin change receives focused checks on a Mac before it is pushed, and,
@@ -1737,9 +1741,10 @@ The complete gate belongs to a batch, a phase gate or the day, not to an
 item. An item is checked locally with the exact selectors for what it
 touches and committed complete on its branch, its closing commit
 included, and does not push or gate alone: `item.py push` and `promote`
-refuse it. `item.py batch form NAME --integrator WHO [--target BRANCH]`
+refuse it. `item.py batch form NAME --integrator WHO [--target BRANCH] [--base COMMIT]`
 makes a batch, with its own worktree and branch from its target, `main`
-or a phase's window branch; the session that runs the roadmap forms it
+or a phase's window branch (or from `--base COMMIT` while still landing on
+its target); the session that runs the roadmap forms it
 and names its integrator, whom `ROADMAP.md`'s Mechanics give the
 authority. `item.py batch add NAME MEMBER ...` merges each member's local
 branch after the target, in order, with no member gated first: an item
@@ -1751,7 +1756,10 @@ member's source: its agent merges the batch's branch into its own,
 resolves and checks it there, and `batch add` takes it again. `item.py batch list` names each batch and its members.
 Before the first push the integrator runs `firmware_limits.py`
 and `dev-test.sh --base=origin/main --run`, then `--uncovered`, on the
-merged tree, and runs what it can of the lanes it names. A
+merged tree, and runs what it can of the lanes it names. A member citing a
+question another member of the same batch adds writes a plain-text
+reference on its own branch, and the integrator replaces it with the `Q-N`
+number once both are merged. A
 member leaves its branch alone while the batch is open; it does not push,
 merge, wait for the token or promote.
 
@@ -1792,6 +1800,13 @@ generated file names one only when no other path does. Its agent fixes
 it in its own worktree on the branch `batch route` names, cut from the
 batch's head: not the member's branch, which `promote` holds to its
 merged head, nor the batch's worktree, which the integrator builds in.
+Before handing back or pushing a routed or late fix, run
+`./scripts/dev-test.sh --base=origin/main --run` (or the batch's base
+selectors) so a host-specific fix cannot leave `compiler/tests/lowering.ir`
+or other generated or recorded files stale. A new fixture can shift the
+server or compiler fuzz's deterministic seeds onto a defect `main` already
+holds; a fuzz failure that reproduces on the base is `main`'s defect rather
+than a member's.
 The integrator fast-forwards the batch to the fix and pushes it again.
 A member that cannot be fixed so is dropped,
 `item.py batch drop BATCH MEMBER`, which rebuilds the branch from the tree
@@ -1801,7 +1816,8 @@ and it joins a later batch.
 
 A change to the toolchain (`environments/pins.sh`, `flake.nix`,
 `flake.lock`), to CI (`.github/`) or to the rig (`environments/boards/`
-and the board harness, `compiler/tests/board/`) still gates alone, as a
+other than re-recorded `record.json` or `ram-record.json` baselines, and
+the board harness, `compiler/tests/board/`) still gates alone, as a
 batch of one: `batch add` refuses it beside other members, and such an
 item may push and promote on its own gate, as may a change every commit of
 which says `Gate: explanatory`. A batch's gate is the complete gate,

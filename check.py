@@ -2613,8 +2613,17 @@ def register_ages(root):
     ages = {}
     for record, (_, row) in register_rows(root).items():
         start = kept.get(record) or added.get(record)
-        if REGISTER_KEPT.search(row) and record not in kept:
-            start = None
+        working_kept = REGISTER_KEPT.findall(row)
+        if working_kept:
+            if record not in kept:
+                start = None
+            else:
+                at_head = _git(root, "show", "%s:%s/%s.md"
+                               % (head or "HEAD", REGISTER_DIRECTORY, record))
+                head_kept = (REGISTER_KEPT.findall(at_head)
+                             if at_head is not None else [])
+                if working_kept != head_kept:
+                    start = None
         if start is None:
             ages[record] = 0
             continue
@@ -11411,8 +11420,10 @@ PROCESS_SECTION_BUDGETS = {
     #  Raised when the complete gate moved from the item to a batch, which
     #  the loop now says before its push; and again when dev-test.sh
     #  learned --base, the gate's selection locally; and again when the
-    #  edit loop learned firmware_limits.py, the image limits a change moves.
-    "The loop that runs now": 10000,
+    #  edit loop learned firmware_limits.py, the image limits a change moves;
+    #  and again when the Mac check wording distinguished plain `--fixture`
+    #  from `--host --target=linux-x86-64`.
+    "The loop that runs now": 10300,
     #  Both raised when item.py learned breaking windows, the mirror's
     #  refusal and register_next.py's --delete and --decision, which an
     #  item's agent meets in these steps and nowhere else; and again when
@@ -11478,8 +11489,10 @@ PROCESS_SECTION_BUDGETS = {
     #  declaration on a file the key holds was said to keep nothing.
     #  And when the decision register's prose joined the explanatory
     #  files (D5980), and when a boards dispatch took the hosts' manifests
-    #  of a run with its emission inputs (D6020).
-    "The mechanical gate": 76500,
+    #  of a run with its emission inputs (D6020); and again when "A batch"
+    #  added `--base`, routed-fix `--base` selector checks, sibling question
+    #  placeholders, fuzz-seed base defects and board-record baselines.
+    "The mechanical gate": 77300,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

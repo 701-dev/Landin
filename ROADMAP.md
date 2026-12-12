@@ -9753,8 +9753,8 @@ write their own temporary files. `run_logged.py` holds a pid to its start
 time and ends the group a command leaves (D5802), a heavy-job slot held
 past its holder stays its tree's (D5803), and the installer puts the
 earlier install back when interrupted between its two moves. It takes
-SR-2534's part on `item.py run`'s printed wait, which now outlasts the
-run's limit, and narrows SR-2336's activation to what that row is about.
+`SR-2534`'s part on `item.py run`'s printed wait, which now outlasts the
+run's limit, and narrows `SR-2336`'s activation to what that row is about.
 
 ### R22.86 — Six small defects of the test lanes' and measurement scripts
 
@@ -9831,7 +9831,7 @@ with `rv64-qemu` passing `runtime/system-preferred-locale` (644 of 735).
 
 ### R22.87 — Process, batching and records scripts
 
-Status: planned
+Status: complete
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b to bring the register
@@ -9868,6 +9868,33 @@ other item. Size M.
 Exit evidence: script tests for each of the three rows (failing at the
 base where reproducible without host load), and `python3 check.py` clean
 on the `docs/process.md` updates.
+
+Done: Fixed `scripts/item.py`, `scripts/gate_watch.py`, `scripts/records.py`,
+`check.py`, `compiler/tests/records/README.md` and `docs/process.md`; deleted
+`SR-3775`, narrowed `SR-2336` and `SR-2534` to their remaining unfixed parts
+(`status: open`), and updated `SR-3240` for its settled `docs/process.md`
+wording fix. `batch add` and `batch route`
+now measure a member from its merge base with the batch / merge first parent,
+pre-validate all operands before merging, allow re-recorded board records
+(`environments/boards/*/record.json`, `ram-record.json`) in batches, handle
+conflicted `check.py` during merges, mark explanatory-only member merges
+`Gate: explanatory`, sync fast-forwarded member heads across both state
+files, and refuse non-gate workflow runs in `batch route` with a pointer to
+their log. `batch form` adds `--base`, refuses non-window `--target` values
+and notes waiting `Promotion: maintainer` candidates; `gate_watch.py` lists
+jobs cancelled without the whole run being cancelled in its closing
+`failed jobs:` summary; `start` refuses names already in `done/`; `finish`
+avoids `OSError 39` via dated `done/` paths, cleans landed extra fix branches
+and worktrees, accepts a passed main gate on a descendant commit, and names
+plain-branch cleanup; `gate` and `record` refresh runs on the pushed ancestor
+with a local `Done:` commit and verify `--boards` run commits are ancestors
+of HEAD; `resume` directs a started non-alone item to a batch. `records.py`
+adds `update --from` (with optional `--stamp`, `--archive-earlier` and bound
+refusal) and `stamp --build` (warning if `refine`'s revision differs from
+`--commit`); `check.py` counts uncommitted working-tree `Kept:` edits and
+raises two `docs/process.md` section budgets for the Mac `--fixture` and
+routed-fix `--base` wording updates. Gate and boards runs pending batch
+integration.
 
 ### R22.88 — Gate lane inputs, toolchain cache and boards dispatch reuse
 

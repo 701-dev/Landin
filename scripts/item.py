@@ -631,6 +631,11 @@ def start(arguments):
     if (item_directory(item, cwd) / "state.json").exists():
         raise Refused("%s is already running from this clone: `item.py resume"
                       " %s` says where" % (item, item))
+    finished_dir = state_root(cwd) / DONE_DIRECTORY / item
+    if finished_dir.exists():
+        raise Refused("%s was already finished (state in %s): pick a new name"
+                      " (for example %s-2) rather than reusing a completed"
+                      " name" % (item, finished_dir, item))
     if arguments.work is not None and (
             WORK_NAME.fullmatch(item) is None or ITEM_NAME.fullmatch(item)):
         raise Refused("%r is no name for work that is no item: lower-case"
@@ -1240,10 +1245,18 @@ def gate(arguments):
         pushed = git("rev-parse", "origin/" + state["branch"], cwd=worktree,
                      check=False)
         if pushed != commit:
-            raise Refused("HEAD %s is not the pushed head of %s (%s): push"
-                          " it, `git push -u origin %s`" % (
-                              commit[:12], state["branch"],
-                              (pushed or "absent")[:12], state["branch"]))
+            if pushed and git("merge-base", "--is-ancestor", pushed, commit,
+                              cwd=worktree, check=False) is not None:
+                print("note: HEAD %s is ahead of pushed origin/%s (%s);"
+                      " showing runs for the pushed head %s"
+                      % (commit[:12], state["branch"], pushed[:12],
+                         pushed[:12]))
+                commit = pushed
+            else:
+                raise Refused("HEAD %s is not the pushed head of %s (%s): push"
+                              " it, `git push -u origin %s`" % (
+                                  commit[:12], state["branch"],
+                                  (pushed or "absent")[:12], state["branch"]))
         if state["phase"] == "started":
             state["phase"] = "pushed"
     record_gates(state, commit)
@@ -1278,6 +1291,10 @@ def gate(arguments):
         print("%s's own push gate on %s has not started yet: the runs above"
               " are the candidate branch's, not %s's" % (
                   target, commit[:12], target))
+        if arguments.watch:
+            print("detaching a watch that waits for %s's push gate on %s to"
+                  " start and follows it to its verdict" % (target,
+                                                            commit[:12]))
     if arguments.watch:
         return watch_gate(arguments, state, commit, shown)
     return 0
@@ -2330,10 +2347,13 @@ def merge_main(arguments):
 # ---------------------------------------------------------------- batches
 
 #  What still gates alone, as a batch of one: the toolchain, CI
-#  and the rig, the board harness with it.  Everything else an item
-#  changes reaches main in a batch.
+#  and the rig, the board harness with it.  A board's re-recorded hardware
+#  record (`environments/boards/*/record.json` or `ram-record.json`) joins a
+#  batch with others, whose boards dispatch holds the merged tree to it;
+#  everything else under `environments/boards/` still gates alone.
 ALONE_FILES = ("environments/pins.sh", "flake.nix", "flake.lock")
 ALONE_TREES = (".github/", "environments/boards/", "compiler/tests/board/")
+BOARD_RECORD = re.compile(r"^environments/boards/[^/]+/(?:ram-)?record\.json$")
 #  The lane table: each lane's jobs and the paths whose change reaches it.
 LANES = ".github/gate-lanes.json"
 
@@ -2341,7 +2361,8 @@ LANES = ".github/gate-lanes.json"
 def alone_paths(paths):
     """The paths of PATHS a change to which gates alone."""
     return [path for path in paths
-            if path in ALONE_FILES or path.startswith(ALONE_TREES)]
+            if not BOARD_RECORD.fullmatch(path)
+            and (path in ALONE_FILES or path.startswith(ALONE_TREES))]
 
 
 def change_of(worktree, base, head):
@@ -2350,6 +2371,48 @@ def change_of(worktree, base, head):
     if not since:
         return []
     return (git("diff", "--name-only", since, head, cwd=worktree,
+                check=False) or "").splitlines()
+
+
+def member_base(worktree, landing, batch_head, head):
+    """The commit from which to measure HEAD's own changes as a batch member:
+    its merge base with BATCH_HEAD when that holds its merge base with
+    LANDING, so a branch cut from or having merged the batch brings only its
+    own commits and none of an earlier member's or the batch's own commits."""
+    mb_landing = git("merge-base", landing, head, cwd=worktree, check=False)
+    mb_batch = git("merge-base", batch_head, head, cwd=worktree, check=False)
+    if mb_batch and (not mb_landing or git(
+            "merge-base", "--is-ancestor", mb_landing, mb_batch,
+            cwd=worktree, check=False) is not None):
+        return mb_batch
+    return mb_landing
+
+
+def member_change_paths(worktree, landing, batch_head, head):
+    """The paths HEAD changes on its own, excluding both LANDING and what
+    BATCH_HEAD already holds."""
+    mb_landing = git("merge-base", landing, head, cwd=worktree, check=False)
+    mb_batch = git("merge-base", batch_head, head, cwd=worktree, check=False)
+    if mb_batch and mb_landing and mb_batch != mb_landing:
+        if git("merge-base", "--is-ancestor", mb_landing, mb_batch,
+               cwd=worktree, check=False) is not None:
+            return (git("diff", "--name-only", mb_batch, head, cwd=worktree,
+                        check=False) or "").splitlines()
+        if git("merge-base", "--is-ancestor", mb_batch, mb_landing,
+               cwd=worktree, check=False) is not None:
+            return (git("diff", "--name-only", mb_landing, head, cwd=worktree,
+                        check=False) or "").splitlines()
+        #  HEAD merged both a newer LANDING and the batch: only paths that
+        #  changed relative to both are HEAD's own.
+        from_batch = set((git("diff", "--name-only", mb_batch, head,
+                              cwd=worktree, check=False) or "").splitlines())
+        from_landing = (git("diff", "--name-only", mb_landing, head,
+                            cwd=worktree, check=False) or "").splitlines()
+        return [path for path in from_landing if path in from_batch]
+    base = mb_batch or mb_landing
+    if not base:
+        return []
+    return (git("diff", "--name-only", base, head, cwd=worktree,
                 check=False) or "").splitlines()
 
 
@@ -2430,11 +2493,35 @@ def generated_files(worktree):
     return set(result.stdout.split()) if result.returncode == 0 else set()
 
 
+def generated_files_at(worktree, rev):
+    """The files check.py at REV regenerates, used when check.py itself is
+    conflicted in the working tree."""
+    source = git("show", "%s:check.py" % rev, cwd=worktree, check=False)
+    if not source:
+        return set()
+    probe = ("import sys\n"
+             "ns = {'__name__': 'check_probe', '__file__': 'check.py'}\n"
+             "exec(sys.stdin.read(), ns)\n"
+             "for _, files in ns.get('GENERATED', ()):\n"
+             "    for one in files:\n"
+             "        print(one)\n")
+    result = subprocess.run([sys.executable, "-B", "-c", probe],
+                            input=source, cwd=worktree, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return set(result.stdout.split()) if result.returncode == 0 else set()
+
+
 def merge_member(batch, name, branch, head, worktree, member=None):
     """Merge NAME's HEAD, of BRANCH, into the batch's worktree as one
     commit; None, or why it was not merged, the worktree then as before.
     MEMBER is NAME's state when it is an item."""
     before = git("rev-parse", "HEAD", cwd=worktree)
+    gate_inputs = gate_module("gate_inputs")
+    log = git("log", "--format=%B%x00", "%s..%s" % (before, head),
+              cwd=worktree, check=False) or ""
+    bodies = [body for body in log.split("\0") if body.strip()]
+    all_explanatory = bool(bodies) and all(
+        gate_inputs.DECLARATION.search(body) for body in bodies)
     merged = subprocess.run(["git", "merge", "--no-ff", "--no-commit", head],
                             cwd=worktree, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
@@ -2442,14 +2529,18 @@ def merge_member(batch, name, branch, head, worktree, member=None):
         conflicted = set((git("diff", "--name-only", "--diff-filter=U",
                               cwd=worktree, check=False) or "").split())
         generated = generated_files(worktree)
+        if not generated and "check.py" in conflicted:
+            generated = generated_files_at(worktree, before)
         if not conflicted or not conflicted <= generated:
             subprocess.run(["git", "merge", "--abort"], cwd=worktree)
-            return ("conflicts outside the generated files: %s; the"
+            note = (" (check.py itself is conflicted)" if "check.py"
+                    in conflicted and not generated else "")
+            return ("conflicts outside the generated files: %s%s; the"
                     " integrator resolves no member's source, so %s joins a"
                     " later batch, or this one once its agent has merged the"
                     " batch's branch into its own"
                     % (", ".join(sorted(conflicted - generated))
-                       or "the files git names", name))
+                       or "the files git names", note, name))
         git("checkout", "--ours", "--", *sorted(conflicted), cwd=worktree)
         regenerated = subprocess.run([sys.executable, "check.py",
                                       GENERATE_ALL], cwd=worktree, text=True,
@@ -2462,9 +2553,18 @@ def merge_member(batch, name, branch, head, worktree, member=None):
                         GENERATE_ALL, (regenerated.stdout.strip().splitlines()
                                        or ["no output"])[-1]))
         git("add", "-A", cwd=worktree)
-    git("commit", "-q", "-m", "Merge %s into %s: %s joins the batch\n\n"
-        "%s's head %s, checked locally for what it touches." % (
-            branch, batch["branch"], name, name, head[:12]), cwd=worktree)
+    tree = git("write-tree", cwd=worktree)
+    declare = all_explanatory and (
+        gate_inputs.key(tree, cwd=worktree) ==
+        gate_inputs.key(before, cwd=worktree))
+    message = ("Merge %s into %s: %s joins the batch\n\n"
+               "%s's head %s, checked locally for what it touches." % (
+                   branch, batch["branch"], name, name, head[:12]))
+    if declare:
+        message += ("\n\nEvery commit it brings says it is explanatory, and"
+                    " the merged tree has the batch's gate key.\n\n"
+                    + EXPLANATORY)
+    git("commit", "-q", "-m", message, cwd=worktree)
     merge = git("rev-parse", "HEAD", cwd=worktree)
     clashes = reserved_clashes(member, merge) if member else []
     if clashes:
@@ -2585,24 +2685,65 @@ def after_problem(state, worktree=None):
             % (after["name"], after["head"][:12], target, state["item"]))
 
 
+def waiting_maintainer_candidates(target, exclude=None, cwd=None):
+    """Running items or batches targeting TARGET that have `Promotion:
+    maintainer` and a passed gate waiting for the maintainer's promotion,
+    whose pass another batch's landing on TARGET would spend."""
+    found = []
+    for other in running_states(cwd):
+        if other["item"] == exclude or target_of(other) != target:
+            continue
+        if other["phase"] not in ("gate-passed", "boards-passed"):
+            continue
+        if other.get("maintainer") or (
+                is_batch(other) and any(
+                    alive(m["name"], cwd) and load(m["name"], cwd).get(
+                        "maintainer")
+                    for m in other["batch"]["members"]
+                    if m["kind"] == "item")):
+            found.append(other["item"])
+    return found
+
+
 def batch_form(arguments):
     name = arguments.name
     if WORK_NAME.fullmatch(name) is None or ITEM_NAME.fullmatch(name):
         raise Refused("%r is no name for a batch: lower-case letters, digits"
                       " and hyphens, as batch-2" % name)
+    if getattr(arguments, "base", None) and arguments.after:
+        raise Refused("--base and --after both name the starting commit:"
+                      " give one or the other")
     cwd = REPOSITORY[0]
     git("fetch", "-q", "origin", cwd=cwd)
     target = arguments.target or MAIN
+    if target != MAIN:
+        windows = roadmap_windows(roadmap_at(landing_base(MAIN, cwd), cwd))
+        if target not in windows.values() and not INTEGRATION.fullmatch(target):
+            raise Refused(
+                "%s is not %s or a phase's breaking window branch: --target"
+                " is only for the branch the batch lands on. To base a batch"
+                " that lands on %s on %s, pass `--base %s` (or `--after"
+                " BATCH` for a running batch)" % (
+                    target, MAIN, MAIN, target, target))
     landing = landing_base(target, cwd)
     if git("rev-parse", "-q", "--verify", landing, cwd=cwd,
            check=False) is None:
         raise Refused("there is no branch %s on GitHub to land on" % landing)
     after = after_head(arguments.after, target, cwd) if arguments.after \
         else None
+    if getattr(arguments, "base", None):
+        explicit_base = git("rev-parse", "-q", "--verify",
+                            arguments.base + "^{commit}", cwd=cwd,
+                            check=False)
+        if not explicit_base:
+            raise Refused("%s names no commit in this clone" % arguments.base)
+    else:
+        explicit_base = None
     form = argparse.Namespace(
         item=name, work="a batch: one gate and boards for its members",
-        no_fetch=True, adopt=None, base=after["head"] if after else git(
-            "rev-parse", landing, cwd=cwd),
+        no_fetch=True, adopt=None,
+        base=after["head"] if after else (
+            explicit_base or git("rev-parse", landing, cwd=cwd)),
         branch=None, worktree=arguments.worktree, force=False,
         no_commit=True, no_reserve=True)
     start(form)
@@ -2615,12 +2756,19 @@ def batch_form(arguments):
         state["batch"]["after"] = after
     save(state)
     journal(name, "formed a batch landing on %s, integrator %s%s" % (
-        target, arguments.integrator, ", after batch %s's %s" % (
-            after["name"], after["head"][:12]) if after else ""))
+        target, arguments.integrator,
+        ", after batch %s's %s" % (after["name"], after["head"][:12])
+        if after else (", from %s" % explicit_base[:12]
+                       if explicit_base else "")))
     if after:
         print("formed on batch %s's head %s: push and gate it now; its"
               " boards and its promotion wait until that head is on %s"
               % (after["name"], after["head"][:12], target))
+    waiting = waiting_maintainer_candidates(target, exclude=name, cwd=cwd)
+    if waiting:
+        print("note: %s waits for the maintainer's promotion on %s; landing"
+              " this batch first will spend its passed gate"
+              % (", ".join(waiting), target))
     print("batch %s lands on %s; its integrator is %s; add its members"
           " with `item.py batch add %s MEMBER ...`" % (
               name, target, arguments.integrator, name))
@@ -2642,6 +2790,60 @@ def batch_add(arguments):
     entry = batch["batch"]
     members = entry["members"]
     landing = landing_base(target_of(batch), worktree)
+    #  Pre-validate every operand before merging any, so a typo or a branch
+    #  name given in place of an item name does not merge later operands out
+    #  of order.
+    batch_head = git("rev-parse", "HEAD", cwd=worktree)
+    existing_by_name = {one["name"]: one for one in members}
+    planned = []
+    refused = {}
+    seen_operands = set()
+    for wanted in arguments.members:
+        if wanted in seen_operands:
+            refused[wanted] = "named more than once"
+            continue
+        seen_operands.add(wanted)
+        existing = existing_by_name.get(wanted)
+        kind, branch, head, problems = member_head(batch, wanted, worktree)
+        if existing is not None:
+            if head == existing["head"]:
+                refused[wanted] = (
+                    "already a member at %s (for a routed fix, use branch %s"
+                    " cut from %s)" % (head[:12], fix_branch(batch, wanted),
+                                       batch["branch"]))
+                continue
+            if head and git("merge-base", "--is-ancestor", existing["head"],
+                            head, cwd=worktree, check=False) is None:
+                problems.append(
+                    "already a member at %s, which is not an ancestor of %s:"
+                    " `item.py batch drop %s %s`, then add it again"
+                    % (existing["head"][:12], head[:12], name, wanted))
+        alone = []
+        if head:
+            #  Measure from the batch's head when that holds the member's
+            #  merge base with the target, so a member that merged the batch
+            #  brings no earlier member's or rig change it did not make.
+            alone = alone_paths(member_change_paths(worktree, landing,
+                                                    batch_head, head))
+            other_count = len(members) - (1 if existing is not None else 0)
+            if alone and (other_count or len(arguments.members) > 1):
+                problems.append(
+                    "it changes %s, which gates alone, as a batch of one:"
+                    " form a batch of its own for it" % ", ".join(alone[:4]))
+            if any(one.get("alone") and one["name"] != wanted
+                   for one in members):
+                problems.append("the batch holds %s, which gates alone" % (
+                    ", ".join(one["name"] for one in members
+                              if one.get("alone") and one["name"] != wanted)))
+        if problems:
+            refused[wanted] = "; ".join(problems)
+            continue
+        planned.append((wanted, kind, branch, head, bool(alone), existing))
+    if refused:
+        for wanted, why_not in refused.items():
+            print("not added: %s: %s" % (wanted, why_not))
+        print(batch_text(batch))
+        return 1
     if not members and git("merge-base", "--is-ancestor", landing, "HEAD",
                            cwd=worktree, check=False) is None:
         merged = subprocess.run(["git", "merge", "--no-edit", landing],
@@ -2654,38 +2856,41 @@ def batch_add(arguments):
         journal(name, "merged %s before the members" % landing)
     if not members:
         entry["before"] = git("rev-parse", "HEAD", cwd=worktree)
-    refused = {}
-    for wanted in arguments.members:
-        if any(one["name"] == wanted for one in members):
-            refused[wanted] = "already a member"
-            continue
-        kind, branch, head, problems = member_head(batch, wanted, worktree)
-        if head:
-            #  Measured from the target, not from the batch's first base:
-            #  a member that merged the target since brings none of its
-            #  changes as its own.
-            alone = alone_paths(change_of(worktree, landing, head))
-            if alone and (members or len(arguments.members) > 1):
-                problems.append(
-                    "it changes %s, which gates alone, as a batch of one:"
-                    " form a batch of its own for it" % ", ".join(alone[:4]))
-            if any(one.get("alone") for one in members):
-                problems.append("the batch holds %s, which gates alone" % (
-                    ", ".join(one["name"] for one in members
-                              if one.get("alone"))))
-        if problems:
-            refused[wanted] = "; ".join(problems)
-            continue
+    for wanted, kind, branch, head, is_alone, existing in planned:
         member = load(wanted) if kind == "item" else None
+        before_merge = git("rev-parse", "HEAD", cwd=worktree)
+        if existing is not None and git(
+                "merge-base", "--is-ancestor", head, before_merge,
+                cwd=worktree, check=False) is not None:
+            #  The batch already holds HEAD (e.g. fast-forwarded onto the
+            #  batch): sync both state files without a redundant merge.
+            merge = before_merge
+            existing["head"] = head
+            existing["merge"] = merge
+            existing["alone"] = existing.get("alone", False) or is_alone
+            if member is not None:
+                member["in_batch"] = {
+                    "name": name, "head": head, "merge": merge,
+                    "joined": existing.get("joined") or stamp()}
+                save(member)
+            journal(name, "%s %s synced to %s" % (kind, wanted, head[:12]))
+            continue
+        base_for_member = member_base(worktree, landing, before_merge, head)
         why_not = merge_member(batch, wanted, branch, head, worktree, member)
         if why_not:
             refused[wanted] = why_not
             continue
         merge = git("rev-parse", "HEAD", cwd=worktree)
-        members.append({
-            "name": wanted, "kind": kind, "branch": branch, "head": head,
-            "base": git("merge-base", landing, head, cwd=worktree),
-            "merge": merge, "joined": stamp(), "alone": bool(alone)})
+        if existing is not None:
+            existing["head"] = head
+            existing["merge"] = merge
+            existing["alone"] = existing.get("alone", False) or is_alone
+        else:
+            members.append({
+                "name": wanted, "kind": kind, "branch": branch, "head": head,
+                "base": base_for_member or git("merge-base", landing, head,
+                                               cwd=worktree),
+                "merge": merge, "joined": stamp(), "alone": is_alone})
         if member is not None:
             member["in_batch"] = {"name": name, "head": head, "merge": merge,
                                   "joined": stamp()}
@@ -2835,7 +3040,23 @@ def route(batch, jobs):
         globs = history.expand(row["inputs"], table.get("sets", {}))
         reaching, by_generated = [], []
         for member in members:
-            paths = (git("diff", "--name-only", member["base"],
+            #  Measure from the merge's first parent when that holds the
+            #  member's recorded base, so a member cut from or having merged
+            #  the batch brings only its own commits and is not blamed for an
+            #  earlier member's failure.
+            diff_base = member["base"]
+            if member.get("merge"):
+                first_parent = git("rev-parse", "-q", "--verify",
+                                   member["merge"] + "^1", cwd=worktree,
+                                   check=False)
+                if first_parent:
+                    mb_first = git("merge-base", first_parent, member["head"],
+                                   cwd=worktree, check=False)
+                    if mb_first and (not diff_base or git(
+                            "merge-base", "--is-ancestor", diff_base,
+                            mb_first, cwd=worktree, check=False) is not None):
+                        diff_base = mb_first
+            paths = (git("diff", "--name-only", diff_base,
                          member["head"], cwd=worktree, check=False)
                      or "").splitlines()
             found = history.reaches(
@@ -2865,13 +3086,33 @@ def batch_route(arguments):
         raise Refused("%s is no batch" % arguments.name)
     jobs = list(arguments.members or [])
     if arguments.run:
-        listed, _ = gate_module("gate_watch").jobs_of(arguments.run)
+        watch = gate_module("gate_watch")
+        view = None
+        try:
+            view = watch.Direct().view(arguments.run)
+        except Exception:  # noqa: BLE001 -- mocked jobs_of in tests
+            view = None
+        if view is not None and view.get("workflow") and (
+                view["workflow"] != watch.WORKFLOW):
+            before = batch["batch"].get("before") or batch["base"]
+            raise Refused(
+                "run %s is workflow %s, not the gate workflow (%s): `batch"
+                " route` routes gate runs by %s only. Read the failed log"
+                " (`gh run view %s --log-failed`) and find which member"
+                " added the failing line (`git log -S TEXT %s..HEAD` or"
+                " `git blame FILE`)" % (
+                    arguments.run, view["workflow"], watch.WORKFLOW, LANES,
+                    arguments.run, before[:12]))
+        listed, _ = watch.jobs_of(arguments.run, view=view) if view is not None \
+            else watch.jobs_of(arguments.run)
         jobs += [job["name"] for job in listed
                  if job.get("conclusion") in ("failure", "timed_out",
                                               "cancelled")
                  and job["name"] != VERDICT_JOB]
     if not jobs:
-        print("no failed job to route")
+        print("no failed job to route%s" % (
+            " (if the run was re-run, pass the job names directly)"
+            if arguments.run else ""))
         return 0
     generated = generated_files(place(batch))
     for job, lane, name, path in route(batch, jobs):
@@ -2884,14 +3125,17 @@ def batch_route(arguments):
             if path in generated else ""))
         fix = fix_branch(batch, name)
         print("  fix it on a new branch %s cut from %s's head, in %s's own"
-              " worktree; the integrator fast-forwards %s to it" % (
-                  fix, batch["branch"], name, batch["branch"]))
+              " worktree, run `./scripts/dev-test.sh --base=origin/main"
+              " --run` before handing back; the integrator fast-forwards %s"
+              " to it" % (fix, batch["branch"], name, batch["branch"]))
         if alive(name):
             journal(name, "batch %s's job %s failed and is this member's:"
                     " fix it in this item's worktree on a new branch %s"
                     " cut from the batch's head (`git switch -c %s %s`),"
-                    " never on the member's branch, and tell the"
-                    " integrator its head; or `item.py batch drop %s %s`"
+                    " never on the member's branch, run `./scripts/"
+                    "dev-test.sh --base=origin/main --run` before handing"
+                    " back, and tell the integrator its head; or `item.py"
+                    " batch drop %s %s`"
                     % (batch["item"], job, fix, fix, batch["branch"],
                        batch["item"], name))
     return 0
@@ -2949,18 +3193,25 @@ def batch_landing_problems(state, commit, items, partial):
             joined = in_batch(load(name))
             if not joined or joined["name"] != state["item"] or \
                     joined["head"] != head:
-                problems.append("%s is no longer a member at %s: `item.py"
-                                " batch drop %s %s`" % (name, head[:12],
-                                                        state["item"], name))
+                problems.append("%s is no longer a member at %s (%s's"
+                                " state.json disagrees with batch %s's"
+                                " state.json): `item.py batch add %s %s`"
+                                " syncs a fast-forwarded head, or `item.py"
+                                " batch drop %s %s`" % (
+                                    name, head[:12], name, state["item"],
+                                    state["item"], name, state["item"], name))
         now = git("rev-parse", "-q", "--verify", "refs/heads/"
                   + member["branch"], cwd=worktree, check=False) or git(
             "rev-parse", "-q", "--verify", "origin/" + member["branch"],
             cwd=worktree, check=False)
         if now and now != head:
             problems.append("%s's branch moved past %s since it was merged:"
-                            " its work goes on the batch's branch; `item.py"
-                            " batch drop %s %s` otherwise" % (
-                                name, head[:12], state["item"], name))
+                            " routed fixes go on branch %s cut from %s; "
+                            "`item.py batch add %s %s` takes a moved head"
+                            " or `item.py batch drop %s %s` drops it" % (
+                                name, head[:12], fix_branch(state, name),
+                                state["branch"], state["item"], name,
+                                state["item"], name))
         if git("merge-base", "--is-ancestor", head, commit, cwd=worktree,
                check=False) is None:
             problems.append("%s's %s is not in %s" % (name, head[:12],
@@ -3249,6 +3500,33 @@ def record(arguments):
         raise Refused("the worktree has uncommitted changes: commit the Done"
                       " paragraphs first")
     head = git("rev-parse", "HEAD", cwd=worktree)
+    #  Refresh runs for the pushed ancestor (and any in-progress recorded
+    #  runs on ancestors) so a local Done commit ahead of origin/BRANCH
+    #  still sees the passed software and boards runs without needing a
+    #  separate `item.py gate` first.
+    pushed = git("rev-parse", "-q", "--verify", "origin/" + state["branch"],
+                 cwd=worktree, check=False)
+    refreshed = False
+    if pushed and git("merge-base", "--is-ancestor", pushed, head,
+                      cwd=worktree, check=False) is not None:
+        try:
+            record_gates(state, pushed)
+            refreshed = True
+        except Refused:
+            pass
+    for commit in sorted({entry["commit"] for entry in state.get("gates", [])
+                          if entry.get("status") != "completed"
+                          and entry["commit"] != pushed
+                          and git("merge-base", "--is-ancestor",
+                                  entry["commit"], head, cwd=worktree,
+                                  check=False) is not None}):
+        try:
+            record_gates(state, commit)
+            refreshed = True
+        except Refused:
+            pass
+    if refreshed:
+        save(state)
 
     def passed(kind, run):
         found = [entry for entry in state.get("gates", [])
@@ -3265,6 +3543,26 @@ def record(arguments):
                       % (head[:12], " is run %s" % arguments.gate
                          if arguments.gate else "", item))
     boards_entry = passed("boards", arguments.boards)
+    if arguments.boards and boards_entry is None:
+        #  If --boards names a passed run on an ancestor whose commit was
+        #  not yet queried, look up its view directly and verify its commit
+        #  is an ancestor of HEAD before accepting it.
+        try:
+            watch = gate_module("gate_watch")
+            view = watch.Direct().view(arguments.boards)
+        except Exception:  # noqa: BLE001 -- offline or unknown run
+            view = None
+        head_sha = view.get("headSha") if view is not None else ""
+        if view is not None and view.get("conclusion") == "success" and (
+                head_sha and git("merge-base", "--is-ancestor", head_sha, head,
+                                 cwd=worktree, check=False) is not None and
+                kind_of({"event": view.get("event"),
+                         "displayTitle": view.get("displayTitle"),
+                         "headBranch": view.get("headBranch")},
+                        target_of(state)) == "boards"):
+            boards_entry = {"run": arguments.boards, "kind": "boards",
+                            "commit": head_sha,
+                            "conclusion": "success"}
     if arguments.boards and boards_entry is None:
         raise Refused("boards run %s is no passed boards run of an ancestor"
                       " of %s" % (arguments.boards, head[:12]))
@@ -3656,8 +3954,75 @@ def run_output_directories(state):
     return found
 
 
+def descendant_main_pass(promoted, target, cwd=None):
+    """(commit, run_number) of a passed push gate on TARGET for a commit
+    that contains PROMOTED, when PROMOTED's own main gate did not pass, or
+    None."""
+    descendants = (git("rev-list", "--first-parent", "-n", "12",
+                       "%s..origin/%s" % (promoted, target), cwd=cwd,
+                       check=False) or "").splitlines()
+    for commit in descendants:
+        try:
+            runs = runs_of(commit)
+        except Refused:
+            return None
+        for entry in runs:
+            if kind_of(entry, target) != "main":
+                continue
+            if entry.get("conclusion") == "success":
+                return commit, entry["databaseId"]
+            if entry.get("status") != "completed":
+                verdict = verdict_of(entry["databaseId"])
+                if verdict == "success":
+                    return commit, entry["databaseId"]
+    return None
+
+
+def fix_branches_and_worktrees(branch, cwd=None):
+    """(branches, {branch: worktree_path}) for extra fix branches of BRANCH
+    matching `<branch>-*-fix*`."""
+    pattern = branch + "-*-fix*"
+    found = [line.strip() for line in (git(
+        "for-each-ref", "--format=%(refname:short)",
+        "refs/heads/" + pattern, cwd=cwd, check=False) or "").splitlines()
+        if line.strip()]
+    worktrees = {}
+    listing = git("worktree", "list", "--porcelain", cwd=cwd, check=False) or ""
+    current_wt = None
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            current_wt = Path(line[len("worktree "):].strip())
+        elif line.startswith("branch refs/heads/") and current_wt is not None:
+            wt_branch = line[len("branch refs/heads/"):].strip()
+            if wt_branch in found:
+                worktrees[wt_branch] = current_wt
+        elif not line.strip():
+            current_wt = None
+    return found, worktrees
+
+
+def unique_done_path(done, item):
+    """A free directory under DONE for ITEM: DONE/ITEM when unused, else a
+    dated name so `os.replace` never fails with OSError 39."""
+    target = done / item
+    if not target.exists():
+        return target
+    dated = "%s-%s" % (item, time.strftime("%Y%m%d-%H%M%S", time.gmtime()))
+    candidate = done / dated
+    counter = 2
+    while candidate.exists():
+        candidate = done / ("%s-%d" % (dated, counter))
+        counter += 1
+    return candidate
+
+
 def finish(arguments):
     item = arguments.item
+    if not alive(item):
+        raise Refused(
+            "%s is not a running item in this clone: for a plain worktree"
+            " or branch not started with `item.py start`, remove it with"
+            " `git worktree remove PATH && git branch -d BRANCH`" % item)
     state = load(item)
     worktree = Path(state["worktree"])
     target = target_of(state)
@@ -3690,6 +4055,7 @@ def finish(arguments):
                       " worktree" % worktree)
     REPOSITORY[0] = home
     os.chdir(home)
+    descendant_gate = None
     if state.get("promoted") and target != MAIN:
         #  The candidate's gate passed on the landed commit itself, as
         #  promotion asks; a sibling's push may cancel the window's run.
@@ -3705,11 +4071,13 @@ def finish(arguments):
                 if entry["commit"] == state["promoted"]
                 and entry["kind"] == "main"]
         if not any(main_passed(entry) for entry in main):
-            raise Refused("main's gate on %s has not passed: %s" % (
-                state["promoted"][:12], ", ".join(
-                    "run %s %s" % (e["run"], e.get("verdict")
-                                   or e["conclusion"] or e["status"])
-                    for e in main) or "no run yet"))
+            descendant_gate = descendant_main_pass(state["promoted"], target)
+            if not descendant_gate:
+                raise Refused("main's gate on %s has not passed: %s" % (
+                    state["promoted"][:12], ", ".join(
+                        "run %s %s" % (e["run"], e.get("verdict")
+                                       or e["conclusion"] or e["status"])
+                        for e in main) or "no run yet"))
     if not arguments.unpromoted:
         unlanded = unlanded_tips(state, worktree, target)
         if unlanded:
@@ -3728,18 +4096,58 @@ def finish(arguments):
                  check=False)
     if remote:
         git("push", "-q", "origin", "--delete", state["branch"], check=False)
+    #  Remove extra fix branches (`<branch>-*-fix*`) and their worktrees when
+    #  clean and landed (or --unpromoted); name any left behind.
+    removed_fixes = []
+    kept_fixes = []
+    fix_branches, fix_worktrees = fix_branches_and_worktrees(state["branch"])
+    for fix_br in fix_branches:
+        fix_wt = fix_worktrees.get(fix_br)
+        fix_tip = git("rev-parse", "-q", "--verify", "refs/heads/" + fix_br,
+                      check=False)
+        fix_landed = arguments.unpromoted or (
+            fix_tip is not None and any(
+                git("merge-base", "--is-ancestor", fix_tip, "origin/" + br,
+                    check=False) is not None
+                for br in dict.fromkeys((target, MAIN))))
+        if fix_wt is not None and fix_wt.exists():
+            if git("status", "--porcelain", cwd=fix_wt):
+                kept_fixes.append("%s (dirty worktree %s)" % (fix_br, fix_wt))
+                continue
+        if not fix_landed:
+            kept_fixes.append("%s (unlanded at %s)" % (fix_br,
+                                                       (fix_tip or "?")[:12]))
+            continue
+        if fix_wt is not None and fix_wt.exists():
+            git("worktree", "remove", str(fix_wt), check=False)
+        git("branch", "-D", fix_br, check=False)
+        fix_remote = git("ls-remote", "--heads", "origin", fix_br, check=False)
+        if fix_remote:
+            git("push", "-q", "origin", "--delete", fix_br, check=False)
+        removed_fixes.append(fix_br)
     leftover = run_output_directories(state)
     release(item, "finished")
     state["phase"] = "finished"
     save(state)
-    journal(item, "finished: worktree and branch %s removed%s" % (
-        state["branch"], "; its head is in %s" % landed if landed else ""))
+    journal(item, "finished: worktree and branch %s removed%s%s%s" % (
+        state["branch"],
+        "; its head is in %s" % landed if landed else "",
+        "; main gate %s passed on descendant %s" % (
+            descendant_gate[1], descendant_gate[0][:12])
+        if descendant_gate else "",
+        "; removed fix branches: %s" % ", ".join(removed_fixes)
+        if removed_fixes else ""))
     if leftover:
         journal(item, "run outputs still on disk: %s" % ", ".join(str(p) for p in leftover))
     done = state_root() / DONE_DIRECTORY
     done.mkdir(parents=True, exist_ok=True)
-    os.replace(item_directory(item), done / item)
-    print("finished %s; its state is kept in %s" % (item, done / item))
+    destination = unique_done_path(done, item)
+    os.replace(item_directory(item), destination)
+    print("finished %s; its state is kept in %s" % (item, destination))
+    if removed_fixes:
+        print("removed fix branches: %s" % ", ".join(removed_fixes))
+    if kept_fixes:
+        print("fix branches left behind: %s" % ", ".join(kept_fixes))
     if leftover:
         print("run outputs still on disk (remove when no longer needed):")
         for path in leftover:
@@ -3868,16 +4276,18 @@ def phase_step(state):
                     " says `Promotion: maintainer`" % (
                         item, item, item, " and the boards" if target_of(
                             state) == MAIN else "", EXPLANATORY, item))
-    if phase == "started" and lone_problem(
-            state, git("rev-parse", "HEAD", cwd=place(state))):
+    if phase == "started":
+        worktree = place(state)
+        head = git("rev-parse", "HEAD", cwd=worktree)
+        landing = landing_base(target_of(state), worktree)
+        if alone_paths(change_of(worktree, landing, head)):
+            return ("continue the work in the worktree; push once its checks"
+                    " pass, then `item.py gate %s --watch`" % item)
         return ("continue the work in the worktree; check it with the exact"
                 " selectors for what it touches and commit it complete on"
                 " its branch, its closing commit included, then report it:"
                 " a batch takes it (`item.py batch add BATCH %s`); it does"
                 " not push or gate alone" % item)
-    if phase == "started":
-        return ("continue the work in the worktree; push once its checks pass"
-                ", then `item.py gate %s --watch`" % item)
     target = target_of(state)
     if phase in ("pushed", "gate-passed", "boards-passed") and target != MAIN:
         return ("`item.py gate %s` for the head's runs; when the push gate"
@@ -4192,6 +4602,9 @@ def main(argv=None):
                      " follows it")
     sub.add_argument("--target", metavar="BRANCH", help="with form, main"
                      " (the default) or a phase's window branch")
+    sub.add_argument("--base", metavar="COMMIT", help="with form, the"
+                     " starting commit apart from the target (mutually"
+                     " exclusive with --after)")
     sub.add_argument("--worktree", help="with form, its worktree"
                      " (Landin-NAME beside the clone's main checkout)")
     sub.add_argument("--after", metavar="BATCH", help="with form, on BATCH's"
