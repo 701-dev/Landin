@@ -722,7 +722,10 @@ class JobsAndCleanup(unittest.TestCase):
         self.assertEqual(measure.default_jobs(cpus=128, memory_mib=18 * 1024), 9)
         self.assertEqual(measure.default_jobs(cpus=4, memory_mib=16 * 1024), 4)
         self.assertEqual(measure.default_jobs(cpus=16, memory_mib=1024), 1)
-        self.assertEqual(measure.default_jobs(cpus=8, memory_mib=None), 8)
+        with mock.patch.object(measure, "available_memory_mib", return_value=None):
+            self.assertEqual(measure.default_jobs(cpus=8, memory_mib=None), 8)
+        with mock.patch.object(measure, "available_memory_mib", return_value=15000):
+            self.assertEqual(measure.default_jobs(cpus=8, memory_mib=None), 7)
 
     def test_sigkill_reports_out_of_memory_and_suggests_fewer_jobs(self):
         with tempfile.TemporaryDirectory() as directory:
