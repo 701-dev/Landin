@@ -69,7 +69,7 @@ recording is not a verdict:
 | `./scripts/test.sh --record=lowering` | `lowering.ir` alone |
 | `./scripts/test.sh --record=layout` | `layout.targets` alone |
 | `./scripts/test.sh --record=server/NAME` | the one session `server/NAME/session.lsp` |
-| `./scripts/test.sh --record=CLASS/NAME` | one recorded fixture's `expect` file, with what `refine` reports for it now |
+| `./scripts/test.sh --record=CLASS/NAME` | one recorded fixture's `expect` file with what `refine` reports for it now, or a runtime fixture's `run_expect` file with what the built program writes on the host |
 | `./scripts/test.sh --record-code=LNNNN` | the `expect` file of every recorded fixture whose report carries that diagnostic code, `[LNNNN]` as a report writes it: the reports a change to the diagnostic's text changes |
 
 `--fixture-code=LNNNN` selects the same fixtures as `--fixture` does, so
@@ -81,7 +81,12 @@ nothing.
 A fixture's report is rewritten only while `refine` still exits with its
 `status` and, for a positive, negative, runtime or ABI fixture, still reports
 its ordered `codes`, an empty list included when none are pinned; an
-end-to-end fixture carries no `codes`. Otherwise the command says which no
+end-to-end fixture carries no `codes`. For a runtime fixture with `run_expect`
+and no `expect`, `--record=runtime/NAME` builds and runs the program on the
+host and rewrites its `run_expect` file only while the build and run still
+meet its `codes`, `status`, `traps`, `trap_report` and `stream`; ABI fixtures'
+`run_expect` files are not recorded by `--record` (the refusal names
+`--fixture=abi/NAME`). Otherwise the command says which no
 longer holds and writes nothing, because those are the fixture's verdict and
 a recording replaces only bytes. `./scripts/dev-test.sh` takes the same
 options.
@@ -809,7 +814,7 @@ emits assembly text.
 | `run_args` | no | words handed to a compiled runtime or ABI program as written, before its `run_files`; it names no file of the fixture's |
 | `run_files` | no, and runtime or ABI only | comma-separated files below the fixture directory, each handed to the program after `run_args` as a path to it wherever the lane put the fixture |
 | `stdin` | no | a file below the fixture directory whose bytes a compiled runtime or ABI program reads as its standard input; without it the program's standard input is empty |
-| `run_expect` | no | the file holding a runtime or ABI program's expected bytes on the selected `stream` |
+| `run_expect` | no | the file holding a runtime or ABI program's expected bytes on the selected `stream`, which `./scripts/test.sh --record=runtime/NAME` rewrites for a runtime fixture |
 | `status` | no | the exit status `refine` or a compiled program must produce (default 1 for a negative, 0 otherwise) |
 | `traps` | no | `yes` if a runtime or ABI program must end without returning a status |
 | `protected` | no, `yes` only with `traps: yes` | D3014: the program is ended by the system refusing a write to read-only memory, which a hosted system's page protection gives and a firmware image without a memory protection unit does not. The hosted lanes that name a trap's signal require SIGSEGV or SIGBUS for it instead, and Windows `STATUS_ACCESS_VIOLATION`; the firmware corpora read it as an oracle firmware cannot give, a `restriction` row that `stops` at `oracle` |

@@ -219,7 +219,7 @@ class ScalingUnderLoad(unittest.TestCase):
         status, _, errors, record = self.run_with(
             {2000: [5800.0, 5700.0, 5600.0]}, self.QUIET)
         self.assertEqual(status, 1)
-        self.assertIn("frontend 1000 -> 2000 grew 5.80x, more than 2.5x,"
+        self.assertIn("frontend 1000 -> 2000 grew 5.80x, more than 2.8x,"
                       " and 5.70x, 5.60x measured again", errors)
         self.assertNotIn("contention", errors)
         self.assertEqual(len(record["families"]["sample"][1]["repeats"]), 2)
@@ -234,11 +234,11 @@ class ScalingUnderLoad(unittest.TestCase):
             {2000: [5800.0, 5700.0, 5600.0]}, self.QUIET, ("lines", lines))
         self.assertEqual(status, 1)
         verdict = [line for line in errors.splitlines()
-                   if "more than 2.5x" in line]
+                   if "more than 2.8x" in line]
         self.assertEqual(len(verdict), 1, errors)
         self.assertIn("scaling: lines, one function holding every declaration"
                       " as a line: frontend 1000 -> 2000 grew 5.80x, more"
-                      " than 2.5x", verdict[0])
+                      " than 2.8x", verdict[0])
         self.assertTrue(verdict[0].endswith(
             "; judged on 1000 1000.000 s, 2000 5800.000 s (5.80x)"), verdict[0])
 
@@ -253,6 +253,36 @@ class ScalingUnderLoad(unittest.TestCase):
 
     def test_contention_is_load_or_a_waiting_compilation(self):
         self.assertFalse(scaling.contended(self.QUIET, {"wall_ratio": 1.1}))
+
+    def test_repeats_interleave_smaller_and_larger_runs(self):
+        order = []
+
+        def fake_measure(_refine, root, *_args):
+            order.append(root)
+            val = 1.0 if root == "small" else 2.2
+            return {"frontend": val, "emission": val, "peak_kib": 100,
+                    "stages": {s: val / 6 for s in scaling.FRONTEND + scaling.EMISSION},
+                    "sizes": {"declarations": 1000}, "wall_ratio": 1.0}
+
+        with mock.patch.object(scaling, "measure", side_effect=fake_measure):
+            smaller, larger = scaling.alternating_median_of(
+                "refine", "small", "large", "/tmp", 3, 60)
+        self.assertEqual(order, ["small", "large", "small", "large", "small", "large"])
+        self.assertEqual(smaller["emission"], 1.0)
+        self.assertEqual(larger["emission"], 2.2)
+
+    def test_time_limit_gives_margin_above_cache_transition_and_catches_quadratic(self):
+        self.assertEqual(scaling.LIMIT, 2.8)
+        self.assertEqual(scaling.MEMORY_LIMIT, 2.5)
+        #  2.55x (within the 2.8x time bound) passes without repeats.
+        status, _, errors, record = self.run_with({2000: [2550.0]}, self.QUIET)
+        self.assertEqual(status, 0, errors)
+        self.assertNotIn("repeats", record["families"]["sample"][1])
+        #  3.5x (quadratic) still fails.
+        status, _, errors, _ = self.run_with(
+            {2000: [3500.0, 3500.0, 3500.0]}, self.QUIET)
+        self.assertEqual(status, 1)
+        self.assertIn("grew 3.50x, more than 2.8x", errors)
         self.assertTrue(scaling.contended(self.BUSY, {"wall_ratio": 1.0}))
         self.assertTrue(scaling.contended(self.QUIET, {"wall_ratio": 1.6}))
         self.assertFalse(scaling.contended({"processors": 2, "load": None}, {}))

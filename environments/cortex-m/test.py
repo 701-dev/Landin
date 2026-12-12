@@ -1165,12 +1165,14 @@ class ProbeFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             run = Run(Path(directory), Path(directory))
             for script in (backend.session(run, 1, 0, False, profile=profile),
-                           backend.rv32_session(run, 1, 0, False, profile=profile)):
+                           backend.rv32_session(run, 1, 0, False, profile=profile),
+                           backend.rv32_session(run, 1, 0, False, profile=profile,
+                                                watch_guard=True)):
                 self.assertIn('\n'.join(watched_continue(run, (0x20003000, 16))), script)
                 self.assertNotIn('break backend_done', script)
                 self.assertNotIn('break backend_fault_done', script)
                 self.assertLess(script.index('if late:'),
-                                script.index('stopped by the write watchpoint'))
+                                script.index('the stack overran its'))
                 self.assertNotIn("'continue',\n'python'", script)
         self.assertGreater(SESSION_GRACE, 0)
 
@@ -1644,7 +1646,7 @@ class ProbeFailures(unittest.TestCase):
                  for chip in ('esp32', 'esp32s3')]
         self.assertEqual(chips[0]['regions'], chips[1]['regions'])
         self.assertEqual(chips[0]['stack_bytes'], chips[1]['stack_bytes'])
-        guest = inspect.signature(remote.observe).parameters['timeout'].default
+        guest = remote.GUEST_LIMIT
         states('| Xtensa `esp32` and `esp32s3` | `%s` | %d s of guest time | %s | %s | %s |'
                % (chips[0]['machine'], guest, size(chips[0]['regions']['IRAM']['bytes']),
                   size(chips[0]['regions']['DRAM']['bytes']), size(chips[0]['stack_bytes'])),
@@ -2383,11 +2385,20 @@ class RV32Lanes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             run = Run(Path(directory), HERE)
             returned = rv32_session(run, 1234, 42, False, profile=profile)
+            watched = rv32_session(run, 1234, 42, False, profile=profile, watch_guard=True)
             trapped = rv32_session(run, 1234, 0, True, profile=profile)
         bottom = profile['stack_top'] - profile['stack_reserved']
-        self.assertLess(returned.index('break backend_painted'),
-                        returned.index('*(unsigned char (*)[16])%d' % bottom))
-        self.assertIn('BP_HARDWARE_WATCHPOINT', returned)
+        #  Default RV32 session omits the hardware watchpoint on the 4 KiB
+        #  stack page to avoid QEMU's watched-page slow path, while still
+        #  checking the painted guard in parked_continue and before the oracle.
+        self.assertNotIn('BP_HARDWARE_WATCHPOINT', returned)
+        self.assertIn('guard=(%d, 16)' % bottom, returned)
+        self.assertLess(returned.index('the stack overran its'),
+                        returned.index('check(fault == 0'))
+        #  Watchpoint re-run sets the hardware write watchpoint after paint.
+        self.assertLess(watched.index('break backend_painted'),
+                        watched.index('*(unsigned char (*)[16])%d' % bottom))
+        self.assertIn('BP_HARDWARE_WATCHPOINT', watched)
         self.assertIn('[44,55,66,77,88,99,100,111,122,133,144]', returned)
         self.assertIn('value("$s0") == 0', returned)
         self.assertIn('0x9e9e9e9e, 0x7e7e7e7e', returned)
@@ -2395,7 +2406,38 @@ class RV32Lanes(unittest.TestCase):
         self.assertIn('cause == 2', trapped)
         self.assertIn('0xc0001073', trapped)
         #  No Arm register is asked for.
-        self.assertNotRegex(returned + trapped, r'\$(r\d|lr\b|control|msp|psp)')
+        self.assertNotRegex(returned + watched + trapped, r'\$(r\d|lr\b|control|msp|psp)')
+
+    def test_rv32_execute_reruns_with_watchpoint_only_on_stack_overrun(self):
+        from unittest import mock
+        import backend
+        profile = dict(backend.LANE_PROFILES['esp32c3'], device='esp32c3')
+        seen = []
+
+        def fake_once(run, elf, expected, traps, before, level, prof, plugin, watch_guard=True):
+            seen.append(watch_guard)
+            if not watch_guard and expected == 1:
+                raise RuntimeError('the stack overran its 4096-byte reservation')
+            if watch_guard and expected == 1:
+                raise RuntimeError('the stack overran its 4096-byte reservation: foo wrote into its lowest 16 bytes')
+            if not watch_guard and expected == 2:
+                raise RuntimeError('the result is 9, expected 2')
+
+        with mock.patch.object(backend, '_execute_once', side_effect=fake_once):
+            run = Run(Path('/out'), HERE)
+            #  Clean run: single pass without watchpoint.
+            backend.execute(run, Path('/e.elf'), 0, False, level='rv32imc', profile=profile)
+            self.assertEqual(seen, [False])
+            #  Stack overrun: re-runs once with watchpoint to name the routine.
+            seen.clear()
+            with self.assertRaisesRegex(RuntimeError, 'foo wrote into its lowest 16 bytes'):
+                backend.execute(run, Path('/e.elf'), 1, False, level='rv32imc', profile=profile)
+            self.assertEqual(seen, [False, True])
+            #  Ordinary oracle failure: does not re-run with watchpoint.
+            seen.clear()
+            with self.assertRaisesRegex(RuntimeError, 'the result is 9'):
+                backend.execute(run, Path('/e.elf'), 2, False, level='rv32imc', profile=profile)
+            self.assertEqual(seen, [False])
 
     def test_the_control_script_keeps_the_rv32_contract(self):
         from backend import LANE_PROFILES

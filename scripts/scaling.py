@@ -81,7 +81,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #  that the two struct families' is their count of fields.
 SIZES = (1000, 2000, 4000, 8000, 16000)
 RUNS = 5
-LIMIT = 2.5
+#  Quadratic growth approaches 4.0x per doubling; 2.8x leaves steady margin
+#  above single-routine inlined families (lent fields at speed peaks around
+#  2.37-2.42x at 2000 -> 4000 as the working set leaves L3 cache and settles
+#  around 2.28-2.31x through 16000) while still catching quadratic passes.
+LIMIT = 2.8
 MEMORY_LIMIT = 2.5
 #  How many times a doubling over its limit is measured again, and what
 #  counts as contention: a one-minute load per usable processor above
@@ -460,13 +464,7 @@ def measure(refine: str, root: str, entry: str, report: str,
     return result
 
 
-def median_of(refine: str, root: str, entry: str, work: str, runs: int,
-              timeout: float, launcher: str | None = None,
-              objective: str = OBJECTIVES[0]) -> dict:
-    samples = [measure(refine, root, entry,
-                       os.path.join(work, "stages.json"), timeout, launcher,
-                       objective)
-               for _ in range(runs)]
+def aggregate_samples(samples: list[dict]) -> dict:
     if any(not valid_peak(sample.get("peak_kib")) for sample in samples):
         raise RuntimeError("no positive peak memory measurement in a sample")
     result = {part: statistics.median(sample[part] for sample in samples)
@@ -482,6 +480,38 @@ def median_of(refine: str, root: str, entry: str, work: str, runs: int,
         samples={part: [sample[part] for sample in samples]
                  for part in [name for name, _ in PARTS] + ["peak_kib"]})
     return result
+
+
+def median_of(refine: str, root: str, entry: str, work: str, runs: int,
+              timeout: float, launcher: str | None = None,
+              objective: str = OBJECTIVES[0]) -> dict:
+    samples = [measure(refine, root, entry,
+                       os.path.join(work, "stages.json"), timeout, launcher,
+                       objective)
+               for _ in range(runs)]
+    return aggregate_samples(samples)
+
+
+def alternating_median_of(refine: str, smaller_dir: str, larger_dir: str,
+                          work: str, runs: int, timeout: float,
+                          launcher: str | None = None,
+                          objective: str = OBJECTIVES[0]) -> tuple[dict, dict]:
+    """Measure SMALLER_DIR and LARGER_DIR interleaved, RUNS pairs in turn, so
+    both halves of a repeated ratio share the same host conditions."""
+    if runs == 1:
+        return (median_of(refine, smaller_dir, smaller_dir, work, 1, timeout,
+                          launcher, objective),
+                median_of(refine, larger_dir, larger_dir, work, 1, timeout,
+                          launcher, objective))
+    smaller_samples, larger_samples = [], []
+    report = os.path.join(work, "stages.json")
+    for _ in range(runs):
+        smaller_samples.append(measure(refine, smaller_dir, smaller_dir,
+                                       report, timeout, launcher, objective))
+        larger_samples.append(measure(refine, larger_dir, larger_dir,
+                                      report, timeout, launcher, objective))
+    return (aggregate_samples(smaller_samples),
+            aggregate_samples(larger_samples))
 
 
 #  The smallest complete hosted program: what every family's program holds
@@ -543,7 +573,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--runs", type=int, default=RUNS)
     parser.add_argument("--limit", type=float, default=LIMIT,
                         help="maximum frontend and emission time ratio"
-                             " per doubling (default: 2.5)")
+                             " per doubling (default: 2.8)")
     parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
                         help="maximum peak-memory ratio per doubling"
                              " (default: 2.5)")
@@ -674,15 +704,13 @@ def main(argv: list[str]) -> int:
                 previous = (os.path.join(work, f"{family}-{rows[-1]['size']}")
                             if rows else None)
                 while missed and len(repeats) < arguments.repeats:
-                    #  Both sizes again, alternately, so the two halves of
+                    #  Both sizes again, interleaved, so the two halves of
                     #  the ratio share whatever the host is doing now.
                     try:
-                        smaller = median_of(refine, previous, previous, work,
-                                            arguments.runs, arguments.timeout,
-                                            launcher, objective)
-                        larger = median_of(refine, directory, directory, work,
-                                           arguments.runs, arguments.timeout,
-                                           launcher, objective)
+                        smaller, larger = alternating_median_of(
+                            refine, previous, directory, work,
+                            arguments.runs, arguments.timeout,
+                            launcher, objective)
                     except (RuntimeError, subprocess.TimeoutExpired) as error:
                         failures.append(f"{name} at {size}, repeated: {error}")
                         break

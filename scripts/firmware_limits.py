@@ -49,12 +49,14 @@ program but those candidates, and the gate's lanes are still the
 judgement.
 
 Which fixtures: those the change since REV touches (their sources, their
-Cortex-M counterpart, their corpus row), and when it changes what every
-image is built from, the compiler, the library, the firmware harness or
-the inventory, every fixture whose row records a limit anywhere, which
-is where a limit can go stale or be outgrown on another place.  `--all`
-takes every executing row, for a change that may push an unlimited
-program past a map; `--case` names fixtures instead.
+Cortex-M counterpart, their corpus row), every executing fixture whose
+import closure reaches a changed library `.ldn` source (limit or no
+limit), and when it changes the compiler or the firmware harness, every
+fixture whose row records a limit anywhere, which is where a limit can go
+stale or be outgrown on another place.  `--all` takes every executing row,
+for a change that may push an unlimited program past a map; `--case`
+names fixtures instead (and with `--base`, narrows the run to those
+fixtures).
 
 It exits 0 with nothing to judge or no finding, 1 with findings printed,
 2 when it could not judge (no refine, no tools, or with no finding an
@@ -99,10 +101,17 @@ ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = "compiler/tests/cortex-m/corpus.json"
 FIXTURES = "compiler/tests/fixtures/"
 COUNTERPARTS = "compiler/tests/cortex-m/cases/"
+sys.path.insert(0, str(ROOT / "scripts"))
+import library_roots  # noqa: E402
+LIBRARY_ROOTS = library_roots.ROOTS
+LIBRARY_PREFIXES = tuple(name + "/" for name in LIBRARY_ROOTS)
+IMPORT_LINE = re.compile(
+    r"^\s*import\s+((?:%s)/[A-Za-z0-9_/]+)\b" % "|".join(LIBRARY_ROOTS),
+    re.MULTILINE)
 #  A change under these moves every image, so every limit is judged.
-EVERY_IMAGE = ("compiler/ada/src/", "core/", "hosted/", "platform/", "numeric/",
-               "strings/", "environments/cortex-m/", "environments/xtensa/",
-               "compiler/tests/cortex-m/")
+EVERY_IMAGE = ("compiler/ada/src/", "environments/cortex-m/", "environments/xtensa/",
+               "compiler/tests/cortex-m/counterparts.json")
+FALLBACK_TOOLS = Path.home() / ".cache/landin/cortex-m"
 XTENSA_CHIPS = ("esp32", "esp32s3")
 #  The Xtensa corpus's memory profile in the gate.
 XTENSA_MEMORY = "sim"
@@ -138,11 +147,94 @@ def limited(row):
             == "selected-image")
 
 
-def fixtures_of(rows, old_rows, paths, every=False):
+def library_module_of(path):
+    """The library module PATH belongs to when PATH is a library `.ldn` source,
+    or None."""
+    if path.startswith(LIBRARY_PREFIXES) and path.endswith(".ldn"):
+        parent = Path(path).parent.as_posix()
+        if "/" in parent:
+            return parent
+    return None
+
+
+def direct_library_imports(directory, recursive=True):
+    """The library modules `.ldn` files under DIRECTORY import directly."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return set()
+    sources = directory.rglob("*.ldn") if recursive else directory.glob("*.ldn")
+    found = set()
+    for source in sources:
+        if source.is_file():
+            found.update(IMPORT_LINE.findall(source.read_text(encoding="utf-8", errors="replace")))
+    return found
+
+
+def library_graph(root=ROOT):
+    """{module: {imported library modules}} for every library module under ROOT."""
+    root = Path(root)
+    graph = {}
+    for top in LIBRARY_ROOTS:
+        base = root / top
+        if not base.is_dir():
+            continue
+        for source in base.rglob("*.ldn"):
+            if not source.is_file():
+                continue
+            module = source.parent.relative_to(root).as_posix()
+            graph.setdefault(module, set()).update(
+                IMPORT_LINE.findall(source.read_text(encoding="utf-8", errors="replace")))
+    return graph
+
+
+def fixture_library_closure(name, row, graph, root=ROOT):
+    """All library modules reachable from fixture NAME's sources (and its
+    Cortex-M counterpart, if any) through library imports."""
+    root = Path(root)
+    queue = list(direct_library_imports(root / FIXTURES / name, recursive=True))
+    counterpart = row.get("counterpart")
+    if counterpart:
+        queue.extend(direct_library_imports(root / COUNTERPARTS / counterpart, recursive=True))
+    elif "/" in name:
+        short = name.split("/", 1)[1]
+        if (root / COUNTERPARTS / short).is_dir():
+            queue.extend(direct_library_imports(root / COUNTERPARTS / short, recursive=True))
+    seen = set()
+    while queue:
+        module = queue.pop()
+        if module in seen:
+            continue
+        seen.add(module)
+        for dep in graph.get(module, ()):
+            if dep not in seen:
+                queue.append(dep)
+    return seen
+
+
+def executing(row):
+    """Whether ROW executes on the reference or on any lane."""
+    return (row.get("mode") == "execute"
+            or any(own.get("mode") == "execute" for own in row.get("lanes", {}).values()))
+
+
+def unregistered_fixtures(rows, paths, root=ROOT):
+    """Fixture directories under runtime/ or abi/ touched by PATHS that have a
+    fixture.meta on disk but no row in ROWS yet."""
+    root = Path(root)
+    found = set()
+    for path in paths:
+        for prefix in (FIXTURES + "runtime/", FIXTURES + "abi/"):
+            if path.startswith(prefix):
+                name = prefix[len(FIXTURES):] + path[len(prefix):].split("/")[0]
+                if name not in rows and (root / FIXTURES / name / "fixture.meta").is_file():
+                    found.add(name)
+    return sorted(found)
+
+
+def fixtures_of(rows, old_rows, paths, every=False, root=ROOT):
     """The fixtures the change in PATHS calls to be judged, and why."""
     if every:
-        return {name: "--all" for name, row in rows.items() if row["mode"] == "execute"
-                or any(own.get("mode") == "execute" for own in row.get("lanes", {}).values())}
+        return {name: "--all" for name, row in rows.items() if executing(row)}
     out = {}
     for path in paths:
         for prefix in (FIXTURES + "runtime/", FIXTURES + "abi/"):
@@ -162,6 +254,21 @@ def fixtures_of(rows, old_rows, paths, every=False):
         for name, row in rows.items():
             if limited(row):
                 out.setdefault(name, "it records a limit, and %s changed" % reason)
+    changed_modules = {}
+    for path in paths:
+        module = library_module_of(path)
+        if module is not None:
+            changed_modules.setdefault(module, path)
+    if changed_modules:
+        graph = library_graph(root)
+        for name, row in rows.items():
+            if not executing(row):
+                continue
+            reached = sorted(fixture_library_closure(name, row, graph, root)
+                             & changed_modules.keys())
+            if reached:
+                out.setdefault(name, "its import closure reaches %s (%s changed)"
+                               % (reached[0], changed_modules[reached[0]]))
     return out
 
 
@@ -354,12 +461,14 @@ LINK_OVERFLOW = re.compile(r"region `?(\w+)'? overflowed by (\d+) bytes"
 def programs_due(paths):
     """The first of PATHS that moves the programs lanes' images, or None."""
     return next((path for path in paths
-                 if path.startswith(EVERY_IMAGE + PROGRAM_SOURCES)), None)
+                 if path.startswith(EVERY_IMAGE + PROGRAM_SOURCES)
+                 or library_module_of(path) is not None), None)
 
 
 def boards_due(paths):
     return next((path for path in paths
-                 if path.startswith(EVERY_IMAGE + BOARD_SOURCES + ("devices/",))), None)
+                 if path.startswith(EVERY_IMAGE + BOARD_SOURCES + ("devices/",))
+                 or library_module_of(path) is not None), None)
 
 
 def overflow_said(out):
@@ -506,6 +615,25 @@ def judge(rows, verdicts):
             largest = max(results, key=flash_used)
             said = ("%s on %s: every image fits (%s %s/%s: %s), so %s is stale"
                     % (name, place, largest[0], largest[1], largest[2], largest[4], where))
+            if place == "reference":
+                #  If another lane or Xtensa relied on the reference's
+                #  profile_limit and still overflows, dropping the reference
+                #  limit without moving it there would uncover that lane.
+                dependent = []
+                for (other_name, other_place), other_results in sorted(by_place.items()):
+                    if other_name != name or other_place == "reference":
+                        continue
+                    if not any(r[3] == "over" for r in other_results):
+                        continue
+                    if other_place.startswith("xtensa-"):
+                        has_own = bool(row.get("targets", {}).get("xtensa", {}).get("profile_limit"))
+                    else:
+                        has_own = row.get("lanes", {}).get(other_place, {}).get("mode") == "limit"
+                    if not has_own:
+                        dependent.append(other_place)
+                if dependent:
+                    said += ("; %s still need a limit (move the limit there before removing"
+                             " the reference profile_limit)" % ", ".join(dependent))
             if place.startswith("xtensa-"):
                 #  Only a limit of Xtensa's own; the reference's holds there
                 #  as it does on a lane, and its corpus judges none stale.
@@ -575,10 +703,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1],
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    which = parser.add_mutually_exclusive_group(required=True)
-    which.add_argument("--base", metavar="REV", help="judge the change since REV")
-    which.add_argument("--case", action="append", metavar="NAME",
-                       help="judge this fixture, such as runtime/word-count; repeat for more")
+    parser.add_argument("--base", metavar="REV", help="judge the change since REV")
+    parser.add_argument("--case", action="append", metavar="NAME",
+                        help="judge this fixture, such as runtime/word-count; repeat for more"
+                             " (with --base, narrows the run to these fixtures)")
     parser.add_argument("--all", action="store_true",
                         help="with --base, every executing row, not only the change's")
     sys.path.insert(0, str(ROOT / "scripts"))
@@ -601,36 +729,59 @@ def main(argv=None):
     parser.add_argument("--no-run", action="store_true",
                         help="call a limit every image fits stale without running it")
     args = parser.parse_args(argv)
+    if not args.base and not args.case:
+        parser.error("one of --base or --case is required")
+    if args.all and args.case:
+        parser.error("--all cannot be combined with --case")
     rows = json.loads((ROOT / INVENTORY).read_text())["fixtures"]
+    since, paths = None, []
     if args.base:
         since, paths = changed_since(args.base)
         try:
             old = json.loads(git("show", "%s:%s" % (since, INVENTORY)))["fixtures"]
         except (subprocess.CalledProcessError, ValueError):
             old = {}
-        chosen = fixtures_of(rows, old, paths, every=args.all)
-        scope = "the change since %s (merge base %s)" % (args.base, since[:12])
+        base_chosen = fixtures_of(rows, old, paths, every=args.all)
     else:
+        base_chosen = {}
+    if args.case:
         unknown = sorted(set(args.case) - set(rows))
         if unknown:
-            parser.error("no corpus row for %s" % ", ".join(unknown))
-        chosen = {name: "named" for name in args.case}
-        scope = "the fixtures named"
-    moved = programs_due(paths) if args.base else None
-    boarded = boards_due(paths) if args.base else None
+            unreg = [name for name in unknown if (ROOT / FIXTURES / name).is_dir()]
+            hint = (" (register new fixtures with python3 scripts/add_fixture.py)"
+                    if unreg else "")
+            parser.error("no corpus row for %s%s" % (", ".join(unknown), hint))
+        chosen = {name: base_chosen.get(name, "named") for name in args.case}
+        scope = ("the fixtures named (against %s, merge base %s)" % (args.base, since[:12])
+                 if args.base else "the fixtures named")
+    else:
+        missing_rows = unregistered_fixtures(rows, paths)
+        if missing_rows:
+            print("firmware limits: %d new fixture(s) have no corpus row in %s yet:"
+                  " %s; register them with python3 scripts/add_fixture.py"
+                  % (len(missing_rows), INVENTORY, ", ".join(missing_rows)),
+                  file=sys.stderr)
+            return 1
+        chosen = base_chosen
+        scope = "the change since %s (merge base %s)" % (args.base, since[:12])
+    moved = programs_due(paths) if (args.base and not args.case) else None
+    boarded = boards_due(paths) if (args.base and not args.case) else None
     if not (chosen or moved or boarded):
         print("firmware limits: %s reaches no fixture's image, no recorded limit and no"
               " program of the firmware lanes; nothing to judge" % scope)
         return 0
-    if args.base and not args.fresh:
+    if args.base and not args.case and not args.fresh:
         taken = earlier_run(since, args.all)
         if taken is not None:
             return taken
     sys.path.insert(0, str(ROOT / "environments/cortex-m"))
     import setup  # noqa: E402 - the lanes' tools
+    default_tools = (setup.DEFAULT if (setup.DEFAULT / "installation.json").is_file()
+                     else (FALLBACK_TOOLS if (FALLBACK_TOOLS / "installation.json").is_file()
+                           else setup.DEFAULT))
     try:
         tools = setup.installed_tools(args.tools or os.environ.get(TOOLS_VARIABLE)
-                                      or setup.DEFAULT)
+                                      or default_tools)
         refine = (args.refine or default_refine()).resolve()
     except SystemExit as refused:
         #  No tools or no refine: nothing was judged, which is no finding.

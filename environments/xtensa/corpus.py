@@ -4,6 +4,7 @@ or with --program a program of your own."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -16,13 +17,14 @@ from environments.xtensa import backend  # noqa: E402
 from environments.xtensa.backend import (COUNTERPARTS, INVENTORY, PROFILES,
     SPECIALIZATION_PROFILES, CommandFailed, Run, build, compile_command, configuration,
     disposition, execute, inventory, metadata, sha, workers)  # noqa: E402
-from environments.xtensa.remote import observe  # noqa: E402
+from environments.xtensa.remote import GUEST_LIMIT, observe  # noqa: E402
 from environments.xtensa.tools import Tools  # noqa: E402
 
 
 #  D986: what may stop a restriction, the shared inventory's own list.
 sys.path.insert(0, str(ROOT / 'environments/cortex-m'))
 from backend_corpus import STOPS, hosted_oracle, profile_name, program_names  # noqa: E402
+import speed  # noqa: E402
 
 #  The memory profile the gate's corpus runs at, and so the default: the
 #  chips' own 128 KiB maps hold too little of the corpus to be its lane.
@@ -403,9 +405,28 @@ def past_half(chip, results):
         for r in results if r.get('past_half_limit')]
 
 
+def runner_speed(tools_root, jobs, output):
+    """Time speed.py's loop at the corpus's worker count (D5254), and scale
+    every guest's limit by the measured factor when running with locked tools."""
+    if (tools_root is None or speed.ENVIRONMENT in os.environ
+            or not (tools_root / speed.ARM / 'bin/arm-eabi-gcc').is_file()
+            or not (tools_root / speed.QEMU_ARM / 'bin/qemu-system-arm').is_file()):
+        return None
+    measured = speed.measure(tools_root, jobs)
+    os.environ[speed.ENVIRONMENT] = repr(measured['factor'])
+    (output / 'speed.json').write_text(json.dumps(measured, indent=1) + '\n')
+    line = speed.describe(measured, GUEST_LIMIT)
+    print(line, flush=True)
+    summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary_path:
+        with Path(summary_path).open('a') as handle:
+            handle.write(line + '\n')
+    return measured
+
+
 def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                       memory_profile=GATE_MEMORY_PROFILE, locked=True, shard=(1, 1),
-                      library=None):
+                      library=None, tools_root=None):
     """SHARD is (I, N): the runs are dealt round N shards in inventory order
     and the I-th share is made, so the N shards together are every run once.
     LIBRARY, when given, is the library every compilation names."""
@@ -491,6 +512,7 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
         return record
 
     jobs = workers()
+    measured_speed = runner_speed(tools_root, jobs, output)
     results = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for result in pool.map(one, work):
@@ -512,6 +534,8 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                'verdict_counts': {kind: sum(r.get('verdict', 'failed') == kind for r in results)
                                   for kind in sorted({r.get('verdict', 'failed') for r in results})},
                'past_half_limit': named, 'results': results}
+    if measured_speed is not None:
+        summary['speed'] = measured_speed
     (output / 'result.json').write_text(json.dumps(summary, indent=2) + '\n')
     failed = sum(r['status'] != 'passed' for r in results)
     print('Xtensa corpus %s at %s memory %s%s: %s' % (
@@ -661,7 +685,8 @@ def main():
             result = execute_inventory(args.output, args.refine.resolve(), tools.qemu,
                                        args.chip, args.fixture, args.profile,
                                        args.memory_profile, locked=tools.root is not None,
-                                       shard=args.shard, library=args.library)
+                                       shard=args.shard, library=args.library,
+                                       tools_root=tools.root)
     finally:
         if args.output.is_dir():
             tools.finish(args.output)
