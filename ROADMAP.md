@@ -3645,6 +3645,10 @@ on an emptied corpus, so the first runtime fixture naming `rv32` failed
 it; it counts the fixtures it alters now. The boards' cycles are the
 batch's to record.
 
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
+
 ### R16.78 — A lookup's checks made once
 
 Status: complete
@@ -3715,6 +3719,12 @@ cases of `ir opt/proved checks` hold the rules;
 `runtime/guarded-read-past-a-changed-length-traps` and
 `runtime/atom-out-of-its-set-traps` hold each check's edge.
 
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair. Its first gate, 48924205992, found the FreeBSD amd64 DAP session
+stalled: D5920 had moved an x86-64 line row that emits no code into
+LLDB's prologue window, and D5922 fixed it (4548caaa6).
+
 ### R16.79 — RV64 forms a slice element's address and a comparison's value in registers
 
 Status: complete
@@ -3759,6 +3769,10 @@ base, each measuring `lent fields at speed` again at 16,000 declarations.
 x18 left free where an address is formed moved one unmeasured routine's
 placement the wrong way, `runtime/library-map-reserve-after-removal`'s
 `main` at RV32 `size/auto`, which SR-2543 now records for RISC-V.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
 
 ### R16.80 — Cortex-M reaches an element through a register offset
 
@@ -3849,6 +3863,10 @@ and 8,914,171 to 8,110,168 at `x86-64-v1` (−9.0%), fasta 726,157 to
 a larger order. Not timed: the planning round's CCX33 runs found the step
 bound by the divider, which R16.89 takes. `x86 opt/straight loop paths`
 pins both.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
 
 ### R16.82 — The release compiler without the containers' own checks
 
@@ -3959,6 +3977,10 @@ other count but library-data's on x86-64-v1 moves by at most 0.01%;
 library-data x86-64-v1 rises 0.04% to 0.15%. Instruction counts were
 taken on a shared machine and are exact; no time was measured.
 
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
+
 ### R16.84 — arm64's compares, branches and moves
 
 Status: complete
@@ -4040,6 +4062,10 @@ a call, the first form had cost RV64's n-body 1.5% more instructions. `ir opt/el
 and `arm64 selection/a stride no shift makes is one madd` hold the
 forms. `SR-3050` keeps a `Kept:` line.
 
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
+
 ### R16.86 — Branch reach measured by the lines that hold code
 
 Status: complete
@@ -4093,6 +4119,12 @@ now fit the reference's 32 KiB at every profile, so
 their stale `profile_limit` and name `cortex-m0`; the first keeps lane
 limits on esp32c3 and sifive-e, where RV32 at `none/off` still overflows
 (`firmware_limits.py`, its two cases on 56 images).
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair. Its first gate, 48924205992, found the Windows arm64 switch
+sessions unwinding wrongly: COFF objects had lost their DWARF call frame
+information, which 1ab72dc70 restores.
 
 ### R16.87 — A named local's stores at `speed`
 
@@ -4171,6 +4203,10 @@ case `another system's file is not compiled` pins with a fake library.
 Deciding in the loader, before the scan, read every file's header twice
 and gained 1.7% at most; the tour's `compiler.os` row gained `windows`,
 which it lacked.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
 
 ### R16.89 — Independent divisions in one instruction
 
@@ -11025,6 +11061,10 @@ NaN test, and `runtime/polynomial-roots`, by its new checks.
 `exp_times` and `pow_pairs` are left as they were for the review's fixes
 to them (`SR-2756` records the firmware part taken).
 
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
+
 ### R22.104 — `numeric/geometry`, `numeric/sparse` and the lower triangular solve written for their data
 
 Status: complete
@@ -11103,6 +11143,10 @@ which `SR-2990` records. The absolute arm64 times in the kept runs were
 taken beside a neighbour's run, three lock files then in use on that
 machine, so the start-to-end ratios are the evidence. The ranked list
 `library-costs.md` is left to the next whole run.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
 
 ### R22.105 — The methods part's loops
 
@@ -11190,6 +11234,10 @@ whole-library run on its merged tree there. `firmware_limits.py` judged the 9,10
 `r450-review-backend-large-routine` again alone at two workers after a
 run's memory cap stopped their assembly, and the final cascade's 224
 again: every recorded limit holds and every image fits.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair.
 
 ### R22.106 — Text's searches, case mapping and conversions
 
@@ -11402,6 +11450,12 @@ limit, and runs now that R16.78 took it to 30,416 bytes; the bytes are the
 fixture's own, `failure_case`'s 3,080-byte `[385]u64` and the map's failure
 path, the limit `mps2-an505` already records, so the two lanes' new stack
 limits record a property of the test program, not a compiler defect.
+
+**The batch.** Batch 33's gate 48938005379 passed on 2f2f101f2, its
+figures recorded in f4f008bf9, and its boards run 48938007617 passed
+every leg and timing pair. Its first gate, 48924205992, ran r420-map-failure-rollback on the
+RV32 lanes for the first time, and 9650988ff records that fixture's
+own stack there.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
