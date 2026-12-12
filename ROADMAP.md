@@ -9831,7 +9831,7 @@ with `rv64-qemu` passing `runtime/system-preferred-locale` (644 of 735).
 
 ### R22.87 — Process, batching and records scripts
 
-Status: planned
+Status: active
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b to bring the register
