@@ -11394,7 +11394,14 @@ start but arm64's `map-lookup-bytes`, 1.06 with the same instructions;
 on batch 33's merged tree, beside R16.86's smaller ARMv6-M branches,
 `runtime/map-firmware-seed` at `none/off` no longer fits the Cortex-M0
 reference's 32 KiB, 516 bytes over for the `mem.admit_copies` its rebuild
-instantiates, and its row records that limit again.
+instantiates, and its row records that limit again. No member grew
+`runtime/r420-map-failure-rollback`'s stack, 4,176 bytes at the guard with
+and without the rebuild: its RV32 image at `speed/auto` had never run on
+esp32c3 and sifive-e, over their 32 KiB of flash under its selected-image
+limit, and runs now that R16.78 took it to 30,416 bytes; the bytes are the
+fixture's own, `failure_case`'s 3,080-byte `[385]u64` and the map's failure
+path, the limit `mps2-an505` already records, so the two lanes' new stack
+limits record a property of the test program, not a compiler defect.
 
 ### R22.109 — `core/pool`'s free slots kept as a stack
 
