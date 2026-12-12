@@ -611,10 +611,14 @@ own: `fourier-prepare-f64` 0.14 and 0.15 of its time then,
 `core/big`'s divide, decimal, power and multiply 0.45 to 0.64. Slower by
 more than a tenth on both machines are `statistics-variance-f64` and
 `-f32`, 1.62 and 1.87 of their time then on x86-64 and 1.47 and 1.48 on
-arm64, their references unchanged: every run kept under `library-runs/`
-from 2026-12-10 and 2026-12-11 took about the earlier time, so the change
-came with the merge; they still take a quarter of GSL's time on x86-64
-and a fortieth on arm64. Slower on x86-64 alone are `map-lookup-u64`
+arm64, their references unchanged. No run kept under `library-runs/`
+timed the change that slowed them: `descriptive_mean`'s loop, rewritten to
+test each value's finiteness (`0ba98f0e9`, merged at `f3789f75e`), which
+was on main before this tree's batch. Timed alone on the Cortex-X925, the
+f64 operation took 2.05 ms before that merge and 3.41 ms after it, the
+f32 one 2.00 and 3.36 ms, and this tree takes 3.00 and 2.95 ms, a little
+faster than main before it. They still take a quarter of GSL's time on
+x86-64 and a fortieth on arm64. Slower on x86-64 alone are `map-lookup-u64`
 (1.29) and `bits-multiply-wide-u64` (1.35, its reference 0.88): both have
 moved as far between earlier CCX33s (`map-lookup-u64` 4.9 to 12.9 ms in
 the runs above, `bits-multiply-wide-u64` 4.3 to 6.4 ms), and neither
