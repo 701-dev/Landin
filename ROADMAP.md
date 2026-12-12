@@ -4252,7 +4252,7 @@ line naming the pass. `runtime/steps-divide-together`,
 
 ### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 At `speed` x86-64 unrolls a copy of known length only up to 64 bytes
@@ -4281,6 +4281,42 @@ rented CCX33 against the base, and regex-redux's; `geometry-rotate-f32`'s
 time with copies split at the shape's alignment and without; the x86-64
 size baselines re-recorded with the growth stated; no other combination
 over its own.
+
+Done: raised x86-64's `Speed_Transfer` bound to 384 bytes (D6200; on base
+`0a5bfca6687b` `regex-redux`'s `dfa_forward` parameter is 336 bytes
+beside its 80-byte parameter, grown from the 328 bytes measured on the
+earlier planning tree above), split `speed` fixed copies at the copied
+shape's alignment (D6201: `Part_Alignment` and `Copy_Max_Width`: 8/4
+bytes for any extent, 2 through 64 bytes, 1 through 8), and switched
+`Emit_Small_Clear` past 8 bytes to `xorl %eax, %eax` plus register
+stores (D6202; `%rax` and flags are already clobbered in both
+`Clear_Array` and `Select_Variant`'s adjacent `rep stosb` branch, and
+`Return_Value`'s `Part_Alignment` only reaches `Reached_Shape` for
+`Fixed_Array` slots, which carry `Whole_Slot_Array_Shape`). Added
+`backend/x86-64 speed copies unroll at shape alignment` (pinning 384 vs
+385, 336, 64-byte align-4, exact 64 vs 66 at align 2 and 8 vs 9 at
+align 1, `xorl` clears on `Clear_Array` and `Select_Variant`, and a
+`[4]f32` return) and updated `x86 opt/speed unrolls small transfers`.
+Measured on `0a5bfca6687b` on a rented CCX33 (AMD EPYC Milan, 5
+interleaved rounds on vCPU 2, outputs identical; raw runs were not
+retained in `compiler/tests/measure/`, which holds full-suite publication
+runs): `library-methods all 1` 0.2121 to 0.1934 s (-8.82%;
+`all 10` 1.3210 to 1.2737 s, -3.59%), `library-linalg all 1` 0.1893 to
+0.1714 s (-9.45%, against 0.1719 s without alignment split; `all 10`
+0.9621 to 0.8580 s, -10.82%), `geometry-rotate-f32` 20 reps 0.1058 to
+0.0704 s (-33.48%, against 0.1074 s without split; 100 reps 0.5245 to
+0.3288 s, -37.30%), and `regex-redux` (5M FASTA) 4.6958 to 4.5284 s
+(-3.57%, against 4.7041 s at 256 B). Re-recorded `linux-x86-64` and
+`windows-x86-64` size baselines off-gate via `measure.py size` and
+`record` (`none` and `size` unchanged across all 1,224 keys; at
+`x86-64-v3/speed-auto` total `.text` grew by +75,840 B on Linux and
++86,240 B on Windows, led by `library-text` +26,560/+28,608 B and
+`regex-redux` +19,648/+21,088 B); the batch's gate verifies and
+re-records baselines via `record --from-run`, including `freebsd-x86-64`,
+and runs paired `measure-time` across all other combinations (non-x86-64
+targets are untouched, checked by `emit_manifest.py modes`/`emit` and
+target suites; Windows runtime checked on the four affected fixtures,
+16/16 outcomes). Settled and deleted `SR-3432`.
 
 ### R16.91 — A routine weighed on its body after simplification
 

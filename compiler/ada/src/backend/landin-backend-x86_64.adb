@@ -1085,35 +1085,76 @@ package body Landin.Backend.X86_64 is
       --  a few words.  x86-64 needs no alignment for them.
       Unrolled_Transfer : constant Landin.Targets.Byte_Count := 32;
 
-      --  Speed spends code on the same trade for every fixed extent through
-      --  Speed_Transfer bytes, wherever one would take a string instruction.
-      --  The moves stay at most eight bytes wide: a wider load spanning two
-      --  narrower stores just made, as a slice's two words are, cannot be
-      --  forwarded from them and stalls for longer than the string startup.
-      Speed_Transfer : constant Landin.Targets.Byte_Count := 64;
+      --  D6200: speed spends code on the same trade for every fixed extent
+      --  through Speed_Transfer bytes, wherever one would take a string
+      --  instruction: 384 bytes covers matrices, method records and by-value
+      --  parameters up to regex-redux's 336-byte dfa_forward carrier while
+      --  keeping larger copies compact.  D6201: the moves stay at most eight
+      --  bytes wide and, when copying at speed, at most the copied shape's
+      --  alignment (down to four bytes for any extent, two through 64 bytes,
+      --  one through eight) so a wider load does not span narrower stores
+      --  just made and stall on store-to-load forwarding.
+      Speed_Transfer : constant Landin.Targets.Byte_Count := 384;
 
       function Speed_Unrolled
         (Bytes : Landin.Targets.Byte_Count) return Boolean
         is (Options.Optimize = Landin.Optimization.Speed
             and then Bytes in 1 .. Speed_Transfer);
 
+      function Copy_Max_Width
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment)
+         return Landin.Targets.Byte_Count;
+
+      function Copy_Max_Width
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment)
+         return Landin.Targets.Byte_Count
+      is
+         Align : constant Landin.Targets.Byte_Count :=
+           Landin.Targets.Byte_Count (Alignment);
+      begin
+         if Options.Optimize /= Landin.Optimization.Speed then
+            return 8;
+         elsif Align >= 8 then
+            return 8;
+         elsif Align >= 4 then
+            return 4;
+         elsif Align >= 2 and then Bytes <= 64 then
+            return 2;
+         elsif Align = 1 and then Bytes <= 8 then
+            return 1;
+         else
+            return 8;
+         end if;
+      end Copy_Max_Width;
+
       --  Copy Bytes from (%rsi) to (%rdi) through %rax, or store the zero
-      --  already in %rax, widest moves first.  The ranges are disjoint.
+      --  already in %rax, widest moves first (bounded by Copy_Max_Width when
+      --  copying).  The ranges are disjoint.
       procedure Move_Unrolled
-        (Bytes : Landin.Targets.Byte_Count; Copy : Boolean);
+        (Bytes     : Landin.Targets.Byte_Count;
+         Copy      : Boolean;
+         Alignment : Landin.Targets.Byte_Alignment := 8);
 
       procedure Move_Unrolled
-        (Bytes : Landin.Targets.Byte_Count; Copy : Boolean)
+        (Bytes     : Landin.Targets.Byte_Count;
+         Copy      : Boolean;
+         Alignment : Landin.Targets.Byte_Alignment := 8)
       is
          At_Offset : Landin.Targets.Byte_Count := 0;
+         Max_Width : constant Landin.Targets.Byte_Count :=
+           (if Copy then Copy_Max_Width (Bytes, Alignment) else 8);
       begin
          while At_Offset < Bytes loop
             declare
                Left : constant Landin.Targets.Byte_Count :=
                  Bytes - At_Offset;
                Width : constant Landin.Targets.Byte_Count :=
-                 (if Left >= 8 then 8 elsif Left >= 4 then 4
-                  elsif Left >= 2 then 2 else 1);
+                 (if Left >= 8 and then Max_Width >= 8 then 8
+                  elsif Left >= 4 and then Max_Width >= 4 then 4
+                  elsif Left >= 2 and then Max_Width >= 2 then 2
+                  else 1);
                Suffix : constant String :=
                  (case Width is
                      when 8 => "q", when 4 => "l", when 2 => "w",
@@ -3173,6 +3214,63 @@ package body Landin.Backend.X86_64 is
             end case;
          end Whole_Clear_Extent;
 
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment;
+
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment
+         is
+            Size : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment;
+         begin
+            if Field = 0 and then Nested'Length = 0 then
+               case Place.Kind is
+                  when Landin.IR.Module_Datum =>
+                     if Landin.IR.Result_Of (Of_Unit, Place.Datum)
+                          = Landin.Types.Aggregate
+                     then
+                        declare
+                           Placed : Landin.Targets.Placement;
+                           Ignored : Landin.Targets.Byte_Count;
+                        begin
+                           Place_Fields (Place.Datum, Placed, 0, Ignored);
+                           return Landin.Targets.Alignment_Of (Placed);
+                        end;
+                     end if;
+                  when Landin.IR.Frame_Slot =>
+                     if Landin.IR.Is_Aggregate (Of_Unit, Item, Place.Slot)
+                     then
+                        Landin.Backend.Aggregate_Extent
+                          (Of_Unit, Item, Place.Slot, Facts,
+                           Size, Alignment);
+                        return Alignment;
+                     end if;
+                  when Landin.IR.Runtime_Address =>
+                     if Landin.IR.Address_Shape
+                          (Of_Unit, Item, Place.Address).Kind
+                        = Landin.IR.Aggregate_Field_Shape
+                     then
+                        Landin.Backend.Field_Extent
+                          (Of_Unit,
+                           Landin.IR.Address_Shape
+                             (Of_Unit, Item, Place.Address),
+                           Facts, Size, Alignment);
+                        return Alignment;
+                     end if;
+               end case;
+            end if;
+            Landin.Backend.Field_Extent
+              (Of_Unit, Reached_Shape (Place, Field, Nested), Facts,
+               Size, Alignment);
+            return Alignment;
+         end Part_Alignment;
+
          function Stored_Field_Shape
            (Place : Landin.IR.Storage; Field : Positive)
             return Landin.IR.Field_Shape
@@ -3323,22 +3421,33 @@ package body Landin.Backend.X86_64 is
                or else Speed_Unrolled (Bytes));
 
          function Transfer_Chunk
-           (Remaining : Landin.Targets.Byte_Count) return Held_Size
-           is (if Remaining >= 8 then Landin.Targets.Byte_8
-               elsif Remaining >= 4 then Landin.Targets.Byte_4
-               elsif Remaining >= 2 then Landin.Targets.Byte_2
+           (Remaining : Landin.Targets.Byte_Count;
+            Max_Width : Landin.Targets.Byte_Count := 8) return Held_Size
+           is (if Remaining >= 8 and then Max_Width >= 8
+               then Landin.Targets.Byte_8
+               elsif Remaining >= 4 and then Max_Width >= 4
+               then Landin.Targets.Byte_4
+               elsif Remaining >= 2 and then Max_Width >= 2
+               then Landin.Targets.Byte_2
                else Landin.Targets.Byte_1);
 
-         procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count);
+         procedure Emit_Small_Copy
+           (Bytes     : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment := 8);
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count);
 
-         procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count) is
+         procedure Emit_Small_Copy
+           (Bytes     : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment := 8)
+         is
             Offset : Landin.Targets.Byte_Count := 0;
+            Max_Width : constant Landin.Targets.Byte_Count :=
+              Copy_Max_Width (Bytes, Alignment);
          begin
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
-                    Transfer_Chunk (Bytes - Offset);
+                    Transfer_Chunk (Bytes - Offset, Max_Width);
                begin
                   Emit ("mov" & Suffix (Chunk) & " "
                         & Displacement (Offset, "%rsi") & ", "
@@ -3370,16 +3479,28 @@ package body Landin.Backend.X86_64 is
             end loop;
          end Emit_Vector_Copy;
 
+         --  D6202: past eight bytes, zero %rax once and store registers
+         --  rather than immediate $0, saving four bytes per 8-byte store.
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
+            Use_Register : constant Boolean := Bytes > 8;
          begin
+            if Use_Register then
+               Emit ("xorl %eax, %eax");
+            end if;
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
                     Transfer_Chunk (Bytes - Offset);
                begin
-                  Emit ("mov" & Suffix (Chunk) & " $0, "
-                        & Displacement (Offset, "%rdi"));
+                  if Use_Register then
+                     Emit ("mov" & Suffix (Chunk) & " "
+                           & Accumulator (Chunk) & ", "
+                           & Displacement (Offset, "%rdi"));
+                  else
+                     Emit ("mov" & Suffix (Chunk) & " $0, "
+                           & Displacement (Offset, "%rdi"));
+                  end if;
                   Offset := Offset + Landin.Targets.Byte_Count
                     (Landin.Targets.Bytes (Chunk));
                end;
@@ -3558,7 +3679,8 @@ package body Landin.Backend.X86_64 is
                                          "%rsp")) & ", %rsi");
                      Emit ("leaq " & Slot_Address (Slot) & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3571,7 +3693,8 @@ package body Landin.Backend.X86_64 is
                            (16 + Place.Stack_At, "%rbp") & ", %rsi");
                      Emit ("leaq " & Slot_Address (Slot) & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3658,7 +3781,8 @@ package body Landin.Backend.X86_64 is
                      Emit ("leaq " & Displacement (Place.Copy_At, "%rsp")
                            & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3679,7 +3803,8 @@ package body Landin.Backend.X86_64 is
                         Emit ("leaq " & Displacement
                               (Place.Stack_At, "%rsp") & ", %rdi");
                         if Speed_Unrolled (Place.Shape.Size) then
-                           Emit_Small_Copy (Place.Shape.Size);
+                           Emit_Small_Copy
+                             (Place.Shape.Size, Place.Shape.Alignment);
                         else
                            Emit ("movabsq $" & Trimmed
                                  (Landin.Targets.Byte_Count'Image
@@ -3786,7 +3911,7 @@ package body Landin.Backend.X86_64 is
                Emit ("leaq " & Slot_Address
                      (Landin.IR.Result_Slot (Of_Unit, Item)) & ", %rsi");
                if Speed_Unrolled (Place.Shape.Size) then
-                  Emit_Small_Copy (Place.Shape.Size);
+                  Emit_Small_Copy (Place.Shape.Size, Place.Shape.Alignment);
                else
                   Emit ("movabsq $" & Trimmed
                         (Landin.Targets.Byte_Count'Image (Place.Shape.Size))
@@ -7964,7 +8089,10 @@ package body Landin.Backend.X86_64 is
                           (Source, Source_Field, "%rsi",
                            Nested => Source_Nested);
                         if Use_Scalar_Transfer (Bytes) then
-                           Emit_Small_Copy (Bytes);
+                           Emit_Small_Copy
+                             (Bytes,
+                              Part_Alignment
+                                (Source, Source_Field, Source_Nested));
                         elsif Bytes in 16 | 32
                           and then Source_Field = 0
                           and then Destination_Field = 0
@@ -8029,7 +8157,7 @@ package body Landin.Backend.X86_64 is
                      Storage_Address
                        (Source, Field, "%rsi", Nested => From_Nested);
                      if Use_Scalar_Transfer (Bytes) then
-                        Emit_Small_Copy (Bytes);
+                        Emit_Small_Copy (Bytes, Alignment);
                      else
                         Emit
                           ("movabsq $"
@@ -10049,7 +10177,12 @@ package body Landin.Backend.X86_64 is
                           ((Kind => Landin.IR.Frame_Slot,
                             Slot => Return_Value), 0, "%rsi");
                         if Speed_Unrolled (Bytes) then
-                           Emit_Small_Copy (Bytes);
+                           Emit_Small_Copy
+                             (Bytes,
+                              Part_Alignment
+                                ((Kind => Landin.IR.Frame_Slot,
+                                  Slot => Return_Value),
+                                 0, Landin.IR.No_Path_Steps));
                         else
                            Emit
                              ("movabsq $"
@@ -10473,7 +10606,8 @@ package body Landin.Backend.X86_64 is
                         if Bytes <= Unrolled_Transfer
                           or else Speed_Unrolled (Bytes)
                         then
-                           Move_Unrolled (Bytes, Copy => True);
+                           Move_Unrolled (Bytes, Copy => True,
+                                          Alignment => Alignment);
                         else
                            Emit
                              ("movabsq $"
