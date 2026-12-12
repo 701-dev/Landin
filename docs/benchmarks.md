@@ -76,7 +76,7 @@ to 1.34 here (`18f2ee254`). Separate CCX33 instances do not clock
 identically, so compare multiples of C's time rather than raw seconds
 across dates.
 
-Peak resident memory in megabytes (`2026-12-12`, `18f2ee254`, rented
+Peak resident memory in mebibytes (`2026-12-12`, `18f2ee254`, rented
 Hetzner Cloud CCX33):
 
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
@@ -119,7 +119,7 @@ Time in seconds, with the multiple of C's in parentheses (`2026-12-12`,
 | Node.js | 24.6 (1.06) | 15.1 (1.63) | failed | 2.14 (3.32) | 11.4 (2.03) | 2.17 (1.46) | 1.16 (1.86) | 53.3 (17.0) | 5.12 (14.6) | 2.15 (0.18) | 2.24 |
 | Python 3 | 371 (16.0) | 315 (34.2) | 19.0 (27.1) | 2.07 (3.21) | 40.2 (7.18) | 146 (98.5) | 126 (202) | 98.6 (31.5) | 2.30 (6.57) | 5.71 (0.48) | 15.24 |
 
-Peak resident memory in megabytes (`2026-12-12`, `18f2ee254`, Cortex-X925
+Peak resident memory in mebibytes (`2026-12-12`, `18f2ee254`, Cortex-X925
 arm64 workstation):
 
 | | fannkuch-redux | mandelbrot | fasta | reverse-complement | binary-trees | n-body | spectral-norm | k-nucleotide | pidigits | regex-redux |
@@ -301,12 +301,12 @@ Peak resident memory of the optimized compiles in mebibytes (GNU
 Earlier October measurements taken on a different host and OS reported
 lower compile peak memory across every compiler (for example,
 `hello-world` at 37 MiB for Landin, 26 MiB for C, 34 MiB for Ada, 84 MiB
-for Rust and 54 MiB for Go). Between those environments every compiler's
-reported RSS grew by roughly 30 per cent or more alongside the toolchain
-and OS shift (GCC 15.2 to 16.1, `rustc` 1.95 to 1.97, and NixOS to
-Debian/Ubuntu containers), and Landin's remaining growth from 37 MiB to
-79 MiB (CCX33) / 81 MiB (Cortex-X925) has not been bisected; the two sets
-should not be read as a like-for-like regression.
+for Rust and 54 MiB for Go). Between those environments the other
+compilers' reported RSS grew by roughly 10 to 70 per cent alongside the
+toolchain and OS shift (GCC 15.2 to 16.1, `rustc` 1.95 to 1.97, and NixOS
+to Debian/Ubuntu containers), and Landin's remaining growth from 37 MiB
+to 79 MiB (CCX33) / 81 MiB (Cortex-X925) has not been bisected; the two
+sets should not be read as a like-for-like regression.
 
 ## Targets these two hosts cannot time
 

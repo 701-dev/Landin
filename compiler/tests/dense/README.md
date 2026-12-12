@@ -53,11 +53,12 @@ python3 scripts/dense_timing.py \
 Run it inside `nix develop`, alone on its host. On Linux it samples the
 pinned core and its SMT siblings via `/proc/stat` before and between runs,
 refusing when either is busy (pass `--allow-busy` to warn instead, or omit
-`--core` to pick an idle allowed core automatically). `--level=x86-64-v3` (the hosted x86-64 default since D5154) holds 32-byte
-arrays in YMM registers (D4560); `--level=x86-64-v1` builds at the
-baseline. `--option=library_kernels=false` builds the product with its
-scalar kernel (D4980), so one run of each times the kernel on vector
-arrays against the scalar one on one machine.
+`--core` to pick an idle allowed core automatically). `--level=x86-64-v3`
+(the hosted x86-64 default since D5154) holds 32-byte arrays in YMM
+registers (D4560); `--level=x86-64-v1` builds at the baseline.
+`--option=library_kernels=false` builds the product with its scalar kernel
+(D4980), so one run of each times the kernel on vector arrays against the
+scalar one on one machine.
 
 ### Current two-machine measurements (`2026-12-12`, `18f2ee254`)
 
