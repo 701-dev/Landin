@@ -24363,13 +24363,23 @@ branches. Over the seventeen hosted workloads at every profile, linux-arm64
 k-nucleotide's 8.0%, n-body's 8.4%, spectral-norm's 8.7% and fasta's
 8.0%, each now within 1% of its image without debug information; those
 four execute 3.1%, 2.7%, 5.9% and 8.5% fewer instructions with the same
-output. A Windows arm64 object carries no `.cfi_` line.
+output.
+
+The test that dropped `.cfi_` from a COFF object goes rather than being
+made to match. A Windows arm64 object keeps its call frame lines beside its
+`.seh_` table, as it always had: the assembler writes them as `.eh_frame`,
+and LLDB, which reads no arm64 unwind table of Windows', unwinds by them.
+When the test first matched, LLDB at the stack switch's return named the
+resumed fibre without the `hand_over` that called the switch, in every
+`switch` session of the `windows-arm64-debugger` job.
 
 **The alternatives:** leaving the debugger's lines to end regions, which
-made a debug image run code the program it debugs does not.
+made a debug image run code the program it debugs does not; dropping
+`.cfi_` on Windows arm64 as D2349 said, which loses that frame.
 
-**Pinned by** `driver/debug lines end no branch region` and
-`driver/report sites are reached directly`.
+**Pinned by** `driver/debug lines end no branch region`,
+`driver/report sites are reached directly` and the `switch` sessions of
+`compiler/tests/windows/debug.py --target=windows-arm64`.
 
 ### D365 — `--emit=ir` writes the IR the backend receives
 
@@ -41381,7 +41391,7 @@ runtime`, whose driver names the target's triplet.
 
 ### D2349 — A Windows arm64 routine's unwind table describes its frame record, and its CodeView names ARM64's registers
 
-**Amended by D2480 and D5701.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the rest stands.
+**Amended by D2480, D5701 and D6121.** The stack switch's table describes its epilogue too, and the start routine has one; every routine's teardown is an epilogue scope (D5701); the object keeps DWARF call frame information beside the tables, which LLDB unwinds by (D6121); the rest stands.
 
 **From** [1550], D2191 and D2287.
 

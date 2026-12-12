@@ -1860,9 +1860,11 @@ package body Landin.Backend.Arm64 is
         Landin.Targets.Capabilities.Object_Format_Of (Facts);
       --  D2349: a COFF object, Windows', carries CodeView, whose lines the
       --  assembler's `.cv_loc` records and whose frames Windows' unwind
-      --  tables describe, so it has no DWARF call frame information: Put
-      --  drops a `.cfi_` directive there, and the routines' openings say
-      --  `.seh_` instead.
+      --  tables describe, and the routines' openings say `.seh_`.  D6121:
+      --  it keeps its `.cfi_` directives too, which the assembler writes
+      --  as `.eh_frame`: LLDB reads no arm64 unwind table of Windows', and
+      --  without that call frame information it loses a frame at the stack
+      --  switch's return.
       COFF : constant Boolean :=
         Format = Landin.Targets.Capabilities.COFF;
 
@@ -2043,9 +2045,6 @@ package body Landin.Backend.Arm64 is
                 = Prefix;
          end Starts;
       begin
-         if COFF and then Starts (".cfi_") then
-            return;
-         end if;
          Lines.Append (Line_Entry'
            (Text => Unbounded.To_Unbounded_String (Line),
             Offset => Offset, Segment => Segment));

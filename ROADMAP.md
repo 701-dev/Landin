@@ -4068,8 +4068,10 @@ boards re-recorded under the rig's lock; no other combination over its
 own.
 
 Done: arm64's `Put` matches every prefix past the line's leading tab, so a
-debugger's line ends no branch-reach region and a COFF object drops its
-`.cfi_` lines as it was written to (D6121); Cortex-M's branch shortening
+debugger's line ends no branch-reach region; the COFF test that would
+have dropped `.cfi_` goes instead, since LLDB unwinds Windows arm64 by
+those lines and lost a frame at the stack switch in batch 33's gate
+48924205992 when they went (D6121); Cortex-M's branch shortening
 counts each ARMv6-M line's own bytes, the Thumb-2 levels four a line as
 before (D6120). `SR-3290` is settled by both and its row deleted. Measured
 on the base 3293b631c and the item's tree with the debug compiler: arm64
