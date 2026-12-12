@@ -7329,6 +7329,12 @@
       "profile_limit": "selected-image",
       "reason": "At every profile the image holding the four t-tests at both widths with their p-values, with core/math's routines and libgcc's double soft float, is past the 32 KiB profile: 148,944 bytes of flash at size/auto, over by 116,176. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
+    "runtime/steps-divide-together": {
+      "mode": "execute"
+    },
+    "runtime/steps-divide-together-overflow-traps": {
+      "mode": "execute"
+    },
     "runtime/struct-arguments-cross-calls": {
       "mode": "execute"
     },

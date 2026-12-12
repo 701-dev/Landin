@@ -7772,6 +7772,18 @@ which Landin does not promise.
 **Pinned by** the runtime fixture `counted-loops-on-lanes`, whose
 `add_strided` reads its steps from parameters as `numeric/dense` does.
 
+### D6160 — A loop's independent float divisions of several steps are one
+
+**From** D4780.
+
+**The discrepancy:** D4780 keeps scalar a loop that carries a sum from one iteration to the next, converts, or checks its integer arithmetic, so no sum is reordered and no trap moves. spectral-norm's step is such a loop: `sum += 1.0 / f64((i + j) * (i + j + 1) / 2 + i + 1) * v[j]`, with a checked product and a conversion in each step, and one float division a step, which the divider runs one at a time while C's compiler divides four at once. Its time on a rented CCX33 was bound by the divider: D6060's straighter layout retired 9.4% fewer instructions and took no less time.
+
+**Chosen:** at `speed`, on a hosted x86-64 target, `Landin.IR.Step_Vectors` takes a loop that is counted as D4780's are, `counter < bound` with the counter stepped up by one and the bound unchanged, whose body is a chain of blocks each the one way into the next, reads and writes only slots no address is taken of and reads memory only through `Load_Indirect`, and divides floats with operands that differ from step to step. It puts in front of the loop one block of W of its steps, W the lanes a vector register of the first such division's float holds at the level, entered while the counter is below the bound less W − 1, which a guard once before shows cannot wrap; the original loop runs the rest. In the block the W steps follow one another with each read of a slot taken from the write before it, and only the last write of a slot code after the loop reads is kept. The W steps' divisions are one `Lanewise` division over a vector made of their operands, a value every step shares broadcast once before the loop into a vector slot, and a float `+ - * /` that reads such a vector's lanes and otherwise only shared values or W adjacent elements of one slice, read as one vector, is one too; each step reads its lane back where something else uses it. A grouping that would make a lane wait for its own vector, a division that divides the step before's, is not made. The instructions are ordered by their steps, a vector operation where its last step's instruction stood and a value that neither traps nor reads a slot just before its first reader, as far as what each reads allows; an instruction that can trap keeps its order among those that can, a read of memory never moves before one, and the sum each step adds to is added in the steps' order. Every lane rounds as the scalar operation does ([0590]), so every answer is bit for bit the steps' own, and a trap is the step's that made it, at its site. Counted under QEMU on the fixture's argument at `speed`, spectral-norm retires more instructions than D6060's layout, 8,546,941 against 7,710,941 at `x86-64-v3`, the vectors' making and unmaking costing more than the three divisions and multiplications they save; on a rented CCX33 at an order of 5,500, five interleaved rounds, it took 1.082 s against 1.450 s, 25.4% less, its output identical. arm64 does not take it: there it retired 6.6% more instructions, 6,940,445 against 6,508,405, and on the arm64 host's fastest core took 0.763 s against 0.762 s, a divider fast enough that a step is not bound by it.
+
+**The alternatives:** D4780 reordering the sum into lanes, which changes its bits; unrolling the loop in place and leaving the packing to the backends, which see no step's instructions as another's; keeping the scalar form with a reciprocal multiplied in, which changes the quotient's rounding; and taking arm64 too, which measured no faster on the core at hand.
+
+**Pinned by** `runtime/steps-divide-together`, whose packed loops agree exactly with loops that write each step's quotient to an array first, at every length around a vector's steps, from every start and with a counter past its bound, with both operands varying and with a division of the step before's; `runtime/steps-divide-together-overflow-traps`, whose third step's product traps at its site; and `x86 opt/steps divide together`.
+
 ### D5159 — A search's lanes are 16 bytes at every level
 
 **From** D4780 and D5154.
@@ -9780,9 +9792,10 @@ remains field-zero-only.
 Each backend derives both field offsets, the source element width, and the byte
 extent from its selected target. Linux x86-64 register-forms a module field on
 either side when a D18-wide preceding field puts its offset outside a signed
-displacement and uses L0504-bounded frame displacements for local fields. It
-uses scalar register moves for one to six bytes or exactly eight bytes; other
-extents retain one forward `rep movsb`. Distinct fields and distinct storage
+displacement and uses L0504-bounded frame displacements for local fields. It uses scalar register moves for one to six bytes or exactly eight bytes;
+at `none` and `size`, other extents retain one forward `rep movsb`, while
+at `speed`, fixed extents through 384 bytes unroll into moves at the
+copied shape's alignment (D6200, D6201). Distinct fields and distinct storage
 do not overlap; an exact self-copy names the same range, which either
 transfer preserves. A zero extent gives the operation a zero count.
 
@@ -30442,6 +30455,84 @@ copied a byte at a time.
 of thirteen and sixty-four bytes move as whole homes beside guards, and
 `compiler/tests/measure/baselines/`.
 
+### D6200 — x86-64 unrolls speed transfers through 384 bytes
+
+**The tour said** nothing. D50 left x86-64 copies past eight bytes on
+`rep movsb` and `speed` later unrolled fixed transfers through 64 bytes
+(`Speed_Transfer`). Matrices (`numeric/geometry`'s 72- and 128-byte
+values), `library-methods`'s 136- and 344-byte records, and by-value
+parameters such as `regex-redux`'s 336-byte `dfa_forward` carrier still
+paid `rep movsb`'s start-up and store-to-load forwarding wait.
+
+**Chosen:** at `speed`, x86-64 unrolls every fixed copy and clear
+through 384 bytes (`Speed_Transfer := 384`) at `Copy_Array`,
+`Copy_Variant`, `Clear_Array`, `Select_Variant`, aggregate/fixed-array
+returns, C ABI stack/indirect transfers, and routine-entry by-value
+parameter copies and clears. Extents past 384 bytes retain `rep movsb` /
+`rep stosb`; `none` and `size` transfers stay unchanged (D50's scalar
+moves, D4984's 16- and 32-byte `movdqu` array-slot copies,
+`Unrolled_Transfer`'s 32-byte parameter-entry moves, and `rep movsb` /
+`rep stosb` beyond them).
+
+**The alternatives:** keeping 64 bytes, which leaves `library-methods`,
+`library-linalg` and `regex-redux` paying `rep movsb`; raising to 256
+bytes, which gained on `library-methods` and `library-linalg` but left
+`regex-redux`'s 336-byte `dfa_forward` parameter on `rep movsb` (+0.18%
+against -3.57% at 384 bytes on an EPYC Milan CCX33); and raising past
+384 bytes, which grows `.text` for larger copies off the hot paths.
+
+**Pinned by** `backend/x86-64 speed copies unroll at shape alignment`
+(384 bytes unrolls, 385 bytes keeps `rep movsb`) and
+`x86 opt/speed unrolls small transfers`.
+
+### D6201 — x86-64 speed copies split at the shape's alignment
+
+**D4460 said** that copies and clears move by the reached shape's
+alignment on RISC-V and Cortex-M, while x86-64 still copied in 8-byte
+`movq` chunks regardless of alignment. A 4-byte-aligned aggregate such
+as `complex(f32)` or `quat(f32)` built by 4-byte stores then suffered a
+store-to-load forwarding stall on every 8-byte `movq` load.
+
+**Chosen:** at `speed`, x86-64 unrolled fixed copies (`Emit_Small_Copy`
+and `Move_Unrolled` with `Copy => True`) cap each move's width at the
+copied shape's alignment (`Part_Alignment` / `Copy_Max_Width`): 8 bytes
+for alignment 8 or more, 4 bytes for alignment 4 at any unrolled extent,
+2 bytes for alignment 2 through 64 bytes, and 1 byte for alignment 1
+through 8 bytes. Narrower alignments past those byte limits (over 64
+bytes at alignment 2, over 8 bytes at alignment 1) return to 8-byte
+moves so large byte or halfword buffers do not emit hundreds of narrow
+instructions. Clears and `none`/`size` copies keep 8-byte moves.
+
+**The alternatives:** splitting every copy at 4 bytes regardless of
+alignment, which slowed `library-linalg` by 3% on 8-byte-aligned `f64`
+matrices; keeping 8-byte copies everywhere, which left
+`geometry-rotate-f32` over 50% slower (0.1074 s against 0.0704 s at 20
+reps on an EPYC Milan CCX33); and splitting alignment-1 copies through
+384 bytes, which would emit up to 768 `movb` instructions per copy.
+
+**Pinned by** `backend/x86-64 speed copies unroll at shape alignment`
+(alignments 8, 4, 2, 1, and the 64-byte/8-byte fallbacks) and
+`runtime/copies-and-clears-by-alignment`.
+
+### D6202 — x86-64 unrolled clears past eight bytes store a zeroed register
+
+**The tour said** nothing. `Emit_Small_Clear` emitted `movq $0, disp(%rdi)`
+per chunk (8 or 11 bytes per 8-byte store), which bloated unrolled clears
+once D6200 raised `Speed_Transfer` to 384 bytes.
+
+**Chosen:** when clearing more than eight bytes, `Emit_Small_Clear`
+emits `xorl %eax, %eax` once and stores `%rax`/`%eax`/`%ax`/`%al` (4 or
+7 bytes per 8-byte store), matching `Move_Unrolled (Copy => False)` and
+the adjacent `rep stosb` fallback. Both call sites (`Clear_Array` and
+`Select_Variant`) already clobbered `%rax` and flags in their `rep stosb`
+branch. Clears of eight bytes or fewer keep immediate `$0` stores.
+
+**The alternatives:** keeping immediate `$0` stores for all unrolled
+clears, which adds four bytes per eight-byte store.
+
+**Pinned by** `x86 opt/speed unrolls small transfers` and
+`backend/x86-64 speed copies unroll at shape alignment`.
+
 ### D1563 — Cortex-M reaches its homes from sp, and a value's home is a word
 
 **The tour said** nothing. Cortex-M formed every home's address in r6,
@@ -33599,6 +33690,18 @@ fasta's counts.
 **The alternatives:** converting through AVX-512's unsigned conversion, which no level refine selects has; and a branch-free form, which executes the halving on every conversion.
 
 **Pinned by** `x86 opt/straight loop paths`, which finds the upper half after the routine's return at `speed` and no jump between the sign test and the join, and in line at `size`.
+
+### D6161 — At speed an integer converts to a float in its cleared register
+
+**From** D4707.
+
+**The discrepancy:** SSE's and AVX's conversion of an integer to a float writes the low lane of its register and keeps the rest, so it waits for whatever wrote that register last. x86-64 converted into `%xmm0` and moved the result to its register; with D6160's vectors, `%xmm0` was last written while a lane was put in or taken out of the vector the step before divided, so each conversion waited for the previous W steps' division: the planning round's image of D6160's packing, without the conversion's register cleared, took 78% more time on a rented CCX33 than with it.
+
+**Chosen:** at `speed`, a conversion of an integer to a float whose result has a register clears that register with `xorps`, which waits for nothing, and converts into it; one whose result lives in memory clears `%xmm0` and converts there. `size` and `none` neither clear nor move it.
+
+**The alternatives:** converting from a register nothing in the loop writes, which no register is in general; and clearing only after a vector operation, which the backend does not track.
+
+**Pinned by** `x86 opt/steps divide together`, which finds the clearing before the conversion at `speed` and none at `size`.
 
 ### D4708 — x86-64 divides an unsigned integer by a power of two in place
 

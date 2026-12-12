@@ -54,5 +54,92 @@ class Report(unittest.TestCase):
         self.assertIn("9.0 times OpenBLAS's time", text)
 
 
+class CoreLoad(unittest.TestCase):
+    def make_sysfs(self, root: Path, pairs: list[tuple[int, int]]) -> Path:
+        for a, b in pairs:
+            for cpu in (a, b):
+                topo = root / f"cpu{cpu}/topology"
+                topo.mkdir(parents=True, exist_ok=True)
+                (topo / "thread_siblings_list").write_text(f"{a},{b}\n")
+        return root
+
+    def test_refuses_busy_core_and_busy_sibling_naming_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sysfs = self.make_sysfs(Path(directory), [(0, 2), (1, 3)])
+            with mock.patch.object(dense_timing, "sample_core_loads",
+                                   return_value={0: 0.95, 1: 0.01, 2: 0.02, 3: 0.80}):
+                with self.assertRaisesRegex(dense_timing.Failure, r"core 0 at 95\.0% load"):
+                    dense_timing.check_core_idle(0, duration=0, sysfs=sysfs)
+                with self.assertRaisesRegex(dense_timing.Failure, r"sibling 3 at 80\.0% load"):
+                    dense_timing.check_core_idle(1, duration=0, sysfs=sysfs)
+
+    def test_picks_idle_core_considering_siblings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sysfs = self.make_sysfs(Path(directory), [(0, 2), (1, 3)])
+            #  Core 0 itself is idle, but its sibling 2 is busy; core 1 and sibling 3 are idle.
+            with mock.patch.object(dense_timing, "sample_core_loads",
+                                   return_value={0: 0.0, 1: 0.02, 2: 0.90, 3: 0.01}), \
+                    mock.patch.object(dense_timing, "allowed_cores", return_value=None):
+                self.assertEqual(dense_timing.choose_idle_core(duration=0, sysfs=sysfs), 1)
+
+    def test_choose_idle_core_respects_process_affinity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sysfs = self.make_sysfs(Path(directory), [(0, 2), (1, 3)])
+            #  Core 0 is quieter than core 1, but affinity allows only {1, 3}.
+            with mock.patch.object(dense_timing, "sample_core_loads",
+                                   return_value={0: 0.0, 1: 0.05, 2: 0.0, 3: 0.02}), \
+                    mock.patch.object(dense_timing, "allowed_cores", return_value={1, 3}):
+                self.assertEqual(dense_timing.choose_idle_core(duration=0, sysfs=sysfs), 1)
+
+    def test_missing_proc_stat_notes_that_core_load_was_not_checked(self):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with mock.patch.object(dense_timing, "sample_core_loads", return_value={}), \
+                contextlib.redirect_stderr(err):
+            dense_timing.check_core_idle(0, duration=0)
+            chosen = dense_timing.choose_idle_core(duration=0)
+        self.assertIsNone(chosen)
+        self.assertIn("core load was not checked", err.getvalue())
+        self.assertIn("no core was pinned", err.getvalue())
+
+    def test_samples_before_and_between_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checks = []
+            with mock.patch.object(dense_timing, "openblas", return_value=(Path("/l"), Path("/h"))), \
+                    mock.patch.object(dense_timing, "build", return_value={
+                        "landin": Path("/a"), "openblas": Path("/b"), "commands": {}}), \
+                    mock.patch.object(dense_timing, "check_core_idle",
+                                      side_effect=lambda c, **kw: checks.append(c)), \
+                    mock.patch.object(dense_timing, "run_once", return_value=(1, 100)), \
+                    mock.patch("sys.stdout"):
+                status = dense_timing.main([
+                    "--refine", "/r", "--core", "5", "--runs", "3", "--output", directory])
+            self.assertEqual(status, 0)
+            self.assertEqual(checks, [5, 5, 5])
+
+    def test_omitted_core_picks_idle_core_and_checks_between_runs(self):
+        import json
+        with tempfile.TemporaryDirectory() as directory:
+            checks = []
+            pinned = []
+            with mock.patch.object(dense_timing, "openblas", return_value=(Path("/l"), Path("/h"))), \
+                    mock.patch.object(dense_timing, "build", return_value={
+                        "landin": Path("/a"), "openblas": Path("/b"), "commands": {}}), \
+                    mock.patch.object(dense_timing, "choose_idle_core", return_value=11), \
+                    mock.patch.object(dense_timing, "check_core_idle",
+                                      side_effect=lambda c, **kw: checks.append(c)), \
+                    mock.patch.object(dense_timing, "run_once",
+                                      side_effect=lambda img, core: (pinned.append(core), (1, 100))[1]), \
+                    mock.patch("sys.stdout"):
+                status = dense_timing.main([
+                    "--refine", "/r", "--runs", "3", "--output", directory])
+            self.assertEqual(status, 0)
+            self.assertEqual(checks, [11, 11])
+            self.assertEqual(pinned, [11] * 6)
+            results = json.loads((Path(directory) / "results.json").read_text())
+            self.assertEqual(results["host"]["core"], 11)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -175,9 +175,11 @@ python3 scripts/lapack_timing.py \
 ```
 
 Run it inside `nix develop`, alone on its host, on a core no other job
-holds: a core another job keeps busy doubles both sides' times, and the
-script does not check it. `/proc/stat` read twice a few seconds apart
-shows which cores are idle.
+holds: a core another job keeps busy doubles both sides' times. On Linux
+the script samples the pinned core and its SMT siblings via `/proc/stat`
+before and between runs, refusing when either is busy (pass `--allow-busy`
+to warn instead, or omit `--core` to pick an idle allowed core
+automatically).
 
 On 30 November 2026, on one idle core of an AMD EPYC 7302 (Zen 2) under
 NixOS, its load average near 3 of its 32 threads, refine at the

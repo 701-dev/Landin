@@ -3555,8 +3555,8 @@ x6, so no source program yet reaches `lw` after a wider store:
 compacted` holds RV32's, whose results are unchanged. The RV64 corpus
 under QEMU passed but for `runtime/system-preferred-locale`, which starts
 itself again and needs a binfmt_misc handler the measuring host lacked
-(SR-3483); RV64's GDB sessions and DAP session passed. Rows filed:
-SR-3482, SR-3483.
+(`SR-3483`); RV64's GDB sessions and DAP session passed. Rows filed:
+`SR-3482`, `SR-3483`.
 - **The batch.** Batch 30's gate 48630081391 passed on 9b5e6af04, its
   figures recorded in 7da4bc30c (gate 48642943775), and its boards run
   48651734709 passed every leg and every timing pair; boards 48630089453
@@ -4210,7 +4210,7 @@ every leg and timing pair.
 
 ### R16.89 — Independent divisions in one instruction
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 spectral-norm's step is bound by the scalar divider, one `vdivsd` an
@@ -4230,9 +4230,29 @@ Exit evidence: spectral-norm's x86-64 instructions and its time on a
 rented CCX33 against the base; results bit for bit; no other combination
 over its own.
 
+Done: D6160, D6161. At `speed` on hosted x86-64, `Landin.IR.Step_Vectors`
+runs a vector's worth of a counted loop's steps as one block in front of
+it, their float divisions one `Lanewise` division and the float operations
+those feed packed with them, every lane rounded as the scalar step and the
+sum added in the steps' order; a conversion of an integer to a float
+clears its destination first. On a rented CCX33 at 5,500, five
+interleaved rounds against the base (R16.81's layout), spectral-norm took
+1.082 s against 1.450 s (−25.4%), its output identical, and fasta 1.230 s
+against 1.232 s. Counted under QEMU at `speed` it retires more
+instructions than the base, 8,546,941 against 7,710,941 at `x86-64-v3`
+(+10.8%) and 9,150,168 against 8,110,168 at `x86-64-v1`: making and
+unmaking the vectors costs more than the divisions save, where the
+planning round's image retired 27.2% fewer. fasta retires 1.1% more and
+the library programs at most 0.16% more, the clearing; no other program
+moved. arm64 is not taken: there spectral-norm retired 6.6% more and took
+0.763 s against 0.762 s on the arm64 host's fastest core. SR-3453 kept, its
+line naming the pass. `runtime/steps-divide-together`,
+`runtime/steps-divide-together-overflow-traps` and
+`x86 opt/steps divide together` pin it.
+
 ### R16.90 — x86-64 copies a fixed aggregate past 64 bytes by moves
 
-Status: planned
+Status: complete
 Depends on: R16.10
 
 At `speed` x86-64 unrolls a copy of known length only up to 64 bytes
@@ -4261,6 +4281,42 @@ rented CCX33 against the base, and regex-redux's; `geometry-rotate-f32`'s
 time with copies split at the shape's alignment and without; the x86-64
 size baselines re-recorded with the growth stated; no other combination
 over its own.
+
+Done: raised x86-64's `Speed_Transfer` bound to 384 bytes (D6200; on base
+`0a5bfca6687b` `regex-redux`'s `dfa_forward` parameter is 336 bytes
+beside its 80-byte parameter, grown from the 328 bytes measured on the
+earlier planning tree above), split `speed` fixed copies at the copied
+shape's alignment (D6201: `Part_Alignment` and `Copy_Max_Width`: 8/4
+bytes for any extent, 2 through 64 bytes, 1 through 8), and switched
+`Emit_Small_Clear` past 8 bytes to `xorl %eax, %eax` plus register
+stores (D6202; `%rax` and flags are already clobbered in both
+`Clear_Array` and `Select_Variant`'s adjacent `rep stosb` branch, and
+`Return_Value`'s `Part_Alignment` only reaches `Reached_Shape` for
+`Fixed_Array` slots, which carry `Whole_Slot_Array_Shape`). Added
+`backend/x86-64 speed copies unroll at shape alignment` (pinning 384 vs
+385, 336, 64-byte align-4, exact 64 vs 66 at align 2 and 8 vs 9 at
+align 1, `xorl` clears on `Clear_Array` and `Select_Variant`, and a
+`[4]f32` return) and updated `x86 opt/speed unrolls small transfers`.
+Measured on `0a5bfca6687b` on a rented CCX33 (AMD EPYC Milan, 5
+interleaved rounds on vCPU 2, outputs identical; raw runs were not
+retained in `compiler/tests/measure/`, which holds full-suite publication
+runs): `library-methods all 1` 0.2121 to 0.1934 s (-8.82%;
+`all 10` 1.3210 to 1.2737 s, -3.59%), `library-linalg all 1` 0.1893 to
+0.1714 s (-9.45%, against 0.1719 s without alignment split; `all 10`
+0.9621 to 0.8580 s, -10.82%), `geometry-rotate-f32` 20 reps 0.1058 to
+0.0704 s (-33.48%, against 0.1074 s without split; 100 reps 0.5245 to
+0.3288 s, -37.30%), and `regex-redux` (5M FASTA) 4.6958 to 4.5284 s
+(-3.57%, against 4.7041 s at 256 B). Re-recorded `linux-x86-64` and
+`windows-x86-64` size baselines off-gate via `measure.py size` and
+`record` (`none` and `size` unchanged across all 1,224 keys; at
+`x86-64-v3/speed-auto` total `.text` grew by +75,840 B on Linux and
++86,240 B on Windows, led by `library-text` +26,560/+28,608 B and
+`regex-redux` +19,648/+21,088 B); the batch's gate verifies and
+re-records baselines via `record --from-run`, including `freebsd-x86-64`,
+and runs paired `measure-time` across all other combinations (non-x86-64
+targets are untouched, checked by `emit_manifest.py modes`/`emit` and
+target suites; Windows runtime checked on the four affected fixtures,
+16/16 outcomes). Settled and deleted `SR-3432`.
 
 ### R16.91 — A routine weighed on its body after simplification
 
@@ -6631,7 +6687,7 @@ code, so the general eigenvalue images past 256 KiB did not link: each
 literal pool now lies beside its code (D3646), no board record moving.
 Filed: `SR-2493`, `core/dense`'s matrix-vector products and symmetric
 rank-k updates are unpacked loops, where the reductions lose most;
-SR-2494, the timing scripts do not check that their core is idle; and
+`SR-2494`, the timing scripts do not check that their core is idle; and
 SR-2495, a code block in a later subsection of a module's library page
 fails the site's check without saying why. Met again: SR-1979 and
 `SR-2173`; `SR-2292`'s activation measured.
@@ -9700,7 +9756,7 @@ run's limit, and narrows SR-2336's activation to what that row is about.
 
 ### R22.86 — Six small defects of the test lanes' and measurement scripts
 
-Status: planned
+Status: complete
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11, the register at its cap
@@ -9732,6 +9788,42 @@ phase gate waits for it; it depends on no other item. Size S.
 Exit evidence: a script test for each of the six, failing at the base
 where the defect can be shown without a host's load, and the named
 fixture passing the RV64 cross lane under QEMU user emulation.
+
+Done: all six defects fixed and their rows deleted (`SR-3492`, `SR-3341`,
+`SR-3482`, `SR-3483`, `SR-2736`, `SR-2494`). `environments/cortex-m/run.py`'s
+`stop` scales its SIGTERM and SIGKILL waits by `speed.factor()` (replayed on
+`speed.py`'s recorded runners in `landin-items/R22.86/runs/replay-stop-wait`:
+2.0 s at 0.51 s, 2.4 s at 0.78 s, 2.95 s at 0.96 s, capped at 5.0 s) and
+reports a timeout as an emulator shutdown failure (`SR-3492`).
+`environments/cortex-m/test.py`'s
+`test_run_measures_the_runner_before_its_lanes` captures stdout and scopes
+`GITHUB_STEP_SUMMARY` inside `patch.dict` (`SR-3341`). `scripts/measure.py`
+bounds its default `--jobs` by available physical or cgroup memory (one per
+2 GiB, up to processor count; replayed inside a real `run_logged.py`
+21,384 MiB systemd scope in `landin-items/R22.86/runs/replay-measure-jobs`,
+giving 10 jobs on 32 CPUs) and reports SIGKILL as likely out of memory
+suggesting fewer `--jobs` (`SR-3482`). `compiler/tests/cross-lanes.json`
+lists `runtime/system-preferred-locale` as a `needs_binfmt` expected host
+failure for `qemu-aarch64` and `qemu-riscv64`, matching all four profiles
+under `qemu-riscv64` on a host without a `riscv64` `binfmt_misc` handler
+(`landin-items/R22.86/runs/rv64-locale`; none of the available local or
+remote hosts has a `riscv64` handler registered, so no handler-backed pass
+was obtained locally; the gate's `rv64-qemu` lane registers one), and
+`check.py`'s `check_cross_lanes` now checks that self-starting runtime
+fixtures are listed (`SR-3483`). `scripts/measure.py size` removes each
+measured image and build report once measured unless `--keep-images` is
+given, `environments/cortex-m/run.py` and `backend_corpus.py` add `--jobs`
+(naming `LANDIN_CORTEX_JOBS`) and `--prune-passed` (recording `pruned: true`
+in `result.json` while keeping failed programs untouched; nothing reads
+`artifacts` back from disk), and `scripts/item.py finish` names existing
+recorded `--output` directories left on disk (`SR-2736`).
+`scripts/dense_timing.py` and `scripts/lapack_timing.py` sample the pinned
+core and its SMT siblings before and between runs, refusing (or warning with
+`--allow-busy`) when busy, picking an idle allowed core within process
+affinity when `--core` is omitted, and noting on stderr when `/proc/stat` is
+unavailable (`SR-2494`). New options are documented in `docs/measurement.md`,
+`environments/cortex-m/README.md`, `compiler/tests/dense/README.md` and
+`compiler/tests/lapack/README.md`. No new register rows filed.
 
 ### R22.87 — Process, batching and records scripts
 
@@ -11528,6 +11620,59 @@ of each kind, the map operations lower than their baselines, k-nucleotide
 timed; the stated limit refused as the module says; every firmware image
 that reaches `core/map` the same size or within its limit; no other
 workload over its own.
+
+### R22.111 — `numeric/statistics`'s `descriptive_sum` loop
+
+Status: planned
+Depends on: R22.80
+
+Planned on the maintainer's word of 2026-12-12 for the library half of
+SR-3783, split into SR-3785 (the compiler half — promoting named results
+to registers across a loop — stays open in SR-3783 for planning of the
+next roadmap's optimization items). R22.83 (`0ba98f0e9`, merged into
+batch 32 at `f3789f75e`) moved `descriptive_mean`'s loop in
+`numeric/statistics/descriptive.ldn` into `descriptive_sum`, which has
+named results `(sum, finite, same)` and tests `math.is_finite(x)` and
+selects `value * factor` on every element. In the emitted arm64 code the
+loop grew from 54 to 127 instructions: `is_finite` inlines `classify_f64`'s
+ladder per element, and the named results are loaded from and stored to
+the stack at every iteration.
+
+On the Cortex-X925 (core 9, release `refine`), **`statistics-variance-f64`**
+and **`statistics-variance-f32`** (`statistics.moments_of`) slowed by
+1.66× and 1.68×, from 2.05 to 3.41 ms and from 2.00 to 3.36 ms
+(`632f7463c` against `f3789f75e`), with batch 33 (`79804b1c6`) at 3.00
+and 2.95 ms (1.47× and 1.48×) and the GSL reference unchanged at about
+121 ms; on x86-64 the whole-library runs of 2026-12-10 and 2026-12-11
+show the same step, 1.62× and 1.87× (pre-R22.83 about 2.4 ms on a CCX33;
+`library-costs.md`). The item's agent measures these operations again on
+its own base before acting on the cited figures.
+
+Bounded to `numeric/statistics/descriptive.ldn` (no compiler or backend
+change): keep `sum`, `finite` and `same` in locals inside
+`descriptive_sum` and assign the named results after the loop; hoist the
+per-element scaled select (`value * factor`) out of the unscaled loop
+where the code allows (the loop also carries the `same`-value test
+`value == values[0]` that the pre-R22.83 loop lacked); and drop the
+per-element `math.is_finite(x)` test. A finite final sum proves every
+element finite; only on a non-finite sum does `descriptive_mean` need to
+tell overflow of finite values from a real NaN or infinity, by rescanning
+`values` on that rare path only (which also serves the scaled retry).
+Results remain bit-identical on finite inputs, and R22.83's non-finite
+and sum-overflow behaviour remains pinned by `runtime/statistics-moments`.
+Size S.
+
+Exit evidence: by `library_costs.py --part methods`, measured base
+against change on the item's own base on one machine of each recorded
+kind (x86-64 and arm64), `statistics-variance-f64` and
+`statistics-variance-f32` back to at most their pre-R22.83 times (about
+2.05 and 2.00 ms on the Cortex-X925, about 2.4 ms on a CCX33) — or, if
+the library change alone does not reach the old time, the item states
+what remains for SR-3783's compiler half and records the measured
+remainder in SR-3783; results bit-identical; R22.83's non-finite and
+overflow-handling behaviour (D5743) kept and pinned by
+`runtime/statistics-moments` and `runtime/measure-library-methods`; no
+other workload over its own baseline; SR-3785 deleted on completion.
 
 ### The library's continuous items
 

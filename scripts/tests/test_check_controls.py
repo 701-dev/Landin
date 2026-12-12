@@ -1032,6 +1032,26 @@ class CrossLanes(unittest.TestCase):
                 self.assertTrue(any(fragment in why for why in said), said)
         checker._fixture_records.cache_clear()
 
+    def test_a_self_starting_fixture_missing_from_cross_lanes_is_reported(self):
+        from check_controls import tree
+        written = {
+            "compiler/tests/fixtures/runtime/self-start/fixture.meta": (
+                "class: runtime\nprofiles: standard\nsummary: x\n"
+                "program: main.ldn\nstatus: 42\nconstructs: 0010\n"
+                "targets: linux-x86-64, linux-rv64\n"),
+            "compiler/tests/fixtures/runtime/self-start/main.ldn": (
+                "import hosted/blocking\n"
+                "x = io.spawn(host, posix.program_name(), args, env, io.inheriting)\n"),
+        }
+        with tree(copied=self.COPIED, written=written):
+            checker._fixture_records.cache_clear()
+            said = [why for _, _, why in checker.check_cross_lanes(True)]
+            self.assertTrue(
+                any("runtime/self-start starts itself" in why
+                    and "qemu-riscv64" in why for why in said),
+                said)
+        checker._fixture_records.cache_clear()
+
 
 class Citations(unittest.TestCase):
     """Every construct citation resolves, and no id is defined twice."""

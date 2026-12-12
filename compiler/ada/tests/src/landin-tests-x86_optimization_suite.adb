@@ -245,6 +245,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Speed_Places_Code (Item : in out Landin.Testing.Context);
    procedure Straight_Loop_Paths (Item : in out Landin.Testing.Context);
+   procedure Steps_Divide_Together (Item : in out Landin.Testing.Context);
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context);
    procedure Values_Out_Of_Frame (Item : in out Landin.Testing.Context);
 
@@ -1610,7 +1611,7 @@ package body Landin.Tests.X86_Optimization_Suite is
       Lower
         (Item, Work,
          "mut pair: [2]usize mut other: [2]usize "
-         & "mut wide: [9]usize mut wider: [9]usize "
+         & "mut wide: [49]usize mut wider: [49]usize "
          & "public move: () -> none = other = pair wider = wide "
          & "pair = zeroed end move");
       for Objective in Opt.Objective loop
@@ -1626,9 +1627,9 @@ package body Landin.Tests.X86_Optimization_Suite is
                  (Item, Text,
                   Copies = 1 and then Clears = 0
                   and then Shaped (Text, "movq 8(%rsi), %@")
-                  and then Contains (Text, "movq $0, 8(%rdi)"),
-                  "speed moves sixteen bytes as words, seventy-two as a"
-                  & " string");
+                  and then Contains (Text, "xorl %eax, %eax")
+                  and then Contains (Text, "movq %rax, 8(%rdi)"),
+                  "speed moves sixteen bytes as words, 392 as a string");
             else
                Check_Assembly
                  (Item, Text,
@@ -3619,6 +3620,62 @@ package body Landin.Tests.X86_Optimization_Suite is
          "size keeps the upper half in line");
    end Straight_Loop_Paths;
 
+   --  D6160 and D6161: spectral-norm's step at speed divides four steps'
+   --  quotients as one vector, multiplies them by four adjacent elements
+   --  read as one, and adds the products to the sum one at a time in
+   --  their steps' order; each conversion clears its destination first.
+   --  Size divides one at a time and clears nothing.
+   procedure Steps_Divide_Together (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "public scaled: (t: []f64, i: usize) -> (s: f64) = s = 0.0 "
+        & "for at in usize(0)..<lenof t do "
+        & "s += 1.0 / f64((i + at) * (i + at + 1) / 2 + i + 1) * t[at] "
+        & "end for end scaled";
+      Scaled : constant String :=
+        Routine (Converted (Item, Source, Opt.Speed), "scaled");
+      Size : constant String :=
+        Routine (Converted (Item, Source, Opt.Size), "scaled");
+      Divide : constant Natural :=
+        Ada.Strings.Fixed.Index (Scaled, "vdivpd %ymm");
+      Times : constant Natural :=
+        Ada.Strings.Fixed.Index (Scaled, "vmulpd %ymm");
+      Size_Convert : constant Natural :=
+        Ada.Strings.Fixed.Index (Size, "cvtsi2sdq");
+      --  Where the conversion's line starts, and the line before it.
+      Size_Line : constant Natural :=
+        (if Size_Convert = 0 then 0
+         else Ada.Strings.Fixed.Index
+                (Size (Size'First .. Size_Convert), "" & LF,
+                 Going => Ada.Strings.Backward));
+      Before_Size_Convert : constant Natural :=
+        (if Size_Line <= Size'First then Size'First
+         else Natural'Max
+                (Size'First,
+                 Ada.Strings.Fixed.Index
+                   (Size (Size'First .. Size_Line - 1), "" & LF,
+                    Going => Ada.Strings.Backward)));
+   begin
+      Check_Assembly
+        (Item, Scaled,
+         Divide > 0 and then Times > Divide
+         and then Ada.Strings.Fixed.Count
+           (Scaled (Times .. Scaled'Last), "vaddsd ") >= 4,
+         "four steps' divisions are one, their sum still added in order");
+      Check_Assembly
+        (Item, Scaled,
+         Contains (Scaled, "vxorps %xmm")
+         and then Ada.Strings.Fixed.Index (Scaled, "vxorps %xmm")
+           < Ada.Strings.Fixed.Index (Scaled, "vcvtsi2sdq"),
+         "a conversion clears its destination first");
+      Check_Assembly
+        (Item, Size,
+         not Contains (Size, "divpd")
+         and then Size_Convert > 0
+         and then not Contains (Size (Before_Size_Convert .. Size_Convert),
+                                "xorps"),
+         "size divides each step's quotient alone and clears nothing");
+   end Steps_Divide_Together;
+
    --  The suite's own judgement helper: a failed judgement carries the
    --  assembly it read, every line of it, and a passing one adds nothing.
    procedure Failures_Show_Assembly (Item : in out Landin.Testing.Context)
@@ -3911,6 +3968,9 @@ package body Landin.Tests.X86_Optimization_Suite is
       Landin.Testing.Register
         (Into, "x86 opt", "straight loop paths",
          Straight_Loop_Paths'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "steps divide together",
+         Steps_Divide_Together'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "a shape names what a judgement is about",
          Shapes_Match'Access);
