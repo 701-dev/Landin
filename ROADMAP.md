@@ -9914,7 +9914,7 @@ aggregate.
 
 ### R22.89 — Firmware limits, corpus harness, scaling margin and fixture recording
 
-Status: planned
+Status: active
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b (split from R22.87 so
