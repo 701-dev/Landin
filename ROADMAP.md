@@ -11558,23 +11558,29 @@ its own base before acting on the cited figures.
 
 Bounded to `numeric/statistics/descriptive.ldn` (no compiler or backend
 change): keep `sum`, `finite` and `same` in locals inside
-`descriptive_sum` and assign the named results after the loop, and test
-finiteness once after the loop — only when the accumulated sum is not
-finite — rather than on every element, keeping the scaled retry when
-finite values' sum overflows and keeping non-finite results as D5743
-specifies. Results remain bit-identical on finite inputs, and R22.83's
-non-finite and sum-overflow behaviour remains pinned by
-`runtime/statistics-moments`. Size S.
+`descriptive_sum` and assign the named results after the loop; hoist the
+per-element scaled select (`value * factor`) out of the unscaled loop
+where the code allows (the loop also carries the `same`-value test
+`value == values[0]` that the pre-R22.83 loop lacked); and drop the
+per-element `math.is_finite(x)` test. A finite final sum proves every
+element finite; only on a non-finite sum does `descriptive_mean` need to
+tell overflow of finite values from a real NaN or infinity, by rescanning
+`values` on that rare path only (which also serves the scaled retry).
+Results remain bit-identical on finite inputs, and R22.83's non-finite
+and sum-overflow behaviour remains pinned by `runtime/statistics-moments`.
+Size S.
 
 Exit evidence: by `library_costs.py --part methods`, measured base
 against change on the item's own base on one machine of each recorded
 kind (x86-64 and arm64), `statistics-variance-f64` and
 `statistics-variance-f32` back to at most their pre-R22.83 times (about
-2.05 and 2.00 ms on the Cortex-X925, about 2.4 ms on a CCX33); results
-bit-identical; R22.83's non-finite and overflow-handling behaviour
-(D5743) kept and pinned by `runtime/statistics-moments` and
-`runtime/measure-library-methods`; no other workload over its own
-baseline; SR-3785 deleted on completion.
+2.05 and 2.00 ms on the Cortex-X925, about 2.4 ms on a CCX33) — or, if
+the library change alone does not reach the old time, the item states
+what remains for SR-3783's compiler half and records the measured
+remainder in SR-3783; results bit-identical; R22.83's non-finite and
+overflow-handling behaviour (D5743) kept and pinned by
+`runtime/statistics-moments` and `runtime/measure-library-methods`; no
+other workload over its own baseline; SR-3785 deleted on completion.
 
 ### The library's continuous items
 
