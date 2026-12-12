@@ -8387,7 +8387,7 @@ Cortex-M corpus finds a finished guest by its pc, after a breakpoint's
 page was measured 20 to 40 times slower (D4387, `SR-2533`), each corpus
 step keeps its time and names those past half (D4388), and
 `compiler/tests/README.md` states the firmware limits, held by a test
-(D4389, `SR-2146`); the RV32 stack guard's slowdown is SR-2892. `links`
+(D4389, `SR-2146`); the RV32 stack guard's slowdown is `SR-2892`. `links`
 asks a failing host again and names it apart from broken links (D4397,
 `SR-2338`). Fixed on the way: `darwin-host-release`'s archive step failed
 a second time when no LLDB session ran (`SR-2216`), and the gate's matrix
@@ -8403,7 +8403,7 @@ after which the guard's paint is now read (D4387); the RV32 controls lane
 then passed 30 runs of 30. Gated alone on gate 47565307657, its
 `cortex-m-rv32` job re-run once for the runner's speed, every step 1.35 to
 2.4 times slower and the base's and the head's lane code timed alike on a
-host (SR-2892), and boards 47565358560.
+host (`SR-2892`), and boards 47565358560.
 
 ### R22.50 — Locale formatting
 
@@ -9914,7 +9914,7 @@ aggregate.
 
 ### R22.89 — Firmware limits, corpus harness, scaling margin and fixture recording
 
-Status: active
+Status: complete
 Depends on: none
 
 Scheduled by the register sweep of 2026-12-11b (split from R22.87 so
@@ -9946,6 +9946,39 @@ Exit evidence: script tests for each of the four rows (failing at the
 base where reproducible without host load), `firmware_limits.py --base`
 selecting library-reaching fixtures, the RV32 watchpoint loop timed
 again against D4387's figures, and `scaling.sh` passing with margin.
+
+Done: all four rows settled and deleted (`SR-2746`, `SR-2892`, `SR-3303`,
+`SR-3774`). `scripts/firmware_limits.py` accepts `--case` with `--base`,
+narrows library `.ldn` changes to executing fixtures whose transitive
+import closure reaches the changed module (selecting `runtime/core-text-parts`
+and `runtime/unicode-case-scalars` on `core/text` and `strings/unicode`
+changes and narrowing `numeric/distribution` to 29 fixtures), detects
+unregistered new fixtures naming `add_fixture.py`, warns when removing a
+stale reference `profile_limit` would uncover overflowing lanes, and falls
+back to `~/.cache/landin/cortex-m`. RV32 corpus sessions
+(`environments/cortex-m/backend.py`) run unwatched first with guard-paint
+checks in `parked_continue` and before the oracle, re-running with the
+hardware write watchpoint only when the guard paint changed: the
+2,000,000-iteration loop at `none/off` drops from 0.744 s to 0.072 s on
+`rv32imc` (10.3x) and 0.742 s to 0.073 s on `rv32imac` (10.2x), matching
+D4387, while `runtime/r420-map-failure-rollback` on `esp32c3` still
+reports `selected-stack-limit`; `environments/xtensa/corpus.py` and
+`remote.py` measure `speed.py` with locked tools and scale `GUEST_LIMIT`
+(20 s) by the same D5254 factor. `--record=runtime/NAME` builds and runs
+runtime fixtures with `run_expect` on the host and rewrites their
+recorded output when metadata holds (replayed cleanly on `runtime/fizzbuzz`
+and `runtime/measure-library-linalg`), refusing ABI `run_expect` with
+`--fixture=abi/NAME`, documented in `compiler/tests/README.md`.
+`lent fields at speed` was measured at 1.88x (500->1000), 2.24x
+(1000->2000), 2.37-2.48x (2000->4000, crossing L3 cache at 119->217 MiB
+over the inlined 134k-line routine), and 2.26-2.30x (4000->16000, non-quadratic):
+`scripts/scaling.py` now interleaves `(smaller, larger)` pairs on repeats
+and sets the time doubling bound to 2.8x (keeping peak memory at 2.5x);
+`scripts/scaling.sh` passed all families and `image_bounds.py` with zero
+repeats. Held by unit tests in `test_firmware_limits.py`,
+`environments/cortex-m/test.py`, `test_xtensa_backend.py`,
+`test_scaling.py`, `fixture execution/a report is recorded by name`,
+complete `script_tests.py`, `python3 check.py`, and the batch's gate.
 
 ### R22.90 — The library's first costs
 
