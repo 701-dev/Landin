@@ -407,7 +407,9 @@ the checkout takes them; `--remove` takes every Landin hook out of the file.
 
 The environment the hook loads is the one of the checkout the session
 started in; in a worktree whose flake or pins differ,
-`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Codex, whose commands may each start a fresh shell, source the helper's
+`. "$(./scripts/agent_env.sh)"` run there adds that worktree's. In Antigravity (`agy`), whose `run_command` starts a fresh shell per call
+(leaving `python3` and `gprbuild` off default `PATH` on NixOS), and in
+Codex, whose commands may each start a fresh shell, source the helper's
 cached exports before commands that need the pinned tools:
 
 ```sh
@@ -447,7 +449,11 @@ shell loops that sleep and probe logs. In Claude Code the wait is what goes
 in the background, for the completion notification, with `--timeout 7000`
 under a Bash `timeout` of 7200000: a lost wait loses nothing and is made
 again. For a remote handoff, request the host tool's completion
-notification. In Codex, keep the session id returned by a yielded shell
+notification. In Antigravity (`agy`), `run_command` backgrounds a wait
+automatically when `WaitMsBeforeAsync` expires and wakes reactively when
+it finishes: pass `--timeout 7000` with `NotificationTimeoutSeconds` set
+above the expected run (e.g. `7200`), or leave `--wait` at its 270-second
+default and repeat it on exit 124. In Codex, keep the session id returned by a yielded shell
 call and use its native process continuation tool until completion; a
 running command alone is not evidence that the agent will resume after
 ending its turn. When notifications and
@@ -489,7 +495,9 @@ inspection is appropriate when diagnosing a stall, rather than as a timer.
 A run past two hours, such as `./scripts/parallel-equivalence.sh
 --suite='fixture execution'`, takes a `--limit` above it.
 
-The rule stands without a harness's help, and Codex has none. In Claude
+The rule stands without a harness's help, and Antigravity (`agy`) and
+Codex have none (no background-command guard and no resume listing). In
+Claude
 Code the two hooks after the environment's hold to it, and
 `scripts/session_hook.py`'s help says what each lets through: on a
 `resume` or `fork`, which continue a conversation in a new process, one
@@ -513,8 +521,9 @@ last is how `paseo run --cwd` has failed: inside a Paseo agent it takes
 the caller's `PASEO_AGENT_CWD`, `PASEO_WORKSPACE_ID` and
 `PASEO_AGENT_ID` over `--cwd`, so `env -u PASEO_AGENT_CWD -u
 PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run --cwd WORKTREE` starts
-the agent where meant, as `item.py start` says. An agent without the hook
-checks the same at its start: `pwd` and `git branch --show-current` against its brief, and `item.py resume ITEM`.
+the agent where meant, as `item.py start` says. An agent without the hook (Antigravity, Codex or any other hookless
+session) checks the same at its start: `pwd` and
+`git branch --show-current` against its brief, and `item.py resume ITEM`.
 Claude Code's WorktreeCreate hook is no place for this: it replaces the
 creation of `claude --worktree`'s worktrees, gets only a name, and never
 sees those `item.py start` cuts from a freshly fetched main.
@@ -1335,6 +1344,17 @@ boards only when its manifests and `agree` ran and passed. `item.py
 promote` refuses a candidate whose boards run did not, naming the jobs;
 `item.py boards ITEM --again` dispatches another.
 
+A dispatch of scope `boards` takes the three hosts' manifests and their
+agreement from a passed run, under a week old, that ran them itself and
+whose emission key is its own, and emits none (D6020, with the evidence).
+`gate_inputs.py`'s `emission_key` covers every path the lane table's
+`determinism` lanes name, by mode and blob, less Markdown under
+`compiler/ada/` and the library roots, and `gate.yml` by its `determinism`
+job. `inputs` names the run in its annotation `hosts' manifests`; the
+aggregate reads that run again, and `main`'s push and `item.py promote`
+follow the annotation. The schedule, `main`'s own boards and a dispatch
+of scope `full` emit their own.
+
 ### Reusing a pass
 
 Identical-tree reuse: a branch push or same-repository pull request by an
@@ -1563,7 +1583,7 @@ environments/cortex-m/test.py`, which `check.py` runs.
 
 | file | what it holds of `gate.yml` |
 |---|---|
-| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
+| `scripts/tests/test_gate_inputs.py` | `Workflow`: the reuse list is exactly the jobs the aggregate needs, every matrix leg by its rendered name. `Physical`: every job's condition follows the event's scope, a software lane skipping for a reused pass and a boards-only event and a board job running by the boards scope alone, the boards' timing images built, run and compared by the timing scope alone and compared only once every leg passed, the board matrix is every port once, and the aggregate keeps documents and scripts always. `BoardsReuse` and `TimingReuse`: main's push takes boards, and a dispatch its timing, only from a run D1647 and D1649 allow, and boards only from one whose three hosts agreed (D4178); `Unmoved`: the schedule leaves out only a commit a passed schedule run ran, its hosts compared (D2775, D4178); `Identity` and `LegsReuse`: an image, the harness, a record or the board jobs' text each breaks the board identity and what names another commit does not, and only a passed run that ran its legs is taken (D2774); `BoardsLegsFollowed`: or with the legs it took by identity (D5277); `EmissionKey`, `EmissionInputs`, `ManifestsReuse`, `ManifestsFollowed`: the manifests' reuse (D6020); `BoardVerdict` and `LegsVerdict` accept those skips only on those events, with the taken run's evidence, and `BoardVerdict` the hosts compared on every event that runs the boards and x86-64's manifest alone on another run of the software lanes. `Physical` holds `determinism`'s condition and `hosts` to the two scopes, and `Workflow` leaves the hosts compared out of the reuse list. `DocumentReaders`: every tracked file naming a guide, the site or the cycles baselines that the key leaves out says why no lane reads it, the scripts tests a lane runs included. `Inventory`: this list names every test file that names the workflow. Its matrix reader takes axis lines or one `include:` list, never both. |
 | `scripts/tests/test_rv64_lanes.py` | the RV64 jobs: the two hardware jobs are suspended, by a `false` conjunct in their condition, and absent from the aggregate and the reuse list; the emulated job is not suspended, has both shards and its packages, and its evidence is packaged. It compares conditions by that conjunct alone, so a scope change does not concern it. |
 | `scripts/tests/test_build_inventory.py` | `BuildArchives`: the archives the build jobs hand to their consumers hold the executables and both stamps. |
 | `scripts/tests/test_compare_builds.py` | the comparison over ELF and Mach-O files written by the test, a Mach-O debug map alone still failing, every file under `libexec/` compared unnamed. `Workflow`: only `linux-release-compare` takes Linux x86-64's clean release build, `release` and `outside-user-stock` the cached one, the clean build never touches the cache, `linux-release-compare` compares both builds' `refine` and `landin_tests` and is among the jobs `gate` needs, and only `linux-release-cache`, after the comparison, and `board-bundles` save a release object tree; the key names the C headers and compiler, not the image, and every saved tree carries the sources' times, which the cached build gives back before it builds. `DarwinWorkflow`: only `darwin-release-compare` takes Darwin's clean build, both Darwin builds set `ZERO_AR_DATE=1`, only the cached one restores the cache and only `darwin-release-cache`, after the comparison, which `gate` needs, and `darwin-release-main-cache`, a clean build on a push to `main`, save it, with the same key and times, and `darwin-host-release` starts at the cached build's end. |
@@ -1673,8 +1693,9 @@ reaches `main` in three steps:
    `Gate: explanatory`, `gh workflow run gate.yml --ref BRANCH -f
    scope=boards`, which may be dispatched as soon as that tree is
    pushed, beside its gate. Its run compares the three hosts' determinism
-   manifests, which a push no longer does, and a promotion takes no boards
-   run in which they did not agree. An edit declared `Gate: explanatory` skips
+   manifests, which a push no longer does, or takes them from a passed run
+   whose emission inputs are its own (D6020), and a promotion takes no
+   boards run in which they did not agree. An edit declared `Gate: explanatory` skips
    this step: its main push takes the boards of a passed run before it, or
    runs them when there is none.
 3. `main`'s own push gate, which takes the boards of that dispatch, is
@@ -1792,10 +1813,10 @@ A boards dispatch also runs the `measure-time` shards and each
 leg's timing runs, unless its branch already timed its key (D1649), and the aggregate compares the boards' cycles with the
 base's baselines. A run whose board legs all passed and whose only failed
 jobs are `measure-time` ones, with the aggregate after them, failed in
-timing, not in the boards: `gate_watch.py`, the aggregate's summary and
-`item.py gate` say so. Read the failed timing job's log; when it reads as
-noise, `item.py boards ITEM --rerun-failed` (`gh run rerun RUN --failed`)
-runs only those jobs and the aggregate again as the run's next attempt,
+timing, not in the boards, if its verdict says only that:
+`gate_watch.py`, the aggregate's summary and `item.py gate` say so. Read
+the failed timing job's log; when it reads as noise, `item.py boards ITEM
+--rerun-failed` runs only those jobs and the aggregate again as the run's next attempt,
 which judges each port by its latest attempt and keeps the passed legs'
 evidence, rather than a new dispatch.
 

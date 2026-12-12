@@ -21,27 +21,144 @@ sift_down: (item: type is cmp.ordered, values: []mut item,
     end while
 end sift_down
 
---- Sort an initialized mutable slice in place using heapsort: worst-case
---- O(n log n) comparisons, constant auxiliary storage, bounded call depth and
---- no allocation. The `cmp.ordered` evidence must be a strict weak ordering;
---- equal items need not keep their order.
-public sort: (item: type is cmp.ordered, values: []mut item) -> none =
-    count: usize = lenof values
-    mut start: usize = count / 2
-    while start > 0 do
-        dec start
-        sift_down(values, start, count)
-    end while
-    mut remaining := count
-    zero: usize = 0
-    while remaining > 1 do
-        dec remaining
-        saved: item = values[zero]
-        values[zero] = values[remaining]
-        values[remaining] = saved
-        sift_down(values, zero, remaining)
-    end while
-end sort
+--  Firmware keeps heapsort, which is smaller (D5880); every other target
+--  sorts by introsort, which takes about half heapsort's instructions.
+fixed if compiler.os == freestanding then
+    --- Sort an initialized mutable slice in place using introsort, heapsort
+    --- on firmware: worst-case O(n log n) comparisons, constant auxiliary
+    --- storage, call depth bounded by the bits of the length and no
+    --- allocation. The `cmp.ordered` evidence must be a strict weak
+    --- ordering; equal items need not keep their order.
+    public sort: (item: type is cmp.ordered, values: []mut item) -> none =
+        count: usize = lenof values
+        mut start: usize = count / 2
+        while start > 0 do
+            dec start
+            sift_down(values, start, count)
+        end while
+        mut remaining := count
+        zero: usize = 0
+        while remaining > 1 do
+            dec remaining
+            saved: item = values[zero]
+            values[zero] = values[remaining]
+            values[remaining] = saved
+            sift_down(values, zero, remaining)
+        end while
+    end sort
+else
+    --  Heapsort of the whole view: introsort's fallback once partitioning
+    --  has gone too deep, which keeps its worst case at O(n log n).
+    heap_sort: (item: type is cmp.ordered, values: []mut item) -> none =
+        count: usize = lenof values
+        mut start: usize = count / 2
+        while start > 0 do
+            dec start
+            sift_down(values, start, count)
+        end while
+        mut remaining := count
+        zero: usize = 0
+        while remaining > 1 do
+            dec remaining
+            swap_at(values, zero, remaining)
+            sift_down(values, zero, remaining)
+        end while
+    end heap_sort
+
+    insertion_sort: (item: type is cmp.ordered, values: []mut item) -> none =
+        mut done: usize = 1
+        while done < lenof values do
+            moving: item = values[done]
+            mut at: usize = done
+            while at > 0 and item.less(moving, values[at - 1]) do
+                values[at] = values[at - 1]
+                dec at
+            end while
+            values[at] = moving
+            inc done
+        end while
+    end insertion_sort
+
+    --  Introsort: a quicksort partitioning about the median of the second,
+    --  middle and last items, which recurses into the smaller part and
+    --  loops on the larger, so the call depth stays below the bits of the
+    --  length; heapsort once `depth` partitions are spent, and insertion
+    --  below 17 items.
+    sort_range: (item: type is cmp.ordered, values: []mut item, depth: usize)
+                -> none =
+        mut low: usize = 0
+        mut high: usize = lenof values
+        mut budget: usize = depth
+        while high - low > 16 do
+            if budget == 0 then
+                heap_sort(values[low..<high])
+                return
+            end if
+            dec budget
+            middle: usize = low + (high - low) / 2
+            first: usize = low + 1
+            final: usize = high - 1
+            if item.less(values[middle], values[first]) then
+                swap_at(values, middle, first)
+            end if
+            if item.less(values[final], values[middle]) then
+                swap_at(values, final, middle)
+                if item.less(values[middle], values[first]) then
+                    swap_at(values, middle, first)
+                end if
+            end if
+            --  The median is the pivot, at `low`. Lomuto's partition without
+            --  a branch on the comparison: every item is swapped to `store`,
+            --  which moves past it only when it is below the pivot, so a
+            --  random order costs no mispredicted branches. Store stays
+            --  below `high`, so its wrapping step never wraps.
+            swap_at(values, low, middle)
+            pivot: item = values[low]
+            mut store: usize = first
+            for at in first..<high do
+                moving: item = values[at]
+                values[at] = values[store]
+                values[store] = moving
+                store = if item.less(moving, pivot) then store +% 1
+                        else store end if
+            end for
+            split: usize = store - 1
+            swap_at(values, low, split)
+            if split == low then
+                --  Nothing is below the pivot, which happens when many
+                --  items equal it: gather those after it and skip them all,
+                --  so equal items take one pass rather than one each.
+                mut equal: usize = first
+                for at in first..<high do
+                    moving: item = values[at]
+                    values[at] = values[equal]
+                    values[equal] = moving
+                    equal = if item.less(pivot, moving) then equal
+                            else equal +% 1 end if
+                end for
+                low = equal
+            elsif split - low < high - split then
+                sort_range(values[low..<split], budget)
+                low = split + 1
+            else
+                sort_range(values[split + 1..<high], budget)
+                high = split
+            end if
+        end while
+        insertion_sort(values[low..<high])
+    end sort_range
+
+    --- Sort an initialized mutable slice in place using introsort, heapsort
+    --- on firmware: worst-case O(n log n) comparisons, constant auxiliary
+    --- storage, call depth bounded by the bits of the length and no
+    --- allocation. The `cmp.ordered` evidence must be a strict weak
+    --- ordering; equal items need not keep their order.
+    public sort: (item: type is cmp.ordered, values: []mut item) -> none =
+        count: usize = lenof values
+        return when count < 2
+        sort_range(values, partition_depth(count))
+    end sort
+end if
 
 --- Sort in place using selection sort: exactly n(n-1)/2 comparisons, at most
 --- n-1 swaps, constant storage, bounded call depth and no allocation. Useful
@@ -88,30 +205,168 @@ sift_down_by: (item: type, context: type, values: []mut item, root: usize,
     end while
 end sift_down_by
 
---- Sort an initialized mutable slice in place by a comparison that is
---- given a context: `less(by, left, right)` says whether `left` goes before
---- `right`, and `by` is passed to every call unchanged, so items that refer
---- into shared storage, such as offsets into one pool of names, are
---- ordered by what they refer to. Heapsort, as `sort` is: worst-case
---- O(n log n) comparisons, constant auxiliary storage, bounded call depth
---- and no allocation. `less` must be a strict weak ordering for as long as
---- the sort runs; equal items need not keep their order.
-public sort_by: (item: type, context: type, values: []mut item, by: context,
-                 less: (by: context, left: item, right: item) -> (yes: bool))
-                -> none =
-    count: usize = lenof values
-    mut start: usize = count / 2
-    while start > 0 do
-        dec start
-        sift_down_by(values, start, count, by, less)
-    end while
-    mut remaining := count
-    zero: usize = 0
-    while remaining > 1 do
-        dec remaining
-        saved: item = values[zero]
-        values[zero] = values[remaining]
-        values[remaining] = saved
-        sift_down_by(values, zero, remaining, by, less)
-    end while
-end sort_by
+fixed if compiler.os == freestanding then
+    --- Sort an initialized mutable slice in place by a comparison that is
+    --- given a context: `less(by, left, right)` says whether `left` goes
+    --- before `right`, and `by` is passed to every call unchanged, so items
+    --- that refer into shared storage, such as offsets into one pool of
+    --- names, are ordered by what they refer to. Introsort, heapsort on
+    --- firmware, as `sort` is: worst-case O(n log n) comparisons, constant
+    --- auxiliary storage, call depth bounded by the bits of the length and
+    --- no allocation. `less` must be a strict weak ordering for as long as
+    --- the sort runs; equal items need not keep their order.
+    public sort_by: (item: type, context: type, values: []mut item, by: context,
+                     less: (by: context, left: item, right: item) -> (yes: bool))
+                    -> none =
+        count: usize = lenof values
+        mut start: usize = count / 2
+        while start > 0 do
+            dec start
+            sift_down_by(values, start, count, by, less)
+        end while
+        mut remaining := count
+        zero: usize = 0
+        while remaining > 1 do
+            dec remaining
+            saved: item = values[zero]
+            values[zero] = values[remaining]
+            values[remaining] = saved
+            sift_down_by(values, zero, remaining, by, less)
+        end while
+    end sort_by
+else
+    heap_sort_by: (item: type, context: type, values: []mut item,
+                   by: context,
+                   less: (by: context, left: item, right: item) -> (yes: bool))
+                  -> none =
+        count: usize = lenof values
+        mut start: usize = count / 2
+        while start > 0 do
+            dec start
+            sift_down_by(values, start, count, by, less)
+        end while
+        mut remaining := count
+        zero: usize = 0
+        while remaining > 1 do
+            dec remaining
+            swap_at(values, zero, remaining)
+            sift_down_by(values, zero, remaining, by, less)
+        end while
+    end heap_sort_by
+
+    insertion_sort_by: (item: type, context: type, values: []mut item,
+                        by: context,
+                        less: (by: context, left: item, right: item)
+                              -> (yes: bool))
+                       -> none =
+        mut done: usize = 1
+        while done < lenof values do
+            moving: item = values[done]
+            mut at: usize = done
+            while at > 0 and less(by, moving, values[at - 1]) do
+                values[at] = values[at - 1]
+                dec at
+            end while
+            values[at] = moving
+            inc done
+        end while
+    end insertion_sort_by
+
+    --  Introsort as `sort_range`, ordering by `less` with `by` passed to
+    --  every comparison, but partitioned by Hoare's scans from both ends,
+    --  which swap only the items on the wrong side. A comparison through a
+    --  function value is a call with branches of its own, so Lomuto's
+    --  partition without a branch saves no mispredictions here and its
+    --  swap of every item costs more than it gains (D5880).
+    sort_range_by: (item: type, context: type, values: []mut item,
+                    depth: usize, by: context,
+                    less: (by: context, left: item, right: item)
+                          -> (yes: bool))
+                   -> none =
+        mut low: usize = 0
+        mut high: usize = lenof values
+        mut budget: usize = depth
+        while high - low > 16 do
+            if budget == 0 then
+                heap_sort_by(values[low..<high], by, less)
+                return
+            end if
+            dec budget
+            middle: usize = low + (high - low) / 2
+            first: usize = low + 1
+            final: usize = high - 1
+            if less(by, values[middle], values[first]) then
+                swap_at(values, middle, first)
+            end if
+            if less(by, values[final], values[middle]) then
+                swap_at(values, final, middle)
+                if less(by, values[middle], values[first]) then
+                    swap_at(values, middle, first)
+                end if
+            end if
+            --  The item at `first` is no greater than the pivot and the one
+            --  at `final` no less, so neither scan leaves the range, and
+            --  each part keeps at least one item.
+            swap_at(values, low, middle)
+            pivot: item = values[low]
+            mut left: usize = first
+            mut right: usize = high
+            loop do
+                while less(by, values[left], pivot) do
+                    inc left
+                end while
+                dec right
+                while less(by, pivot, values[right]) do
+                    dec right
+                end while
+                break when left >= right
+                swap_at(values, left, right)
+                inc left
+            end loop
+            if left - low < high - left then
+                sort_range_by(values[low..<left], budget, by, less)
+                low = left
+            else
+                sort_range_by(values[left..<high], budget, by, less)
+                high = left
+            end if
+        end while
+        insertion_sort_by(values[low..<high], by, less)
+    end sort_range_by
+
+    --- Sort an initialized mutable slice in place by a comparison that is
+    --- given a context: `less(by, left, right)` says whether `left` goes
+    --- before `right`, and `by` is passed to every call unchanged, so items
+    --- that refer into shared storage, such as offsets into one pool of
+    --- names, are ordered by what they refer to. Introsort, heapsort on
+    --- firmware, as `sort` is: worst-case O(n log n) comparisons, constant
+    --- auxiliary storage, call depth bounded by the bits of the length and
+    --- no allocation. `less` must be a strict weak ordering for as long as
+    --- the sort runs; equal items need not keep their order.
+    public sort_by: (item: type, context: type, values: []mut item,
+                     by: context,
+                     less: (by: context, left: item, right: item)
+                           -> (yes: bool))
+                    -> none =
+        count: usize = lenof values
+        return when count < 2
+        sort_range_by(values, partition_depth(count), by, less)
+    end sort_by
+
+    swap_at: (item: type, values: []mut item, a: usize, b: usize) -> none =
+        saved: item = values[a]
+        values[a] = values[b]
+        values[b] = saved
+    end swap_at
+
+    --  How many partitions introsort spends before it turns to heapsort:
+    --  twice the base-2 logarithm of `count`, rounded down.
+    partition_depth: (count: usize) -> (depth: usize) =
+        depth = 0
+        mut rest: usize = count
+        while rest > 1 do
+            depth += 2
+            rest = rest / 2
+        end while
+    end partition_depth
+end if

@@ -393,6 +393,125 @@ package body Landin.Tests.Cortex_Suite is
          "D1772: speed holds a value in r12 at Thumb-2 only");
    end Thumb2_Selection;
 
+   --  D5900: at armv6-m a subtraction, a product and a 64-bit integer
+   --  converted to f32 call the runtime's own routines, each defined once
+   --  after the program's and only when called; a Thumb-2 level keeps
+   --  libgcc's.
+   procedure Own_Soft_Float (Item : in out Landin.Testing.Context);
+   procedure Own_Soft_Float (Item : in out Landin.Testing.Context) is
+      LF_Text : constant String := [1 => Character'Val (10)];
+      Program : constant String :=
+        "sub32: (a: f32, b: f32) -> (r: f32) =" & LF_Text
+        & "    r = a - b" & LF_Text
+        & "end sub32" & LF_Text
+        & "sub64: (a: f64, b: f64) -> (r: f64) =" & LF_Text
+        & "    r = a - b" & LF_Text
+        & "end sub64" & LF_Text
+        & "mul32: (a: f32, b: f32) -> (r: f32) =" & LF_Text
+        & "    r = a * b + a" & LF_Text
+        & "end mul32" & LF_Text
+        & "mul64: (a: f64, b: f64) -> (r: f64) =" & LF_Text
+        & "    r = a * b / a" & LF_Text
+        & "end mul64" & LF_Text
+        & "signed: (v: i64) -> (r: f32) =" & LF_Text
+        & "    r = f32(v)" & LF_Text
+        & "end signed" & LF_Text
+        & "unsigned: (v: u64) -> (r: f32) =" & LF_Text
+        & "    r = f32(v)" & LF_Text
+        & "end unsigned" & LF_Text
+        & "wide: (v: i64) -> (r: f64) =" & LF_Text
+        & "    r = f64(v)" & LF_Text
+        & "end wide" & LF_Text
+        & "public main: (n: i64) -> (code: i32) =" & LF_Text
+        & "    x := sub32(f32(n), 1.5) + mul32(2.0, f32(n))" & LF_Text
+        & "        + signed(n) + unsigned(u64(n * n))" & LF_Text
+        & "    y := sub64(f64(n), 1.5) + mul64(2.0, f64(n)) + wide(n)"
+        & LF_Text
+        & "    code = i32(x) + i32(y)" & LF_Text
+        & "end main" & LF_Text;
+
+      function Emitted (Level : String) return String;
+      function Emitted (Level : String) return String is
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Args : Landin.Platform.Path_List;
+      begin
+         Host.Add_File ("p.ldn", Program);
+         Args.Append ("--target=cortex-m0");
+         Args.Append ("--level=" & Level);
+         Args.Append ("--debug=lines");
+         Args.Append ("--emit=asm");
+         Args.Append ("-o");
+         Args.Append ("p.s");
+         Args.Append ("p.ldn");
+         declare
+            Result : constant Landin.Driver.Outcome :=
+              Landin.Driver.Execute (Args, Host, Tools);
+         begin
+            Landin.Testing.Check_Equal
+              (Item, Result.Status, Landin.Driver.Status_Success,
+               U.To_String (Result.Report));
+         end;
+         return Host.Written ("p.s");
+      end Emitted;
+
+      Narrow : constant String := Emitted ("armv6-m");
+      Wide : constant String := Emitted ("armv7-m");
+      HT : constant Character := Character'Val (9);
+      function Count (Text, Part : String) return Natural
+        is (Ada.Strings.Fixed.Count (Text, Part));
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Narrow, HT & "bl landin.fsub" & LF_Text)
+           and then Contains (Narrow, HT & "bl landin.dsub" & LF_Text)
+           and then Contains (Narrow, HT & "bl landin.fmul" & LF_Text)
+           and then Contains (Narrow, HT & "bl landin.dmul" & LF_Text)
+           and then Contains (Narrow, HT & "bl landin.l2f" & LF_Text)
+           and then Contains (Narrow, HT & "bl landin.ul2f" & LF_Text)
+           and then not Contains (Narrow, "__aeabi_fsub")
+           and then not Contains (Narrow, "__aeabi_dsub")
+           and then not Contains (Narrow, "bl __aeabi_fmul")
+           and then not Contains (Narrow, "bl __aeabi_dmul")
+           and then not Contains (Narrow, "__aeabi_l2f")
+           and then not Contains (Narrow, "__aeabi_ul2f")
+           and then Contains (Narrow, HT & "bl __aeabi_fadd" & LF_Text)
+           and then Contains (Narrow, HT & "bl __aeabi_ddiv" & LF_Text)
+           and then Contains (Narrow, HT & "bl __aeabi_l2d" & LF_Text),
+         "D5900: armv6-m subtracts, multiplies and converts a 64-bit"
+         & " integer to f32 by the runtime's routines, the rest by libgcc");
+      Landin.Testing.Check
+        (Item, Count (Narrow, LF_Text & "landin.fsub:" & LF_Text) = 1
+           and then Count (Narrow, LF_Text & "landin.dsub:" & LF_Text) = 1
+           and then Count (Narrow, LF_Text & "landin.fmul:" & LF_Text) = 1
+           and then Count (Narrow, LF_Text & "landin.dmul:" & LF_Text) = 1
+           and then Count (Narrow, LF_Text & "landin.l2f:" & LF_Text) = 1
+           and then Count (Narrow, LF_Text & "landin.ul2f:" & LF_Text) = 1
+           and then Contains
+             (Narrow, HT & ".section .text.landin.dmul,""ax"",%progbits")
+           and then Contains (Narrow, HT & "bl __aeabi_dadd" & LF_Text)
+           and then Contains (Narrow, HT & ".word __aeabi_fadd" & LF_Text)
+           and then Contains (Narrow, HT & ".word __aeabi_fmul" & LF_Text)
+           and then Contains (Narrow, HT & ".word __aeabi_dmul" & LF_Text)
+           and then not Contains (Narrow, ".globl landin."),
+         "D5900: each routine is defined once, local, in a section of its"
+         & " own, and its slow path or addition is libgcc's");
+      Landin.Testing.Check
+        (Item, Count (Narrow, ".cfi_startproc")
+                 = Count (Narrow, ".cfi_endproc")
+           and then Contains (Narrow, ".cfi_remember_state")
+           and then Contains (Narrow, ".cfi_restore_state"),
+         "D5900: with line tables each routine describes its frame");
+      Landin.Testing.Check
+        (Item, Contains (Wide, HT & "bl __aeabi_fsub" & LF_Text)
+           and then Contains (Wide, HT & "bl __aeabi_dmul" & LF_Text)
+           and then Contains (Wide, HT & "bl __aeabi_l2f" & LF_Text)
+           and then not Contains (Wide, "landin.fsub")
+           and then not Contains (Wide, "landin.dmul")
+           and then not Contains (Wide, ".text.landin."),
+         "D5900: a Thumb-2 level keeps libgcc's routines, and no program"
+         & " carries a routine it does not call");
+   end Own_Soft_Float;
+
    procedure Outgoing_Calls (Item : in out Landin.Testing.Context);
 
    procedure Outgoing_Calls (Item : in out Landin.Testing.Context) is
@@ -2078,9 +2197,10 @@ package body Landin.Tests.Cortex_Suite is
 
    procedure Local_Branches (Item : in out Landin.Testing.Context) is
       --  0 adds: a near branch; 80: past a conditional branch's reach,
-      --  within B's (D2407); 400: past B's.
+      --  within B's (D2407); 1000: past B's, counted by each line's own
+      --  two bytes (D6120).
       type Body_Sizes is array (Positive range <>) of Natural;
-      Sizes : constant Body_Sizes := [0, 80, 400];
+      Sizes : constant Body_Sizes := [0, 80, 1000];
    begin
       for Adds of Sizes loop
          declare
@@ -5818,6 +5938,9 @@ package body Landin.Tests.Cortex_Suite is
       Landin.Testing.Register
         (Into, "cortex ABI", "Thumb-2 selection forms",
          Thumb2_Selection'Access);
+      Landin.Testing.Register
+        (Into, "cortex ABI", "armv6-m soft float is the runtime's own",
+         Own_Soft_Float'Access);
    end Register;
 
 end Landin.Tests.Cortex_Suite;

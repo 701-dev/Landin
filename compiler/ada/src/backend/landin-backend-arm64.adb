@@ -1860,9 +1860,11 @@ package body Landin.Backend.Arm64 is
         Landin.Targets.Capabilities.Object_Format_Of (Facts);
       --  D2349: a COFF object, Windows', carries CodeView, whose lines the
       --  assembler's `.cv_loc` records and whose frames Windows' unwind
-      --  tables describe, so it has no DWARF call frame information: Put
-      --  drops a `.cfi_` directive there, and the routines' openings say
-      --  `.seh_` instead.
+      --  tables describe, and the routines' openings say `.seh_`.  D6121:
+      --  it keeps its `.cfi_` directives too, which the assembler writes
+      --  as `.eh_frame`: LLDB reads no arm64 unwind table of Windows', and
+      --  without that call frame information it loses a frame at the stack
+      --  switch's return.
       COFF : constant Boolean :=
         Format = Landin.Targets.Capabilities.COFF;
 
@@ -2043,10 +2045,6 @@ package body Landin.Backend.Arm64 is
                 = Prefix;
          end Starts;
       begin
-         if COFF and then Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-         then
-            return;
-         end if;
          Lines.Append (Line_Entry'
            (Text => Unbounded.To_Unbounded_String (Line),
             Offset => Offset, Segment => Segment));
@@ -2070,16 +2068,15 @@ package body Landin.Backend.Arm64 is
             Offset := Offset + 4;
          elsif Instruction'Length = 0
            or else Starts ("//")
-           or else Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_func_id ") = 1
-           or else Ada.Strings.Fixed.Index
-             (Instruction, ".cv_inline_site_id ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".seh_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".file ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".globl ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".arch ") = 1
+           or else Starts (".cfi_")
+           or else Starts (".loc ")
+           or else Starts (".cv_loc ")
+           or else Starts (".cv_func_id ")
+           or else Starts (".cv_inline_site_id ")
+           or else Starts (".seh_")
+           or else Starts (".file ")
+           or else Starts (".globl ")
+           or else Starts (".arch ")
          then
             null;
          else
@@ -5901,6 +5898,27 @@ package body Landin.Backend.Arm64 is
                   Scale := Scale / 2;
                   Shift := Shift + 1;
                end loop;
+               --  D6101: a stride no shift makes, from a base a register
+               --  holds, is one multiply-add.
+               if Scale /= 1 and then Optimized
+                 and then Storage.Kind = Landin.IR.Runtime_Address
+                 and then Field = 0 and then Payload = 0
+                 and then Nested'Length = 0
+                 and then Plan.Slots (Positive (Storage.Address)).Register
+                   /= No_Register
+               then
+                  Immediate ("x14", Pattern (Stride));
+                  Emit ("madd " & Into & ", " & Index & ", x14, "
+                        & Name (Plan.Slots
+                                  (Positive (Storage.Address)).Register));
+                  if Below'Length > 0 then
+                     Add_Offset (Into, Path_Offset
+                       (Element_Shape_Of
+                          (Storage, Field, Which, Payload, Nested),
+                        Below));
+                  end if;
+                  return Into;
+               end if;
                if Scale /= 1 then
                   Immediate ("x14", Pattern (Stride));
                   Emit ("mul x13, " & Index & ", x14");

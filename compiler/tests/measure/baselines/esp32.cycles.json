@@ -534,21 +534,21 @@
    "runs": 3
   },
   "xtensa-esp32/size-all/binary-search": {
-   "cycles": 1771,
+   "cycles": 1761,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "b839f864f0231c5e912effbab09c18e7670e1c687c51df29e6daaf997d8e4db7",
+   "image": "cf3f7eb529addc18a37290024b1eb8b3efb2bc64f184458deda6e852952294c3",
    "runs": 3
   },
   "xtensa-esp32/size-all/cmp-siphash-vectors": {
-   "cycles": 455478,
+   "cycles": 446683,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "ed6ff40812b5c075b8ce16294a0d3c9c814afe256f61969d2c0a1fe219fcde63",
+   "image": "b5f00b5778e211dc359688e99c3542744d8b8d60a653b9f2569310745452d511",
    "runs": 3
   },
   "xtensa-esp32/size-all/fannkuch-redux": {
@@ -632,12 +632,12 @@
    "checksum": "0x29a73930"
   },
   "xtensa-esp32/size-all/fractional-q31": {
-   "cycles": 913923,
+   "cycles": 911065,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "e95ac458d57444fba497bfb8a3edbb39c3c09101eb74ae4991250bdeaa299a2b",
+   "image": "62e3506dbe2d107ee8758e115c8c9427fbbbd6b72f0eaef1c4d321765e41f064",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -672,12 +672,12 @@
    "checksum": "0x76f46ebe"
   },
   "xtensa-esp32/size-all/library-integer": {
-   "cycles": 377800,
+   "cycles": 376251,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "f6b9318c839dd54e3b10e9f0da23cc75587e2679341104418b18955630cc8b57",
+   "image": "ee64b0427e926ebf6b579fbff0e444e601084288b1c64d1e2af7644e3c988282",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -701,30 +701,30 @@
    "runs": 3
   },
   "xtensa-esp32/size-all/sieve-of-eratosthenes": {
-   "cycles": 10336,
+   "cycles": 9378,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "ea74efee718b0f4a05d8215fa3864feca62667221355300d141a50e041bad795",
+   "image": "0d8650768d44b5eb42f1981fc543bbb28af9418e66e6ef87aa9bb69b66e80c0a",
    "runs": 3
   },
   "xtensa-esp32/size-auto/binary-search": {
-   "cycles": 1771,
+   "cycles": 1761,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "b839f864f0231c5e912effbab09c18e7670e1c687c51df29e6daaf997d8e4db7",
+   "image": "cf3f7eb529addc18a37290024b1eb8b3efb2bc64f184458deda6e852952294c3",
    "runs": 3
   },
   "xtensa-esp32/size-auto/cmp-siphash-vectors": {
-   "cycles": 455489,
+   "cycles": 446694,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "7ca23c672768d8bed5a9df18e6c13ad4afc82e57824295d5beb9c24310dee7c2",
+   "image": "9fb668efc519c931b2c270fbd99c0663b13e457fbb4f54bada20a2d204597f09",
    "runs": 3
   },
   "xtensa-esp32/size-auto/fannkuch-redux": {
@@ -808,12 +808,12 @@
    "checksum": "0x29a73930"
   },
   "xtensa-esp32/size-auto/fractional-q31": {
-   "cycles": 913923,
+   "cycles": 911065,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "e95ac458d57444fba497bfb8a3edbb39c3c09101eb74ae4991250bdeaa299a2b",
+   "image": "62e3506dbe2d107ee8758e115c8c9427fbbbd6b72f0eaef1c4d321765e41f064",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -848,12 +848,12 @@
    "checksum": "0x76f46ebe"
   },
   "xtensa-esp32/size-auto/library-integer": {
-   "cycles": 381664,
+   "cycles": 380115,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "997082d7bc7f7147616386d2d4b400d2474c0c89578fab85fd48698457adcd67",
+   "image": "c11bd7e989ec1dc2c8360a116ee6ac13c160c4da6d8afae8d5c09b929698ecd7",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -877,30 +877,30 @@
    "runs": 3
   },
   "xtensa-esp32/size-auto/sieve-of-eratosthenes": {
-   "cycles": 10336,
+   "cycles": 9378,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "ea74efee718b0f4a05d8215fa3864feca62667221355300d141a50e041bad795",
+   "image": "0d8650768d44b5eb42f1981fc543bbb28af9418e66e6ef87aa9bb69b66e80c0a",
    "runs": 3
   },
   "xtensa-esp32/size-off/binary-search": {
-   "cycles": 1771,
+   "cycles": 1761,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "b839f864f0231c5e912effbab09c18e7670e1c687c51df29e6daaf997d8e4db7",
+   "image": "cf3f7eb529addc18a37290024b1eb8b3efb2bc64f184458deda6e852952294c3",
    "runs": 3
   },
   "xtensa-esp32/size-off/cmp-siphash-vectors": {
-   "cycles": 455489,
+   "cycles": 446694,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "7ca23c672768d8bed5a9df18e6c13ad4afc82e57824295d5beb9c24310dee7c2",
+   "image": "9fb668efc519c931b2c270fbd99c0663b13e457fbb4f54bada20a2d204597f09",
    "runs": 3
   },
   "xtensa-esp32/size-off/fannkuch-redux": {
@@ -984,12 +984,12 @@
    "checksum": "0x29a73930"
   },
   "xtensa-esp32/size-off/fractional-q31": {
-   "cycles": 915538,
+   "cycles": 912679,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "224d5b798f603de8c2691f950797285690354c72bba453261b562975c7cb3574",
+   "image": "1a3d926d10f5eb6ff52a77f4877409fc705f6ec19840d53538a9149307a70afc",
    "runs": 3,
    "checksum": "0x8723ed55"
   },
@@ -1024,12 +1024,12 @@
    "checksum": "0x76f46ebe"
   },
   "xtensa-esp32/size-off/library-integer": {
-   "cycles": 391541,
+   "cycles": 389992,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "98178e726383f92e1a809f7e3f5715de23db560fb6472ed37ae90f1bbe61f0dd",
+   "image": "65b5a6644791cb081f5fac202c8a7de66b44280b7b8dffe07eb1874ba7034607",
    "runs": 3,
    "checksum": "0x92e77f6b"
   },
@@ -1053,12 +1053,12 @@
    "runs": 3
   },
   "xtensa-esp32/size-off/sieve-of-eratosthenes": {
-   "cycles": 10336,
+   "cycles": 9378,
    "unit": "cycles",
    "counter": "CCOUNT",
    "clock": "xtal-40000000hz",
    "placement": "text:iram0,data:dram0,stack:dram0",
-   "image": "ea74efee718b0f4a05d8215fa3864feca62667221355300d141a50e041bad795",
+   "image": "0d8650768d44b5eb42f1981fc543bbb28af9418e66e6ef87aa9bb69b66e80c0a",
    "runs": 3
   },
   "xtensa-esp32/speed-all/binary-search": {

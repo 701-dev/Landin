@@ -400,9 +400,18 @@ def save(state, cwd=None):
     directory = item_directory(state["item"], cwd)
     directory.mkdir(parents=True, exist_ok=True)
     state["updated"] = stamp()
-    temporary = directory / "state.json.tmp"
-    temporary.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, directory / "state.json")
+    #  A temporary file of its own: two writers of one state, a watch and
+    #  a command, once shared `state.json.tmp` (V6-13).
+    descriptor, temporary = tempfile.mkstemp(dir=directory,
+                                             prefix="state.json.",
+                                             suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(state, indent=2) + "\n")
+        os.replace(temporary, directory / "state.json")
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def journal(item, text, cwd=None):
@@ -595,6 +604,27 @@ def launch_notes(worktree):
     return notes
 
 
+INTEGRATION = re.compile(r"r\d+-integration")
+
+
+def shared_branch(item, branch, target, base, cwd):
+    """Why BRANCH may not be ITEM's own, or None: main, the branch it lands
+    on, a phase's integration branch, another running item's or batch's,
+    or no branch at all (V6-15)."""
+    if branch in ("HEAD", ""):
+        return "the worktree has no branch checked out"
+    if branch in (MAIN, target):
+        return "it is the branch %s lands on" % item
+    windows = roadmap_windows(git("show", "%s:ROADMAP.md" % base, cwd=cwd,
+                                  check=False) or "")
+    if INTEGRATION.fullmatch(branch) or branch in windows.values():
+        return "it is a phase's integration branch"
+    for state in running_states(cwd):
+        if state["branch"] == branch and state["item"] != item:
+            return "it is %s's branch" % state["item"]
+    return None
+
+
 def start(arguments):
     item = arguments.item
     cwd = REPOSITORY[0]
@@ -623,6 +653,11 @@ def start(arguments):
         #  runs this, so a checkout under /tmp does not put it there.
         worktree = Path(arguments.worktree or main_checkout(cwd).parent
                         / ("Landin-" + slug(item))).resolve()
+    shared = shared_branch(item, branch, target, base, cwd)
+    if shared:
+        raise Refused("%s is no branch for %s: %s; an item's branch is its"
+                      " own, which promote, finish and drop move and delete"
+                      % (branch, item, shared))
     items, _ = roadmap_items(roadmap_at(base, cwd))
     if arguments.work is not None:
         #  Work that is no item: its own state, reservations, pushes,
@@ -663,23 +698,29 @@ def start(arguments):
                           " --adopt it" % worktree)
         git("worktree", "add", "-q", "-b", branch, str(worktree), base,
             cwd=cwd)
-    reservation = {} if getattr(arguments, "no_reserve", False) else \
-        reserve(item, base, cwd)
-    changed = [] if arguments.no_commit or arguments.work is not None \
-        else mark_active(worktree, item, entry)
-    if changed:
-        git("add", *changed, cwd=worktree)
-        git("commit", "-q", "-m", "Start %s\n\n%s, made active by"
-            " scripts/item.py start.\n\n%s" % (item, entry["title"],
-                                               EXPLANATORY), cwd=worktree)
-    state = {"item": item, "title": entry["title"], "branch": branch,
-             "worktree": str(worktree), "base": base, "started": stamp(),
-             "phase": "started", "maintainer": entry["maintainer"],
-             "target": target,
-             "reserved": reservation, "runs": [], "gates": []}
-    if arguments.work is not None:
-        state["work"] = True
-    save(state, cwd)
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import register_next
+    #  The numbers reserved and the state that holds them saved as one
+    #  step under the clone's identity lock, which `register_next.py`'s
+    #  claims take too (V6-09).
+    with register_next.identities_locked(cwd):
+        reservation = {} if getattr(arguments, "no_reserve", False) else \
+            reserve(item, base, cwd)
+        changed = [] if arguments.no_commit or arguments.work is not None \
+            else mark_active(worktree, item, entry)
+        if changed:
+            git("add", *changed, cwd=worktree)
+            git("commit", "-q", "-m", "Start %s\n\n%s, made active by"
+                " scripts/item.py start.\n\n%s" % (item, entry["title"],
+                                                   EXPLANATORY), cwd=worktree)
+        state = {"item": item, "title": entry["title"], "branch": branch,
+                 "worktree": str(worktree), "base": base, "started": stamp(),
+                 "phase": "started", "maintainer": entry["maintainer"],
+                 "target": target,
+                 "reserved": reservation, "runs": [], "gates": []}
+        if arguments.work is not None:
+            state["work"] = True
+        save(state, cwd)
     if not reservation:
         #  A batch: no brief and no reservations of its own; its members
         #  bring theirs.
@@ -741,6 +782,11 @@ def run_state(directory):
     return "not started"
 
 
+#  Seconds a printed background wait allows past a run's limit, for its
+#  wait for a heavy-job slot, which the limit does not count.
+RUN_WAIT_MARGIN = 3600
+
+
 def run(arguments):
     item = arguments.item
     state = load(item)
@@ -774,7 +820,13 @@ def run(arguments):
     save(state)
     journal(item, "run %s started in %s: %s" % (arguments.name, where,
                                                  shlex.join(command)))
-    print("wait: python3 scripts/run_logged.py --wait %s" % directory)
+    #  A wait in the background, which the harness reports when it ends,
+    #  outlasts the run's limit and a slot's wait before it rather than
+    #  returning 124 at --wait's default while the run goes on.
+    print("wait: python3 scripts/run_logged.py --wait %s --timeout %d" % (
+        directory, arguments.limit + RUN_WAIT_MARGIN))
+    print("  in the background, for its completion notification; from a"
+          " tool with a shorter limit, without --timeout, again on exit 124")
     return 0
 
 
@@ -870,7 +922,7 @@ def failure_of(run_number):
     try:
         gate_watch = gate_module("gate_watch")
         jobs, _ = gate_watch.jobs_of(run_number)
-        return gate_watch.failure_kind(jobs) or "unknown"
+        return gate_watch.failure_kind(jobs, timing_verdict(jobs)) or "unknown"
     except Exception:  # noqa: BLE001 -- a listing GitHub did not give
         return "unknown"
 
@@ -882,6 +934,9 @@ FAILURE_TEXT = {
               " table in the answered question, which promote reads",
     "aggregate": "the aggregate alone, every job before it passed: its"
                  " verdict or the cycles comparison; read its log",
+    "verdict": "timing jobs, and the aggregate's verdict says more than"
+               " that, or recorded nothing to read: read its log before"
+               " re-running anything",
     "jobs": "board or other jobs failed: read their logs",
     "unknown": "its jobs could not be listed: `item.py gate %s` again",
 }
@@ -914,9 +969,26 @@ def unagreed(run_number):
     stands in for main's boards stands in for their agreement."""
     jobs, _ = gate_module("gate_watch").jobs_of(run_number)
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    missing = [name for name in gate_module("gate_inputs").AGREEMENT
-               if name not in passed]
-    return ", ".join(missing) or None
+    inputs = gate_module("gate_inputs")
+    missing = [name for name in inputs.AGREEMENT if name not in passed]
+    if not missing:
+        return None
+    #  A boards dispatch that took the three hosts' manifests names the
+    #  run they ran in (D6020): that run's agreement stands for this one's
+    #  when its commit's emission inputs are this run's.
+    try:
+        run = inputs.github_cli("actions/runs/%d" % int(run_number))
+        source, why = inputs.manifests_source(
+            inputs.github_cli, run, inputs.run_jobs(inputs.github_cli, run["id"]))
+        if source is not None and source is not run:
+            key_of = inputs.fetched_emission_key()
+            if key_of(source["head_sha"]) == key_of(run["head_sha"]):
+                return None
+            why = ("run %s, whose manifests it took, has other emission inputs"
+                   % source["id"])
+    except Exception as error:  # noqa: BLE001 -- unconfirmed refuses
+        why = "%s: %s" % (type(error).__name__, error)
+    return "%s; %s" % (", ".join(missing), why)
 
 
 # ------------------------------------------- timing the maintainer accepted
@@ -1022,6 +1094,11 @@ def timing_jobs(run_number):
     return jobs
 
 
+def timing_verdict(jobs):
+    """The problems the failed aggregate of JOBS recorded, or None."""
+    return gate_module("gate_watch").verdict_problems(jobs)
+
+
 def timing_artifact(job_name):
     """The artifact a `measure-time` job keeps its time.json in: the job's
     name, or for a shard, `measure-time-TARGET (K/N)`, the name with `-K`
@@ -1068,7 +1145,9 @@ def timing_accepted(state, commit, run_number):
     worktree = state["worktree"]
     watch = gate_module("gate_watch")
     jobs = timing_jobs(run_number)
-    if watch.failure_kind(jobs) != "timing":
+    verdict = timing_verdict(jobs)
+    kind = watch.failure_kind(jobs, verdict)
+    if kind not in ("timing", "verdict"):
         return [], ["boards run %s did not fail in timing alone" % run_number]
     problems, accepted = [], []
     for job in jobs:
@@ -1084,6 +1163,16 @@ def timing_accepted(state, commit, run_number):
                             " verdict on the jobs: read its log" % (
                                 ", ".join(failed) or "steps GitHub did not"
                                 " list"))
+    if kind == "verdict" and not problems:
+        #  The step's name is not its verdict: one that also found a leg's
+        #  evidence missing or a kept job unconfirmed is no timing failure
+        #  (V6-07).
+        problems.append("boards run %s did not fail in timing alone: %s" % (
+            run_number, "its verdict says %s" % "; ".join(verdict)
+            if verdict is not None else "its verdict recorded no problems"
+            " to read; read its log"))
+    if kind == "verdict":
+        return [], problems
     try:
         rows = accepted_new(worktree, commit, landing_base(
             target_of(state), worktree))
@@ -2549,6 +2638,7 @@ def batch_add(arguments):
     if git("status", "--porcelain", cwd=worktree):
         raise Refused("the batch's worktree has uncommitted changes: commit"
                       " them first")
+    on_batch_branch(batch)
     entry = batch["batch"]
     members = entry["members"]
     landing = landing_base(target_of(batch), worktree)
@@ -2626,6 +2716,21 @@ def batch_add(arguments):
     return 1 if refused else 0
 
 
+def on_batch_branch(batch):
+    """Refuse unless the batch's worktree has the batch's branch checked
+    out: adding and dropping merge into and hard-reset whatever it has,
+    which would be another branch's commits (V6-05)."""
+    checked_out = git("rev-parse", "--abbrev-ref", "HEAD",
+                      cwd=batch["worktree"], check=False)
+    if checked_out != batch["branch"]:
+        raise Refused("the batch's worktree %s has %s checked out, not the"
+                      " batch's branch %s, which this would merge into or"
+                      " reset: `git switch %s` there first; nothing was"
+                      " changed" % (batch["worktree"], checked_out or
+                                    "no branch", batch["branch"],
+                                    batch["branch"]))
+
+
 def batch_drop(arguments):
     """Rebuild the batch from the tree before its members, without those
     named, never by a revert, which would land on the target and undo the
@@ -2644,6 +2749,7 @@ def batch_drop(arguments):
                                                         name))
     if git("status", "--porcelain", cwd=worktree):
         raise Refused("the batch's worktree has uncommitted changes")
+    on_batch_branch(batch)
     original = git("rev-parse", "HEAD", cwd=worktree)
     after = (git("rev-list", "--reverse", "--first-parent", "--no-merges",
                  "%s..HEAD" % entry["before"], cwd=worktree) or "").split()
@@ -2682,7 +2788,10 @@ def batch_drop(arguments):
                     " as it was, and it joins a later batch" % name)
         journal(name, "dropped %s" % member["name"])
     entry["members"] = kept
-    entry["rebuilt"] = True
+    #  The head the rebuild replaces: its push takes GitHub's branch only
+    #  while that holds nothing this head did not (V6-06).
+    entry["rebuilt"] = entry.get("rebuilt") if isinstance(
+        entry.get("rebuilt"), str) else original
     save(batch)
     print("rebuilt %s from %s without %s" % (batch["branch"],
                                               entry["before"][:12],
@@ -2892,6 +3001,19 @@ def land_batch(state, commit):
             commit[:12], target_of(state), state["item"]))
 
 
+def github_tip(worktree, branch):
+    """BRANCH's head on GitHub now, fetched where the clone lacks it, or
+    None where GitHub has no such branch: never the last fetch's record of
+    it, which a second writer's push leaves stale."""
+    listed = git("ls-remote", "origin", "refs/heads/" + branch, cwd=worktree)
+    if not listed:
+        return None
+    tip = listed.split()[0]
+    git("fetch", "-q", "origin", "+refs/heads/%s:refs/remotes/origin/%s"
+        % (branch, branch), cwd=worktree)
+    return tip
+
+
 def reserved_clashes(state, other):
     """The numbers of STATE's reserved blocks that OTHER, a branch it
     merges, took without the item: each a line saying so."""
@@ -2942,8 +3064,7 @@ def push(arguments):
     stale = citations_problem(worktree)
     if stale:
         raise Refused(stale)
-    pushed = git("rev-parse", "-q", "--verify", "origin/" + state["branch"],
-                 cwd=worktree, check=False)
+    pushed = github_tip(worktree, state["branch"])
     if pushed and git("merge-base", "--is-ancestor", pushed, "HEAD",
                       cwd=worktree, check=False) is None:
         #  A rebuilt batch: its old head is no base for what it changes.
@@ -2971,12 +3092,26 @@ def push(arguments):
     if warning:
         print(warning)
     #  A batch rebuilt without a dropped member replaces the branch's
-    #  merges; nothing else is pushed over a head it does not contain.
-    rebuilt = (state.get("batch") or {}).get("rebuilt") and pushed and git(
+    #  merges; nothing else is pushed over a head it does not contain, and
+    #  that only while GitHub's head is one the rebuild started from and
+    #  still the one just read (V6-06).
+    replaced = (state.get("batch") or {}).get("rebuilt")
+    rebuilt = replaced and pushed and git(
         "merge-base", "--is-ancestor", pushed, "HEAD", cwd=worktree,
         check=False) is None
-    git("push", "-q", "origin", "%sHEAD:refs/heads/%s" % (
-        "+" if rebuilt else "", state["branch"]), cwd=worktree)
+    if rebuilt and isinstance(replaced, str) and git(
+            "merge-base", "--is-ancestor", pushed, replaced, cwd=worktree,
+            check=False) is None:
+        raise Refused("GitHub's %s is at %s, which the batch held at %s when"
+                      " it was rebuilt does not contain: someone pushed to it"
+                      " since. Take what it holds (`git merge %s`), then drop"
+                      " again; nothing was pushed" % (
+                          state["branch"], pushed[:12], replaced[:12],
+                          pushed[:12]))
+    leased = ["--force-with-lease=refs/heads/%s:%s" % (state["branch"], pushed)] \
+        if rebuilt else []
+    git("push", "-q", *leased, "origin", "HEAD:refs/heads/%s" % state["branch"],
+        cwd=worktree)
     if is_batch(state) and state["batch"].pop("rebuilt", None):
         save(state)
         if rebuilt:
@@ -3334,6 +3469,10 @@ def evidence(state, commit):
             problems.append("boards run %s on this tree has not finished:"
                             " `item.py gate %s` refreshes it"
                             % (going[-1]["run"], state["item"]))
+        #  The waiver reads the declarations alone, not the gate key: main's
+        #  own push compares the key and runs the boards when one was wrong,
+        #  so a wrong declaration costs a boards run after promotion, not
+        #  an untested tree (the review of 2026-12-10, V6-18).
         elif not timing_failed and not (passed_boards == [] and
                                         explanatory_since(
                                             worktree, state["base"], commit)):
@@ -3341,8 +3480,12 @@ def evidence(state, commit):
                             " a commit after which every commit says `%s`"
                             " and changes only what the gate key leaves out"
                             " or the measured baselines, as main's push"
-                            " reads it: `item.py boards %s`"
-                            % (EXPLANATORY, state["item"]))
+                            " reads it; nor, with no boards dispatch passed"
+                            " at all, does every commit since the base %s say"
+                            " `%s`, which leaves the boards to main's push,"
+                            " that compares the key itself: `item.py boards"
+                            " %s`" % (EXPLANATORY, state["base"][:12],
+                                      EXPLANATORY, state["item"]))
     return problems
 
 

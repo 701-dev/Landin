@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "image_sha256": "07404b618bcbffb572729dfe2649cc1aa87af355c8e407b5b44f91376fc55994",
+  "image_sha256": "a6416ec04625cfa396c662f54ab5ed12693153f2e136094d9e1c960c507de234",
   "image_name": "board.elf",
   "image": {
     "float_unit": "passed",
@@ -114,11 +114,11 @@
     "handled": 12014,
     "recoveries": 3,
     "dma_entries": 47,
-    "usart_entries": 143,
+    "usart_entries": 144,
     "s0ndtr": 229,
     "s0cr": 1049617
   },
-  "uart_sha256": "8058b423440648e3373352b740906ea961ede3302f17edfcba3668aed6de9694",
+  "uart_sha256": "934bb88d10555288565e2be6c870a04f6eee47696c694258c3134f982f3ef724",
   "mode": "ram",
   "warm_load": {
     "board": "stm32h753",
@@ -128,8 +128,8 @@
       "peripheral_sources_stopped": true,
       "rom_reset": false
     },
-    "elf_sha256": "07404b618bcbffb572729dfe2649cc1aa87af355c8e407b5b44f91376fc55994",
-    "entry": 603985977,
+    "elf_sha256": "a6416ec04625cfa396c662f54ab5ed12693153f2e136094d9e1c960c507de234",
+    "entry": 603985753,
     "flash_written": false,
     "format_version": 1,
     "helper_source_sha256": "fc2f5b5081e7f4778195e621b04081bd05ac04dee304934a44bab3475aff0880",
@@ -138,18 +138,18 @@
     "segments": [
       {
         "address": 603979776,
-        "bytes": 18176,
-        "sha256": "ee75138b7af6277700bc7d693310d0c410eb1c479d138a5d2902da0449b9a5d6"
+        "bytes": 17660,
+        "sha256": "5c4e3f4554e3d90d70469a291799a67e5f4868e47a621c2e207a00bd8f4a254b"
       }
     ],
     "stack": 604504064,
     "status": "passed",
     "vector": 603979776
   },
-  "seconds": 21.299,
+  "seconds": 21.183,
   "kernel_usb": {
-    "since": 1796938315.6801808,
-    "until": 1796938336.9614747,
+    "since": 1797030212.5744047,
+    "until": 1797030233.739364,
     "lines": [],
     "status": "captured"
   },
@@ -172,8 +172,8 @@
       "d": "00000002",
       "w": "0000002f",
       "k": "0000002f",
-      "m": "00003f0f",
-      "u": "0000008f",
+      "m": "00003e98",
+      "u": "00000090",
       "p": "00000037",
       "n": "000000e5",
       "e": "0000001b",

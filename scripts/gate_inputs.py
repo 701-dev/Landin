@@ -87,8 +87,9 @@ cannot ask has no pass to point at.
                                     earlier push of this branch passed whose
                                     lanes' inputs nothing since changed
                                     (D4318), and the runs they come from
-    physical WORKFLOW               print boards-reuse, timing-reuse and the
-                                    runs they come from
+    physical WORKFLOW               print boards-reuse, timing-reuse,
+                                    manifests-reuse and the runs they come
+                                    from
     scope                           print whether this event runs the
                                     software lanes and the physical boards
     bundles DIR REFINE              write DIR's provenance.json and
@@ -137,6 +138,16 @@ evidence, and on a timed event compares its cycles, as it would its own.
 `board-bundles` names the run it took in a second annotation, `board
 legs`, which main's push follows to that run's legs.
 The schedule always runs its legs.
+
+A dispatch of scope `boards` takes the three hosts' determinism manifests
+and `agree` from a passed run of a board-scope event under a week old that
+ran them, when the two commits' `emission_key`s are equal (D6020): every
+path the lane table's determinism lanes name, by mode and blob, less the
+Markdown under the compiler's sources and the library's roots, with
+gate.yml by its determinism job and the lines before its jobs.  `physical`
+decides it, `inputs` names the run in a `hosts' manifests` annotation, the
+aggregate reads that run again, and main's push and scripts/item.py follow
+the annotation to it.
 """
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -252,6 +263,20 @@ AGREEMENT = PUSH_MANIFESTS + tuple(
 #  The legs only an event that runs the boards has, which a push's pass
 #  therefore never holds and its reuse never asks for.
 HOSTS_COMPARED = tuple(name for name in AGREEMENT if name not in PUSH_MANIFESTS)
+#  A boards dispatch takes the three hosts' manifests of a passed run
+#  whose emission inputs are this tree's, byte for byte (D6020): the
+#  paths the lane table's determinism lanes name, less the Markdown under
+#  the compiler's sources and the library's roots, which neither the
+#  build nor a compilation reads, and with gate.yml by its determinism
+#  job and what comes before the jobs.  The inputs job names the run it
+#  took in an annotation, which the aggregate, main's push and
+#  scripts/item.py follow to the run whose hosts agreed.
+MANIFEST_LANES = ("determinism / manifest (x86_64-linux)",
+                  "determinism / manifest (aarch64-linux)",
+                  "determinism / manifest (aarch64-darwin)",
+                  "determinism / agree")
+MANIFESTS_TITLE = "hosts' manifests"
+GATE_WORKFLOW = ".github/workflows/gate.yml"
 BOARD_PORTS = ("rp2040", "pico2", "stm32h753", "esp32c3", "esp32c5", "esp32",
                "esp32s3")
 #  Only this repository's rig runs boards; a fork's runs never reach it.
@@ -277,6 +302,10 @@ LEGS_TITLE = "board legs"
 #  figure no baseline records (D2854), and the baselines a recording
 #  commit may change.
 MOVES_TITLE = "unrecorded figures"
+#  The aggregate verdict's problems, one annotation on the `gate` job,
+#  which `gate_watch.failure_kind` and `item.py`'s accepted timing read so
+#  that a failure is called timing alone only when the verdict says so.
+VERDICT_TITLE = "gate verdict"
 MOVES = "moves.json"
 MEASURED_BASELINES = re.compile(
     r"compiler/tests/measure/baselines/([^/]+)\.(size|instructions)\.json")
@@ -714,11 +743,13 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
 
     A run that reported figures no baseline records (MOVES_OF), or whose
     tree differs in the size and instruction baselines too, is reused only
-    by a commit that records its figures: RECORDING(run, base) answers
-    (same, recorded, why), whether the trees differ in nothing else and
-    whether this tree's baselines hold the run's figures, read from its
-    artifacts (D2854).  Main's push of a tree whose newest such run's
-    figures it does not record raises Unrecorded.
+    by a commit that records its figures: RECORDING(run, base, moves)
+    answers (same, recorded, why), whether the trees differ in nothing else
+    and whether this tree's baselines hold the run's figures, read from its
+    artifacts (D2854), RECORDED None when those artifacts do not hold every
+    figure MOVES reports.  Main's push of a tree whose newest such run's
+    figures it does not record raises Unrecorded.  A run whose report of
+    its moves could not be read is no pass to reuse.
     """
     tips, why = tips_of(event_name, event, checked_out)
     if tips is None:
@@ -734,8 +765,14 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
         base = run["head_sha"]
         moves = moves_of(run, listing)
         records = ""
+        if "unreadable" in moves:
+            #  What it moved is not known, so no tree can be shown to
+            #  record it: every lane runs (V6-17).
+            reasons.append("%s: its record of the figures no baseline records"
+                           " could not be read" % base[:12])
+            continue
         if key_of(base) != here or moves:
-            same, recorded, why = recording(run, base) if recording else (
+            same, recorded, why = recording(run, base, moves) if recording else (
                 False, False, "")
             if not same:
                 reasons.append("%s: more than the explanatory files differ"
@@ -748,6 +785,10 @@ def decide(event_name, event, api, key_of, checked_out, workflow, required, now,
                                                  recognised=records_only(api))]
             if missing:
                 reasons.append("%s: %s" % (base[:12], ", ".join(missing)))
+                continue
+            if recorded is None:
+                #  The figures are not the run's to record: no commit can.
+                reasons.append("%s: %s" % (base[:12], why))
                 continue
             if not recorded:
                 if moves and main_push(event_name, event):
@@ -1045,7 +1086,7 @@ def boards_recording(run):
 
 def decide_boards(event_name, event, api, key_of, candidate_key_of,
                   checked_out, workflow, now, moves_of=no_moves, recording=None,
-                  release_key_of=None, measured_key_of=None):
+                  release_key_of=None, measured_key_of=None, emission_key_of=None):
     """(reuse, reason, url): whether main's push may take its boards from
     a passed board run (D1647).
 
@@ -1067,7 +1108,11 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
     reuse holds those baselines to the figures of the pass it takes
     (D2854), so the batch's figures recording leaves main's push its
     boards and the hosts' agreement rather than running both again.  In
-    the run the three hosts' determinism manifests ran and agreed (D4178).
+    the run the three hosts' determinism manifests ran and agreed (D4178),
+    or the run took them from a run in which they did (D6020), its
+    `hosts' manifests` annotation naming it, whose commit's emission key
+    (EMISSION_KEY_OF) is the run's own; without EMISSION_KEY_OF no such
+    run is followed.
     """
     if event_name != "push" or event.get("ref") != "refs/heads/main":
         return False, "only main's push takes a boards pass", ""
@@ -1109,7 +1154,7 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
             reasons.append("%s: run %s failed in more than its timing"
                            % (base[:12], run["id"]))
             continue
-        legs_from = None
+        legs_from = manifests_from = None
         if not passed_jobs(listing, board_jobs()):
             #  A run that took its legs by identity (D2774) skipped them;
             #  the run it took them from ran them.
@@ -1121,12 +1166,20 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
                 continue
         #  The run that stands in for main's boards stands in for the
         #  three hosts' agreement too (D4178), so one that did not compare
-        #  them is no such run.
-        if not passed_jobs(listing, AGREEMENT):
-            reasons.append("%s: run %s did not run and pass the three hosts'"
-                           " determinism manifests and agree"
-                           % (base[:12], run["id"]))
+        #  them, nor took them from a run of its emission inputs (D6020),
+        #  is no such run.
+        agreed, why_not = manifests_source(api, run, listing, now)
+        if agreed is not None and agreed is not run and (
+                emission_key_of is None
+                or emission_key_of(agreed["head_sha"]) != emission_key_of(base)):
+            agreed, why_not = None, (
+                "run %s took its manifests from run %s, whose emission inputs"
+                " are not its own" % (run["id"], agreed["id"]))
+        if agreed is None:
+            reasons.append("%s: %s" % (base[:12], why_not))
             continue
+        if agreed is not run:
+            manifests_from = agreed
         #  A branch's dispatch reports cycles no baseline records and
         #  passes; main takes its boards only with those cycles recorded
         #  (D2854), and its push refuses the tree otherwise.
@@ -1142,10 +1195,12 @@ def decide_boards(event_name, event, api, key_of, candidate_key_of,
                     " commit records them, `environments/boards/timing.py record`"
                     " of its measure-cycles artifact"
                     % (run["html_url"], describe_moves(cycles), why))
-        return True, "reusing the boards of %s, which ran them on %s%s" % (
+        return True, "reusing the boards of %s, which ran them on %s%s%s" % (
             run["html_url"], base[:12],
             ", its legs taken from %s" % legs_from["html_url"]
-            if legs_from else ""), run["html_url"]
+            if legs_from else "",
+            ", its hosts' manifests taken from %s" % manifests_from["html_url"]
+            if manifests_from else ""), run["html_url"]
     return False, "; ".join(reasons) or "no recent run passed the boards", ""
 
 
@@ -1673,6 +1728,150 @@ def confirm_kept(kept, table_units, api):
     return problems
 
 
+def emission_globs(table=None):
+    """The paths whose change reaches the determinism manifests: the globs
+    of the lane table's MANIFEST_LANES, expanded (D6020)."""
+    table = table or json.loads(LANES.read_text(encoding="utf-8"))
+    history = gate_history()
+    globs = []
+    for lane in MANIFEST_LANES:
+        globs.extend(history.expand(table["lanes"][lane].get("inputs", []),
+                                    table.get("sets", {})))
+    return list(dict.fromkeys(globs))
+
+
+def unread_markdown(table=None):
+    """The Markdown files under the compiler's sources and the library's
+    roots, the lane table's `library` set, which no build and no
+    compilation reads (D6020)."""
+    table = table or json.loads(LANES.read_text(encoding="utf-8"))
+    roots = ["compiler/ada"] + [glob[:-3] for glob in table["sets"]["library"]
+                                if glob.endswith("/**")]
+    return re.compile(r"(?:%s)/(?:[^/]+/)*[^/]+\.md"
+                      % "|".join(re.escape(root) for root in roots))
+
+
+def workflow_emission_text(text):
+    """What of gate.yml TEXT reaches the manifests: its lines before
+    `jobs:` and its determinism job's, comments left out."""
+    head = []
+    for line in text.splitlines():
+        if line == "jobs:":
+            break
+        if not line.lstrip().startswith("#"):
+            head.append(line)
+    return head + workflow_jobs_text(text, (DETERMINISM,))
+
+
+def emission_key(rev="HEAD", cwd=None, globs=None, unread=None, read=None):
+    """REV's emission key (D6020): every tracked path a glob of GLOBS
+    (`emission_globs`) reaches, by mode, type and blob, less UNREAD
+    (`unread_markdown`), and gate.yml by `workflow_emission_text`.  Two
+    commits with one key give every host's debug compiler the same
+    sources, toolchain, library, fixtures and emitting script, so the same
+    manifests.  READ(rev, path) reads a blob, `git_read` by default."""
+    globs = emission_globs() if globs is None else globs
+    unread = unread_markdown() if unread is None else unread
+    read = read or (lambda rev, path: git_read(rev, path) if cwd is None else
+                    subprocess.run(["git", "show", "%s:%s" % (rev, path)], cwd=cwd,
+                                   check=True, capture_output=True, text=True).stdout)
+    history = gate_history()
+    rows = []
+    for mode, kind, name, path in entries(rev, cwd):
+        decoded = path.decode("utf-8", "surrogateescape")
+        if decoded == GATE_WORKFLOW:
+            text = read(rev, decoded)
+            if text is None:
+                raise ValueError("%s has no %s" % (rev, GATE_WORKFLOW))
+            name = b"jobs:" + digest_rows(workflow_emission_text(text)).encode()
+        elif unread.fullmatch(decoded) or history.reaches([decoded], globs) is None:
+            continue
+        rows.append("%s %s %s %s" % (mode.decode(), kind.decode(),
+                                     name.decode(), decoded))
+    return digest_rows(rows)
+
+
+def inputs_notes(api, run, listing):
+    """The annotations of RUN's `inputs` job, from its LISTING."""
+    jobs = [job for job in (listing.get("jobs") or []) if job.get("name") == "inputs"]
+    if len(jobs) != 1 or "id" not in jobs[0]:
+        return []
+    return job_notes(api, run["id"], jobs[0])
+
+
+def manifests_source(api, run, listing, now=None):
+    """(RUN, None) when its LISTING ran and passed the three hosts'
+    manifests and `agree`; else (the run RUN's `hosts' manifests`
+    annotation names, None) when that run did, under MAX_AGE before NOW
+    (D6020); else (None, why)."""
+    if passed_jobs(listing, AGREEMENT):
+        return run, None
+    named = noted(inputs_notes(api, run, listing), MANIFESTS_TITLE)
+    if named is None:
+        return None, "run %s did not run and pass the three hosts' manifests" % run["id"]
+    try:
+        source = api("actions/runs/%d" % int(named["run"]))
+    except (TypeError, ValueError, KeyError):
+        return None, "run %s's %s annotation is unreadable" % (run["id"], MANIFESTS_TITLE)
+    if now is not None and not recent_run(source, now):
+        return None, ("run %s took its manifests from run %s, more than a week"
+                      " old" % (run["id"], named.get("run")))
+    if str(source.get("id")) == str(run["id"]) \
+            or not passed_jobs(run_jobs(api, source["id"]), AGREEMENT):
+        return None, ("run %s took its manifests from run %s, which did not run"
+                      " and pass them" % (run["id"], named.get("run")))
+    return source, None
+
+
+def decide_manifests(event_name, scope_found, own_run, api, emission_key_of,
+                     workflow, now):
+    """(reuse, reason, url): whether a boards dispatch may take the three
+    hosts' determinism manifests and their agreement from a passed run
+    (D6020).
+
+    The run is one of this repository's on a board-scope event, under a
+    week old, successful or a dispatch failed in its timing alone, whose
+    complete listing ran and passed every manifest leg and `agree`, so it
+    took none itself; and its commit's emission key (`emission_key`) is
+    this tree's.  The schedule and main's push always emit their own, as
+    does a dispatch that runs the software lanes.
+    """
+    if event_name != "workflow_dispatch" or not scope_found.get("manifests_reusable"):
+        return False, "a %s run of this scope emits its own manifests" % event_name, ""
+    here = emission_key_of("HEAD")
+    reasons = []
+    for run in board_runs(api, workflow):
+        if str(run["id"]) == str(own_run) or not board_scope_run(run) \
+                or not recent_run(run, now) \
+                or run.get("conclusion") not in ("success", "failure") \
+                or run.get("conclusion") == "failure" \
+                and run.get("event") != "workflow_dispatch":
+            continue
+        base = run["head_sha"]
+        if emission_key_of(base) != here:
+            reasons.append("%s: its emission inputs differ" % base[:12])
+            continue
+        listing = run_jobs(api, run["id"])
+        if run["conclusion"] == "failure" and not timing_alone(listing):
+            reasons.append("%s: run %s failed in more than its timing"
+                           % (base[:12], run["id"]))
+            continue
+        if not passed_jobs(listing, AGREEMENT):
+            reasons.append("%s: run %s did not run and pass the three hosts'"
+                           " manifests" % (base[:12], run["id"]))
+            continue
+        return True, ("taking the three hosts' manifests of %s, on %s, whose"
+                      " emission inputs are this tree's" % (run["html_url"], base[:12])
+                      ), run["html_url"]
+    return False, "; ".join(reasons) or "no recent run passed the three hosts' manifests", ""
+
+
+def run_id_of(url):
+    """The run id at the end of a run's URL, or None."""
+    found = re.search(r"/(\d+)$", url or "")
+    return int(found.group(1)) if found else None
+
+
 def asked(path, fetch, tries=TRIES, pause=PAUSE, sleep=time.sleep):
     """FETCH(PATH)'s answer, asked again while GitHub answers a server error.
 
@@ -1793,15 +1992,38 @@ def run_figures(run_id, patterns=("measure-size-*", "measure-instructions-*")):
     return figures, moved
 
 
-def recording(run, base):
+def unheld_moves(moves, figures, moved):
+    """Each size or instruction figure MOVES, {class: {target: count}} from
+    the run's annotation, reports that FIGURES and MOVED, read from the
+    run's artifacts, do not hold, as a line; [] when they hold all."""
+    measured = {(kind, target) for kind, found in figures
+                for target in found.get("targets", {})}
+    held = {}
+    for kind, names in moved.items():
+        for name in names:
+            target = name.split(" ", 1)[0]
+            held[kind, target] = held.get((kind, target), 0) + 1
+    return ["%d %s on %s" % (count, kind, target)
+            for kind, targets in sorted(moves.items()) if kind in ("size", "instructions")
+            for target, count in sorted(targets.items())
+            if (kind, target) not in measured or held.get((kind, target), 0) < count]
+
+
+def recording(run, base, moves=None):
     """(same, recorded, why) for `decide`: whether HEAD differs from BASE
     only where an explanatory edit or a recording may, and whether its
-    baselines record the figures RUN's artifacts hold."""
+    baselines record the figures RUN's artifacts hold; RECORDED None when
+    those artifacts do not hold every figure MOVES, the run's annotation,
+    reports, as when a job the run kept measured them in another run."""
     if fetched_key(base, measured=True) != fetched_key("HEAD", measured=True):
         return False, False, "more than the explanatory files and the baselines differ"
     changed = subprocess.run(["git", "diff", "--name-only", "-z", base, "HEAD"],
                              check=True, capture_output=True, text=True).stdout
     figures, moved = run_figures(run["id"])
+    unheld = unheld_moves(moves or {}, figures, moved)
+    if unheld:
+        return True, None, ("its artifacts do not hold figures its annotation reports"
+                            " no baseline records (%s)" % ", ".join(unheld))
     recorded, why = figures_record(git_read, base, figures, moved,
                                    [path for path in changed.split("\0") if path])
     return True, recorded, why
@@ -1817,6 +2039,27 @@ def fetched_measured_key(rev):
 
 def fetched_candidate_key(rev):
     return fetched_key(rev, content_free=())
+
+
+def fetched_emission_key(api=None, workflow=None):
+    """`emission_key` of a revision, fetched when it is not here, each
+    revision keyed once; with API and WORKFLOW, the commits of the board
+    runs a decision reads are fetched together first."""
+    keys, globs, unread = {}, emission_globs(), unread_markdown()
+    if api is not None:
+        now = datetime.now(timezone.utc)
+        prefetch(run["head_sha"] for run in board_runs(api, workflow)
+                 if recent_run(run, now))
+
+    def key_of(rev):
+        if rev not in keys:
+            if rev not in FETCHED and not known(rev):
+                subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
+                                "origin", rev], check=True)
+            FETCHED.add(rev)
+            keys[rev] = emission_key(rev, globs=globs, unread=unread)
+        return keys[rev]
+    return key_of
 
 
 # --------------------------------------------- asked before a push
@@ -1943,12 +2186,15 @@ def scope(event_name, ref, repository_id, event):
     #  run of the same key on its branch (D1649); the schedule's boards and
     #  timing, by a passed schedule run of the same commit (D2775); and the
     #  legs of a dispatch or main's push, by a passed run of the same board
-    #  identity (D2774).
+    #  identity (D2774); and the three hosts' manifests of a boards-only
+    #  dispatch, by a passed run of the same emission inputs (D6020).
     return {"software": not boards_only, "boards": boards, "timing": timing,
             "scope": "boards" if boards_only else "full",
             "boards_reusable": boards and event_name in ("push", "schedule"),
             "timing_reusable": timing and event_name in ("workflow_dispatch", "schedule"),
-            "legs_reusable": boards and event_name != "schedule"}
+            "legs_reusable": boards and event_name != "schedule",
+            "manifests_reusable": boards and boards_only
+            and event_name == "workflow_dispatch"}
 
 
 def flag(value):
@@ -2077,6 +2323,15 @@ def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
         problems.append("board-bundles took its legs from another run on an event"
                         " that runs its own")
         taken = False
+    #  The inputs job's word that a passed run of this tree's emission
+    #  inputs stands in for the three hosts' manifests (D6020), on the one
+    #  event that takes them.
+    manifests = inputs.get("result") == "success" \
+        and outputs.get("manifests-reuse") == "true"
+    if manifests and not (boards and expected.get("manifests_reusable")):
+        problems.append("inputs took the three hosts' manifests from another run"
+                        " on an event that emits its own")
+        manifests = False
     if kept and (boards or not software or reuse):
         problems.append("inputs kept %s on an event that keeps nothing"
                         % ", ".join(sorted(kept)))
@@ -2094,7 +2349,8 @@ def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
         elif name == DETERMINISM:
             #  Every host on an event that runs its boards, x86-64 alone
             #  on one that runs the software lanes (D4178).
-            wanted = "success" if boards or (software and not reuse) else "skipped"
+            wanted = "success" if not manifests and (
+                boards or (software and not reuse)) else "skipped"
         elif name == FLAKE_JOB:
             wanted = "success" if software and (not reuse or release) else "skipped"
         else:
@@ -2127,6 +2383,25 @@ def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
     return problems
 
 
+def confirm_manifests(outputs, api):
+    """The problems with the run `inputs`' OUTPUTS took the three hosts'
+    manifests from (D6020): read again here, it must have run and passed
+    every manifest leg and `agree`.  None when it took none."""
+    if outputs.get("manifests-reuse") != "true":
+        return []
+    source = run_id_of(outputs.get("manifests-from"))
+    if source is None:
+        return ["inputs took the hosts' manifests from no run it names"]
+    try:
+        if passed_jobs(run_jobs(api, source), AGREEMENT):
+            return []
+    except Exception as error:  # noqa: BLE001 -- unconfirmed fails
+        return ["the hosts' manifests of run %s could not be confirmed: %s: %s"
+                % (source, type(error).__name__, error)]
+    return ["run %s, whose hosts' manifests inputs took, did not run and pass"
+            " them all" % source]
+
+
 def kept_from(outputs):
     """{job: run id} from `inputs`' `kept-from`; an unreadable one keeps
     nothing it could name, so every job it skipped fails the verdict."""
@@ -2157,7 +2432,12 @@ def report(needs, problems, expected, evidence):
     else:
         lines.append("- software lanes: every lane ran")
     hosts = ((needs.get(DETERMINISM) or {}).get("outputs") or {}).get("hosts")
-    if hosts == "all":
+    if (inputs.get("outputs") or {}).get("manifests-reuse") == "true":
+        lines.append("- determinism: every host's manifests, compared, taken from"
+                     " %s, a passed run of this tree's emission inputs"
+                     % (inputs.get("outputs") or {}).get("manifests-from",
+                                                         "an earlier run"))
+    elif hosts == "all":
         lines.append("- determinism: every host's manifests, compared")
     elif hosts:
         lines.append("- determinism: %s's manifests alone; the hosts are"
@@ -2297,6 +2577,16 @@ def git_lines(*arguments):
                           text=True).stdout.splitlines()
 
 
+def changed_paths(rev, cwd=None):
+    """The paths HEAD changed since REV, each as the tree names it.  `-z`,
+    because `--name-only` otherwise quotes a path with a byte core.quotePath
+    escapes, and a quoted path matches no lane's inputs (V6-14)."""
+    listed = subprocess.run(["git", "diff", "--name-only", "-z", "--no-renames", rev,
+                             "HEAD"], check=True, stdout=subprocess.PIPE, cwd=cwd).stdout
+    return [path for path in listed.decode("utf-8", "surrogateescape").split("\0")
+            if path]
+
+
 def command_keep(workflow):
     """`inputs`' keep step: print kept= and kept-from=, write the summary
     and a `kept jobs` annotation; any doubt keeps nothing."""
@@ -2323,7 +2613,7 @@ def command_keep(workflow):
                 datetime.now(timezone.utc))
             kept, why = plan_keep(
                 table_units, candidates,
-                lambda rev: git_lines("diff", "--name-only", "--no-renames", rev, "HEAD"),
+                changed_paths,
                 lambda run, listing: reported_moves(github, listing))
             summary, minutes = keep_summary(kept, why, table_units, candidates)
             print("::notice title=%s::%s" % (KEPT_TITLE, json.dumps(
@@ -2437,11 +2727,14 @@ def main(argv):
                     checkout(), argv[1], now,
                     lambda run, listing: reported_moves(github, listing),
                     boards_recording, fetched_release_key,
-                    fetched_measured_key)),
+                    fetched_measured_key, fetched_emission_key())),
                 ("timing", found["timing_reusable"], schedule_unmoved
                  if name == "schedule" else lambda: decide_timing(
                     name, os.environ.get("GITHUB_REF_NAME", ""), checkout()[0],
-                    github, fetched_key, argv[1], now))):
+                    github, fetched_key, argv[1], now)),
+                ("manifests", found["manifests_reusable"], lambda: decide_manifests(
+                    name, found, os.environ.get("GITHUB_RUN_ID", ""), github,
+                    fetched_emission_key(github, argv[1]), argv[1], now))):
             reuse, why, url = False, "this event never takes one", ""
             if wanted:
                 try:
@@ -2455,6 +2748,12 @@ def main(argv):
                 except Exception as error:  # noqa: BLE001 -- doubt runs it
                     why = "%s: %s" % (type(error).__name__, error)
             print("gate_inputs: %s: %s" % (what, why), file=sys.stderr)
+            if what == "manifests" and reuse:
+                #  The run whose hosts agreed, which the aggregate, main's
+                #  push and item.py's promotion follow (D6020).
+                print("::notice title=%s::%s" % (MANIFESTS_TITLE, json.dumps(
+                    {"run": run_id_of(url)}, separators=(",", ":"))),
+                    file=sys.stderr)
             print("%s-reuse=%s" % (what, flag(reuse)))
             print("%s-from=%s" % (what, url))
         return 0
@@ -2548,6 +2847,8 @@ def main(argv):
                                      % (type(error).__name__, error)]
                 if os.environ.get("GITHUB_REF") == "refs/heads/main":
                     kept_problems.append("main's push kept %s" % ", ".join(sorted(kept)))
+            kept_problems += confirm_manifests(
+                (needs.get("inputs") or {}).get("outputs") or {}, github)
             problems = verdict(needs, always, expected, evidence, kept_problems)
             for name, job in sorted(needs.items()):
                 print("%s: %s" % (name, job.get("result")))
@@ -2555,6 +2856,8 @@ def main(argv):
                 print("board-%s: %s" % (port, label))
             for problem in problems:
                 print("gate_inputs: " + problem, file=sys.stderr)
+            print("::notice title=%s::%s" % (VERDICT_TITLE, json.dumps(
+                problems, separators=(",", ":")).replace("%", "%25")))
             if os.environ.get("GITHUB_STEP_SUMMARY"):
                 shown = expected or inputs_scope(needs)
                 with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:

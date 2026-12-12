@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: an atom field read from memory is checked against its set where it is loaded, once, and its comparisons read that value; a code written into the field through a raw view is none of the set's, so the first comparison's load traps at size and speed as at none (D5920)
+program: main.ldn
+traps: yes
+constructs: 0430, 0470, 0640, 0670, 1960
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
+trap_report: main.ldn:18:8: trap: bad_conversion

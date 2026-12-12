@@ -193,55 +193,13 @@ public integral: (item: type is math.floating, into: []mut item, coefficients: [
     into[0] = constant
 end integral
 
---  Complex arithmetic for the roots, plain: the product without
---  rescaling and the quotient by Smith's method, which are all the
---  iteration needs and keep `numeric/complex`'s Annex G routines out of it.
-z_add: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
-       -> (result: complex.number(item)) =
-    result = (real: z.real + w.real, imaginary: z.imaginary + w.imaginary)
-end z_add
-
-z_subtract: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
-            -> (result: complex.number(item)) =
-    result = (real: z.real - w.real, imaginary: z.imaginary - w.imaginary)
-end z_subtract
-
+--  The product without rescaling, which the iteration needs and which
+--  keeps `numeric/complex`'s Annex G routines out of it.
 z_multiply: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
             -> (result: complex.number(item)) =
     result = (real: z.real * w.real - z.imaginary * w.imaginary,
               imaginary: z.real * w.imaginary + z.imaginary * w.real)
 end z_multiply
-
-z_divide: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
-          -> (result: complex.number(item)) =
-    if math.abs(w.real) >= math.abs(w.imaginary) then
-        ratio := w.imaginary / w.real
-        scale := w.real + w.imaginary * ratio
-        result = (real: (z.real + z.imaginary * ratio) / scale,
-                  imaginary: (z.imaginary - z.real * ratio) / scale)
-    else
-        ratio := w.real / w.imaginary
-        scale := w.real * ratio + w.imaginary
-        result = (real: (z.real * ratio + z.imaginary) / scale,
-                  imaginary: (z.imaginary * ratio - z.real) / scale)
-    end if
-end z_divide
-
-z_plus_real: (item: type is math.floating, z: complex.number(item), x: item)
-             -> (result: complex.number(item)) =
-    result = (real: z.real + x, imaginary: z.imaginary)
-end z_plus_real
-
-z_scale: (item: type is math.floating, z: complex.number(item), x: item)
-         -> (result: complex.number(item)) =
-    result = (real: z.real * x, imaginary: z.imaginary * x)
-end z_scale
-
---  |re| + |im|, within a factor of √2 of the modulus, which is all the
---  stopping tests need and links no square root.
-z_magnitude: (item: type is math.floating, z: complex.number(item)) -> (result: item) =
-    result = math.abs(z.real) + math.abs(z.imaginary)
-end z_magnitude
 
 --  cos 0.4 and sin 0.4, where the first estimate starts.
 cos_offset: f64 = 0x1.d7954e7dba2f8p-1
@@ -264,142 +222,403 @@ unit_turn: (item: type is math.floating, n: usize) -> (result: complex.number(it
     result = (real: cosine, imaginary: angle * sine)
 end unit_turn
 
---  The Newton correction p(z)/p'(z) of the polynomial `c`, of degree
---  `n`, at `z`, and whether p(z) is within its rounding error of zero
---  there, so that `z` is a root as nearly as the arithmetic can tell.
---  Where |z| > 1 the polynomial is evaluated reversed at 1/z, which
---  neither overflows nor loses the small coefficients:
---  p/p' = z·r / (n·r - y·r'), y = 1/z, r(y) = Σ c[n-i] y^i.
-correction: (item: type is math.floating, c: []item, n: usize, z: complex.number(item))
-            -> (step: complex.number(item), settled: bool) =
-    zero: item = item(0)
-    one: complex.number(item) = (real: item(1), imaginary: zero)
-    size := z_magnitude(z)
-    mut p: complex.number(item) = (real: zero, imaginary: zero)
-    mut d: complex.number(item) = (real: zero, imaginary: zero)
-    mut bound := zero
-    if size <= item(1) then
-        mut i := n + 1
-        while i > 0 do
-            dec i
-            d = z_add(z_multiply(d, z), p)
-            p = z_plus_real(z_multiply(p, z), c[i])
-            bound = bound * size + math.abs(c[i])
-        end while
-        settled = z_magnitude(p) <= math.epsilon(item: item) * bound
-        step = if d.real == zero and d.imaginary == zero then (real: zero, imaginary: zero)
-               else z_divide(p, d) end if
-    else
-        y := z_divide(one, z)
-        inverse := item(1) / size
-        for i in usize(0)..<n + 1 do
-            d = z_add(z_multiply(d, y), p)
-            p = z_plus_real(z_multiply(p, y), c[i])
-            bound = bound * inverse + math.abs(c[i])
-        end for
-        settled = z_magnitude(p) <= math.epsilon(item: item) * bound
-        below := z_subtract(z_scale(p, item(n)), z_multiply(y, d))
-        step = if below.real == zero and below.imaginary == zero then (real: zero, imaginary: zero)
-               else z_divide(z_multiply(z, p), below) end if
-    end if
-end correction
+--  The roots' iteration.  On the 64-bit architectures its values are
+--  pairs of floats, each Horner step, sum and quotient written out in the
+--  order the record routines of the other arm form them, so that no step
+--  stores a record and copies it back; firmware, which inlines nothing,
+--  keeps the small record routines, whose calls take less flash than the
+--  arithmetic written out.  Both give the same bits.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  `(a + bi) / (c + di)` by Smith's method, each part apart, for the
+    --  iteration's loops, which keep their complex values as pairs of floats
+    --  rather than records.
+    quotient: (item: type is math.floating, a: item, b: item, c: item, d: item)
+              -> (real: item, imaginary: item) =
+        if math.abs(c) >= math.abs(d) then
+            ratio := d / c
+            scale := c + d * ratio
+            real = (a + b * ratio) / scale
+            imaginary = (b - a * ratio) / scale
+        else
+            ratio := c / d
+            scale := c * ratio + d
+            real = (a * ratio + b) / scale
+            imaginary = (b * ratio - a) / scale
+        end if
+    end quotient
 
---- Every root of the polynomial, with its multiplicity, into the first
---- `count` places of `into`, by the Aberth–Ehrlich iteration: each
---- estimate moved by its Newton correction deflated implicitly by the
---- others, the estimates updated in turn, starting equally spaced on a
---- circle whose radius is a power of two within a factor of two of the
---- geometric mean of the roots' moduli.  A root of zero from a zero low
---- coefficient is exact, and a linear factor's root is one division.
---- Each estimate stops when the polynomial there is within its own
---- rounding error of zero, or its correction is below a float of it, so a
---- root is as accurate as its condition allows: a simple, well separated
---- root to a few floats, a root of multiplicity m to about ε^(1/m) of its
---- size, and Wilkinson's of degree 10 to about 2·10^5 ε at f64.  At most
---- 100 sweeps; `converged` says whether every estimate stopped within
---- them, and `evaluations` counts the polynomial's evaluations at a point.
---- The roots are in no particular order, those of a real polynomial in
---- conjugate pairs to the iteration's accuracy.  `count` is the
---- polynomial's degree, so the zero polynomial, a constant and no
---- coefficients at all have none.
---- Stops the program when `into` is shorter than `lenof coefficients -
---- 1`.  Aberth, "Iteration methods for finding all zeros of a polynomial
---- simultaneously", Mathematics of Computation 27, 1973, with Bini's
---- stopping test (Numerical Algorithms 13, 1996).
-public roots: (item: type is math.floating, into: []mut complex.number(item),
-               coefficients: []item, caller where: site)
-              -> (result: found) =
-    require(lenof into + 1 >= lenof coefficients, where: where)
-    zero: item = item(0)
-    if lenof coefficients == 0 then
-        result = (count: 0, evaluations: 0, converged: true)
-        return
-    end if
-    top := degree(coefficients)
-    --  The zero roots, one for each zero coefficient below the first.
-    mut low: usize = 0
-    while low < top and coefficients[low] == zero do
-        into[low] = (real: zero, imaginary: zero)
-        inc low
-    end while
-    c := coefficients[low..<top + 1]
-    n := top - low
-    mut evaluations: usize = 0
-    mut converged := true
-    if n == 1 then
-        into[low] = (real: -c[0] / c[1], imaginary: zero)
-    elsif n > 1 then
-        estimates := into[low..<top]
-        --  A radius within a factor of two of the geometric mean of the
-        --  roots' moduli, |c0 / cn|^(1/n), from the coefficients' exponents.
-        (fraction: low_fraction, power: low_power) := math.split(math.abs(c[0]))
-        (fraction: high_fraction, power: high_power) := math.split(math.abs(c[n]))
-        radius := math.scale(x: item(1), power: (low_power - high_power) / i32(n))
-        --  The estimates equally spaced on that circle from the angle 0.4,
-        --  each a turn of e^(2πi/n) from the one before.
-        step := unit_turn(item: item, n: n)
-        mut place: complex.number(item) = (real: radius * math.from_f64(item: item, x: cos_offset),
-                                           imaginary: radius * math.from_f64(item: item, x: sin_offset))
-        for k in usize(0)..<n do
-            estimates[k] = place
-            place = z_multiply(place, step)
-        end for
-        one: complex.number(item) = (real: item(1), imaginary: zero)
-        converged = false
-        mut sweep: usize = 0
-        while not converged and sweep < 100 do
-            inc sweep
-            converged = true
+    --  The Newton correction p(z)/p'(z) of the polynomial `c`, of degree
+    --  `n`, at `z = x + iy`, and whether p(z) is within its rounding error of
+    --  zero there, so that `z` is a root as nearly as the arithmetic can
+    --  tell.  Where |z| > 1 the polynomial is evaluated reversed at 1/z,
+    --  which neither overflows nor loses the small coefficients:
+    --  p/p' = z·r / (n·r - w·r'), w = 1/z, r(w) = Σ c[n-i] w^i.  p and p',
+    --  or r and r', are pairs of floats, each Horner step the product and
+    --  sum a complex product and sum would form, in their order.
+    correction: (item: type is math.floating, c: []item, n: usize, x: item, y: item)
+                -> (real: item, imaginary: item, settled: bool) =
+        zero: item = item(0)
+        size := math.abs(x) + math.abs(y)
+        mut p_re := zero
+        mut p_im := zero
+        mut d_re := zero
+        mut d_im := zero
+        mut bound := zero
+        real = zero
+        imaginary = zero
+        if size <= item(1) then
+            mut i := n + 1
+            while i > 0 do
+                dec i
+                next_d_re := (d_re * x - d_im * y) + p_re
+                d_im = (d_re * y + d_im * x) + p_im
+                d_re = next_d_re
+                next_p_re := (p_re * x - p_im * y) + c[i]
+                p_im = p_re * y + p_im * x
+                p_re = next_p_re
+                bound = bound * size + math.abs(c[i])
+            end while
+            settled = math.abs(p_re) + math.abs(p_im) <= math.epsilon(item: item) * bound
+            if d_re <> zero or d_im <> zero then
+                (real: q_re, imaginary: q_im) := quotient(p_re, p_im, d_re, d_im)
+                real = q_re
+                imaginary = q_im
+            end if
+        else
+            (real: w_re, imaginary: w_im) := quotient(item(1), zero, x, y)
+            inverse := item(1) / size
+            for i in usize(0)..<n + 1 do
+                next_d_re := (d_re * w_re - d_im * w_im) + p_re
+                d_im = (d_re * w_im + d_im * w_re) + p_im
+                d_re = next_d_re
+                next_p_re := (p_re * w_re - p_im * w_im) + c[i]
+                p_im = p_re * w_im + p_im * w_re
+                p_re = next_p_re
+                bound = bound * inverse + math.abs(c[i])
+            end for
+            settled = math.abs(p_re) + math.abs(p_im) <= math.epsilon(item: item) * bound
+            scale := item(n)
+            below_re := p_re * scale - (w_re * d_re - w_im * d_im)
+            below_im := p_im * scale - (w_re * d_im + w_im * d_re)
+            if below_re <> zero or below_im <> zero then
+                (real: q_re, imaginary: q_im) := quotient(x * p_re - y * p_im, x * p_im + y * p_re,
+                                                          below_re, below_im)
+                real = q_re
+                imaginary = q_im
+            end if
+        end if
+    end correction
+
+    --- Every root of the polynomial, with its multiplicity, into the first
+    --- `count` places of `into`, by the Aberth–Ehrlich iteration: each
+    --- estimate moved by its Newton correction deflated implicitly by the
+    --- others, the estimates updated in turn, starting equally spaced on a
+    --- circle whose radius is a power of two within a factor of two of the
+    --- geometric mean of the roots' moduli.  A root of zero from a zero low
+    --- coefficient is exact, and a linear factor's root is one division.
+    --- Each estimate stops when the polynomial there is within its own
+    --- rounding error of zero, or its correction is below a float of it, so a
+    --- root is as accurate as its condition allows: a simple, well separated
+    --- root to a few floats, a root of multiplicity m to about ε^(1/m) of its
+    --- size, and Wilkinson's of degree 10 to about 2·10^5 ε at f64.  At most
+    --- 100 sweeps; `converged` says whether every estimate stopped within
+    --- them, which a NaN estimate, as from a NaN coefficient, never does, nor
+    --- a NaN linear root; and `evaluations` counts the polynomial's
+    --- evaluations at a point.
+    --- The roots are in no particular order, those of a real polynomial in
+    --- conjugate pairs to the iteration's accuracy.  `count` is the
+    --- polynomial's degree, so the zero polynomial, a constant and no
+    --- coefficients at all have none.
+    --- Stops the program when `into` is shorter than `lenof coefficients -
+    --- 1`.  Aberth, "Iteration methods for finding all zeros of a polynomial
+    --- simultaneously", Mathematics of Computation 27, 1973, with Bini's
+    --- stopping test (Numerical Algorithms 13, 1996).
+    public roots: (item: type is math.floating, into: []mut complex.number(item),
+                   coefficients: []item, caller where: site)
+                  -> (result: found) =
+        require(lenof into + 1 >= lenof coefficients, where: where)
+        zero: item = item(0)
+        if lenof coefficients == 0 then
+            result = (count: 0, evaluations: 0, converged: true)
+            return
+        end if
+        top := degree(coefficients)
+        --  The zero roots, one for each zero coefficient below the first.
+        mut low: usize = 0
+        while low < top and coefficients[low] == zero do
+            into[low] = (real: zero, imaginary: zero)
+            inc low
+        end while
+        c := coefficients[low..<top + 1]
+        n := top - low
+        mut evaluations: usize = 0
+        mut converged := true
+        if n == 1 then
+            root := -c[0] / c[1]
+            into[low] = (real: root, imaginary: zero)
+            --  A NaN root, from a NaN coefficient, has not converged.
+            converged = root == root
+        elsif n > 1 then
+            estimates := into[low..<top]
+            --  A radius within a factor of two of the geometric mean of the
+            --  roots' moduli, |c0 / cn|^(1/n), from the coefficients' exponents.
+            (fraction: low_fraction, power: low_power) := math.split(math.abs(c[0]))
+            (fraction: high_fraction, power: high_power) := math.split(math.abs(c[n]))
+            radius := math.scale(x: item(1), power: (low_power - high_power) / i32(n))
+            --  The estimates equally spaced on that circle from the angle 0.4,
+            --  each a turn of e^(2πi/n) from the one before.
+            step := unit_turn(item: item, n: n)
+            mut place: complex.number(item) = (real: radius * math.from_f64(item: item, x: cos_offset),
+                                               imaginary: radius * math.from_f64(item: item, x: sin_offset))
             for k in usize(0)..<n do
-                z := estimates[k]
-                (step: newton, settled: settled) := correction(c, n, z)
-                inc evaluations
-                if not settled then
-                    mut sum: complex.number(item) = (real: zero, imaginary: zero)
-                    for j in usize(0)..<n do
-                        if j <> k then
-                            gap := z_subtract(z, estimates[j])
-                            if gap.real <> zero or gap.imaginary <> zero then
-                                sum = z_add(sum, z_divide(one, gap))
+                estimates[k] = place
+                place = z_multiply(place, step)
+            end for
+            one: complex.number(item) = (real: item(1), imaginary: zero)
+            converged = false
+            mut sweep: usize = 0
+            while not converged and sweep < 100 do
+                inc sweep
+                converged = true
+                for k in usize(0)..<n do
+                    x := estimates[k].real
+                    y := estimates[k].imaginary
+                    (real: newton_re, imaginary: newton_im, settled: settled) := correction(c, n, x, y)
+                    inc evaluations
+                    if not settled then
+                        --  Σ 1/(z - z_j) over the other estimates, each
+                        --  quotient Smith's with the dividend 1.
+                        mut sum_re := zero
+                        mut sum_im := zero
+                        for j in usize(0)..<n do
+                            if j <> k then
+                                gap_re := x - estimates[j].real
+                                gap_im := y - estimates[j].imaginary
+                                if math.abs(gap_re) >= math.abs(gap_im) then
+                                    if gap_re <> zero then
+                                        ratio := gap_im / gap_re
+                                        scale := gap_re + gap_im * ratio
+                                        sum_re = sum_re + item(1) / scale
+                                        sum_im = sum_im + (zero - ratio) / scale
+                                    end if
+                                else
+                                    ratio := gap_re / gap_im
+                                    scale := gap_re * ratio + gap_im
+                                    sum_re = sum_re + (ratio + zero) / scale
+                                    sum_im = sum_im + item(-1) / scale
+                                end if
+                            end if
+                        end for
+                        below_re := item(1) - (newton_re * sum_re - newton_im * sum_im)
+                        below_im := zero - (newton_re * sum_im + newton_im * sum_re)
+                        if newton_re == zero and newton_im == zero then
+                            --  The derivative is zero at an estimate that is not
+                            --  a root: no step, and not converged.
+                            converged = false
+                        elsif below_re <> zero or below_im <> zero then
+                            (real: change_re, imaginary: change_im) := quotient(newton_re, newton_im,
+                                                                                below_re, below_im)
+                            estimates[k] = (real: x - change_re, imaginary: y - change_im)
+                            --  A change below a float of the estimate settles
+                            --  it; a NaN change, as from a NaN estimate, never.
+                            if not (math.abs(change_re) + math.abs(change_im)
+                                    <= math.epsilon(item: item) * (math.abs(x) + math.abs(y))) then
+                                converged = false
                             end if
                         end if
-                    end for
-                    below := z_subtract(one, z_multiply(newton, sum))
-                    if newton.real == zero and newton.imaginary == zero then
-                        --  The derivative is zero at an estimate that is not
-                        --  a root: no step, and not converged.
-                        converged = false
-                    elsif below.real <> zero or below.imaginary <> zero then
-                        change := z_divide(newton, below)
-                        estimates[k] = z_subtract(z, change)
-                        --  A change below a float of the estimate settles it.
-                        if z_magnitude(change) > math.epsilon(item: item) * z_magnitude(z) then
+                    end if
+                end for
+            end while
+        end if
+        result = (count: top, evaluations: evaluations, converged: converged)
+    end roots
+else
+    --  Complex arithmetic for the roots, plain, the quotient by Smith's
+    --  method, which with `z_multiply` is all the iteration needs.
+    z_add: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+           -> (result: complex.number(item)) =
+        result = (real: z.real + w.real, imaginary: z.imaginary + w.imaginary)
+    end z_add
+
+    z_subtract: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+                -> (result: complex.number(item)) =
+        result = (real: z.real - w.real, imaginary: z.imaginary - w.imaginary)
+    end z_subtract
+
+    z_divide: (item: type is math.floating, z: complex.number(item), w: complex.number(item))
+              -> (result: complex.number(item)) =
+        if math.abs(w.real) >= math.abs(w.imaginary) then
+            ratio := w.imaginary / w.real
+            scale := w.real + w.imaginary * ratio
+            result = (real: (z.real + z.imaginary * ratio) / scale,
+                      imaginary: (z.imaginary - z.real * ratio) / scale)
+        else
+            ratio := w.real / w.imaginary
+            scale := w.real * ratio + w.imaginary
+            result = (real: (z.real * ratio + z.imaginary) / scale,
+                      imaginary: (z.imaginary * ratio - z.real) / scale)
+        end if
+    end z_divide
+
+    z_plus_real: (item: type is math.floating, z: complex.number(item), x: item)
+                 -> (result: complex.number(item)) =
+        result = (real: z.real + x, imaginary: z.imaginary)
+    end z_plus_real
+
+    z_scale: (item: type is math.floating, z: complex.number(item), x: item)
+             -> (result: complex.number(item)) =
+        result = (real: z.real * x, imaginary: z.imaginary * x)
+    end z_scale
+
+    --  |re| + |im|, within a factor of √2 of the modulus, which is all the
+    --  stopping tests need and links no square root.
+    z_magnitude: (item: type is math.floating, z: complex.number(item)) -> (result: item) =
+        result = math.abs(z.real) + math.abs(z.imaginary)
+    end z_magnitude
+
+    --  The Newton correction p(z)/p'(z) of the polynomial `c`, of degree
+    --  `n`, at `z`, and whether p(z) is within its rounding error of zero
+    --  there, so that `z` is a root as nearly as the arithmetic can tell.
+    --  Where |z| > 1 the polynomial is evaluated reversed at 1/z, which
+    --  neither overflows nor loses the small coefficients:
+    --  p/p' = z·r / (n·r - y·r'), y = 1/z, r(y) = Σ c[n-i] y^i.
+    correction: (item: type is math.floating, c: []item, n: usize, z: complex.number(item))
+                -> (step: complex.number(item), settled: bool) =
+        zero: item = item(0)
+        one: complex.number(item) = (real: item(1), imaginary: zero)
+        size := z_magnitude(z)
+        mut p: complex.number(item) = (real: zero, imaginary: zero)
+        mut d: complex.number(item) = (real: zero, imaginary: zero)
+        mut bound := zero
+        if size <= item(1) then
+            mut i := n + 1
+            while i > 0 do
+                dec i
+                d = z_add(z_multiply(d, z), p)
+                p = z_plus_real(z_multiply(p, z), c[i])
+                bound = bound * size + math.abs(c[i])
+            end while
+            settled = z_magnitude(p) <= math.epsilon(item: item) * bound
+            step = if d.real == zero and d.imaginary == zero then (real: zero, imaginary: zero)
+                   else z_divide(p, d) end if
+        else
+            y := z_divide(one, z)
+            inverse := item(1) / size
+            for i in usize(0)..<n + 1 do
+                d = z_add(z_multiply(d, y), p)
+                p = z_plus_real(z_multiply(p, y), c[i])
+                bound = bound * inverse + math.abs(c[i])
+            end for
+            settled = z_magnitude(p) <= math.epsilon(item: item) * bound
+            below := z_subtract(z_scale(p, item(n)), z_multiply(y, d))
+            step = if below.real == zero and below.imaginary == zero then (real: zero, imaginary: zero)
+                   else z_divide(z_multiply(z, p), below) end if
+        end if
+    end correction
+
+    --- Every root of the polynomial, with its multiplicity, into the first
+    --- `count` places of `into`, by the Aberth–Ehrlich iteration: each
+    --- estimate moved by its Newton correction deflated implicitly by the
+    --- others, the estimates updated in turn, starting equally spaced on a
+    --- circle whose radius is a power of two within a factor of two of the
+    --- geometric mean of the roots' moduli.  A root of zero from a zero low
+    --- coefficient is exact, and a linear factor's root is one division.
+    --- Each estimate stops when the polynomial there is within its own
+    --- rounding error of zero, or its correction is below a float of it, so a
+    --- root is as accurate as its condition allows: a simple, well separated
+    --- root to a few floats, a root of multiplicity m to about ε^(1/m) of its
+    --- size, and Wilkinson's of degree 10 to about 2·10^5 ε at f64.  At most
+    --- 100 sweeps; `converged` says whether every estimate stopped within
+    --- them, which a NaN estimate, as from a NaN coefficient, never does, nor
+    --- a NaN linear root; and `evaluations` counts the polynomial's
+    --- evaluations at a point.
+    --- The roots are in no particular order, those of a real polynomial in
+    --- conjugate pairs to the iteration's accuracy.  `count` is the
+    --- polynomial's degree, so the zero polynomial, a constant and no
+    --- coefficients at all have none.
+    --- Stops the program when `into` is shorter than `lenof coefficients -
+    --- 1`.  Aberth, "Iteration methods for finding all zeros of a polynomial
+    --- simultaneously", Mathematics of Computation 27, 1973, with Bini's
+    --- stopping test (Numerical Algorithms 13, 1996).
+    public roots: (item: type is math.floating, into: []mut complex.number(item),
+                   coefficients: []item, caller where: site)
+                  -> (result: found) =
+        require(lenof into + 1 >= lenof coefficients, where: where)
+        zero: item = item(0)
+        if lenof coefficients == 0 then
+            result = (count: 0, evaluations: 0, converged: true)
+            return
+        end if
+        top := degree(coefficients)
+        --  The zero roots, one for each zero coefficient below the first.
+        mut low: usize = 0
+        while low < top and coefficients[low] == zero do
+            into[low] = (real: zero, imaginary: zero)
+            inc low
+        end while
+        c := coefficients[low..<top + 1]
+        n := top - low
+        mut evaluations: usize = 0
+        mut converged := true
+        if n == 1 then
+            root := -c[0] / c[1]
+            into[low] = (real: root, imaginary: zero)
+            --  A NaN root, from a NaN coefficient, has not converged.
+            converged = root == root
+        elsif n > 1 then
+            estimates := into[low..<top]
+            --  A radius within a factor of two of the geometric mean of the
+            --  roots' moduli, |c0 / cn|^(1/n), from the coefficients' exponents.
+            (fraction: low_fraction, power: low_power) := math.split(math.abs(c[0]))
+            (fraction: high_fraction, power: high_power) := math.split(math.abs(c[n]))
+            radius := math.scale(x: item(1), power: (low_power - high_power) / i32(n))
+            --  The estimates equally spaced on that circle from the angle 0.4,
+            --  each a turn of e^(2πi/n) from the one before.
+            step := unit_turn(item: item, n: n)
+            mut place: complex.number(item) = (real: radius * math.from_f64(item: item, x: cos_offset),
+                                               imaginary: radius * math.from_f64(item: item, x: sin_offset))
+            for k in usize(0)..<n do
+                estimates[k] = place
+                place = z_multiply(place, step)
+            end for
+            one: complex.number(item) = (real: item(1), imaginary: zero)
+            converged = false
+            mut sweep: usize = 0
+            while not converged and sweep < 100 do
+                inc sweep
+                converged = true
+                for k in usize(0)..<n do
+                    z := estimates[k]
+                    (step: newton, settled: settled) := correction(c, n, z)
+                    inc evaluations
+                    if not settled then
+                        mut sum: complex.number(item) = (real: zero, imaginary: zero)
+                        for j in usize(0)..<n do
+                            if j <> k then
+                                gap := z_subtract(z, estimates[j])
+                                if gap.real <> zero or gap.imaginary <> zero then
+                                    sum = z_add(sum, z_divide(one, gap))
+                                end if
+                            end if
+                        end for
+                        below := z_subtract(one, z_multiply(newton, sum))
+                        if newton.real == zero and newton.imaginary == zero then
+                            --  The derivative is zero at an estimate that is not
+                            --  a root: no step, and not converged.
                             converged = false
+                        elsif below.real <> zero or below.imaginary <> zero then
+                            change := z_divide(newton, below)
+                            estimates[k] = z_subtract(z, change)
+                            --  A change below a float of the estimate settles
+                            --  it; a NaN change, as from a NaN estimate, never.
+                            if not (z_magnitude(change) <= math.epsilon(item: item) * z_magnitude(z)) then
+                                converged = false
+                            end if
                         end if
                     end if
-                end if
-            end for
-        end while
-    end if
-    result = (count: top, evaluations: evaluations, converged: converged)
-end roots
+                end for
+            end while
+        end if
+        result = (count: top, evaluations: evaluations, converged: converged)
+    end roots
+end if

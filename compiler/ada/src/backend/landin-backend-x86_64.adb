@@ -456,14 +456,10 @@ package body Landin.Backend.X86_64 is
         (if Facts = Landin.Targets.Synthetic_32
          then Landin.Targets.Linux_X86_64 else Facts);
       Out_Text : Unbounded.Unbounded_String;
-      --  A COFF object's line not yet written, which Put writes before the
-      --  next instruction (D2288).
+      --  A line not yet written, which Put writes before the next
+      --  instruction (D2288, D5922).
       Pending_Line : Unbounded.Unbounded_String;
-      Defers_Lines : constant Boolean :=
-        Debug /= null
-        and then Landin.Targets.Capabilities."="
-          (Landin.Targets.Capabilities.Object_Format_Of (Facts),
-           Landin.Targets.Capabilities.COFF);
+      Defers_Lines : constant Boolean := Debug /= null;
       --  Dense nonzero u32 atom codes, in declaration-identity order; zero
       --  stays available for the successful half of the failing-call
       --  carrier.
@@ -740,17 +736,22 @@ package body Landin.Backend.X86_64 is
          --  D2288: CodeView keeps every line its assembly names at an
          --  address, where DWARF keeps the last, and LLDB reads the first;
          --  so a COFF object names the line of the value whose code is
-         --  next, and none for a value without code.
+         --  next, and none for a value without code.  D5922: so does a
+         --  DWARF line program, where a row covering no instruction is one
+         --  LLDB's prologue skip reads as the line after it, as arm64's
+         --  rows already are.
          if Defers_Lines then
-            if Starts (HT & ".cv_loc ") then
+            if Starts (HT & ".cv_loc ") or else Starts (HT & ".loc ") then
                Pending_Line := Unbounded.To_Unbounded_String (Line);
                return;
             elsif Starts (HT & ".cv_func_id ")
               or else Starts (HT & ".seh_endproc")
+              or else Starts (HT & ".cfi_endproc")
             then
                Pending_Line := Unbounded.Null_Unbounded_String;
             elsif Line'Length > 0 and then Line (Line'Last) /= ':'
               and then not Starts (HT & ".seh_")
+              and then not Starts (HT & ".cfi_")
               and then Unbounded.Length (Pending_Line) > 0
             then
                Unbounded.Append (Out_Text, Pending_Line);
