@@ -33,6 +33,13 @@ with Landin.Targets;
 --  routine's entry, a loop whose blocks do not all follow its head, and
 --  one with no block that jumps straight back stay as they were.
 --
+--  At speed on a hosted target, a block that holds more than its jump to
+--  a loop's head, laid out after the one block that jumps to it with a
+--  block that calls between them, as a loop's preheader holding what
+--  Landin.IR.Hoisting moved does, then follows the block that jumps to
+--  it, so the values made there live over the loop rather than across
+--  that call (D6082).
+--
 --  `--optimize none` is left alone.  The work is linear in the routine
 --  for threading and, for placing loops, the blocks each loop spans
 --  summed over its loops, so a routine's blocks times its deepest nesting

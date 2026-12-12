@@ -125,6 +125,7 @@ package body Landin.Backend.Codeview is
    LF_PROCEDURE : constant := 16#1008#;
    LF_ARGLIST : constant := 16#1201#;
    LF_FIELDLIST : constant := 16#1203#;
+   LF_INDEX : constant := 16#1404#;
    LF_ENUMERATE : constant := 16#1502#;
    LF_ARRAY : constant := 16#1503#;
    LF_STRUCTURE : constant := 16#1505#;
@@ -190,8 +191,25 @@ package body Landin.Backend.Codeview is
       Content : constant String := U16 (Kind) & Bytes;
       Padding : constant String := Pad (Content'Length + 2);
    begin
+      if Content'Length + Padding'Length > 16#FFFF# then
+         raise Compiler_Defect with "a CodeView type record past its length";
+      end if;
       return U16 (Content'Length + Padding'Length) & Content & Padding;
    end Type_Record;
+
+   --  D5703: the longest record a reader takes, Microsoft's and LLVM's
+   --  bound, its length field included.  A field list longer than this is
+   --  continued in another by an LF_INDEX member.
+   Max_Record_Length : constant := 16#FF00#;
+   --  The members a field list's record carries besides that LF_INDEX:
+   --  the record's length and kind, and the eight bytes of the LF_INDEX.
+   Max_Segment_Length : constant := Max_Record_Length - 4 - 8;
+
+   --  D5703: a member count, which CodeView keeps in sixteen bits; a list
+   --  with more members gives the most it can say, not the count mod
+   --  65,536.  The field list itself holds every member.
+   function Count_Of (Count : Natural) return String is
+     (U16 (Natural'Min (Count, 16#FFFF#)));
 
    function Sections
      (Of_Unit : Unit;
@@ -306,6 +324,41 @@ package body Landin.Backend.Codeview is
          Records.Append (US.To_Unbounded_String (Type_Record (Kind, Bytes)));
          return 16#1000# + Natural (Records.Length) - 1;
       end Add;
+
+      --  D5703: a field list's members, in segments that each fit one
+      --  record with the LF_INDEX that continues it.
+      type Field_List is record
+         Full : Byte_Records.Vector;
+         Last : US.Unbounded_String;
+      end record;
+
+      procedure Append_Field (List : in out Field_List; Bytes : String);
+      procedure Append_Field (List : in out Field_List; Bytes : String) is
+      begin
+         if US.Length (List.Last) > 0
+           and then US.Length (List.Last) + Bytes'Length > Max_Segment_Length
+         then
+            List.Full.Append (List.Last);
+            List.Last := US.Null_Unbounded_String;
+         end if;
+         US.Append (List.Last, Bytes);
+      end Append_Field;
+
+      --  The list's records, the last segment first, since a record names
+      --  only those before it, as LLVM writes a continued list: each
+      --  earlier segment ends in an LF_INDEX naming the one after it, and
+      --  the first segment, added last, is the list's index.
+      function Add_Fields (List : Field_List) return Natural;
+      function Add_Fields (List : Field_List) return Natural is
+         Index : Natural := Add (LF_FIELDLIST, US.To_String (List.Last));
+      begin
+         for Segment in reverse 1 .. Natural (List.Full.Length) loop
+            Index := Add (LF_FIELDLIST,
+              US.To_String (List.Full (Segment))
+              & U16 (LF_INDEX) & U16 (0) & Index_Of (Index));
+         end loop;
+         return Index;
+      end Add_Fields;
 
       type Description is record
          Shape : Field_Shape;
@@ -432,7 +485,7 @@ package body Landin.Backend.Codeview is
          Name, Unique : String) return Natural
       is
          Defined : constant Natural := Add
-           (Kind, U16 (Count) & U16 (Unique_Name) & Index_Of (Fields)
+           (Kind, Count_Of (Count) & U16 (Unique_Name) & Index_Of (Fields)
             & (if Kind = LF_STRUCTURE then Index_Of (0) & Index_Of (0)
                else "")
             & Leaf (Long_Long_Integer (Size)) & Z (Name) & Z (Unique));
@@ -486,17 +539,17 @@ package body Landin.Backend.Codeview is
 
       --  A field list's members, each padded to four bytes.
       procedure Member
-        (Fields : in out US.Unbounded_String; Count : in out Natural;
+        (Fields : in out Field_List; Count : in out Natural;
          Name : String; Typ : Natural; Offset : Landin.Targets.Byte_Count);
       procedure Member
-        (Fields : in out US.Unbounded_String; Count : in out Natural;
+        (Fields : in out Field_List; Count : in out Natural;
          Name : String; Typ : Natural; Offset : Landin.Targets.Byte_Count)
       is
          Bytes : constant String := U16 (LF_MEMBER) & U16 (Public)
            & Index_Of (Reached (Typ)) & Leaf (Long_Long_Integer (Offset))
            & Z (Name);
       begin
-         US.Append (Fields, Bytes & Pad (Bytes'Length));
+         Append_Field (Fields, Bytes & Pad (Bytes'Length));
          Count := Count + 1;
       end Member;
 
@@ -553,10 +606,9 @@ package body Landin.Backend.Codeview is
 
          --  A list of fields and the structure it describes.
          function Finish
-           (Fields : US.Unbounded_String; Count : Natural; Name : String;
+           (Fields : Field_List; Count : Natural; Name : String;
             Unique_Name : String) return Natural is
-           (Define (LF_STRUCTURE, Count,
-                    Add (LF_FIELDLIST, US.To_String (Fields)), Size, Name,
+           (Define (LF_STRUCTURE, Count, Add_Fields (Fields), Size, Name,
                     Unique_Name));
       begin
          if Desc.Source /= Landin.Source.No_Source then
@@ -580,7 +632,7 @@ package body Landin.Backend.Codeview is
                     and then Reached.Nominal /= No_Nominal_Type
                   then "[]" & Nominal_Name (Reached.Nominal)
                   else "slice");
-               Fields : US.Unbounded_String;
+               Fields : Field_List;
                Count : Natural := 0;
                Base : constant Natural := Shape_Type
                  ((Element => Landin.Types.Usize,
@@ -609,7 +661,7 @@ package body Landin.Backend.Codeview is
          then
             --  A raw image: its complete carrier, as the DWARF one.
             declare
-               Fields : US.Unbounded_String;
+               Fields : Field_List;
                Count : Natural := 0;
                Raw : constant Natural := Shape_Type
                  ((Element => (case Size is
@@ -644,7 +696,7 @@ package body Landin.Backend.Codeview is
                   --  D423: an atom set is an enumeration of its atoms,
                   --  each with the code this program gives it.
                   declare
-                     Fields : US.Unbounded_String;
+                     Fields : Field_List;
                      Count : constant Natural :=
                        Atom_Count (Of_Unit, Shape.Atoms);
                   begin
@@ -658,15 +710,16 @@ package body Landin.Backend.Codeview is
                                  (Atom_Code (Codes, Atom)))
                              & Z (Decl_Name (Atom));
                         begin
-                           US.Append (Fields, Bytes & Pad (Bytes'Length));
+                           Append_Field (Fields, Bytes & Pad (Bytes'Length));
                         end;
                      end loop;
                      declare
                         Unique_Text : constant String := Unique;
                         List : constant Natural :=
-                          Add (LF_FIELDLIST, US.To_String (Fields));
+                          Add_Fields (Fields);
                      begin
-                        return Add (LF_ENUM, U16 (Count) & U16 (Unique_Name)
+                        return Add (LF_ENUM, Count_Of (Count)
+                          & U16 (Unique_Name)
                           & Index_Of (Simple (Shape.Element))
                           & Index_Of (List) & Z ("atoms")
                           & Z (Unique_Text));
@@ -697,7 +750,7 @@ package body Landin.Backend.Codeview is
                        (Of_Unit, Desc.Item, Desc.Slot)
                      else Aggregate_Field_Count (Of_Unit, Shape));
                   Shapes : Field_Shape_Array (1 .. Count);
-                  Fields : US.Unbounded_String;
+                  Fields : Field_List;
                   Members : Natural := 0;
                begin
                   for Field in Shapes'Range loop
@@ -755,7 +808,7 @@ package body Landin.Backend.Codeview is
                --  A tagged overlay, as the DWARF one: the zero-based tag,
                --  and each case's payload at its offsets, as a union.
                declare
-                  Fields : US.Unbounded_String;
+                  Fields : Field_List;
                   Members : Natural := 0;
                   Tag : constant Natural :=
                     Shape_Type ((Element => Shape.Element, others => <>));
@@ -771,7 +824,7 @@ package body Landin.Backend.Codeview is
                            then Landin.Syntax.Nth_Case
                              (Tree.all, Desc.Node, Which)
                            else Landin.Syntax.No_Node);
-                        Case_Fields : US.Unbounded_String;
+                        Case_Fields : Field_List;
                         Case_Members : Natural := 0;
                         Case_Name : constant String :=
                           Node_Name (Case_Node, "case_" & N (Which - 1));
@@ -808,7 +861,7 @@ package body Landin.Backend.Codeview is
                   declare
                      Unique_Text : constant String := Unique;
                      List : constant Natural :=
-                       Add (LF_FIELDLIST, US.To_String (Fields));
+                       Add_Fields (Fields);
                   begin
                      return Define (LF_UNION, Members, List, Size,
                                     Node_Name (Desc.Node, "variant"),

@@ -21,11 +21,13 @@ end ln_2_low
 --  way where the product is finite: the factor is scaled to [1, 2), and
 --  where e^x itself would overflow or be subnormal, e^x is e^r · 2^k with
 --  r = x - k·ln 2 in [0, ln 2), so that the product is rounded once and
---  then scaled by a power of 2.
+--  then scaled by a power of 2.  A zero, infinite or NaN factor is its
+--  own result, e^x being positive and finite: e^x rounded would make ∞·0
+--  or 0·∞ NaN where it overflows or underflows.
 exp_times: (item: type is math.floating, x: item, factor: item, shift: i32) -> (result: item) =
     zero: item = item(0)
     if factor == zero or not math.is_finite(factor) then
-        result = math.exp(x) * factor
+        result = factor
         return
     end if
     f := exponent(factor)
@@ -48,35 +50,99 @@ exp_times: (item: type is math.floating, x: item, factor: item, shift: i32) -> (
     result = math.scale(math.exp(r) * scaled, i32(k) + f + shift)
 end exp_times
 
---- e to the power `z`: `e^x · (cos y + i·sin y)` for `z = x + iy`, each
---- part within 2.10 ulp at f64 and 2.03 at f32, finite wherever the exact
---- part is, even where e^x alone would overflow.  A zero imaginary part
---- gives a real result with that zero.  Annex G's special values: +∞ in
---- the direction y for `+∞ + iy`, a zero in it for `-∞ + iy`, and NaN where
---- the direction is undefined.  C's `cexp`.
-public exp: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
-    x := z.real
-    y := z.imaginary
-    zero: item = item(0)
-    if y == zero then
-        result = (real: math.exp(x), imaginary: y)
-    elsif math.is_nan(x) then
-        result = (real: x, imaginary: x)
-    elsif math.is_infinite(x) then
-        if math.is_finite(y) then
-            magnitude := if x > zero then x else zero end if
-            result = (real: magnitude * math.cos(y), imaginary: magnitude * math.sin(y))
-        elsif x > zero then
-            result = (real: x, imaginary: y - y)
+--  On the 64-bit architectures `exp` computes e^x once for both parts
+--  below `exp_times`' edge; firmware, where that second path would only
+--  take flash, calls `exp_times` for each part.
+fixed if compiler.arch == x86_64 or compiler.arch == arm64 or compiler.arch == rv64 then
+    --  `e^x · first` and `e^x · second` as `exp_times` gives each, with e^x
+    --  computed once where |x| is below `exp_times`' edge, as for every part
+    --  that neither overflows nor underflows: there e^x is normal, so a zero,
+    --  infinite or NaN factor is its own product, and each other factor is
+    --  scaled to [1, 2), multiplied once and scaled back.
+    exp_times_pair: (item: type is math.floating, x: item, first: item, second: item)
+                    -> (result: number(item)) =
+        --  `exp_times`' edge, 708 at f64 and 87 at f32.
+        edge := math.floor(math.from_f64(item: item, x: f64(math.greatest_exponent(item: item)) * math.ln_2)) - item(1)
+        if math.abs(x) < edge then
+            e := math.exp(x)
+            result = (real: times_exp(e, first), imaginary: times_exp(e, second))
         else
-            result = (real: zero, imaginary: zero)
+            result = (real: exp_times(x, first, 0), imaginary: exp_times(x, second, 0))
         end if
-    elsif not math.is_finite(y) then
-        result = (real: y - y, imaginary: y - y)
-    else
-        result = (real: exp_times(x, math.cos(y), 0), imaginary: exp_times(x, math.sin(y), 0))
-    end if
-end exp
+    end exp_times_pair
+
+    --  `e · factor` for a normal `e`, as `exp_times` rounds it.
+    times_exp: (item: type is math.floating, e: item, factor: item) -> (result: item) =
+        if factor == item(0) or not math.is_finite(factor) then
+            result = factor
+            return
+        end if
+        f := exponent(factor)
+        result = math.scale(e * math.scale(factor, -f), f)
+    end times_exp
+
+    --- e to the power `z`: `e^x · (cos y + i·sin y)` for `z = x + iy`,
+    --- each part within 2.10 ulp at f64 and 2.03 at f32, finite wherever
+    --- the exact part is, even where e^x alone would overflow.  A zero
+    --- imaginary part gives a real result with that zero.  Annex G's
+    --- special values: +∞ in the direction y for `+∞ + iy`, a zero in it
+    --- for `-∞ + iy`, and NaN where the direction is undefined.  C's
+    --- `cexp`.
+    public exp: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
+        x := z.real
+        y := z.imaginary
+        zero: item = item(0)
+        if y == zero then
+            result = (real: math.exp(x), imaginary: y)
+        elsif math.is_nan(x) then
+            result = (real: x, imaginary: x)
+        elsif math.is_infinite(x) then
+            if math.is_finite(y) then
+                magnitude := if x > zero then x else zero end if
+                result = (real: magnitude * math.cos(y), imaginary: magnitude * math.sin(y))
+            elsif x > zero then
+                result = (real: x, imaginary: y - y)
+            else
+                result = (real: zero, imaginary: zero)
+            end if
+        elsif not math.is_finite(y) then
+            result = (real: y - y, imaginary: y - y)
+        else
+            result = exp_times_pair(x, math.cos(y), math.sin(y))
+        end if
+    end exp
+else
+    --- e to the power `z`: `e^x · (cos y + i·sin y)` for `z = x + iy`,
+    --- each part within 2.10 ulp at f64 and 2.03 at f32, finite wherever
+    --- the exact part is, even where e^x alone would overflow.  A zero
+    --- imaginary part gives a real result with that zero.  Annex G's
+    --- special values: +∞ in the direction y for `+∞ + iy`, a zero in it
+    --- for `-∞ + iy`, and NaN where the direction is undefined.  C's
+    --- `cexp`.
+    public exp: (item: type is math.floating, z: number(item)) -> (result: number(item)) =
+        x := z.real
+        y := z.imaginary
+        zero: item = item(0)
+        if y == zero then
+            result = (real: math.exp(x), imaginary: y)
+        elsif math.is_nan(x) then
+            result = (real: x, imaginary: x)
+        elsif math.is_infinite(x) then
+            if math.is_finite(y) then
+                magnitude := if x > zero then x else zero end if
+                result = (real: magnitude * math.cos(y), imaginary: magnitude * math.sin(y))
+            elsif x > zero then
+                result = (real: x, imaginary: y - y)
+            else
+                result = (real: zero, imaginary: zero)
+            end if
+        elsif not math.is_finite(y) then
+            result = (real: y - y, imaginary: y - y)
+        else
+            result = (real: exp_times(x, math.cos(y), 0), imaginary: exp_times(x, math.sin(y), 0))
+        end if
+    end exp
+end if
 
 --  (a, b) with a + b = x + y exactly and b the rounding error of a.
 two_sum: (item: type is math.floating, x: item, y: item) -> (sum: item, error: item) =
@@ -176,7 +242,10 @@ end pow
 --  z^w for finite z and w, z nonzero: with log z = L + iθ as pairs and w =
 --  a + ib, the exponent's parts a·L - b·θ and a·θ + b·L as pairs, and the
 --  result e^(re) · (cos im + i·sin im), each high part's function taken
---  once and its low part added to first order.
+--  once and its low part added to first order.  Where im is so large that
+--  its low part's square is not below the format's precision, its cosine
+--  and sine are taken too and the angles added exactly; re's low part
+--  never is, as e^re overflows first.
 pow_pairs: (item: type is math.floating, z: number(item), w: number(item))
            -> (result: number(item)) =
     magnitude := log_magnitude_pair(z.real, z.imaginary)
@@ -191,9 +260,19 @@ pow_pairs: (item: type is math.floating, z: number(item), w: number(item))
         result = exp(multiply(w, log(z)))
         return
     end if
-    c := math.cos(im.high)
-    s := math.sin(im.high)
+    mut c := math.cos(im.high)
+    mut s := math.sin(im.high)
     grow := one + re.low
+    if math.abs(im.low) > math.scale(one, -(math.precision(item: item) / 2 + 2)) then
+        cl := math.cos(im.low)
+        sl := math.sin(im.low)
+        turned_c := c * cl - s * sl
+        s = s * cl + c * sl
+        c = turned_c
+        result = (real: exp_times(re.high, c * grow, 0),
+                  imaginary: exp_times(re.high, s * grow, 0))
+        return
+    end if
     result = (real: exp_times(re.high, (c - s * im.low) * grow, 0),
               imaginary: exp_times(re.high, (s + c * im.low) * grow, 0))
 end pow_pairs

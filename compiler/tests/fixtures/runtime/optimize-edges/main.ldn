@@ -12,7 +12,11 @@
 --     the other variable converges;
 --  4. Powell's hybrid method on ln x − 1 = 0 from 0.05, whose first
 --     step leaves the logarithm's domain: the non-finite trial is
---     refused, no Broyden update takes it, and the root e is found.
+--     refused, no Broyden update takes it, and the root e is found;
+--  5. Nelder–Mead in one variable on (x − 10)² from 8 with a step of
+--     0.1: the centroid of one point is that point, not half of it, so
+--     the search reaches 10 rather than reporting 8.8 converged, as the
+--     review of 2026-12-10 found it did.
 --  Each run's evaluations are as recorded in
 --  compiler/tests/optimize/README.md, the same on every target.  The
 --  program exits 42 when every check holds and otherwise with the number
@@ -50,11 +54,17 @@ logarithm: (by: usize, x: []f64, residuals: []mut f64, jacobian: dense.matrix(f6
 end logarithm
 
 --  The evaluations of each run, in order.
-spent: [4]usize = [158, 122, 6, 11]
+spent: [5]usize = [158, 94, 6, 11, 70]
 
 --  The methods' scratch, in the module's storage rather than on a
 --  firmware lane's stack.
 mut scratch: [512]f64 = zeroed
+
+--  (x − 10)², least at 10.
+distance: (by: usize, x: []f64, gradient: []mut f64) -> (value: f64) =
+    a := x[0] - 10.0
+    value = a * a
+end distance
 
 --  The first check that failed, from 1, or 0.
 run: () -> (failed: u8) =
@@ -94,10 +104,19 @@ run: () -> (failed: u8) =
         failed = 4
         return
     end if
-    counts: [4]usize = [a.evaluations, b.evaluations, c.evaluations, d.evaluations]
-    for k in usize(0)..<4 do
+    mut v: [1]f64 = [8.0]
+    e := optimize.nelder_mead(f: distance, by: 0, x: v, step: 0.1, tolerance: 1.0e-10,
+                              limit: 2000, scratch: scratch)
+    if e.outcome <> optimize.converged or math.abs(v[0] - 10.0) > 1.0e-8
+      or not (e.value < 1.0e-16) then
+        failed = 5
+        return
+    end if
+    counts: [5]usize = [a.evaluations, b.evaluations, c.evaluations, d.evaluations,
+                        e.evaluations]
+    for k in usize(0)..<5 do
         if counts[k] <> spent[k] then
-            failed = u8(5 + k)
+            failed = u8(6 + k)
             return
         end if
     end for

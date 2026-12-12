@@ -212,9 +212,38 @@ public prepare: (item: type is math.floating, length: usize,
         r = r + 1
     end while
     turns := storage[0..<size]
-    for k in 0..<size do
-        turns[k] = turn(item: item, index: u64(k), count: u64(size))
-    end for
+    if size % 8 == 0 then
+        --  Only the first eighth of the circle is computed; every other
+        --  turn folds onto one of those, exactly as `turn` folds it.
+        for k in 0..<size / 8 + 1 do
+            turns[k] = turn(item: item, index: u64(k), count: u64(size))
+        end for
+        --  The rest by the symmetries `turn` folds with, each part a
+        --  rounded part of the first eighth or its negation: from π/4 to
+        --  π/2 the parts exchanged, to 3π/4 exchanged and the cosine
+        --  negated, to π the cosine negated, and past π the conjugates.
+        quarter := size / 4
+        for k in size / 8 + 1..<quarter + 1 do
+            t := turns[quarter - k]
+            turns[k] = (real: -t.imaginary, imaginary: -t.real)
+        end for
+        for k in quarter + 1..<3 * size / 8 do
+            t := turns[k - quarter]
+            turns[k] = (real: t.imaginary, imaginary: -t.real)
+        end for
+        for k in 3 * size / 8..<size / 2 + 1 do
+            t := turns[size / 2 - k]
+            turns[k] = (real: -t.real, imaginary: t.imaginary)
+        end for
+        for k in size / 2 + 1..<size do
+            t := turns[size - k]
+            turns[k] = (real: t.real, imaginary: -t.imaginary)
+        end for
+    else
+        for k in 0..<size do
+            turns[k] = turn(item: item, index: u64(k), count: u64(size))
+        end for
+    end if
     if size == length then
         p = (length: length, size: size, radices: radices, passes: passes, turns: turns,
              chirp: storage[0..<0], filter: storage[0..<0])

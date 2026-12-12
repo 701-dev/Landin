@@ -114,14 +114,19 @@ fixed if compiler.os == windows then
 
     --- Write the units of the WTF-8 `bytes` into `into` and return how many:
     --- `bad_name` for bytes WTF-8 does not encode or a NUL, `name_too_long`
-    --- when they do not fit.
+    --- when they do not fit.  A surrogate pair is its four-byte form alone:
+    --- a lead surrogate's three bytes followed by a trail's are not WTF-8,
+    --- so no two spellings give one name (V5-18).
     public to_units: (bytes: []u8, into: []mut u16) -> (count: usize)
                      ! name_failure =
         count = 0
         mut at: usize = 0
+        mut after_lead: bool = false
         while at < lenof bytes do
             first: u8 = bytes[at]
             mut value: u32 = 0
+            lead_before: bool = after_lead
+            after_lead = false
             if first < 0x80 then
                 value = u32(first)
                 at += 1
@@ -134,6 +139,9 @@ fixed if compiler.os == windows then
                         | (try continuation(bytes, at + 1) << 6)
                         | try continuation(bytes, at + 2)
                 fail bad_name when value < 0x800
+                fail bad_name when lead_before and value >= 0xDC00
+                  and value <= 0xDFFF
+                after_lead = value >= 0xD800 and value <= 0xDBFF
                 at += 3
             elsif (first & 0xF8) == 0xF0 then
                 value = (u32(first & 0x07) << 18)

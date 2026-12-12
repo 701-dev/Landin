@@ -87,22 +87,32 @@ public forward_real: (item: type is math.floating, p: real_plan(item), input: []
     h := n / 2
     held := work[0..<h]
     for j in 0..<h do
-        held[j] = (real: input[2 * j], imaginary: input[2 * j + 1])
+        held[j].real = input[2 * j]
+        held[j].imaginary = input[2 * j + 1]
     end for
     transform(p.inner, held, work[h..<lenof work])
     first := held[0]
     output[0] = (real: first.real + first.imaginary, imaginary: zero)
     output[h] = (real: first.real - first.imaginary, imaginary: zero)
     half: item = item(0.5)
+    --  On the parts, which the backend keeps in registers where it would
+    --  copy whole complex numbers through memory: the same operations
+    --  in the same order as `plus(even, times(odd, turn))`.
+    turns := p.turns
     for k in 1..<h do
-        a := held[k]
-        b := conjugate_of(held[h - k])
-        even: complex.number(item) = (real: half * (a.real + b.real),
-                                      imaginary: half * (a.imaginary + b.imaginary))
+        a_real := held[k].real
+        a_imaginary := held[k].imaginary
+        b_real := held[h - k].real
+        b_imaginary := -held[h - k].imaginary
+        even_real := half * (a_real + b_real)
+        even_imaginary := half * (a_imaginary + b_imaginary)
         --  (a - b)/(2i) = -i·(a - b)/2
-        odd: complex.number(item) = (real: half * (a.imaginary - b.imaginary),
-                                     imaginary: -half * (a.real - b.real))
-        output[k] = plus(even, times(odd, p.turns[k]))
+        odd_real := half * (a_imaginary - b_imaginary)
+        odd_imaginary := -half * (a_real - b_real)
+        t_real := turns[k].real
+        t_imaginary := turns[k].imaginary
+        output[k].real = even_real + (odd_real * t_real - odd_imaginary * t_imaginary)
+        output[k].imaginary = even_imaginary + (odd_real * t_imaginary + odd_imaginary * t_real)
     end for
 end forward_real
 

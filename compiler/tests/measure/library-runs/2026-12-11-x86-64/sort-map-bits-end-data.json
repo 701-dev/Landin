@@ -1,0 +1,955 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "AMD EPYC-Milan Processor",
+  "system": "Linux 6.12.118+deb13-cloud-amd64",
+  "cores": 8
+ },
+ "core": 3,
+ "refine": "refine dev (b659ed3a)",
+ "built_from": {
+  "revision": "b659ed3ab31db409d0f65e1e1f3703eb07fb2b91",
+  "source_digest": "0a4c7f08d047d2bc636b185ae5bd6f1dc7259d2435efb4f2ed0e881357020f25",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 5,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 244845,
+    "text": 239085
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 26,
+     "landin": {
+      "seconds": 0.285621,
+      "setup": 0.002634,
+      "per_rep": 0.01088411569231504,
+      "result": "16024988844522024169",
+      "faults": 45.808,
+      "system_share": 0.014,
+      "calls": {
+       "mmap": 0.808,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.060033,
+      "setup": 0.002783,
+      "per_rep": 0.0022019280769252593,
+      "result": "16024988844522024169",
+      "faults": 220.308,
+      "system_share": 0.2094,
+      "calls": {
+       "mmap": 0.077,
+       "munmap": 0.077,
+       "mremap": 0.115,
+       "brk": 3.846
+      }
+     },
+     "agree": true,
+     "ratio": 4.943
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 61,
+     "landin": {
+      "seconds": 0.329179,
+      "setup": 0.031474,
+      "per_rep": 0.004880407016388908,
+      "result": "13993723599450232552",
+      "faults": 0.0,
+      "system_share": 0.0124,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.092925,
+      "setup": 0.007462,
+      "per_rep": 0.0014010339836070178,
+      "result": "13993723599450232552",
+      "faults": 0.0,
+      "system_share": 0.005,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.4834
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.249468,
+      "setup": 0.002805,
+      "per_rep": 0.02466631889999462,
+      "result": "15681511420571949685",
+      "faults": 235.3,
+      "system_share": 0.0169,
+      "calls": {
+       "mmap": 2.4,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.056048,
+      "setup": 0.002841,
+      "per_rep": 0.005320667799992407,
+      "result": "15681511420571949685",
+      "faults": 470.0,
+      "system_share": 0.2245,
+      "calls": {
+       "mmap": 0.2,
+       "munmap": 0.2,
+       "mremap": 0.5,
+       "brk": 4.5
+      }
+     },
+     "agree": true,
+     "ratio": 4.6359
+    },
+    "map-count-bytes": {
+     "module": "core/map",
+     "stated": "100,000 16-byte hexadecimal keys, 50,000 different, counted into a fresh map",
+     "reference": "klib khash (KHASH_MAP_INIT_STR) over the same keys as NUL-terminated strings",
+     "reps": 16,
+     "landin": {
+      "seconds": 0.294089,
+      "setup": 0.006152,
+      "per_rep": 0.017996085062506495,
+      "result": "12753704028315616869",
+      "faults": 92.562,
+      "system_share": 0.0277,
+      "calls": {
+       "mmap": 1.125,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.123054,
+      "setup": 0.004135,
+      "per_rep": 0.007432483875007279,
+      "result": "12753704028315616869",
+      "faults": 220.375,
+      "system_share": 0.0702,
+      "calls": {
+       "mmap": 0.125,
+       "munmap": 0.125,
+       "mremap": 0.188,
+       "brk": 3.75
+      }
+     },
+     "agree": true,
+     "ratio": 2.4213
+    },
+    "cmp-hash-bytes": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 65,536 messages of 64 bytes (4 MiB)",
+     "reference": "SipHash reference C implementation, cROUNDS 1, dROUNDS 3",
+     "reps": 92,
+     "landin": {
+      "seconds": 0.334065,
+      "setup": 0.03575,
+      "per_rep": 0.0032425502282599746,
+      "result": "1334564252133149237",
+      "faults": 0.011,
+      "system_share": 0.0002,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.112686,
+      "setup": 0.003979,
+      "per_rep": 0.001181606565217447,
+      "result": "1334564252133149237",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.7442
+    },
+    "cmp-hash-word": {
+     "module": "core/cmp",
+     "stated": "SipHash-1-3 of 1,000,000 u64 words",
+     "reference": "SipHash reference C implementation of the word's 8 little-endian bytes",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.316384,
+      "setup": 0.011125,
+      "per_rep": 0.010526166206890876,
+      "result": "10282169141321846098",
+      "faults": -0.034,
+      "system_share": 0.0132,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.39589,
+      "setup": 0.005164,
+      "per_rep": 0.013473291586204392,
+      "result": "10282169141321846098",
+      "faults": 0.034,
+      "system_share": 0.0041,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.7813
+    },
+    "sort-u64": {
+     "module": "core/sort",
+     "stated": "100,000 u64, a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 105,
+     "landin": {
+      "seconds": 0.30398,
+      "setup": 0.004099,
+      "per_rep": 0.00285600813333206,
+      "result": "17773318025247549980",
+      "faults": 0.048,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.615193,
+      "setup": 0.003701,
+      "per_rep": 0.005823726390475972,
+      "result": "17773318025247549980",
+      "faults": -0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.4904
+    },
+    "sort-f64": {
+     "module": "core/sort",
+     "stated": "100,000 f64 in [-1e6, 1e6), a fresh copy sorted each rep",
+     "reference": "C++ std::sort",
+     "reps": 50,
+     "landin": {
+      "seconds": 0.300541,
+      "setup": 0.004266,
+      "per_rep": 0.005925492480005232,
+      "result": "14216599398365223205",
+      "faults": 0.06,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.36148,
+      "setup": 0.003267,
+      "per_rep": 0.007164265540000088,
+      "result": "14216599398365223205",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 0.8271
+    },
+    "sort-by-record": {
+     "module": "core/sort",
+     "stated": "100,000 records of a u32 key and index, ordered by a comparison passed by value",
+     "reference": "C qsort with a comparison function",
+     "reps": 22,
+     "landin": {
+      "seconds": 0.315211,
+      "setup": 0.00406,
+      "per_rep": 0.014143236181811599,
+      "result": "8986885356877597849",
+      "faults": 0.182,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.215443,
+      "setup": 0.003646,
+      "per_rep": 0.009627152363639818,
+      "result": "8986885356877597849",
+      "faults": 17.682,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.045,
+       "munmap": 0.045,
+       "mremap": 0.0,
+       "brk": 0.045
+      }
+     },
+     "agree": true,
+     "ratio": 1.4691
+    },
+    "vec-push-u64": {
+     "module": "core/vec",
+     "stated": "1,000,000 u64 pushed onto a fresh list, then released",
+     "reference": "C++ std::vector push_back without reserve",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.28595,
+      "setup": 0.001374,
+      "per_rep": 0.007904904499999551,
+      "result": "11632536362258215221",
+      "faults": 42.667,
+      "system_share": 0.014,
+      "calls": {
+       "mmap": 0.194,
+       "munmap": 0.0,
+       "mremap": 0.306,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.204687,
+      "setup": 0.002692,
+      "per_rep": 0.005610974833334442,
+      "result": "11632536362258215221",
+      "faults": 1927.0,
+      "system_share": 0.6419,
+      "calls": {
+       "mmap": 0.194,
+       "munmap": 0.194,
+       "mremap": 0.0,
+       "brk": 7.778
+      }
+     },
+     "agree": true,
+     "ratio": 1.4088
+    },
+    "vec-append-bytes": {
+     "module": "core/vec",
+     "stated": "65,536 chunks of 1 to 64 bytes appended to a fresh byte list (about 2 MiB)",
+     "reference": "C++ std::vector<uint8_t>::insert at the end",
+     "reps": 190,
+     "landin": {
+      "seconds": 0.288076,
+      "setup": 0.001329,
+      "per_rep": 0.0015091909263159513,
+      "result": "11880517830904797501",
+      "faults": 3.332,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.042,
+       "munmap": 0.0,
+       "mremap": 0.053,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.764592,
+      "setup": 0.002752,
+      "per_rep": 0.004009684989474456,
+      "result": "11880517830904797501",
+      "faults": 1267.221,
+      "system_share": 0.5275,
+      "calls": {
+       "mmap": 0.026,
+       "munmap": 0.026,
+       "mremap": 0.0,
+       "brk": 6.974
+      }
+     },
+     "agree": true,
+     "ratio": 0.3764
+    },
+    "tree-build": {
+     "module": "core/tree",
+     "stated": "a tree of 100,000 leaves under branches of 16, level by level to one root, then every node read",
+     "reference": "none in a library: a plain std::vector of nodes with names, leaf totals and child ranges",
+     "reps": 144,
+     "landin": {
+      "seconds": 0.281057,
+      "setup": 0.00153,
+      "per_rep": 0.001941165187500044,
+      "result": "10910626527062261733",
+      "faults": 9.993,
+      "system_share": 0.0143,
+      "calls": {
+       "mmap": 0.028,
+       "munmap": 0.0,
+       "mremap": 0.076,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.485371,
+      "setup": 0.00269,
+      "per_rep": 0.0033519544444434108,
+      "result": "10910626527062261733",
+      "faults": 1421.917,
+      "system_share": 0.7465,
+      "calls": {
+       "mmap": 0.042,
+       "munmap": 0.042,
+       "mremap": 0.0,
+       "brk": 6.951
+      }
+     },
+     "agree": true,
+     "ratio": 0.5791
+    },
+    "bits-ones-u64": {
+     "module": "core/bits",
+     "stated": "set bits of 1,000,000 u64",
+     "reference": "__builtin_popcountll at -march=native",
+     "reps": 191,
+     "landin": {
+      "seconds": 0.304966,
+      "setup": 0.012114,
+      "per_rep": 0.0015332560471199308,
+      "result": "18294754266006134214",
+      "faults": -2.681,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.064742,
+      "setup": 0.004293,
+      "per_rep": 0.00031648456544515865,
+      "result": "18294754266006134214",
+      "faults": -0.01,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 4.8446
+    },
+    "bits-multiply-wide-u64": {
+     "module": "core/bits",
+     "stated": "1,000,000 128-bit products of u64 pairs",
+     "reference": "unsigned __int128 multiplication",
+     "reps": 69,
+     "landin": {
+      "seconds": 0.311195,
+      "setup": 0.011385,
+      "per_rep": 0.0043450751014507405,
+      "result": "12424224439266283087",
+      "faults": 7.391,
+      "system_share": 0.0133,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.035177,
+      "setup": 0.004175,
+      "per_rep": 0.0004493036376845629,
+      "result": "12424224439266283087",
+      "faults": -0.029,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 9.6707
+    },
+    "bits-uleb128": {
+     "module": "core/bits",
+     "stated": "1,000,000 u64 of 1 to 64 bits written as LEB128 and read back",
+     "reference": "none in a library: the plain C LEB128 loops",
+     "reps": 17,
+     "landin": {
+      "seconds": 0.290628,
+      "setup": 0.011449,
+      "per_rep": 0.016422312529397565,
+      "result": "13283892715580197810",
+      "faults": 25.471,
+      "system_share": 0.0142,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.117001,
+      "setup": 0.006171,
+      "per_rep": 0.006519457411768063,
+      "result": "13283892715580197810",
+      "faults": 0.059,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.519
+    },
+    "bits-read-u32-big": {
+     "module": "core/bits",
+     "stated": "1,000,000 big-endian u32 read from 4 MiB of bytes",
+     "reference": "memcpy and __builtin_bswap32, as C reads one",
+     "reps": 84,
+     "landin": {
+      "seconds": 0.329912,
+      "setup": 0.033786,
+      "per_rep": 0.0035253074166640935,
+      "result": "11620800074737219237",
+      "faults": 0.012,
+      "system_share": 0.0134,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.011125,
+      "setup": 0.004777,
+      "per_rep": 7.556721428565132e-05,
+      "result": "11620800074737219237",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 46.6513
+    },
+    "random-next": {
+     "module": "core/random",
+     "stated": "1,000,000 xoshiro256** draws",
+     "reference": "xoshiro256** 1.0 reference C (prng.di.unimi.it), seeded through splitmix64 as random.new is",
+     "reps": 106,
+     "landin": {
+      "seconds": 0.301754,
+      "setup": 0.001382,
+      "per_rep": 0.0028336992830186574,
+      "result": "18149411678245373429",
+      "faults": 0.038,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.092034,
+      "setup": 0.002101,
+      "per_rep": 0.0008484190943410691,
+      "result": "18149411678245373429",
+      "faults": -0.009,
+      "system_share": 0.0437,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.34
+    },
+    "random-shuffle": {
+     "module": "core/random",
+     "stated": "Fisher-Yates shuffle of 1,000,000 u32",
+     "reference": "the same shuffle in C over the xoshiro256** reference, drawing below a bound by mask and rejection as random.below does",
+     "reps": 29,
+     "landin": {
+      "seconds": 0.314273,
+      "setup": 0.012233,
+      "per_rep": 0.010415165655166644,
+      "result": "5953173534195132099",
+      "faults": -0.034,
+      "system_share": 0.0006,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.178656,
+      "setup": 0.003755,
+      "per_rep": 0.006031072655175727,
+      "result": "5953173534195132099",
+      "faults": -0.034,
+      "system_share": 0.0226,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.7269
+    },
+    "random-normal": {
+     "module": "core/random",
+     "stated": "sum of 200,000 normal draws",
+     "reference": "Marsaglia's polar method in C over the xoshiro256** reference and glibc log and sqrt, as random.normal computes it",
+     "reps": 46,
+     "landin": {
+      "seconds": 0.304145,
+      "setup": 0.001333,
+      "per_rep": 0.006582868782604988,
+      "result": "-208.88969259844527",
+      "faults": 0.065,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.125846,
+      "setup": 0.002185,
+      "per_rep": 0.002688285630434304,
+      "result": "-208.88969259843745",
+      "faults": 0.109,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.4487
+    },
+    "arena-allocate": {
+     "module": "core/arena",
+     "stated": "1,000,000 allocations of 8 to 64 bytes from one 64 MiB block, then released at once",
+     "reference": "none in a library: a plain C bump allocator over one aligned_alloc block",
+     "reps": 61,
+     "landin": {
+      "seconds": 0.287684,
+      "setup": 0.011561,
+      "per_rep": 0.004526606901641034,
+      "result": "6406208670840527048",
+      "faults": 7.557,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.08085,
+      "setup": 0.005112,
+      "per_rep": 0.0012416188852460094,
+      "result": "6406208670840527048",
+      "faults": 3.098,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.6457
+    },
+    "zone-allocate": {
+     "module": "core/zone",
+     "stated": "1,000,000 allocations of 8 to 64 bytes, then a reset that keeps the newest block",
+     "reference": "none in a library: a plain C bump allocator over a chain of malloc'd blocks, each twice the last, whose reset keeps the newest",
+     "reps": 35,
+     "landin": {
+      "seconds": 0.240704,
+      "setup": 0.011671,
+      "per_rep": 0.006543790000003875,
+      "result": "11974191912331258207",
+      "faults": 17.371,
+      "system_share": 0.0352,
+      "calls": {
+       "mmap": 0.486,
+       "munmap": 0.057,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.064717,
+      "setup": 0.005152,
+      "per_rep": 0.0017018557428595418,
+      "result": "11974191912331258207",
+      "faults": 93.829,
+      "system_share": 0.1295,
+      "calls": {
+       "mmap": 0.286,
+       "munmap": 0.286,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 3.8451
+    },
+    "region-allocate": {
+     "module": "core/region",
+     "stated": "100,000 allocations of 8 to 64 bytes recorded, then all freed",
+     "reference": "glibc malloc for each, the pointers kept in a std::vector and freed at the end",
+     "reps": 75,
+     "landin": {
+      "seconds": 0.261415,
+      "setup": 0.002667,
+      "per_rep": 0.003449976613334608,
+      "result": "10174727212350799901",
+      "faults": 30.093,
+      "system_share": 0.0153,
+      "calls": {
+       "mmap": 1.88,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.396567,
+      "setup": 0.003256,
+      "per_rep": 0.005244146319998132,
+      "result": "10174727212350799901",
+      "faults": 1285.973,
+      "system_share": 0.3969,
+      "calls": {
+       "mmap": 0.053,
+       "munmap": 0.053,
+       "mremap": 0.0,
+       "brk": 29.813
+      }
+     },
+     "agree": true,
+     "ratio": 0.6579
+    },
+    "pool-allocate-free": {
+     "module": "core/pool",
+     "stated": "1,000,000 steps allocating or freeing 64-byte slots of a 4,096-slot pool",
+     "reference": "none in a library: a plain C free list threaded through the free slots",
+     "reps": 23,
+     "landin": {
+      "seconds": 0.323667,
+      "setup": 0.01199,
+      "per_rep": 0.013551213434786168,
+      "result": "15439642307849345203",
+      "faults": 0.739,
+      "system_share": 0.0127,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.12896,
+      "setup": 0.004678,
+      "per_rep": 0.005403561304339509,
+      "result": "15439642307849345203",
+      "faults": 2.739,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 2.5078
+    },
+    "heap-allocate-free": {
+     "module": "hosted/heap",
+     "stated": "100,000 steps each freeing a block of a 1,024-block window and allocating one of 16 to 1,024 bytes in its place",
+     "reference": "glibc malloc and free",
+     "reps": 80,
+     "landin": {
+      "seconds": 0.307343,
+      "setup": 0.002943,
+      "per_rep": 0.003805007999997656,
+      "result": "18247734065602051621",
+      "faults": 2.638,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.163,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.118718,
+      "setup": 0.002692,
+      "per_rep": 0.0014503331749978088,
+      "result": "18247734065602051621",
+      "faults": 2.35,
+      "system_share": 0.0337,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.062
+      }
+     },
+     "agree": true,
+     "ratio": 2.6235
+    },
+    "cache-clean-cacheless": {
+     "module": "core/cache",
+     "stated": "100,000 cleans of a 64 KiB range of 64-byte lines",
+     "reference": "none: C has no portable cache maintenance; the operation is core/cache's range check and barrier",
+     "reps": 124,
+     "landin": {
+      "seconds": 0.30444,
+      "setup": 0.001448,
+      "per_rep": 0.0024434904919343674,
+      "result": "9973391144493988549",
+      "faults": 0.008,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": null,
+     "agree": null,
+     "ratio": null
+    },
+    "map-lookup-bytes": {
+     "module": "core/map",
+     "stated": "100,000 lookups of 16-byte keys in a map of 100,000, half present",
+     "reference": "klib khash kh_get (KHASH_MAP_INIT_STR)",
+     "reps": 38,
+     "landin": {
+      "seconds": 0.334772,
+      "setup": 0.047225,
+      "per_rep": 0.007567030815787228,
+      "result": "9199776329355767761",
+      "faults": 6.053,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.200975,
+      "setup": 0.012851,
+      "per_rep": 0.00495063134210221,
+      "result": "9199776329355767761",
+      "faults": -0.026,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 1.5285
+    }
+   }
+  }
+ }
+}

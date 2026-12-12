@@ -15,6 +15,7 @@ with Landin.IR.Dump;
 with Landin.IR.Hoisting;
 with Landin.IR.If_Conversion;
 with Landin.IR.In_Place;
+with Landin.IR.Inlining;
 with Landin.IR.Liveness;
 with Landin.IR.Pipeline;
 with Landin.IR.Scalar_Replacement;
@@ -120,6 +121,7 @@ package body Landin.Tests.IR_Optimization_Suite is
    procedure Constant_Slots (Item : in out Landin.Testing.Context);
    procedure Loop_Invariants (Item : in out Landin.Testing.Context);
    procedure Counted_Loop_Vectors (Item : in out Landin.Testing.Context);
+   procedure Element_Addresses (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Bit_Casts (Item : in out Landin.Testing.Context);
 
@@ -2892,8 +2894,109 @@ package body Landin.Tests.IR_Optimization_Suite is
             IR.Slice_Address, (if Objective = Opt.Speed then 1 else 0),
             "a copy of a split length stored once bounds the loop",
             Objective);
+         --  D5920: a length read through an address and stored is the
+         --  same slot's where a block on one way on reads it again, so
+         --  the guard on the stored copy bounds the index.
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "public f: (h: holder, i: usize) -> (r: u8) = r = 0 "
+            & "n: usize = lenof h.items "
+            & "if i < n then r = h.items[i] end if end f",
+            IR.Slice_Address, 1,
+            "a guard on a stored length bounds the same length read again",
+            Objective);
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "touch: () -> none = end touch "
+            & "public f: (h: holder, i: usize) -> (r: u8) = r = 0 "
+            & "n: usize = lenof h.items "
+            & "if i < n then touch() r = h.items[i] end if end f",
+            IR.Slice_Address, 0,
+            "a call between ends what the slot carries", Objective);
+         Check_Proved
+           ("holder: type = struct items: []u8 end holder "
+            & "public f: (h: holder, i: usize, flag: bool) "
+            & "-> (r: u8) = r = 0 n: usize = lenof h.items "
+            & "if flag then r = 1 end if "
+            & "if i < n then r = h.items[i] end if end f",
+            IR.Slice_Address, 0,
+            "a block with two ways in carries nothing", Objective);
       end loop;
    end Proved_Checks;
+
+   --  D5920: one demand removes what nothing reads: a sum proved
+   --  unchecked, a field read from memory, a function value or an atom
+   --  stored in a temporary whose loads went; an atom's own load is
+   --  checked against its set and its temporary's load is not.
+   procedure Values_Nothing_Reads (Item : in out Landin.Testing.Context);
+
+   procedure Values_Nothing_Reads (Item : in out Landin.Testing.Context) is
+      --  The instructions of Op left, only those of an atom set when
+      --  Atoms says so.
+      procedure Expect
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Atoms : Boolean := False);
+      procedure Expect
+        (Source : String; Op : IR.Opcode; Expected : Natural; Why : String;
+         Atoms : Boolean := False)
+      is
+         Work : Landin.Stages.Compilation :=
+           Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+         Total : Natural := 0;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Landin.Targets.Linux_X86_64,
+            Opt.Speed);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         begin
+            for I in 1 .. IR.Item_Count (Code) loop
+               for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
+                  if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V)) = Op
+                    and then
+                      (not Atoms
+                       or else IR."/="
+                         (IR.Atom_Set_Of
+                            (Code, IR.Item_Id (I), IR.Value_Id (V)),
+                          IR.No_Atom_Set))
+                  then
+                     Total := Total + 1;
+                  end if;
+               end loop;
+            end loop;
+         end;
+         Landin.Testing.Check_Equal (Item, Total, Expected, Why);
+      end Expect;
+   begin
+      Expect
+        ("public f: (a: u32, b: u32) -> (r: u32) = r = a "
+         & "_ = u64(a) + u64(b) end f",
+         IR.Add, 0, "a sum proved unchecked that nothing reads goes");
+      Expect
+        ("public f: (a: u32, b: u32) -> (r: u32) = r = a _ = a + b end f",
+         IR.Add, 1, "a sum that may still trap stays");
+      Expect
+        ("holder: type = struct count: usize end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 1 "
+         & "_ = h.count end f",
+         IR.Load_Indirect, 0, "a field read nothing uses goes");
+      Expect
+        ("free: atom used: atom state: type = free | used "
+         & "holder: type = struct s: state end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 1 "
+         & "_ = h.s end f",
+         IR.Load_Indirect, 1, "an atom's field read is checked, so it stays");
+      Expect
+        ("free: atom used: atom dead: atom "
+         & "state: type = free | used | dead "
+         & "holder: type = struct s: state end holder "
+         & "public f: (inout h: holder) -> (r: usize) = r = 0 "
+         & "if h.s == free then r = 1 end if end f",
+         IR.Load, 0,
+         "the atom compared is the value its load checked, not reloaded",
+         Atoms => True);
+   end Values_Nothing_Reads;
 
    --  D4740-D4745: checks the operands' bounds prove, each beside a control
    --  one step past the edge, whose check stays.
@@ -3781,11 +3884,15 @@ package body Landin.Tests.IR_Optimization_Suite is
                   for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
                      if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V)) = Op
                      then
-                        Operand := IR.Op_Of
-                          (Code, IR.Item_Id (I),
-                           IR.Nth_Operand
-                             (Code, IR.Item_Id (I), IR.Value_Id (V),
-                              Position));
+                        if Position <= IR.Operand_Count
+                          (Code, IR.Item_Id (I), IR.Value_Id (V))
+                        then
+                           Operand := IR.Op_Of
+                             (Code, IR.Item_Id (I),
+                              IR.Nth_Operand
+                                (Code, IR.Item_Id (I), IR.Value_Id (V),
+                                 Position));
+                        end if;
                         In_First := IR.Block_Of
                           (Code, IR.Item_Id (I), IR.Value_Id (V))
                           = IR.First_Block;
@@ -3879,6 +3986,44 @@ package body Landin.Tests.IR_Optimization_Suite is
            (Item, Found and then Through = Expected, Why);
       end Expect_Address;
 
+      --  D6080: how many stores lie outside the routine's first block,
+      --  in the loop, at speed for arm64.
+      procedure Expect_Loop_Stores
+        (Source : String; Expected : Natural; Why : String);
+
+      procedure Expect_Loop_Stores
+        (Source : String; Expected : Natural; Why : String)
+      is
+         Facts : constant Landin.Targets.Target_Facts :=
+           Landin.Targets.Linux_Arm64;
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Found : Natural := 0;
+      begin
+         Lower (Item, Work, Source);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Opt.Speed);
+         declare
+            Code : IR.Unit renames Landin.Stages.Code (Work).all;
+         begin
+            for I in 1 .. IR.Item_Count (Code) loop
+               if IR.Kind_Of (Code, IR.Item_Id (I)) = IR.Routine then
+                  for V in 1 .. IR.Value_Count (Code, IR.Item_Id (I)) loop
+                     if IR.Op_Of (Code, IR.Item_Id (I), IR.Value_Id (V))
+                         = IR.Store
+                       and then IR.Block_Of
+                         (Code, IR.Item_Id (I), IR.Value_Id (V))
+                         /= IR.First_Block
+                     then
+                        Found := Found + 1;
+                     end if;
+                  end loop;
+               end if;
+            end loop;
+         end;
+         Landin.Testing.Check_Equal (Item, Found, Expected, Why);
+      end Expect_Loop_Stores;
+
       Filled : constant String :=
         "public f: (n: u32) -> (r: u32) = mut a: [16]u32 = [of 0] "
         & "for i in usize(0)..<16 do a[i] = n end for r = a[3] end f";
@@ -3930,6 +4075,32 @@ package body Landin.Tests.IR_Optimization_Suite is
          & "while i < n do r = r +% (k * 3) i = i +% 1 end while end f",
          IR.Multiply, False, "a checked multiplication could trap");
       Expect_Moved
+        ("public f: (n: usize, s: []u32) -> (r: usize) = r = 0 "
+         & "mut i: usize = 0 while i < n do r = r +% lenof s "
+         & "i = i +% 1 end while end f",
+         IR.Load_Field, True,
+         "a field of a slot the loop does not store moves (D6081)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "while i < n do c: u32 = k if i > 2 then r = r +% c end if "
+         & "i = i +% 1 end while end f",
+         2, "a store of an invariant before every load moves (D6080)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "while i < n do c: u32 = k *% 3 r = r +% c i = i +% 1 "
+         & "end while end f",
+         3, "a store of what is computed stays; its value moves (D6080)");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "mut c: u32 = 0 while i < n do r = r +% c c = k i = i +% 1 "
+         & "end while end f",
+         3, "a load before the store reads what the slot held");
+      Expect_Loop_Stores
+        ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
+         & "mut c: u32 = 0 while i < n do c = k r = r +% c i = i +% 1 "
+         & "end while r = r +% c end f",
+         4, "a slot read after the loop keeps its store");
+      Expect_Moved
         ("public f: (n: u32, k: u32) -> (r: u32) = r = 0 mut i: u32 = 0 "
          & "mut j: u32 = k while i < n do r = r +% (j *% 3) j = j +% 1 "
          & "i = i +% 1 end while end f",
@@ -3947,6 +4118,78 @@ package body Landin.Tests.IR_Optimization_Suite is
         (Landin.Targets.Linux_RV64, Summed, IR.Load_Element, False,
          "RV64 measured no better holding an array's address");
    end Loop_Invariants;
+
+   --  D6100: at speed, on a hosted target, an element address whose index
+   --  and base an inner loop leaves alone is made once before it, and one
+   --  a straight run of blocks made before is read from a slot rather
+   --  than formed again; the compiler's address temporaries read the
+   --  carrier.  n-body's pair loop: four addresses an iteration become one.
+   procedure Element_Addresses (Item : in out Landin.Testing.Context) is
+      type Facts_List is array (Positive range <>)
+        of Landin.Targets.Target_Facts;
+
+      Pairs : constant String :=
+        "p: type = struct a: f64 b: f64 c: f64 end p "
+        & "h: (x: f64) -> (r: f64) = r = x * x + 1.0 end h "
+        & "public f: (inout s: [4]p, k: f64) -> none = "
+        & "first: usize = 0 "
+        & "for i in first..<4 do for j in i + 1..<4 do "
+        & "d := s[i].a - s[j].a e := h(d) "
+        & "s[i].b -= e * s[j].c s[j].b += e * s[i].c "
+        & "end for end for end f";
+
+      --  Storage_Address values before and after hoisting, the call to h
+      --  inlined first so that the loop's body is three blocks.
+      procedure Made
+        (Facts : Landin.Targets.Target_Facts; Objective : Opt.Objective;
+         Before, After : out Natural);
+      procedure Made
+        (Facts : Landin.Targets.Target_Facts; Objective : Opt.Objective;
+         Before, After : out Natural)
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Evidence : Landin.Build_Reports.Report;
+      begin
+         Lower (Item, Work, Pairs);
+         IR.Inlining.Run
+           (Landin.Stages.Code (Work).all, Facts, Opt.Speed, Evidence);
+         IR.Simplification.Run
+           (Landin.Stages.Code (Work).all, Facts, Objective);
+         Before := Count (Landin.Stages.Code (Work).all, IR.Storage_Address);
+         IR.Hoisting.Run (Landin.Stages.Code (Work).all, Facts, Objective);
+         After := Count (Landin.Stages.Code (Work).all, IR.Storage_Address);
+      end Made;
+
+      Before, After : Natural;
+   begin
+      for Facts of Facts_List'
+        (Landin.Targets.Linux_X86_64, Landin.Targets.Linux_Arm64,
+         Landin.Targets.Linux_RV64)
+      loop
+         Made (Facts, Opt.Speed, Before, After);
+         Landin.Testing.Check_Equal
+           (Item, Before, 4,
+            "each of the loop's two blocks forms both, on "
+            & Landin.Targets.Name (Facts));
+         Landin.Testing.Check_Equal
+           (Item, After, 2,
+            "s[i]'s address made before the inner loop and s[j]'s once in"
+            & " it, on " & Landin.Targets.Name (Facts));
+         Made (Facts, Opt.Size, Before, After);
+         Landin.Testing.Check_Equal
+           (Item, After, Before, "at size nothing moves, on "
+            & Landin.Targets.Name (Facts));
+      end loop;
+      declare
+         Before_Firmware, After_Firmware : Natural;
+      begin
+         Made (Landin.Targets.Cortex_M, Opt.Speed, Before_Firmware,
+               After_Firmware);
+         Landin.Testing.Check_Equal
+           (Item, After_Firmware, Before_Firmware,
+            "firmware is left alone");
+      end;
+   end Element_Addresses;
 
    --  D4780: at speed, on a hosted x86-64 or arm64 target, a counted loop
    --  over slices gets a vector copy in front of it: lanewise operations,
@@ -4380,9 +4623,14 @@ package body Landin.Tests.IR_Optimization_Suite is
       Landin.Testing.Register
         (Into, "ir opt", "checks proved by ranges", Ranged_Checks'Access);
       Landin.Testing.Register
+        (Into, "ir opt", "values nothing reads", Values_Nothing_Reads'Access);
+      Landin.Testing.Register
         (Into, "ir opt", "contradictory bounds", Contradictory_Bounds'Access);
       Landin.Testing.Register
         (Into, "ir opt", "dominators", Dominators'Access);
+      Landin.Testing.Register
+        (Into, "ir opt", "element addresses made once",
+         Element_Addresses'Access);
       Landin.Testing.Register
         (Into, "ir opt", "slot intervals", Slot_Intervals'Access);
       Landin.Testing.Register

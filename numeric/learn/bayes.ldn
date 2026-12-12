@@ -157,9 +157,15 @@ public gaussian_bayes_fit: (item: type is math.floating, data: dense.matrix(item
 end gaussian_bayes_fit
 
 --  The joint log-likelihood of sample `i` of `data` and class `c`:
---  log prior - Σ log(2π variance)/2 - Σ (x - mean)²/(2 variance).
+--  log prior - Σ log(2π variance)/2 - Σ (x - mean)²/(2 variance), and
+--  -∞ for a class of prior 0, whose variances of 0 under no smoothing
+--  would make it -∞ + ∞, NaN.
 bayes_gaussian_joint: (item: type is math.floating, model: gaussian_bayes(item),
                        data: dense.matrix(item), i: usize, c: usize) -> (value: item) =
+    if model.priors[c] == item(0) then
+        value = -math.infinity(item: item)
+        return
+    end if
     two_pi := math.from_f64(item: item, x: math.tau)
     mut logs := item(0)
     mut squares := item(0)
@@ -331,7 +337,12 @@ public categorical_bayes_fit: (item: type is math.floating, data: dense.matrix(i
             total := math.log(model.priors[c] + alpha * item(k))
             for v in 0..<k do
                 at := table + c * k + v
-                model.log_probabilities[at] = math.log(model.log_probabilities[at] + alpha) - total
+                --  A class with no samples under an `alpha` of 0 would be
+                --  log 0 - log 0: its categories take 1/k_j as documented.
+                logarithm := if model.priors[c] == item(0) and alpha == item(0) then
+                                 -math.log(item(k))
+                             else math.log(model.log_probabilities[at] + alpha) - total end if
+                model.log_probabilities[at] = logarithm
             end for
         end for
         table = table + classes * k

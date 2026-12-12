@@ -1,0 +1,140 @@
+{
+ "schema": 1,
+ "host": {
+  "cpu": "unknown",
+  "system": "Linux 6.17.0-1031-nvidia",
+  "cores": 20
+ },
+ "core": 9,
+ "refine": "refine dev (6b8983a0)",
+ "built_from": {
+  "revision": "6b8983a025f6e7256f748ca4b671c4752d7ae607",
+  "source_digest": "0a4c7f08d047d2bc636b185ae5bd6f1dc7259d2435efb4f2ed0e881357020f25",
+  "dirty": false
+ },
+ "level": "default",
+ "options": [],
+ "runs": 9,
+ "seconds": 0.3,
+ "parts": {
+  "data": {
+   "fixture": "runtime/measure-library-data",
+   "reference": "data.cc",
+   "compiler": "g++ (GNAT-FSF-builds) 16.1.0",
+   "image": {
+    "allocated": 231312,
+    "text": 225992
+   },
+   "operations": {
+    "map-count-u64": {
+     "module": "core/map",
+     "stated": "100,000 u64 keys below 50,000 counted into a fresh map, then walked",
+     "reference": "klib khash (KHASH_MAP_INIT_INT64)",
+     "reps": 36,
+     "landin": {
+      "seconds": 0.295709,
+      "setup": 0.002181,
+      "per_rep": 0.008153545361387337,
+      "result": "8445528492110287261",
+      "faults": 33.111,
+      "system_share": 0.0072,
+      "calls": {
+       "mmap": 0.583,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.042873,
+      "setup": 0.001639,
+      "per_rep": 0.0011453782499302179,
+      "result": "8445528492110287261",
+      "faults": 220.194,
+      "system_share": 0.1501,
+      "calls": {
+       "mmap": 0.056,
+       "munmap": 0.056,
+       "mremap": 0.083,
+       "brk": 3.889
+      }
+     },
+     "agree": true,
+     "ratio": 7.1186
+    },
+    "map-lookup-u64": {
+     "module": "core/map",
+     "stated": "100,000 lookups in a map of 100,000 u64 keys, half present",
+     "reference": "klib khash kh_get",
+     "reps": 56,
+     "landin": {
+      "seconds": 0.285575,
+      "setup": 0.03115,
+      "per_rep": 0.0045432965707732365,
+      "result": "15611879292426949941",
+      "faults": 0.0,
+      "system_share": 0.0,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.055405,
+      "setup": 0.004658,
+      "per_rep": 0.0009062002323584498,
+      "result": "15611879292426949941",
+      "faults": 0.018,
+      "system_share": 0.0368,
+      "calls": {
+       "mmap": 0.0,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "agree": true,
+     "ratio": 5.0136
+    },
+    "map-remove-u64": {
+     "module": "core/map",
+     "stated": "100,000 distinct u64 keys inserted into a fresh map, every other one removed, the rest walked",
+     "reference": "klib khash kh_put, kh_del",
+     "reps": 10,
+     "landin": {
+      "seconds": 0.294675,
+      "setup": 0.002159,
+      "per_rep": 0.029251637001289056,
+      "result": "15681511420571949685",
+      "faults": 439.6,
+      "system_share": 0.021,
+      "calls": {
+       "mmap": 2.4,
+       "munmap": 0.0,
+       "mremap": 0.0,
+       "brk": 0.0
+      }
+     },
+     "reference_run": {
+      "seconds": 0.030714,
+      "setup": 0.001521,
+      "per_rep": 0.002919259702321142,
+      "result": "15681511420571949685",
+      "faults": 470.2,
+      "system_share": 0.1351,
+      "calls": {
+       "mmap": 0.2,
+       "munmap": 0.2,
+       "mremap": 0.5,
+       "brk": 4.5
+      }
+     },
+     "agree": true,
+     "ratio": 10.0202
+    }
+   }
+  }
+ }
+}

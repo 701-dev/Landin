@@ -2043,8 +2043,7 @@ package body Landin.Backend.Arm64 is
                 = Prefix;
          end Starts;
       begin
-         if COFF and then Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-         then
+         if COFF and then Starts (".cfi_") then
             return;
          end if;
          Lines.Append (Line_Entry'
@@ -2070,16 +2069,15 @@ package body Landin.Backend.Arm64 is
             Offset := Offset + 4;
          elsif Instruction'Length = 0
            or else Starts ("//")
-           or else Ada.Strings.Fixed.Index (Instruction, ".cfi_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_loc ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".cv_func_id ") = 1
-           or else Ada.Strings.Fixed.Index
-             (Instruction, ".cv_inline_site_id ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".seh_") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".file ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".globl ") = 1
-           or else Ada.Strings.Fixed.Index (Instruction, ".arch ") = 1
+           or else Starts (".cfi_")
+           or else Starts (".loc ")
+           or else Starts (".cv_loc ")
+           or else Starts (".cv_func_id ")
+           or else Starts (".cv_inline_site_id ")
+           or else Starts (".seh_")
+           or else Starts (".file ")
+           or else Starts (".globl ")
+           or else Starts (".arch ")
          then
             null;
          else
@@ -4142,8 +4140,23 @@ package body Landin.Backend.Arm64 is
                Emit (".cfi_remember_state");
             end if;
             Restore_Saves;
+            --  D5701: on Windows the teardown of the frame record is an
+            --  epilogue scope, the prologue's codes undone, so an unwinder
+            --  stopped between `mov sp, x29` and `ret` reads the record
+            --  where it then is rather than through x29, which the `ldp`
+            --  has already given back to the caller.
+            if COFF then
+               Emit (".seh_startepilogue");
+            end if;
             Emit ("mov sp, x29");
+            if COFF then
+               Emit (".seh_set_fp");
+            end if;
             Emit ("ldp x29, x30, [sp], #16");
+            if COFF then
+               Emit (".seh_save_fplr_x 16");
+               Emit (".seh_endepilogue");
+            end if;
             if Debug /= null then
                Emit (".cfi_def_cfa sp, 0");
                Emit (".cfi_restore w29");
@@ -4747,7 +4760,10 @@ package body Landin.Backend.Arm64 is
                   Slot : constant Landin.IR.Slot_Id :=
                     Landin.IR.Nth_Parameter (Of_Unit, Item, Index + Hidden);
                begin
-                  if Place.On_Stack or else Place.Shape.Indirect then
+                  if Place.Split then
+                     raise Compiler_Defect with
+                       "a variadic C routine defined in Landin";
+                  elsif Place.On_Stack or else Place.Shape.Indirect then
                      if Place.On_Stack then
                         Emit ("mov x10, x29");
                         Add_Offset ("x10", 16 + Place.Stack_At);
@@ -4828,6 +4844,14 @@ package body Landin.Backend.Arm64 is
                           (Natural'Image (Place.Registers (1) - 1))
                           & ", x13");
                      end if;
+                  elsif Place.Split then
+                     --  D5700: the first eightbyte in x7, the rest on the
+                     --  stack.
+                     Load_Value (Argument (Index), "x13");
+                     C_Chunk (Place, 1, False);
+                     Emit ("add x10, x13, #8");
+                     Stack_Address ("x9", Place.Stack_At);
+                     Copy_Bytes (Place.Shape.Size - 8);
                   elsif Place.On_Stack then
                      if Place.Shape.Aggregate then
                         Load_Value (Argument (Index), "x10");
@@ -5875,6 +5899,27 @@ package body Landin.Backend.Arm64 is
                   Scale := Scale / 2;
                   Shift := Shift + 1;
                end loop;
+               --  D6101: a stride no shift makes, from a base a register
+               --  holds, is one multiply-add.
+               if Scale /= 1 and then Optimized
+                 and then Storage.Kind = Landin.IR.Runtime_Address
+                 and then Field = 0 and then Payload = 0
+                 and then Nested'Length = 0
+                 and then Plan.Slots (Positive (Storage.Address)).Register
+                   /= No_Register
+               then
+                  Immediate ("x14", Pattern (Stride));
+                  Emit ("madd " & Into & ", " & Index & ", x14, "
+                        & Name (Plan.Slots
+                                  (Positive (Storage.Address)).Register));
+                  if Below'Length > 0 then
+                     Add_Offset (Into, Path_Offset
+                       (Element_Shape_Of
+                          (Storage, Field, Which, Payload, Nested),
+                        Below));
+                  end if;
+                  return Into;
+               end if;
                if Scale /= 1 then
                   Immediate ("x14", Pattern (Stride));
                   Emit ("mul x13, " & Index & ", x14");
