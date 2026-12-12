@@ -230,6 +230,77 @@ class Check(unittest.TestCase):
         self.assertIn('date is not YYYY-MM-DD', checked.stderr)
         self.assertIn('f has digests for linux-x86-64, not the targets', checked.stderr)
 
+    def test_update_writes_exhaustive_and_output_digests_and_stamps(self):
+        record = json.loads(self.record.read_text())
+        record['routines']['f']['function'] = 'sqrt'
+        record['routines']['f']['exhaustive'] = {
+            'records': 4294967296, 'not_correctly_rounded': 0,
+            'past_bound': 0, 'max_ulp': 0.0, 'parts': '0:1024'}
+        record['routines']['f']['outputs'] = {
+            'linux-x86-64': 'a' * 64, 'linux-arm64': 'a' * 64}
+        self.record.write_text(json.dumps(record))
+        exhaustive_file = self.dir / 'exhaustive.jsonl'
+        exhaustive_file.write_text(json.dumps({
+            'function': 'sqrt', 'width': 32, 'records': 4294967296,
+            'not_correctly_rounded': 1, 'past_bound': 0, 'max_ulp': 0.5,
+            'parts': '0:1024'}) + '\n')
+        digests_file = self.dir / 'digests.jsonl'
+        digests_file.write_text('\n'.join([
+            json.dumps({'function': 'sqrt', 'width': 32,
+                        'target': 'host', 'digest': 'b' * 64}),
+            json.dumps({'function': 'sqrt', 'width': 32,
+                        'target': 'linux-arm64', 'digest': 'b' * 64}),
+        ]) + '\n')
+        updated = self.run_records(
+            'update', str(self.record),
+            '--from', str(exhaustive_file),
+            '--from', str(digests_file),
+            '--date', '2026-12-12',
+            '--host', 'test host',
+            '--note', 'Renewed on test host.',
+            '--archive-earlier', '--stamp')
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertIn('1 exhaustive verdict(s), 2 output digest(s), stamped at',
+                      updated.stdout)
+        result = json.loads(self.record.read_text())
+        self.assertEqual(records.validate(result), [])
+        self.assertEqual(result['date'], '2026-12-12')
+        self.assertEqual(result['host'], 'test host')
+        self.assertIn('Renewed on test host.', result['check'])
+        f_entry = result['routines']['f']
+        self.assertEqual(f_entry['exhaustive']['not_correctly_rounded'], 1)
+        self.assertEqual(f_entry['outputs']['linux-x86-64'], 'b' * 64)
+        self.assertTrue(f_entry['outputs_agree'])
+        self.assertEqual(f_entry['earlier']['outputs'], 'a' * 64)
+        self.assertFalse(f_entry['earlier']['outputs_same'])
+        checked = self.run_records('check', str(self.record), '--fail-stale')
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+
+    def test_update_refuses_failing_bound(self):
+        record = json.loads(self.record.read_text())
+        record['routines']['f']['function'] = 'sqrt'
+        self.record.write_text(json.dumps(record))
+        bad = self.dir / 'bad.json'
+        bad.write_text(json.dumps({
+            'function': 'sqrt', 'width': 32, 'records': 4294967296,
+            'not_correctly_rounded': 1, 'past_bound': 1, 'max_ulp': 2.0}))
+        updated = self.run_records('update', str(self.record), '--from', str(bad))
+        self.assertEqual(updated.returncode, 2)
+        self.assertIn('past_bound', updated.stderr)
+
+    def test_stamp_build_uses_build_refine(self):
+        called = []
+        saved = records.build_refine
+        records.build_refine = lambda: called.append(True) or self.refine
+        self.addCleanup(setattr, records, 'build_refine', saved)
+        old_env = os.environ.get('RECORDS_ASM')
+        os.environ['RECORDS_ASM'] = str(self.asm)
+        self.addCleanup(lambda: os.environ.__setitem__('RECORDS_ASM', old_env)
+                        if old_env is not None else os.environ.pop('RECORDS_ASM', None))
+        rc = records.main(['stamp', str(self.record), '--build'])
+        self.assertEqual(rc, 0)
+        self.assertEqual(called, [True])
+
 
 class Records(unittest.TestCase):
     def test_every_record_is_well_formed(self):
