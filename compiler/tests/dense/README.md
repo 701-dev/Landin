@@ -53,36 +53,57 @@ python3 scripts/dense_timing.py \
 Run it inside `nix develop`, alone on its host. On Linux it samples the
 pinned core and its SMT siblings via `/proc/stat` before and between runs,
 refusing when either is busy (pass `--allow-busy` to warn instead, or omit
-`--core` to pick an idle allowed core automatically). `--level=x86-64-v3`
-builds `timing.ldn` at that level, where refine holds 32-byte arrays in
-YMM registers (D4560); without it refine builds at its baseline.
-`--option=library_kernels=false` builds the product with its scalar
-kernel (D4980), so one run of each times the kernel on vector arrays
-against the scalar one on one machine.
+`--core` to pick an idle allowed core automatically). `--level=x86-64-v3` (the hosted x86-64 default since D5154) holds 32-byte
+arrays in YMM registers (D4560); `--level=x86-64-v1` builds at the
+baseline. `--option=library_kernels=false` builds the product with its
+scalar kernel (D4980), so one run of each times the kernel on vector
+arrays against the scalar one on one machine.
 
-On 5 December 2026, on vCPU 3 of a rented Hetzner CCX33 (AMD EPYC
-Milan, Debian 13) doing nothing else, with a release refine of `main` at
-`994044ea4` at the x86-64-v1 baseline and OpenBLAS 0.3.33, the median of
-five runs, which differed by at most 9 per cent:
+### Current two-machine measurements (`2026-12-12`, `18f2ee254`)
+
+Measured on `2026-12-12` with a release `refine` of `main` at `18f2ee254`
+(using the fused vector kernel, D5177) at `--optimize speed` and each
+target's default level (`x86-64-v3` on x86-64), beside OpenBLAS 0.3.33,
+each figure the median of seven interleaved runs on one pinned core:
+
+| host and level | `numeric/dense` `multiply` | OpenBLAS `cblas_dgemm` | multiple of OpenBLAS |
+|---|---|---|---|
+| x86-64, `x86-64-v3` default (rented Hetzner Cloud CCX33, AMD EPYC Milan, Debian 13, Linux 6.12, vCPU 3) | 0.0467 s (42.8 GFLOP/s) | 0.0387 s (51.7 GFLOP/s) | 1.21 |
+| arm64 (Cortex-X925 arm64 workstation, Linux container on Ubuntu, Linux 6.17, core 9) | 0.0671 s (29.8 GFLOP/s) | 0.0327 s (61.1 GFLOP/s) | 2.05 |
+
+Across the seven runs, Landin's times spanned 5.3 per cent on the CCX33
+(0.0457 to 0.0482 s) and 1.6 per cent on the Cortex-X925 (0.0664 to
+0.0674 s); OpenBLAS spanned 6.3 per cent and 3.0 per cent. The checksums
+agree on both machines, since the elements are small integers.
+
+These two-machine figures replace the earlier 8 December 2026 table
+measured on a shared build host. The `--level=x86-64-v1` baseline (where
+`fma_each` falls back to exact SSE2 emulation, D5175) and the pre-fused
+D4981 kernel were not re-measured in the `2026-12-12` session; the
+7 December two-machine table below records D4981 on the same two machine
+types.
+
+### Earlier two-machine progression
+
+On 5 December 2026, on vCPU 3 of a rented Hetzner Cloud CCX33 (AMD EPYC
+Milan, Debian 13) doing nothing else, with a release `refine` of `main`
+at `994044ea4` at the `x86-64-v1` baseline and OpenBLAS 0.3.33, the
+median of five runs, which differed by at most 9 per cent:
 
 | product | time | rate |
 |---|---|---|
 | `numeric/dense` `multiply` | 0.216 s | 9.3 GFLOP/s |
 | OpenBLAS `cblas_dgemm` | 0.038 s | 52 GFLOP/s |
 
-`numeric/dense` takes 5.6 times OpenBLAS's time. On 26 November, on one
-core of an AMD EPYC 7302 (Zen 2) under NixOS, it took 0.41 s against
-OpenBLAS's 0.049 s, 8.2 times (D2703); the kernel's loads and products
-have since stayed in registers. OpenBLAS's kernel does eight flops an
-instruction with AVX2's fused multiply-add; refine emits scalar SSE2,
-two, at any `--level`, and the register records what the scalar
-kernel's loop still carries.
+`numeric/dense` took 5.6 times OpenBLAS's time with the scalar SSE2
+kernel, where OpenBLAS's kernel did eight flops an instruction with
+AVX2's fused multiply-add.
 
 On 6 December 2026, with the kernel's straight-line blocks (D4900): on
-vCPU 3 of a rented CCX33 (AMD EPYC Milan) doing nothing else, a release
-refine with them, and on core 9, a Cortex-X925, of the arm64
-workstation, its load average 1.5, the median of seven runs each, the
-same tree's product with and without the blocks:
+vCPU 3 of a rented Hetzner Cloud CCX33 (AMD EPYC Milan) doing nothing
+else, a release `refine` with them, and on core 9, a Cortex-X925, of the
+arm64 workstation, its load average 1.5, the median of seven runs each,
+the same tree's product with and without the blocks:
 
 | host and level | with the blocks | with `assembly_kernels=false` | OpenBLAS |
 |---|---|---|---|
@@ -94,8 +115,8 @@ The blocks compute each sum exactly as the loop does, so the checksums
 agree; NEON's exact block, timed at 0.122 s on the same core, was no
 faster than the loop and was left out, and arm64 keeps the loop.
 
-On 7 December, on a rented Hetzner CX23's Intel Xeon (Skylake), two
-shared vCPUs, with images a debug refine of the same tree built and
+On 7 December 2026, on a rented Hetzner CX23's Intel Xeon (Skylake), two
+shared vCPUs, with images a debug `refine` of the same tree built and
 twenty-one interleaved rounds, the product took 0.434 s with the blocks
 and 0.494 s without at the baseline, and 0.362 s and 0.488 s at
 `x86-64-v3`, where the `f32` product took half its time; the AVX block
@@ -105,11 +126,11 @@ the general eigenvalues stayed within 6 per cent either way. The four
 builds printed the same results.
 
 On 7 December 2026, with the kernel on vector arrays (D4981): on vCPU 3
-of a rented CCX33 (AMD EPYC Milan) doing nothing else, the tree with
-the straight-line blocks (D4900), which the kernel replaces, and the
-tree with the kernel measured in one session,
-and on core 9 of the arm64 workstation, a Cortex-X925, its load average
-under 1.5, release compilers and the median of nine runs each:
+of a rented Hetzner Cloud CCX33 (AMD EPYC Milan) doing nothing else, the
+tree with the straight-line blocks (D4900), which the kernel replaces,
+and the tree with the kernel measured in one session, and on core 9 of
+the arm64 workstation, a Cortex-X925, its load average under 1.5, release
+compilers and the median of nine runs each:
 
 | host and level | the blocks (D4900) | the vector kernel | `library_kernels=false` | OpenBLAS |
 |---|---|---|---|---|
@@ -117,26 +138,7 @@ under 1.5, release compilers and the median of nine runs each:
 | x86-64 `x86-64-v3` | 0.138 s, 3.5 times | 0.063 s, 1.6 times | 0.207 s | 0.039 s |
 | arm64 | 0.116 s, the loop | 0.080 s, 2.4 times | 0.117 s | 0.033 s |
 
-Each sum is the scalar kernel's to the bit, so the checksums agree. The
-kernel at `x86-64-v3` multiplies and adds each product separately, as the
-scalar one does; the measurement round of 5 December put a 12 by 4
-kernel with fused multiply-adds there, written by hand, at 1.15 times
-OpenBLAS's time, which waits on whether
-the library may give results whose last bits differ from the scalar
-kernel's.
-
-On 8 December 2026, with every step fused (D5177) and twelve sums in
-registers at `x86-64-v3`: debug-built compilers of the tree before it and of
-this one, the median of seven runs each, on core 11 of an EPYC 7302
-shared with other work and on core 9 of the arm64 workstation's
-Cortex-X925:
-
-| host and level | D4981's kernel | the fused kernel | OpenBLAS |
-|---|---|---|---|
-| x86-64 `x86-64-v3` | 0.104 s | 0.068 s, 1.4 times | 0.048 s |
-| arm64 | 0.081 s | 0.066 s, 2.1 times | 0.032 s |
-| x86-64 baseline | 0.217 s | 25.6 to 38.1 s | 0.049 s |
-
-At the baseline every step is `fma_each`'s exact emulation in SSE2
-(D5175), which a lanewise comparison would shorten. The checksums agree, since the
-elements are small integers.
+Each sum is the scalar kernel's to the bit, so the checksums agree.
+Fusing the multiply-adds (D5177) brought x86-64 `x86-64-v3` from 1.6 to
+1.21 times OpenBLAS and arm64 from 2.4 to 2.05 times, as the `2026-12-12`
+table above shows.

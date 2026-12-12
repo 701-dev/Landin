@@ -141,26 +141,89 @@ well. On RV32's lanes, whose code is larger, none of those fits 32 KiB.
 
 ## Timing
 
-`python3 scripts/big_oracle.py time` on Linux x86-64, one core of an AMD
-EPYC host shared with other work, 2026-12-05, at `--optimize speed`, with
-limbs of 32 bits, before they took the word's width: nanoseconds per
-call.
+Measured on `2026-12-12` with a release `refine` of `main` at `18f2ee254`,
+at `--optimize speed`, with 64-bit limbs (D5337), from 64 bits (one limb)
+to 1,000,000 bits (15,625 limbs). Each figure is the median of three
+interleaved runs on one pinned core, in nanoseconds per call, running
+`timing.ldn` beside a GMP 6.3.0 counterpart (`mpn_mul` and `mpn_tdiv_qr`,
+built with `gcc -O3 -march=native`). Landin's multiple of GMP's time is
+shown in parentheses. These two-machine 64-bit-limb measurements replace
+the earlier `2026-12-05` 32-bit-limb table measured on a shared build
+host.
 
-| bits | multiply n by n | divide 2n by n | decimal text of n |
-|---:|---:|---:|---:|
-| 32 | 93 | 91 | 133 |
-| 256 | 209 | 559 | 646 |
-| 1,280 | 1,960 | 4,639 | 7,112 |
-| 4,320 | 15,601 | 30,751 | 44,134 |
-| 9,696 | 57,552 | 119,795 | 145,471 |
-| 32,672 | 366,847 | 795,617 | 1,021,023 |
-| 110,208 | 2,260,219 | 5,257,981 | 6,241,891 |
-| 371,936 | 13,601,714 | 33,299,053 | 46,508,372 |
-| 1,000,000 | 58,762,384 | 146,228,403 | 206,225,079 |
+### x86-64 (rented Hetzner Cloud CCX33, `2026-12-12`, `18f2ee254`)
 
-Multiplication grows as Toom-3's n^1.47 above its threshold. Division,
-by Burnikel and Ziegler's recursion above 16 limbs, takes two to three
-multiplications' time from a few limbs up; on 2026-11-26, when it was
-Algorithm D alone, a division at a million bits took 2.13 s. Decimal text,
-by halves above 20 limbs over that division, takes one to one and a half
-divisions' time (D4400).
+vCPU 3 of a rented Hetzner Cloud CCX33 (AMD EPYC Milan, 8 dedicated
+vCPUs, Debian 13, Linux 6.12), running nothing else. Across the size
+range from 64 bits to 1,000,000 bits, `core/big` runs from 1.69× to
+9.14× GMP's time for multiplication and from 1.80× to 8.17× (8.03× at
+1,000,000 bits) for division:
+
+| bits | multiply n by n (vs GMP) | GMP 6.3.0 mul | divide 2n by n (vs GMP) | GMP 6.3.0 div | decimal text of n |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 49 (1.69) | 29 | 63 (1.80) | 35 | 105 |
+| 128 | 56 (1.87) | 30 | 118 (2.68) | 44 | 166 |
+| 256 | 72 (2.06) | 35 | 163 (2.30) | 71 | 311 |
+| 512 | 130 (2.60) | 50 | 277 (2.10) | 132 | 641 |
+| 768 | 235 (2.94) | 80 | 430 (2.43) | 177 | 864 |
+| 1,152 | 446 (3.08) | 145 | 741 (2.72) | 272 | 1,448 |
+| 1,728 | 947 (3.57) | 265 | 1,433 (2.61) | 549 | 2,712 |
+| 2,560 | 1,922 (3.78) | 508 | 2,706 (2.83) | 955 | 4,953 |
+| 3,840 | 3,869 (4.16) | 930 | 5,284 (2.84) | 1,863 | 7,820 |
+| 5,760 | 7,595 (4.15) | 1,832 | 11,239 (3.13) | 3,595 | 14,813 |
+| 8,640 | 15,405 (4.56) | 3,379 | 24,506 (3.29) | 7,447 | 31,813 |
+| 12,928 | 29,097 (4.21) | 6,915 | 47,724 (3.59) | 13,285 | 51,526 |
+| 19,392 | 53,451 (4.25) | 12,570 | 96,241 (3.67) | 26,230 | 109,648 |
+| 29,056 | 99,107 (4.69) | 21,136 | 188,075 (3.68) | 51,065 | 192,152 |
+| 43,584 | 192,784 (4.64) | 41,580 | 368,651 (3.89) | 94,751 | 390,122 |
+| 65,344 | 342,627 (4.94) | 69,410 | 703,818 (4.01) | 175,343 | 837,691 |
+| 97,984 | 638,448 (4.96) | 128,635 | 1,346,050 (4.21) | 319,914 | 1,430,210 |
+| 146,944 | 1,151,303 (5.04) | 228,219 | 2,539,723 (5.33) | 476,260 | 3,024,500 |
+| 220,416 | 2,155,235 (5.49) | 392,687 | 4,750,791 (5.20) | 913,067 | 5,320,471 |
+| 330,624 | 3,981,669 (5.61) | 710,059 | 8,968,008 (5.33) | 1,681,647 | 10,475,144 |
+| 495,936 | 7,173,340 (7.00) | 1,024,822 | 16,691,642 (6.45) | 2,586,422 | 19,140,719 |
+| 743,872 | 13,223,848 (9.14) | 1,446,211 | 30,769,794 (8.17) | 3,768,361 | 36,382,000 |
+| 1,000,000 | 20,102,353 (9.14) | 2,199,987 | 48,047,853 (8.03) | 5,985,251 | 57,318,886 |
+
+### arm64 (Cortex-X925 arm64 workstation, `2026-12-12`, `18f2ee254`)
+
+Core 9 (a Cortex-X925 core) of the 20-core NVIDIA arm64 workstation
+(Linux container on Ubuntu, Linux 6.17). Across the size range from 64
+bits to 1,000,000 bits, `core/big` runs from 1.73× to 10.2× (9.89× at
+1,000,000 bits) GMP's time for multiplication and from 2.19× to 9.02×
+for division:
+
+| bits | multiply n by n (vs GMP) | GMP 6.3.0 mul | divide 2n by n (vs GMP) | GMP 6.3.0 div | decimal text of n |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 45 (1.73) | 26 | 57 (2.19) | 26 | 98 |
+| 128 | 50 (1.92) | 26 | 105 (3.28) | 32 | 159 |
+| 256 | 61 (1.85) | 33 | 147 (2.41) | 61 | 300 |
+| 512 | 101 (1.91) | 53 | 252 (2.19) | 115 | 575 |
+| 768 | 173 (2.19) | 79 | 383 (2.34) | 164 | 815 |
+| 1,152 | 344 (2.39) | 144 | 675 (2.49) | 271 | 1,331 |
+| 1,728 | 744 (2.62) | 284 | 1,298 (2.37) | 548 | 2,501 |
+| 2,560 | 1,560 (3.28) | 475 | 2,552 (2.47) | 1,035 | 4,555 |
+| 3,840 | 3,160 (3.48) | 909 | 5,151 (2.69) | 1,918 | 7,164 |
+| 5,760 | 6,346 (3.51) | 1,808 | 11,029 (3.15) | 3,501 | 13,492 |
+| 8,640 | 12,857 (3.74) | 3,442 | 21,309 (3.17) | 6,714 | 27,464 |
+| 12,928 | 25,187 (3.91) | 6,443 | 41,357 (3.15) | 13,139 | 46,683 |
+| 19,392 | 45,896 (4.08) | 11,259 | 85,439 (3.42) | 24,947 | 98,318 |
+| 29,056 | 86,869 (4.39) | 19,792 | 163,847 (3.43) | 47,781 | 170,184 |
+| 43,584 | 167,094 (4.62) | 36,140 | 324,076 (3.75) | 86,320 | 343,604 |
+| 65,344 | 301,102 (4.64) | 64,935 | 615,144 (3.95) | 155,886 | 733,223 |
+| 97,984 | 560,517 (4.80) | 116,775 | 1,169,802 (4.61) | 253,836 | 1,245,340 |
+| 146,944 | 1,023,691 (5.25) | 195,140 | 2,227,486 (5.19) | 429,314 | 2,623,256 |
+| 220,416 | 1,900,737 (5.55) | 342,606 | 4,183,645 (5.40) | 775,161 | 4,619,846 |
+| 330,624 | 3,478,172 (6.39) | 544,022 | 7,872,346 (5.96) | 1,321,282 | 9,116,847 |
+| 495,936 | 6,253,502 (7.55) | 827,776 | 14,731,449 (6.98) | 2,110,956 | 16,691,636 |
+| 743,872 | 11,773,670 (10.2) | 1,149,459 | 27,182,569 (8.70) | 3,123,205 | 31,657,554 |
+| 1,000,000 | 17,932,086 (9.89) | 1,813,681 | 42,657,374 (9.02) | 4,727,741 | 50,207,262 |
+
+Multiplication grows as Toom-3's n^1.47 above its threshold, whereas GMP
+uses hand-tuned assembly kernels and switches to higher-order Toom and
+FFT at large sizes; that is why the multiple of GMP widens across the
+size range rather than staying flat. Division, by Burnikel and Ziegler's
+recursion above 16 limbs, takes about two to two and a half
+multiplications' time at large sizes. Decimal text, by halves above 20
+limbs over that division, takes about one to one and a third divisions'
+time (D4400).
