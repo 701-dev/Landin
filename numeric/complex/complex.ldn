@@ -101,9 +101,17 @@ end project
 --  `x86-64-v3` it is Dekker's product of halves split by Veltkamp's
 --  constant, 2^27 + 1 at f64 and 2^12 + 1 at f32: a dozen of the unit's
 --  operations inline, cheaper than `math.fma`'s software there.  On
---  firmware it is `math.fma`, a single-precision unit's instruction or
---  the software routine, shorter there than a dozen software operations,
---  called from a copy of the routine so that no wrapper takes flash.
+--  Cortex-M it is `math.fma` where the float unit has the fused
+--  instruction at the item's width, a double-precision unit at both and a
+--  single-precision one at f32, and Dekker's product elsewhere, as on
+--  RV32: `math.fma` in software computes an f32 in double and links
+--  several kilobytes of soft double, where Dekker's takes a dozen
+--  operations of the width's own.  The choice is the width's instruction
+--  rather than the architecture, since a program that links `math.fma`
+--  for itself shares the instruction's routine.  Xtensa keeps `math.fma`:
+--  its images are far from their limits, and those of its programs that
+--  link `math.fma` for themselves, the filters and Schur's form among
+--  them, grew by Dekker's product.
 fixed if (compiler.arch == x86_64 and compiler.feature.fma)
   or compiler.arch == arm64 or compiler.arch == rv64 then
     ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
@@ -115,7 +123,47 @@ fixed if (compiler.arch == x86_64 and compiler.feature.fma)
         u := (k + v) - (h - (s - v)) - compiler.fused_multiply_add(a, b, -h)
         result = s - u - compiler.fused_multiply_add(c, d, -k)
     end ordinary_difference
-elsif compiler.arch == x86_64 then
+elsif compiler.feature.fp_dp or compiler.arch == xtensa then
+    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                         -> (result: item) =
+        h := a * b
+        k := c * d
+        s := h - k
+        v := s - h
+        u := (k + v) - (h - (s - v)) - math.fma(a, b, -h)
+        result = s - u - math.fma(c, d, -k)
+    end ordinary_difference
+elsif compiler.feature.fp then
+    --  A single-precision unit: its fused instruction at f32, Dekker's
+    --  product at f64.
+    product_error: (item: type is math.floating, a: item, b: item, h: item)
+                   -> (error: item) =
+        if sizeof item == 8 then
+            split: item = item(134217729.0)
+            ta := split * a
+            a_high := ta - (ta - a)
+            a_low := a - a_high
+            tb := split * b
+            b_high := tb - (tb - b)
+            b_low := b - b_high
+            error = ((a_high * b_high - h) + a_high * b_low + a_low * b_high) + a_low * b_low
+        else
+            error = math.fma(a, b, -h)
+        end if
+    end product_error
+
+    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
+                         -> (result: item) =
+        h := a * b
+        k := c * d
+        s := h - k
+        v := s - h
+        u := (k + v) - (h - (s - v)) - product_error(a, b, h)
+        result = s - u - product_error(c, d, k)
+    end ordinary_difference
+else
+    --  x86-64 below `x86-64-v3`, and firmware with no float unit:
+    --  Dekker's product.
     product_error: (item: type is math.floating, a: item, b: item, h: item)
                    -> (error: item) =
         split: item = if sizeof item == 8 then item(134217729.0) else item(4097.0) end if
@@ -136,16 +184,6 @@ elsif compiler.arch == x86_64 then
         v := s - h
         u := (k + v) - (h - (s - v)) - product_error(a, b, h)
         result = s - u - product_error(c, d, k)
-    end ordinary_difference
-else
-    ordinary_difference: (item: type is math.floating, a: item, b: item, c: item, d: item)
-                         -> (result: item) =
-        h := a * b
-        k := c * d
-        s := h - k
-        v := s - h
-        u := (k + v) - (h - (s - v)) - math.fma(a, b, -h)
-        result = s - u - math.fma(c, d, -k)
     end ordinary_difference
 end if
 

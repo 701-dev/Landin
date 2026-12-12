@@ -11439,8 +11439,10 @@ PROCESS_SECTION_BUDGETS = {
     #  and again when the hooks became the checked-in .claude/settings.json
     #  and the rule for a session's checkout joined them; and again when
     #  --base read what the tests read, --uncovered the runs' trees and
-    #  firmware_limits.py the firmware limits from images.
-    "Local agent feedback": 23200,
+    #  firmware_limits.py the firmware limits from images; and again when
+    #  Antigravity (agy) joined Claude Code and Codex in the fresh-shell,
+    #  wait and hookless-harness notes.
+    "Local agent feedback": 23800,
     "Parallel sessions and shared resources": 14600,
     #  Raised when gate_watch.py learned --verdict.
     "Command reference": 8500,
@@ -11475,8 +11477,9 @@ PROCESS_SECTION_BUDGETS = {
     #  face, main's push followed a dispatch's taken legs (D5277) and a
     #  declaration on a file the key holds was said to keep nothing.
     #  And when the decision register's prose joined the explanatory
-    #  files (D5980).
-    "The mechanical gate": 75500,
+    #  files (D5980), and when a boards dispatch took the hosts' manifests
+    #  of a run with its emission inputs (D6020).
+    "The mechanical gate": 76500,
     #  Raised when the install script's check joined the recipe's step 6,
     #  again when the static Linux archive's check did, again when the
     #  formula came to depend on the macOS archive's stated minimum, and

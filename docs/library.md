@@ -677,13 +677,13 @@ walks the `utf8` map's entries in insertion order until
 
 ## core/sort
 
-Allocation-free in-place heapsort and selection sort using ordering evidence, and heapsort by a comparison given a context.
+Allocation-free in-place introsort and selection sort using ordering evidence, and introsort by a comparison given a context. Firmware sorts by heapsort instead, which is smaller; both take O(n log n) comparisons at worst.
 
 | Call | What it does |
 |---|---|
-| `sort.sort` | Heapsort by the items' `ordered` evidence. |
+| `sort.sort` | Introsort by the items' `ordered` evidence. |
 | `sort.sort_selection` | Selection sort by the same evidence. |
-| `sort.sort_by` | Heapsort by a comparison you pass, with a context. |
+| `sort.sort_by` | Introsort by a comparison you pass, with a context. |
 
 None of the three allocates, and none promises stability.
 

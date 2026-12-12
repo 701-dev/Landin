@@ -1,0 +1,214 @@
+--  `sort.sort` and `sort.sort_by` on a hosted target are introsort (D5880):
+--  every length to 80 and four hundred items in eight arrangements come out
+--  ordered and with the same items, and McIlroy's adversary, which decides
+--  each comparison as it is asked so that quicksort goes quadratic, is
+--  answered by both within twice heapsort's bound because introsort turns
+--  to heapsort.
+import core/cmp
+import core/sort
+
+--  In module storage, which a firmware stack of 4 KiB could not hold.
+mut items: [400]u64 = zeroed
+mut adversary_values: [256]usize = zeroed
+mut adversary_order: [256]usize = zeroed
+
+--  A linear congruential sequence, Knuth's MMIX constants.
+next_draw: (inout state: u64) -> (value: u64) =
+    state = state *% 6364136223846793005 +% 1442695040888963407
+    value = state >> 33
+end next_draw
+
+--  `count` items in arrangement `form`: 0 drawn, 1 ascending, 2 descending,
+--  3 all equal, 4 of four values, 5 rising then falling, 6 ascending with
+--  every seventh drawn, 7 descending pairs.
+arrange: (values: []mut u64, count: usize, form: u32, inout state: u64)
+         -> none =
+    for at in usize(0)..<count do
+        drawn: u64 = next_draw(state)
+        mut value: u64 = u64((count - at) / 2)
+        if form == 0 then
+            value = drawn
+        elsif form == 1 then
+            value = u64(at)
+        elsif form == 2 then
+            value = u64(count - at)
+        elsif form == 3 then
+            value = 7
+        elsif form == 4 then
+            value = drawn % 4
+        elsif form == 5 then
+            value = if at < count / 2 then u64(at) else u64(count - at) end if
+        elsif form == 6 then
+            value = if at % 7 == 0 then drawn else u64(at) end if
+        end if
+        values[at] = value
+    end for
+end arrange
+
+--  Two sums, which a permutation keeps and almost every change does not,
+--  in one word.
+fingerprint: (values: []u64) -> (print: u64) =
+    mut sum: u64 = 0
+    mut squares: u64 = 0
+    for value in values do
+        sum = sum +% value
+        squares = squares +% value *% value +% (value >> 3)
+    end for
+    print = sum *% 0x9e3779b97f4a7c15 +% squares
+end fingerprint
+
+ordered: (values: []u64) -> (yes: bool) =
+    yes = false
+    for at in usize(1)..<lenof values do
+        return when values[at] < values[at - 1]
+    end for
+    yes = true
+end ordered
+
+greater_first: (by: u8, left: u64, right: u64) -> (yes: bool) =
+    _ = by
+    yes = left > right
+end greater_first
+
+descending: (values: []u64) -> (yes: bool) =
+    yes = false
+    for at in usize(1)..<lenof values do
+        return when values[at] > values[at - 1]
+    end for
+    yes = true
+end descending
+
+arrangements: (values: []mut u64) -> (ok: bool) =
+    ok = false
+    mut state: u64 = 2026
+    for form in u32(0)..<u32(8) do
+        for count in usize(0)..<usize(81) do
+            arrange(values, count, form, state)
+            before: u64 = fingerprint(values[0..<count])
+            sort.sort(values[0..<count])
+            return when not ordered(values[0..<count])
+            return when fingerprint(values[0..<count]) <> before
+        end for
+        arrange(values, lenof values, form, state)
+        before: u64 = fingerprint(values)
+        sort.sort(values)
+        return when not ordered(values)
+        sort.sort_by(values, u8(0), greater_first)
+        return when not descending(values)
+        return when fingerprint(values) <> before
+    end for
+    ok = true
+end arrangements
+
+--  M. D. McIlroy, "A killer adversary for quicksort", 1999: every item is
+--  gas until a comparison of two gas items freezes one, the one quicksort
+--  is likely using as its pivot, to the next solid value, below the gas.
+adversary: type = struct
+    values: []mut usize
+    solid: usize
+    candidate: usize
+    gas: usize
+    comparisons: usize
+end adversary
+
+freeze: (against: ptr mut adversary, item: usize) -> none =
+    against.val.values[item] = against.val.solid
+    inc against.val.solid
+end freeze
+
+adversary_less: (against: ptr mut adversary, left: usize, right: usize)
+                -> (yes: bool) =
+    inc against.val.comparisons
+    gas: usize = against.val.gas
+    if against.val.values[left] == gas and against.val.values[right] == gas then
+        if left == against.val.candidate then
+            freeze(against, left)
+        else
+            freeze(against, right)
+        end if
+    end if
+    if against.val.values[left] == gas then
+        against.val.candidate = left
+    elsif against.val.values[right] == gas then
+        against.val.candidate = right
+    end if
+    yes = against.val.values[left] < against.val.values[right]
+end adversary_less
+
+adversary_answered: () -> (ok: bool) =
+    ok = false
+    count: usize = lenof adversary_values
+    for at in usize(0)..<count do
+        adversary_values[at] = count
+        adversary_order[at] = at
+    end for
+    mut against: adversary = (values: adversary_values[0..<count], solid: 0,
+                              candidate: 0, gas: count, comparisons: 0)
+    sort.sort_by(adversary_order[0..<count], addr against, adversary_less)
+    for at in usize(1)..<count do
+        previous: usize = adversary_values[adversary_order[at - 1]]
+        return when adversary_values[adversary_order[at]] < previous
+    end for
+    --  Introsort takes about 6,500 here, partitions before heapsort; the
+    --  same quicksort without its turn to heapsort takes about 16,500.
+    --  Heapsort alone takes at most 2n log2 n, 4,096.
+    ok = against.comparisons <= 2 * 4096
+end adversary_answered
+
+--  The same adversary for `sort`, whose evidence keeps its state in the
+--  module, since an evidence comparison takes no context.
+mut gas_values: [256]usize = zeroed
+mut gas_solid: usize = 0
+mut gas_candidate: usize = 0
+mut gas_comparisons: usize = 0
+
+gas_item: type = struct
+    index: usize
+end gas_item
+
+gas_less: (left: gas_item, right: gas_item) -> (yes: bool) =
+    inc gas_comparisons
+    gas: usize = lenof gas_values
+    if gas_values[left.index] == gas and gas_values[right.index] == gas then
+        frozen: usize = if left.index == gas_candidate then left.index
+                        else right.index end if
+        gas_values[frozen] = gas_solid
+        inc gas_solid
+    end if
+    if gas_values[left.index] == gas then
+        gas_candidate = left.index
+    elsif gas_values[right.index] == gas then
+        gas_candidate = right.index
+    end if
+    yes = gas_values[left.index] < gas_values[right.index]
+end gas_less
+
+gas_item is cmp.ordered (less: gas_less)
+
+mut gas_order: [256]gas_item = zeroed
+
+evidence_adversary_answered: () -> (ok: bool) =
+    ok = false
+    count: usize = lenof gas_values
+    for at in usize(0)..<count do
+        gas_values[at] = count
+        gas_order[at] = (index: at)
+    end for
+    sort.sort(gas_order[0..<count])
+    for at in usize(1)..<count do
+        previous: usize = gas_values[gas_order[at - 1].index]
+        return when gas_values[gas_order[at].index] < previous
+    end for
+    --  About 6,500 again, and about 16,500 without the turn to heapsort.
+    ok = gas_comparisons <= 2 * 4096
+end evidence_adversary_answered
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not arrangements(items[0..<lenof items])
+    code = 2
+    return when not adversary_answered()
+    code = 3
+    return when not evidence_adversary_answered()
+    code = 42
+end main

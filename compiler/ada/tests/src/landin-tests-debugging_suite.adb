@@ -1703,7 +1703,8 @@ package body Landin.Tests.Debugging_Suite is
    --  register where it is used, keeps its labels but gets no line row: a
    --  row covering no instruction is one Darwin's LLDB read as the next
    --  line's when it placed a breakpoint after a routine's prologue.  No
-   --  `.loc` may be followed at once by its value's closing label.
+   --  `.loc` may be followed at once by its value's closing label.  The
+   --  same holds on x86-64 (D5922).
    procedure Arm64_Rows_Cover_Instructions
      (Item : in out Landin.Testing.Context);
 
@@ -1779,15 +1780,22 @@ package body Landin.Tests.Debugging_Suite is
                Landin.Testing.Check_Equal
                  (Item, Empty, 0,
                   Target & " rows that cover no instruction");
-               Landin.Testing.Check
-                 (Item, Contains (Text, "xzr"),
-                  Target & " stores the constant from the zero register");
+               if Contains (Target, "arm64") then
+                  Landin.Testing.Check
+                    (Item, Contains (Text, "xzr"),
+                     Target & " stores the constant from the zero register");
+               end if;
             end;
          end;
       end One;
    begin
       One ("--target=linux-arm64");
       One ("--target=darwin-arm64");
+      --  D5922: x86-64's DWARF rows too, where an `if` statement's own
+      --  row covered no instruction and FreeBSD's LLDB put a function
+      --  breakpoint in the arm the call does not take.
+      One ("--target=linux-x86-64");
+      One ("--target=freebsd-x86-64");
    end Arm64_Rows_Cover_Instructions;
 
    --  At speed scalar replacement gives each part of the local slice
@@ -1903,7 +1911,7 @@ package body Landin.Tests.Debugging_Suite is
         (Into, "debugging", "arm64 float registers are described",
          Arm64_Float_Registers_Are_Described'Access);
       Landin.Testing.Register
-        (Into, "debugging", "arm64 line rows cover instructions",
+        (Into, "debugging", "line rows cover instructions",
          Arm64_Rows_Cover_Instructions'Access);
       Landin.Testing.Register
         (Into, "debugging", "module data and slices are described",

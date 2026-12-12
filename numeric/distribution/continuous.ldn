@@ -433,10 +433,17 @@ end continuous_beta_quantile_f64
 --  overflows, from the halves of all three, exact there.
 continuous_standard: (x: f64, mean: f64, deviation: f64) -> (z: continuous_pair) =
     d := continuous_two_sum(x, -mean)
-    if math.is_finite(d.high) then
-        z = continuous_ratio(d, deviation)
-    else
+    if not math.is_finite(d.high) then
         z = continuous_ratio(continuous_two_sum(0.5 * x, -0.5 * mean), 0.5 * deviation)
+    elsif deviation == 1.0 then
+        --  The ratio by 1, as `continuous_ratio` forms it: the pair
+        --  itself, a negative zero low part made positive, and no low
+        --  part outside the range it carries one in.
+        h := d.high
+        z = if math.abs(h) > 0x1.0p-900 and math.abs(h) < 0x1.0p990
+            then (high: h, low: d.low + 0.0) else (high: h, low: 0.0) end if
+    else
+        z = continuous_ratio(d, deviation)
     end if
 end continuous_standard
 

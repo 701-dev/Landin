@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -447,17 +448,59 @@ class Promote(Clone):
 
     def test_unagreed_names_every_host_job_not_passed(self):
         watch = item.gate_module("gate_watch")
-        names = item.gate_module("gate_inputs").AGREEMENT
+        inputs = item.gate_module("gate_inputs")
+        names = inputs.AGREEMENT
         listing = [{"name": name, "conclusion": "success"} for name in names]
-        saved = watch.jobs_of
-        try:
-            watch.jobs_of = lambda run: (listing, [])
+        with mock.patch.object(watch, "jobs_of", lambda run: (listing, [])), \
+                mock.patch.object(inputs, "github_cli", self.no_annotation):
             self.assertIsNone(item.unagreed(7))
             listing[-1] = dict(listing[-1], conclusion="skipped")
             del listing[0]
-            self.assertEqual(item.unagreed(7), "%s, %s" % (names[0], names[-1]))
-        finally:
-            watch.jobs_of = saved
+            found = item.unagreed(7)
+            self.assertTrue(found.startswith("%s, %s; " % (names[0], names[-1])), found)
+            self.assertIn("did not run and pass the three hosts' manifests", found)
+
+    def no_annotation(self, path):
+        if path.startswith("check-runs/"):
+            return []
+        if "/jobs" in path:
+            return {"total_count": 1, "jobs": [{"name": "inputs", "id": 70,
+                                                "conclusion": "success"}]}
+        return {"id": 7, "head_sha": "a" * 40}
+
+    def test_unagreed_follows_the_run_its_manifests_came_from(self):
+        """D6020: a boards dispatch that took the three hosts' manifests
+        names the run they ran in; its agreement stands for the dispatch's
+        when its commit's emission key is the dispatch's."""
+        watch = item.gate_module("gate_watch")
+        inputs = item.gate_module("gate_inputs")
+        names = inputs.AGREEMENT
+        skipped = [{"name": name, "conclusion": "skipped"} for name in names]
+        source = [{"name": name, "conclusion": "success"} for name in names]
+
+        def api(path):
+            if path.startswith("check-runs/70/"):
+                return [{"title": inputs.MANIFESTS_TITLE, "message": '{"run": 9}'}]
+            if path.startswith("actions/runs/9/jobs"):
+                return {"total_count": len(source),
+                        "jobs": source if path.endswith("page=1") else []}
+            if path.startswith("actions/runs/7/jobs"):
+                jobs = skipped + [{"name": "inputs", "id": 70, "conclusion": "success"}]
+                return {"total_count": len(jobs),
+                        "jobs": jobs if path.endswith("page=1") else []}
+            run = int(path.rsplit("/", 1)[1])
+            return {"id": run, "head_sha": ("s" if run == 9 else "d") * 40,
+                    "run_started_at": "2026-12-10T00:00:00Z"}
+        keys = {"s" * 40: "k", "d" * 40: "k"}
+        with mock.patch.object(watch, "jobs_of", lambda run: (skipped, [])), \
+                mock.patch.object(inputs, "github_cli", api), \
+                mock.patch.object(inputs, "fetched_emission_key",
+                                  lambda *a: keys.get):
+            self.assertIsNone(item.unagreed(7))
+            keys["s" * 40] = "other"
+            self.assertIn("has other emission inputs", item.unagreed(7))
+            source[-1] = dict(source[-1], conclusion="failure")
+            self.assertIn("which did not run and pass them", item.unagreed(7))
 
     def test_a_gate_that_reported_unrecorded_figures_is_no_promotion(self):
         #  D2854: a branch's gate reports a figure no baseline records and

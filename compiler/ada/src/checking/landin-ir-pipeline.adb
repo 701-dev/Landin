@@ -6,6 +6,7 @@ with Landin.IR.Inlining;
 with Landin.IR.Layout;
 with Landin.IR.Loop_Vectors;
 with Landin.IR.Simplification;
+with Landin.IR.Step_Vectors;
 with Landin.IR.Specialization;
 with Landin.IR.Vector_Slots;
 with Landin.IR.Verifier;
@@ -54,6 +55,8 @@ package body Landin.IR.Pipeline is
         (Into, Facts, Options.Optimize);
       Landin.IR.Hoisting.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Loop_Vectors.Run_On_Verified
+        (Into, Facts, Level, Options.Optimize);
+      Landin.IR.Step_Vectors.Run_On_Verified
         (Into, Facts, Level, Options.Optimize);
       Landin.IR.In_Place.Run_On_Verified (Into, Facts, Options.Optimize);
       Landin.IR.Layout.Run_On_Verified (Into, Facts, Options.Optimize);

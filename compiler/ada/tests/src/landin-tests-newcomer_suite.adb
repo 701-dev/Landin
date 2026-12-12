@@ -642,77 +642,136 @@ package body Landin.Tests.Newcomer_Suite is
 
    --  D5020 on arm64: a failed check's comment and record separate no
    --  branch-reach region, so each check branches to its report site
-   --  directly, never by an unconditional `b` round a skipped one.
-   procedure Report_Sites_Are_Reached_Directly
-     (Item : in out Landin.Testing.Context);
+   --  directly, never by an unconditional `b` round a skipped one; and
+   --  D6121: at `--debug=full` neither do the `.loc` and `.cfi_` lines
+   --  between them.  Text is the emitted assembly.
+   procedure Check_Report_Sites
+     (Item : in out Landin.Testing.Context; Text : String);
 
-   procedure Report_Sites_Are_Reached_Directly
-     (Item : in out Landin.Testing.Context)
+   procedure Check_Report_Sites
+     (Item : in out Landin.Testing.Context; Text : String)
    is
       HT : constant Character := Character'Val (9);
       NL : constant Character := Character'Val (10);
-      Source : constant String :=
-        "mut words: [4]u32" & NL
-        & "mut more: [8]u32" & NL
-        & "pick: (i: usize, j: usize, k: usize) -> (r: u32) =" & NL
-        & "    r = words[i] + more[j] + words[k]" & NL
-        & "end pick" & NL
-        & "public main: () -> (code: i32) =" & NL
-        & "    code = i32(pick(1, 2, 3))" & NL
-        & "end main" & NL;
-      Host : Landin.Testing.Fakes.Fake_Filesystem;
-      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
-      Result : Landin.Driver.Outcome;
+      Call : constant String := HT & "bl .Llandin_trap_report" & NL;
+      At_Call : Natural := Ada.Strings.Fixed.Index (Text, Call);
       Sites : Natural := 0;
       Far : Unbounded.Unbounded_String;
    begin
-      Host.Add_File ("main.ldn", Source);
-      Result := Run
-        (["--target=linux-arm64", "--link=libc", "--optimize=speed",
-          "main.ldn", "--emit=asm", "-o", "out.s"], Host, Tools);
-      Landin.Testing.Check_Equal
-        (Item, Result.Status, Landin.Driver.Status_Success,
-         "the program emits: " & Report (Result));
-      declare
-         Text : constant String := Host.Written ("out.s");
-         Call : constant String := HT & "bl .Llandin_trap_report" & NL;
-         At_Call : Natural := Ada.Strings.Fixed.Index (Text, Call);
-      begin
-         while At_Call > 0 loop
-            declare
-               --  The site's label: the last line before the call that
-               --  ends with a colon.
-               Last : Natural := At_Call - 1;
-               First : Natural;
-            begin
-               while Last > Text'First
-                 and then not (Text (Last) = ':'
-                               and then Text (Last + 1) = NL)
-               loop
-                  Last := Last - 1;
-               end loop;
-               First := Last;
-               while First > Text'First and then Text (First - 1) /= NL loop
-                  First := First - 1;
-               end loop;
-               Sites := Sites + 1;
-               if Contains
-                 (Text, HT & "b " & Text (First .. Last - 1) & NL)
-               then
-                  Unbounded.Append (Far, " " & Text (First .. Last - 1));
-               end if;
-            end;
-            At_Call := Ada.Strings.Fixed.Index
-              (Text, Call, At_Call + Call'Length);
-         end loop;
-      end;
+      while At_Call > 0 loop
+         declare
+            --  The site's label: the last line before the call that
+            --  ends with a colon.
+            Last : Natural := At_Call - 1;
+            First : Natural;
+         begin
+            while Last > Text'First
+              and then not (Text (Last) = ':'
+                            and then Text (Last + 1) = NL)
+            loop
+               Last := Last - 1;
+            end loop;
+            First := Last;
+            while First > Text'First and then Text (First - 1) /= NL loop
+               First := First - 1;
+            end loop;
+            Sites := Sites + 1;
+            if Contains
+              (Text, HT & "b " & Text (First .. Last - 1) & NL)
+            then
+               Unbounded.Append (Far, " " & Text (First .. Last - 1));
+            end if;
+         end;
+         At_Call := Ada.Strings.Fixed.Index
+           (Text, Call, At_Call + Call'Length);
+      end loop;
       Landin.Testing.Check
         (Item, Sites >= 3, "every index has a report site");
       Landin.Testing.Check
         (Item, Unbounded.Length (Far) = 0,
          "each check branches to its site directly:"
          & Unbounded.To_String (Far));
+   end Check_Report_Sites;
+
+   Report_Sites_Program : constant String :=
+     "mut words: [4]u32" & LF
+     & "mut more: [8]u32" & LF
+     & "pick: (i: usize, j: usize, k: usize) -> (r: u32) =" & LF
+     & "    r = words[i] + more[j] + words[k]" & LF
+     & "end pick" & LF
+     & "public main: () -> (code: i32) =" & LF
+     & "    code = i32(pick(1, 2, 3))" & LF
+     & "end main" & LF;
+
+   procedure Report_Sites_Are_Reached_Directly
+     (Item : in out Landin.Testing.Context);
+
+   procedure Report_Sites_Are_Reached_Directly
+     (Item : in out Landin.Testing.Context)
+   is
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Result : Landin.Driver.Outcome;
+   begin
+      Host.Add_File ("main.ldn", Report_Sites_Program);
+      Result := Run
+        (["--target=linux-arm64", "--link=libc", "--optimize=speed",
+          "main.ldn", "--emit=asm", "-o", "out.s"], Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, Landin.Driver.Status_Success,
+         "the program emits: " & Report (Result));
+      Check_Report_Sites (Item, Host.Written ("out.s"));
    end Report_Sites_Are_Reached_Directly;
+
+   --  D6121: arm64's debugger lines, `.loc` and `.cfi_`, occupy no
+   --  code and end no branch-reach region, so an image built with
+   --  `--debug=full` reaches its report sites directly as one built
+   --  without does, on Windows too, whose object keeps its `.cfi_` lines
+   --  beside its `.seh_` table for LLDB.
+   procedure Debug_Lines_End_No_Region
+     (Item : in out Landin.Testing.Context);
+
+   procedure Debug_Lines_End_No_Region
+     (Item : in out Landin.Testing.Context)
+   is
+      HT : constant Character := Character'Val (9);
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Result : Landin.Driver.Outcome;
+   begin
+      Host.Add_File ("main.ldn", Report_Sites_Program);
+      Result := Run
+        (["--target=linux-arm64", "--link=libc", "--optimize=speed",
+          "--debug=full", "main.ldn", "--emit=asm", "-o", "out.s"],
+         Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, Landin.Driver.Status_Success,
+         "the program emits: " & Report (Result));
+      declare
+         Text : constant String := Host.Written ("out.s");
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Text, HT & ".loc ")
+              and then Contains (Text, HT & ".cfi_"),
+            "the image carries its debugger lines");
+         Check_Report_Sites (Item, Text);
+      end;
+      Result := Run
+        (["--target=windows-arm64", "--optimize=speed", "--debug=full",
+          "main.ldn", "--emit=asm", "-o", "windows.s"], Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, Landin.Driver.Status_Success,
+         "the Windows program emits: " & Report (Result));
+      declare
+         Text : constant String := Host.Written ("windows.s");
+      begin
+         Landin.Testing.Check
+           (Item, Contains (Text, HT & ".seh_")
+              and then Contains (Text, HT & ".cfi_"),
+            "a COFF object keeps its call frame lines beside .seh_");
+         Check_Report_Sites (Item, Text);
+      end;
+   end Debug_Lines_End_No_Region;
 
    procedure A_Trap_Names_Its_Site (Item : in out Landin.Testing.Context);
 
@@ -952,6 +1011,9 @@ package body Landin.Tests.Newcomer_Suite is
       Landin.Testing.Register
         (Into, "driver", "report sites are reached directly",
          Report_Sites_Are_Reached_Directly'Access);
+      Landin.Testing.Register
+        (Into, "driver", "debug lines end no branch region",
+         Debug_Lines_End_No_Region'Access);
       Landin.Testing.Register
         (Into, "driver", "a library found nowhere says where it looked",
          A_Library_Found_Nowhere_Says_Where_It_Looked'Access);

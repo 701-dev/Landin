@@ -147,7 +147,9 @@ each target, by language construct and by library module.
   `hazard3`, `sifive-e31`, `esp-rv32imc` or `esp-rv32imac-clic`, whose
   interrupt model decides which mcause codes take handlers (D662). Its
   backend is RV64's at XLEN 32 (D671): eight-byte integers are register
-  pairs, f32 and f64 are libgcc's soft float, and 64-bit division is
+  pairs, f32 and f64 are libgcc's soft float but for a subtraction, a
+  product and a 64-bit integer made an f32, which are routines of refine's
+  own here and at Cortex-M0's `armv6-m` (D5900), and 64-bit division is
   libgcc's, with the language's checks unchanged. An image begins with its
   entry word and its trap table, a `j` per mcause code, which reaches a
   routine beyond its 1 MiB through a stub near the table (D1290):
@@ -302,7 +304,10 @@ what each selects.
   shifted integers, fills and copies, `core/big`'s limb shifts, and
   searches that stop at the first element that matches (D4780-D4782).
   A loop that carries a value from one iteration to the next, such as a
-  sum, stays scalar.
+  sum, stays scalar; but on x86-64 its float divisions of a vector's worth
+  of steps, spectral-norm's `1.0 / f64(...)` among them, are one vector
+  division, with whatever else the steps do still done one step at a time
+  and in order (D6160).
 - A program reads a level as `compiler.feature.NAME` in `fixed if` or in a
   module value, which a routine body then branches on, and every compiler
   fact reads the same way (D437).
@@ -1861,9 +1866,10 @@ over `core/text`, whose `utf8` they read and write.
   that copied or kept it and the copy it stands in (D4541);
   slices and small structs split into scalars; a branch whose arms only
   compute becomes a choice (D338); and on a hosted target a loop's float
-  constants, invariant arithmetic and the addresses of arrays it indexes
-  are made once before it, within a register budget of the target's
-  (D2149, D2150). arm64 makes a value stored into a slot's register in
+  constants, invariant arithmetic, the fields of slots it does not write
+  and the addresses of arrays it indexes are made once before it, within a
+  register budget of the target's, and a slot it stores once with what
+  does not vary is stored before it (D2149, D2150, D6080-D6082). arm64 makes a value stored into a slot's register in
   that register, also when the value is read again after its store
   (D2164, D2714).
 - **Reachability.** A program with a public `main` lowers, emits and

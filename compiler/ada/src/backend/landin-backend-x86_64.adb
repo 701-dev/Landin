@@ -456,14 +456,10 @@ package body Landin.Backend.X86_64 is
         (if Facts = Landin.Targets.Synthetic_32
          then Landin.Targets.Linux_X86_64 else Facts);
       Out_Text : Unbounded.Unbounded_String;
-      --  A COFF object's line not yet written, which Put writes before the
-      --  next instruction (D2288).
+      --  A line not yet written, which Put writes before the next
+      --  instruction (D2288, D5922).
       Pending_Line : Unbounded.Unbounded_String;
-      Defers_Lines : constant Boolean :=
-        Debug /= null
-        and then Landin.Targets.Capabilities."="
-          (Landin.Targets.Capabilities.Object_Format_Of (Facts),
-           Landin.Targets.Capabilities.COFF);
+      Defers_Lines : constant Boolean := Debug /= null;
       --  Dense nonzero u32 atom codes, in declaration-identity order; zero
       --  stays available for the successful half of the failing-call
       --  carrier.
@@ -740,17 +736,22 @@ package body Landin.Backend.X86_64 is
          --  D2288: CodeView keeps every line its assembly names at an
          --  address, where DWARF keeps the last, and LLDB reads the first;
          --  so a COFF object names the line of the value whose code is
-         --  next, and none for a value without code.
+         --  next, and none for a value without code.  D5922: so does a
+         --  DWARF line program, where a row covering no instruction is one
+         --  LLDB's prologue skip reads as the line after it, as arm64's
+         --  rows already are.
          if Defers_Lines then
-            if Starts (HT & ".cv_loc ") then
+            if Starts (HT & ".cv_loc ") or else Starts (HT & ".loc ") then
                Pending_Line := Unbounded.To_Unbounded_String (Line);
                return;
             elsif Starts (HT & ".cv_func_id ")
               or else Starts (HT & ".seh_endproc")
+              or else Starts (HT & ".cfi_endproc")
             then
                Pending_Line := Unbounded.Null_Unbounded_String;
             elsif Line'Length > 0 and then Line (Line'Last) /= ':'
               and then not Starts (HT & ".seh_")
+              and then not Starts (HT & ".cfi_")
               and then Unbounded.Length (Pending_Line) > 0
             then
                Unbounded.Append (Out_Text, Pending_Line);
@@ -1084,35 +1085,76 @@ package body Landin.Backend.X86_64 is
       --  a few words.  x86-64 needs no alignment for them.
       Unrolled_Transfer : constant Landin.Targets.Byte_Count := 32;
 
-      --  Speed spends code on the same trade for every fixed extent through
-      --  Speed_Transfer bytes, wherever one would take a string instruction.
-      --  The moves stay at most eight bytes wide: a wider load spanning two
-      --  narrower stores just made, as a slice's two words are, cannot be
-      --  forwarded from them and stalls for longer than the string startup.
-      Speed_Transfer : constant Landin.Targets.Byte_Count := 64;
+      --  D6200: speed spends code on the same trade for every fixed extent
+      --  through Speed_Transfer bytes, wherever one would take a string
+      --  instruction: 384 bytes covers matrices, method records and by-value
+      --  parameters up to regex-redux's 336-byte dfa_forward carrier while
+      --  keeping larger copies compact.  D6201: the moves stay at most eight
+      --  bytes wide and, when copying at speed, at most the copied shape's
+      --  alignment (down to four bytes for any extent, two through 64 bytes,
+      --  one through eight) so a wider load does not span narrower stores
+      --  just made and stall on store-to-load forwarding.
+      Speed_Transfer : constant Landin.Targets.Byte_Count := 384;
 
       function Speed_Unrolled
         (Bytes : Landin.Targets.Byte_Count) return Boolean
         is (Options.Optimize = Landin.Optimization.Speed
             and then Bytes in 1 .. Speed_Transfer);
 
+      function Copy_Max_Width
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment)
+         return Landin.Targets.Byte_Count;
+
+      function Copy_Max_Width
+        (Bytes     : Landin.Targets.Byte_Count;
+         Alignment : Landin.Targets.Byte_Alignment)
+         return Landin.Targets.Byte_Count
+      is
+         Align : constant Landin.Targets.Byte_Count :=
+           Landin.Targets.Byte_Count (Alignment);
+      begin
+         if Options.Optimize /= Landin.Optimization.Speed then
+            return 8;
+         elsif Align >= 8 then
+            return 8;
+         elsif Align >= 4 then
+            return 4;
+         elsif Align >= 2 and then Bytes <= 64 then
+            return 2;
+         elsif Align = 1 and then Bytes <= 8 then
+            return 1;
+         else
+            return 8;
+         end if;
+      end Copy_Max_Width;
+
       --  Copy Bytes from (%rsi) to (%rdi) through %rax, or store the zero
-      --  already in %rax, widest moves first.  The ranges are disjoint.
+      --  already in %rax, widest moves first (bounded by Copy_Max_Width when
+      --  copying).  The ranges are disjoint.
       procedure Move_Unrolled
-        (Bytes : Landin.Targets.Byte_Count; Copy : Boolean);
+        (Bytes     : Landin.Targets.Byte_Count;
+         Copy      : Boolean;
+         Alignment : Landin.Targets.Byte_Alignment := 8);
 
       procedure Move_Unrolled
-        (Bytes : Landin.Targets.Byte_Count; Copy : Boolean)
+        (Bytes     : Landin.Targets.Byte_Count;
+         Copy      : Boolean;
+         Alignment : Landin.Targets.Byte_Alignment := 8)
       is
          At_Offset : Landin.Targets.Byte_Count := 0;
+         Max_Width : constant Landin.Targets.Byte_Count :=
+           (if Copy then Copy_Max_Width (Bytes, Alignment) else 8);
       begin
          while At_Offset < Bytes loop
             declare
                Left : constant Landin.Targets.Byte_Count :=
                  Bytes - At_Offset;
                Width : constant Landin.Targets.Byte_Count :=
-                 (if Left >= 8 then 8 elsif Left >= 4 then 4
-                  elsif Left >= 2 then 2 else 1);
+                 (if Left >= 8 and then Max_Width >= 8 then 8
+                  elsif Left >= 4 and then Max_Width >= 4 then 4
+                  elsif Left >= 2 and then Max_Width >= 2 then 2
+                  else 1);
                Suffix : constant String :=
                  (case Width is
                      when 8 => "q", when 4 => "l", when 2 => "w",
@@ -2460,6 +2502,12 @@ package body Landin.Backend.X86_64 is
 
          --  Each failed check's trap, laid out after the body.
          Traps : Trap_Vectors.Vector;
+         --  D6061: the rare paths a body optimized for speed branches out
+         --  to and back from, laid out after it ahead of the traps, so the
+         --  common path falls straight through.  A line ending in a colon
+         --  is a label, one starting with a tab is written as it is, and
+         --  any other is an instruction.
+         Rare_Paths : Operand_Vectors.Vector;
          --  D467: the largest area the body reserves or pushes below its
          --  frame, and whether a failed check calls out on this stack.
          Deepest_Area : Landin.Targets.Byte_Count := 0;
@@ -2672,6 +2720,21 @@ package body Landin.Backend.X86_64 is
                Emit ("cmpq %rcx, %rax");
             end if;
          end Compare_Accumulator;
+
+         --  D6161: an integer converted to a float writes only the low
+         --  lane of its register and keeps the rest, so the conversion
+         --  waits for whatever wrote that register last, a division the
+         --  step before when D6160 packed it.  At speed the register is
+         --  cleared first, which waits for nothing.
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0");
+         procedure Clear_Conversion_Destination
+           (Register : String := "%xmm0") is
+         begin
+            if Options.Optimize = Landin.Optimization.Speed then
+               Emit ("xorps " & Register & ", " & Register);
+            end if;
+         end Clear_Conversion_Destination;
 
          --  Value zero-extended into the whole of %rax from Width.
          procedure Load_Unsigned
@@ -3151,6 +3214,63 @@ package body Landin.Backend.X86_64 is
             end case;
          end Whole_Clear_Extent;
 
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment;
+
+         function Part_Alignment
+           (Place  : Landin.IR.Storage;
+            Field  : Natural;
+            Nested : Landin.IR.Path_Step_Array)
+            return Landin.Targets.Byte_Alignment
+         is
+            Size : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment;
+         begin
+            if Field = 0 and then Nested'Length = 0 then
+               case Place.Kind is
+                  when Landin.IR.Module_Datum =>
+                     if Landin.IR.Result_Of (Of_Unit, Place.Datum)
+                          = Landin.Types.Aggregate
+                     then
+                        declare
+                           Placed : Landin.Targets.Placement;
+                           Ignored : Landin.Targets.Byte_Count;
+                        begin
+                           Place_Fields (Place.Datum, Placed, 0, Ignored);
+                           return Landin.Targets.Alignment_Of (Placed);
+                        end;
+                     end if;
+                  when Landin.IR.Frame_Slot =>
+                     if Landin.IR.Is_Aggregate (Of_Unit, Item, Place.Slot)
+                     then
+                        Landin.Backend.Aggregate_Extent
+                          (Of_Unit, Item, Place.Slot, Facts,
+                           Size, Alignment);
+                        return Alignment;
+                     end if;
+                  when Landin.IR.Runtime_Address =>
+                     if Landin.IR.Address_Shape
+                          (Of_Unit, Item, Place.Address).Kind
+                        = Landin.IR.Aggregate_Field_Shape
+                     then
+                        Landin.Backend.Field_Extent
+                          (Of_Unit,
+                           Landin.IR.Address_Shape
+                             (Of_Unit, Item, Place.Address),
+                           Facts, Size, Alignment);
+                        return Alignment;
+                     end if;
+               end case;
+            end if;
+            Landin.Backend.Field_Extent
+              (Of_Unit, Reached_Shape (Place, Field, Nested), Facts,
+               Size, Alignment);
+            return Alignment;
+         end Part_Alignment;
+
          function Stored_Field_Shape
            (Place : Landin.IR.Storage; Field : Positive)
             return Landin.IR.Field_Shape
@@ -3301,22 +3421,33 @@ package body Landin.Backend.X86_64 is
                or else Speed_Unrolled (Bytes));
 
          function Transfer_Chunk
-           (Remaining : Landin.Targets.Byte_Count) return Held_Size
-           is (if Remaining >= 8 then Landin.Targets.Byte_8
-               elsif Remaining >= 4 then Landin.Targets.Byte_4
-               elsif Remaining >= 2 then Landin.Targets.Byte_2
+           (Remaining : Landin.Targets.Byte_Count;
+            Max_Width : Landin.Targets.Byte_Count := 8) return Held_Size
+           is (if Remaining >= 8 and then Max_Width >= 8
+               then Landin.Targets.Byte_8
+               elsif Remaining >= 4 and then Max_Width >= 4
+               then Landin.Targets.Byte_4
+               elsif Remaining >= 2 and then Max_Width >= 2
+               then Landin.Targets.Byte_2
                else Landin.Targets.Byte_1);
 
-         procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count);
+         procedure Emit_Small_Copy
+           (Bytes     : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment := 8);
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count);
 
-         procedure Emit_Small_Copy (Bytes : Landin.Targets.Byte_Count) is
+         procedure Emit_Small_Copy
+           (Bytes     : Landin.Targets.Byte_Count;
+            Alignment : Landin.Targets.Byte_Alignment := 8)
+         is
             Offset : Landin.Targets.Byte_Count := 0;
+            Max_Width : constant Landin.Targets.Byte_Count :=
+              Copy_Max_Width (Bytes, Alignment);
          begin
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
-                    Transfer_Chunk (Bytes - Offset);
+                    Transfer_Chunk (Bytes - Offset, Max_Width);
                begin
                   Emit ("mov" & Suffix (Chunk) & " "
                         & Displacement (Offset, "%rsi") & ", "
@@ -3348,16 +3479,28 @@ package body Landin.Backend.X86_64 is
             end loop;
          end Emit_Vector_Copy;
 
+         --  D6202: past eight bytes, zero %rax once and store registers
+         --  rather than immediate $0, saving four bytes per 8-byte store.
          procedure Emit_Small_Clear (Bytes : Landin.Targets.Byte_Count) is
             Offset : Landin.Targets.Byte_Count := 0;
+            Use_Register : constant Boolean := Bytes > 8;
          begin
+            if Use_Register then
+               Emit ("xorl %eax, %eax");
+            end if;
             while Offset < Bytes loop
                declare
                   Chunk : constant Held_Size :=
                     Transfer_Chunk (Bytes - Offset);
                begin
-                  Emit ("mov" & Suffix (Chunk) & " $0, "
-                        & Displacement (Offset, "%rdi"));
+                  if Use_Register then
+                     Emit ("mov" & Suffix (Chunk) & " "
+                           & Accumulator (Chunk) & ", "
+                           & Displacement (Offset, "%rdi"));
+                  else
+                     Emit ("mov" & Suffix (Chunk) & " $0, "
+                           & Displacement (Offset, "%rdi"));
+                  end if;
                   Offset := Offset + Landin.Targets.Byte_Count
                     (Landin.Targets.Bytes (Chunk));
                end;
@@ -3536,7 +3679,8 @@ package body Landin.Backend.X86_64 is
                                          "%rsp")) & ", %rsi");
                      Emit ("leaq " & Slot_Address (Slot) & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3549,7 +3693,8 @@ package body Landin.Backend.X86_64 is
                            (16 + Place.Stack_At, "%rbp") & ", %rsi");
                      Emit ("leaq " & Slot_Address (Slot) & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3636,7 +3781,8 @@ package body Landin.Backend.X86_64 is
                      Emit ("leaq " & Displacement (Place.Copy_At, "%rsp")
                            & ", %rdi");
                      if Speed_Unrolled (Place.Shape.Size) then
-                        Emit_Small_Copy (Place.Shape.Size);
+                        Emit_Small_Copy
+                          (Place.Shape.Size, Place.Shape.Alignment);
                      else
                         Emit ("movabsq $" & Trimmed
                               (Landin.Targets.Byte_Count'Image
@@ -3657,7 +3803,8 @@ package body Landin.Backend.X86_64 is
                         Emit ("leaq " & Displacement
                               (Place.Stack_At, "%rsp") & ", %rdi");
                         if Speed_Unrolled (Place.Shape.Size) then
-                           Emit_Small_Copy (Place.Shape.Size);
+                           Emit_Small_Copy
+                             (Place.Shape.Size, Place.Shape.Alignment);
                         else
                            Emit ("movabsq $" & Trimmed
                                  (Landin.Targets.Byte_Count'Image
@@ -3764,7 +3911,7 @@ package body Landin.Backend.X86_64 is
                Emit ("leaq " & Slot_Address
                      (Landin.IR.Result_Slot (Of_Unit, Item)) & ", %rsi");
                if Speed_Unrolled (Place.Shape.Size) then
-                  Emit_Small_Copy (Place.Shape.Size);
+                  Emit_Small_Copy (Place.Shape.Size, Place.Shape.Alignment);
                else
                   Emit ("movabsq $" & Trimmed
                         (Landin.Targets.Byte_Count'Image (Place.Shape.Size))
@@ -4079,15 +4226,24 @@ package body Landin.Backend.X86_64 is
          --  a loop's head to thirty-two bytes when nothing falls through
          --  into it, since then no padding is executed: a word counter's
          --  loop starting sixteen bytes into a line ran a fifth slower
-         --  than at thirty-two.  A head that is fallen into is aligned as
-         --  GCC's -O2 does, to sixteen bytes when that pads ten or fewer,
-         --  else to eight, because its padding runs on every entry.
+         --  than at thirty-two.  A head that is fallen into from before
+         --  its loop is aligned as GCC's -O2 does, to sixteen bytes when
+         --  that pads ten or fewer, else to eight, because its padding runs
+         --  on every entry.  A head fallen into from within its loop, as a
+         --  loop's test after its step is, is not padded where it is
+         --  fallen into, since that padding would run on every iteration
+         --  (D6060): Loop_Heads holds 2 for it.
          procedure Find_Loop_Heads is
-            Heads : Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
+            Heads, Within :
+              Home_Mask (1 .. Landin.IR.Block_Count (Of_Unit, Item));
          begin
-            Landin.Backend.Placement.Find_Loop_Heads (Of_Unit, Item, Heads);
+            Landin.Backend.Placement.Find_Loop_Heads
+              (Of_Unit, Item, Heads, Within);
             for Index in Heads'Range loop
-               Loop_Heads (Index) := (if Heads (Index) then 1 else 0);
+               Loop_Heads (Index) :=
+                 (if not Heads (Index) then 0
+                  elsif Within (Index) then 2
+                  else 1);
             end loop;
          end Find_Loop_Heads;
 
@@ -4804,6 +4960,24 @@ package body Landin.Backend.X86_64 is
                     & (if Lane_Bytes = 8 then "0xee" else Image (Within))
                     & ", " & Half & ", %xmm0";
                begin
+                  if Float and then In_Register (Into) then
+                     --  D6160: the lane made where it is wanted, which a
+                     --  packed operation's steps each read in turn.
+                     if Index >= Per_Half then
+                        Emit ("vextractf128 $1, " & Source & ", " & Into);
+                     end if;
+                     if Within /= 0 then
+                        Emit (V & "pshufd $"
+                              & (if Lane_Bytes = 8 then "0xee"
+                                 else Image (Within))
+                              & ", "
+                              & (if Index >= Per_Half then Into else Narrow)
+                              & ", " & Into);
+                     elsif Index < Per_Half and then Narrow /= Into then
+                        Emit (V & "movapd " & Narrow & ", " & Into);
+                     end if;
+                     return;
+                  end if;
                   if Index >= Per_Half then
                      Emit ("vextractf128 $1, " & Source & ", %xmm0");
                   end if;
@@ -6312,6 +6486,7 @@ package body Landin.Backend.X86_64 is
                               then "cvtsi2ssq" else "cvtsi2sdq");
                         begin
                            Load_Unsigned (Source, Landin.Targets.Byte_1);
+                           Clear_Conversion_Destination;
                            Emit (Convert & " %rax, %xmm0");
                            Emit
                              (Float_Move
@@ -6363,6 +6538,19 @@ package body Landin.Backend.X86_64 is
                               else "");
                            Converts : constant String :=
                              (if Held_In /= "" then Held_In else "%rax");
+                           --  D6161: at speed, a result held in a register
+                           --  is converted there, cleared first, rather
+                           --  than in %xmm0 and moved.
+                           Result_Place : constant String :=
+                             Value_Operand (Value);
+                           Direct : constant Boolean :=
+                             Options.Optimize = Landin.Optimization.Speed
+                             and then Result_Place'Length > 4
+                             and then Result_Place
+                               (Result_Place'First .. Result_Place'First + 3)
+                               = "%xmm";
+                           Made_In : constant String :=
+                             (if Direct then Result_Place else "%xmm0");
                         begin
                            if Held_In /= "" then
                               null;
@@ -6387,26 +6575,74 @@ package body Landin.Backend.X86_64 is
                               --  answer as converting the unsigned value.
                               Emit ("testq " & Converts & ", " & Converts);
                               Emit ("js " & High_Unsigned);
-                              Emit (Convert & " " & Converts & ", %xmm0");
-                              Emit ("jmp " & Converted);
-                              Put (High_Unsigned & ":");
-                              if Held_In /= "" then
-                                 Emit ("movq " & Held_In & ", %rax");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
+                              if Options.Optimize =
+                                Landin.Optimization.Speed
+                              then
+                                 --  D6061: the upper half is rare, so at
+                                 --  speed it is laid out after the body
+                                 --  and the common half falls through.
+                                 --  Size keeps it here, where both its
+                                 --  branches stay short.
+                                 declare
+                                    procedure Later (Line : String);
+                                    procedure Later (Line : String) is
+                                    begin
+                                       Rare_Paths.Append
+                                         (Unbounded.To_Unbounded_String
+                                            (Line));
+                                    end Later;
+                                 begin
+                                    Later (High_Unsigned & ":");
+                                    if Debug /= null
+                                      and then Value_Line_Of (Item, Value)
+                                        /= ""
+                                    then
+                                       Later (Value_Line_Of (Item, Value));
+                                    end if;
+                                    if Held_In /= "" then
+                                       Later ("movq " & Held_In & ", %rax");
+                                    end if;
+                                    Later ("movq %rax, %rdx");
+                                    Later ("shrq $1, %rax");
+                                    Later ("andq $1, %rdx");
+                                    Later ("orq %rdx, %rax");
+                                    Later ("xorps " & Made_In & ", "
+                                           & Made_In);
+                                    Later (Convert & " %rax, " & Made_In);
+                                    Later (Add & " " & Made_In & ", "
+                                           & Made_In);
+                                    Later ("jmp " & Converted);
+                                 end;
+                              else
+                                 pragma Assert (not Direct);
+                                 Emit ("jmp " & Converted);
+                                 Put (High_Unsigned & ":");
+                                 if Held_In /= "" then
+                                    Emit ("movq " & Held_In & ", %rax");
+                                 end if;
+                                 Emit ("movq %rax, %rdx");
+                                 Emit ("shrq $1, %rax");
+                                 Emit ("andq $1, %rdx");
+                                 Emit ("orq %rdx, %rax");
+                                 Clear_Conversion_Destination;
+                                 Emit (Convert & " %rax, %xmm0");
+                                 Emit (Add & " %xmm0, %xmm0");
                               end if;
-                              Emit ("movq %rax, %rdx");
-                              Emit ("shrq $1, %rax");
-                              Emit ("andq $1, %rdx");
-                              Emit ("orq %rdx, %rax");
-                              Emit (Convert & " %rax, %xmm0");
-                              Emit (Add & " %xmm0, %xmm0");
                               Put (Converted & ":");
                            else
-                              Emit (Convert & " " & Converts & ", %xmm0");
+                              Clear_Conversion_Destination (Made_In);
+                              Emit (Convert & " " & Converts & ", "
+                                    & Made_In);
                            end if;
-                           Emit
-                             (Float_Move
-                                (Into_Type = Landin.Types.F32,
-                                 "%xmm0", Value_Operand (Value)));
+                           if not Direct then
+                              Emit
+                                (Float_Move
+                                   (Into_Type = Landin.Types.F32,
+                                    "%xmm0", Value_Operand (Value)));
+                           end if;
                         end;
                      elsif Into_Kind = Landin.Types.Bool then
                         if From_Kind in Landin.Types.Float_Name then
@@ -7853,7 +8089,10 @@ package body Landin.Backend.X86_64 is
                           (Source, Source_Field, "%rsi",
                            Nested => Source_Nested);
                         if Use_Scalar_Transfer (Bytes) then
-                           Emit_Small_Copy (Bytes);
+                           Emit_Small_Copy
+                             (Bytes,
+                              Part_Alignment
+                                (Source, Source_Field, Source_Nested));
                         elsif Bytes in 16 | 32
                           and then Source_Field = 0
                           and then Destination_Field = 0
@@ -7918,7 +8157,7 @@ package body Landin.Backend.X86_64 is
                      Storage_Address
                        (Source, Field, "%rsi", Nested => From_Nested);
                      if Use_Scalar_Transfer (Bytes) then
-                        Emit_Small_Copy (Bytes);
+                        Emit_Small_Copy (Bytes, Alignment);
                      else
                         Emit
                           ("movabsq $"
@@ -9938,7 +10177,12 @@ package body Landin.Backend.X86_64 is
                           ((Kind => Landin.IR.Frame_Slot,
                             Slot => Return_Value), 0, "%rsi");
                         if Speed_Unrolled (Bytes) then
-                           Emit_Small_Copy (Bytes);
+                           Emit_Small_Copy
+                             (Bytes,
+                              Part_Alignment
+                                ((Kind => Landin.IR.Frame_Slot,
+                                  Slot => Return_Value),
+                                 0, Landin.IR.No_Path_Steps));
                         else
                            Emit
                              ("movabsq $"
@@ -10362,7 +10606,8 @@ package body Landin.Backend.X86_64 is
                         if Bytes <= Unrolled_Transfer
                           or else Speed_Unrolled (Bytes)
                         then
-                           Move_Unrolled (Bytes, Copy => True);
+                           Move_Unrolled (Bytes, Copy => True,
+                                          Alignment => Alignment);
                         else
                            Emit
                              ("movabsq $"
@@ -10537,9 +10782,11 @@ package body Landin.Backend.X86_64 is
                Keeps_Rax : Boolean := False;
             begin
                Current_Block := Block;
-               if Loop_Heads'Length > 0 and then Loop_Heads (Index) = 1 then
+               if Loop_Heads'Length > 0 and then Loop_Heads (Index) /= 0 then
                   if Transferred then
                      Emit (".p2align 5");
+                  elsif Loop_Heads (Index) = 2 then
+                     null;
                   else
                      Emit (".p2align 4,,10");
                      Emit (".p2align 3");
@@ -10583,15 +10830,33 @@ package body Landin.Backend.X86_64 is
 
          if Exit_Count > 1 then
             Put (Shared_Epilogue & ":");
-            --  The traps after this teardown run in the body's frame.
-            if CFI and then not Traps.Is_Empty then
+            --  The rare paths and traps after this teardown run in the
+            --  body's frame.
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_remember_state");
             end if;
             Emit_Epilogue_Body;
-            if CFI and then not Traps.Is_Empty then
+            if CFI and then
+              (not Traps.Is_Empty or else not Rare_Paths.Is_Empty)
+            then
                Emit (".cfi_restore_state");
             end if;
          end if;
+         for Line of Rare_Paths loop
+            declare
+               Text : constant String := Unbounded.To_String (Line);
+            begin
+               if Text (Text'Last) = ':'
+                 or else Text (Text'First) = Character'Val (9)
+               then
+                  Put (Text);
+               else
+                  Emit (Text);
+               end if;
+            end;
+         end loop;
          Emit_Traps;
          --  D471: a frame or an area that does not fit traps at the
          --  routine's own site.  Nothing below the frame record has been

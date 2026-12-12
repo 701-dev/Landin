@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: an i64 or u64 converted to f32 rounds once to nearest even at every edge of the conversion's paths, each value against Python's integers and a sweep against the program's own integer oracle
+constructs: 0150, 0170, 0190, 0310, 0320, 0330, 0460, 0700, 1140, 1880, 1940
+program: main.ldn
+status: 42
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, cortex-m0, rv32, xtensa, windows-x86-64, windows-arm64

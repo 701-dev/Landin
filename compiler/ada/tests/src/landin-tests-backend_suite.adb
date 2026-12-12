@@ -10383,6 +10383,154 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end RISCV_Constant_Shifts_Are_Immediates;
 
+   --  D5940 and D5941: a slice element's address is formed where it is
+   --  held, its offset by a shift or Zba's shifted add rather than a
+   --  multiply, and a float comparison's bool counted by a choice of one
+   --  or zero is added from the register the comparison wrote, with no
+   --  constant made and nothing through the frame.
+   procedure RISCV_Slice_Elements_And_Choices_In_Registers
+     (Item : in out Landin.Testing.Context);
+
+   procedure RISCV_Slice_Elements_And_Choices_In_Registers
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "public count_at_least: (cumulative: []f64, random: f64)" & LF
+        & "    -> (n: usize) =" & LF
+        & "    mut count: usize = 0" & LF
+        & "    first: usize = 0" & LF
+        & "    for at in first..<lenof cumulative do" & LF
+        & "        if random >= cumulative[at] then" & LF
+        & "            inc count" & LF
+        & "        end if" & LF
+        & "    end for" & LF
+        & "    n = count" & LF
+        & "end count_at_least" & LF
+        & "public pick: (symbols: []u8, at: usize) -> (s: u8) ="
+        & " s = symbols[at] end pick" & LF;
+
+      function Routine (Text, Name : String) return String;
+      function Routine (Text, Name : String) return String is
+         First : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, LF & Name & ":" & LF);
+         Last : constant Natural :=
+           (if First = 0 then 0
+            else Ada.Strings.Fixed.Index
+              (Text, HT & ".size " & Name & ",", First));
+      begin
+         return (if Last = 0 then "" else Text (First .. Last));
+      end Routine;
+
+      function Has (Text, Pattern : String) return Boolean
+        is (Ada.Strings.Fixed.Index (Text, Pattern) /= 0);
+
+      --  Whether the line after Text's `fle.d` adds the register it
+      --  wrote: the comparison's bool read where it was made.
+      function Added_In_Place (Text : String) return Boolean;
+      function Added_In_Place (Text : String) return Boolean is
+         At_Compare : constant Natural :=
+           Ada.Strings.Fixed.Index (Text, HT & "fle.d ");
+      begin
+         if At_Compare = 0 then
+            return False;
+         end if;
+         declare
+            Comma : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, ",", At_Compare);
+            Written : constant String :=
+              Text (At_Compare + 7 .. Comma - 1);
+            Line_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, [1 => LF], At_Compare);
+            Next_End : constant Natural :=
+              Ada.Strings.Fixed.Index (Text, [1 => LF], Line_End + 1);
+            Next : constant String := Text (Line_End + 1 .. Next_End - 1);
+         begin
+            return Next'Length > 5
+              and then Next (Next'First .. Next'First + 4) = HT & "add "
+              and then
+                (Has (Next, ", " & Written & ",")
+                 or else Next (Next'Last - Written'Length - 1 .. Next'Last)
+                   = ", " & Written);
+         end;
+      end Added_In_Place;
+
+      type Case_Of is record
+         Facts : Landin.Targets.Target_Facts;
+         Level : Ada.Strings.Unbounded.Unbounded_String;
+      end record;
+      type Case_List is array (Positive range <>) of Case_Of;
+      Walked : constant Case_List :=
+        [(Landin.Targets.Linux_RV64,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv64gc")),
+         (Landin.Targets.Linux_RV64,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv64gc_zba")),
+         (Landin.Targets.RV32,
+          Ada.Strings.Unbounded.To_Unbounded_String ("rv32imac"))];
+   begin
+      for Walk of Walked loop
+         for Objective in Landin.Optimization.Size
+           .. Landin.Optimization.Speed
+         loop
+            declare
+               Facts : constant Landin.Targets.Target_Facts := Walk.Facts;
+               Level : constant String :=
+                 Ada.Strings.Unbounded.To_String (Walk.Level);
+               Work : Landin.Stages.Compilation :=
+                 Landin.Stages.Create (Facts);
+               Ran : Natural;
+               Report : Landin.Build_Reports.Report;
+               Assembly : Ada.Strings.Unbounded.Unbounded_String;
+               Name : constant String := Level & " "
+                 & Landin.Optimization.Spelling (Objective);
+               RV64 : constant Boolean := Level /= "rv32imac";
+            begin
+               Lower (Work, Source, Ran);
+               Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+               if not Landin.Stages.Failed (Work) then
+                  Landin.IR.Pipeline.Run_On_Verified
+                    (Landin.Stages.Code (Work).all, Facts,
+                     Landin.Targets.Levels.Level_Named (Facts, Level),
+                     (Objective, Landin.Optimization.Off), Report);
+                  Landin.Backend.RiscV.Emit
+                    (Landin.Stages.Code (Work).all,
+                     Landin.Stages.Meanings (Work).all,
+                     Landin.Stages.Identities (Work).all, Facts,
+                     (Objective, Landin.Optimization.Off), Assembly, Report,
+                     Level => Landin.Targets.Levels.Level_Named
+                       (Facts, Level));
+                  declare
+                     Text : constant String :=
+                       Ada.Strings.Unbounded.To_String (Assembly);
+                     Count : constant String :=
+                       Routine (Text, "count_at_least");
+                     Pick : constant String := Routine (Text, "pick");
+                  begin
+                     Landin.Testing.Check
+                       (Item, Count /= "" and then Pick /= ""
+                          and then not Has (Count, HT & "mul ")
+                          and then not Has (Pick, HT & "mul "),
+                        Name & ": no slice element's address multiplies");
+                     if RV64 then
+                        Landin.Testing.Check
+                          (Item, Added_In_Place (Count),
+                           Name & ": the comparison's bool is added from"
+                           & " the register it was made in");
+                        Landin.Testing.Check
+                          (Item,
+                           (if Level = "rv64gc_zba"
+                            then Has (Count, HT & "sh3add ")
+                              and then not Has (Count, HT & "slli ")
+                            else Has (Count, ", 3" & LF)
+                              and then Has (Count, HT & "slli ")),
+                           Name & ": an f64 element's offset is a shift");
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end RISCV_Slice_Elements_And_Choices_In_Registers;
+
    --  D3535: at speed a RISC-V slot placed in a register over its
    --  interval gives it up across a loop that uses no part of the slot
    --  and whose values went to the frame: the block before the loop
@@ -11520,6 +11668,232 @@ package body Landin.Tests.Backend_Suite is
              E ("clear_wire", "", HT & "ldmia r2!")]);
    end Copies_Move_By_The_Reached_Alignment;
 
+   procedure X86_64_Speed_Copies_Unroll_At_Alignment
+     (Item : in out Landin.Testing.Context);
+
+   procedure X86_64_Speed_Copies_Unroll_At_Alignment
+     (Item : in out Landin.Testing.Context)
+   is
+      Source : constant String :=
+        "pair_f32: type = struct" & LF
+        & "    a: f32" & LF & "    b: f32" & LF
+        & "end pair_f32" & LF
+        & "mat4_f32: type = struct" & LF
+        & "    v: [16]f32" & LF
+        & "end mat4_f32" & LF
+        & "u16_64: type = struct" & LF
+        & "    v: [32]u16" & LF
+        & "end u16_64" & LF
+        & "u16_66: type = struct" & LF
+        & "    v: [33]u16" & LF
+        & "end u16_66" & LF
+        & "u8_8: type = struct" & LF
+        & "    v: [8]u8" & LF
+        & "end u8_8" & LF
+        & "u8_9: type = struct" & LF
+        & "    v: [9]u8" & LF
+        & "end u8_9" & LF
+        & "carrier_336: type = struct" & LF
+        & "    v: [42]u64" & LF
+        & "end carrier_336" & LF
+        & "exact_384: type = struct" & LF
+        & "    v: [48]u64" & LF
+        & "end exact_384" & LF
+        & "over_385: type = struct" & LF
+        & "    v: [385]u8" & LF
+        & "end over_385" & LF
+        & "wide_16: type = struct" & LF
+        & "    v: [16]u8" & LF
+        & "end wide_16" & LF
+        & "choice: type = struct" & LF
+        & "    which: variant" & LF
+        & "        empty |" & LF
+        & "        big: (a: u64, b: u64)" & LF
+        & "    end which" & LF
+        & "end choice" & LF
+        & "public copy_pair: (p: ptr mut pair_f32, q: ptr pair_f32) -> none ="
+        & " p.val = q.val end copy_pair" & LF
+        & "public copy_mat4_f32: (p: ptr mut mat4_f32, q: ptr mat4_f32)"
+        & " -> none = p.val = q.val end copy_mat4_f32" & LF
+        & "public copy_u16_64: (p: ptr mut u16_64, q: ptr u16_64) -> none ="
+        & " p.val = q.val end copy_u16_64" & LF
+        & "public copy_u16_66: (p: ptr mut u16_66, q: ptr u16_66) -> none ="
+        & " p.val = q.val end copy_u16_66" & LF
+        & "public copy_u8_8: (p: ptr mut u8_8, q: ptr u8_8) -> none ="
+        & " p.val = q.val end copy_u8_8" & LF
+        & "public copy_u8_9: (p: ptr mut u8_9, q: ptr u8_9) -> none ="
+        & " p.val = q.val end copy_u8_9" & LF
+        & "public copy_336: (p: ptr mut carrier_336, q: ptr carrier_336)"
+        & " -> none = p.val = q.val end copy_336" & LF
+        & "public copy_384: (p: ptr mut exact_384, q: ptr exact_384)"
+        & " -> none = p.val = q.val end copy_384" & LF
+        & "public copy_385: (p: ptr mut over_385, q: ptr over_385) -> none ="
+        & " p.val = q.val end copy_385" & LF
+        & "public clear_16: (p: ptr mut wide_16) -> none ="
+        & " p.val = zeroed end clear_16" & LF
+        & "public select_big: (p: ptr mut choice) -> none ="
+        & " p.val.which = big(a: 1, b: 2) end select_big" & LF
+        & "public ret_f32: (x: f32) -> (r: [4]f32) ="
+        & " r = [x, x, x, x] end ret_f32" & LF;
+
+      function Body_Of (Text, Routine : String) return String;
+
+      function Body_Of (Text, Routine : String) return String is
+         First : constant Natural := Index (Text, LF & Routine & ":" & LF);
+         Last  : Natural;
+      begin
+         if First = 0 then
+            return "";
+         end if;
+         Last := Ada.Strings.Fixed.Index
+           (Text (First .. Text'Last), HT & ".size ");
+         return Text (First .. (if Last = 0 then Text'Last else Last));
+      end Body_Of;
+
+      Work : Landin.Stages.Compilation :=
+        Landin.Stages.Create (Landin.Targets.Linux_X86_64);
+      Ran : Natural;
+      Speed_Options : Landin.Optimization.Options :=
+        Landin.Optimization.Default_Options;
+      Speed_Asm, None_Asm : Ada.Strings.Unbounded.Unbounded_String;
+      Speed_Report, None_Report : Landin.Build_Reports.Report;
+   begin
+      Speed_Options.Optimize := Landin.Optimization.Speed;
+      Lower (Work, Source, Ran);
+      Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+      if Landin.Stages.Failed (Work) then
+         return;
+      end if;
+      Landin.Backend.X86_64.Emit
+        (Landin.Stages.Code (Work).all,
+         Landin.Stages.Meanings (Work).all,
+         Landin.Stages.Identities (Work).all,
+         Landin.Stages.Target (Work), Speed_Options, Speed_Asm, Speed_Report,
+         Level => Landin.Targets.Levels.Default_Level
+           (Landin.Targets.Linux_X86_64));
+      Landin.Backend.X86_64.Emit
+        (Landin.Stages.Code (Work).all,
+         Landin.Stages.Meanings (Work).all,
+         Landin.Stages.Identities (Work).all,
+         Landin.Stages.Target (Work), Landin.Optimization.Reference_Options,
+         None_Asm, None_Report,
+         Level => Landin.Targets.Levels.Default_Level
+           (Landin.Targets.Linux_X86_64));
+      declare
+         Fast : constant String :=
+           LF & Ada.Strings.Unbounded.To_String (Speed_Asm);
+         Plain : constant String :=
+           LF & Ada.Strings.Unbounded.To_String (None_Asm);
+         Pair_Fast : constant String := Body_Of (Fast, "copy_pair");
+         Pair_Plain : constant String := Body_Of (Plain, "copy_pair");
+         Mat4_F32_Fast : constant String := Body_Of (Fast, "copy_mat4_f32");
+         U16_64_Fast : constant String := Body_Of (Fast, "copy_u16_64");
+         U16_66_Fast : constant String := Body_Of (Fast, "copy_u16_66");
+         U8_8_Fast : constant String := Body_Of (Fast, "copy_u8_8");
+         U8_9_Fast : constant String := Body_Of (Fast, "copy_u8_9");
+         C336_Fast : constant String := Body_Of (Fast, "copy_336");
+         C336_Plain : constant String := Body_Of (Plain, "copy_336");
+         C384_Fast : constant String := Body_Of (Fast, "copy_384");
+         C384_Plain : constant String := Body_Of (Plain, "copy_384");
+         C385_Fast : constant String := Body_Of (Fast, "copy_385");
+         Clear_Fast : constant String := Body_Of (Fast, "clear_16");
+         Select_Fast : constant String := Body_Of (Fast, "select_big");
+         Ret_Fast : constant String := Body_Of (Fast, "ret_f32");
+      begin
+         Landin.Testing.Check
+           (Item,
+            Contains (Pair_Fast, HT & "movl 0(%rsi), %eax")
+            and then Contains (Pair_Fast, HT & "movl 4(%rsi), %eax")
+            and then not Contains (Pair_Fast, HT & "movq 0(%rsi), %rax"),
+            "speed splits 4-byte-aligned 8-byte copy into movl"
+            & LF & Pair_Fast);
+         Landin.Testing.Check
+           (Item, Contains (Pair_Plain, HT & "movq 0(%rsi), %rax"),
+            "none keeps 8-byte movq copy" & LF & Pair_Plain);
+         Landin.Testing.Check
+           (Item,
+            Contains (Mat4_F32_Fast, HT & "movl 0(%rsi), %eax")
+            and then Contains (Mat4_F32_Fast, HT & "movl 60(%rsi), %eax")
+            and then not Contains (Mat4_F32_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (Mat4_F32_Fast, "rep movsb"),
+            "speed splits 4-byte-aligned 64-byte copy into movl"
+            & LF & Mat4_F32_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (U16_64_Fast, HT & "movw 0(%rsi), %ax")
+            and then Contains (U16_64_Fast, HT & "movw 62(%rsi), %ax")
+            and then not Contains (U16_64_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U16_64_Fast, HT & "movl 0(%rsi), %eax")
+            and then not Contains (U16_64_Fast, "rep movsb"),
+            "speed splits 2-byte-aligned exact 64-byte copy into movw"
+            & LF & U16_64_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (U16_66_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U16_66_Fast, HT & "movw 0(%rsi), %ax")
+            and then not Contains (U16_66_Fast, "rep movsb"),
+            "speed falls back to movq at 66 bytes (past 64) at alignment 2"
+            & LF & U16_66_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (U8_8_Fast, HT & "movb 0(%rsi), %al")
+            and then Contains (U8_8_Fast, HT & "movb 7(%rsi), %al")
+            and then not Contains (U8_8_Fast, HT & "movq 0(%rsi), %rax")
+            and then not Contains (U8_8_Fast, HT & "movl 0(%rsi), %eax"),
+            "speed splits 1-byte-aligned exact 8-byte copy into movb"
+            & LF & U8_8_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (U8_9_Fast, HT & "movq 0(%rsi), %rax")
+            and then Contains (U8_9_Fast, HT & "movb 8(%rsi), %al")
+            and then not Contains (U8_9_Fast, HT & "movb 0(%rsi), %al")
+            and then not Contains (U8_9_Fast, "rep movsb"),
+            "speed falls back to movq at 9 bytes (past 8) at alignment 1"
+            & LF & U8_9_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (C336_Fast, HT & "movq 328(%rsi), %rax")
+            and then not Contains (C336_Fast, "rep movsb"),
+            "speed unrolls 336-byte carrier without rep movsb"
+            & LF & C336_Fast);
+         Landin.Testing.Check
+           (Item, Contains (C336_Plain, "rep movsb"),
+            "none keeps rep movsb for 336-byte carrier" & LF & C336_Plain);
+         Landin.Testing.Check
+           (Item,
+            Contains (C384_Fast, HT & "movq 376(%rsi), %rax")
+            and then not Contains (C384_Fast, "rep movsb"),
+            "speed unrolls exact 384-byte copy without rep movsb"
+            & LF & C384_Fast);
+         Landin.Testing.Check
+           (Item, Contains (C384_Plain, "rep movsb"),
+            "none keeps rep movsb for 384-byte copy" & LF & C384_Plain);
+         Landin.Testing.Check
+           (Item, Contains (C385_Fast, "rep movsb"),
+            "speed keeps rep movsb at 385 bytes" & LF & C385_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Clear_Fast, HT & "xorl %eax, %eax")
+            and then Contains (Clear_Fast, HT & "movq %rax, 8(%rdi)")
+            and then not Contains (Clear_Fast, "movq $0"),
+            "speed clear past 8 bytes uses xorl and register stores"
+            & LF & Clear_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Select_Fast, HT & "xorl %eax, %eax")
+            and then Contains (Select_Fast, HT & "movq %rax, 8(%rdi)")
+            and then not Contains (Select_Fast, "rep stosb"),
+            "variant payload clear past 8 bytes uses xorl and register stores"
+            & LF & Select_Fast);
+         Landin.Testing.Check
+           (Item,
+            Contains (Ret_Fast, HT & "movl 0(%rsi), %eax")
+            and then not Contains (Ret_Fast, HT & "movq 0(%rsi), %rax"),
+            "fixed-array f32 return copies by 4-byte alignment"
+            & LF & Ret_Fast);
+      end;
+   end X86_64_Speed_Copies_Unroll_At_Alignment;
+
    procedure RV64_Packed_Fields_Move_By_Byte
      (Item : in out Landin.Testing.Context);
 
@@ -12091,6 +12465,11 @@ package body Landin.Tests.Backend_Suite is
       function Has (Text, Part : String) return Boolean
         is (Ada.Strings.Fixed.Index (Text, Part) /= 0);
       HT : constant String := [1 => Character'Val (9)];
+      --  The program's own text, before D5900's routines.
+      Own_At : constant Natural := Ada.Strings.Fixed.Index
+        (Base, HT & ".section .text.landin.");
+      Program : constant String :=
+        (if Own_At = 0 then Base else Base (Base'First .. Own_At - 1));
    begin
       Landin.Testing.Check
         (Item, Base'Length > 0
@@ -12110,19 +12489,22 @@ package body Landin.Tests.Backend_Suite is
            and then Has (Base, ".cfi_offset x1, -4"),
          "the frame record is two words below the CFA, as its CFI says");
       Landin.Testing.Check
-        (Item, Has (Base, "sltu x6, x14, x10")
-           and then Has (Base, "mulhu")
+        (Item, Has (Program, "sltu x6, x14, x10")
+           and then Has (Program, "mulhu")
            and then Has (Base, "call __udivdi3")
            and then Has (Base, "call __umoddi3")
            and then Has (Base, "sll x11, x10, x29"),
          "eight-byte arithmetic is selected as pairs, a quotient by libgcc");
       Landin.Testing.Check
-        (Item, Has (Base, "call __muldf3") and then Has (Base, "call __adddf3")
+        (Item, Has (Program, "call landin.dmul")
+           and then Has (Base, HT & "tail __muldf3")
+           and then Has (Program, "call __adddf3")
            and then Has (Base, "call __extendsfdf2")
            and then Has (Base, "call __truncdfsf2")
            and then Has (Base, "call __ltdf2")
            and then not Has (Base, "__fix"),
-         "floats are libgcc's soft float, a conversion to an integer decoded");
+         "floats are libgcc's soft float, a product the runtime's own"
+         & " (D5900), a conversion to an integer decoded");
       Landin.Testing.Check
         (Item, Has (Base, "mv x10, x5") or else Has (Base, "lw x11, "),
          "an eight-byte argument travels in a register pair");
@@ -13162,6 +13544,9 @@ package body Landin.Tests.Backend_Suite is
         (Into, "backend", "copies move by the reached alignment",
          Copies_Move_By_The_Reached_Alignment'Access);
       Landin.Testing.Register
+        (Into, "backend", "x86-64 speed copies unroll at shape alignment",
+         X86_64_Speed_Copies_Unroll_At_Alignment'Access);
+      Landin.Testing.Register
         (Into, "backend", "RV64 jumps are near within a routine",
          RV64_Jumps_Are_Near_Within_A_Routine'Access);
       Landin.Testing.Register
@@ -13170,6 +13555,10 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "RISC-V constant shifts are immediates",
          RISCV_Constant_Shifts_Are_Immediates'Access);
+      Landin.Testing.Register
+        (Into, "backend",
+         "RISC-V slice elements and choices are formed in registers",
+         RISCV_Slice_Elements_And_Choices_In_Registers'Access);
       Landin.Testing.Register
         (Into, "backend", "RISC-V stores into slot registers",
          RISCV_Stores_Into_Slot_Registers'Access);

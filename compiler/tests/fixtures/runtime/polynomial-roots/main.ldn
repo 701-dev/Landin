@@ -7,7 +7,8 @@
 --  root's modulus and 1, or of the root's own modulus for the roots 2^20
 --  apart; the iteration converged; and the evaluations each spent are the
 --  ones recorded in compiler/tests/calculus/README.md, the same on every
---  target.  The program exits 42 when every check holds and otherwise
+--  target; and a NaN coefficient's roots are reported unconverged.  The
+--  program exits 42 when every check holds and otherwise
 --  with the number of the first that did not, from 1.
 import numeric/complex
 import core/math
@@ -113,6 +114,26 @@ end exercise
 spent_wide: [8]usize = [30, 48, 110, 64, 0, 56, 0, 0]
 spent_narrow: [8]usize = [30, 40, 90, 32, 0, 30, 0, 0]
 
+--  A NaN coefficient gives NaN roots, which never converge: a
+--  quadratic's iteration and a linear polynomial's one division both
+--  report `converged` false.
+unsettled: (item: type is math.floating) -> (failed: u8) =
+    failed = 0
+    nan := math.nan(item: item)
+    mut found: [2]complex.number(item) = zeroed
+    quadratic: [3]item = [nan, item(1), item(1)]
+    result := polynomial.roots(found[0..<2], quadratic)
+    if result.count <> 2 or result.converged then
+        failed = 1
+        return
+    end if
+    linear: [2]item = [nan, item(2)]
+    line := polynomial.roots(found[0..<1], linear)
+    if line.count <> 1 or line.converged then
+        failed = 2
+    end if
+end unsettled
+
 --  The first check that failed, from 1, or 0.
 run: () -> (failed: u8) =
     mut counts: [8]usize = zeroed
@@ -135,6 +156,15 @@ run: () -> (failed: u8) =
             return
         end if
     end for
+    failed = unsettled(item: f64)
+    if failed <> 0 then
+        failed = failed + 60
+        return
+    end if
+    failed = unsettled(item: f32)
+    if failed <> 0 then
+        failed = failed + 70
+    end if
 end run
 
 public main: () -> (code: i32) =
