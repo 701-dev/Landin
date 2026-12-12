@@ -9893,8 +9893,8 @@ adds `update --from` (with optional `--stamp`, `--archive-earlier` and bound
 refusal) and `stamp --build` (warning if `refine`'s revision differs from
 `--commit`); `check.py` counts uncommitted working-tree `Kept:` edits and
 raises two `docs/process.md` section budgets for the Mac `--fixture` and
-routed-fix `--base` wording updates. Gate and boards runs pending batch
-integration.
+routed-fix `--base` wording updates. Passed batch-35 gate 49008345650
+and boards 49008350272 on cbf076f59735.
 
 ### R22.88 — Gate lane inputs, toolchain cache and boards dispatch reuse
 
@@ -10012,8 +10012,8 @@ and keeps the general time and memory doubling bounds at 2.5x while giving
 passed all families and `image_bounds.py` with zero repeats. Held by unit
 tests in `test_firmware_limits.py`, `environments/cortex-m/test.py`,
 `test_xtensa_backend.py`, `test_scaling.py`, `fixture execution/a report
-is recorded by name`, complete `script_tests.py`, `python3 check.py`, and
-the batch's gate.
+is recorded by name`, complete `script_tests.py`, `python3 check.py`,
+and batch-35 gate 49008345650 and boards 49008350272 on cbf076f59735.
 
 ### R22.90 — The library's first costs
 
