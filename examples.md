@@ -2379,9 +2379,8 @@ each found and the total. Read `count_all`, which starts the threads and
 waits for them, and then `count`, which each thread runs.
 
 - `thread.group_over` makes a group of up to four threads over a backing
-  the program lends, and each thread's stack is cut from it. Its first
-  argument, `failure_type`, is the set the threads' work fails with, here
-  the program's `failures`, and the call names every argument. The host
+  the program lends, and each thread's stack is cut from it. Its last
+  argument, `failure_type: failures`, names the set the threads can fail with. The host
   is a capability, here `system.new()` [1660].
 - `thread.admit(group, count, work)` starts a thread running `count`. The
   threads are started only as a group that the caller joins, as fibres
@@ -2463,8 +2462,7 @@ mut backing: [workers * 192 * 1024]u8 = zeroed
 --- deferred, so the threads are waited for on every way out, a failed
 --- admission among them.
 count_all: (host: system.host) -> none ! failures =
-    mut group := try thread.group_over(failure_type: failures, host: host,
-                                       backing: backing, count: workers)
+    mut group := try thread.group_over(host, backing, workers, failure_type: failures)
     defer thread.join(group) else none
     for index in usize(0)..<workers do
         work: task = (index: index)

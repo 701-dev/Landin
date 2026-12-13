@@ -166,10 +166,9 @@ cut: (backing: []mut u8, count: usize)
 end cut
 
 --- A group over a `scheduler`, which may run each task to its end as it
---- is admitted, whose tasks fail with `failure_type`. Nothing else names
---- the set, so a call names every argument:
---- `group_over(failure_type: problem, runs: runs, backing: stacks, count:
---- 2)`. It cuts `backing` into `count` equal stacks and fails
+--- is admitted, whose tasks fail with `failure_type`. Name the set
+--- after the positional arguments.
+--- `group_over(runs, stacks, 2, failure_type: problem)`. It cuts `backing` into `count` equal stacks and fails
 --- `mem.out_of_memory` when they would be smaller than a stack's least,
 --- 512 bytes after its record. The group borrows the provider and the
 --- backing for as long as it is used [0790].

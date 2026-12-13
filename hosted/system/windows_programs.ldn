@@ -36,7 +36,7 @@ fixed if compiler.os == windows then
     end stream_end
 
     --  Keep a failure's code and fail.
-    lost: (self: host, code: u32) -> none ! io.io_failed =
+    lost: (self: host, code: u32) -> noreturn ! io.io_failed =
         record(self, code)
         fail io.io_failed
     end lost
@@ -79,7 +79,6 @@ fixed if compiler.os == windows then
         name: ptr u16 = windows.terminate(text.os_string_over(name_bytes[0..<length]),
                                           room) else (problem)
             try lost(self, windows.code_of(problem))
-            fail io.io_failed
         end
         access: u32 = if child_writes then windows.pipe_access_inbound
                       else windows.pipe_access_outbound end if
@@ -293,7 +292,6 @@ fixed if compiler.os == windows then
         count: usize = windows.to_units(room[0..<at], units) else (problem)
             given_back(made)
             try lost(self, windows.code_of(problem))
-            fail io.io_failed
         end
         if count >= longest_line then
             given_back(made)
@@ -327,7 +325,6 @@ fixed if compiler.os == windows then
                 at += windows.to_units(piece, units[at..<lenof units]) else (problem)
                     given_back(made)
                     try lost(self, windows.code_of(problem))
-                    fail io.io_failed
                 end
             end for
             units[at] = 0
@@ -376,7 +373,6 @@ fixed if compiler.os == windows then
         program: ptr u16 = windows.terminate(program_path,
                                              application) else (problem)
             try lost(self, windows.code_of(problem))
-            fail io.io_failed
         end
         mut entered_room: windows.path_room = zeroed
         mut entered: usize = 0
@@ -384,7 +380,6 @@ fixed if compiler.os == windows then
             wide: ptr u16 = windows.terminate(directory,
                                               entered_room) else (problem)
                 try lost(self, windows.code_of(problem))
-                fail io.io_failed
             end
             entered = usize(wide)
         end if

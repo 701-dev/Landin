@@ -49,10 +49,7 @@ public serve_forever: (runs: any fibre.scheduler, network: any net.network,
                        clock: any time.clock, listener: io.file)
                       -> none ! failures =
     mut stacks: [2 * 16 * 1024]u8 = zeroed
-    mut sessions := try fibre.group_over(failure_type: session.failures,
-                                         runs: runs,
-                                         backing: stacks,
-                                         count: session.at_once)
+    mut sessions := try fibre.group_over(runs, stacks, session.at_once, failure_type: session.failures)
     defer fibre.join(sessions) else none
     loop do
         connection: io.file = try net.accept(network, listener)

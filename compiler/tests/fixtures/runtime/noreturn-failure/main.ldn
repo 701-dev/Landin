@@ -16,7 +16,7 @@ end read
 
 work: () -> (value: i32) ! refused =
     undo record()
-    value = read() else (problem)
+    value = read() else begin
         try give_up()
     end
 end work

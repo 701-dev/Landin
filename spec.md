@@ -485,7 +485,17 @@ and extra sources are rejected. A generic template has no standalone
 function value or IR item. D138's first executable increment deduces a direct
 type formal or exact `[n]t` shape from context-free runtime argument types,
 interns the concrete routine instance, and emits that instance rather than the
-template.
+template. An explicit static tuple names every compile-time formal.
+Positional arguments fill runtime parameters only and precede the labels
+[0980], including static labels (D6305).
+
+The return form `noreturn` excludes every reachable successful return and
+fallthrough. An ordinary Landin routine with this form may declare errors
+[0940]. Its only exits are divergence and checked failure. In a block that
+owes a value, `try` of such a call ends the path without supplying a value
+[1030]. A recovered call continues only through its handler. Failure runs
+the ordinary failure cleanups [1100] (D6304).
+
 An enabled nongeneric signature takes values
 including function values, hands one or more named values (or none) back, and
 optionally declares [0940]'s payload-free atom error set. A standalone

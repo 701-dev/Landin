@@ -78,7 +78,9 @@ successfully, exits with a declared failure, or traps with `Halt`. A loop is rep
 blocks and a backward edge. There is no separate loop instruction for the
 backend to interpret.
 
-A signature records whether its routine returns at all (`noreturn`, D231).
+A signature records whether its routine returns at all (infallible
+`noreturn`, D231). A failure-only routine uses the usual failure slot
+and branch. Its impossible success edge ends in `Halt` (D6304).
 A direct or indirect call of one that does not is followed at once by `Halt`,
 its block's terminator, which reports `unreachable` if a faulty callee
 returns after all (D232). That `Halt` has control and trap effects, and the

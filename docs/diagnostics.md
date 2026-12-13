@@ -1466,7 +1466,7 @@ unless the call is the whole operand of a discard, `_ = f() else none`
 An `if`, `match` or bare `begin` used as a statement takes no value from its
 branches, so a branch that ends with one would drop it; in an `if` arm that
 value is often a call's `else value` the `if` took as its own [1820].
-A `noreturn` call never returns at all [0890], so it is no value either: it
+An infallible `noreturn` call never returns [0890], so it is no value either: it
 ends the path where it stands, and the note says so rather than calling it a
 call that returns none.
 Destructuring binds the names of a multiple result, each at most once [0990].
@@ -1731,9 +1731,9 @@ or adjust the concept's entries.
 
 ### L0343
 
-A noreturn routine breaks its contract [0890]. A noreturn signature is
-ordinary and infallible, and every reachable path of its body diverges.
-Remove the error set, or end every path in a call that does not return.
+A noreturn routine breaks its contract [0890]. Every reachable path must
+diverge or propagate a declared failure. If the routine can return
+successfully without a value, write `-> none`.
 
 ```landin
 stop: () -> noreturn =

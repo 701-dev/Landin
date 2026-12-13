@@ -5125,7 +5125,7 @@ Fibres: tasks a function starts as a group and waits for before it goes on.
 | Call | What it does |
 |---|---|
 | `fibre.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
-| `fibre.group_over(failure_type: ..., runs: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
+| `fibre.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `fibre.turns_over` | The same over a `fibre.turns`, for tasks that must take turns. |
 | `fibre.admit` | Wait for a free stack, copy a state onto it and start a task that calls a function with the copy. |
 | `fibre.join` | Wait until every task has ended, and fail with the first failure any had, an atom of the group's `failure_type`. |
@@ -5136,7 +5136,7 @@ failure_type`. A group is generic over that set, the one its tasks fail
 with (D4279):
 
 - `failure_type` is the first argument of `group_over` and `turns_over`.
-  Nothing else at the call names it, so a call names every argument:
+  Name it after the positional arguments, as in
   `fibre.group_over(failure_type: failures, runs: runs, backing: stacks,
   count: 2)`.
 - `admit` and `join` deduce it from the group. A task's function fails
@@ -5845,7 +5845,7 @@ Windows, over `platform/windows`.
 | Call | What it does |
 |---|---|
 | `thread.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
-| `thread.group_over(failure_type: ..., host: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. Its tasks fail with `failure_type`. |
+| `thread.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `thread.admit` | Wait for a free stack, copy a state onto it and start a thread that calls a function with the copy. |
 | `thread.join` | Wait until every thread has ended, and fail with the first failure any task had. |
 | `thread.least_stack()` | The least bytes one stack takes on this system. |
@@ -5855,7 +5855,7 @@ The module is `core/fibre`'s group over threads:
 - A task is an ordinary function,
   `(inout state: T) -> none ! failure_type`, where `failure_type` is the
   set the group was made for. It is `group_over`'s first argument, and
-  since nothing else at the call names it, a call names every argument:
+  the call can name it after all the positional arguments, as in
   `thread.group_over(failure_type: problem, host: host, backing: stacks,
   count: 2)`. `admit` and `join` deduce it from the group, and `join`
   fails with it. The set may hold the program's own atoms.
