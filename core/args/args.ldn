@@ -273,7 +273,7 @@ end with_default
 --- dashes or positional names from the same command.  Defaults do not
 --- count.  The returned row lends `names`.
 public requires: (row: argument, names: []utf8)
-                  -> (result: argument from row, names) =
+                 -> (result: argument from row, names) =
     result = row
     result.required_names = names
 end requires
@@ -282,7 +282,7 @@ end requires
 --- of the rows in `names` may be given.  One declaration excludes the
 --- pair in either order.  Names and defaults work as for `requires`.
 public conflicts: (row: argument, names: []utf8)
-                   -> (result: argument from row, names) =
+                  -> (result: argument from row, names) =
     result = row
     result.conflicting_names = names
 end conflicts

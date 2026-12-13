@@ -12,8 +12,8 @@ public main: () -> (code: i32) =
     host := io.memory_over(state, [], [], "", output, errors)
     io.write_text(host, io.out(host), compiler.summary(closed_for_lunch))
         else begin
-        return
-    end
+            return
+        end
     return when not text.equal_bytes(io.written(host), "café")
 
     io.write_text(host, io.err(host), compiler.summary(closed_for_lunch))

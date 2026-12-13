@@ -4335,6 +4335,12 @@
     "runtime/high-product": {
       "mode": "execute"
     },
+    "runtime/hosted-app-failure": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/hosted-assembly-reaches-no-evidence-entry": {
       "mode": "execute",
       "lanes": {
@@ -4422,6 +4428,9 @@
       "mode": "execute"
     },
     "runtime/hosted-text-views": {
+      "mode": "execute"
+    },
+    "runtime/if-numeric-branch-context": {
       "mode": "execute"
     },
     "runtime/immutable-module-value-write-faults": {
@@ -4527,6 +4536,9 @@
       "reason": "Firmware has no standard output to print to. runtime/io-write-format-memory writes through write_format here."
     },
     "runtime/io-write-format-memory": {
+      "mode": "execute"
+    },
+    "runtime/io-write-text": {
       "mode": "execute"
     },
     "runtime/kqueue-events": {
@@ -5665,6 +5677,9 @@
         "L0015"
       ],
       "mode": "refuse"
+    },
+    "runtime/noreturn-failure": {
+      "mode": "execute"
     },
     "runtime/null-pointer-dynamic-traps": {
       "mode": "execute"
