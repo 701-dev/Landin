@@ -1634,7 +1634,8 @@ Exact rules: spec [1840].
 
 ### [1080] Blocks have values
 
-`if`, `match`, bare blocks and loops are expressions as well as statements.
+`if`, `match` and bare blocks are expressions as well as statements; a loop
+is a statement only ([1170]).
 The value is the last expression of the block that ran.
 
 ```landin

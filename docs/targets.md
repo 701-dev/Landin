@@ -3,7 +3,8 @@
 This page says what each target is to the compiler: which package owns each
 target fact, how each backend lays out frames, passes values and selects
 instructions, and how each target's images are linked, loaded and debugged.
-`spec.md` [1975] owns the language-facing C and link-name rules; this page
+`spec.md` [1975] and its companion `spec-targets.md` own the language-facing C,
+link-name and target rules; this page
 explains the package boundaries, not a second work list. `D257` names a
 decision recorded in `spec.md`, and `[1975]` a numbered paragraph of
 `tour.md` or `spec.md`; `refine explain D257` prints either.

@@ -87,8 +87,10 @@ read.
   dependencies it names.
 - State each piece of information once, in the one place where it
   belongs. `docs/documents.md` says which place that is:
-  - The grammar of the enabled kernel is [1740]-[1830] in `spec.md`.
-  - The permanent rules are [1840] onward.
+  - The grammar and the rules are [1740]-[2000] in `spec.md`, in ten
+    chapters by subject, with no reasons and no inline `D`/`L` citations.
+  - What a rule leaves to a target, C ABI or toolchain is in
+    `spec-targets.md`.
   - Decisions go in `spec.md`'s register.
   - Open work goes in `ROADMAP.md` and its register under
     `roadmap/register/` only.
