@@ -5141,10 +5141,9 @@ A task is an ordinary function, `(inout state: T) -> none !
 failure_type`. A group is generic over that set, the one its tasks fail
 with (D4279):
 
-- `failure_type` is the first argument of `group_over` and `turns_over`.
+- `failure_type` is the first formal of `group_over` and `turns_over`.
   Name it after the positional arguments, as in
-  `fibre.group_over(failure_type: failures, runs: runs, backing: stacks,
-  count: 2)`.
+  `fibre.group_over(runs, stacks, 2, failure_type: failures)`.
 - `admit` and `join` deduce it from the group. A task's function fails
   with exactly that set, and `join` fails with it.
 - The set may hold the program's own atoms. Nothing is mapped onto the
@@ -5306,6 +5305,8 @@ belongs to the callback, which can use `defer` as usual.
 [Exact numbers](../examples.md#exact-numbers) uses the runner. Choose an
 explicit entry if the program needs different providers, custom exit
 statuses or a different way to report failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
 
 ## hosted/heap
 
@@ -5874,10 +5875,9 @@ The module is `core/fibre`'s group over threads:
 
 - A task is an ordinary function,
   `(inout state: T) -> none ! failure_type`, where `failure_type` is the
-  set the group was made for. It is `group_over`'s first argument, and
+  set the group was made for. It is `group_over`'s first formal, and
   the call can name it after all the positional arguments, as in
-  `thread.group_over(failure_type: problem, host: host, backing: stacks,
-  count: 2)`. `admit` and `join` deduce it from the group, and `join`
+  `thread.group_over(host, stacks, 2, failure_type: problem)`. `admit` and `join` deduce it from the group, and `join`
   fails with it. The set may hold the program's own atoms.
 - Its state is copied onto its own stack and kept `escaping into` the
   group.

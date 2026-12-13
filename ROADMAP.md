@@ -321,18 +321,18 @@ Depends on: none
 
 Bundle the highest-friction usability register rows met writing real Landin
 programs:
-- SR-2920: reduce boilerplate at the start of hosted `main` (ergonomic
+- `SR-2920`: reduce boilerplate at the start of hosted `main` (ergonomic
   host/allocator setup without hiding capabilities).
-- SR-2838: make `compiler.summary` directly usable with `io.write` (or a
+- `SR-2838`: make `compiler.summary` directly usable with `io.write` (or a
   clean byte-view helper) without manual `[]u8(...)` casts everywhere.
-- SR-2839: allow calling fibre/thread `group_over` without spelling every
+- `SR-2839`: allow calling fibre/thread `group_over` without spelling every
   static formal when the failure set is inferable or named cleanly.
-- SR-1407: allow a function declared `noreturn` / always-failing to end an
+- `SR-1407`: allow a function declared `noreturn` / always-failing to end an
   `else` block that owes a value.
-- SR-1979: bidirectional/contextual type inference for `if` expression
+- `SR-1979`: bidirectional/contextual type inference for `if` expression
   branches (so `if cond then 0 else j end if` with `j: usize` does not trap
   on `i32` vs `usize`).
-- SR-2183: express mutually exclusive and co-required flags in `core/args`.
+- `SR-2183`: express mutually exclusive and co-required flags in `core/args`.
 
 Exit evidence: each row settled and deleted from `roadmap/register/` with
 runtime and negative fixtures pinning the new behavior, updated `spec.md` and

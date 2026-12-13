@@ -766,7 +766,8 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 ## The language
 
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
-  lexical `defer` and failure-only `undo`, declared errors, every loop and
+  lexical `defer` and failure-only `undo`, declared errors, failure-only
+  helpers (`-> noreturn ! errors`) that can end a value-owing recovery, every loop and
   literal family, and `unchecked` regions. A program the grammar derives is
   accepted in every layout: indentation decides nothing in an accepted
   program (D1074). An inferred `if` with a numeric literal in one arm and
