@@ -1,0 +1,30 @@
+error[L0314]: this returned reference still has frame origin
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:17:14
+   |
+17 |         at = addr local
+   |              ^^^^^^^^^^
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:15:5
+   |
+15 |     local: i32 = 1
+   |     ^^^^^^^^^^^^^^ the shorter-lived reference source
+  = note: [0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`; return a view of caller-supplied storage and declare the result `from` that parameter
+error[L0314]: this returned reference still has frame origin
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:24:10
+   |
+24 |     at = addr local
+   |          ^^^^^^^^^^
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:22:5
+   |
+22 |     local: i32 = 2
+   |     ^^^^^^^^^^^^^^ the shorter-lived reference source
+  = note: [0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`; return a view of caller-supplied storage and declare the result `from` that parameter
+error[L0314]: this frame-origin reference cannot be retained beyond the call
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:29:18
+   |
+29 |     defer retain(addr local)
+   |                  ^^^^^^^^^^
+  --> ../tests/fixtures/negative/noreturn-failure-escape/main.ldn:28:5
+   |
+28 |     local: i32 = 3
+   |     ^^^^^^^^^^^^^^ the shorter-lived reference source
+  = note: [0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`

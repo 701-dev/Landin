@@ -1,0 +1,31 @@
+--  D6304: a failing `noreturn` call continues only through its recovery or
+--  the `try` that propagates it, so both are checked as its continuation.
+refused: atom
+mut saved: ptr i32 = ptr(0x1000)
+
+retain: (escaping value: ptr i32) -> none =
+    saved = value
+end retain
+
+give_up: () -> noreturn ! refused =
+    fail refused
+end give_up
+
+in_recovery: () -> (at: ptr i32) =
+    local: i32 = 1
+    give_up() else begin
+        at = addr local
+    end
+end in_recovery
+
+after_recovery: () -> (at: ptr i32) =
+    local: i32 = 2
+    give_up() else none
+    at = addr local
+end after_recovery
+
+through_try: () -> none ! refused =
+    local: i32 = 3
+    defer retain(addr local)
+    try give_up()
+end through_try

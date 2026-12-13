@@ -1476,6 +1476,9 @@ package body Landin.Stages.Checking.References is
       Pattern_Block_Of : array (Local_Id) of Syn.Node_Id :=
         [others => Syn.No_Node];
       Falls_Through : Boolean := True;
+      --  D6304: the call a `try` propagates from, whose failure edge the
+      --  `try` itself continues through its cleanups.
+      Propagating_Call : Syn.Node_Id := Syn.No_Node;
       Parameter_Of_Local : array (Local_Id) of Natural :=
         [others => 0];
       Parameter_Escapes : array (1 .. Parameters) of Boolean :=
@@ -4519,7 +4522,13 @@ package body Landin.Stages.Checking.References is
                return No_Origin;
 
             when Syn.Try_Expression =>
-               Result := Fact_Of (Tree, Syn.Operand_Of (Tree, Node));
+               declare
+                  Outer : constant Syn.Node_Id := Propagating_Call;
+               begin
+                  Propagating_Call := Syn.Operand_Of (Tree, Node);
+                  Result := Fact_Of (Tree, Syn.Operand_Of (Tree, Node));
+                  Propagating_Call := Outer;
+               end;
                if Falls_Through and then not Cleanup_Stack.Is_Empty then
                   declare
                      Continuing : constant Table_Access := Origins;
@@ -4532,6 +4541,17 @@ package body Landin.Stages.Checking.References is
                      Origins := Continuing;
                      Falls_Through := True;
                   end;
+               end if;
+               --  D6304: a failing `noreturn` call has no success edge.
+               if Falls_Through
+                 and then Syn.Kind (Tree, Syn.Operand_Of (Tree, Node))
+                   in Syn.Call | Syn.Labeled_Application
+                 and then Landin.Checking.Signature_Never_Returns
+                   (Types.all,
+                    Call_Signature (Tree, Syn.Operand_Of (Tree, Node)))
+               then
+                  Falls_Through := False;
+                  return No_Value_Edge;
                end if;
                return Result;
 
@@ -4784,15 +4804,26 @@ package body Landin.Stages.Checking.References is
                      Check_Borrows (Tree, Node, Known);
                      Keep_Into_Holders (Tree, Node, Known);
                      Note_Self_Stores (Tree, Node, Known);
-                     if Landin.Checking.Signature_Never_Returns
-                       (Types.all, Called)
-                       or else Landin.Configuration.Unreachable_Call
+                     --  D6304: a `noreturn` call that declares errors
+                     --  leaves only by failing.  Its recovery, or the
+                     --  `try` that propagates it, is the only way on, so
+                     --  either is checked as the call's continuation.
+                     if Landin.Configuration.Unreachable_Call
                          (Landin.Stages.Identities (Context).all, Tree, Node)
+                       or else
+                         (Landin.Checking.Signature_Never_Returns
+                            (Types.all, Called)
+                          and then Syn.Recovery_Of (Tree, Node) = Syn.No_Node
+                          and then Node /= Propagating_Call)
                      then
                         Falls_Through := False;
                         return No_Value_Edge;
                      end if;
-                     if Landin.Checking.Holds (Types.all, Called) then
+                     if Landin.Checking.Signature_Never_Returns
+                       (Types.all, Called)
+                     then
+                        Result := No_Value_Edge;
+                     elsif Landin.Checking.Holds (Types.all, Called) then
                         for Returned in
                           1 .. Landin.Checking.Signature_Result_Count
                             (Types.all, Called)
@@ -4998,13 +5029,22 @@ package body Landin.Stages.Checking.References is
                               Fallback := Fact_Of (Tree, Recovery);
                               Falls := Falls_Through;
                            end if;
-                           if Falls then
-                              Join (Result, Fallback);
-                              Join_Table (Origins, Success);
+                           if Landin.Checking.Signature_Never_Returns
+                             (Types.all, Called)
+                           then
+                              --  D6304: no success edge joins the
+                              --  recovery's; only it can fall through.
+                              Result := Fallback;
+                              Falls_Through := Falls;
                            else
-                              Origins := Success;
+                              if Falls then
+                                 Join (Result, Fallback);
+                                 Join_Table (Origins, Success);
+                              else
+                                 Origins := Success;
+                              end if;
+                              Falls_Through := True;
                            end if;
-                           Falls_Through := True;
                         end;
                      end if;
                   end;
