@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run checks and commands on other machines over SSH from one host.
 
-    remote.py list
-    remote.py check HOST
-    remote.py sync HOST [--name TAG] [--rev REV]
-    remote.py run HOST [--sync] [--name TAG] [--rev REV] [--cwd DIR] [--timeout SEC] -- CMD ...
-    remote.py clean HOST [--name TAG | --all]
+    ssh_remote.py list
+    ssh_remote.py check HOST
+    ssh_remote.py sync HOST [--name TAG] [--rev REV]
+    ssh_remote.py run HOST [--sync] [--name TAG] [--rev REV] [--cwd DIR] [--timeout SEC] -- CMD ...
+    ssh_remote.py clean HOST [--name TAG | --all]
 
 Agents stay on one host; other machines (macOS, a board rig, another
 architecture) are configured under `[hosts.<name>]` in the untracked
@@ -209,7 +209,7 @@ def cmd_run(cwd: Path, args) -> int:
     remote_cwd = args.cwd
     if args.sync:
         commit, _tag, remote_wt = sync_commit(cwd, args.host, host, args.rev, args.name)
-        print(f"remote.py: synced {commit[:12]} to {args.host}:{remote_wt}", file=sys.stderr)
+        print(f"ssh_remote.py: synced {commit[:12]} to {args.host}:{remote_wt}", file=sys.stderr)
         if not remote_cwd:
             remote_cwd = remote_wt
     elif not remote_cwd:
@@ -227,7 +227,7 @@ def cmd_run(cwd: Path, args) -> int:
         result = run_ssh(host, script, capture=False, timeout=args.timeout)
     except RemoteError as err:
         if "timed out" in str(err):
-            print(f"remote.py: {err}", file=sys.stderr)
+            print(f"ssh_remote.py: {err}", file=sys.stderr)
             return 124
         raise
     return result.returncode
@@ -311,7 +311,7 @@ def main() -> int:
     try:
         return globals()["cmd_" + args.command](Path.cwd(), args)
     except (RemoteError, lib.GitError, lib.ConfigError) as err:
-        print(f"remote.py: {err}", file=sys.stderr)
+        print(f"ssh_remote.py: {err}", file=sys.stderr)
         return 1
 
 

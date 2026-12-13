@@ -97,7 +97,7 @@ have their exit evidence and the full matrix (including `records.py check
 
 **Authority.** An item's agent works on one host in its own worktree, reaches
 peer machines (macOS, board rig, other architectures) over plain SSH via
-`scripts/remote.py`, commits complete on its branch, and reports it for a
+`scripts/ssh_remote.py`, commits complete on its branch, and reports it for a
 batch. The roadmap manager (`scripts/manager.py`) forms batches and names
 each batch's integrator. A change under `process.toml`'s `gate.alone` paths
 gates alone as a batch of one. `Promotion: maintainer` returns promotion to

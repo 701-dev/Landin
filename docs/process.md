@@ -4,7 +4,7 @@ The loop below is the one that runs now, and the
 [gate reference](#the-mechanical-gate) describes its jobs and reuse rules;
 `ROADMAP.md` owns the work left on this process. The gate is a safety net
 rather than a verdict: green says a tree passed there, and nothing accepts a
-revision. `D586` names a decision in [docs/decisions.md](decisions.md); `refine explain D586` prints its title. See [docs/harnesses.md](harnesses.md) and [roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for harnesses, SSH peers (`scripts/remote.py`) and manager state.
+revision. `D586` names a decision in [docs/decisions.md](decisions.md); `refine explain D586` prints its title. See [docs/harnesses.md](harnesses.md) and [roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for harnesses, SSH peers (`scripts/ssh_remote.py`) and manager state.
 
 Each `##` section has a byte budget that `python3 check.py` holds
 (`PROCESS_SECTION_BUDGETS`). This file says what is done now and why;

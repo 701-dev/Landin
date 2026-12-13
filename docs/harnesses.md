@@ -202,13 +202,13 @@ Running all agents on one host and reaching other machines (a Mac, a
 hardware rig, another architecture) over plain SSH avoids cross-host
 agent plugins and remote state synchronization. Declare each peer under
 `[hosts.<name>]` in the untracked `process.local.toml` (see
-`process.local.toml.example`), then use `scripts/remote.py`:
+`process.local.toml.example`), then use `scripts/ssh_remote.py`:
 
 ```sh
-python3 scripts/remote.py list
-python3 scripts/remote.py check mac
-python3 scripts/remote.py run mac --sync -- ./scripts/dev-test.sh
-python3 scripts/remote.py clean mac
+python3 scripts/ssh_remote.py list
+python3 scripts/ssh_remote.py check mac
+python3 scripts/ssh_remote.py run mac --sync -- ./scripts/dev-test.sh
+python3 scripts/ssh_remote.py clean mac
 ```
 
 `--sync` pushes the local commit to `refs/remote-run/<tag>` on the
