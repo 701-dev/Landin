@@ -361,12 +361,14 @@ def primer(source, release, site_url):
     out += ["## 6. What follows", "",
             "`tour.md` teaches the language, construct by numbered "
             "construct.",
-            "`spec.md` decides it: the grammar above, the rules the tour "
-            "leaves",
-            "unsaid, and a register of every decision with the alternative "
-            "it was",
-            "chosen over and the fixture that pins it. `examples.md` holds "
-            "complete",
+            "`spec.md` decides it: the grammar above and the rules, in ten "
+            "chapters",
+            "by subject, with `spec-targets.md` for what a rule leaves to "
+            "a target;",
+            "each decision, with the alternative it was chosen over and "
+            "the fixture",
+            "that pins it, is a file under `docs/decisions/`. "
+            "`examples.md` holds complete",
             "programs that print what they compute, which the gate runs. "
             "Where the tour and the",
             "specification could be read differently, the specification "
@@ -413,9 +415,12 @@ def index(pages, site_url, release, sizes, programs):
                          "each is safe to copy from." % programs),
         ]),
         ("Deciding what is legal", [
-            ("spec", "normative. The grammar of the enabled kernel, the "
-                     "rules the tour leaves unsaid, and every decision with "
-                     "its alternative and the fixture that pins it."),
+            ("spec", "normative. The grammar and the rules in ten chapters "
+                     "by subject, and every decision with its alternative "
+                     "and the fixture that pins it."),
+            ("spec-targets", "normative. What a rule of the specification "
+                             "leaves to the selected target, C ABI or "
+                             "toolchain."),
             ("documents", "which of the two documents holds which kind of "
                           "rule, and where a new one goes. Read it before "
                           "citing either."),
@@ -425,10 +430,10 @@ def index(pages, site_url, release, sizes, programs):
         ]),
         ("Optional", [
             ("", "- [Everything in one file](%s/llms-full.txt): the primer "
-                 "above, then the tour, the specification and the worked "
-                 "programs in full. %s, most of it the register of "
-                 "decisions, which says why a rule is what it is rather "
-                 "than what to write." % (site_url, sizes["full"])),
+                 "above, then the tour, the specification with its "
+                 "target companion and the worked programs in full. %s; "
+                 "the decisions, which say why a rule is what it is, are "
+                 "not in it." % (site_url, sizes["full"])),
             ("capabilities", "what the compiler, its library and its "
                              "tooling do today, target by target."),
             ("handoff", "the design in one page, and which decisions must "
@@ -483,7 +488,8 @@ def write(site, source, pages, site_url):
     full = brief + "\n" + "\n\n".join(
         "".join(["=" * 72, "\n", name, "\n", "=" * 72, "\n\n",
                  read(source, name).strip("\n")])
-        for name in ("tour.md", "spec.md", "examples.md")) + "\n"
+        for name in ("tour.md", "spec.md", "spec-targets.md",
+                     "examples.md")) + "\n"
     #  Stated so an agent can decide what it can afford, and measured
     #  rather than guessed, because a size written by hand is one that
     #  drifts the first time a document grows.

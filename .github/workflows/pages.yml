@@ -23,6 +23,7 @@ on:
     paths:
       - '.github/workflows/pages.yml'
       - 'spec.md'
+      - 'spec-targets.md'
       - 'tour.md'
       - 'prototype-1-driver.md'
       - 'prototype-2-parser.md'

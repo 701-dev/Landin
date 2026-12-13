@@ -63,6 +63,10 @@ DOCS = [
          nav="the specification",
          blurb="The normative reference, not for reading through: look up "
                "the exact rule a tour entry or a compiler message names."),
+    dict(key="spec-targets", src="spec-targets.md", out="spec-targets.html",
+         kind="document", nav="the specification's target contracts",
+         blurb="The specification's normative companion: what its rules "
+               "leave to the selected target, C ABI and toolchain."),
     #  The tour's opening three paragraphs are its lead, its first
     #  programs wrap on a phone, and its sidebar says where its path ends.
     dict(key="tour", src="tour.md", out="tour.html", kind="document",
@@ -2412,8 +2416,8 @@ def render_guide(text, links, targets, hl, captions=False, lead_paras=1,
 #  every document exactly once, so a new one is refused before this
 #  renderer runs.
 NAV_GROUPS = [
-    ("the language", ["tour", "spec", "examples", "from-c", "library",
-                      "documents"]),
+    ("the language", ["tour", "spec", "spec-targets", "examples",
+                      "from-c", "library", "documents"]),
     ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
                      "handoff"]),
     ("the compiler", ["compiler", "ir", "diagnostics", "format", "server",

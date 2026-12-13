@@ -107,9 +107,9 @@ def fixture_fields(path):
 #  The normative document, named once.  Every check that reads it goes
 #  through this, so a rename is one edit rather than nine -- and so that a
 #  check cannot quietly look for a file that is no longer there.
-#  The two normative documents.  SPEC holds the grammar of the enabled
-#  kernel and the rules the tour left unsaid; TOUR explains the language.
-#  A construct is defined in exactly one of them.
+#  The two normative documents.  SPEC holds the grammar and the rules, by
+#  subject; TOUR explains the language.  A construct is defined in exactly
+#  one of them, and SPEC's companion, spec-targets.md, defines none.
 SPEC_NAME = "spec.md"
 TOUR_NAME = "tour.md"
 
@@ -178,6 +178,7 @@ def derivation_maps():
 
 
 LIVE_DOCS = FILES + ["AGENTS.md", "README.md", "handoff.md", "examples.md",
+                     "spec-targets.md",
                      "docs/documents.md",
                      "docs/library.md",
                      "docs/from-c.md",
@@ -400,7 +401,6 @@ RETIRED = {
 }
 
 BLOCK_ENDS = {"if", "while", "for", "loop", "match", "unchecked", "variant"}
-GRAMMAR_BANNER = "THE GRAMMAR OF THE ENABLED KERNEL"
 ROADMAP_PHASE = re.compile(r"^## (R(\d+)) — \S.*$")
 #  A phase retired before it started: a heading, a paragraph saying why,
 #  and neither items nor a gate.
@@ -3485,6 +3485,71 @@ def check_status_places(full_run):
             out.append((readme, detail_line, "the paragraph after the status"
                         " line does not name %s among %s's architectures,"
                         " written `%s (...)`" % (spelled, word, word)))
+    return out
+
+
+SPEC_LINE_LIMIT = 2200
+SPEC_COMPANION = "spec-targets.md"
+SPEC_TRAILERS = ("Decisions:", "Diagnostics:")
+
+
+def check_specification_shape(full_run):
+    """`spec.md` stays a document a person can read (D6280).
+
+    It had grown to 2,700 lines in which a rule, the reason for it, the
+    decision that took it and each target's way of meeting it shared one
+    sentence.  Three properties keep the parts where a reader looks for
+    them, and each is cheap to lose one sentence at a time: the document
+    stays under SPEC_LINE_LIMIT lines; a decision or a diagnostic code is
+    named in a paragraph's `Decisions:` and `Diagnostics:` lines and not in
+    its prose, an example in code spans apart; and every paragraph the
+    companion says it continues is one `spec.md` defines.
+    """
+    if not full_run:
+        return []
+    spec = os.path.join(ROOT, SPEC_NAME)
+    companion = os.path.join(ROOT, SPEC_COMPANION)
+    out = absent([spec, companion])
+    if out:
+        return out
+    text = read_file(spec, encoding="utf-8")
+    lines = text.split("\n")
+    count = len(lines) - (1 if lines[-1] == "" else 0)
+    if count >= SPEC_LINE_LIMIT:
+        out.append((SPEC_NAME, count,
+                    "the specification has %d lines and stays under %d "
+                    "(D6280): move what a rule leaves to a target into %s, "
+                    "and a reason into its decision's file"
+                    % (count, SPEC_LINE_LIMIT, SPEC_COMPANION)))
+    fenced = trailer = False
+    for number, line in enumerate(lines, 1):
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if not line.strip():
+            trailer = False
+            continue
+        trailer = trailer or line.startswith(SPEC_TRAILERS)
+        if trailer:
+            continue
+        cited = re.search(r"\b(?:D[0-9]+|L[0-9]{4})\b",
+                          re.sub(r"`[^`]*`", "", line))
+        if cited:
+            out.append((SPEC_NAME, number,
+                        "%s is cited in the prose; name it in the "
+                        "paragraph's `Decisions:` or `Diagnostics:` line "
+                        "(D6280)" % cited.group(0)))
+    defined = set(re.findall(r"^### \[([0-9]{4})\] ", text, re.M))
+    for number, line in enumerate(
+            read_file(companion, encoding="utf-8").split("\n"), 1):
+        if line.startswith("This section continues"):
+            for one in re.findall(r"\[([0-9]{4})\]", line):
+                if one not in defined:
+                    out.append((SPEC_COMPANION, number,
+                                "this continues [%s], which %s does not "
+                                "define" % (one, SPEC_NAME)))
     return out
 
 
@@ -14045,6 +14110,7 @@ def main(argv):
         (check_project_status, (full_run,)),
         (check_roadmap_citations, (full_run,)),
         (check_register, (full_run,)),
+        (check_specification_shape, (full_run,)),
         (check_specification_version, (full_run,)),
         (check_status_places, (full_run,)),
         (check_finding_letters, (full_run,)),

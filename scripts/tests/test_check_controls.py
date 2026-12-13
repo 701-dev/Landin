@@ -4381,5 +4381,51 @@ class BuildModeShards(unittest.TestCase):
         self.assertIn("has no `build-modes` job", said[0])
 
 
+class SpecificationShape(unittest.TestCase):
+    """The specification stays short, with its citations in their lines and
+    its companion continuing paragraphs it defines (D6280)."""
+
+    SPEC = ("# S\n\n### [1740] One\n\nA rule [0110], as `refine explain "
+            "D148` prints.\n\nDecisions: D1, D2. Diagnostics:\nL0301.\n")
+    COMPANION = "# T\n\nThis section continues [1740]: more.\n"
+
+    def said(self, spec=None, companion=None):
+        from check_controls import tree
+        with tree(written={"spec.md": spec or self.SPEC,
+                           "spec-targets.md": companion or self.COMPANION}):
+            return [why for _, _, why
+                    in checker.check_specification_shape(True)]
+
+    def test_a_specification_in_its_shape_passes(self):
+        self.assertEqual(self.said(), [])
+
+    def test_a_specification_at_the_limit_is_refused(self):
+        said = self.said(self.SPEC + "x\n\n" * checker.SPEC_LINE_LIMIT)
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("stays under 2200", said[0])
+
+    def test_a_decision_cited_in_the_prose_is_named(self):
+        said = self.said(self.SPEC + "\nA rule D7 took.\n")
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("D7 is cited in the prose", said[0])
+
+    def test_a_code_cited_in_the_prose_is_named(self):
+        said = self.said(self.SPEC + "\nThat is L0301.\n")
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("L0301 is cited in the prose", said[0])
+
+    def test_a_continued_paragraph_has_to_be_defined(self):
+        said = self.said(
+            companion="# T\n\nThis section continues [1999].\n")
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("continues [1999]", said[0])
+
+    def test_a_missing_companion_is_reported(self):
+        from check_controls import tree
+        with tree(written={"spec.md": self.SPEC}):
+            said = checker.check_specification_shape(True)
+        self.assertTrue(said)
+
+
 if __name__ == "__main__":
     unittest.main()

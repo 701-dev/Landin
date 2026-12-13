@@ -706,6 +706,7 @@ contract an optimization has to keep.
 | [D1373](decisions/D1373.md) | The roadmap's own files leave an explanatory edit's key |
 | [D1648](decisions/D1648.md) | The derived guides no lane reads, and the site's renderer, leave an explanatory edit's key |
 | [D5980](decisions/D5980.md) | The decision register's prose leaves an explanatory edit's key |
+| [D6280](decisions/D6280.md) | The specification states rules; targets, reasons and citations stand beside them |
 | [D1375](decisions/D1375.md) | Generated code is measured against committed baselines, size exactly in both directions |
 | [D1376](decisions/D1376.md) | A firmware workload's size is the image refine links, on Xtensa against the chip's description |
 | [D1377](decisions/D1377.md) | `refine targets --json` gives each level's features |

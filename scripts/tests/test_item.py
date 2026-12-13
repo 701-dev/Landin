@@ -2917,6 +2917,24 @@ class FinishOutputs(Promote):
             self.assertIn(str(out_b.resolve()), out)
 
 
+class ReviewedAlways(unittest.TestCase):
+    """What `process.toml` always sends to review covers the
+    specification's companion: `review.always` is a list of literal path
+    prefixes, and `spec.md` is no prefix of `spec-targets.md`."""
+
+    def always(self):
+        import tomllib
+        root = Path(__file__).resolve().parents[2]
+        with open(root / "process.toml", "rb") as stream:
+            return tuple(tomllib.load(stream)["review"]["always"])
+
+    def test_a_change_to_the_companion_alone_is_reviewed(self):
+        self.assertTrue("spec-targets.md".startswith(self.always()))
+
+    def test_the_specification_alone_does_not_name_it(self):
+        self.assertFalse("spec-targets.md".startswith(("spec.md",)))
+
+
 class Review(Clone):
     """Cross-provider review brief, verdict recording, patch-id stability,
     and enforcement in batch add and promote."""
