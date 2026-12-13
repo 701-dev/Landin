@@ -314,7 +314,7 @@ Exit evidence: `spec.md` self-contained and under 2,200 lines; every
 `python3 check.py` clean; cross-provider review confirming zero dropped
 normative rules or semantic drift.
 
-Done: `spec.md` is ten chapters by subject in 2,186 lines, each opening with
+Done: `spec.md` is ten chapters by subject in 2,178 lines, each opening with
 its subject's rules in brief, restated from `tour.md`, with all 31 numbered
 paragraphs and the grammar's fences unchanged in heading and number. The
 target, C ABI and toolchain text of `[1975]`, `[1990]`, `[1995]`, `[1996]`,
@@ -324,8 +324,9 @@ citations became each paragraph's `Decisions:` and `Diagnostics:` lines, and
 21 reason-only sentences moved to their decisions' files (D6280 records the
 arrangement and holds the eleven with no decision of their own). `check.py`'s
 `check_specification_shape` holds the line limit, the citation lines and the
-companion's continued paragraphs. `tour.md` [1080] no longer calls a loop an
-expression. Verified by `python3 check.py`, `refine explain` over every
+companion's continued paragraphs. [1990] now states the memory operations and events
+D227 decided, and [1810] `core/iter`'s `iterable` (D2048); `tour.md` [1080],
+[0310] and [0540] were corrected to agree. Verified by `python3 check.py`, `refine explain` over every
 anchor, the `driver`, `targets` and `bindings` suites, the script tests the
 change selects, `actionlint.py` and `./highlight/test.sh --integration`,
 with three independent read-throughs of old against new before the
