@@ -640,7 +640,7 @@ run records and what the gate checks for each target.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R25.40 — RV32 C ABI (`ilp32`) (planned).**
+**Next roadmap item: R25.50 — Xtensa C ABI (windowed `call8`) (planned).**
 
 ## Questions, bugs and ideas
 
