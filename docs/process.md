@@ -4,8 +4,7 @@ The loop below is the one that runs now, and the
 [gate reference](#the-mechanical-gate) describes its jobs and reuse rules;
 `ROADMAP.md` owns the work left on this process. The gate is a safety net
 rather than a verdict: green says a tree passed there, and nothing accepts a
-revision. `D586` names a decision recorded in `spec.md`, and
-`refine explain D586` prints its title.
+revision. `D586` names a decision in [docs/decisions.md](decisions.md); `refine explain D586` prints its title. See [docs/harnesses.md](harnesses.md) and [roadmap-manager](../.agents/skills/roadmap-manager/SKILL.md) for harnesses, SSH peers (`scripts/remote.py`) and manager state.
 
 Each `##` section has a byte budget that `python3 check.py` holds
 (`PROCESS_SECTION_BUDGETS`). This file says what is done now and why;
@@ -1016,7 +1015,7 @@ python3 scripts/assemble_targets.py \
 
 # On a nix machine, a shell holding the pinned toolchain and python3.  It
 # reads environments/pins.sh and tags its objects `nix-${system}`, so it does not
-# collide with the other environments; see docs/environments.md.
+# collide with the other environments; see docs/harnesses.md.
 nix develop
 
 # Build the compiler through the flake.  .#refine builds this checkout from

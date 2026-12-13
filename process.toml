@@ -1,0 +1,89 @@
+# Landin process settings, converged from project-template.
+# Host-local model tiers, launch commands and SSH peers live in the untracked
+# `process.local.toml` (copy `process.local.toml.example`).
+
+[project]
+name = "Landin"
+main = "main"
+remote = "origin"
+
+[process]
+batches = true
+
+[gate]
+commands = ["python3 check.py", "./scripts/dev-test.sh"]
+alone = [
+  ".github/",
+  "process.toml",
+  "flake.nix",
+  "flake.lock",
+  "environments/pins.sh",
+  "environments/boards/",
+  "compiler/tests/board/",
+]
+
+[register]
+cap = 60
+age = 10
+families = [
+  "Scale and self-hosting",
+  "Companion tool and ecosystem",
+  "Broader standard library",
+  "Competitive optimization",
+  "Language evolution",
+  "Release readiness",
+  "Usability",
+]
+
+[ids]
+block = 10
+decision_prefix = "D"
+
+[budgets]
+agents = 24576
+process = 65536
+done = 1600
+
+[manager]
+events = 40
+ledger_lines = 150
+handoff_bytes = 6000
+launch = ""
+
+[models]
+max_effort = "high"
+
+[tiers]
+deep = ""
+standard = ""
+fast = ""
+small = ""
+second = ""
+
+[roles]
+manager  = { tier = "standard", effort = "medium" }
+item     = { tier = "standard", effort = "medium" }
+design   = { tier = "standard", effort = "high" }
+stream   = { tier = "standard", effort = "medium" }
+review   = { tier = "second",   effort = "medium" }
+verdict  = { tier = "second",   effort = "high" }
+prose    = { tier = "deep",     effort = "low" }
+reading  = { tier = "fast",     effort = "high" }
+lookup   = { tier = "small",    effort = "low" }
+sorting  = { tier = "small",    effort = "high" }
+
+[launch]
+item = ""
+review = ""
+
+[review]
+level = "marked"
+always = ["spec.md", "process.toml", "check.py", "scripts/", ".github/"]
+
+[check]
+exclude = []
+
+[template]
+source = "https://github.com/JanHaan/project-template.git"
+remote = "template"
+branch = "main"

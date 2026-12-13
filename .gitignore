@@ -14,6 +14,9 @@ highlight/nvim/parser/*.dylib
 highlight/nvim/parser/*.dll
 *.egg-info/
 
+#  Host-local process configuration (model tiers, launch commands, SSH hosts).
+process.local.toml
+
 #  QEMU user emulation writes a core file for every program that traps,
 #  and a cross lane runs the trap fixtures; none is ever a source.
 qemu_*.core
