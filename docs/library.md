@@ -1913,7 +1913,8 @@ Rust's `clap`, Go's `flag` and Swift's argument parser read one: short and
 long options, `--name=value` and `--name value`, clustered short flags,
 `--` ending the options, counted flags, values read as numbers or text or
 kept as the host string a path wants, required arguments and defaults,
-positional arguments with one trailing list, and commands that nest. It
+arguments that must appear together or apart, positional arguments with
+one trailing list, and commands that nest. It
 writes the usage line and the help, and says of a refused argument which
 it was and what was expected.
 
@@ -1921,6 +1922,7 @@ it was and what was expected.
 |---|---|
 | `args.flag`, `args.counted`, `args.option`, `args.positional` | Make a row of a table: a flag given at most once, one given any number of times, an option that takes a value, a positional argument. |
 | `args.required`, `args.optional`, `args.repeated`, `args.typed`, `args.with_default` | Change a row: whether it must be given, whether it may be given again, what its value reads as, its value when it is not given. |
+| `args.requires`, `args.conflicts` | Name the rows that must also be given or must be absent when this row is given. |
 | `args.as_host_string`, `args.as_text`, `args.as_unsigned`, `args.as_signed`, `args.as_float` | What a value reads as, for `typed`. |
 | `args.command_of`, `args.with_commands` | Make the program, or a command, from its name, a line about it and its table, and give it commands. |
 | `args.new`, `args.parse`, `args.parse_process`, `args.release` | Parse a list of words, or the process's arguments, into a record `new` makes, and give its storage back. |
@@ -1959,6 +1961,12 @@ refused as `option --lines expects an unsigned number, given "x"`.
   follows `--`; a `-` alone is positional.
 - A flag or an option that is not `repeated` or `counted` given twice is
   refused. `get` gives the last value, `get_at` each.
+- `args.requires(row, ["name"])` says that giving `row` also requires
+  `name`. To require two flags together, put a requirement on both rows.
+  `args.conflicts(row, ["name"])` refuses the pair whichever comes first.
+  Use long names without dashes or positional names from the same
+  command. Only arguments the user gives count. Both refusals name the
+  two arguments.
 - `-h` and `--help` ask for help, unless the table takes the letter or
   the name for itself. `parse` then fails with `args.help_asked`, which is
   no mistake: `reply` writes the help and gives 0, as Go's `flag.ErrHelp`

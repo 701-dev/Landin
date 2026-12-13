@@ -3574,9 +3574,9 @@ The program runs in two ways:
 - Given two paths, `./tree-copy FROM TO` copies the directory FROM to TO
   and says how many files, links and directories it copied. `FROM` and
   `TO` are optional positional arguments, which `core/args` reads as
-  [the line count](#counting-lines-in-a-named-file) reads its file's; a
-  table cannot say that two come together, so `main` refuses `FROM`
-  alone itself.
+  [the line count](#counting-lines-in-a-named-file) reads its file's.
+  The table declares that `FROM` requires `TO`, so the parser refuses
+  a single path.
 - With no arguments, so that it has something known to copy, the program
   builds a small tree where it runs, copies it twice, checks the copy,
   prints a listing of it and removes both. That code comes after the
@@ -4495,7 +4495,9 @@ public main: () -> (code: i32) =
     host := blocking.new()
     memory := heap.new()
     table: [2]args.argument = [
-        args.optional(args.positional("FROM", "the directory to copy")),
+        args.requires(
+            args.optional(args.positional("FROM", "the directory to copy")),
+            ["TO"]),
         args.optional(args.positional("TO", "where to copy it"))
     ]
     program := args.command_of("tree-copy", "Copy a directory tree.",
@@ -4506,17 +4508,6 @@ public main: () -> (code: i32) =
         code = args.reply(memory, host, parsed)
         return
     end
-    --  A table cannot say that two arguments come together, so one path
-    --  alone is refused here.
-    if args.count(parsed, "FROM") > args.count(parsed, "TO") then
-        mut refusal: [256]u8 = zeroed
-        mut line := text.over(refusal)
-        text.append(line, "tree-copy: missing argument TO\n") else none
-        args.usage(line, program) else none
-        io.write(host, io.err(host), text.used(line)) else none
-        code = 2
-        return
-    end if
     mut storage: [512]u8 = zeroed
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none

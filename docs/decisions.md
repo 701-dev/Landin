@@ -1797,5 +1797,6 @@ because writing the text layer is what forced them.
 | [D3096](decisions/D3096.md) | A value type is a reader and the phrase a refusal says it expects, so an image links only the readers its table names |
 | [D3097](decisions/D3097.md) | On Cortex-M0 the parser fits at the optimised profiles, and its probe runs on the M7's map |
 | [D3098](decisions/D3098.md) | The examples read their arguments through `core/args`, and the Benchmarks Game programs keep reading their one number by hand |
+| [D6300](decisions/D6300.md) | Argument rows declare requirements and conflicts by name within a command |
 | [D3275](decisions/D3275.md) | Each other language runs the game's own program, chosen by one rule |
 | [D3276](decisions/D3276.md) | The other languages' toolchains are flake.lock's nixpkgs, built by the script |

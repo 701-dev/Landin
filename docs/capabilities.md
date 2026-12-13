@@ -1101,9 +1101,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `--name=value` and `--name value`, clustered and counted flags, `--`
   ending the options, values read as unsigned, signed or float numbers or
   checked text, or kept as the host string a path wants, required
-  arguments and defaults, positional arguments with one trailing list,
-  and commands that nest. It writes the usage line and the help, and
-  refuses an argument naming it and what was expected (D3094-D3096). It
+  arguments and defaults, requirements and conflicts between explicitly
+  given arguments, positional arguments with one trailing list, and
+  commands that nest. It writes the usage line and the help, and refuses
+  an argument naming it and what was expected (D3094-D3096, D6300). It
   parses any list of byte slices and allocates only from the caller's
   allocator, so a test or a firmware console uses it too; on Cortex-M0 a
   small table parses in a 21.9 KB image at `size/auto`, but the refusal's

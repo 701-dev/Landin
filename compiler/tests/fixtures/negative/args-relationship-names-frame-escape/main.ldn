@@ -1,0 +1,5 @@
+import core/args
+
+bad: () -> (result: args.argument) =
+    result = args.requires(args.flag(0, "sync", "copy changes"), ["source"])
+end bad

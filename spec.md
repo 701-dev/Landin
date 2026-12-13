@@ -2702,6 +2702,26 @@ reads that binding (L0314, D772). Keeping it anywhere else another thread
 reads it after the thread has ended is the program's to avoid, as for any
 pointer a thread hands another (D505).
 
+## Standard library contracts
+
+### Command-line argument relationships
+
+A `core/args` row can name other rows of its own command using
+`args.requires` and `args.conflicts` (D6300). Each call sets the
+corresponding list on the returned row, which lends that list. Names
+are the long names of options and flags without dashes, or the names
+of positional arguments. A command table with an unknown name or a
+self-reference is refused with `invalid_table`.
+
+When a row is explicitly given, all rows it requires must also be
+explicitly given, and none of the rows it conflicts with may be given.
+Defaults do not participate. The order of the words does not affect
+the relationship. A requirement goes in one direction, and a single
+conflict declaration excludes the pair. Both `parse` and
+`parse_process` enforce these rules when finishing the command, and
+`explain` names both rows on `missing_requirement` or
+`conflicting_arguments`.
+
 ## THE DECISIONS THIS DOCUMENT TOOK
 
 A rule above is one of two things, and a reader cannot tell them apart by

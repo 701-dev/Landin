@@ -1,0 +1,7 @@
+class: negative
+summary: an argument row lends its relationship names and cannot outlive the array supplying them
+program: main.ldn
+root: ../../../../..
+codes: L0314
+constructs: 0430, 0520, 0570, 0770, 0780, 0790, 1420, 1920
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

@@ -78,6 +78,36 @@ remote add
 remote add a b
   unexpected argument: unexpected argument "b"
   usage: vc remote add [options] NAME
+(no words)
+  not refused
+--sync there
+  missing required companion: option --sync requires --source
+  usage: sync [options] [TO]
+--sync -s here
+  missing required companion: option --sync requires TO
+  usage: sync [options] [TO]
+--sync -s here there
+  not refused
+-d
+  not refused
+-d --sync -s here there
+  conflicting arguments: option --sync conflicts with --dry-run
+  usage: sync [options] [TO]
+--sync -s here there -d
+  conflicting arguments: option --sync conflicts with --dry-run
+  usage: sync [options] [TO]
+--sync -s here there --print=short
+  conflicting arguments: option --sync conflicts with --print
+  usage: sync [options] [TO]
+--print=short
+  missing required companion: option --print requires --dry-run
+  usage: sync [options] [TO]
+--sync --help
+  help asked: help asked
+  usage: sync [options] [TO]
+-s root sync --sync there
+  missing required companion: option --sync requires --source
+  usage: copy sync [options] [TO]
 a
   invalid argument table: invalid argument table: an option has no long name
   usage: unnamed [options]
@@ -102,6 +132,12 @@ a
 a
   invalid argument table: invalid argument table: two arguments are named FILE
   usage: shared [options] FILE
+a
+  invalid argument table: invalid argument table: --verbose refers to unknown argument "unknown"
+  usage: unknown-related [options]
+a
+  invalid argument table: invalid argument table: FILE refers to itself
+  usage: self-related [options] FILE
 a
   invalid argument table: invalid argument table: mixed has both positional arguments and commands
   usage: mixed [options] FILE COMMAND
