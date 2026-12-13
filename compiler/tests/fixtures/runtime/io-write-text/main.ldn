@@ -1,0 +1,25 @@
+import core/io
+import core/text
+
+--- café
+closed_for_lunch: atom
+
+public main: () -> (code: i32) =
+    code = 1
+    mut state: io.memory_space = zeroed
+    mut output: [8]u8 = zeroed
+    mut errors: [1]u8 = zeroed
+    host := io.memory_over(state, [], [], "", output, errors)
+    io.write_text(host, io.out(host), compiler.summary(closed_for_lunch))
+        else begin
+            return
+        end
+    return when not text.equal_bytes(io.written(host), "café")
+
+    io.write_text(host, io.err(host), compiler.summary(closed_for_lunch))
+        else (problem)
+        if problem == io.io_failed and text.equal_bytes(io.written_errors(host), "c") then
+            code = 42
+        end if
+    end
+end main

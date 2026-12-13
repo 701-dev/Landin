@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: writing a UTF-8 summary through a memory writer writes its original bytes with no added newline and passes through failure after partial output
+program: main.ldn
+root: ../../../../..
+status: 42
+constructs: 0570, 0610, 0940, 1560, 1660
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

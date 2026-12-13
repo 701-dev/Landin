@@ -148,7 +148,7 @@ end list_named
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "listing: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 

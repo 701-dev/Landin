@@ -120,9 +120,9 @@ end least_stack
 
 --- Make a group of threads over `host`, whose last-error cell keeps the errno
 --- of a start the system refused, and whose tasks fail with `failure_type`.
---- Nothing else names the set, so a call names every argument:
---- `group_over(failure_type: problem, host: host, backing: stacks, count:
---- 2)`. It cuts `backing` into `count` equal stacks and fails
+--- Name the set after the positional arguments.
+--- `group_over(host, stacks, 2, failure_type: problem)`.
+--- It cuts `backing` into `count` equal stacks and fails
 --- `mem.out_of_memory` when `count` is zero or the stacks would be smaller
 --- than `least_stack()`, before any thread starts. The group borrows the
 --- handle and the backing for as long as it is used [0790].

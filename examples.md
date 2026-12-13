@@ -604,6 +604,11 @@ of thirty fractions kept exact and in lowest terms after every step. An
 places come from integer arithmetic: the whole part of the sum times ten
 to the 40th, printed with a point before its last forty digits.
 
+`app.run` passes the blocking host and heap to `show`, then returns its
+exit status. `show` passes the heap through to the routines that need it.
+If the work fails, the runner reports the failed atom's summary on
+standard error with the prefix `exact: `.
+
 Fixture source: `compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn`.
 
 ```landin
@@ -614,14 +619,15 @@ import core/big
 import core/io
 import core/mem
 import core/text
+import hosted/app
 import hosted/blocking
 import hosted/heap
 
 --- Append `value` with a decimal point before its last `places` digits;
 --- `value` is at least 10^places, so a digit stands before the point.
-append_scaled: (inout line: text.builder, value: big.integer, places: usize)
+append_scaled: (inout line: text.builder, memory: heap.heap,
+                value: big.integer, places: usize)
                -> none ! mem.out_of_memory =
-    memory := heap.new()
     mut digits := text.growing(any(addr memory))
     defer text.release(digits)
     try big.append_decimal(digits, memory, value)
@@ -632,8 +638,8 @@ append_scaled: (inout line: text.builder, value: big.integer, places: usize)
     try text.append(line, written[point..<lenof written])
 end append_scaled
 
-lines: (inout line: text.builder) -> none ! mem.out_of_memory =
-    memory := heap.new()
+lines: (inout line: text.builder, memory: heap.heap)
+       -> none ! mem.out_of_memory =
     mut value := big.new()
     defer big.release(value, memory)
     mut factor := big.new()
@@ -675,23 +681,20 @@ lines: (inout line: text.builder) -> none ! mem.out_of_memory =
     try big.rational_multiply(term, memory, term, sum)
     try big.rational_floor(value, memory, term)
     try text.append(line, "\n       = ")
-    try append_scaled(line, value, 40)
+    try append_scaled(line, memory, value, 40)
     try text.append(line, "...\n")
 end lines
 
-public main: () -> (code: i32) =
-    host := blocking.new()
-    memory := heap.new()
-    code = 1
+show: (host: blocking.host, memory: heap.heap)
+      -> none ! mem.out_of_memory | io.io_failed =
     mut line := text.growing(any(addr memory))
     defer text.release(line)
-    lines(line) else (problem)
-        words: []u8 = []u8(compiler.summary(problem))
-        io.write_format(host, io.err(host), "exact: {}\n", [any(addr words)]) else none
-        return
-    end
-    io.write(host, io.out(host), text.used(line)) else none
-    code = 0
+    try lines(line, memory)
+    try io.write(host, io.out(host), text.used(line))
+end show
+
+public main: () -> (code: i32) =
+    code = app.run(show, "exact")
 end main
 ```
 
@@ -1645,7 +1648,7 @@ public main: () -> (code: i32) =
     end
     code = 1
     report(host, parsed) else (problem)
-        words: []u8 = []u8(compiler.summary(problem))
+        words: utf8 = compiler.summary(problem)
         io.write_format(host, io.err(host), "dice: {}\n",
                         [any(addr words)]) else none
         return
@@ -2141,7 +2144,7 @@ end count
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "wc: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -2333,7 +2336,7 @@ end numbered
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "numbers: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -2379,9 +2382,8 @@ each found and the total. Read `count_all`, which starts the threads and
 waits for them, and then `count`, which each thread runs.
 
 - `thread.group_over` makes a group of up to four threads over a backing
-  the program lends, and each thread's stack is cut from it. Its first
-  argument, `failure_type`, is the set the threads' work fails with, here
-  the program's `failures`, and the call names every argument. The host
+  the program lends, and each thread's stack is cut from it. Its last
+  argument, `failure_type: failures`, names the set the threads can fail with. The host
   is a capability, here `system.new()` [1660].
 - `thread.admit(group, count, work)` starts a thread running `count`. The
   threads are started only as a group that the caller joins, as fibres
@@ -2463,8 +2465,7 @@ mut backing: [workers * 192 * 1024]u8 = zeroed
 --- deferred, so the threads are waited for on every way out, a failed
 --- admission among them.
 count_all: (host: system.host) -> none ! failures =
-    mut group := try thread.group_over(failure_type: failures, host: host,
-                                       backing: backing, count: workers)
+    mut group := try thread.group_over(host, backing, workers, failure_type: failures)
     defer thread.join(group) else none
     for index in usize(0)..<workers do
         work: task = (index: index)
@@ -2637,7 +2638,7 @@ public main: () -> (code: i32) =
     end
     report(host, adder(added), applier(applied), subtracts) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+        io.write_text(host, io.err(host), compiler.summary(problem)) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
@@ -2822,7 +2823,7 @@ end search_path
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "run-shell: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3056,7 +3057,7 @@ end exchange
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "echo: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3176,7 +3177,7 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 0
     exchange(host, io.out(host)) else (problem)
-        io.write(host, io.err(host), []u8(compiler.summary(problem)))
+        io.write_text(host, io.err(host), compiler.summary(problem))
             else none
         io.write(host, io.err(host), "\n") else none
         code = 1
@@ -3382,7 +3383,7 @@ end list_named
 complain: (failure_type: type, host: blocking.host, problem: failure_type)
           -> none =
     io.write(host, io.err(host), "listing: ") else none
-    io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+    io.write_text(host, io.err(host), compiler.summary(problem)) else none
     io.write(host, io.err(host), "\n") else none
 end complain
 
@@ -3574,9 +3575,9 @@ The program runs in two ways:
 - Given two paths, `./tree-copy FROM TO` copies the directory FROM to TO
   and says how many files, links and directories it copied. `FROM` and
   `TO` are optional positional arguments, which `core/args` reads as
-  [the line count](#counting-lines-in-a-named-file) reads its file's; a
-  table cannot say that two come together, so `main` refuses `FROM`
-  alone itself.
+  [the line count](#counting-lines-in-a-named-file) reads its file's.
+  The table declares that `FROM` requires `TO`, so the parser refuses
+  a single path.
 - With no arguments, so that it has something known to copy, the program
   builds a small tree where it runs, copies it twice, checks the copy,
   prints a listing of it and removes both. That code comes after the
@@ -4495,7 +4496,9 @@ public main: () -> (code: i32) =
     host := blocking.new()
     memory := heap.new()
     table: [2]args.argument = [
-        args.optional(args.positional("FROM", "the directory to copy")),
+        args.requires(
+            args.optional(args.positional("FROM", "the directory to copy")),
+            ["TO"]),
         args.optional(args.positional("TO", "where to copy it"))
     ]
     program := args.command_of("tree-copy", "Copy a directory tree.",
@@ -4506,17 +4509,6 @@ public main: () -> (code: i32) =
         code = args.reply(memory, host, parsed)
         return
     end
-    --  A table cannot say that two arguments come together, so one path
-    --  alone is refused here.
-    if args.count(parsed, "FROM") > args.count(parsed, "TO") then
-        mut refusal: [256]u8 = zeroed
-        mut line := text.over(refusal)
-        text.append(line, "tree-copy: missing argument TO\n") else none
-        args.usage(line, program) else none
-        io.write(host, io.err(host), text.used(line)) else none
-        code = 2
-        return
-    end if
     mut storage: [512]u8 = zeroed
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none

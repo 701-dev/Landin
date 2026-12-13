@@ -15352,11 +15352,11 @@ package body Landin.Tests.Checking_Suite is
         ("error",
          "bad: atom halt: () -> noreturn ! bad = loop do end loop end "
          & "halt",
-         Accepted => False);
+         Accepted => True);
       Check_Source
         ("inferred-error",
          "halt: () -> noreturn ! ... = loop do end loop end halt",
-         Accepted => False);
+         Accepted => True);
       Check_Source
         ("none-to-noret",
          "stop: type = () -> noreturn f: () -> none = end f bad: stop "
@@ -15398,12 +15398,12 @@ package body Landin.Tests.Checking_Suite is
         ("concept-error",
          "bad: atom c: type = concept (t: type) stop: (self: ptr t) -> "
          & "noreturn ! bad end c",
-         Accepted => False);
+         Accepted => True);
       Check_Source
         ("uninstantiated-error",
          "bad: atom halt: (t: type, x: t) -> noreturn ! bad = _ = x "
          & "loop do end loop end halt",
-         Accepted => False);
+         Accepted => True);
       Check_Source
         ("none is not divergence",
          "g: () -> none = end g f: () -> noreturn = g() end f",

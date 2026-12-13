@@ -1181,13 +1181,13 @@ package body Landin.Diagnostics.Explanations is
                & "s a statement takes no value from its branches, so a bra"
                & "nch that ends with one would drop it; in an `if` arm tha"
                & "t value is often a call's `else value` the `if` took as "
-               & "its own [1820]. A `noreturn` call never returns at all ["
-               & "0890], so it is no value either: it ends the path where "
-               & "it stands, and the note says so rather than calling it a"
-               & " call that returns none. Destructuring binds the names o"
-               & "f a multiple result, each at most once [0990]. Discard t"
-               & "he result explicitly, use a call that returns one, or bi"
-               & "nd the result names the signature declares.",
+               & "its own [1820]. An infallible `noreturn` call never retu"
+               & "rns [0890], so it is no value either: it ends the path w"
+               & "here it stands, and the note says so rather than calling"
+               & " it a call that returns none. Destructuring binds the na"
+               & "mes of a multiple result, each at most once [0990]. Disc"
+               & "ard the result explicitly, use a call that returns one, "
+               & "or bind the result names the signature declares.",
             when Catalogue.Control_Value =>
                "A loop is a statement and gives no value, and a `break` "
                & "carries none (D1651); every value-producing fallthrough "
@@ -1376,10 +1376,10 @@ package body Landin.Diagnostics.Explanations is
                & " = any(addr x)` or `name: [N]any C = [...]`, or adjust t"
                & "he concept's entries.",
             when Catalogue.Noreturn_Contract =>
-               "A noreturn routine breaks its contract [0890]. A noretur"
-               & "n signature is ordinary and infallible, and every reacha"
-               & "ble path of its body diverges. Remove the error set, or "
-               & "end every path in a call that does not return.",
+               "A noreturn routine breaks its contract [0890]. Every rea"
+               & "chable path must diverge or propagate a declared failure"
+               & ". If the routine can return successfully without a value"
+               & ", write `-> none`.",
             when Catalogue.Memory_Contract =>
                "A memory intrinsic is used outside its explicit contract"
                & " [1620] (D227), or a stack builtin outside its own (D450"

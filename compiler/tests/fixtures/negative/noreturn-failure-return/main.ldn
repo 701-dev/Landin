@@ -1,0 +1,6 @@
+refused: atom
+
+wrong: (ok: bool) -> noreturn ! refused =
+    return when ok
+    fail refused
+end wrong

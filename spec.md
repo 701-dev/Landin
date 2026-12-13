@@ -774,7 +774,10 @@ context. Each width has one canonical quiet NaN pattern; unary minus changes onl
 its sign bit, as it does for infinity. With no surrounding context, the first
 written answer of a control expression supplies its scalar type, fixed-array
 element and extent, or nominal aggregate body; every other answer must have that
-same complete shape. An edge that returns without an answer is not a second answer
+same complete shape. An untyped numeric first answer of an `if` takes its width
+from a typed answer of the same class in a later arm, so
+`if c then 0 else j end if` is a `usize` when `j` is; with only untyped answers
+the literal default holds. An edge that returns without an answer is not a second answer
 and does not participate in inference. A context reaches inward through [1820]'s
 arithmetic, bitwise, shift and unary levels and stops at a comparison and at the
 logical words. What those give back is a bool [1890] and a bool says nothing about
@@ -796,7 +799,7 @@ literal-range rule does not suppress [1975]'s separate refusal of a known null
 pointer construction, whose closed expression is folded before testing its
 target-width value.
 
-Decisions: D161, D162, D164, D167, D181, D219, D243, D419. Diagnostics: L0300.
+Decisions: D161, D162, D164, D167, D181, D219, D243, D419, D6303. Diagnostics: L0300.
 
 ## 5. EXPRESSIONS AND OPERATORS
 
@@ -1041,7 +1044,8 @@ once control has reached its statement, and registering it evaluates nothing
 [1200]. A block's entries run in reverse order of writing, `defer` and `undo` in
 one order, inner blocks first; each evaluates its callee and then its arguments
 when it runs. The block's value or failure atom is settled before they run. A trap
-runs no cleanup, and a call of a `noreturn` function unwinds none.
+runs no cleanup, and a `noreturn` call that diverges unwinds none; one that fails
+runs the failure cleanups as any failing call does.
 
 ### [1810] Statements do one thing each, and only exits carry 'when'
 
@@ -1302,10 +1306,13 @@ Decisions: D241, D244.
 A function is declared by name and is a value of its function type, a code
 address; it captures nothing [1000] [1010]. Its results are named and assigned
 like any other place [0870] [0930]. `-> none` returns normally with no value and
-`-> noreturn` never returns: a `noreturn` body diverges on every reachable path
-and declares no errors, and neither form stands in for the other in a function
-type [0890]. Two or more results are one anonymous struct, taken apart by name and
-never by position [0920] [0990].
+`-> noreturn` never returns successfully: a `noreturn` body has no reachable
+successful return or fallthrough, its only exits divergence and any declared
+error [0940], and neither form stands in for the other in a function type [0890].
+In a block that owes a value, `try` of a failing `noreturn` call ends the path
+without a value [1030], and failure runs the ordinary failure cleanups [1100]. Two
+or more results are one anonymous struct, taken apart by name and never by
+position [0920] [0990].
 
 A convention says what the function may do with the argument itself, never with
 what it refers to [0900]. With none written the parameter is read-only; `in` is
@@ -1424,7 +1431,7 @@ destructured_field ::= identifier (":" (identifier | "_"))? | "_"
 
 ```
 
-Decisions: D138, D140, D431, D445, D455, D1369, D1654, D1655.
+Decisions: D138, D140, D431, D445, D455, D1369, D1654, D1655, D6304.
 
 ### [1920] What a call means
 
@@ -1442,8 +1449,11 @@ call names every non-`caller` runtime parameter exactly once. A `caller` positio
 is instead filled by the compiler with the three source coordinates of the call
 [1040], unless a named argument forwards another `caller` parameter into that
 position. A positional prefix skips caller positions and fills the other runtime
-parameters in order; a named suffix may write the remaining parameters in any
-order, but may not repeat one or name one the callable signature does not have.
+parameters in order, before every label, a static label included, so
+`fibre.group_over(runs, stacks, 2, failure_type: failures)` names its static
+tuple after its runtime arguments; a named suffix may write the
+remaining parameters in any order, but may not repeat one or name one the
+callable signature does not have.
 Matching uses the labels of the static callable signature for a stored or selected
 function value. Those labels are retained call-shape facts but remain excluded
 from [1000]'s structural function-type identity. Each runtime argument is
@@ -1520,7 +1530,7 @@ positive one, and every other value is impossible. The transferred integer width
 remain refused [1830].
 
 Decisions: D138, D168, D169, D170, D171, D172, D173, D174, D176, D192, D221, D372,
-D419, D1364.
+D419, D1364, D6305.
 
 ### [1980] Declared errors are an orthogonal payload-free atom outcome
 

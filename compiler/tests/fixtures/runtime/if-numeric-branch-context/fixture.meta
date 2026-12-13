@@ -1,0 +1,7 @@
+class: runtime
+profiles: standard
+summary: either arm supplies usize to zero and a final f64 gives the earlier literals their width
+program: main.ldn
+status: 42
+constructs: 0050, 0190, 0210, 1050, 1080, 1880
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64

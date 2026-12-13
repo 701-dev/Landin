@@ -1033,8 +1033,7 @@ package Landin.Diagnostics.Catalogue is
          Source => True, Bytes => True,
          Least => 1, Most => 1, Notes => 1, Route => False,
          Fixes => No_Fix, Shown_By => Negative_Fixture,
-         Rule => +("[0890]: a noreturn routine is infallible and never"
-                   & " returns")),
+         Rule => +("[0890]: a noreturn routine cannot return successfully")),
       Memory_Contract =>
         (Code => "L0344", Level => Error, State => Live,
          Source => True, Bytes => True,

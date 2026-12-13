@@ -360,12 +360,23 @@ the streams but reads and writes none, so it is no world (D476).
 `world(provider)` concept as the authority for opening files and touching streams
 [1660] [1680]. The required `world.write_some` reports counted progress for one
 attempt, with no transfer on failure and no host call for an empty slice.
+`io.write_text` takes an `io.writer` provider, a file and a `utf8` value and
+delegates to `io.write` with the text's byte view, reporting the same
+`io.io_failed`, which may follow partial output (D6302).
 `world.same_file` follows path aliases and compares file identity before any
 destructive output open; a missing output returns false, while failed input lookup
 or other output lookup failures refuse. It assumes stable names, rather than
 providing race-safe output opening. D153 states these ordinary library contracts
 and their provider obligations, and D276 the boundary that replaced its
 compiler-emitted bridge.
+
+`hosted/app`'s `app.run(work, subject)` (D6301) takes a function of type
+`(blocking.host, heap.heap) -> none ! Failure`, deducing the nonempty atom set
+`Failure` from `work`, and calls it once with handles from `blocking.new()` and
+`heap.new()`. Success returns 0. Failure attempts to write `subject: summary` and
+a newline to standard error, the summary being `compiler.summary` of the failed
+atom, and returns 1 even if that write fails. It is an ordinary library call from
+[1970]'s infallible entry.
 
 ## TRAPS AND THE ERROR OUTCOME IN THE COMPILER
 

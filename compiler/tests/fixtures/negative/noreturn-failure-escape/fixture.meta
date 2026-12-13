@@ -1,0 +1,8 @@
+class: negative
+summary: a failing `noreturn` call's recovery, what follows it, and the cleanups its `try` runs are checked for escaping frame references
+expect: expected.txt
+args: --root=../.. ../tests/fixtures/negative/noreturn-failure-escape
+constructs: 0770, 0780, 0890, 1030, 1100
+codes: L0314, L0314, L0314
+status: 1
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64

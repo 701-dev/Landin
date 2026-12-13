@@ -859,7 +859,9 @@ public main: () -> (code: i32) =
     host := blocking.new()
     memory := heap.new()
     table: [2]args.argument = [
-        args.optional(args.positional("FROM", "the directory to copy")),
+        args.requires(
+            args.optional(args.positional("FROM", "the directory to copy")),
+            ["TO"]),
         args.optional(args.positional("TO", "where to copy it"))
     ]
     program := args.command_of("tree-copy", "Copy a directory tree.",
@@ -870,17 +872,6 @@ public main: () -> (code: i32) =
         code = args.reply(memory, host, parsed)
         return
     end
-    --  A table cannot say that two arguments come together, so one path
-    --  alone is refused here.
-    if args.count(parsed, "FROM") > args.count(parsed, "TO") then
-        mut refusal: [256]u8 = zeroed
-        mut line := text.over(refusal)
-        text.append(line, "tree-copy: missing argument TO\n") else none
-        args.usage(line, program) else none
-        io.write(host, io.err(host), text.used(line)) else none
-        code = 2
-        return
-    end if
     mut storage: [512]u8 = zeroed
     mut out := io.buffered_over(host, io.out(host), storage)
     defer io.flush(out) else none

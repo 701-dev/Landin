@@ -67,6 +67,7 @@ several of the tasks together.
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
+| Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
 | Print a float with two decimals | `io.format(out, "{:.2}\n", [any(addr value)])`, or `text.append_f64_fixed(line, value, 2)`: the exact value rounded once, as C's `printf("%.2f")` writes it | [core/text](../core/text) |
@@ -137,13 +138,13 @@ public main: () -> (code: i32) =
     numbered(out, host, path) else (problem)
         io.write(host, io.err(host), text.os_string_bytes(path)) else none
         io.write(host, io.err(host), ": ") else none
-        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+        io.write_text(host, io.err(host), compiler.summary(problem)) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
     io.flush(out) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+        io.write_text(host, io.err(host), compiler.summary(problem)) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
@@ -203,6 +204,10 @@ failure atom of the library begins its doc comment with its phrase, and
 an errno's phrase is C's `strerror` wording. A phrase is lower case but
 for a name's own capitals, has no final stop, and reads after a subject
 and a colon: `settings: not found`.
+
+`io.write_text` writes that `utf8` value directly to a stream. Use
+`io.write` for a byte slice and `io.write_format` to combine the summary
+with other values in a line.
 
 `compiler.summary` takes any set of atoms: the library's, a program's
 own, another package's, or a mix, with no `match`. A program gives its
@@ -1913,7 +1918,8 @@ Rust's `clap`, Go's `flag` and Swift's argument parser read one: short and
 long options, `--name=value` and `--name value`, clustered short flags,
 `--` ending the options, counted flags, values read as numbers or text or
 kept as the host string a path wants, required arguments and defaults,
-positional arguments with one trailing list, and commands that nest. It
+arguments that must appear together or apart, positional arguments with
+one trailing list, and commands that nest. It
 writes the usage line and the help, and says of a refused argument which
 it was and what was expected.
 
@@ -1921,6 +1927,7 @@ it was and what was expected.
 |---|---|
 | `args.flag`, `args.counted`, `args.option`, `args.positional` | Make a row of a table: a flag given at most once, one given any number of times, an option that takes a value, a positional argument. |
 | `args.required`, `args.optional`, `args.repeated`, `args.typed`, `args.with_default` | Change a row: whether it must be given, whether it may be given again, what its value reads as, its value when it is not given. |
+| `args.requires`, `args.conflicts` | Name the rows that must also be given or must be absent when this row is given. |
 | `args.as_host_string`, `args.as_text`, `args.as_unsigned`, `args.as_signed`, `args.as_float` | What a value reads as, for `typed`. |
 | `args.command_of`, `args.with_commands` | Make the program, or a command, from its name, a line about it and its table, and give it commands. |
 | `args.new`, `args.parse`, `args.parse_process`, `args.release` | Parse a list of words, or the process's arguments, into a record `new` makes, and give its storage back. |
@@ -1959,6 +1966,12 @@ refused as `option --lines expects an unsigned number, given "x"`.
   follows `--`; a `-` alone is positional.
 - A flag or an option that is not `repeated` or `counted` given twice is
   refused. `get` gives the last value, `get_at` each.
+- `args.requires(row, ["name"])` says that giving `row` also requires
+  `name`. To require two flags together, put a requirement on both rows.
+  `args.conflicts(row, ["name"])` refuses the pair whichever comes first.
+  Use long names without dashes or positional names from the same
+  command. Only arguments the user gives count. Both refusals name the
+  two arguments.
 - `-h` and `--help` ask for help, unless the table takes the letter or
   the name for itself. `parse` then fails with `args.help_asked`, which is
   no mistake: `reply` writes the help and gives 0, as Go's `flag.ErrHelp`
@@ -2028,6 +2041,7 @@ The table below shows typical use, as in the tour's first program:
 | Print many lines | `mut out := io.buffered_over(host, io.out(host), storage)` makes a buffered writer over your buffer, an array such as `mut storage: [4096]u8 = zeroed`. `defer io.flush(out) else none` writes what waits on the way out. `try io.format(out, "{} of {}\n", [any(addr done), any(addr total)])` fills each `{}` with a value. |
 | Print bytes as they are | `try io.put(out, "done\n")`, through the same writer. |
 | Write straight to a stream | `io.write(host, io.err(host), bytes)` writes all the bytes, or fails with `io_failed`. |
+| Write UTF-8 text to a stream | `io.write_text(host, io.err(host), compiler.summary(problem))` writes the text's bytes with no copy or added newline, or fails with `io_failed` as `write` does. |
 | Get an argument | `path := try io.argument(host, 0)` lends the first argument after the program's name as an OS string, or fails with `mem.not_found`. `io.arguments_length(host)` counts the arguments. |
 | Read a file line by line | `file := try io.open_read(host, path)` opens it. `mut lines := io.lines_over(host, file, buffer)` makes a line reader over your buffer. `item := try io.read_line(lines)` gives each line in `item.bytes` until `item.at_end`. `try io.close(host, file)` closes the file. |
 | Read a whole file or standard input | `try io.read_all(host, io.input(host), whole)` appends everything left to read to the builder `whole`; `text.used(whole)` lends it. A growing builder grows as the input arrives; one over your buffer reports `mem.out_of_memory` when the input does not fit, holding what did. |
@@ -5117,7 +5131,7 @@ Fibres: tasks a function starts as a group and waits for before it goes on.
 | Call | What it does |
 |---|---|
 | `fibre.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
-| `fibre.group_over(failure_type: ..., runs: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
+| `fibre.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, run by any `fibre.scheduler`, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `fibre.turns_over` | The same over a `fibre.turns`, for tasks that must take turns. |
 | `fibre.admit` | Wait for a free stack, copy a state onto it and start a task that calls a function with the copy. |
 | `fibre.join` | Wait until every task has ended, and fail with the first failure any had, an atom of the group's `failure_type`. |
@@ -5127,10 +5141,9 @@ A task is an ordinary function, `(inout state: T) -> none !
 failure_type`. A group is generic over that set, the one its tasks fail
 with (D4279):
 
-- `failure_type` is the first argument of `group_over` and `turns_over`.
-  Nothing else at the call names it, so a call names every argument:
-  `fibre.group_over(failure_type: failures, runs: runs, backing: stacks,
-  count: 2)`.
+- `failure_type` is the first formal of `group_over` and `turns_over`.
+  Name it after the positional arguments, as in
+  `fibre.group_over(runs, stacks, 2, failure_type: failures)`.
 - `admit` and `join` deduce it from the group. A task's function fails
   with exactly that set, and `join` fails with it.
 - The set may hold the program's own atoms. Nothing is mapped onto the
@@ -5278,6 +5291,22 @@ does not. A program over `fibre.whole` or the blocking host does not
 import it, and runs on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/fibre-turns-interleave/main.ldn)
+
+## hosted/app
+
+Use `code = app.run(work, "program-name")` in a hosted `main` when the work
+needs the blocking host and the process heap. Declare `work` with a
+`blocking.host` parameter, a `heap.heap` parameter and `-> none !` followed
+by its failure set. `app.run` deduces the set, calls `work` once and returns
+the exit status. Success gives 0. A failure gives 1 and the runner attempts to
+write a line such as `program-name: not found` on standard error. Cleanup
+belongs to the callback, which can use `defer` as usual.
+
+[Exact numbers](../examples.md#exact-numbers) uses the runner. Choose an
+explicit entry if the program needs different providers, custom exit
+statuses or a different way to report failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/example-exact-numbers/main.ldn)
 
 ## hosted/heap
 
@@ -5837,7 +5866,7 @@ Windows, over `platform/windows`.
 | Call | What it does |
 |---|---|
 | `thread.group(failure_type)` | The group's type, for tasks that fail with `failure_type`. |
-| `thread.group_over(failure_type: ..., host: ..., backing: ..., count: ...)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. Its tasks fail with `failure_type`. |
+| `thread.group_over(..., ..., ..., failure_type: ...)` | Cut a backing the caller lends into `count` equal stacks, over a `hosted/system` handle, and return the group `from` both. Its tasks fail with `failure_type`. |
 | `thread.admit` | Wait for a free stack, copy a state onto it and start a thread that calls a function with the copy. |
 | `thread.join` | Wait until every thread has ended, and fail with the first failure any task had. |
 | `thread.least_stack()` | The least bytes one stack takes on this system. |
@@ -5846,10 +5875,9 @@ The module is `core/fibre`'s group over threads:
 
 - A task is an ordinary function,
   `(inout state: T) -> none ! failure_type`, where `failure_type` is the
-  set the group was made for. It is `group_over`'s first argument, and
-  since nothing else at the call names it, a call names every argument:
-  `thread.group_over(failure_type: problem, host: host, backing: stacks,
-  count: 2)`. `admit` and `join` deduce it from the group, and `join`
+  set the group was made for. It is `group_over`'s first formal, and
+  the call can name it after all the positional arguments, as in
+  `thread.group_over(host, stacks, 2, failure_type: problem)`. `admit` and `join` deduce it from the group, and `join`
   fails with it. The set may hold the program's own atoms.
 - Its state is copied onto its own stack and kept `escaping into` the
   group.

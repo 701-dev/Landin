@@ -361,6 +361,7 @@ values, named returns, and the declared-error channel beside them.
 | [D192](decisions/D192.md) | Caller coordinates are three u32 fields; filenames are optional metadata |
 | [D1292](decisions/D1292.md) | `refine site` resolves a site, or a caller's coordinates, against its build |
 | [D231](decisions/D231.md) | Nonreturning calls and signature identity |
+| [D6304](decisions/D6304.md) | A failure-only helper can end a value-producing recovery |
 | [D263](decisions/D263.md) | A mistake is reported where it was made, not where it shows |
 | [D309](decisions/D309.md) | An array is lent whole to a slice parameter |
 | [D310](decisions/D310.md) | A call that returns nothing takes no value in its `else` |
@@ -385,6 +386,7 @@ checker will not believe about a condition.
 | --- | --- |
 | [D7](decisions/D7.md) | Written Boolean literals fix branch reachability |
 | [D124](decisions/D124.md) | Control values distinguish fallthrough from return-compatible edges |
+| [D6303](decisions/D6303.md) | A numeric answer of an `if` takes its width from either arm |
 | [D125](decisions/D125.md) | A control join writes storage owned by its consumer |
 | [D129](decisions/D129.md) | A cleanup is selected by the edge that leaves its lexical block |
 | [D133](decisions/D133.md) | Undo is selected only while declared failure leaves its block |
@@ -427,6 +429,7 @@ call deduces, and the erased pair behind `any`.
 | [D1889](decisions/D1889.md) | A type argument written as an expression is a fixed actual |
 | [D137](decisions/D137.md) | A parameterized struct application is one canonical nominal instance |
 | [D138](decisions/D138.md) | Direct generic calls deduce one checker-owned routine instance |
+| [D6305](decisions/D6305.md) | Name a group's failure set after its positional arguments |
 | [D4278](decisions/D4278.md) | A routine's error set may be one of its type formals |
 | [D1100](decisions/D1100.md) | A type parameter applied to a value converts to the instance's type |
 | [D1101](decisions/D1101.md) | A generic signature's array bound is D136's, validated at the signature |
@@ -1798,5 +1801,8 @@ because writing the text layer is what forced them.
 | [D3096](decisions/D3096.md) | A value type is a reader and the phrase a refusal says it expects, so an image links only the readers its table names |
 | [D3097](decisions/D3097.md) | On Cortex-M0 the parser fits at the optimised profiles, and its probe runs on the M7's map |
 | [D3098](decisions/D3098.md) | The examples read their arguments through `core/args`, and the Benchmarks Game programs keep reading their one number by hand |
+| [D6300](decisions/D6300.md) | Argument rows declare requirements and conflicts by name within a command |
+| [D6301](decisions/D6301.md) | A hosted runner passes explicit handles to fallible work |
+| [D6302](decisions/D6302.md) | `io.write_text` writes a UTF-8 value's byte view |
 | [D3275](decisions/D3275.md) | Each other language runs the game's own program, chosen by one rule |
 | [D3276](decisions/D3276.md) | The other languages' toolchains are flake.lock's nixpkgs, built by the script |

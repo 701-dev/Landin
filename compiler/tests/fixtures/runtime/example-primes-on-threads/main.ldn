@@ -58,8 +58,7 @@ mut backing: [workers * 192 * 1024]u8 = zeroed
 --- deferred, so the threads are waited for on every way out, a failed
 --- admission among them.
 count_all: (host: system.host) -> none ! failures =
-    mut group := try thread.group_over(failure_type: failures, host: host,
-                                       backing: backing, count: workers)
+    mut group := try thread.group_over(host, backing, workers, failure_type: failures)
     defer thread.join(group) else none
     for index in usize(0)..<workers do
         work: task = (index: index)

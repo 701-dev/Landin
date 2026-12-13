@@ -1,0 +1,34 @@
+refused: atom
+mut cleanups: i32 = 0
+
+record: () -> none =
+    cleanups = cleanups + 1
+end record
+
+give_up: () -> noreturn ! refused =
+    defer record()
+    fail refused
+end give_up
+
+forward: () -> noreturn ! refused =
+    give_up() else begin
+        fail refused
+    end
+end forward
+
+read: () -> (value: i32) ! refused =
+    fail refused
+end read
+
+work: () -> (value: i32) ! refused =
+    undo record()
+    value = read() else begin
+        try forward()
+    end
+end work
+
+public main: () -> (code: i32) =
+    code = work() else 40
+    give_up() else none
+    code = code + cleanups - 1
+end main

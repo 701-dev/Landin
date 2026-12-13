@@ -385,6 +385,14 @@ public write: (provider: type is writer, host: provider,
     try provider.write(host, opened, bytes)
 end write
 
+--- Write the UTF-8 bytes of `value` to the file. The text is lent as bytes,
+--- with no copy or newline added. As with `write`, `io_failed` may follow
+--- partial output.
+public write_text: (provider: type is writer, host: provider,
+                    opened: file, value: utf8) -> none ! io_failed =
+    try write(host, opened, []u8(value))
+end write_text
+
 --  Where `write_format` hands its store: the file, through the writer's
 --  handle.
 file_outlet: type (provider: type) = struct

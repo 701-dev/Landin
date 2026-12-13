@@ -28,8 +28,7 @@ end pour
 
 three: (runs: any fibre.scheduler) -> none ! brewing =
     mut backing: [2 * 1024]u8 = zeroed
-    mut steps := try fibre.group_over(failure_type: brewing, runs: runs,
-                                      backing: backing, count: 1)
+    mut steps := try fibre.group_over(runs, backing, 1, failure_type: brewing)
     defer fibre.join(steps) else none
     first: step = (digit: 1)
     try fibre.admit(steps, pour, first)

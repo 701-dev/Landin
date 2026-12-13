@@ -853,7 +853,7 @@ The fine print:
 - A call through a stored function uses the parameter names of that value's
   type. Those names are not part of function-type identity ([1000]).
 - A generic call may name its compile-time arguments in the same list:
-  `copy(t: u8, n: 4, source: bytes)`. Name one and you name them all
+  `copy(bytes, t: u8, n: 4)`. Name one static formal and you name all of them
   ([1290]).
 - A C variadic call adds an unnamed tail ([1580]). It does not add optional
   parameters.
@@ -861,7 +861,7 @@ The fine print:
 ### [0890] Returning nothing, and never returning
 
 `none` means the function returns normally with no value. `noreturn` means
-it never returns at all.
+it never returns successfully.
 
 ```landin
 log_it: (m: utf8) -> none = end log_it
@@ -872,23 +872,22 @@ A function that returns nothing still writes `-> none` after its
 parameters: leaving the returns out, `f: (x: i32) =`, does not spell it,
 and neither do empty parentheses, `-> ()`.
 
-The body of a `noreturn` function has to diverge on every reachable path:
-an unconditional `loop` with no exit, or a call to another `noreturn`
-function. A conditional loop does not count, even if you expect it to run
+Without an error set, a `noreturn` function must diverge on every path.
+It can loop forever or call another infallible `noreturn` function. A conditional loop does not count, even if you expect it to run
 forever.
 
-A call to a `noreturn` function ends the path it is on, so a branch that
-calls `halt_it()` needs no value of its own.
+A branch that calls `halt_it()` needs no value of its own. A helper
+declared `give_up: () -> noreturn ! refused` can also end a branch that
+owes a value. Write `try give_up()` to pass the failure on. A local
+`else` can catch it instead and continue.
 
 The fine print:
 
 - `noreturn` is part of the function's type. A `() -> none` function cannot
   stand in for a `() -> noreturn` one, and a `() -> noreturn` function
   cannot stand in for a `() -> none` one.
-- A `noreturn` function declares no errors ([0940]), because failing would
-  return to the caller.
-- Calling a `noreturn` function does not unwind `defer` ([1100]). A deferred
-  `noreturn` call stops the cleanup that would follow it, and the original
+- A declared failure ([0940]) runs the usual failure cleanups ([1100]).
+  Divergence runs no cleanup. A deferred infallible `noreturn` call stops the cleanup that would follow it, and the original
   exit.
 - C declarations may use `noreturn`. Interrupt and naked handlers stay
   `() -> none`.
@@ -1656,6 +1655,8 @@ The details, arm by arm:
 
 - Every arm that falls through must end with a value of one complete type
   and shape. An `if` used as a value therefore needs its `else`.
+  In `first := if at_start then 0 else index end if`, a `usize` index
+  gives both the zero and `first` the type `usize`.
 - An arm that leaves by `return`, `fail`, `break` or `continue` supplies no
   value and needs no placeholder.
 - When the compiler decides whether a name is assigned after the
@@ -5667,6 +5668,12 @@ the constructors ([1680]).
 
 What a root imports:
 
+- A hosted command that uses both blocking I/O and the heap can call
+  `app.run(work, "name")` from `hosted/app`. The callback receives the two
+  handles as parameters and can use `try` to pass on a failure. The runner
+  returns the status for `main` and writes the failure's summary on
+  standard error. [Exact numbers](examples.md#exact-numbers) shows the whole
+  program.
 - A hosted root imports `hosted/blocking`, whose reads, writes, network
   calls and sleeps block the thread until they are done.
 - A program that serves several things at once imports `hosted/events`
@@ -5858,8 +5865,7 @@ them:
 ask_both: (runs: any fibre.scheduler, clock: any time.clock,
            inout heard: answers) -> none ! failures =
     mut stacks: [2 * 8192]u8 = zeroed
-    mut asks := try fibre.group_over(failure_type: failures, runs: runs,
-                                     backing: stacks, count: 2)
+    mut asks := try fibre.group_over(runs, stacks, 2, failure_type: failures)
     defer fibre.join(asks) else none
     a: asking = (clock: clock, wait: 20, tag: u8('a'), heard: addr heard)
     try fibre.admit(asks, ask, a)
@@ -5872,9 +5878,8 @@ end ask_both
 - `group_over` cuts the backing into two equal stacks. Nothing is
   allocated: the stacks are the caller's bytes, and the group comes `from`
   the provider and the backing ([0790]).
-- The group names the set its tasks fail with too, as its first argument,
-  `failure_type: failures`. Nothing else at the call says which set that
-  is, so the call names every argument. The set may hold the program's
+- The final argument, `failure_type: failures`, names the set its tasks
+  fail with. The scheduler and stacks cannot tell us which set to use. The set may hold the program's
   own atoms.
 - `admit` waits for a free stack, copies the state onto it as a call
   passes an argument, and starts a fibre that calls `ask` with the copy.

@@ -334,27 +334,40 @@ cross-provider review; the batch's gate runs are the integrator's to add.
 
 ### R25.30 — Newcomer ergonomics pass
 
-Status: planned
+Status: complete
 Depends on: none
 
 Bundle the highest-friction usability register rows met writing real Landin
 programs:
-- SR-2920: reduce boilerplate at the start of hosted `main` (ergonomic
+- `SR-2920`: reduce boilerplate at the start of hosted `main` (ergonomic
   host/allocator setup without hiding capabilities).
-- SR-2838: make `compiler.summary` directly usable with `io.write` (or a
+- `SR-2838`: make `compiler.summary` directly usable with `io.write` (or a
   clean byte-view helper) without manual `[]u8(...)` casts everywhere.
-- SR-2839: allow calling fibre/thread `group_over` without spelling every
+- `SR-2839`: allow calling fibre/thread `group_over` without spelling every
   static formal when the failure set is inferable or named cleanly.
-- SR-1407: allow a function declared `noreturn` / always-failing to end an
+- `SR-1407`: allow a function declared `noreturn` / always-failing to end an
   `else` block that owes a value.
-- SR-1979: bidirectional/contextual type inference for `if` expression
+- `SR-1979`: bidirectional/contextual type inference for `if` expression
   branches (so `if cond then 0 else j end if` with `j: usize` does not trap
   on `i32` vs `usize`).
-- SR-2183: express mutually exclusive and co-required flags in `core/args`.
+- `SR-2183`: express mutually exclusive and co-required flags in `core/args`.
 
 Exit evidence: each row settled and deleted from `roadmap/register/` with
 runtime and negative fixtures pinning the new behavior, updated `spec.md` and
 decisions under `docs/decisions/`, and the affected examples simplified.
+
+Done: `hosted/app`'s `app.run(work, subject)` passes the blocking host and
+heap to a hosted program's work and reports its failure (D6301);
+`io.write_text` writes a `utf8` value such as `compiler.summary`'s (D6302);
+a group's failure set is named after its positional arguments,
+`fibre.group_over(runs, stacks, 2, failure_type: failures)` (D6305); a
+`noreturn` helper with a declared failure set can end a recovery that owes a
+value (D6304); a numeric `if` takes its width from a typed arm when the first
+is an untyped literal (D6303); and `args.requires` and `args.conflicts`
+declare co-required and exclusive rows (D6300). Each has runtime and negative
+fixtures, `spec.md`, `tour.md` and the examples follow, and `SR-2920`,
+`SR-2838`, `SR-2839`, `SR-1407`, `SR-2183` and `SR-1979` are deleted, the
+unrelated refusals merged into `SR-1979` kept as `SR-3849`.
 
 ### R25.40 — RV32 C ABI (`ilp32`)
 

@@ -570,6 +570,9 @@ package body Landin.Stages.Checking.Flow is
          Report_Error : Boolean := True)
          return Boolean;
 
+      function Has_No_Success
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean;
+
       procedure Flow_Expression
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
@@ -577,7 +580,8 @@ package body Landin.Stages.Checking.Flow is
          State   : in out Assigned_Set;
          Edges   : out Edge_Facts;
          Whole_As : Whole_Array_Read := Assignment_Source;
-         Discarded : Boolean := False);
+         Discarded : Boolean := False;
+         Propagating : Boolean := False);
       function Contains_Flow_Effects
         (Of_Tree : Syn.Tree; Root : Syn.Node_Id) return Boolean;
       procedure Flow_Block
@@ -2247,6 +2251,33 @@ package body Landin.Stages.Checking.Flow is
          return False;
       end Contains_Flow_Effects;
 
+      function Has_No_Success
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean
+      is
+         Target : constant Landin.Checking.Routine_Instance_Id :=
+           Landin.Checking.Routine_Target_Of
+             (Types.all, Of_Tree, Node);
+         Callee : constant Syn.Node_Id :=
+           Syn.Callee_Of (Of_Tree, Node);
+         Signature : Landin.Checking.Signature_Id :=
+           Landin.Checking.Signature_Of
+             (Types.all, Of_Tree, Callee);
+      begin
+         if Target /= Landin.Checking.No_Routine_Instance then
+            Signature := Landin.Checking.Routine_Signature_Of
+              (Types.all, Target);
+         elsif Signature = Landin.Checking.No_Signature
+           and then Res.Verdict_Of
+             (Meanings.all, Of_Tree, Callee) = Res.Bound
+         then
+            Signature := Landin.Checking.Signature_Of
+              (Types.all, Res.Bound_To
+                 (Meanings.all, Of_Tree, Callee));
+         end if;
+         return Landin.Checking.Signature_Never_Returns
+           (Types.all, Signature);
+      end Has_No_Success;
+
       procedure Flow_Expression
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;
@@ -2254,8 +2285,10 @@ package body Landin.Stages.Checking.Flow is
          State   : in out Assigned_Set;
          Edges   : out Edge_Facts;
          Whole_As : Whole_Array_Read := Assignment_Source;
-         Discarded : Boolean := False)
+         Discarded : Boolean := False;
+         Propagating : Boolean := False)
       is
+         No_Success : Boolean := False;
          Needs_Value : constant Boolean :=
            not Discarded and then Node /= Syn.No_Node
            and then Landin.Checking.Type_Of (Types.all, Of_Tree, Node)
@@ -2971,35 +3004,15 @@ package body Landin.Stages.Checking.Flow is
                    or else Res.Class_Of (Meanings.all, Of_Tree, Node)
                      = Res.Function_Call)
                then
-                  declare
-                     Target : constant Landin.Checking.Routine_Instance_Id :=
-                       Landin.Checking.Routine_Target_Of
-                         (Types.all, Of_Tree, Node);
-                     Callee : constant Syn.Node_Id :=
-                       Syn.Callee_Of (Of_Tree, Node);
-                     Signature : Landin.Checking.Signature_Id :=
-                       Landin.Checking.Signature_Of
-                         (Types.all, Of_Tree, Callee);
-                  begin
-                     if Target /= Landin.Checking.No_Routine_Instance then
-                        Signature := Landin.Checking.Routine_Signature_Of
-                          (Types.all, Target);
-                     elsif Signature = Landin.Checking.No_Signature
-                       and then Res.Verdict_Of
-                         (Meanings.all, Of_Tree, Callee) = Res.Bound
-                     then
-                        Signature := Landin.Checking.Signature_Of
-                          (Types.all, Res.Bound_To
-                             (Meanings.all, Of_Tree, Callee));
-                     end if;
-                     if Landin.Checking.Signature_Never_Returns
-                       (Types.all, Signature)
-                       or else Landin.Configuration.Unreachable_Call
-                         (Spellings.all, Of_Tree, Node)
-                     then
-                        Edges.Falls_Through := False;
-                     end if;
-                  end;
+                  No_Success := Has_No_Success (Of_Tree, Node);
+                  if Landin.Configuration.Unreachable_Call
+                    (Spellings.all, Of_Tree, Node)
+                    or else (No_Success
+                      and then Syn.Recovery_Of (Of_Tree, Node) = Syn.No_Node
+                      and then not Propagating)
+                  then
+                     Edges.Falls_Through := False;
+                  end if;
                end if;
 
                if Edges.Falls_Through
@@ -3043,20 +3056,21 @@ package body Landin.Stages.Checking.Flow is
                      end if;
                      Edges.Returns :=
                        Edges.Returns or Recovery_Edges.Returns;
-                     if Recovery_Edges.Falls_Through then
+                     if No_Success then
+                        Edges.Falls_Through := Recovery_Edges.Falls_Through;
+                        State := Recovered;
+                     elsif Recovery_Edges.Falls_Through then
                         --  Both success and recovered fallthrough reach the
                         --  consumer, so only facts true on both survive.
                         Merge (State, False, Recovered);
                      end if;
-                     --  The successful call edge always continues.
-                     Edges.Falls_Through := True;
                   end;
                end if;
 
             when Syn.Try_Expression =>
                Flow_Expression
                  (Of_Tree, Syn.Operand_Of (Of_Tree, Node), Result,
-                  State, Edges, Whole_As, Discarded);
+                  State, Edges, Whole_As, Discarded, Propagating => True);
                --  The call may fail after evaluating its arguments.  Run
                --  every active failure-applicable cleanup on that edge; the
                --  success edge keeps this state and continues.
@@ -3073,8 +3087,13 @@ package body Landin.Stages.Checking.Flow is
                           (Syn.Anchor (Of_Tree, Node), Failure_State);
                      end if;
                      Edges.Returns := Edges.Returns
-                       or Cleanup_Edges.Returns
-                       or Cleanup_Edges.Falls_Through;
+                       or Cleanup_Edges.Returns;
+                     if Syn.Kind (Of_Tree, Syn.Operand_Of (Of_Tree, Node))
+                       in Syn.Call | Syn.Labeled_Application
+                     then
+                        Edges.Falls_Through := not Has_No_Success
+                          (Of_Tree, Syn.Operand_Of (Of_Tree, Node));
+                     end if;
                   end;
                end if;
 
@@ -3781,8 +3800,7 @@ package body Landin.Stages.Checking.Flow is
                                    (Syn.Anchor (Of_Tree, Item), Failure_State);
                               end if;
                               Step.Returns := Step.Returns
-                                or Cleanup_Edges.Returns
-                                or Cleanup_Edges.Falls_Through;
+                                or Cleanup_Edges.Returns;
                               Step.Falls_Through := False;
                            end;
                         end if;
@@ -3812,8 +3830,7 @@ package body Landin.Stages.Checking.Flow is
                                     end if;
                                     Error_Edges.Returns :=
                                       Error_Edges.Returns
-                                      or Cleanup_Edges.Returns
-                                      or Cleanup_Edges.Falls_Through;
+                                      or Cleanup_Edges.Returns;
                                  end;
                               end if;
                               Step.Returns := Step.Returns
@@ -4063,7 +4080,7 @@ package body Landin.Stages.Checking.Flow is
            (Item => Bad.Noreturn_Contract, Source => Syn.Source_Of (Of_Tree),
             Where => Syn.Anchor (Of_Tree, Function_Node),
             Message => "a noreturn body can return or fall through",
-            Note => "[0890]: every reachable path must diverge",
+            Note => "[0890]: every reachable path must diverge or fail",
             Related => Syn.Origin (Of_Tree, Function_Node),
             Because => "this return form", Into => Sink.all);
       end if;

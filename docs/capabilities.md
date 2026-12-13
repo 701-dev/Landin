@@ -766,10 +766,13 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 ## The language
 
 - **Forms.** Functions, aggregates and variants, block-valued control flow,
-  lexical `defer` and failure-only `undo`, declared errors, every loop and
+  lexical `defer` and failure-only `undo`, declared errors, failure-only
+  helpers (`-> noreturn ! errors`) that can end a value-owing recovery, every loop and
   literal family, and `unchecked` regions. A program the grammar derives is
   accepted in every layout: indentation decides nothing in an accepted
-  program (D1074). A text literal may hold about a mebibyte.
+  program (D1074). An inferred `if` with a numeric literal in one arm and
+  a typed number in another gives the literal the other arm's width (D6303).
+  A text literal may hold about a mebibyte.
 - **Types and conversions.** Explicit conversion to a written type such as
   `[]u8(text)`, `utf16(units)`, which checks the units are well-formed
   UTF-16, and `[]u16(text)` (D3235), the enabled scalar conversions; a
@@ -1101,9 +1104,10 @@ module, and no `core` module is in an import cycle or reaches half of
   `--name=value` and `--name value`, clustered and counted flags, `--`
   ending the options, values read as unsigned, signed or float numbers or
   checked text, or kept as the host string a path wants, required
-  arguments and defaults, positional arguments with one trailing list,
-  and commands that nest. It writes the usage line and the help, and
-  refuses an argument naming it and what was expected (D3094-D3096). It
+  arguments and defaults, requirements and conflicts between explicitly
+  given arguments, positional arguments with one trailing list, and
+  commands that nest. It writes the usage line and the help, and refuses
+  an argument naming it and what was expected (D3094-D3096, D6300). It
   parses any list of byte slices and allocates only from the caller's
   allocator, so a test or a firmware console uses it too; on Cortex-M0 a
   small table parses in a 21.9 KB image at `size/auto`, but the refusal's
@@ -1168,7 +1172,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 
 | concept | what it does | its fake |
 | --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_text` writes a UTF-8 value's bytes directly (D6302); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
 | process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
 | directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
 | environment | lends the read-only environment | an environment over data |
@@ -1621,6 +1625,9 @@ over `core/text`, whose `utf8` they read and write.
 
 ### `hosted` and `platform`
 
+- `hosted/app` runs a fallible callback with the blocking host and heap
+  handles and turns its outcome into a status for `main`. It reports a
+  failure using the failed atom's summary (D6301).
 - `hosted/thread/lock` is a lock that waits through the system's wait on
   an address, beside the flag that a thread has started, and `hosted/heap`
   keeps its size classes behind it once one has (D501, D502, D513).

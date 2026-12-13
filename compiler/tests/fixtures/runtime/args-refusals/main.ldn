@@ -151,6 +151,50 @@ commands_refused: (host: blocking.host) -> none ! ... =
     try refuse(host, program, inner_extra[0..<4])
 end commands_refused
 
+--  Relationships use explicitly given arguments of this command only.
+relationships: (host: blocking.host) -> none ! ... =
+    table: [5]args.argument = [
+        args.conflicts(args.requires(args.flag(0, "sync", "copy changes"),
+                                     ["source", "TO"]), ["dry-run", "print"]),
+        args.with_default(args.option('s', "source", "PATH", "where from"),
+                          "here"),
+        args.optional(args.positional("TO", "where to copy")),
+        args.flag('d', "dry-run", "show changes"),
+        args.with_default(args.requires(args.option(0, "print", "STYLE",
+                                                    "how to print"),
+                                        ["dry-run"]), "text")
+    ]
+    program := args.command_of("sync", "", table[0..<5])
+    nothing: [][]u8 = []
+    try refuse(host, program, nothing)
+    missing_source: [2][]u8 = ["--sync", "there"]
+    try refuse(host, program, missing_source)
+    missing_target: [3][]u8 = ["--sync", "-s", "here"]
+    try refuse(host, program, missing_target)
+    both_given: [4][]u8 = ["--sync", "-s", "here", "there"]
+    try refuse(host, program, both_given)
+    dry_run: [1][]u8 = ["-d"]
+    try refuse(host, program, dry_run)
+    conflict_first: [5][]u8 = ["-d", "--sync", "-s", "here", "there"]
+    try refuse(host, program, conflict_first)
+    conflict_last: [5][]u8 = ["--sync", "-s", "here", "there", "-d"]
+    try refuse(host, program, conflict_last)
+    conflict_print: [5][]u8 = ["--sync", "-s", "here", "there", "--print=short"]
+    try refuse(host, program, conflict_print)
+    missing_dry_run: [1][]u8 = ["--print=short"]
+    try refuse(host, program, missing_dry_run)
+    help: [2][]u8 = ["--sync", "--help"]
+    try refuse(host, program, help)
+
+    parent_table: [1]args.argument = [
+        args.option('s', "source", "PATH", "where from")
+    ]
+    parent := args.with_commands(args.command_of("copy", "", parent_table),
+                                 [program])
+    parent_source: [5][]u8 = ["-s", "root", "sync", "--sync", "there"]
+    try refuse(host, parent, parent_source)
+end relationships
+
 --  Each table the parser refuses as the program's own defect.
 tables_refused: (host: blocking.host) -> none ! ... =
     words: [1][]u8 = ["a"]
@@ -197,6 +241,16 @@ tables_refused: (host: blocking.host) -> none ! ... =
     ]
     try refuse(host, args.command_of("shared", "", shared[0..<2]),
                words[0..<1])
+    unknown_related: [1]args.argument = [
+        args.requires(args.flag('v', "verbose", "say more"), ["unknown"])
+    ]
+    try refuse(host, args.command_of("unknown-related", "", unknown_related),
+               words[0..<1])
+    self_related: [1]args.argument = [
+        args.conflicts(args.positional("FILE", "a file"), ["FILE"])
+    ]
+    try refuse(host, args.command_of("self-related", "", self_related),
+               words[0..<1])
     none_table: []args.argument = []
     below: [1]args.command = [args.command_of("a", "", none_table)]
     mixed: [1]args.argument = [args.positional("FILE", "a file")]
@@ -210,6 +264,7 @@ public main: () -> (code: i32) =
     code = 1
     words_refused(host) else none
     commands_refused(host) else none
+    relationships(host) else none
     tables_refused(host) else none
     code = 0
 end main

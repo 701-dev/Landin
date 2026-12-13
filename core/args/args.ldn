@@ -3,16 +3,18 @@
 --  short flags, `--` to end the options, flags given more than once and
 --  counted, values read as `core/text` reads numbers and text, a path
 --  kept as the host string the system gave, required arguments and
---  defaults, positional arguments with one trailing list, and commands
---  that nest.  It writes a program's usage line and its `--help` text, and
---  says of every argument it refuses which it was and what was expected.
+--  defaults, arguments that must come together or apart, positional
+--  arguments with one trailing list, and commands that nest.  It writes
+--  a program's usage line and its `--help` text, and says of every
+--  argument it refuses which it was and what was expected.
 --
 --  There is no compile-time execution, so the program declares its
 --  arguments as a table of values that `flag`, `option` and `positional`
---  make and `required`, `repeated`, `typed` and `with_default` change, and
---  `parse` reads any list of byte slices: a process's arguments, a test's,
---  or a firmware console's line split into words.  What it records comes
---  from the allocator the caller passes, and nothing else allocates.
+--  make and `required`, `repeated`, `typed`, `with_default`, `requires`
+--  and `conflicts` change.  `parse` reads any list of byte slices: a
+--  process's arguments, a test's, or a firmware console's line split into
+--  words.  What it records comes from the allocator the caller passes,
+--  and nothing else allocates.
 
 import core/io
 import core/mem
@@ -47,6 +49,14 @@ public invalid_value: atom
 ---
 --- A required option or positional argument was not given.
 public missing_argument: atom
+--- missing required companion
+---
+--- An argument was given without another one it requires.
+public missing_requirement: atom
+--- conflicting arguments
+---
+--- An argument was given together with another one it excludes.
+public conflicting_arguments: atom
 --- unexpected argument
 ---
 --- A positional argument is one more than the command declares.
@@ -76,14 +86,15 @@ public help_asked: atom
 --- arguments with one name, a required positional after one that is not,
 --- a positional after the repeated one, a command with both positional
 --- arguments and commands, a default its type does not read, or commands
---- nested deeper than `deepest`.
+--- nested deeper than `deepest`, or a relationship that names the
+--- argument itself or has no matching row in that command.
 public invalid_table: atom
 
 --- What `parse` can fail with.
 public failure: type = unknown_option | missing_value | unexpected_value
     | invalid_value | missing_argument | extra_argument | unknown_command
     | missing_command | repeated_option | help_asked | invalid_table
-    | mem.out_of_memory
+    | missing_requirement | conflicting_arguments | mem.out_of_memory
 
 --  How a value type reads a value's bytes into the number fields of
 --  `read`, whose `bytes` are already set.
@@ -164,12 +175,15 @@ argument_value: type = struct
     repeats: bool
     defaulted: bool
     default: utf8
+    required_names: []utf8
+    conflicting_names: []utf8
 end argument_value
 
 --- One row of a command's table: an option or a positional argument, made
 --- by `flag`, `counted`, `option` or `positional` and changed by
---- `required`, `optional`, `repeated`, `typed` and `with_default`.  It
---- lends the text it was made from.
+--- `required`, `optional`, `repeated`, `typed`, `with_default`,
+--- `requires` and `conflicts`.  It lends the text and name lists it
+--- was made from.
 public argument: type = argument_value
 
 --- A flag: `-s` or `--long`, given at most once, with no value.  `short` is
@@ -179,7 +193,8 @@ public flag: (short: u32, long: utf8, help: utf8)
              -> (result: argument from long, help) =
     result = (shape: flag_shape, short: short, long: long, placeholder: "",
               help: help, reads: as_host_string, required: false,
-              repeats: false, defaulted: false, default: "")
+              repeats: false, defaulted: false, default: "",
+              required_names: [], conflicting_names: [])
 end flag
 
 --- A flag that may be given any number of times, `-vvv` among them, which
@@ -200,7 +215,8 @@ public option: (short: u32, long: utf8, placeholder: utf8, help: utf8)
                -> (result: argument from long, placeholder, help) =
     result = (shape: option_shape, short: short, long: long,
               placeholder: placeholder, help: help, reads: as_host_string,
-              required: false, repeats: false, defaulted: false, default: "")
+              required: false, repeats: false, defaulted: false, default: "",
+              required_names: [], conflicting_names: [])
 end option
 
 --- A positional argument, named `name` in help and to `get`, and required
@@ -211,7 +227,8 @@ public positional: (name: utf8, help: utf8)
                    -> (result: argument from name, help) =
     result = (shape: positional_shape, short: 0, long: name, placeholder: "",
               help: help, reads: as_host_string, required: true,
-              repeats: false, defaulted: false, default: "")
+              repeats: false, defaulted: false, default: "",
+              required_names: [], conflicting_names: [])
 end positional
 
 --- The argument, which must be given.
@@ -250,6 +267,25 @@ public with_default: (row: argument, default: utf8)
     result.defaulted = true
     result.default = default
 end with_default
+
+--- The argument with a new list of companions.  When it is given, every
+--- row in `names` must also be given.  Use long option names without
+--- dashes or positional names from the same command.  Defaults do not
+--- count.  The returned row lends `names`.
+public requires: (row: argument, names: []utf8)
+                 -> (result: argument from row, names) =
+    result = row
+    result.required_names = names
+end requires
+
+--- The argument with a new list of exclusions.  When it is given, none
+--- of the rows in `names` may be given.  One declaration excludes the
+--- pair in either order.  Names and defaults work as for `requires`.
+public conflicts: (row: argument, names: []utf8)
+                  -> (result: argument from row, names) =
+    result = row
+    result.conflicting_names = names
+end conflicts
 
 command_value: type = struct
     name: utf8
@@ -310,7 +346,7 @@ end entry
 --  What is wrong with a table `parse` refuses.
 fault: type = no_fault | nameless | name_twice | letter_twice
     | required_after_optional | after_repeated | unread_default
-    | positionals_and_commands | too_deep
+    | positionals_and_commands | too_deep | unknown_related | self_related
 no_fault: atom
 nameless: atom
 name_twice: atom
@@ -320,6 +356,8 @@ after_repeated: atom
 unread_default: atom
 positionals_and_commands: atom
 too_deep: atom
+unknown_related: atom
+self_related: atom
 
 refusal_value: type = struct
     problem: failure
@@ -329,6 +367,7 @@ refusal_value: type = struct
     named: bool
     short: u32
     given: []u8
+    related: usize
 end refusal_value
 
 found_value: type = struct
@@ -355,7 +394,8 @@ public new: () -> (result: found) =
     row: argument_value = positional("", "")
     refused: refusal_value = (problem: invalid_table, fault: no_fault,
                               level: 0, row: row,
-                              named: false, short: 0, given: "")
+                              named: false, short: 0, given: "",
+                              related: 0)
     result = (chain: [blank, blank, blank, blank, blank, blank, blank, blank],
               depth: 1, entries: vec.new(item: entry), refused: refused)
 end new
@@ -442,6 +482,15 @@ long_row: (table: []argument_value, name: []u8) -> (at: usize) =
     end while
 end long_row
 
+--  The row with this long or positional name, or the table's length.
+table_row: (table: []argument_value, name: utf8) -> (at: usize) =
+    at = 0
+    while at < lenof table do
+        return when same(text.bytes(table[at].long), text.bytes(name))
+        inc at
+    end while
+end table_row
+
 --  The row of `table` that is an option or flag with this short name, or
 --  the table's length.
 short_row: (table: []argument_value, letter: u32) -> (at: usize) =
@@ -520,6 +569,26 @@ refuse_word: (inout result: found_value, problem: failure, level: usize,
     result.refused.given = given
 end refuse_word
 
+--  Validate the names in one relationship list, even if its row is absent.
+check_relationship_names: (inout result: found_value, level: usize,
+                           escaping into result current: command_value,
+                           at: usize, escaping into result names: []utf8)
+                          -> none ! invalid_table =
+    for name in names do
+        related: usize = table_row(current.table, name)
+        if related == lenof current.table or related == at then
+            refuse_row(result, invalid_table, level, current, at, 0,
+                       text.bytes(name))
+            if related == at then
+                result.refused.fault = self_related
+            else
+                result.refused.fault = unknown_related
+            end if
+            fail invalid_table
+        end if
+    end for
+end check_relationship_names
+
 --  Check a command's table, recording the row it refuses.
 check_table: (escaping into result current: command_value,
               level: usize, inout result: found_value)
@@ -573,6 +642,10 @@ check_table: (escaping into result current: command_value,
             end
             _ = read
         end if
+        try check_relationship_names(result, level, current, at,
+                                     current.table[at].required_names)
+        try check_relationship_names(result, level, current, at,
+                                     current.table[at].conflicting_names)
     end for
     if positionals and lenof current.commands > 0 then
         refuse_word(result, invalid_table, level, 0, "")
@@ -669,8 +742,30 @@ take: (provider: type is mem.allocator, memory: provider,
     end if
 end take
 
---  Finish the command at `level`: refuse a required row not given, and
---  record each default of a row not given.
+--  Check one given row against the other rows in its own command.
+check_relationships: (inout result: found_value, level: usize,
+                      escaping into result current: command_value, at: usize)
+                     -> none ! missing_requirement | conflicting_arguments =
+    for name in current.table[at].required_names do
+        related: usize = table_row(current.table, name)
+        if given_count(vec.used(result.entries), level, related) == 0 then
+            refuse_row(result, missing_requirement, level, current, at, 0, "")
+            result.refused.related = related
+            fail missing_requirement
+        end if
+    end for
+    for name in current.table[at].conflicting_names do
+        related: usize = table_row(current.table, name)
+        if given_count(vec.used(result.entries), level, related) > 0 then
+            refuse_row(result, conflicting_arguments, level, current, at, 0, "")
+            result.refused.related = related
+            fail conflicting_arguments
+        end if
+    end for
+end check_relationships
+
+--  Finish the command at `level`: check required rows and relationships,
+--  and record each default of a row not given.
 finish: (provider: type is mem.allocator, memory: provider,
          inout result: found_value, level: usize,
          escaping into result current: command_value)
@@ -693,6 +788,8 @@ finish: (provider: type is mem.allocator, memory: provider,
                 refuse_row(result, missing_argument, level, current, at, 0, "")
                 fail missing_argument
             end if
+        else
+            try check_relationships(result, level, current, at)
         end if
     end for
 end finish
@@ -986,6 +1083,13 @@ explain_table: (inout into: text.builder, parsed: found)
         try append_name(into, parsed.refused.row, 0)
         try append_quoted(into, ", ", parsed.refused.given, ", is not ")
         try text.append_text(into, parsed.refused.row.reads.expects)
+    elsif wrong == unknown_related then
+        try append_name(into, parsed.refused.row, 0)
+        try append_quoted(into, " refers to unknown argument ",
+                          parsed.refused.given, "")
+    elsif wrong == self_related then
+        try append_name(into, parsed.refused.row, 0)
+        try text.append(into, " refers to itself")
     elsif wrong == positionals_and_commands then
         try text.append_text(into, parsed.chain[parsed.refused.level].name)
         try text.append(into, " has both positional arguments and commands")
@@ -1049,6 +1153,14 @@ public explain: (inout into: text.builder, parsed: found)
             try append_quoted(into, ", given ", parsed.refused.given, "")
         elsif problem == repeated_option then
             try text.append(into, " given more than once")
+        elsif problem == missing_requirement or problem == conflicting_arguments then
+            if problem == missing_requirement then
+                try text.append(into, " requires ")
+            else
+                try text.append(into, " conflicts with ")
+            end if
+            table: []argument_value = parsed.chain[parsed.refused.level].table
+            try append_name(into, table[parsed.refused.related], 0)
         elsif parsed.refused.row.shape == option_shape then
             try text.append_byte(into, u8(' '))
             try text.append_text(into, parsed.refused.row.placeholder)

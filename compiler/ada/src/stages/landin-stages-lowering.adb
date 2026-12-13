@@ -1580,8 +1580,11 @@ package body Landin.Stages.Lowering is
                 (Landin.Checking.Signature_Errors (Types.all, Source)),
               (if Source_Count = 0 then IR.No_Return_Sources
                else Sources (1 .. Source_Count)),
+              --  D6304: failure returns through the ordinary error ABI.
               Nonreturning => Landin.Checking.Signature_Never_Returns
-                (Types.all, Source),
+                (Types.all, Source)
+                and then Landin.Checking.Signature_Errors (Types.all, Source)
+                  = Landin.Checking.No_Atom_Set,
               Machine => Landin.Checking.Signature_Machine
                 (Types.all, Source),
               C_ABI => Landin.Checking.Signature_Uses_C_ABI
@@ -7545,8 +7548,9 @@ package body Landin.Stages.Lowering is
             IR.Add_Argument (Unit.all, Filling, Made, Given (Which));
          end loop;
 
-         if Landin.Checking.Signature_Never_Returns
-           (Types.all, Source_Signature)
+         if Error_Set = IR.No_Atom_Set
+           and then Landin.Checking.Signature_Never_Returns
+             (Types.all, Source_Signature)
          then
             IR.Emit_Halt (Unit.all, Filling, Site);
             IR.Leave_Block (Unit.all, Filling);
@@ -7573,12 +7577,24 @@ package body Landin.Stages.Lowering is
               Fresh (Of_Tree, Node, Scope);
             Success_Block : constant IR.Block_Id :=
               Fresh (Of_Tree, Node, Scope);
+            No_Success : constant Boolean :=
+              Landin.Checking.Signature_Never_Returns
+                (Types.all, Source_Signature);
          begin
             IR.Emit_Branch
               (Unit.all, Filling, Has_Error,
                Failed_Block, Success_Block, Site);
             IR.Leave_Block (Unit.all, Filling);
             Current := IR.No_Block;
+
+            --  A failure-only call can continue only via recovery. Guard
+            --  against an unexpected success before lowering that path.
+            if No_Success then
+               Open (Success_Block);
+               IR.Emit_Halt (Unit.all, Filling, Site);
+               IR.Leave_Block (Unit.all, Filling);
+               Current := IR.No_Block;
+            end if;
 
             if Propagate then
                Open (Failed_Block);
@@ -7590,6 +7606,9 @@ package body Landin.Stages.Lowering is
                   Fail_Through_Cleanups (Of_Tree, Error, Site);
                end;
 
+               if No_Success then
+                  return IR.No_Value;
+               end if;
                Open (Success_Block);
                if Success_Slot /= IR.No_Slot then
                   return IR.Emit_Load
@@ -7610,8 +7629,9 @@ package body Landin.Stages.Lowering is
                  Syn.Else_Body (Of_Tree, Recovery);
                Recovery_Scope : constant Res.Scope_Id :=
                  Res.Scope_At (Meanings.all, Of_Tree, Recovery);
-               Join : constant IR.Block_Id :=
-                 Fresh (Of_Tree, Recovery, Scope);
+               Join : IR.Block_Id :=
+                 (if No_Success then IR.No_Block
+                  else Fresh (Of_Tree, Recovery, Scope));
             begin
                Open (Failed_Block);
                if Syn.Name (Of_Tree, Recovery)
@@ -7662,12 +7682,19 @@ package body Landin.Stages.Lowering is
                   end;
                end if;
 
+               if No_Success then
+                  if Current = IR.No_Block then
+                     return IR.No_Value;
+                  end if;
+                  Join := Fresh (Of_Tree, Recovery, Scope);
+               end if;
                if Current /= IR.No_Block then
                   Close_With_Jump (Join, Site);
                end if;
-
-               Open (Success_Block);
-               Close_With_Jump (Join, Site);
+               if not No_Success then
+                  Open (Success_Block);
+                  Close_With_Jump (Join, Site);
+               end if;
                Open (Join);
                if Success_Slot /= IR.No_Slot then
                   return IR.Emit_Load
