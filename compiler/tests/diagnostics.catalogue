@@ -86,7 +86,7 @@ L0339  Live     [0790]/[0980]/[0990]/D192: a written signature is not well forme
 L0340  Live     D138: a generic call deduces and instantiates one concrete routine
 L0341  Live     [1230]-[1270]: a concept or conformance declaration is not well formed
 L0342  Live     [1370]-[1390]/D145-D147: an `any` value or dispatch outside its erased contract
-L0343  Live     [0890]: a noreturn routine is infallible and never returns
+L0343  Live     [0890]: a noreturn routine cannot return successfully
 L0344  Live     [1620]/D227: a memory intrinsic outside its explicit contract
 L0345  Live     [1570]: an interrupt or naked routine outside its machine-entry contract
 L0346  Live     [1580]: a C boundary signature, layout or variadic call the C ABI cannot carry
