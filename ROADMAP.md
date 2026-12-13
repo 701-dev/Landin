@@ -288,7 +288,7 @@ push gate `49127835337` (passed on `5651121e3149`) and `scope=full` dispatch
 
 ### R25.20 — Standalone, human-readable `spec.md`
 
-Status: active
+Status: complete
 Depends on: none
 
 After the pre-R4 split moved the 1,682 decisions out into `docs/decisions/`,
@@ -296,7 +296,7 @@ finish turning `spec.md` into the formal, standalone, human-readable source
 of truth for the Landin language with zero lost information:
 - Move target, ABI and toolchain/driver contracts (`[1975]`, `[1990]`, and
   platform-specific paragraphs of `[1995]`/`[1996]`) into a normative target
-  companion (`docs/targets.md` or proposed `spec-targets.md`), keeping every `[NNNN]`
+  companion (`docs/targets.md` or `spec-targets.md`), keeping every `[NNNN]`
   anchor resolving.
 - Strip rationale, historical tour-diff framing ("enabled kernel", "rules the
   tour left unsaid") and inline `D<N>`/`L####` clutter from `spec.md`'s
@@ -313,6 +313,23 @@ Exit evidence: `spec.md` self-contained and under 2,200 lines; every
 `[1740]`-`[2000]` anchor and `refine explain` citation still resolving;
 `python3 check.py` clean; cross-provider review confirming zero dropped
 normative rules or semantic drift.
+
+Done: `spec.md` is ten chapters by subject in 2,186 lines, each opening with
+its subject's rules in brief, restated from `tour.md`, with all 31 numbered
+paragraphs and the grammar's fences unchanged in heading and number. The
+target, C ABI and toolchain text of `[1975]`, `[1990]`, `[1995]`, `[1996]`,
+`[1980]` and `[1960]` moved whole into the normative companion
+`spec-targets.md`, which defines no anchor; inline decision and diagnostic
+citations became each paragraph's `Decisions:` and `Diagnostics:` lines, and
+21 reason-only sentences moved to their decisions' files (D6280 records the
+arrangement and holds the eleven with no decision of their own). `check.py`'s
+`check_specification_shape` holds the line limit, the citation lines and the
+companion's continued paragraphs. `tour.md` [1080] no longer calls a loop an
+expression. Verified by `python3 check.py`, `refine explain` over every
+anchor, the `driver`, `targets` and `bindings` suites, the script tests the
+change selects, `actionlint.py` and `./highlight/test.sh --integration`,
+with three independent read-throughs of old against new before the
+cross-provider review; the batch's gate runs are the integrator's to add.
 
 ### R25.30 — Newcomer ergonomics pass
 
