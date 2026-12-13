@@ -1,0 +1,8 @@
+import core/fibre
+
+missing: (runs: any fibre.scheduler) -> none =
+    mut stacks: [2048]u8 = zeroed
+    _ = fibre.group_over(runs, stacks, 1) else (problem)
+        return
+    end
+end missing

@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: D6304 failure-only helpers propagate through value recovery and run cleanups before local recovery
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0890, 0940, 0960, 1030, 1100

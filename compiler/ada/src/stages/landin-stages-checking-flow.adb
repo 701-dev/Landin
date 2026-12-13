@@ -570,6 +570,9 @@ package body Landin.Stages.Checking.Flow is
          Report_Error : Boolean := True)
          return Boolean;
 
+      function Has_No_Success
+        (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean;
+
       procedure Flow_Expression
         (Of_Tree : Syn.Tree;
          Node    : Syn.Node_Id;

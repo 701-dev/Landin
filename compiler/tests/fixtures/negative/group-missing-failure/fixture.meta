@@ -1,0 +1,7 @@
+class: negative
+summary: A scheduler and backing do not determine the tasks failure set
+program: main.ldn
+root: ../../../../..
+codes: L0340
+constructs: 1290, 1920
+targets: linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
