@@ -1,0 +1,24 @@
+import core/io
+import hosted/blocking
+import hosted/heap
+
+--- Run a hosted program's work once with the process's blocking I/O and
+--- heap handles, passed as ordinary arguments. The callback's declared
+--- failure set is deduced from its signature. Return 0 on success; on
+--- failure, write `subject: summary` and a newline to standard error and
+--- return 1, even if the report could not be written. Call after hosted
+--- startup, as for `blocking.new()`.
+public run: (failure_type: type,
+             work: (host: blocking.host, memory: heap.heap) -> none ! failure_type,
+             subject: utf8) -> (code: i32) =
+    host := blocking.new()
+    memory := heap.new()
+    work(host, memory) else (problem)
+        summary := compiler.summary(problem)
+        io.write_format(host, io.err(host), "{}: {}\n",
+                        [any(addr subject), any(addr summary)]) else none
+        code = 1
+        return
+    end
+    code = 0
+end run

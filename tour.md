@@ -5667,6 +5667,12 @@ the constructors ([1680]).
 
 What a root imports:
 
+- A hosted command that uses both blocking I/O and the heap can call
+  `app.run(work, "name")` from `hosted/app`. The callback receives the two
+  handles as parameters and can use `try` to pass on a failure. The runner
+  returns the status for `main` and writes the failure's summary on
+  standard error. [Exact numbers](examples.md#exact-numbers) shows the whole
+  program.
 - A hosted root imports `hosted/blocking`, whose reads, writes, network
   calls and sleeps block the thread until they are done.
 - A program that serves several things at once imports `hosted/events`

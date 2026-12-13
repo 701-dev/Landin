@@ -67,6 +67,7 @@ several of the tasks together.
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
+| Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
 | Right-align a number in a column | `io.format(out, "{:8}\n", [any(addr value)])`: a number goes to the right of its width, text to the left, and `{:<8}`, `{:>8}` and `{:^8}` say otherwise | [core/text](../core/text) |
 | Print a float with two decimals | `io.format(out, "{:.2}\n", [any(addr value)])`, or `text.append_f64_fixed(line, value, 2)`: the exact value rounded once, as C's `printf("%.2f")` writes it | [core/text](../core/text) |
@@ -137,13 +138,13 @@ public main: () -> (code: i32) =
     numbered(out, host, path) else (problem)
         io.write(host, io.err(host), text.os_string_bytes(path)) else none
         io.write(host, io.err(host), ": ") else none
-        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+        io.write_text(host, io.err(host), compiler.summary(problem)) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
     io.flush(out) else (problem)
         io.write(host, io.err(host), "standard output: ") else none
-        io.write(host, io.err(host), []u8(compiler.summary(problem))) else none
+        io.write_text(host, io.err(host), compiler.summary(problem)) else none
         io.write(host, io.err(host), "\n") else none
         return
     end
@@ -203,6 +204,10 @@ failure atom of the library begins its doc comment with its phrase, and
 an errno's phrase is C's `strerror` wording. A phrase is lower case but
 for a name's own capitals, has no final stop, and reads after a subject
 and a colon: `settings: not found`.
+
+`io.write_text` writes that `utf8` value directly to a stream. Use
+`io.write` for a byte slice and `io.write_format` to combine the summary
+with other values in a line.
 
 `compiler.summary` takes any set of atoms: the library's, a program's
 own, another package's, or a mix, with no `match`. A program gives its
@@ -2036,6 +2041,7 @@ The table below shows typical use, as in the tour's first program:
 | Print many lines | `mut out := io.buffered_over(host, io.out(host), storage)` makes a buffered writer over your buffer, an array such as `mut storage: [4096]u8 = zeroed`. `defer io.flush(out) else none` writes what waits on the way out. `try io.format(out, "{} of {}\n", [any(addr done), any(addr total)])` fills each `{}` with a value. |
 | Print bytes as they are | `try io.put(out, "done\n")`, through the same writer. |
 | Write straight to a stream | `io.write(host, io.err(host), bytes)` writes all the bytes, or fails with `io_failed`. |
+| Write UTF-8 text to a stream | `io.write_text(host, io.err(host), compiler.summary(problem))` writes the text's bytes with no copy or added newline, or fails with `io_failed` as `write` does. |
 | Get an argument | `path := try io.argument(host, 0)` lends the first argument after the program's name as an OS string, or fails with `mem.not_found`. `io.arguments_length(host)` counts the arguments. |
 | Read a file line by line | `file := try io.open_read(host, path)` opens it. `mut lines := io.lines_over(host, file, buffer)` makes a line reader over your buffer. `item := try io.read_line(lines)` gives each line in `item.bytes` until `item.at_end`. `try io.close(host, file)` closes the file. |
 | Read a whole file or standard input | `try io.read_all(host, io.input(host), whole)` appends everything left to read to the builder `whole`; `text.used(whole)` lends it. A growing builder grows as the input arrives; one over your buffer reports `mem.out_of_memory` when the input does not fit, holding what did. |
@@ -5286,6 +5292,20 @@ does not. A program over `fibre.whole` or the blocking host does not
 import it, and runs on every target.
 
 [Executable example](../compiler/tests/fixtures/runtime/fibre-turns-interleave/main.ldn)
+
+## hosted/app
+
+Use `code = app.run(work, "program-name")` in a hosted `main` when the work
+needs the blocking host and the process heap. Declare `work` with a
+`blocking.host` parameter, a `heap.heap` parameter and `-> none !` followed
+by its failure set. `app.run` deduces the set, calls `work` once and returns
+the exit status. Success gives 0. A failure gives 1 and the runner attempts to
+write a line such as `program-name: not found` on standard error. Cleanup
+belongs to the callback, which can use `defer` as usual.
+
+[Exact numbers](../examples.md#exact-numbers) uses the runner. Choose an
+explicit entry if the program needs different providers, custom exit
+statuses or a different way to report failure.
 
 ## hosted/heap
 

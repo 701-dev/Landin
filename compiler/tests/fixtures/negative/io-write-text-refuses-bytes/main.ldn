@@ -1,0 +1,9 @@
+import core/io
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    bytes: []u8 = "display text"
+    io.write_text(host, io.out(host), bytes) else none
+    code = 0
+end main

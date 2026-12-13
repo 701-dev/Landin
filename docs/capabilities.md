@@ -1171,7 +1171,7 @@ providers are `core/io/fake`'s, each named for what it fakes.
 
 | concept | what it does | its fake |
 | --- | --- | --- |
-| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
+| reader, writer, file | caller-backed I/O; a streaming log needs only a writer; `read_all` reads a stream to its end into a builder (D4440); `write_text` writes a UTF-8 value's bytes directly (D6302); `write_format` writes a template and its values in one call, a buffered writer gathers many writes in a caller's buffer until it is flushed, and a line reader lends each line until the next read | the memory world |
 | process | lends standard input beside standard output and error, the arguments and the name the program was run by, `argv[0]` (D2536) | the memory world, named by `memory_named` |
 | directories | lists a directory through a buffer its caller supplies, lending each name until the next read, and makes and removes directories and files | the memory world |
 | environment | lends the read-only environment | an environment over data |
@@ -1624,6 +1624,9 @@ over `core/text`, whose `utf8` they read and write.
 
 ### `hosted` and `platform`
 
+- `hosted/app` runs a fallible callback with the blocking host and heap
+  handles and turns its outcome into a status for `main`. It reports a
+  failure using the failed atom's summary (D6301).
 - `hosted/thread/lock` is a lock that waits through the system's wait on
   an address, beside the flag that a thread has started, and `hosted/heap`
   keeps its size classes behind it once one has (D501, D502, D513).

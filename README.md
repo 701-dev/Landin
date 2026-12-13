@@ -596,8 +596,9 @@ run records and what the gate checks for each target.
   rotations and transforms; and
   `hosted` providers over POSIX on Linux, macOS and FreeBSD and over
   Windows' own interface (`platform/windows`) on Windows, among them
-  threads started as a group a function joins. A Linux executable links no C library unless
-  `--link=libc` asks for one.
+  threads started as a group a function joins. `hosted/app` runs a command's
+  work with explicit I/O and heap handles and reports a failure in words.
+  A Linux executable links no C library unless `--link=libc` asks for one.
 - **The C boundary:** each hosted target's C ABI, packed and flexible
   records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
   unit's variant, without variadic calls, and `refine bindings`, a binding

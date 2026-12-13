@@ -1,0 +1,9 @@
+class: negative
+summary: a firmware target refuses hosted/app, whose runner needs the process host and heap
+program: main.ldn
+root: ../../../../..
+args: --target=rv32
+expect: expected.txt
+codes: L0015
+constructs: 1410, 1420, 1480, 1660
+targets: rv32

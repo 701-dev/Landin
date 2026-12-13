@@ -1,0 +1,8 @@
+class: negative
+summary: write_text requires UTF-8 text, so a byte slice needs validation or the byte-oriented write
+program: main.ldn
+root: ../../../../..
+status: 1
+codes: L0340
+constructs: 0570, 0610, 0700, 1300
+targets: linux-x86-64

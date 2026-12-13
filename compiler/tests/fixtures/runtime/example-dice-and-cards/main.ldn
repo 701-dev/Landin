@@ -120,7 +120,7 @@ public main: () -> (code: i32) =
     end
     code = 1
     report(host, parsed) else (problem)
-        words: []u8 = []u8(compiler.summary(problem))
+        words: utf8 = compiler.summary(problem)
         io.write_format(host, io.err(host), "dice: {}\n",
                         [any(addr words)]) else none
         return

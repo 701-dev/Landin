@@ -1,0 +1,6 @@
+error[L0015]: module unavailable for target: hosted/app
+  --> ../tests/fixtures/negative/hosted-app-on-firmware/main.ldn:1:1
+  |
+1 | import hosted/app
+  | ^^^^^^^^^^^^^^^^^
+  = note: D267: hosted modules require a hosted target

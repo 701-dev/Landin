@@ -1911,6 +1911,14 @@ freestanding program does not
 use this rule; its build description names the entry [1650]. The first hosted
 entry is infallible: this boundary has no host mapping for a declared Landin
 error.
+The hosted library offers `app.run(work, subject)` from `hosted/app` (D6301).
+It takes a function of type `(blocking.host, heap.heap) -> none ! Failure`,
+deducing the nonempty atom set `Failure` from `work`. After hosted startup,
+it calls `work` once with handles from `blocking.new()` and `heap.new()`.
+Success returns 0. Failure attempts to write `subject: summary` followed by
+a newline to standard error. The summary is `compiler.summary` of the
+failed atom. The runner returns 1 even if writing the report fails. The
+call is an ordinary library call from the infallible entry.
 In a rooted program, only a declaration in the designated entry module
 can satisfy this shape. A reachable imported module's `public main` is an
 ordinary public function and is never selected as the executable entry.
@@ -2289,7 +2297,10 @@ writes none, so it is no world (D476). `hosted/blocking`, built over a system
 handle, reads and writes, and threads its `world(provider)` concept as the
 authority for opening files and touching streams [1660] [1680]. The required `world.write_some` reports counted
 progress for one attempt, with no transfer on failure and no host call for an
-empty slice. `world.same_file` follows path aliases and compares file identity
+empty slice. `io.write_text` takes a provider of `io.writer`, a file and an
+`utf8` value. It delegates to `io.write` with the text's existing byte view
+and reports the same `io.io_failed`, which may follow partial output (D6302).
+`world.same_file` follows path aliases and compares file identity
 before any destructive output open; a missing output returns false, while
 failed input lookup or other output lookup failures refuse. It assumes stable
 names, rather than providing race-safe output opening. D153 states these

@@ -1,0 +1,25 @@
+import core/io
+import core/mem
+import core/text
+import hosted/app
+import hosted/blocking
+import hosted/heap
+
+--- unexpected argument
+unexpected_argument: atom
+
+mut visits: usize = 0
+
+work: (host: blocking.host, memory: heap.heap)
+      -> none ! mem.out_of_memory | unexpected_argument =
+    inc visits
+    mut line := text.growing(any(addr memory))
+    defer text.release(line)
+    try text.append(line, "checked arguments")
+    fail unexpected_argument when io.arguments_length(host) > 0
+end work
+
+public main: () -> (code: i32) =
+    code = app.run(work, "probe")
+    if visits <> 1 then code = 2 end if
+end main

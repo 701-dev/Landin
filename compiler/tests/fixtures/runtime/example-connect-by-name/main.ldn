@@ -44,7 +44,7 @@ public main: () -> (code: i32) =
     host := blocking.new()
     code = 0
     exchange(host, io.out(host)) else (problem)
-        io.write(host, io.err(host), []u8(compiler.summary(problem)))
+        io.write_text(host, io.err(host), compiler.summary(problem))
             else none
         io.write(host, io.err(host), "\n") else none
         code = 1
