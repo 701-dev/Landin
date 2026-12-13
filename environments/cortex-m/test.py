@@ -651,13 +651,15 @@ class ProbeFailures(unittest.TestCase):
     def test_a_lane_refuses_what_its_target_does_not_enable(self):
         import backend_corpus
         rows = backend_corpus.inventory()
-        row = rows['abi/link-symbol-exports']
-        self.assertEqual((row['mode'], row['lanes']['esp32c3']['codes']), ('execute', ['L0346']))
+        row = rows['abi/cortex-cmsis-bindings']
+        self.assertEqual((row['mode'], row['lanes']['esp32c3']['codes']), ('execute', ['L0324']))
         self.assertTrue(backend_corpus.refused_on(row, 'esp32c3'))
         self.assertFalse(backend_corpus.refused_on(row, 'mps2-an500'))
         self.assertFalse(backend_corpus.refused_on(row, None))
-        restricted = rows['abi/r440-native-banks']
-        self.assertEqual(restricted['mode'], 'restriction')
+        restricted = {
+            'mode': 'restriction', 'stops': 'c-headers', 'reason': 'Hosted.',
+            'lanes': {'sifive-e': {'mode': 'refuse', 'codes': ['L0346'], 'reason': 'No C.'}},
+        }
         self.assertTrue(backend_corpus.refused_on(restricted, 'sifive-e'))
 
     def test_a_restriction_is_held_to_where_its_build_stops(self):

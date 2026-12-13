@@ -219,8 +219,15 @@ each target, by language construct and by library module.
   CMSIS NVIC and SysTick adapters, whose effects are read back from the
   registers (D985). A C peer of the other variant is refused before it
   links. Each fixture that does not run there is a refusal with its codes
-  or a restriction its build is held to (D986). RV32's ilp32 and Xtensa's
-  windowed C ABI stay disabled.
+  or a restriction its build is held to (D986). **C on RV32** follows
+  `ilp32`, `compiler.c_riscv_ilp32`, at both `rv32imc` and `rv32imac`
+  (D677, D6320): `layout(c)` records, C function types, `extern(c)` imports
+  and `public extern(c)` definitions, with soft-float integer transport,
+  ILP32 `platform/c` aliases and unsigned plain `char`, archive linking via
+  `linker.library` (D923), and variadic C calls refused as on Cortex-M
+  (D922), executed against freestanding C peers on QEMU `sifive_e` and
+  `esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures). Xtensa's
+  windowed C ABI stays disabled.
 - **A cache** is a fact of a description too: a Cortex-M7's
   `compiler.cache("armv7-m-l1", 32)` makes a cached profile, whose reset
   invalidates and enables the level 1 caches once memory is written and

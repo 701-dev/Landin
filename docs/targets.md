@@ -15,7 +15,7 @@ decision recorded in `spec.md`, and `[1975]` a numbered paragraph of
 | object format, symbol prefix, available backend/debug format, hosted system and triplet | `Landin.Targets.Capabilities` |
 | source-level C subset eligibility | checking, using capability queries |
 | physical C transport | backend ABI planner; separate SysV, AAPCS64 (the standard and Apple's variant) and Cortex-M planners |
-| RV64 C carrier placement | `Landin.Backend.RiscV_ABI` |
+| RV64/RV32 C carrier placement | `Landin.Backend.RiscV_ABI` |
 | RV32/RV64 instruction selection primitives | `Landin.Backend.RiscV_Instructions` |
 | arm64 object-format spelling | `Landin.Backend.Arm64.Platform` |
 | ELF directive spelling shared by ELF backends | `Landin.Backend.ELF` |
@@ -195,10 +195,12 @@ edges are Darwin's instructions; `hosted/system`, `hosted/blocking` and
 
 `platform/c` asserts `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or
 compiler.c_aapcs64_lp64 or compiler.c_riscv_lp64d or compiler.c_aapcs32 or
-compiler.c_win64_llp64 or compiler.c_windows_arm64_llp64`,
-and its `c_char` is `u8` under standard AAPCS64, RISC-V LP64D and AAPCS32
-and `i8` otherwise; under `compiler.c_aapcs32` its `long` aliases are 32
-bits (D921). Each fact identifies its own implemented ABI, not a data model
+compiler.c_riscv_ilp32 or compiler.c_win64_llp64 or
+compiler.c_windows_arm64_llp64`,
+and its `c_char` is `u8` under standard AAPCS64, RISC-V LP64D, AAPCS32 and
+RV32 `ilp32` and `i8` otherwise; under `compiler.c_aapcs32` and
+`compiler.c_riscv_ilp32` its `long` aliases are 32
+bits (D921, D6320). Each fact identifies its own implemented ABI, not a data model
 generally. Generated bindings
 assert the selected fact. The generator supports `x86_64-pc-linux-gnu`, the
 pinned `arm64-apple-macos26.0.0` deployment triple,
@@ -1390,8 +1392,10 @@ cores, `hazard3`, `sifive-e31`, `esp-rv32imc` or `esp-rv32imac-clic`, whose
 interrupt model decides which mcause codes a handler's slot may be (D662).
 The toolchain identity is `riscv64-elf`, the locked nix-packages compiler's; with
 no `--toolchain`, a link tries `riscv64-elf-gcc` and then
-`riscv64-unknown-elf-gcc`. C signatures, records and varargs are
-disabled; D920 enabled Cortex-M's and left RV32's refused. The [RV32 emulator recipe](../environments/cortex-m/README.md)
+`riscv64-unknown-elf-gcc`. `layout(c)` structs, C function types, `extern(c)`
+imports, `public extern(c)` definitions, `platform/c` aliases and archive
+linking via `linker.library` are enabled under soft-float `ilp32` (D677, D923,
+D6320); variadic C calls stay refused (D922). The [RV32 emulator recipe](../environments/cortex-m/README.md)
 locates its controls and corpus in the shared embedded-tool environment;
 [Xtensa has its own runner recipe](../environments/xtensa/README.md).
 [Loading an image onto your own board](#loading-an-image-onto-your-own-board)
