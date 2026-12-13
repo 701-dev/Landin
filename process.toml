@@ -78,7 +78,7 @@ review = ""
 
 [review]
 level = "marked"
-always = ["spec.md", "process.toml", "check.py", "scripts/", ".github/"]
+always = ["spec.md", "spec-targets.md", "process.toml", "check.py", "scripts/", ".github/"]
 
 [check]
 exclude = []

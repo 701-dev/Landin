@@ -639,7 +639,7 @@ run records and what the gate checks for each target.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R25.20 — Standalone, human-readable `spec.md` (planned).**
+**Next roadmap item: R25.30 — Newcomer ergonomics pass (planned).**
 
 ## Questions, bugs and ideas
 
@@ -681,7 +681,8 @@ documentation, or the focused tests the workflow describes for code.
 | path | what it is |
 | --- | --- |
 | `tour.md` | the language explained, as a numbered "learn X in Y minutes". Teaches; does not decide. |
-| `spec.md` | the normative specification: the grammar of the enabled language, the rules the tour left unsaid, and the register of decisions. |
+| `spec.md` | the normative specification: the grammar and the rules in ten chapters by subject, with the register of decisions. |
+| `spec-targets.md` | its normative companion: what a rule leaves to the selected target, C ABI or toolchain. |
 | `handoff.md` | the design in one page, and which decisions must not be quietly reversed. |
 | `ROADMAP.md` | the sole authority for open work: phases, dependencies, gates and the retained positions. The register of work waiting for a trigger is one file a row under `roadmap/register/`, with a generated overview in `roadmap/register.md`; decisions only the maintainer can take are under `roadmap/questions/`, and the inputs the decision items cite under `roadmap/inputs/`. |
 | `examples.md` | complete programs, each printing what it computes; the gate runs every one. |

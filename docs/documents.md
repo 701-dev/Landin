@@ -14,13 +14,14 @@ teaches in subject sections, from comments through to the toolchain, and
 `spec.md` follows the same subjects in the same order, so a question about
 arrays is answered in one place whichever document it is asked of.
 
-`spec.md` is three parts:
+`spec.md` is ten chapters and the pointer to its decisions, with a companion:
 
 | part | what it holds |
 | --- | --- |
-| the grammar of the enabled kernel, [1740] to [1830] | what the compiler accepts today, and nothing else. It shrinks as the language grows. |
-| the rules the tour left unsaid, [1840] onward | the permanent rules a tutorial omits because a reader supplies them. Grouped: names, scopes and doc comments, types and literal context, what an operator takes, places and assignment, calls and errors, module values, and the boundaries the compiler owns. |
-| the recorded decisions | subject sections, each decision with what the tour said before, what was chosen, the alternative, and the fixture that pins it. |
+| the ten chapters, [1740] to [2000] | lexical structure, the grammar, names and scopes, types and layout, expressions and operators, statements and control flow, functions, errors and lifetimes, generics and concepts, modules and compile-time configuration, and the low-level and concurrency primitives. A chapter opens with its subject's rules in brief, restating what `tour.md` teaches, and continues in the numbered paragraphs, which hold the exact rules and the grammar's productions. It describes what the compiler accepts today, and nothing else. |
+| a paragraph's `Decisions:` and `Diagnostics:` lines | the decisions its rules rest on and the codes reported for what it refuses. Neither is named in the prose, and a reason is in its decision's file, not in the paragraph. `check.py` holds both, and the document to under 2,200 lines. |
+| [`spec-targets.md`](../spec-targets.md) | the normative companion: what a rule leaves to the selected target, C ABI or toolchain, in sections that each say which paragraph they continue. It defines no `[NNNN]`; the paragraph it continues says so in `spec.md`. |
+| the recorded decisions | one file each under `docs/decisions/`, indexed in subject sections by [`docs/decisions.md`](decisions.md): what the tour said before, what was chosen, the alternative, and the fixture that pins it. |
 
 A construct id is a stable citation anchor and never moves. The consequence
 is that the numbers no longer ascend down the page: [1950] sits beside
@@ -43,8 +44,10 @@ commit that changes it, `python3 highlight/grammar_pin.py` moves their pins
 to that commit, and its rewrite is committed on its own
 ([`highlight/README.md`](../highlight/README.md#installing-editor-and-ide-support)).
 Until then `test.sh` passes every other check and fails on the pins. A rule about what
-an accepted program means belongs in [1840] onward, in the group whose
-subject it shares. If the rule was a choice rather than a transcription of
+an accepted program means belongs in the chapter whose subject it shares,
+in the numbered paragraph that owns it; what the rule leaves to one target,
+C ABI or toolchain goes in the section of `spec-targets.md` that continues
+that paragraph, and the reason for the rule in its decision's file. If the rule was a choice rather than a transcription of
 something `tour.md` already said, it also gets a register entry, in the
 register section matching its subject — and that entry names the fixture
 that pins it, which `check.py` requires to exist.

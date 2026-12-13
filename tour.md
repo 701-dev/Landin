@@ -595,7 +595,8 @@ end wrap_demo
 ### [0310] Conversions are written out
 
 Nothing converts implicitly, except that a writable reference passes
-where a read-only one is expected ([0440]). To convert, apply the type to
+where a read-only one is expected ([0440]) and an `any C` where the `any`
+of a concept C builds on is ([1370]). To convert, apply the type to
 the value, like a call.
 
 - If the value is known at compile time, an impossible conversion is a
@@ -1634,7 +1635,8 @@ Exact rules: spec [1840].
 
 ### [1080] Blocks have values
 
-`if`, `match`, bare blocks and loops are expressions as well as statements.
+`if`, `match` and bare blocks are expressions as well as statements; a loop
+is a statement only ([1170]).
 The value is the last expression of the block that ran.
 
 ```landin
@@ -2553,8 +2555,7 @@ trailing `zeroed`.
 **Does the type accept the word?** Only when its zero has one obvious
 reading:
 
-- Numbers, `bool`, ranges that contain zero, and aggregates of those accept
-  it.
+- Numbers, `bool`, and aggregates of those accept it.
 - Named value sets do not: write the name.
 - A distinct type [0650] has its base's zero image, so a record holding one
   zeroes fine. But an identity such as a user id has no obvious zero, so
