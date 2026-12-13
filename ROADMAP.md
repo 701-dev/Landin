@@ -236,7 +236,7 @@ rows from real programs, and enables C ABI on RV32 and Xtensa.
 
 ### R25.10 — Trimmed three-tier gate and cross-provider review integration
 
-Status: planned
+Status: active
 Depends on: none
 
 Reduce per-batch CI/gate and local check cost by moving to a three-tier
