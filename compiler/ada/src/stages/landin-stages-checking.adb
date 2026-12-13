@@ -1728,26 +1728,18 @@ package body Landin.Stages.Checking is
                          (Facts)));
       begin
          if Syn.Never_Returns (Of_Tree, Node)
-           and then (Syn.Error_Set_Of (Of_Tree, Node) /= Syn.No_Node
-             or else Syn.Machine_Convention (Of_Tree, Node)
-               /= Landin.Machine.Ordinary)
+           and then Syn.Machine_Convention (Of_Tree, Node)
+             /= Landin.Machine.Ordinary
          then
             Bad.Report
               (Item => Bad.Noreturn_Contract,
                Source => Syn.Source_Of (Of_Tree),
                Where => Syn.Where (Of_Tree, Node),
-               Message => "noreturn requires an infallible ordinary signature",
-               Note => "[0890]: checked failure and machine returns have"
-                 & " distinct continuations",
-               Related =>
-                 (if Syn.Error_Set_Of (Of_Tree, Node) /= Syn.No_Node
-                  then Syn.Origin (Of_Tree, Syn.Error_Set_Of (Of_Tree, Node))
-                  else (Source => Syn.Source_Of (Of_Tree),
-                        Where => Syn.Anchor (Of_Tree, Node))),
-               Because =>
-                 (if Syn.Error_Set_Of (Of_Tree, Node) /= Syn.No_Node
-                  then "the error set it may not have"
-                  else "a routine with a machine convention"),
+               Message => "noreturn requires an ordinary signature",
+               Note => "[0890]: machine handlers return none",
+               Related => (Source => Syn.Source_Of (Of_Tree),
+                           Where => Syn.Anchor (Of_Tree, Node)),
+               Because => "a routine with a machine convention",
                Into => Found);
             Valid := False;
             return;
@@ -21306,20 +21298,6 @@ package body Landin.Stages.Checking is
                         end;
                      end loop;
                      if Errors /= Syn.No_Node
-                       and then Syn.Never_Returns
-                         (Of_Tree, Requirement_Node)
-                     then
-                        Bad.Report
-                          (Item => Bad.Noreturn_Contract,
-                           Source => Syn.Source_Of (Of_Tree),
-                           Where => Syn.Where (Of_Tree, Errors),
-                           Message => "a noreturn entry is infallible",
-                           Note => "[0890]: checked failure returns control",
-                           Related => Syn.Origin
-                             (Of_Tree, Requirement_Node),
-                           Because => "the concept entry", Into => Found);
-                     end if;
-                     if Errors /= Syn.No_Node
                        and then Syn.Kind (Of_Tree, Errors)
                                   = Syn.Inferred_Error_Set
                      then
@@ -36733,33 +36711,37 @@ package body Landin.Stages.Checking is
          Target : Landin.Checking.Routine_Instance_Id;
          Callee : Syn.Node_Id;
          Got : Ty.Type_Kind;
+         Call : constant Syn.Node_Id :=
+           (if Node /= Syn.No_Node
+              and then Syn.Kind (Of_Tree, Node) = Syn.Try_Expression
+            then Syn.Operand_Of (Of_Tree, Node) else Node);
       begin
-         if Node = Syn.No_Node
-           or else Syn.Kind (Of_Tree, Node) not in
+         if Call = Syn.No_Node
+           or else Syn.Kind (Of_Tree, Call) not in
              Syn.Call | Syn.Labeled_Application
-           or else (Syn.Kind (Of_Tree, Node) = Syn.Labeled_Application
-             and then Res.Class_Of (Meanings.all, Of_Tree, Node)
+           or else (Syn.Kind (Of_Tree, Call) = Syn.Labeled_Application
+             and then Res.Class_Of (Meanings.all, Of_Tree, Call)
                /= Res.Function_Call)
          then
             return False;
          end if;
-         --  A recovery call is necessarily fallible and cannot have this
-         --  return form. Leave its contextual result checking in place;
+         --  A recovery may itself continue even when the call cannot.
+         --  Leave its contextual result checking in place;
          --  prematurely synthesizing it can lose a recovery's result shape.
-         if Syn.Recovery_Of (Of_Tree, Node) /= Syn.No_Node then
+         if Syn.Recovery_Of (Of_Tree, Call) /= Syn.No_Node then
             return False;
          end if;
          Got := Synthesise (Of_Tree, Node);
          if Got /= Ty.No_Value then
             return False;
          elsif Landin.Configuration.Unreachable_Call
-           (Spellings.all, Of_Tree, Node)
+           (Spellings.all, Of_Tree, Call)
          then
             return True;
          end if;
          Target := Landin.Checking.Routine_Target_Of
-           (Types.all, Of_Tree, Node);
-         Callee := Syn.Callee_Of (Of_Tree, Node);
+           (Types.all, Of_Tree, Call);
+         Callee := Syn.Callee_Of (Of_Tree, Call);
          Signature := Landin.Checking.Signature_Of
            (Types.all, Of_Tree, Callee);
          if Target /= Landin.Checking.No_Routine_Instance then
@@ -44804,21 +44786,6 @@ package body Landin.Stages.Checking is
                   end if;
                end;
             when Syn.Function_Declaration =>
-               if Syn.Generic_Formal_Count (Of_Tree, Node) > 0
-                 and then Syn.Never_Returns (Of_Tree, Node)
-                 and then Syn.Error_Set_Of (Of_Tree, Node) /= Syn.No_Node
-               then
-                  Bad.Report
-                    (Item => Bad.Noreturn_Contract,
-                     Source => Syn.Source_Of (Of_Tree),
-                     Where => Syn.Where
-                       (Of_Tree, Syn.Error_Set_Of (Of_Tree, Node)),
-                     Message => "a noreturn generic is infallible",
-                     Note => "[0890]: checked failure returns control",
-                     Related => (Source => Syn.Source_Of (Of_Tree),
-                                 Where => Syn.Anchor (Of_Tree, Node)),
-                     Because => "the noreturn generic", Into => Found);
-               end if;
                if Syn.Uses_C_ABI (Of_Tree, Node)
                  or else Syn.Link_Symbol_Span (Of_Tree, Node)
                    /= Landin.Source.Empty_Span

@@ -1580,8 +1580,11 @@ package body Landin.Stages.Lowering is
                 (Landin.Checking.Signature_Errors (Types.all, Source)),
               (if Source_Count = 0 then IR.No_Return_Sources
                else Sources (1 .. Source_Count)),
+              --  D6304: failure returns through the ordinary error ABI.
               Nonreturning => Landin.Checking.Signature_Never_Returns
-                (Types.all, Source),
+                (Types.all, Source)
+                and then Landin.Checking.Signature_Errors (Types.all, Source)
+                  = Landin.Checking.No_Atom_Set,
               Machine => Landin.Checking.Signature_Machine
                 (Types.all, Source),
               C_ABI => Landin.Checking.Signature_Uses_C_ABI
@@ -7545,8 +7548,9 @@ package body Landin.Stages.Lowering is
             IR.Add_Argument (Unit.all, Filling, Made, Given (Which));
          end loop;
 
-         if Landin.Checking.Signature_Never_Returns
-           (Types.all, Source_Signature)
+         if Error_Set = IR.No_Atom_Set
+           and then Landin.Checking.Signature_Never_Returns
+             (Types.all, Source_Signature)
          then
             IR.Emit_Halt (Unit.all, Filling, Site);
             IR.Leave_Block (Unit.all, Filling);
@@ -7591,6 +7595,14 @@ package body Landin.Stages.Lowering is
                end;
 
                Open (Success_Block);
+               if Landin.Checking.Signature_Never_Returns
+                 (Types.all, Source_Signature)
+               then
+                  IR.Emit_Halt (Unit.all, Filling, Site);
+                  IR.Leave_Block (Unit.all, Filling);
+                  Current := IR.No_Block;
+                  return IR.No_Value;
+               end if;
                if Success_Slot /= IR.No_Slot then
                   return IR.Emit_Load
                     (Unit.all, Filling, Success_Slot, Site);
@@ -7667,7 +7679,15 @@ package body Landin.Stages.Lowering is
                end if;
 
                Open (Success_Block);
-               Close_With_Jump (Join, Site);
+               if Landin.Checking.Signature_Never_Returns
+                 (Types.all, Source_Signature)
+               then
+                  IR.Emit_Halt (Unit.all, Filling, Site);
+                  IR.Leave_Block (Unit.all, Filling);
+                  Current := IR.No_Block;
+               else
+                  Close_With_Jump (Join, Site);
+               end if;
                Open (Join);
                if Success_Slot /= IR.No_Slot then
                   return IR.Emit_Load
