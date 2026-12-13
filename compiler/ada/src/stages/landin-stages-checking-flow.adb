@@ -3064,7 +3064,6 @@ package body Landin.Stages.Checking.Flow is
                         --  consumer, so only facts true on both survive.
                         Merge (State, False, Recovered);
                      end if;
-
                   end;
                end if;
 
@@ -3089,8 +3088,12 @@ package body Landin.Stages.Checking.Flow is
                      end if;
                      Edges.Returns := Edges.Returns
                        or Cleanup_Edges.Returns;
-                     Edges.Falls_Through := not Has_No_Success
-                       (Of_Tree, Syn.Operand_Of (Of_Tree, Node));
+                     if Syn.Kind (Of_Tree, Syn.Operand_Of (Of_Tree, Node))
+                       in Syn.Call | Syn.Labeled_Application
+                     then
+                        Edges.Falls_Through := not Has_No_Success
+                          (Of_Tree, Syn.Operand_Of (Of_Tree, Node));
+                     end if;
                   end;
                end if;
 

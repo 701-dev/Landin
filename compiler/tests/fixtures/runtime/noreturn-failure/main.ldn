@@ -10,6 +10,12 @@ give_up: () -> noreturn ! refused =
     fail refused
 end give_up
 
+forward: () -> noreturn ! refused =
+    give_up() else begin
+        fail refused
+    end
+end forward
+
 read: () -> (value: i32) ! refused =
     fail refused
 end read
@@ -17,7 +23,7 @@ end read
 work: () -> (value: i32) ! refused =
     undo record()
     value = read() else begin
-        try give_up()
+        try forward()
     end
 end work
 
