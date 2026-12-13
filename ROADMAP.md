@@ -236,7 +236,7 @@ rows from real programs, and enables C ABI on RV32 and Xtensa.
 
 ### R25.10 — Trimmed three-tier gate and cross-provider review integration
 
-Status: active
+Status: complete
 Depends on: none
 
 Reduce per-batch CI/gate and local check cost by moving to a three-tier
@@ -265,6 +265,26 @@ Exit evidence: updated `.github/workflows/gate.yml`, `scripts/gate_inputs.py`,
 `test_gate_inputs.py` and `test_item.py` green; a passed lean push gate and
 a passed full-scope dispatch verifying both tiers; `SR-2990`, `SR-2694` and
 `SR-3663` settled/deleted and SR-2895 narrowed.
+
+Done: implemented the three-tier gate in `.github/workflows/gate.yml`,
+`scripts/gate_inputs.py`, `scripts/release.py`, `AGENTS.md`, `docs/process.md`
+and `.agents/skills/landin-change/SKILL.md`; integrated diff-fitted
+cross-provider `item.py review` (with stable `patch-id` tracking and
+`process.toml` `[review]` enforcement in `batch add` and `promote`) into
+`scripts/item.py`; settled and deleted `SR-2990` (`fixes` and `spec.md`
+bindings rules, transitive library-to-runtime fixture selection, merge-base
+date in `report()`, ignored `box-runs/` in `working_tree` + container run
+test, extra selectors with `--base`), `SR-2694` (`documents` caches
+`.scratch/check-grammar-corpus.json`, cutting `check.py` from ~88 s to 15–22 s
+/ 48–58 s job total; `scope=boards` compiler-build rationale recorded in
+`docs/process.md`; `item.py push --boards` skips explanatory-only changes),
+and `SR-3663` (`fetch-http-error` matches `download.py` HTTP 403/408/429/5xx);
+narrowed SR-2895 after settling its `noise.py` latest-attempt aggregate
+clause; fixed `.github/workflows/release.yml` with `docker login ghcr.io`
+before `attest-build-provenance` (`push-to-registry: true`). Verified by
+`test_gate_inputs.py` (300), `test_item.py` (302), `check.py`, `actionlint.py`,
+push gate `49127835337` (passed on `5651121e3149`) and `scope=full` dispatch
+`49127848872` (passed on `5651121e3149`).
 
 ### R25.20 — Standalone, human-readable `spec.md`
 

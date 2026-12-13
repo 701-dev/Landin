@@ -1107,7 +1107,7 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 | job | runner | runs |
 |---|---|---|
 | `inputs` | `ubuntu-24.04-arm` | choose tier (`lean` on pushes/PRs, `full` on schedule/`scope=full`/`Gate: complete`, `boards` on `scope=boards`) and `selected` jobs; verify tier-matching reuse for an identical candidate, explanatory edit or release flake-hash commit (D4339); take passed boards/timing/manifests where allowed (D1647, D1649, D2775, D6020) |
-| `documents` | `ubuntu-24.04` | Python 3.12, `assets/fonts.py --fetch`, cached `.scratch/check-grammar-corpus.json`, `check.py` over full history, and `scripts/commit_identity.py` |
+| `documents` | `ubuntu-24.04` | Python 3.12, `assets/fonts.py --fetch`, cached `.scratch/check-grammar-corpus.json`, `check.py` over full history (about 15–22 s warm, 48–58 s job total), and `scripts/commit_identity.py` |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `build-modes` and the Linux x86-64 determinism manifest |
 | `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8`, every library body checked among it (D3555) |
@@ -1592,20 +1592,26 @@ this repository only (`scripts/gate_inputs.py scope`). Ordinary branch, PR
 and `main` pushes run Tier 2 (lean) with board jobs skipped ("physical
 boards: not run for this event"). On a board-scope event `board-bundles` and
 every board leg must succeed with every port's outcome `passed`; any missing
-or non-`passed` outcome fails the gate.
+or non-`passed` outcome (`rig-busy`, `needs-setup`, `unavailable` among
+them) fails the gate.
 
-A `scope=boards` dispatch runs `inputs`, `documents`, `scripts`,
-`board-bundles`, the board legs, timing and cross-host `determinism` with no
-software lane. The daily schedule runs the full Tier 3 software matrix plus
-boards and timing (leaving boards and timing out when `main` is unmoved
-under a week, D2775; the full software matrix still runs nightly with
-`LANDIN_NOISE_RETRIES=0`). A `Gate: complete` push to `main` takes its
-boards from a passed board-scope run of the same tree or explanatory base
-(D1647); a dispatch or `main` push that builds bundles takes its legs from a
-passed run of matching board identity (D2774). `item.py promote` requires a
-passed boards run when `Gate: complete` is declared, when any file under
-`environments/boards/` or `compiler/tests/board/` (hardware records included)
-changed, or when a boards run was dispatched on the candidate.
+A `scope=boards` dispatch (named "gate: boards only") runs `inputs`,
+`documents`, `scripts`, `board-bundles`, the board legs, timing (skipped
+when a passed dispatch on the branch under a week old already timed the same
+key, D1649) and cross-host `determinism` with no software lane. The daily
+schedule runs the full Tier 3 software matrix plus boards and timing
+(leaving boards and timing out when `main` is unmoved under a week, D2775;
+the full software matrix still runs nightly with `LANDIN_NOISE_RETRIES=0`).
+A `Gate: complete` push to `main` takes its boards from a passed board-scope
+run of the same tree or explanatory base (D1647, counting runs that took
+their legs by identity, D5277). A dispatch or `main` push that builds
+bundles takes its legs from a passed run of matching `board identity`
+(bundle files without compiler/source/clock metadata, harness blobs under
+`environments/boards/` and `compiler/tests/board/`, and board job text,
+D2774). `item.py promote` requires a passed boards run when `Gate: complete`
+is declared, when any file under `environments/boards/` or
+`compiler/tests/board/` (hardware records included) changed, or when a
+boards run was dispatched on the candidate.
 
 The board legs run on one non-ephemeral GitHub Actions runner on rigpi,
 labelled `landin-rig` alone, as the system user `landin-rig`. That user is
