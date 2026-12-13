@@ -250,21 +250,24 @@ there. The second roadmap took the compiler to an editor, more hosted
 targets, the RP2040, RP2350, STM32 and ESP32 families, a library split along
 the capability line into freestanding and hosted halves, concurrency and the
 start of measured optimization. Its Windows phase was never started, and its
-optimization phase continues in the current roadmap, which makes the
-language smaller and the tools around it ordinary: the project's own process
-first, then `refine` split into commands, cargo-style, a breaking
-simplification of the language, a review of the standard library, Windows,
-and the library a newcomer expects to find: math, float text, text and
-Unicode, character encodings, locale formatting and regular expressions.
-Measured optimization runs beside all of it. A build tool and package
-manager, self-hosting and separate compilation, a browser or WebAssembly
-target, dates and times in the library, and every release or version
-decision stay outside it, owned by the successor families `ROADMAP.md`
-names. The register is one file a row under `roadmap/register/`, and roadmap
-identities are cited in `ROADMAP.md` and the files under `roadmap/` and
-nowhere else.
+optimization phase continued in the third roadmap, which rebuilt the process,
+split `refine` into commands, simplified the language, divided the standard
+library by subject (`core/*`, `numeric/*`, `strings/*`), added Windows and
+expanded the library with numerical methods, Unicode, encodings, locales and
+regular expressions. The current roadmap trims the gate with cross-provider
+reviews, makes `spec.md` standalone and readable, closes the RV32/Xtensa C
+ABI gaps, brings `refine test` and `refine build` into mainline, adds dates
+and time zones, wire/web primitives, structured logging, serdes with XML,
+pure-Landin cryptography with constant-time verification and a native
+WebAssembly (`wasm32`) backend; compiler/library optimization, crypto
+validation and multi-provider documentation passes run continuously beside
+all of it. Separate compilation, self-hosting, package acquisition and every
+release or version decision stay outside it, owned by the successor families
+`ROADMAP.md` names. The register is one file a row under `roadmap/register/`,
+and roadmap identities are cited in `ROADMAP.md` and the files under
+`roadmap/` and nowhere else.
 
-**Current roadmap work: R22.47 — The determinism manifests' cost per push.**
+**Next roadmap item: R25.10 — Trimmed three-tier gate and cross-provider review integration (planned).**
 
 ## Versions
 

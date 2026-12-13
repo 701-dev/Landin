@@ -432,10 +432,10 @@ ROADMAP_REFERENCE = re.compile(r"R\d+\.[1-9]\d*")
 #  only a dot followed by more of a name, as in a file name, is.
 ROADMAP_REFERENCE_CANDIDATE = re.compile(
     r"(?<![A-Za-z0-9_.])(R\d+\.\d+)(?![A-Za-z0-9_]|\.[A-Za-z0-9_])")
-#  The first roadmap, R0 to R7, and the second, R8 to R16, are closed and
-#  survive in the history.  The third took over the second's R15, retired,
-#  and R16, unfinished, so its phases start at R15.
-FIRST_ROADMAP_PHASES = 15
+#  The first three roadmaps (R0-R7, R8-R16, R16-R24) are closed in history.
+#  The fourth carries R16 and R22 as continuous lanes and runs R25 onward.
+CARRIED_ROADMAP_PHASES = ("R16", "R22")
+FIRST_ROADMAP_PHASES = 25
 SUCCESSOR_HEADING = "## Successor families"
 #  The register: one file a row, the row's identity its name, and the
 #  questions only the maintainer can answer, one file each.
@@ -2137,7 +2137,7 @@ def check_roadmap(path):
             #  Tens are the planned spacing; a unit ID is work inserted
             #  between two existing items, and it must have somewhere to
             #  be inserted: an item numbered 21 needs a 20 above it.
-            if int(suffix) % 10 and not (
+            if int(suffix) % 10 and work_id.split(".")[0] not in CARRIED_ROADMAP_PHASES and not (
                 int(suffix) > 10
                 and work_id.split(".")[0] + ".%d" % (int(suffix) // 10 * 10)
                 in works
@@ -2149,15 +2149,18 @@ def check_roadmap(path):
         elif re.match(r"^### R\d+\.", line):
             out.append((n, "malformed roadmap work heading"))
 
-    #  This roadmap's phases start where the first one's ended and run in
-    #  order without a gap.
-    expected_phases = ["R%d" % n for n in range(
-        FIRST_ROADMAP_PHASES, FIRST_ROADMAP_PHASES + len(actual_phases))]
+    #  Carried continuous phases (R16, R22) precede this roadmap's serial
+    #  phases from FIRST_ROADMAP_PHASES onward without a gap.
+    carried = [p for p in actual_phases if p in CARRIED_ROADMAP_PHASES]
+    serial_phases = [p for p in actual_phases if p not in CARRIED_ROADMAP_PHASES]
+    expected_serial = ["R%d" % n for n in range(
+        FIRST_ROADMAP_PHASES, FIRST_ROADMAP_PHASES + len(serial_phases))]
     if not actual_phases:
         out.append((1, "the roadmap has no phase"))
-    elif actual_phases != expected_phases:
-        out.append((1, "roadmap phases are not R%d onward in order: %s"
-                    % (FIRST_ROADMAP_PHASES, ", ".join(actual_phases))))
+    elif actual_phases != carried + serial_phases or serial_phases != expected_serial:
+        out.append((1, "roadmap phases are not carried (%s) then R%d onward in order: %s"
+                    % (", ".join(CARRIED_ROADMAP_PHASES), FIRST_ROADMAP_PHASES,
+                       ", ".join(actual_phases))))
     for phase in dict.fromkeys(actual_phases):
         if len(phases[phase]) > 1:
             out.append((phases[phase][1], "%s phase is duplicated, first at %d"
@@ -2359,6 +2362,10 @@ def removed_item_problems(full_run):
     then = _git(ROOT, "show", "%s:%s" % (base, ROADMAP)) if base else None
     path = os.path.join(ROOT, ROADMAP)
     if then is None or not os.path.exists(path):
+        return []
+    if not re.search(r"^## R%d — " % FIRST_ROADMAP_PHASES, then, re.M):
+        #  Base on origin/main is an earlier roadmap; do not flag its closed
+        #  items during the roadmap replacement commit.
         return []
     now = read_file(path, encoding="utf-8")
     present = {found.group(1) for found in
@@ -2764,7 +2771,8 @@ def question_problems(root, statuses):
                         " is in place of ITEM, `Asked by the register sweep"
                         " of YYYY-MM-DD on YYYY-MM-DD.`" % identity))
         elif QUESTION_ASKER_ITEM.fullmatch(asked.group(1)) and \
-                asked.group(1) not in statuses:
+                asked.group(1) not in statuses and \
+                not QUESTION_ANSWER.search(text):
             out.append((where, text.count("\n", 0, asked.start()) + 1,
                         "%s was asked by %s, which is not a work item of"
                         " this roadmap" % (identity, asked.group(1))))

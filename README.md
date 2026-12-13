@@ -625,15 +625,21 @@ run records and what the gate checks for each target.
   targets, the microcontrollers people buy, a library split into
   freestanding and hosted halves, concurrency and the start of measured
   optimization. Its Windows phase was never started.
-- **The current roadmap** makes the language smaller and the tools around
-  it ordinary: the project's own process first, then `refine` split into
-  commands, a breaking simplification of the language, a review of the
-  standard library, Windows, and the library a newcomer expects to find.
-  Measured optimization runs beside all of it. A build tool and package
-  manager, self-hosting, a browser target, dates and times in the library
-  and every release decision stay outside it.
+- **The third roadmap** rebuilt the project's process, split `refine` into
+  commands, simplified the language, divided the standard library by subject
+  (`core/*`, `numeric/*`, `strings/*`), added Windows x86-64 and arm64, added
+  install routes and expanded the library with numerical methods, Unicode,
+  encodings, locales and regular expressions.
+- **The current roadmap** trims the gate to three tiers with cross-provider
+  reviews, makes `spec.md` standalone and readable, closes the RV32/Xtensa C
+  ABI gaps, brings `refine test` and `refine build` into mainline, adds dates
+  and time zones, wire/web primitives, structured logging, immediate and
+  retained serdes with XML, pure-Landin cryptography with constant-time
+  verification and a native WebAssembly (`wasm32`) backend. Measured compiler
+  and library optimization, crypto validation and repeatable multi-provider
+  documentation passes run beside all of it.
 
-**Current roadmap work: R22.47 — The determinism manifests' cost per push.**
+**Next roadmap item: R25.10 — Trimmed three-tier gate and cross-provider review integration (planned).**
 
 ## Questions, bugs and ideas
 

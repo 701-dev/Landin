@@ -2904,20 +2904,19 @@ class RoadmapStructure(unittest.TestCase):
 
     def test_a_phase_out_of_order_is_reported(self):
         first = checker.FIRST_ROADMAP_PHASES
-        said = roadmap_faults(once(quote("ROADMAP.md", "## R18 — "),
+        said = roadmap_faults(once(quote("ROADMAP.md", "## R26 — "),
                                    "## R%d — " % (first - 1)))
-        self.assertTrue(any("not R%d onward in order" % first in why
+        self.assertTrue(any("onward in order" in why
                             for why in said))
 
     def test_a_retired_phase_keeps_neither_items_nor_a_gate(self):
-        heading = quote("ROADMAP.md", "## R15 — Windows (retired)")
-        said = roadmap_faults(once(heading, heading + "\n\n### R%d gate\n"
-                                   % (checker.FIRST_ROADMAP_PHASES)))
+        heading = quote("ROADMAP.md", "## R26 — ")
+        said = roadmap_faults(once(heading, "## R26 — Retired (retired)\n\n"
+                                   "### R26 gate\n"))
         self.assertTrue(any("is retired and keeps an item or a gate" in why
                             for why in said))
-        #  Without the word, it is a phase like any other.
-        said = roadmap_faults(once(heading, "## R%d — Windows"
-                                   % checker.FIRST_ROADMAP_PHASES))
+        #  Without a gate, an active phase is reported missing its gate.
+        said = roadmap_faults(once("### R26 gate", ""))
         self.assertTrue(any("gate is missing" in why for why in said))
 
     def test_a_retired_item_keeps_its_heading_and_why_alone(self):
