@@ -713,9 +713,10 @@ reference's. It may instead carry `"lanes": {"mps2-an500": {"mode":
 what the reference lacks: the lane then builds and runs it at every
 profile and holds it to its oracle, as it does an `execute` row.
 A `lanes` entry may also give an `execute` or `restriction` row `"mode":
-"refuse"` and the codes that lane's target refuses it with: the RV32 lanes
-refuse every row that reaches the C surface, since RV32's ilp32 C ABI is
-not enabled (D920), with L0346, or L0015 for the C aliases module.
+"refuse"` and the codes that lane's target refuses it with, for example
+`abi/cortex-cmsis-bindings`, whose generated bindings assert
+`compiler.c_aapcs32` and are refused with L0324 on the RV32 lanes (while RV32
+enables its own `ilp32` C ABI, D6320).
 `runtime/assembly-float-square-root` has one: its float operands are L0304
 on the reference and the AN505's map, which have no float unit, and the
 M7's FPv5-D16 holds them (D630). A lane run whose refusal differs names the

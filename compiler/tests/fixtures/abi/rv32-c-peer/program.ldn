@@ -69,6 +69,9 @@ extern(c) peer_pair8_split: (r0: u32, r1: u32, r2: u32, r3: u32, r4: u32, r5: u3
                              r6: u32, value: pair8, after: u32) -> (fault: c.c_int)
 extern(c) peer_twelve_round: (before: u32, value: twelve, after: u32) -> (result: twelve)
 extern(c) peer_medium_check: (before: u32, value: medium) -> (fault: c.c_int)
+extern(c) peer_medium_stack_check: (r0: u32, r1: u32, r2: u32, r3: u32, r4: u32,
+                                    r5: u32, r6: u32, r7: u32, r8: u32,
+                                    value: medium, after: u32) -> (fault: c.c_int)
 extern(c) peer_large_check: (first: u32, value: large, after: u32) -> (fault: c.c_int)
 extern(c) peer_large_make: (seed: i32) -> (result: large)
 extern(c) peer_large_read: (value: ptr large) -> (fault: c.c_int)
@@ -123,6 +126,22 @@ public extern(c) landin_split: (r0: u32, r1: u32, r2: u32, r3: u32, r4: u32,
     return when after <> 0xaa
     fault = 0
 end landin_split
+
+--  Nine words (a0-a7 and 0(sp)), then an 8-aligned 16-byte record by pointer
+--  at 4(sp), then sentinel after at 8(sp).
+public extern(c) landin_medium_stack_check: (r0: u32, r1: u32, r2: u32, r3: u32,
+                                             r4: u32, r5: u32, r6: u32, r7: u32,
+                                             r8: u32, value: medium,
+                                             after: u32) -> (fault: c.c_int) =
+    fault = 1
+    return when r0 <> 1 or r1 <> 2 or r2 <> 3 or r3 <> 4 or r4 <> 5
+      or r5 <> 6 or r6 <> 7 or r7 <> 8 or r8 <> 9
+    fault = 2
+    return when value.first <> 0x44556677 or value.second <> 0x8899aabbccddeeff
+    fault = 3
+    return when after <> 0x5a5a5a5a
+    fault = 0
+end landin_medium_stack_check
 
 --  The peer's own fill of a large record from SEED, as peer.c makes it.
 large_of: (seed: i32) -> (made: large) =
@@ -194,6 +213,11 @@ checks: () -> (code: i32) =
     code = 9
     return when twelve_out.tag <> 0x13 or twelve_out.mid <> 0x2007 or twelve_out.end_tag <> 0x55
     fault = peer_medium_check(0x11, (first: 0x22222222, second: 0x3333333344444444))
+    code = 100 + fault
+    return when fault <> 0
+    fault = peer_medium_stack_check(1, 2, 3, 4, 5, 6, 7, 8, 9,
+                                    (first: 0x22222222, second: 0x3333333344444444),
+                                    0x77777777)
     code = 100 + fault
     return when fault <> 0
     fault = peer_large_check(0x55, large_of(1000), 0x66)

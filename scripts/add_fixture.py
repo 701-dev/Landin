@@ -136,11 +136,12 @@ def target_codes(meta, directory, refine, target, named):
 
 #  The firmware corpus's other targets, each run over every row Cortex-M0
 #  executes or restricts: RV32 by its two lanes, `lanes` entries, and
-#  Xtensa by its target, a `targets` entry.  A C ABI neither enables
-#  (D920) refuses a fixture's C signatures with L0346, or its module of C
-#  aliases with L0015; the reasons are the corpus's own words for each.
+#  Xtensa by its target, a `targets` entry.  RV32 enables its ilp32 C ABI
+#  (D6320), so an unexpected refusal there asks for a hand-written reason;
+#  Xtensa's windowed C ABI is not enabled (D920), refusing a fixture's C
+#  signatures with L0346 or its module of C aliases with L0015.
 OTHER_FIRMWARE = (
-    ("rv32", "RV32", "lanes", ("esp32c3", "sifive-e"), "RV32's ilp32"),
+    ("rv32", "RV32", "lanes", ("esp32c3", "sifive-e"), None),
     ("xtensa", "Xtensa", "targets", ("xtensa",), "Xtensa's windowed"),
 )
 FIRMWARE_REASONS = {
@@ -164,7 +165,8 @@ def other_firmware(meta, directory, refine, codes_of=None):
         codes = codes_of(target, named)
         if not codes:
             continue
-        known = ("L0346" if "L0346" in codes
+        known = (None if abi is None
+                 else "L0346" if "L0346" in codes
                  else "L0015" if codes == ["L0015"] else None)
         if known is None:
             raise SystemExit(

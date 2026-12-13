@@ -138,6 +138,22 @@ int peer_medium_check(uint32_t before, struct peer_medium value)
     return 0;
 }
 
+/* Nine words (a0-a7 and 0(sp)), then an 8-aligned 16-byte struct by pointer
+   at 4(sp) (XLEN-aligned, not 8-aligned), then sentinel after at 8(sp). */
+int peer_medium_stack_check(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
+                            uint32_t r4, uint32_t r5, uint32_t r6, uint32_t r7,
+                            uint32_t r8, struct peer_medium value,
+                            uint32_t after)
+{
+    if (r0 != 1 || r1 != 2 || r2 != 3 || r3 != 4 || r4 != 5
+        || r5 != 6 || r6 != 7 || r7 != 8 || r8 != 9)
+        return 34;
+    if (value.first != 0x22222222u) return 35;
+    if (value.second != 0x3333333344444444ULL) return 36;
+    if (after != 0x77777777u) return 37;
+    return 0;
+}
+
 int peer_large_check(uint32_t first, struct peer_large value, uint32_t after)
 {
     if (first != 0x55) return 41;
@@ -180,6 +196,9 @@ int peer_exports(void)
     if (landin_wide(0xffffffffu, 0x100000000ULL) != 0x1ffffffffULL) return 75;
     if (landin_split(1, 2, 3, 4, 5, 6, 7, 0x1122334455667788ULL, 0xaa) != 0)
         return 76;
+    struct peer_medium stacked = { 0x44556677u, 0x8899aabbccddeeffULL };
+    if (landin_medium_stack_check(1, 2, 3, 4, 5, 6, 7, 8, 9, stacked, 0x5a5a5a5au) != 0)
+        return 78;
     if (landin_seen != 4) return 77;
     landin_seen = 0x77;
     return 0;

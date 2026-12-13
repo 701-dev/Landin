@@ -262,19 +262,19 @@ class Comparison(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("unexpected emission result", result.stderr)
 
-    def test_written_c_function_refusal_is_confined_to_rv32(self):
-        #  rv32 has no enabled C ABI (D660), and Cortex-M's AAPCS32 has
-        #  had one since D920.
+    def test_written_c_function_refusal_is_confined_to_xtensa(self):
+        #  Cortex-M's AAPCS32 (D920) and RV32's ilp32 (D6320) enable C
+        #  signatures; only Xtensa's windowed C ABI remains disabled.
         for target in ("cortex-m0", "linux-x86-64", "linux-arm64",
                        "darwin-arm64", "freebsd-x86-64", "freebsd-arm64",
-                       "linux-rv64", "rv32"):
+                       "linux-rv64", "rv32", "xtensa"):
             other = dict(BASE)
             key = (f"written-type-c-function|{target}|debug"
                    "|optimize=size|specialize=auto")
             other[key] = "refused:1"
             result = compare(other, dict(other))
             self.assertEqual(result.returncode,
-                             0 if target == "rv32" else 1,
+                             0 if target == "xtensa" else 1,
                              result.stderr)
 
     def test_every_expected_refusal_names_a_positive_fixture(self):
@@ -337,21 +337,25 @@ class Comparison(unittest.TestCase):
         name = next(name for name, row in sorted(inventory.items())
                     if name.startswith("runtime/") and row["mode"] == "execute"
                     and row.get("targets", {}).get("xtensa", {}).get("mode") == "refuse"
-                    and row.get("lanes", {}).get("esp32c3", {}).get("mode") == "refuse")
+                    and row.get("lanes", {}).get("esp32c3", {}).get("mode") != "refuse")
         recorded = dict(BASE)
-        for target, level in (("rv32", ""), ("xtensa", "|level=xtensa-esp32"),
+        for target, level in (("xtensa", "|level=xtensa-esp32"),
                               ("xtensa", "|level=xtensa-esp32s3")):
             for debug in ("", "|debug=lines"):
                 recorded["%s|%s|debug|optimize=size|specialize=auto%s%s"
                          % (name, target, level, debug)] = "refused:1"
         result = compare(recorded, dict(recorded))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("agree on all 9 entries", result.stdout)
-        #  On a target the inventory does not record, it is still a fault.
-        recorded["%s|cortex-m0|debug|optimize=size|specialize=auto" % name] = "refused:1"
-        result = compare(recorded, dict(recorded))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("%s|cortex-m0" % name, result.stderr)
+        self.assertIn("agree on all 7 entries", result.stdout)
+        #  On targets the inventory does not record (rv32 and cortex-m0),
+        #  it is still a fault.
+        for unrecorded in ("rv32", "cortex-m0"):
+            broken = dict(recorded)
+            broken["%s|%s|debug|optimize=size|specialize=auto"
+                   % (name, unrecorded)] = "refused:1"
+            result = compare(broken, dict(broken))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("%s|%s" % (name, unrecorded), result.stderr)
 
     def test_one_manifest_is_not_a_comparison(self):
         result = compare(BASE)

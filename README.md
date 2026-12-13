@@ -600,8 +600,8 @@ run records and what the gate checks for each target.
   `--link=libc` asks for one.
 - **The C boundary:** each hosted target's C ABI, packed and flexible
   records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
-  unit's variant, without variadic calls, and `refine bindings`, a binding
-  generator over Clang.
+  unit's variant and RV32's soft-float `ilp32` (both without variadic calls),
+  and `refine bindings`, a binding generator over Clang.
 - **Code generation:** byte-identical output on every target whatever the
   build environment; register allocation, inlining and simplification at
   speed; and only the functions a program reaches are emitted.

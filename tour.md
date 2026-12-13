@@ -3000,7 +3000,7 @@ Within `platform`, availability goes by module:
 
 | `platform` module | available |
 |---|---|
-| `platform/c` | wherever a C ABI (application binary interface) is enabled: the hosted LP64 targets and Cortex-M's AAPCS32 |
+| `platform/c` | wherever a C ABI (application binary interface) is enabled: the hosted targets, Cortex-M's AAPCS32 and RV32's `ilp32` |
 | a CPU module: `platform/cortex_m`, `platform/riscv`, `platform/xtensa` or `platform/x86_64` | everywhere, with its operations, submodules and reference descriptions only on its own targets: Cortex-M at any level, `rv32`, `xtensa`, `x86_64` |
 | the POSIX layer: `platform/posix` over `platform/linux`, `platform/libc` and `platform/kqueue` | on every hosted system, with its declarations only on Linux, macOS and FreeBSD |
 | `platform/windows` | on every hosted system, with its declarations only on Windows |
@@ -4853,7 +4853,7 @@ end add_at
 Nothing can check that code of that type is there, as nothing checks a C
 cast, and the value is yours to call only while the library stays loaded.
 
-**The supported ABIs.** Landin supports seven C application binary
+**The supported ABIs.** Landin supports eight C application binary
 interfaces (ABIs):
 
 | C ABI | where |
@@ -4863,6 +4863,7 @@ interfaces (ABIs):
 | the standard AAPCS64 | Linux and FreeBSD arm64 |
 | RV64 LP64D | Linux RV64 |
 | AAPCS32 | Cortex-M |
+| RV32 `ilp32` (soft-float) | RV32 |
 | the Windows x64 convention, LLP64 | Windows x86-64 |
 | Microsoft's arm64 variant of AAPCS64, LLP64 | Windows arm64 |
 
@@ -4872,17 +4873,17 @@ the device description has one and in core registers when it has none.
 **C's types.** `platform/c` names them: the signed and unsigned integer
 widths, `c_size`, `c_ptrdiff`, `c_float`, `c_double` and `c_bool`. It asserts
 `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or compiler.c_aapcs64_lp64
-or compiler.c_riscv_lp64d or compiler.c_aapcs32 or compiler.c_win64_llp64
-or compiler.c_windows_arm64_llp64`, so it admits exactly those seven ABIs;
-another target with the same pointer width, RV32's or Xtensa's, is not
-admitted.
+or compiler.c_riscv_lp64d or compiler.c_aapcs32 or compiler.c_riscv_ilp32
+or compiler.c_win64_llp64 or compiler.c_windows_arm64_llp64`, so it admits
+exactly those eight ABIs; another target with the same pointer width,
+Xtensa's, is not admitted.
 
-- The first four are LP64, with a 64-bit `long`. AAPCS32 is ILP32, so
-  there `c_long` is an `i32` and `c_size` a 32-bit `usize`. Both Windows
-  ABIs are LLP64: `c_long` is an `i32` beside a 64-bit `c_size`.
+- The first four are LP64, with a 64-bit `long`. AAPCS32 and RV32 `ilp32`
+  are ILP32, so there `c_long` is an `i32` and `c_size` a 32-bit `usize`.
+  Both Windows ABIs are LLP64: `c_long` is an `i32` beside a 64-bit `c_size`.
 - Plain `c_char` is the ABI's plain `char`, a number and not a Unicode
   scalar: `i8` under SysV, Apple's ABI and both Windows ABIs, `u8` under
-  the standard AAPCS64, RV64 and AAPCS32.
+  the standard AAPCS64, RV64, AAPCS32 and RV32 `ilp32`.
 
 What crosses the boundary:
 
@@ -4921,7 +4922,7 @@ end say_count
   cannot fill a C callback field or parameter.
 - A Landin definition cannot receive varargs; the generator writes a C
   adapter from an explicit extraction schema instead.
-- Cortex-M declares no variadic C function yet. Write a C function of
+- Cortex-M and RV32 declare no variadic C function yet. Write a C function of
   fixed arity that makes the variadic call, and import that one.
 
 Exact rules: spec [1975].
@@ -4954,7 +4955,7 @@ Limits:
   return the status or value the C interface promises.
 - Nothing is promised if a foreign exception or a `longjmp` crosses
   Landin frames.
-- On Cortex-M a C signature cannot be variadic: import a fixed-arity C
+- On Cortex-M and RV32 a C signature cannot be variadic: import a fixed-arity C
   function that makes the variadic call instead.
 
 ### [1610] Choosing a symbol's linker name

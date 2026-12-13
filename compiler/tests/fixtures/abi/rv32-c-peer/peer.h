@@ -96,6 +96,10 @@ int peer_pair8_split(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
 struct peer_twelve peer_twelve_round(uint32_t before, struct peer_twelve value,
                                      uint32_t after);
 int peer_medium_check(uint32_t before, struct peer_medium value);
+int peer_medium_stack_check(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
+                            uint32_t r4, uint32_t r5, uint32_t r6, uint32_t r7,
+                            uint32_t r8, struct peer_medium value,
+                            uint32_t after);
 int peer_large_check(uint32_t first, struct peer_large value, uint32_t after);
 struct peer_large peer_large_make(int32_t seed);
 int peer_large_read(const struct peer_large *value);
@@ -115,6 +119,10 @@ uint64_t landin_wide(uint32_t low, uint64_t high);
 int landin_split(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
                  uint32_t r4, uint32_t r5, uint32_t r6, uint64_t wide,
                  uint32_t after);
+int landin_medium_stack_check(uint32_t r0, uint32_t r1, uint32_t r2,
+                              uint32_t r3, uint32_t r4, uint32_t r5,
+                              uint32_t r6, uint32_t r7, uint32_t r8,
+                              struct peer_medium value, uint32_t after);
 extern uint32_t landin_seen;
 
 #endif
