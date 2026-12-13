@@ -340,7 +340,7 @@ decisions under `docs/decisions/`, and the affected examples simplified.
 
 ### R25.40 — RV32 C ABI (`ilp32`)
 
-Status: active
+Status: complete
 Depends on: none
 
 Enable `layout(c)` structs, C function types, `extern(c)` imports and
@@ -353,6 +353,24 @@ linked with Landin programs executing on QEMU `sifive_e` and `esp32c3`,
 covering every scalar width, 3-32 byte structs, callbacks, C data and archive
 linking via `linker.library`; ABI negative fixtures refusing unsupported
 forms cleanly.
+
+Done: enabled the RV32 `ilp32` soft-float C ABI (`compiler.c_riscv_ilp32`,
+D6320) across target capabilities, `platform/c` (ILP32 aliases with unsigned
+`c_char`), module availability, checker notes, diagnostic explanations, and
+`Backend.RiscV` (XLEN-32 word loads/stores and 32-bit narrow-integer
+extension in `C_Chunk`, `C_Entry`, `C_Call`, `C_Result`), keeping variadic C
+calls refused on `rv32` as on Cortex-M (D922). Added `abi/rv32-c-peer`
+(scalars, unaligned and `a7`+stack split 64-bit pairs, soft-float `f32`/`f64`,
+3-32 byte `layout(c)` structs both ways including `a7`+stack split and >8-byte
+indirect returns via `a0`, callbacks, `.bss`/`.data` globals, and
+`linker.library` archive linking via `refine_link_route`),
+`positive/c-aliases-rv32-ilp32`, `negative/c-variadic-rv32`, and replaced the
+retired RV32 no-C-ABI negative fixtures with `negative/xtensa-has-no-c-abi`
+and `negative/library-platform-c-xtensa`; removed 108 stale RV32 C-ABI
+refusal overrides from `compiler/tests/cortex-m/corpus.json` and verified all
+55 changed corpus cases on QEMU `sifive_e` (`rv32imac`) and `esp32c3`
+(`rv32imc`) plus `abi/rv32-c-peer` on `cortex-m0`. No register rows deleted or
+filed.
 
 ### R25.50 — Xtensa C ABI (windowed `call8`)
 
