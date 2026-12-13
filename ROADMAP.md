@@ -330,7 +330,8 @@ D227 decided, and [1810] `core/iter`'s `iterable` (D2048); `tour.md` [1080],
 anchor, the `driver`, `targets` and `bindings` suites, the script tests the
 change selects, `actionlint.py` and `./highlight/test.sh --integration`,
 with three independent read-throughs of old against new before the
-cross-provider review; the batch's gate runs are the integrator's to add.
+cross-provider review, push gate `49148057058` on `r25-20` and `main` gate
+`49153101876` (both passed on `95c7f3ae0`).
 
 ### R25.30 — Newcomer ergonomics pass
 
