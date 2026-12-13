@@ -340,7 +340,7 @@ decisions under `docs/decisions/`, and the affected examples simplified.
 
 ### R25.40 — RV32 C ABI (`ilp32`)
 
-Status: planned
+Status: active
 Depends on: none
 
 Enable `layout(c)` structs, C function types, `extern(c)` imports and
