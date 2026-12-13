@@ -316,7 +316,7 @@ normative rules or semantic drift.
 
 ### R25.30 — Newcomer ergonomics pass
 
-Status: planned
+Status: active
 Depends on: none
 
 Bundle the highest-friction usability register rows met writing real Landin
