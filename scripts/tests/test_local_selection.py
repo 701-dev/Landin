@@ -540,5 +540,41 @@ class TheControl(unittest.TestCase):
         self.assertIn("local_selection", source)
 
 
+class LocalSelectionFixes(unittest.TestCase):
+    def test_negative_main_fixed_selects_fixes_case(self):
+        table = json.loads(local_selection.TABLE.read_text(encoding="utf-8"))
+        known = local_selection.suites()
+        chosen = local_selection.select(
+            table, ["compiler/tests/fixtures/negative/library-failure-removed/main.fixed"], known)
+        self.assertIn("--case=fixes/every pinned fix compiles clean", chosen.test)
+        self.assertIn("--fixture=negative/library-failure-removed", chosen.test)
+
+    def test_spec_md_reaches_bindings_lane(self):
+        table = json.loads(local_selection.TABLE.read_text(encoding="utf-8"))
+        known = local_selection.suites()
+        chosen = local_selection.select(table, ["spec.md"], known)
+        lane_names = [lane for lane, _, _ in chosen.lanes]
+        self.assertIn("bindings", lane_names)
+
+    def test_library_change_selects_importing_runtime_fixtures(self):
+        fixtures = local_selection.library_runtime_fixtures(["numeric/complex/complex.ldn"])
+        self.assertTrue(any(f.startswith("--fixture=runtime/") for f in fixtures), fixtures)
+
+    def test_working_tree_succeeds_when_box_runs_is_ignored(self):
+        import temporary_git
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = temporary_git.environment()
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+            (repo / "a.txt").write_text("hi\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+            (repo / ".git/info/exclude").write_text("box-runs/\n", encoding="utf-8")
+            (repo / "box-runs").mkdir()
+            (repo / "box-runs/r.json").write_text("{}\n", encoding="utf-8")
+            tree = local_selection.working_tree(repo)
+            self.assertIsNotNone(tree)
+
+
 if __name__ == "__main__":
     unittest.main()

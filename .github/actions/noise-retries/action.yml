@@ -22,6 +22,10 @@ runs:
       run: |
         if command -v python3 > /dev/null; then python3 scripts/noise.py report
         else python scripts/noise.py report; fi
+        if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ] && [ ! -e "${RUNNER_TEMP}/noise-retries/retries.jsonl" ]; then
+          mkdir -p "${RUNNER_TEMP}/noise-retries"
+          : > "${RUNNER_TEMP}/noise-retries/retries.jsonl"
+        fi
     - name: Keep the noise this job retried
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:

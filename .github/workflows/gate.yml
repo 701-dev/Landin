@@ -44,8 +44,9 @@ name: gate
 
 #  An empty name leaves GitHub's own, the commit message or the title.
 run-name: >-
-  ${{ github.event_name == 'schedule' && 'gate: boards only, daily on main'
+  ${{ github.event_name == 'schedule' && 'gate: full nightly on main'
   || inputs.scope == 'boards' && format('gate: boards only on {0}', github.ref_name)
+  || inputs.scope == 'full' && format('gate: full on {0}', github.ref_name)
   || '' }}
 
 on:
@@ -120,6 +121,13 @@ jobs:
       manifests-reuse: ${{ steps.physical.outputs.manifests-reuse }}
       manifests-from: ${{ steps.physical.outputs.manifests-from }}
       scope: ${{ steps.scope.outputs.scope }}
+      #  The three-tier gate: `lean` on branch/batch pushes and
+      #  ordinary main pushes, `full` on the nightly schedule, manual
+      #  scope=full dispatch and `Gate: complete` pushes, `boards` on manual
+      #  scope=boards dispatch.  When `tier == 'lean'`, `selected` lists the
+      #  Tier 2 core jobs plus any Tier 3 target jobs whose inputs changed.
+      tier: ${{ steps.scope.outputs.tier }}
+      selected: ${{ steps.scope.outputs.selected }}
       #  The jobs kept across a fix push (D4318): passed on an ancestor
       #  run of this branch with no input of their lanes changed since.
       #  Each job's `if` reads `kept`; the aggregate covers each by the
@@ -135,6 +143,8 @@ jobs:
         id: reuse
         env:
           GH_TOKEN: ${{ github.token }}
+          TIER: ${{ steps.scope.outputs.tier }}
+          SELECTED: ${{ steps.scope.outputs.selected }}
         run: |
           python3 scripts/gate_inputs.py reuse gate.yml \
             documents scripts linux-debug-build compiler-1 compiler-2 compiler-3 compiler-4 \
@@ -211,6 +221,15 @@ jobs:
           dest="${RUNNER_TEMP}/licensed-fonts"
           LANDIN_FONTS="$dest" python3 assets/fonts.py --fetch
           echo "LANDIN_FONTS=$dest" >> "$GITHUB_ENV"
+
+      - name: Cache check.py's grammar corpus derivation
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .scratch/check-grammar-corpus.json
+          key: grammar-corpus-${{ hashFiles('check.py', 'spec.md') }}-${{ github.sha }}
+          restore-keys: |
+            grammar-corpus-${{ hashFiles('check.py', 'spec.md') }}-
+            grammar-corpus-
 
       - name: check.py
         run: python3 check.py
@@ -347,7 +366,7 @@ jobs:
   #  shards rather than after one of them.
   compiler-checks:
     needs: [inputs, linux-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'compiler-checks')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'compiler-checks') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'compiler-checks'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -626,7 +645,7 @@ jobs:
   #  Measured: corpus 251 s, quality 26 s, GDB 36 s.
   release:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'release')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'release') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -769,7 +788,7 @@ jobs:
   #  nothing a stock system can do.
   outside-user-stock:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'outside-user-stock')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'outside-user-stock') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'outside-user-stock'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -855,7 +874,7 @@ jobs:
   build-modes:
     name: build-modes-${{ matrix.shard }}
     needs: [inputs, linux-debug-build, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'build-modes')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'build-modes') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'build-modes'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -991,7 +1010,7 @@ jobs:
   flake:
     name: flake-${{ matrix.part }}
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && (needs.inputs.outputs.reuse != 'true' || needs.inputs.outputs.release-hashes == 'true')
+    if: needs.inputs.outputs.software == 'true' && (needs.inputs.outputs.reuse != 'true' && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'flake')) || needs.inputs.outputs.release-hashes == 'true')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -1242,7 +1261,7 @@ jobs:
   cortex-m:
     name: cortex-m-${{ matrix.part }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'cortex-m')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'cortex-m') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'cortex-m'))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.part == 'rv32' && 120 || 60 }}
     strategy:
@@ -1416,7 +1435,7 @@ jobs:
   xtensa:
     name: xtensa-${{ matrix.chip }}-${{ matrix.shard }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'xtensa')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'xtensa') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'xtensa'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -1497,7 +1516,7 @@ jobs:
   #  misses; the log gives the runner's load beside each row.
   scaling:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'scaling'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -1545,7 +1564,7 @@ jobs:
   #  darwin-release-main-cache saves main's entry.
   darwin-release-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-build')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-build') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-release-build'))
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1620,7 +1639,7 @@ jobs:
   #  darwin-release-compare alone; no lane waits for it.
   darwin-release-clean:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-clean')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-clean') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-release-clean'))
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1652,7 +1671,7 @@ jobs:
   #  The comparison reads files alone, so it takes no macOS runner.
   darwin-release-compare:
     needs: [inputs, darwin-release-build, darwin-release-clean]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-compare')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-release-compare') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-release-compare'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -1824,7 +1843,7 @@ jobs:
   #  determinism, which then need not wait for the suite.
   darwin-debug-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-debug-build')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-debug-build') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-debug-build'))
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -1871,7 +1890,7 @@ jobs:
   darwin-host:
     name: darwin-host-${{ matrix.shard }}
     needs: [inputs, darwin-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-host'))
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -1968,7 +1987,7 @@ jobs:
   darwin-host-release:
     name: darwin-host-release-${{ matrix.shard }}
     needs: [inputs, darwin-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host-release')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-host-release') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-host-release'))
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -2165,7 +2184,7 @@ jobs:
   darwin-parity:
     name: darwin-parity-${{ matrix.shard }}
     needs: [inputs, darwin-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-parity')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'darwin-parity') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'darwin-parity'))
     runs-on: macos-26
     timeout-minutes: 90
     strategy:
@@ -2302,7 +2321,7 @@ jobs:
   #  as `compiler-checks` on the other architecture.
   arm64-compiler-checks:
     needs: [inputs, arm64-debug-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-compiler-checks')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-compiler-checks') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'arm64-compiler-checks'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2370,7 +2389,7 @@ jobs:
   #  and checks this took 18 minutes, the gate's longest Linux job.
   arm64-release-build:
     needs: inputs
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-build')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-build') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'arm64-release-build'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     env:
@@ -2401,7 +2420,7 @@ jobs:
   #  need no corpus run beside it in arm64-release-checks.
   arm64-release:
     needs: [inputs, arm64-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'arm64-release'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2453,7 +2472,7 @@ jobs:
   #  arm64 build.
   arm64-release-checks:
     needs: [inputs, arm64-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-checks')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'arm64-release-checks') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'arm64-release-checks'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
@@ -2598,7 +2617,7 @@ jobs:
   freebsd:
     name: freebsd-${{ matrix.arch }}-${{ matrix.kind }}${{ matrix.part && format('-{0}', matrix.part) || '' }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'freebsd'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -2698,7 +2717,7 @@ jobs:
   #  takes a minute.  The build's log is kept when it ran.
   freebsd-toolchain:
     needs: [inputs]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-toolchain')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-toolchain') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'freebsd-toolchain'))
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     outputs:
@@ -2739,7 +2758,7 @@ jobs:
   freebsd-host:
     name: freebsd-host-${{ matrix.part }}
     needs: [inputs, freebsd-toolchain]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-host')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'freebsd-host') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'freebsd-host'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -2798,7 +2817,7 @@ jobs:
   #  each outcome to its fixture (compiler/tests/windows/README.md).
   windows-emit:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-emit')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-emit') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-emit'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -2905,7 +2924,7 @@ jobs:
 
   windows-runtime:
     needs: [inputs, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-runtime')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-runtime') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-runtime'))
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -2972,7 +2991,7 @@ jobs:
   #  installs; an image that lacks either fails the job, naming what it has.
   windows-microsoft:
     needs: [inputs, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-microsoft')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-microsoft') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-microsoft'))
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -3039,7 +3058,7 @@ jobs:
   #  a Windows user runs refine (compiler/tests/windows/README.md).
   windows-debugger:
     needs: [inputs, linux-release-build, windows-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-debugger')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-debugger') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-debugger'))
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -3133,7 +3152,7 @@ jobs:
   #  GitHub's Windows 11 arm64 runner.
   windows-arm64-emit:
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-emit')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-emit') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-arm64-emit'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -3234,7 +3253,7 @@ jobs:
 
   windows-arm64-runtime:
     needs: [inputs, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-runtime')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-runtime') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-arm64-runtime'))
     runs-on: windows-11-arm
     timeout-minutes: 30
     steps:
@@ -3300,7 +3319,7 @@ jobs:
   #  the toolset and SDK D2969 names.
   windows-arm64-microsoft:
     needs: [inputs, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-microsoft')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-microsoft') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-arm64-microsoft'))
     runs-on: windows-11-arm
     timeout-minutes: 45
     steps:
@@ -3367,7 +3386,7 @@ jobs:
   #  system, imported from its pinned archive.
   windows-arm64-debugger:
     needs: [inputs, arm64-release-build, windows-arm64-emit]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-debugger')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'windows-arm64-debugger') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'windows-arm64-debugger'))
     runs-on: windows-11-arm
     timeout-minutes: 30
     env:
@@ -3472,7 +3491,7 @@ jobs:
   rv64-qemu:
     name: rv64-qemu-${{ matrix.shard }}
     needs: [inputs, linux-release-build]
-    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'rv64-qemu')
+    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true' && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'rv64-qemu') && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'rv64-qemu'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -3763,6 +3782,7 @@ jobs:
       && (needs.inputs.outputs.boards == 'true'
       && needs.inputs.outputs.manifests-reuse != 'true'
       || needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'
+      && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'determinism'))
       && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'determinism'))
     uses: ./.github/workflows/determinism.yml
     with:

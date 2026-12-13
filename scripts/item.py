@@ -2354,7 +2354,7 @@ def merge_main(arguments):
 #  record (`environments/boards/*/record.json` or `ram-record.json`) joins a
 #  batch with others, whose boards dispatch holds the merged tree to it;
 #  everything else under `environments/boards/` still gates alone.
-ALONE_FILES = ("environments/pins.sh", "flake.nix", "flake.lock")
+ALONE_FILES = ("environments/pins.sh", "flake.nix", "flake.lock", "process.toml")
 ALONE_TREES = (".github/", "environments/boards/", "compiler/tests/board/")
 BOARD_RECORD = re.compile(r"^environments/boards/[^/]+/(?:ram-)?record\.json$")
 #  The lane table: each lane's jobs and the paths whose change reaches it.
@@ -2838,6 +2838,13 @@ def batch_add(arguments):
                 problems.append("the batch holds %s, which gates alone" % (
                     ", ".join(one["name"] for one in members
                               if one.get("alone") and one["name"] != wanted)))
+            if kind == "item":
+                member_state = load(wanted)
+                why_review = review_reason(member_state, head)
+                if why_review and not passing_review(member_state, head):
+                    problems.append(
+                        "it needs a review (%s): `item.py review %s`"
+                        % (why_review, wanted))
         if problems:
             refused[wanted] = "; ".join(problems)
             continue
@@ -3388,11 +3395,18 @@ def push(arguments):
     if waiting:
         print("boards not dispatched: " + waiting)
     elif arguments.boards:
-        #  Beside the gate rather than after it: a hold then waits for the
-        #  longer of the two, not their sum.
-        arguments.unmerged = arguments.rerun_failed = False
-        arguments.again = False
-        status = boards(arguments) or status
+        #  An explanatory-only change since the base needs no boards
+        #  dispatch; main's push takes the base's boards.
+        if explanatory_since(worktree, state["base"], head) and not any(
+                e["kind"] == "boards" for e in state["gates"]):
+            print("boards not dispatched: every commit since %s is declared"
+                  " `%s`" % (state["base"][:12], EXPLANATORY))
+        else:
+            #  Beside the gate rather than after it: a hold then waits for the
+            #  longer of the two, not their sum.
+            arguments.unmerged = arguments.rerun_failed = False
+            arguments.again = False
+            status = boards(arguments) or status
     return status
 
 
@@ -3770,23 +3784,36 @@ def evidence(state, commit):
             problems.append("boards run %s on this tree has not finished:"
                             " `item.py gate %s` refreshes it"
                             % (going[-1]["run"], state["item"]))
-        #  The waiver reads the declarations alone, not the gate key: main's
-        #  own push compares the key and runs the boards when one was wrong,
-        #  so a wrong declaration costs a boards run after promotion, not
-        #  an untested tree (the review of 2026-12-10, V6-18).
-        elif not timing_failed and not (passed_boards == [] and
-                                        explanatory_since(
-                                            worktree, state["base"], commit)):
-            problems.append("no passed boards dispatch on this tree, nor on"
-                            " a commit after which every commit says `%s`"
-                            " and changes only what the gate key leaves out"
-                            " or the measured baselines, as main's push"
-                            " reads it; nor, with no boards dispatch passed"
-                            " at all, does every commit since the base %s say"
-                            " `%s`, which leaves the boards to main's push,"
-                            " that compares the key itself: `item.py boards"
-                            " %s`" % (EXPLANATORY, state["base"][:12],
-                                      EXPLANATORY, state["item"]))
+        elif not timing_failed:
+            #  Under the three-tier gate, ordinary Tier 2 batches promote on
+            #  their lean push gate while boards run on the daily schedule,
+            #  manual dispatch, phase gates (`Gate: complete`) and releases.
+            #  A candidate declaring `Gate: complete` or touching the board
+            #  harness / rig still requires a passed boards run before
+            #  promotion.
+            head_msg = git("log", "-1", "--format=%B", commit, cwd=worktree,
+                           check=False) or ""
+            complete_declared = bool(re.search(r"^Gate: complete$", head_msg, re.M))
+            changed = change_of(worktree, state["base"], commit)
+            board_change = any(
+                not BOARD_RECORD.fullmatch(p)
+                and p.startswith(("environments/boards/", "compiler/tests/board/"))
+                for p in changed)
+            needs_boards = complete_declared or board_change or any(
+                e["kind"] == "boards" for e in state["gates"])
+            if needs_boards and not (
+                    passed_boards == []
+                    and explanatory_since(worktree, state["base"], commit)):
+                problems.append("no passed boards dispatch on this tree, nor on"
+                                " a commit after which every commit says `%s`"
+                                " and changes only what the gate key leaves out"
+                                " or the measured baselines, as main's push"
+                                " reads it; nor, with no boards dispatch passed"
+                                " at all, does every commit since the base %s say"
+                                " `%s`, which leaves the boards to main's push,"
+                                " that compares the key itself: `item.py boards"
+                                " %s`" % (EXPLANATORY, state["base"][:12],
+                                          EXPLANATORY, state["item"]))
     return problems
 
 
@@ -3841,6 +3868,11 @@ def promote(arguments):
     if is_batch(state):
         problems += batch_landing_problems(state, commit, items,
                                            arguments.partial)
+    else:
+        why_review = review_reason(state, commit)
+        if why_review and not passing_review(state, commit):
+            problems.append("%s needs a review (%s): `item.py review %s`"
+                            % (item, why_review, item))
     try:
         others = gh("run", "list", "--workflow=gate.yml", "--status",
                     "in_progress", "--json", "databaseId,headBranch") or []
@@ -4214,6 +4246,11 @@ def describe(state, full=False):
             entry["run"], entry["kind"], entry["commit"][:12],
             gate_text(entry, state["item"]), ", via batch %s"
             % entry["via"] if entry.get("via") else ""))
+    for entry in state.get("reviews", []):
+        out.append("  review by %s on %s: %s%s" % (
+            entry["by"], entry["commit"][:12],
+            "passed" if entry["passed"] else "FAILED",
+            ", findings " + entry["findings"] if entry.get("findings") else ""))
     member = state.get("in_batch") or {}
     if member:
         out.append("  member of batch %s with %s%s" % (
@@ -4283,6 +4320,10 @@ def phase_step(state):
         worktree = place(state)
         head = git("rev-parse", "HEAD", cwd=worktree)
         landing = landing_base(target_of(state), worktree)
+        why_review = review_reason(state, head)
+        if why_review and not passing_review(state, head):
+            return ("needs a cross-provider review (%s): `item.py review %s`"
+                    % (why_review, item))
         if alone_paths(change_of(worktree, landing, head)):
             return ("continue the work in the worktree; push once its checks"
                     " pass, then `item.py gate %s --watch`" % item)
@@ -4401,6 +4442,240 @@ def stalled(arguments):
                 state["item"], idle,
                 ", running %s" % ", ".join(going) if going else ""))
     return 1 if found else 0
+
+
+# ------------------------------------------------------------------- review
+
+def process_config(worktree):
+    """Load process.toml (and process.local.toml if present) from WORKTREE,
+    or None if the checkout carries no process.toml."""
+    root = Path(worktree)
+    if not (root / "process.toml").is_file():
+        return None
+    lib = gate_module("projectlib")
+    return lib.load_config(root, local=True)
+
+
+def review_change_id(worktree, base_ref, head):
+    """What the candidate changes against BASE_REF, as one patch-id that a
+    merge of main leaves alone and any edit of the change moves."""
+    diff = subprocess.run(
+        ["git", "diff", "--binary", "%s...%s" % (base_ref, head)],
+        cwd=worktree, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if diff.returncode != 0:
+        return head
+    patch = subprocess.run(
+        ["git", "patch-id", "--stable"],
+        cwd=worktree, input=diff.stdout, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE)
+    if patch.returncode != 0:
+        return head
+    text = patch.stdout.decode("utf-8", "replace").strip()
+    return text.split()[0] if text else "no-change"
+
+
+def review_reason(state, head):
+    """Why STATE at HEAD needs a cross-provider review, or '' when none."""
+    if is_batch(state):
+        return ""
+    worktree = state["worktree"]
+    if not Path(worktree).exists():
+        return ""
+    config = process_config(worktree)
+    if config is None:
+        return ""
+    level = config.get("review", {}).get("level", "marked")
+    if level == "off":
+        return ""
+    if level == "all":
+        return "review.level is `all`"
+    if not state.get("work"):
+        roadmap_text = git("show", head + ":ROADMAP.md", cwd=worktree,
+                           check=False)
+        if roadmap_text:
+            lib = gate_module("projectlib")
+            parsed = lib.parse_roadmap(roadmap_text, config)
+            entry = parsed.items.get(state["item"])
+            if entry and entry.review_required:
+                return "the item says `Review: required`"
+    always = tuple(config.get("review", {}).get("always") or ())
+    if always:
+        landing = landing_base(target_of(state), worktree)
+        touched = [path for path in change_of(worktree, landing, head)
+                   if path.startswith(always)]
+        if touched:
+            return "it changes %s, which review.always names" % touched[0]
+    return ""
+
+
+def passing_review(state, head):
+    """The latest passing review matching HEAD's change_id, or None."""
+    worktree = state["worktree"]
+    if not Path(worktree).exists():
+        return None
+    landing = landing_base(target_of(state), worktree)
+    wanted = review_change_id(worktree, landing, head)
+    for entry in reversed(state.get("reviews", [])):
+        if entry.get("change") == wanted:
+            return entry if entry.get("passed") else None
+    return None
+
+
+def review_brief(state, head):
+    """Diff-fitted cross-provider review brief for STATE at HEAD."""
+    name = state["item"]
+    worktree = state["worktree"]
+    landing = landing_base(target_of(state), worktree)
+    text = ""
+    if not state.get("work"):
+        roadmap_text = git("show", head + ":ROADMAP.md", cwd=worktree,
+                           check=False)
+        if roadmap_text:
+            lib = gate_module("projectlib")
+            config = process_config(worktree) or lib.DEFAULTS
+            entry = lib.parse_roadmap(roadmap_text, config).items.get(name)
+            if entry:
+                text = "\n\n### %s — %s\n\n%s" % (name, entry.title, entry.text)
+    if not text:
+        brief_path = item_directory(name) / "brief.md"
+        if brief_path.exists():
+            text = "\n\n" + brief_path.read_text(encoding="utf-8").strip()
+    diff_stat = git("diff", "--stat", "%s...%s" % (landing, head),
+                    cwd=worktree, check=False) or ""
+    stat_block = ("\n\n## Diff summary\n\n```text\n%s\n```" % diff_stat
+                  if diff_stat else "")
+    return """# Review: {name}
+
+You review {name} and change nothing: no edit, no commit, no push.  You
+did not write it, and its author's reasoning is not evidence; the tree is.
+
+- Worktree: {worktree}, branch {branch} at {head}
+- The change: `git diff {landing}...{head}`
+- The author's journal and state: {state_dir}{stat_block}
+
+## What was asked
+{text}
+
+## What to judge
+
+1. Does the change do what the item asks, and is its exit evidence real:
+   do the tests named exist, and do they test the claim?
+2. Is it correct: read the changed code for defects, the changed prose
+   against what it describes.
+3. What did the author not run or not say?  Run what you need to check a
+   claim, and say what you ran and its scope.
+4. Does it keep the project's rules: AGENTS.md, the decisions it touches,
+   docs/process.md's closing checklist?
+
+## How it ends
+
+Write your findings to a file, most serious first, each with the file and
+line, what is wrong and how you know.  Then record the verdict, which is
+the whole of your authority here:
+
+    python3 scripts/item.py review {name} --commit {short} --by YOU --pass --findings FILE
+    python3 scripts/item.py review {name} --commit {short} --by YOU --fail --findings FILE
+
+The findings file may be anywhere; the tool keeps a copy with the item.
+The commit named is the one you were briefed on: if the branch has moved
+since, the tool refuses the verdict and you review the new head.
+Pass only a change you would promote as it stands.  A finding that need
+not hold up the promotion is still written down.
+""".format(name=name, worktree=worktree, branch=state["branch"], head=head,
+           short=head[:12], landing=landing, state_dir=item_directory(name),
+           stat_block=stat_block, text=text.rstrip())
+
+
+def review(arguments):
+    item = arguments.item
+    state = load(item)
+    if is_batch(state):
+        raise Refused("a review is of a member's own change; review each"
+                      " member before the batch takes it")
+    worktree = state["worktree"]
+    if git("status", "--porcelain", cwd=worktree):
+        raise Refused("the worktree has uncommitted changes; a review is of"
+                      " a commit")
+    head = git("rev-parse", "HEAD", cwd=worktree)
+    if arguments.passed is None:
+        words = review_brief(state, head)
+        path = item_directory(item) / "review-brief.md"
+        path.write_text(words, encoding="utf-8")
+        role = arguments.role or "review"
+        config = process_config(worktree)
+        tier, model, effort = "second", "", "medium"
+        if config is not None:
+            lib = gate_module("projectlib")
+            try:
+                tier, model, effort = lib.role_model(config, role)
+            except KeyError:
+                raise Refused("no role `%s`; process.toml's [roles] has: %s"
+                              % (role, ", ".join(config.get("roles", {})))) from None
+        print(words)
+        reason = review_reason(state, head)
+        print("review %s; the reviewer runs on the %s role's model: %s,"
+              " effort %s" % (
+                  "is required: " + reason if reason
+                  else "is not required for this change",
+                  role, model or ("tier " + tier + " (not set on this host)"),
+                  effort), file=sys.stderr)
+        if arguments.launch:
+            template = (config or {}).get("launch", {}).get("review", "")
+            if not template:
+                raise Refused("[launch] review is empty: set it in"
+                              " process.local.toml, or start the reviewer by"
+                              " hand in %s with %s as its first message"
+                              % (worktree, path))
+            command = template.format(
+                prompt=shlex.quote(str(path)),
+                cwd=shlex.quote(str(worktree)),
+                name=shlex.quote(item),
+                model=shlex.quote(model),
+                effort=shlex.quote(effort))
+            if subprocess.run(command, shell=True, cwd=worktree).returncode != 0:
+                raise Refused("the review's launch command failed: " + command)
+        return 0
+    if not arguments.by:
+        raise Refused("a verdict names its reviewer: --by WHO")
+    if not arguments.commit:
+        raise Refused("a verdict names the commit it judged, as the review's"
+                      " brief gives it: --commit SHA")
+    judged = git("rev-parse", "--verify", "-q", arguments.commit + "^{commit}",
+                 cwd=worktree, check=False)
+    if judged != head:
+        raise Refused("the verdict is for %s, and the branch is now at %s:"
+                      " the change moved while it was reviewed. `item.py"
+                      " review %s` gives the brief for the new head"
+                      % (arguments.commit, head[:12], item))
+    reviews_dir = item_directory(item) / "reviews"
+    reviews_dir.mkdir(parents=True, exist_ok=True)
+    findings = ""
+    if arguments.findings:
+        src = Path(arguments.findings)
+        if not src.is_file():
+            raise Refused("findings file not found: %s" % src)
+        findings = str(reviews_dir / ("%d.md" % (len(state.get("reviews", [])) + 1)))
+        shutil.copyfile(src, findings)
+    elif not arguments.passed:
+        raise Refused("a failed review comes with its findings: --findings FILE")
+    landing = landing_base(target_of(state), worktree)
+    state.setdefault("reviews", []).append({
+        "commit": head,
+        "change": review_change_id(worktree, landing, head),
+        "passed": bool(arguments.passed),
+        "by": arguments.by,
+        "findings": findings,
+        "at": stamp(),
+    })
+    save(state)
+    journal(item, "review by %s: %s on %s%s" % (
+        arguments.by, "passed" if arguments.passed else "FAILED", head[:12],
+        ", findings " + findings if findings else ""))
+    print("review %s on %s by %s; it holds for this change through a merge"
+          " of %s, and a further edit of the change needs a new one" % (
+              "passed" if arguments.passed else "FAILED", head[:12],
+              arguments.by, target_of(state)))
+    return 0
 
 
 # ------------------------------------------------------------------- report
@@ -4688,6 +4963,28 @@ def main(argv=None):
                      help="clean up an item that was never promoted, or"
                      " discard commits its landing branch does not hold")
     sub.set_defaults(handler=finish)
+
+    sub = commands.add_parser("review", help="write a diff-fitted review"
+                              " brief, launch a reviewer, or record a"
+                              " review's verdict")
+    sub.add_argument("item")
+    sub.add_argument("--launch", action="store_true",
+                     help="launch the reviewer via [launch] review in"
+                          " process.local.toml")
+    sub.add_argument("--role", help="role in process.toml [roles] (default:"
+                     " review)")
+    verdict_group = sub.add_mutually_exclusive_group()
+    verdict_group.add_argument("--pass", dest="passed", action="store_const",
+                               const=True, default=None,
+                               help="record a passing review verdict")
+    verdict_group.add_argument("--fail", dest="passed", action="store_const",
+                               const=False,
+                               help="record a failing review verdict")
+    sub.add_argument("--commit", help="commit SHA judged by the verdict")
+    sub.add_argument("--by", help="reviewer identity (model/provider)")
+    sub.add_argument("--findings", help="path to findings file (required with"
+                     " --fail; kept with the item)")
+    sub.set_defaults(handler=review)
 
     sub = commands.add_parser("stalled", help="the running items nothing has"
                               " moved; exit 1 when there is one")

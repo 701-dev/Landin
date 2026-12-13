@@ -520,7 +520,12 @@ class Promote(Clone):
 
     def test_without_runs_both_passes_are_missing(self):
         head = self.commit("work")
+        #  Under the three-tier gate, an ordinary Tier 2 push needs only the
+        #  push gate; a `Gate: complete` candidate needs both gate and boards.
         problems = self.problems(head)
+        self.assertEqual(len(problems), 1, problems)
+        complete = self.commit("phase gate\n\nGate: complete\n")
+        problems = self.problems(complete)
         self.assertEqual(len(problems), 2, problems)
 
     def test_boards_on_the_same_tree_suffice(self):
@@ -2910,6 +2915,68 @@ class FinishOutputs(Promote):
             self.assertIn("run outputs still on disk", out)
             self.assertIn(str(out_a.resolve()), out)
             self.assertIn(str(out_b.resolve()), out)
+
+
+class Review(Clone):
+    """Cross-provider review brief, verdict recording, patch-id stability,
+    and enforcement in batch add and promote."""
+
+    def setUp(self):
+        super().setUp()
+        (self.clone / "process.toml").write_text(
+            '[review]\nlevel = "marked"\nalways = ["spec.md", "scripts/"]\n'
+            '[tiers]\nsecond = "second-model"\n'
+            '[roles]\nreview = { tier = "second", effort = "medium" }\n',
+            encoding="utf-8")
+        git(self.clone, "add", "process.toml")
+        git(self.clone, "commit", "-q", "-m", "Add process.toml")
+        git(self.clone, "push", "-q", "origin", "main")
+
+    def test_review_brief_verdict_and_patch_id_stability(self):
+        self.assertEqual(self.item("start", FIRST, "--no-fetch")[0], 0)
+        state = item.load(FIRST)
+        wt = Path(state["worktree"])
+        (wt / "scripts").mkdir(exist_ok=True)
+        (wt / "scripts/helper.py").write_text("print('hi')\n", encoding="utf-8")
+        git(wt, "add", "scripts/helper.py")
+        git(wt, "commit", "-q", "-m", "Add helper")
+        head = git(wt, "rev-parse", "HEAD")
+        # Brief generation
+        status, out = self.item("review", FIRST)
+        self.assertEqual(status, 0, out)
+        self.assertIn("# Review: " + FIRST, out)
+        self.assertIn("scripts/helper.py", out)
+        self.assertTrue((item.item_directory(FIRST) / "review-brief.md").is_file())
+        # Review is required because scripts/ is in review.always
+        self.assertTrue(item.review_reason(state, head))
+        self.assertIsNone(item.passing_review(state, head))
+        # Fail without findings is refused
+        status, out = self.item("review", FIRST, "--commit", head[:12],
+                                "--by", "second-model", "--fail")
+        self.assertEqual(status, 2)
+        self.assertIn("--findings", out)
+        # Record fail with findings
+        findings = Path(self.scratch.name) / "findings.md"
+        findings.write_text("1. missing docstring\n", encoding="utf-8")
+        status, out = self.item("review", FIRST, "--commit", head[:12],
+                                "--by", "second-model", "--fail",
+                                "--findings", str(findings))
+        self.assertEqual(status, 0, out)
+        self.assertIsNone(item.passing_review(item.load(FIRST), head))
+        # Record pass on same commit
+        status, out = self.item("review", FIRST, "--commit", head[:12],
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 0, out)
+        self.assertIsNotNone(item.passing_review(item.load(FIRST), head))
+        # Stale commit is refused
+        (wt / "scripts/helper.py").write_text("print('hi2')\n", encoding="utf-8")
+        git(wt, "commit", "-q", "-am", "Edit helper")
+        new_head = git(wt, "rev-parse", "HEAD")
+        self.assertIsNone(item.passing_review(item.load(FIRST), new_head))
+        status, out = self.item("review", FIRST, "--commit", head[:12],
+                                "--by", "second-model", "--pass")
+        self.assertEqual(status, 2)
+        self.assertIn("moved", out)
 
 
 if __name__ == "__main__":

@@ -639,7 +639,7 @@ run records and what the gate checks for each target.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R25.10 — Trimmed three-tier gate and cross-provider review integration.**
+**Next roadmap item: R25.20 — Standalone, human-readable `spec.md` (planned).**
 
 ## Questions, bugs and ideas
 

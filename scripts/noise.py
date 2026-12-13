@@ -52,6 +52,7 @@ the Ada test program's RV64 lane, writes the same line.
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -207,12 +208,38 @@ def verdict(rows, table):
     return counts, regressions
 
 
+ARTIFACT_ATTEMPT = re.compile(r"^(noise-retries-.+)-(\d+)$")
+
+
+def latest_attempt_paths(directory):
+    """The .jsonl files under DIRECTORY, keeping only the highest run_attempt
+    artifact per leg so a clean rerun supersedes an earlier attempt's retry."""
+    paths = sorted(directory.rglob("*.jsonl")) if directory.is_dir() else []
+    by_leg = {}
+    other = []
+    for path in paths:
+        matched = ARTIFACT_ATTEMPT.match(path.parent.name)
+        if matched:
+            leg, attempt = matched.group(1), int(matched.group(2))
+            prev = by_leg.get(leg)
+            if prev is None or attempt > prev[0]:
+                by_leg[leg] = (attempt, [path])
+            elif attempt == prev[0]:
+                prev[1].append(path)
+        else:
+            other.append(path)
+    out = list(other)
+    for _, kept in sorted(by_leg.values(), key=lambda item: item[1][0]):
+        out.extend(kept)
+    return sorted(out)
+
+
 def command_aggregate(directory, table_path=TABLE, environ=None, out=None):
     """The gate job's half: one annotation counting the run's retries by
     lane, and a failure naming each lane past its noise rate."""
     out = out or sys.stdout
     directory = Path(directory)
-    paths = sorted(directory.rglob("*.jsonl")) if directory.is_dir() else []
+    paths = latest_attempt_paths(directory)
     rows = read_records(paths)
     with open(table_path, encoding="utf-8") as stream:
         table = json.load(stream)

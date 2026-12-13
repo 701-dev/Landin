@@ -196,7 +196,7 @@ def gated(api=github, cwd=None, required=None):
     if ancestor.returncode:
         return "git cannot compare %s with %s: %s" % (
             commit, MAIN, ancestor.stderr.strip())
-    listing = api("actions/workflows/%s/runs?head_sha=%s&event=push&branch=%s"
+    listing = api("actions/workflows/%s/runs?head_sha=%s&branch=%s"
                   "&status=success&per_page=20" % (WORKFLOW, commit, MAIN))
     runs = listing.get("workflow_runs") if isinstance(listing, dict) else None
     if not isinstance(runs, list):
@@ -204,12 +204,12 @@ def gated(api=github, cwd=None, required=None):
             WORKFLOW, commit)
     passed = [run for run in runs if isinstance(run, dict)
               and run.get("head_sha") == commit
-              and run.get("event") == "push"
+              and run.get("event") in ("push", "workflow_dispatch", "schedule")
               and run.get("head_branch") == MAIN
               and run.get("status") == "completed"
               and run.get("conclusion") == "success"]
     if not passed:
-        return ("no %s run of %s's push of %s succeeded: a release is cut "
+        return ("no %s run of %s on %s succeeded: a release is cut "
                 "from a commit whose own gate passed"
                 % (WORKFLOW, MAIN, commit))
     if required is None:
@@ -217,12 +217,14 @@ def gated(api=github, cwd=None, required=None):
             required = required_jobs(cwd)
         except (OSError, ValueError) as error:
             return "the gate's jobs cannot be read from the checkout: %s" % error
-    refused, how = complete_pass(api, passed[0], required)
-    if refused:
-        return refused + ": a release is cut from a commit whose gate is complete"
-    print("release: %s is on %s and its gate passed, run %s; %s"
-          % (commit, MAIN, passed[0].get("id"), how))
-    return None
+    refused = None
+    for candidate in passed:
+        refused, how = complete_pass(api, candidate, required)
+        if not refused:
+            print("release: %s is on %s and its gate passed, run %s; %s"
+                  % (commit, MAIN, candidate.get("id"), how))
+            return None
+    return refused + ": a release is cut from a commit whose gate is complete"
 
 
 class Refused(Exception):

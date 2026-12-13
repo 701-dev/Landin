@@ -2144,7 +2144,8 @@ BOARDS_IF = "needs.inputs.outputs.boards == 'true'"
 #  The flake jobs run under a release's flake-hash reuse too (D4339), and
 #  no other job does.
 FLAKE_IF = ("needs.inputs.outputs.software == 'true' && (needs.inputs.outputs.reuse"
-            " != 'true' || needs.inputs.outputs.release-hashes == 'true')")
+            " != 'true' && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON("
+            "needs.inputs.outputs.selected || '[]'), 'flake')) || needs.inputs.outputs.release-hashes == 'true')")
 ALWAYS_RUN = ("documents", "scripts")
 DETERMINISM_IF = ("!cancelled() && needs.inputs.result == 'success'",
                   "&& !contains(needs.*.result, 'failure')",
@@ -2294,7 +2295,8 @@ class Physical(unittest.TestCase):
         source = self.source.replace(
             "  scaling:\n    needs: [inputs, linux-release-build]\n"
             "    if: needs.inputs.outputs.software == 'true' && needs.inputs.outputs.reuse != 'true'"
-            " && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling')\n",
+            " && !contains(fromJSON(needs.inputs.outputs.kept || '[]'), 'scaling')"
+            " && (needs.inputs.outputs.tier != 'lean' || contains(fromJSON(needs.inputs.outputs.selected || '[]'), 'scaling'))\n",
             "  scaling:\n    needs: [inputs, linux-release-build]\n"
             "    if: needs.inputs.outputs.reuse != 'true'\n")
         self.assertNotEqual(source, self.source)
@@ -2443,8 +2445,8 @@ class BoardVerdict(unittest.TestCase):
     """The verdict on each event's scope, its board jobs and their outcomes."""
     ALWAYS = ("inputs", "documents", "scripts")
     OURS = gate_inputs.BOARD_REPOSITORY_ID
-    MAIN = gate_inputs.scope("push", "refs/heads/main", OURS, {})
-    BRANCH = gate_inputs.scope("push", "refs/heads/topic", OURS, {})
+    MAIN = gate_inputs.scope("push", "refs/heads/main", OURS, {}, head_message="Gate: complete")
+    BRANCH = gate_inputs.scope("push", "refs/heads/topic", OURS, {}, head_message="Gate: complete")
     BOARDS = gate_inputs.scope("workflow_dispatch", "refs/heads/topic", OURS,
                                {"inputs": {"scope": "boards"}})
     SCHEDULE = gate_inputs.scope("schedule", "refs/heads/main", OURS, {})
@@ -2452,7 +2454,8 @@ class BoardVerdict(unittest.TestCase):
     def needs(self, scope, lanes, boards, reuse="false", timing=None):
         outputs = {"reuse": reuse, "software": gate_inputs.flag(scope["software"]),
                    "boards": gate_inputs.flag(scope["boards"]),
-                   "timing": gate_inputs.flag(scope["timing"])}
+                   "timing": gate_inputs.flag(scope["timing"]),
+                   "tier": scope["tier"]}
         if timing is None:
             timing = "success" if scope["timing"] else "skipped"
         return {"inputs": {"result": "success", "outputs": outputs},
@@ -2481,7 +2484,7 @@ class BoardVerdict(unittest.TestCase):
         self.assertEqual(verdict(self.BRANCH, "success", "skipped", "success",
                                  "x86_64-linux"), [])
         self.assertEqual(verdict(self.BOARDS, "skipped", "success", "success", "all"), [])
-        self.assertEqual(verdict(self.SCHEDULE, "skipped", "success", "success", "all"), [])
+        self.assertEqual(verdict(self.SCHEDULE, "success", "success", "success", "all"), [])
         #  Main's push that runs its own boards compares the hosts even
         #  when it takes the software pass.
         self.assertEqual(verdict(self.MAIN, "skipped", "success", "success", "all",
@@ -2500,7 +2503,7 @@ class BoardVerdict(unittest.TestCase):
     def test_timing_runs_on_the_schedule_and_a_dispatch_alone(self):
         self.assertTrue(self.SCHEDULE["timing"] and self.BOARDS["timing"])
         self.assertFalse(self.MAIN["timing"] or self.BRANCH["timing"])
-        self.assertTrue(self.verdict(self.SCHEDULE, "skipped", "success", timing="skipped"))
+        self.assertTrue(self.verdict(self.SCHEDULE, "success", "success", timing="skipped"))
         self.assertTrue(self.verdict(self.BOARDS, "skipped", "success", timing="failure"))
         self.assertTrue(self.verdict(self.BRANCH, "success", "skipped", evidence={},
                                      timing="success"))
@@ -2602,10 +2605,10 @@ class BoardVerdict(unittest.TestCase):
         self.assertEqual(self.verdict(full, "success", "success"), [])
         self.assertTrue(self.verdict(full, "skipped", "success"))
 
-    def test_the_schedule_is_boards_only(self):
-        self.assertEqual(self.verdict(self.SCHEDULE, "skipped", "success"), [])
-        self.assertTrue(self.verdict(self.SCHEDULE, "success", "success"))
-        self.assertTrue(self.verdict(self.SCHEDULE, "skipped", "cancelled"))
+    def test_the_schedule_is_full_tier(self):
+        self.assertEqual(self.verdict(self.SCHEDULE, "success", "success"), [])
+        self.assertTrue(self.verdict(self.SCHEDULE, "skipped", "success"))
+        self.assertTrue(self.verdict(self.SCHEDULE, "success", "cancelled"))
 
     def test_inputs_must_agree_with_the_event(self):
         needs = self.needs(self.BRANCH, "success", "skipped")
@@ -2614,7 +2617,8 @@ class BoardVerdict(unittest.TestCase):
 
     def test_a_boards_only_run_in_a_fork_has_nothing_to_pass(self):
         #  A fork has a repository identity of its own, whatever its name.
-        fork = gate_inputs.scope("schedule", "refs/heads/main", "1", {})
+        fork = gate_inputs.scope("workflow_dispatch", "refs/heads/main", "1",
+                                 {"inputs": {"scope": "boards"}})
         self.assertTrue(self.verdict(fork, "skipped", "skipped", evidence={}))
 
     def test_the_summary_names_the_scope_and_every_leg(self):
@@ -2687,8 +2691,13 @@ class Scope(unittest.TestCase):
         found = gate_inputs.scope(event_name, ref, repository, event or {})
         return found["software"], found["boards"]
 
-    def test_main_pushes_run_both(self):
-        self.assertEqual(self.scope("push"), (True, True))
+    def test_main_pushes_run_lean_unless_complete(self):
+        self.assertEqual(self.scope("push"), (True, False))
+        complete = gate_inputs.scope("push", "refs/heads/main",
+                                     gate_inputs.BOARD_REPOSITORY_ID, {},
+                                     head_message="Phase gate\n\nGate: complete\n")
+        self.assertEqual((complete["software"], complete["boards"], complete["tier"]),
+                         (True, True, "full"))
 
     def test_branches_tags_and_pull_requests_run_software_only(self):
         self.assertEqual(self.scope("push", "refs/heads/topic"), (True, False))
@@ -2702,8 +2711,8 @@ class Scope(unittest.TestCase):
         self.assertEqual(self.scope("workflow_dispatch", "refs/heads/topic",
                                     event={"inputs": {"scope": "boards"}}), (False, True))
 
-    def test_the_schedule_is_boards_only(self):
-        self.assertEqual(self.scope("schedule"), (False, True))
+    def test_the_schedule_is_full_tier(self):
+        self.assertEqual(self.scope("schedule"), (True, True))
 
     def test_a_fork_never_reaches_the_boards(self):
         self.assertEqual(self.scope("push", repository="1"), (True, False))
@@ -3493,6 +3502,7 @@ SPEC_OPENERS = {
     "compiler/ada/tests/src/landin-tests-targets_suite.adb":
         "D255's table, a decision gate_inputs.py holds",
     ".github/gate-lanes.json": "the lanes' path globs, which read no file",
+    ".github/workflows/gate.yml": "hashes spec.md only for documents' grammar corpus cache key",
     ".github/workflows/pages.yml": "the site's own publishing workflow",
     "scripts/activations.py": "the closing checklist's activations, run by no lane",
     "scripts/agent_hook.py": "the agent session hook, run by a harness and never by a lane",
@@ -4312,6 +4322,79 @@ class ReleaseVerdict(unittest.TestCase):
         self.assertEqual(names[-1], "gate")
         with self.assertRaises(ValueError):
             gate_inputs.reuse_jobs("no command")
+
+
+class ThreeTier(unittest.TestCase):
+    """Three-tier gate selection, reuse filtering, and verdict checks."""
+
+    def setUp(self):
+        self.units = gate_inputs.units(json.loads(gate_inputs.LANES.read_text()))
+
+    def test_lean_selection_defaults_to_tier2_core(self):
+        selected = gate_inputs.select_lean(["compiler/ada/src/checking/landin-checking.adb"], self.units)
+        self.assertEqual(set(selected), set(gate_inputs.TIER2_CORE))
+
+    def test_lean_selection_triggers_target_lanes_and_their_needs(self):
+        selected = gate_inputs.select_lean(["compiler/tests/windows/run.py"], self.units)
+        self.assertTrue({"windows-emit", "windows-runtime", "windows-microsoft",
+                         "windows-debugger", "windows-arm64-emit", "windows-arm64-runtime",
+                         "arm64-release-build"}.issubset(selected), selected)
+        self.assertNotIn("darwin-host", selected)
+        self.assertNotIn("freebsd", selected)
+
+    def test_lean_selection_triggers_darwin_and_flake(self):
+        selected = gate_inputs.select_lean(["compiler/tests/darwin/check.py", "flake.nix"], self.units)
+        self.assertTrue({"darwin-debug-build", "darwin-host", "darwin-release-build",
+                         "darwin-release-clean", "darwin-release-compare", "flake"}.issubset(selected),
+                        selected)
+        self.assertNotIn("windows-runtime", selected)
+
+    def test_lean_required_jobs_filters_to_selected(self):
+        all_jobs = gate_inputs.reuse_jobs(GATE.read_text())
+        selected = sorted(gate_inputs.TIER2_CORE)
+        filtered = gate_inputs.lean_required_jobs(all_jobs, selected, self.units)
+        self.assertIn("compiler-1", filtered)
+        self.assertIn("arm64-compiler-1", filtered)
+        self.assertIn("measure-size", filtered)
+        self.assertIn("documents", filtered)
+        self.assertIn("scripts", filtered)
+        self.assertIn("gate", filtered)
+        self.assertNotIn("darwin-host-1", filtered)
+        self.assertNotIn("windows-runtime", filtered)
+
+    def test_lean_verdict_requires_selected_and_skips_unselected(self):
+        lean = gate_inputs.scope("push", "refs/heads/topic",
+                                 gate_inputs.BOARD_REPOSITORY_ID, {})
+        self.assertEqual(lean["tier"], "lean")
+        selected = sorted(gate_inputs.TIER2_CORE)
+        outputs = {"reuse": "false", "software": "true", "boards": "false",
+                   "timing": "false", "tier": "lean",
+                   "selected": json.dumps(selected)}
+        needs = {"inputs": {"result": "success", "outputs": outputs},
+                 "documents": job("success"), "scripts": job("success"),
+                 "darwin-host": job("skipped"), "windows-runtime": job("skipped"),
+                 "board-bundles": job("skipped"), "board": job("skipped"),
+                 "measure-time": job("skipped")}
+        for name in selected:
+            needs[name] = job("success")
+        self.assertEqual(gate_inputs.verdict(needs, ("inputs", "documents", "scripts"), lean, {}), [])
+        # Unselected Tier 3 job running on lean fails verdict
+        bad = dict(needs, **{"darwin-host": job("success")})
+        self.assertTrue(gate_inputs.verdict(bad, ("inputs", "documents", "scripts"), lean, {}))
+        # Omitting a Tier 2 core job from selected fails verdict
+        bad_outputs = dict(outputs, selected=json.dumps([s for s in selected if s != "bindings"]))
+        bad_core = dict(needs, inputs={"result": "success", "outputs": bad_outputs},
+                        bindings=job("skipped"))
+        problems = gate_inputs.verdict(bad_core, ("inputs", "documents", "scripts"), lean, {})
+        self.assertTrue(any("omitted Tier 2 core" in p for p in problems), problems)
+
+    def test_fetch_http_error_matches_download_py_504(self):
+        table = json.loads(gate_inputs.LANES.read_text())
+        sig = next(s for s in table["signatures"] if s["name"] == "fetch-http-error")
+        sample = ("gnat-16.1.0-1: cannot fetch https://github.com/alire-project/"
+                  "GNAT-FSF-builds/releases/download/gnat-16.1.0-1/gnat.tar.gz: "
+                  "HTTP 504 Gateway Time-out after 4 attempts")
+        self.assertRegex(sample, sig["pattern"])
 
 
 if __name__ == "__main__":

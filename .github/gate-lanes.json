@@ -12,10 +12,10 @@
   {
    "name": "fetch-http-error",
    "cause": "network",
-   "pattern": "(cannot fetch https?://\\S+: HTTP (Error 5\\d\\d|status (403|5\\d\\d))|urllib\\.error\\.HTTPError: HTTP Error 5\\d\\d|pkg: Error: Unknown HTTP error)",
+   "pattern": "(cannot fetch https?://\\S+: HTTP ((Error |status )?(403|408|429|5\\d\\d))|urllib\\.error\\.HTTPError: HTTP Error 5\\d\\d|pkg: Error: Unknown HTTP error)",
    "rerun": true,
-   "description": "landin_fetch/fetch_inputs python or FreeBSD pkg download got an HTTP 403/5xx (a 404 is excluded: pinned-file removals are real).",
-   "example": "urllib.error.HTTPError: HTTP Error 504: Gateway Time-out"
+   "description": "landin_fetch/download.py/fetch_inputs python or FreeBSD pkg download got an HTTP 403/408/429/5xx (a 404 is excluded: pinned-file removals are real).",
+   "example": "gnat-16.1.0-1: cannot fetch https://github.com/alire-project/GNAT-FSF-builds/releases/download/gnat-16.1.0-1/gnat-x86_64-linux-16.1.0-1.tar.gz: HTTP 504 Gateway Time-out after 4 attempts"
   },
   {
    "name": "apt-mirror-failure",
@@ -467,6 +467,15 @@
     },
     {
      "when": [
+      "compiler/tests/fixtures/negative/*/main.fixed"
+     ],
+     "test": [
+      "--fixture=negative/{1}",
+      "--case=fixes/every pinned fix compiles clean"
+     ]
+    },
+    {
+     "when": [
       "compiler/tests/fixtures/negative/*/**"
      ],
      "test": [
@@ -541,6 +550,7 @@
      "test": [
       "--case=formatting/core and the examples are formatted",
       "--case=fixture execution/debugger workload inventories are their closures",
+      "--case=fixes/every pinned fix compiles clean",
       "--suite=lowering"
      ]
     },
@@ -646,7 +656,8 @@
      ],
      "test": [
       "--suite=driver",
-      "--suite=commands"
+      "--suite=commands",
+      "--case=fixes/every pinned fix compiles clean"
      ]
     },
     {
@@ -1050,6 +1061,7 @@
     "@library",
     "bindings/**",
     "compiler/tests/fixtures/abi/**",
+    "spec.md",
     "@packages",
     "scripts/clang_version.sh",
     "scripts/download.py",
@@ -1063,7 +1075,8 @@
      "when": [
       "bindings/**",
       "compiler/tests/fixtures/abi/**",
-      "compiler/ada/src/bindings/**"
+      "compiler/ada/src/bindings/**",
+      "spec.md"
      ],
      "test": [
       "--suite=bindings"

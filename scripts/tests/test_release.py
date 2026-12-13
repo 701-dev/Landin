@@ -364,7 +364,7 @@ class Gated(unittest.TestCase):
         self.assertIsNone(self.reason(self.runs()))
         head = self.git(self.clone, "rev-parse", "HEAD")
         self.assertEqual(self.asked[0],
-            "actions/workflows/gate.yml/runs?head_sha=%s&event=push&branch=main"
+            "actions/workflows/gate.yml/runs?head_sha=%s&branch=main"
             "&status=success&per_page=20" % head)
         self.assertIn("its gate ran every lane, run 7", self.said)
         # An older commit of main is released the same way.
@@ -380,12 +380,24 @@ class Gated(unittest.TestCase):
 
     def test_a_commit_whose_gate_did_not_pass_on_main_is_refused(self):
         for changes in (dict(conclusion="failure"), dict(head_branch="topic"),
-                        dict(event="workflow_dispatch"), dict(head_sha="0" * 40),
+                        dict(event="pull_request"), dict(head_sha="0" * 40),
                         dict(status="in_progress", conclusion=None)):
             with self.subTest(changes=changes):
                 self.assertIn("whose own gate passed", self.reason(self.runs(**changes)))
         self.assertIn("whose own gate passed", self.reason(lambda path: dict(workflow_runs=[])))
         self.assertIn("could not be read", self.reason(lambda path: dict(message="Not Found")))
+
+    def test_a_full_dispatch_or_schedule_on_main_may_be_released(self):
+        for event in ("workflow_dispatch", "schedule"):
+            with self.subTest(event=event):
+                self.assertIsNone(self.reason(self.runs(event=event)))
+
+    def test_release_workflow_logs_in_docker_before_image_attestation(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        docker_pos = text.find("docker login ghcr.io")
+        attest_pos = text.find("push-to-registry: true")
+        self.assertGreater(docker_pos, 0)
+        self.assertGreater(attest_pos, docker_pos)
 
     def test_a_declaration_on_a_reused_complete_pass_may_be_released(self):
         #  D4339: main's push of an explanatory declaration reused the

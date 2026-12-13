@@ -2164,23 +2164,261 @@ def would_reuse(branch, workflow="gate.yml", api=github_cli, now=None):
     return out
 
 
-def scope(event_name, ref, repository_id, event):
-    """Whether this event runs the software lanes and the physical boards.
+#  The three-tier gate: branch/batch pushes and ordinary main pushes
+#  run Tier 2 (lean): always documents and scripts, TIER2_CORE, plus any
+#  Tier 3 target job whose target-specific inputs in TIER2_TRIGGERS changed
+#  since the base (closed over workflow needs).  Nightly schedule, manual
+#  `scope=full` dispatch, and `Gate: complete` pushes run Tier 3 (full).
+TIER2_CORE = frozenset({
+    "linux-debug-build",
+    "compiler",
+    "arm64-debug-build",
+    "arm64-compiler",
+    "bindings",
+    "editor-grammar",
+    "linux-release-build",
+    "linux-release-clean",
+    "linux-release-compare",
+    "measure-size",
+})
+TIER2_TRIGGERS = {
+    "compiler-checks": (
+        "compiler/ada/src/server/**",
+        "compiler/tests/server/**",
+        "compiler/tests/test_default_target.py",
+        "compiler/tests/test_determinism_closures.py",
+    ),
+    "arm64-compiler-checks": (
+        "compiler/ada/src/server/**",
+        "compiler/tests/server/**",
+        "compiler/tests/linux-arm64/**",
+    ),
+    "release": (
+        "install.sh",
+        "scripts/package.sh",
+        "scripts/outside_user.py",
+        "scripts/install_check.py",
+        "scripts/static_check.py",
+        "scripts/container_image.py",
+        "environments/images/**",
+        "compiler/tests/debugging/**",
+        "compiler/tests/dap/**",
+        "compiler/ada/src/dap/**",
+    ),
+    "outside-user-stock": (
+        "install.sh",
+        "scripts/package.sh",
+        "scripts/outside_user.py",
+        "scripts/install_check.py",
+        "scripts/static_check.py",
+        "scripts/container_image.py",
+        "environments/images/**",
+    ),
+    "arm64-release": (
+        "compiler/tests/linux-arm64/**",
+    ),
+    "arm64-release-checks": (
+        "compiler/tests/linux-arm64/**",
+        "install.sh",
+        "scripts/package.sh",
+        "scripts/container_image.py",
+        "environments/images/**",
+    ),
+    "build-modes": (
+        "scripts/emit_manifest.py",
+    ),
+    "flake": (
+        "flake.nix",
+        "flake.lock",
+        "scripts/nix_route.py",
+        "scripts/nix_tools.py",
+        "environments/pins.sh",
+    ),
+    "cortex-m": (
+        "environments/cortex-m/**",
+        "compiler/tests/cortex-m/**",
+        "compiler/tests/cortex-m.contract",
+        "compiler/tests/counterpart/**",
+        "devices/**",
+        "compiler/ada/src/backend/*cortex_m*",
+        "compiler/ada/src/backend/*arm32*",
+        "compiler/ada/src/backend/*firmware*",
+        "compiler/ada/src/backend/*riscv*",
+        "platform/cortex_m/**",
+        "platform/riscv/**",
+    ),
+    "xtensa": (
+        "environments/xtensa/**",
+        "compiler/tests/xtensa/**",
+        "compiler/ada/src/backend/*xtensa*",
+        "platform/xtensa/**",
+    ),
+    "scaling": (
+        "scripts/scaling*",
+    ),
+    "darwin-host": (
+        "environments/macos-arm64/**",
+        "compiler/tests/darwin/**",
+        "scripts/macos*",
+        "scripts/macho_identity.py",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/kqueue/**",
+    ),
+    "darwin-host-release": (
+        "environments/macos-arm64/**",
+        "compiler/tests/darwin/**",
+        "scripts/macos*",
+        "scripts/macho_identity.py",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/kqueue/**",
+    ),
+    "darwin-parity": (
+        "environments/macos-arm64/**",
+        "compiler/tests/darwin/**",
+        "scripts/macos*",
+        "scripts/macho_identity.py",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/kqueue/**",
+    ),
+    "darwin-release-compare": (
+        "environments/macos-arm64/**",
+        "compiler/tests/darwin/**",
+        "scripts/macos*",
+        "scripts/macho_identity.py",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/kqueue/**",
+    ),
+    "freebsd": (
+        "environments/freebsd/**",
+        ".github/actions/freebsd-toolchain/**",
+        "compiler/tests/freebsd/**",
+        "platform/kqueue/**",
+    ),
+    "freebsd-host": (
+        "environments/freebsd/**",
+        ".github/actions/freebsd-toolchain/**",
+        "compiler/tests/freebsd/**",
+        "platform/kqueue/**",
+    ),
+    "windows-runtime": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "platform/windows/**",
+    ),
+    "windows-microsoft": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "platform/windows/**",
+    ),
+    "windows-debugger": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "platform/windows/**",
+    ),
+    "windows-arm64-runtime": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/windows/**",
+    ),
+    "windows-arm64-microsoft": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/windows/**",
+    ),
+    "windows-arm64-debugger": (
+        "compiler/tests/windows/**",
+        "compiler/ada/src/backend/*coff*",
+        "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/backend/*arm64-platform*",
+        "platform/windows/**",
+    ),
+    "rv64-qemu": (
+        "compiler/tests/rv64/**",
+        "compiler/ada/src/backend/*riscv*",
+        "platform/riscv/**",
+    ),
+    "determinism": (
+        ".github/workflows/determinism.yml",
+        "scripts/emit_manifest.py",
+    ),
+}
 
-    Boards run on a push to main, the daily schedule and a manual
-    dispatch of this repository, never for a pull request or another
-    branch: a branch candidate gets boards by a dispatch.  The software
-    lanes run unless the event asks for boards alone -- the schedule, or a
-    dispatch with scope `boards`; whether they may reuse a pass is
-    `reuse`'s question, and neither of those events ever reuses one.
+
+def select_lean(changed, table_units):
+    """The workflow job identities selected for a Tier 2 (lean) gate:
+    TIER2_CORE plus any Tier 3 job whose target-specific inputs in
+    TIER2_TRIGGERS match a path in CHANGED, closed over workflow `needs`."""
+    history = gate_history()
+    selected = set(TIER2_CORE)
+    for job, globs in TIER2_TRIGGERS.items():
+        if history.reaches(changed, globs) is not None:
+            selected.add(job)
+    stack = list(selected)
+    while stack:
+        for need in table_units.get(stack.pop(), {}).get("needs", ()):
+            if need not in selected and need not in ("inputs", "documents", "scripts"):
+                selected.add(need)
+                stack.append(need)
+    return sorted(selected)
+
+
+def selected_from(outputs):
+    """The list of job identities from `inputs`' `selected` output."""
+    try:
+        found = json.loads(outputs.get("selected") or "[]")
+    except ValueError:
+        return []
+    return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+
+
+def lean_required_jobs(all_required, selected, table_units):
+    """Subset of ALL_REQUIRED job names that a lean gate with SELECTED runs."""
+    keep_names = {"documents", "scripts", "gate"}
+    for job in selected:
+        unit = table_units.get(job)
+        if unit:
+            keep_names.update(unit["names"])
+        else:
+            keep_names.add(job)
+    return [name for name in all_required if name in keep_names]
+
+
+def scope(event_name, ref, repository_id, event, head_message=""):
+    """Whether this event runs the software lanes, at which tier, and the
+    physical boards.
+
+    Three-tier gate:
+      - Tier 2 (`lean`): branch/batch pushes, pull requests, and ordinary
+        pushes to main (reusing the batch's passed lean gate).  Runs
+        TIER2_CORE plus any target lane whose target-specific inputs changed.
+      - Tier 3 (`full`): the daily schedule, manual dispatch with
+        `scope=full` (the default), and pushes declaring `Gate: complete`.
+        Runs every software lane, and on schedule, dispatch or `Gate: complete`
+        main push also runs physical boards (in BOARD_REPOSITORY_ID).
+      - `boards`: manual dispatch with `scope=boards` (boards, timing,
+        documents, scripts, and cross-host determinism only).
     """
-    boards = repository_id == BOARD_REPOSITORY_ID and (
-        (event_name == "push" and ref == "refs/heads/main")
-        or event_name in ("schedule", "workflow_dispatch"))
+    complete_declared = bool(COMPLETE.search(head_message or ""))
     requested = (event.get("inputs") or {}).get("scope") or "full"
-    boards_only = event_name == "schedule" or (
-        event_name == "workflow_dispatch" and requested == "boards")
+    boards_only = event_name == "workflow_dispatch" and requested == "boards"
+    full_tier = (
+        event_name == "schedule"
+        or (event_name == "workflow_dispatch" and requested == "full")
+        or (event_name == "push" and complete_declared)
+    )
+    boards = repository_id == BOARD_REPOSITORY_ID and (
+        event_name in ("schedule", "workflow_dispatch")
+        or (event_name == "push" and ref == "refs/heads/main" and complete_declared)
+    )
     timing = event_name in ("schedule", "workflow_dispatch")
+    tier = "boards" if boards_only else ("full" if full_tier else "lean")
     #  Which of those a pass may stand in for: main's boards, by a passed
     #  boards run of the same tree (D1647); a dispatch's timing, by a timed
     #  run of the same key on its branch (D1649); the schedule's boards and
@@ -2189,7 +2427,7 @@ def scope(event_name, ref, repository_id, event):
     #  identity (D2774); and the three hosts' manifests of a boards-only
     #  dispatch, by a passed run of the same emission inputs (D6020).
     return {"software": not boards_only, "boards": boards, "timing": timing,
-            "scope": "boards" if boards_only else "full",
+            "scope": tier, "tier": tier,
             "boards_reusable": boards and event_name in ("push", "schedule"),
             "timing_reusable": timing and event_name in ("workflow_dispatch", "schedule"),
             "legs_reusable": boards and event_name != "schedule",
@@ -2259,9 +2497,12 @@ def outcomes(directory, run_id=None):
 def inputs_scope(needs):
     """The scope `inputs` reported; a run without the outputs ran software only."""
     outputs = (needs.get("inputs") or {}).get("outputs") or {}
-    return {"software": outputs.get("software", "true") != "false",
+    software = outputs.get("software", "true") != "false"
+    tier = outputs.get("tier") or ("full" if software else "boards")
+    return {"software": software,
             "boards": outputs.get("boards") == "true",
-            "timing": outputs.get("timing") == "true"}
+            "timing": outputs.get("timing") == "true",
+            "tier": tier}
 
 
 def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
@@ -2305,6 +2546,16 @@ def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
             problems.append("inputs says %s=%s, but this event's scope is %s=%s"
                             % (name, said, name, flag(expected[name])))
     software, boards = expected["software"], expected["boards"]
+    tier = outputs.get("tier") or expected.get("tier") or ("full" if software else "boards")
+    if expected.get("tier") and outputs.get("tier") and outputs.get("tier") != expected["tier"]:
+        problems.append("inputs says tier=%s, but this event's tier is %s"
+                        % (outputs.get("tier"), expected["tier"]))
+    selected = set(selected_from(outputs)) if tier == "lean" else None
+    if tier == "lean" and inputs.get("result") == "success":
+        missing_core = sorted(TIER2_CORE - selected)
+        if missing_core:
+            problems.append("lean gate omitted Tier 2 core job(s): %s"
+                            % ", ".join(missing_core))
     if not software and not boards and not expected.get("boards_reusable"):
         problems.append("a boards-only event outside repository %s runs no board "
                         "and no software lane, so there is nothing to pass"
@@ -2348,13 +2599,17 @@ def verdict(needs, always, expected=None, evidence=None, kept_problems=()):
             wanted = "success" if expected.get("timing") else "skipped"
         elif name == DETERMINISM:
             #  Every host on an event that runs its boards, x86-64 alone
-            #  on one that runs the software lanes (D4178).
+            #  on one that runs the software lanes (D4178); on a lean gate,
+            #  only when determinism is selected.
+            in_tier = selected is None or name in selected
             wanted = "success" if not manifests and (
-                boards or (software and not reuse)) else "skipped"
+                boards or (software and not reuse and in_tier)) else "skipped"
         elif name == FLAKE_JOB:
-            wanted = "success" if software and (not reuse or release) else "skipped"
+            in_tier = selected is None or name in selected
+            wanted = "success" if software and ((not reuse and in_tier) or release) else "skipped"
         else:
-            wanted = "success" if software and not reuse else "skipped"
+            in_tier = selected is None or name in selected
+            wanted = "success" if software and not reuse and in_tier else "skipped"
         result = job.get("result")
         if result == wanted == "success" and name == DETERMINISM and boards \
                 and (job.get("outputs") or {}).get("hosts") != "all":
@@ -2425,10 +2680,16 @@ def report(needs, problems, expected, evidence):
     elif reuse:
         lines.append("- software lanes: skipped for a verified reused pass")
     elif kept_from(inputs.get("outputs") or {}):
-        lines.append("- software lanes: every lane ran but those kept from an"
-                     " earlier run of the branch, each covered by that run's result:")
+        lines.append("- software lanes: %s ran but those kept from an"
+                     " earlier run of the branch, each covered by that run's result:"
+                     % ("lean selection" if (inputs.get("outputs") or {}).get("tier") == "lean"
+                        else "every lane"))
         for job, run_id in sorted(kept_from(inputs.get("outputs") or {}).items()):
             lines.append("  - %s: kept from run %s" % (job, run_id))
+    elif (inputs.get("outputs") or {}).get("tier") == "lean":
+        chosen = selected_from(inputs.get("outputs") or {})
+        lines.append("- software lanes: lean Tier 2 (%d jobs selected: %s)"
+                     % (len(chosen), ", ".join(chosen)))
     else:
         lines.append("- software lanes: every lane ran")
     hosts = ((needs.get(DETERMINISM) or {}).get("outputs") or {}).get("hosts")
@@ -2564,12 +2825,56 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def head_commit_message(cwd=None):
+    """HEAD's commit message, or "" when git cannot read it."""
+    done = subprocess.run(["git", "log", "-1", "--format=%B", "HEAD"], cwd=cwd,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return done.stdout if done.returncode == 0 else ""
+
+
+def lean_base_changed(event_name, ref, event, cwd=None):
+    """The paths changed for Tier 2 target-lane selection, or None if the
+    base cannot be determined (caller falls back to all software jobs)."""
+    try:
+        if event_name == "pull_request":
+            return changed_paths("HEAD^1", cwd=cwd)
+        if event_name == "push":
+            if ref == "refs/heads/main":
+                before = event.get("before", "")
+                if before and not set(before) == {"0"}:
+                    if subprocess.run(["git", "cat-file", "-e", before + "^{commit}"],
+                                      cwd=cwd, stderr=subprocess.DEVNULL).returncode != 0:
+                        subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
+                                        "origin", before], cwd=cwd, stderr=subprocess.DEVNULL)
+                    if subprocess.run(["git", "cat-file", "-e", before + "^{commit}"],
+                                      cwd=cwd, stderr=subprocess.DEVNULL).returncode == 0:
+                        return changed_paths(before, cwd=cwd)
+                return changed_paths("HEAD~1", cwd=cwd)
+            # Branch push: diff against merge-base with origin/main.
+            if subprocess.run(["git", "rev-parse", "--verify", "-q", "origin/main^{commit}"],
+                              cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+                subprocess.run(["git", "fetch", "-q", "--no-tags", "--filter=blob:none",
+                                "origin", "main"], cwd=cwd, stderr=subprocess.DEVNULL)
+            if subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=cwd,
+                              stdout=subprocess.PIPE, text=True).stdout.strip() == "true":
+                subprocess.run(["git", "fetch", "-q", "--no-tags", "--filter=blob:none",
+                                "--unshallow", "origin"], cwd=cwd, stderr=subprocess.DEVNULL)
+            base = subprocess.run(["git", "merge-base", "origin/main", "HEAD"], cwd=cwd,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            if base.returncode == 0 and base.stdout.strip():
+                return changed_paths(base.stdout.strip(), cwd=cwd)
+    except Exception:  # noqa: BLE001 -- any doubt falls back to full selection
+        return None
+    return None
+
+
 def event_scope(environ):
     """`scope` of the event in ENVIRON, the workflow's own variables."""
     with open(environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
         event = json.load(stream)
     return scope(environ["GITHUB_EVENT_NAME"], environ.get("GITHUB_REF", ""),
-                 environ.get("GITHUB_REPOSITORY_ID", ""), event)
+                 environ.get("GITHUB_REPOSITORY_ID", ""), event,
+                 head_message=head_commit_message())
 
 
 def git_lines(*arguments):
@@ -2647,6 +2952,12 @@ def main(argv):
         return 0 if key(argv[1]) == key(argv[2]) else 1
     if len(argv) >= 3 and argv[0] == "reuse":
         moves, release = {}, False
+        required = list(argv[2:])
+        if os.environ.get("TIER") == "lean":
+            chosen = selected_from({"selected": os.environ.get("SELECTED", "[]")})
+            if chosen:
+                table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
+                required = lean_required_jobs(required, chosen, table_units)
         try:
             with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
                 event = json.load(stream)
@@ -2658,18 +2969,18 @@ def main(argv):
             moves_of = lambda run, listing: reported_moves(github, listing)  # noqa: E731
             reuse, why, moves = decide_candidate(
                 os.environ["GITHUB_EVENT_NAME"], event, github,
-                fetched_candidate_key, checked_out, argv[1], argv[2:], now,
+                fetched_candidate_key, checked_out, argv[1], required, now,
                 moves_of)
             if not reuse:
                 reuse, explanatory_why = decide(
                     os.environ["GITHUB_EVENT_NAME"], event, github,
-                    fetched_key, checked_out, argv[1], argv[2:], now,
+                    fetched_key, checked_out, argv[1], required, now,
                     moves_of, recording)
                 why += "; " + explanatory_why
             if not reuse:
                 reuse, release_why = decide_release(
                     os.environ["GITHUB_EVENT_NAME"], event, github,
-                    fetched_release_key, checked_out, argv[1], argv[2:], now,
+                    fetched_release_key, checked_out, argv[1], required, now,
                     moves_of)
                 release = reuse
                 why += "; " + release_why
@@ -2782,14 +3093,29 @@ def main(argv):
         return 0
     if argv == ["scope"]:
         found = event_scope(os.environ)
+        selected = []
+        if found["tier"] == "lean":
+            with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+                event = json.load(stream)
+            table_units = units(json.loads(LANES.read_text(encoding="utf-8")))
+            changed = lean_base_changed(
+                os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_REF", ""), event)
+            if changed is None:
+                selected = sorted(job for job, unit in table_units.items()
+                                  if not unit["always"] and job not in PHYSICAL
+                                  and job not in TIMING)
+            else:
+                selected = select_lean(changed, table_units)
         print("gate_inputs: software lanes %s, physical boards %s (%s)" % (
             "run" if found["software"] else "do not run",
             "run" if found["boards"] else "do not run",
-            found["scope"]), file=sys.stderr)
+            found["tier"]), file=sys.stderr)
         print("software=" + flag(found["software"]))
         print("boards=" + flag(found["boards"]))
         print("timing=" + flag(found["timing"]))
         print("scope=" + found["scope"])
+        print("tier=" + found["tier"])
+        print("selected=" + json.dumps(selected, separators=(",", ":")))
         return 0
     if len(argv) == 3 and argv[0] == "bundles":
         print("manifest=" + bundle_provenance(argv[1], argv[2], os.environ))

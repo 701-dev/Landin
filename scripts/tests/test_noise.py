@@ -245,6 +245,26 @@ class Wiring(unittest.TestCase):
                 job = entry.get("job") or lane
                 self.assertIn(job, reporting, "%s keeps a noise rate and reports no retry" % lane)
 
+    def test_aggregate_counts_only_latest_attempt_per_leg(self):
+        import contextlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a1 = root / "noise-retries-measure-time-13-1"
+            a2 = root / "noise-retries-measure-time-13-2"
+            a1.mkdir()
+            a2.mkdir()
+            row = {"lane": "scripts", "part": "test_x", "first": "fail",
+                   "retries": ["ok"], "passed": True}
+            (a1 / "retries.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+            # Attempt 2 passed cleanly with 0 retries (empty retries.jsonl).
+            (a2 / "retries.jsonl").write_text("", encoding="utf-8")
+            out = io.StringIO()
+            summary_out = io.StringIO()
+            with contextlib.redirect_stdout(summary_out):
+                status = noise.command_aggregate(root, out=out)
+            self.assertEqual(status, 0)
+            self.assertIn("No job retried a part", summary_out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

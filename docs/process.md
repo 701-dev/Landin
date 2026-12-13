@@ -21,13 +21,13 @@ section that would pass its budget sends its detail to the script's
 | edit/test loop | `./scripts/dev-test.sh` with the affected exact `--suite`, `--case` and `--fixture` selectors in one invocation; `./scripts/dev-test.sh --base=origin/main` prints those the gate's lane table and what the tests read give for the change, `--run` runs them; `python3 scripts/firmware_limits.py --base=origin/main` judges the firmware image limits a change moves | checksum-safe feedback; the transcript says `FILTERED` |
 | Mac compiler host | `./scripts/dev-test.sh --host --target=linux-x86-64` | compiler checks only; every selected case passes, and no Linux workload is emitted or run |
 | another Linux architecture from this host | `./scripts/dev-test.sh --target=linux-arm64 --runner=qemu-aarch64` with the affected selectors, inside `nix develop` | a cross lane under QEMU: the emitted code's evidence, not the pinned toolchain's. The development shell has the cross driver under the name `refine` asks for; elsewhere `--toolchain=` names it, as [the lanes](../compiler/tests/README.md#lanes) say |
-| before committing an item complete | affected exact developer cases/suites and script controls, which `item.py push` runs again on the batch's merged tree as the [pre-push checks](#running-an-item) the changed paths select, a fixture's layout (11 s) and the recorded reports (4.5 min, or seconds a fixture) among them; `python3 check.py` after documentation changes; `./highlight/test.sh --integration` when the grammar, `highlight/tree-sitter/`, a positive, runtime or ABI fixture or `core/` changed | focused feedback; the complete matrix runs once in CI |
+| before committing an item complete | affected exact developer cases/suites and script controls, `python3 check.py`, and a diff-fitted cross-provider review via `python3 scripts/item.py review ITEM` (when `process.toml`'s `[review]` requires one: `Review: required` or any path in `review.always`); `./highlight/test.sh --integration` when the grammar, `highlight/tree-sitter/`, a positive, runtime or ABI fixture or `core/` changed | Tier 1: focused local feedback plus independent cross-provider review before a batch takes the item |
 | before pushing explanatory-only prose | `python3 check.py` and review the prose against what it describes | every document invariant and the accuracy of the explanation |
 | after touching the harness | `./scripts/parallel-equivalence.sh --suite='fixture execution'` | a wider run reaches the same verdicts, byte for byte |
 | before pushing a Darwin change | focused native Mac checks, with LLDB in an appropriate security audit session when affected | native developer feedback; full host/parity/debugger coverage runs in CI |
-| candidate push or pull request | `.github/workflows/gate.yml` | every target, unless identical-tree reuse or an explanatory edit applies; the [job table](#the-mechanical-gate) says what each job runs |
-| physical boards for a batch | `item.py boards BATCH`, or `gh workflow run gate.yml --ref BRANCH -f scope=boards`, by the maintainer or a batch's integrator, once `main` is an ancestor of the head, beside its push gate (`item.py push BATCH --boards`) | each port's RAM run, then its boot check, on the rig through `environments/boards/gate.py`, with `inputs`, documents and scripts, and the timing jobs unless a dispatch on the branch already timed the same key (D1649); never a software pass. A run that failed in timing alone [re-runs its failed jobs](#a-timing-failure-is-not-a-boards-failure) |
-| promotion to main | the [promotion rule](#physical-boards-and-promotion) on [a batch](#a-batch): the batch's complete software gate, a passed boards dispatch on the same tree, or before only explanatory commits, then main's own push gate followed to its verdict, the exit evidence of every member; its integrator promotes without asking again unless a member says `Promotion: maintainer` (`ROADMAP.md`'s Mechanics), in [the promotion queue's](#the-promotion-queue) order | the push reuses the full candidate software pass and takes the boards of the passed dispatch on the same tree, or before only explanatory commits (D1647); documents and script controls still run |
+| candidate push or pull request | `.github/workflows/gate.yml` (Tier 2 lean gate) | `documents`, `scripts`, `linux-debug-build` + `compiler`, `arm64-debug-build` + `arm64-compiler`, `bindings`, `editor-grammar`, `linux-release-build`/`clean`/`compare` + `measure-size`, plus any Tier 3 target lane whose target-specific inputs changed, unless identical-tree reuse or an explanatory edit applies; `Gate: complete` escalates to Tier 3 |
+| nightly schedule, full dispatch, phase gates and releases | `.github/workflows/gate.yml` (Tier 3 full gate: daily schedule or `gh workflow run gate.yml --ref BRANCH -f scope=full`) | full `macos-26`, `windows-2025` / `windows-11-arm`, FreeBSD VMs, RV64 QEMU, full `build-modes`, cross-host `determinism` manifests, `measure-time`, `scaling`, `outside-user-stock`, `flake`, and physical `board` legs on the rig |
+| promotion to main | the [promotion rule](#physical-boards-and-promotion) on [a batch](#a-batch): the batch's passed Tier 2 lean gate (and boards when `Gate: complete` or rig files changed), then `main`'s own push gate followed to its verdict; its integrator promotes without asking again unless a member says `Promotion: maintainer` (`ROADMAP.md`'s Mechanics), in [the promotion queue's](#the-promotion-queue) order | the push reuses the candidate's lean pass; documents and script controls still run |
 | closing an item | `python3 scripts/activations.py`, then the steps in [closing an item](#closing-an-item) | the register rows whose activation the item's changes met, and the passes only the gate runs that the changes reach |
 
 Linux, Darwin and Cortex-M runtime and debugger evidence comes from the
@@ -1061,21 +1061,13 @@ python3 scripts/static_check.py --archive landin.tar.gz \
 
 ## The mechanical gate
 
-`.github/workflows/gate.yml` is the mechanical gate, and it runs on every
-push and pull request, daily on `main` and on a manual dispatch. A new
-candidate runs every target the compiler has,
-in jobs that report separate verdicts. RV64 runs under QEMU's user
-emulation on an x86-64 runner, which is evidence about its emitted code and
-none about RV64 hardware; its jobs on RISE's physical runners stay skipped
-until they are dependable. Two reuse conditions, identical-tree reuse and
-an explanatory edit, let a push reuse a full pass instead, as
-[reusing a pass](#reusing-a-pass) says. Each host's compiler builds hand
-checked executables to that host's consumers, the debug compilers for cross-host determinism among
-them. The final `gate` job, the aggregate job, requires every build and
-verification job, cross-host determinism included, to succeed or to be
-skipped under verified reuse or the event's scope; document and script
-checks must always succeed, and on a board-scope event so must every
-physical board leg.
+`.github/workflows/gate.yml` runs in three tiers:
+
+- **Tier 1 (local + review):** exact selectors (`dev-test.sh --base=origin/main`), `check.py`, and `item.py review ITEM` (tracked by stable `patch-id`).
+- **Tier 2 (lean gate on pushes and PRs):** `documents` (cached grammar corpus), `scripts`, `linux-debug-build` + `compiler`, `arm64-debug-build` + `arm64-compiler`, `bindings`, `editor-grammar`, `linux-release-build`/`clean`/`compare` + `measure-size`, plus any target lane triggered by `gate_inputs.py`'s `TIER2_TRIGGERS`.
+- **Tier 3 (nightly schedule, `scope=full` dispatch, `Gate: complete`, phase gates, releases):** `macos-26`, Windows, FreeBSD, RV64, `build-modes`, cross-host `determinism`, `measure-time`, `scaling`, `outside-user-stock`, `flake`, and physical `board` legs (`noise.py aggregate` counts each leg's latest attempt).
+
+Identical-tree or explanatory reuse skips lanes matching the tier ([reusing a pass](#reusing-a-pass)). `gate` requires selected jobs to pass and unselected/reused ones to skip; `documents` and `scripts` always run, and board-scope events require every board leg.
 
 Read a gate run's verdict with `python3 scripts/gate_watch.py`, or from
 the run's complete job listing, every page of it, with each job name

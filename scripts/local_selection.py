@@ -626,11 +626,16 @@ def working_tree(cwd=ROOT):
             shutil.copy2(index, copy)
         env = dict(os.environ, GIT_INDEX_FILE=str(copy))
         #  What `boxctl fetch` copies under box-runs/ is a run's record,
-        #  never part of the tree it tested.
-        if subprocess.run(["git", "add", "-A", "--", ".", ":(exclude)" + FETCHED], cwd=cwd,
+        #  never part of the tree it tested.  Adding `.` then removing
+        #  FETCHED from the copy index works whether FETCHED is ignored,
+        #  untracked, tracked or absent.
+        if subprocess.run(["git", "add", "-A", "--", "."], cwd=cwd,
                           env=env,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
             return None
+        subprocess.run(["git", "rm", "-rf", "--cached", "--ignore-unmatch", "--", FETCHED],
+                       cwd=cwd, env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return git_text(cwd, "write-tree", env=env)
 
 
@@ -948,6 +953,37 @@ HOW_RUNS_COUNT = (
     " `python3 scripts/run_logged.py --output DIR --lane LANE ... -- COMMAND`.")
 
 
+LIBRARY_ROOTS = ("core/", "numeric/", "strings/", "hosted/", "platform/")
+
+
+def library_runtime_fixtures(paths, root=ROOT):
+    """Runtime fixture selectors (`--fixture=runtime/NAME`) whose main.ldn
+    imports a library module touched by PATHS."""
+    modules = set()
+    for path in paths:
+        if path.startswith(LIBRARY_ROOTS) and path.endswith(".ldn"):
+            rel = path[:-4]
+            parts = rel.split("/")
+            if len(parts) >= 2:
+                modules.add("/".join(parts[:2]))
+            modules.add(rel)
+    if not modules:
+        return []
+    runtime_dir = Path(root) / "compiler/tests/fixtures/runtime"
+    if not runtime_dir.is_dir():
+        return []
+    patterns = [re.compile(r"(?m)^\s*import\s+%s\b" % re.escape(mod)) for mod in sorted(modules)]
+    found = []
+    for main_ldn in sorted(runtime_dir.glob("*/main.ldn")):
+        try:
+            text = main_ldn.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if any(pat.search(text) for pat in patterns):
+            found.append("--fixture=runtime/" + main_ldn.parent.name)
+    return found
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     #  dev-test.sh's own record of a run: --tree before it, --record after.
@@ -981,6 +1017,12 @@ def main(argv=None):
     parser.add_argument("--runs", metavar="DIR", action="append", default=[],
                         help="with --uncovered, a directory of run_logged.py results to"
                              " read beside the clone's own records and box-runs/")
+    parser.add_argument("--fixture", metavar="FIXTURE", action="append", default=[],
+                        help="extra --fixture selector to combine with --base")
+    parser.add_argument("--suite", metavar="SUITE", action="append", default=[],
+                        help="extra --suite selector to combine with --base")
+    parser.add_argument("--case", metavar="CASE", action="append", default=[],
+                        help="extra --case selector to combine with --base")
     args = parser.parse_args(argv)
     if args.run and args.uncovered:
         parser.error("--run and --uncovered are separate steps")
@@ -999,6 +1041,14 @@ def main(argv=None):
         return 2
     chosen = select(table, paths, known, what_tests_read(since, paths, known),
                     script_readers(paths))
+    for selector in (["--suite=" + s for s in args.suite]
+                     + ["--case=" + c for c in args.case]
+                     + ["--fixture=" + f for f in args.fixture]):
+        if selector not in chosen.test:
+            chosen.test.append(selector)
+    for extra in library_runtime_fixtures(paths):
+        if extra not in chosen.test:
+            chosen.test.append(extra)
     if args.uncovered:
         tree = working_tree(ROOT)
         if tree is None:
