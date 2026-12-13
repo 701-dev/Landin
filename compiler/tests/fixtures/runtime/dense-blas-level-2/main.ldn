@@ -821,7 +821,7 @@ check_syr: (item: type is math.floating, w: work(item), eps: item, two: bool)
                                     w.z[nmax + i] = w.y[i]
                                 end for
                                 for j in 0..<n do
-                                    first: usize = if part == dense.upper then 0 else j end if
+                                    first := if part == dense.upper then 0 else j end if
                                     length := if part == dense.upper then j + 1 else n - j end if
                                     mut err := item(0)
                                     if two then

@@ -1654,6 +1654,8 @@ The details, arm by arm:
 
 - Every arm that falls through must end with a value of one complete type
   and shape. An `if` used as a value therefore needs its `else`.
+  In `first := if at_start then 0 else index end if`, a `usize` index
+  gives both the zero and `first` the type `usize`.
 - An arm that leaves by `return`, `fail`, `break` or `continue` supplies no
   value and needs no placeholder.
 - When the compiler decides whether a name is assigned after the

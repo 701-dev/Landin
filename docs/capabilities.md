@@ -769,7 +769,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   lexical `defer` and failure-only `undo`, declared errors, every loop and
   literal family, and `unchecked` regions. A program the grammar derives is
   accepted in every layout: indentation decides nothing in an accepted
-  program (D1074). A text literal may hold about a mebibyte.
+  program (D1074). An inferred `if` with a numeric literal in one arm and
+  a typed number in another gives the literal the other arm's width (D6303).
+  A text literal may hold about a mebibyte.
 - **Types and conversions.** Explicit conversion to a written type such as
   `[]u8(text)`, `utf16(units)`, which checks the units are well-formed
   UTF-16, and `[]u16(text)` (D3235), the enabled scalar conversions; a

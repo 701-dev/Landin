@@ -1,0 +1,6 @@
+class: negative
+summary: an if arm literal must fit the peer width and two typed arms must agree
+program: program.ldn
+codes: L0300, L0301
+constructs: 0050, 0190, 0310, 1050, 1080, 1880
+targets: linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64

@@ -1225,9 +1225,12 @@ chooses one canonical quiet NaN pattern for each width; unary minus changes
 only its sign bit, as it does for infinity.
 With no surrounding context, the first written answer of a control expression
 supplies its scalar type, fixed-array element and extent, or nominal aggregate
-body; every other answer must have that same complete shape. An edge that
-returns without an answer is not a second answer and does not participate in
-inference.
+body. An untyped numeric answer of an `if` can take its width from a later
+arm (D6303). For example, `if c then 0 else j end if` has type `usize` when
+`j` is a `usize`. An integer answer needs an integer peer and a float answer
+a float peer. With only untyped numeric answers, the usual literal default
+applies at an inferred binding. Every answer must fit the same complete
+type and shape. An edge that returns without an answer supplies no type.
 A context reaches inward through [1820]'s arithmetic,
 bitwise, shift and unary levels and stops at a comparison
 and at the logical words. What those give back is a bool

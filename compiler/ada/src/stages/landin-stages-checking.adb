@@ -38309,8 +38309,66 @@ package body Landin.Stages.Checking is
       is
          First : constant Syn.Node_Id := First_Control_Value (Of_Tree, Node);
          Got   : Ty.Type_Kind;
+         Numeric_Source : Syn.Node_Id := Syn.No_Node;
          Expected : Value_Context;
          Previous_Body_Check : constant Boolean := Checking_Routine_Body;
+
+         --  A numeric answer may still be untyped. Look through sibling
+         --  answers for a width before the inferred binding defaults it.
+         --  Inspect only what can supply a type independently: a returned
+         --  edge has no value and a contextual image such as zeroed must
+         --  wait for the ordinary, source-ordered check of the arms.
+         function Numeric_Peer
+           (Value : Syn.Node_Id; Literal : Ty.Type_Kind) return Ty.Type_Kind;
+
+         function Numeric_Peer
+           (Value : Syn.Node_Id; Literal : Ty.Type_Kind) return Ty.Type_Kind
+         is
+            Peer : Ty.Type_Kind;
+         begin
+            if Value in Syn.No_Node | First
+              or else Needs_A_Context (Of_Tree, Value)
+            then
+               return Literal;
+            end if;
+
+            case Syn.Kind (Of_Tree, Value) is
+               when Syn.If_Statement =>
+                  for Arm in 1 .. Syn.Arm_Count (Of_Tree, Value) loop
+                     Peer := Numeric_Peer
+                       (Syn.Block_Value
+                          (Of_Tree, Syn.Body_Of
+                             (Of_Tree, Syn.Nth_Arm (Of_Tree, Value, Arm))),
+                        Literal);
+                     if Peer /= Literal then
+                        return Peer;
+                     end if;
+                  end loop;
+                  if Syn.Else_Body (Of_Tree, Value) /= Syn.No_Node then
+                     return Numeric_Peer
+                       (Syn.Block_Value
+                          (Of_Tree, Syn.Else_Body (Of_Tree, Value)),
+                        Literal);
+                  end if;
+                  return Literal;
+
+               when Syn.Match_Statement | Syn.Bare_Block =>
+                  return Numeric_Peer
+                    (First_Control_Value (Of_Tree, Value), Literal);
+
+               when others =>
+                  Peer := Synthesise (Of_Tree, Value);
+                  if (Literal = Ty.Untyped_Integer
+                      and then Peer in Ty.Integer_Name)
+                    or else (Literal = Ty.Untyped_Float
+                             and then Peer in Ty.Float_Name)
+                  then
+                     Numeric_Source := Value;
+                     return Peer;
+                  end if;
+                  return Literal;
+            end case;
+         end Numeric_Peer;
       begin
          --  Infer the answer's shape before installing this control's loop
          --  context. Recovery transfers must wait for the contextual walk.
@@ -38361,6 +38419,12 @@ package body Landin.Stages.Checking is
                  and then Chain_Names_Element_Storage (Of_Tree, First)
                then Selected_From (Of_Tree, First)
                else Synthesise (Of_Tree, First));
+
+            if Got in Ty.Untyped_Integer | Ty.Untyped_Float
+              and then Syn.Kind (Of_Tree, Node) = Syn.If_Statement
+            then
+               Got := Numeric_Peer (Node, Got);
+            end if;
 
             --  Synthesis discovers an answer's class without choosing its
             --  width.  A sibling or enclosing requirement must still reach
@@ -38413,8 +38477,13 @@ package body Landin.Stages.Checking is
 
          Checking_Routine_Body := Previous_Body_Check;
          Check_Contextual_Value
-           (Of_Tree, Node, Expected, Syn.Origin (Of_Tree, Node),
-            "the first value-producing edge",
+           (Of_Tree, Node, Expected,
+            Syn.Origin (Of_Tree,
+                        (if Numeric_Source /= Syn.No_Node
+                         then Numeric_Source else Node)),
+            (if Numeric_Source /= Syn.No_Node
+             then "this branch supplies the numeric type"
+             else "the first value-producing edge"),
             Replay_Control => Checking_Routine_Body);
          return Expected.Kind;
       exception

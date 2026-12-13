@@ -1,0 +1,33 @@
+bounds: (pick: bool, j: usize) -> (result: usize) =
+    first := if pick then 0 else j end if
+    last := if pick then j else 0 end if
+    result = first + last
+end bounds
+
+offset: (pick: i32, wide: f64) -> (result: f64) =
+    amount := if pick == 0 then 1.0e100
+              elsif pick == 1 then -2.0
+              else wide end if
+    result = amount
+end offset
+
+nested: (pick: bool, j: usize) -> (result: usize) =
+    value := if pick then 3 + 2
+             else begin
+                 if j == 0 then zeroed else j end if
+             end end if
+    result = value
+end nested
+
+public main: () -> (code: i32) =
+    if bounds(true, 7) == 7 and bounds(false, 11) == 11
+      and nested(true, 0) == 5 and nested(false, 0) == 0
+      and nested(false, 9) == 9
+      and offset(0, 3.0) == 1.0e100
+      and offset(1, 3.0) == -2.0 and offset(2, 3.0) == 3.0
+    then
+        code = 42
+    else
+        code = 1
+    end if
+end main

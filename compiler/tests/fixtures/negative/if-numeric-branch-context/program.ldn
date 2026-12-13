@@ -1,0 +1,9 @@
+too_large: (pick: bool, byte: u8) -> none =
+    value := if pick then 256 else byte end if
+    _ = value
+end too_large
+
+different_widths: (pick: bool, small: u8, large: u16) -> none =
+    value := if pick then small else large end if
+    _ = value
+end different_widths
