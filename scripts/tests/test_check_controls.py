@@ -2916,25 +2916,37 @@ class RoadmapStructure(unittest.TestCase):
         self.assertTrue(any("is retired and keeps an item or a gate" in why
                             for why in said))
         #  Without a gate, an active phase is reported missing its gate.
-        said = roadmap_faults(once("### R26 gate", ""))
+        said = roadmap_faults(once(quote("ROADMAP.md", "### R26 gate"), ""))
         self.assertTrue(any("gate is missing" in why for why in said))
 
     def test_a_retired_item_keeps_its_heading_and_why_alone(self):
         heading = re.search(r"^### (R\d+\.\d+) — .*\(retired\)$",
                             real_roadmap(), re.M)
-        retired = heading.group(1)
-        said = roadmap_faults(once(heading.group(0), heading.group(0)
-                                   + "\n\nStatus: planned\n"))
-        self.assertTrue(any("%s is retired and keeps 'Status: planned'"
-                            % retired in why for why in said), said)
-        said = roadmap_faults(restate_depends(PLANNED, retired))
-        self.assertTrue(any("%s depends on retired %s" % (PLANNED, retired)
-                            in why for why in said), said)
+        if heading:
+            retired = heading.group(1)
+            said = roadmap_faults(once(heading.group(0), heading.group(0)
+                                       + "\n\nStatus: planned\n"))
+            self.assertTrue(any("%s is retired and keeps 'Status: planned'"
+                                % retired in why for why in said), said)
+            said = roadmap_faults(restate_depends(PLANNED, retired))
+            self.assertTrue(any("%s depends on retired %s" % (PLANNED, retired)
+                                in why for why in said), said)
+        else:
+            #  Synthesize a retired item when the current roadmap has none yet.
+            retired = "R%d.%d" % (checker.FIRST_ROADMAP_PHASES, 90)
+            anchor = quote("ROADMAP.md", "## R26 — ")
+            bad = "### %s — Retired (retired)\n\nStatus: planned\n\n%s" % (
+                retired, anchor)
+            said = roadmap_faults(once(anchor, bad))
+            self.assertTrue(any("%s is retired and keeps 'Status: planned'"
+                                % retired in why for why in said), said)
 
     def test_an_item_heading_gone_from_main_is_reported(self):
         from temporary_git import environment
-        item = "R%d.%d" % (15, 10)
-        roadmap = "# Roadmap\n\n## R15 — A phase\n\n### %s — A thing\n" % item
+        first = checker.FIRST_ROADMAP_PHASES
+        item = "R%d.%d" % (first, 10)
+        roadmap = "# Roadmap\n\n## R%d — A phase\n\n### %s — A thing\n" % (
+            first, item)
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             def git(*arguments):
@@ -2948,13 +2960,14 @@ class RoadmapStructure(unittest.TestCase):
             saved = checker.ROOT
             checker.ROOT = str(root)
             try:
-                (root / "ROADMAP.md").write_text("# Roadmap\n\n## R15 — A phase\n")
+                (root / "ROADMAP.md").write_text(
+                    "# Roadmap\n\n## R%d — A phase\n" % first)
                 gone = checker.removed_item_problems(True)
                 (root / "ROADMAP.md").write_text(
                     roadmap.replace("A thing", "A thing (retired)"))
                 kept = checker.removed_item_problems(True)
                 (root / "ROADMAP.md").write_text(
-                    "# Roadmap\n\n## R15 — A phase (retired)\n")
+                    "# Roadmap\n\n## R%d — A phase (retired)\n" % first)
                 phase = checker.removed_item_problems(True)
             finally:
                 checker.ROOT = saved

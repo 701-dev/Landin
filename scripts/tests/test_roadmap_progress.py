@@ -303,16 +303,21 @@ Depends on: none
             progress = RENDER.roadmap_progress(text)
             self.assertEqual(progress["following"]["key"], headings[title])
 
-        for title in PROCESS:
+        r25_titles = [
+            "Trimmed three-tier gate and cross-provider review integration",
+            "Standalone, human-readable `spec.md`",
+            "Newcomer ergonomics pass",
+            "RV32 C ABI (`ilp32`)",
+            "Xtensa C ABI (windowed `call8`)",
+        ]
+        for title in r25_titles:
             assert_next(title)
             complete([headings[title]])
-        #  The measurement waits for the whole process phase, and then
-        #  comes before the command split.
-        assert_next("Measure generated code")
-        complete([headings["Measure generated code"]])
-        #  Register allocation is continuous: ready now, but never the
-        #  serial lane's next item while one remains.
-        assert_next("Decide the commands")
+        #  The documentation basis follows R25 in execution order, while
+        #  continuous optimization items never become the serial lane's next.
+        assert_next("Multi-provider documentation review playbook and first newcomer pass")
+        complete([headings["Multi-provider documentation review playbook and first newcomer pass"]])
+        assert_next("Built-in test runner (`refine test`)")
 
     def test_the_endpoint_uses_its_own_pointer(self):
         marker = ("**Roadmap endpoint: " + SECOND + " — Start source debugging"

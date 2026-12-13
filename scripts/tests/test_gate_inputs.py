@@ -3271,6 +3271,8 @@ class Bundles(unittest.TestCase):
 #  read them without naming them, which is why the lanes were also run
 #  with the four emptied and gave the same verdicts and bytes.
 READERS = {
+    "scripts/manager.py": "roadmap manager state tool; no gate lane runs it",
+    "scripts/projectlib.py": "process config/roadmap reader; no gate lane runs it",
     "check.py": "the documents job",
     "scripts/tests/": "the scripts job",
     "docs/site/": "pages.yml and scripts/site.sh",
@@ -3374,6 +3376,7 @@ class Readers(unittest.TestCase):
 #  compiler-checks and release: the scripts job runs the rest every time.
 COMMENT = "a comment or message that names it, which reads nothing"
 DOCUMENT_READERS = {
+    "scripts/projectlib.py": "process config/roadmap reader; no gate lane runs it",
     "check.py": "the documents job",
     ".github/workflows/pages.yml": "the site's own publishing workflow",
     ".github/workflows/freebsd-arm64-host.yml": "its own workflow, outside the gate, which ignores the site's paths",
@@ -3485,6 +3488,7 @@ class DocumentReaders(unittest.TestCase):
 #  there (D5980): the key counts the register's prose by its runs alone,
 #  so a reader of that prose would be skipped by a reused pass.
 SPEC_OPENERS = {
+    "process.toml": "lists spec.md under review.always; never opens it",
     "bindings/test.py": "the keyword production, in the grammar before the register",
     "compiler/ada/tests/src/landin-tests-targets_suite.adb":
         "D255's table, a decision gate_inputs.py holds",

@@ -502,8 +502,8 @@ class CitationTable(unittest.TestCase):
 
     #  The compiler's sources too, whose digest the file's second line
     #  names (D1357); the file itself last.
-    INPUTS = ["spec.md", "tour.md", "docs/site", "highlight", "assets",
-              "compiler/ada", "scripts", "environments",
+    INPUTS = ["spec.md", "tour.md", "docs/decisions", "docs/site", "highlight",
+              "assets", "compiler/ada", "scripts", "environments",
               checker.CITATIONS_DATA]
 
     DECISION = ("\n### D99998 — A decision a stream added\n\n"
@@ -516,10 +516,10 @@ class CitationTable(unittest.TestCase):
 
     def test_a_retitled_decision_and_an_amended_rule_make_it_stale(self):
         for pattern, replacement in (
-                (r"^(### D\d+ — [^\n]+)$", r"\1 retitled"),
+                (r"^(# D1 — [^\n]+)$", r"\1 retitled"),
                 (r"^\*\*Chosen:\*\* ", "**Chosen:** amended ")):
             with tree(copied=self.INPUTS) as root:
-                edit("spec.md", pattern, replacement)(root)
+                edit("docs/decisions/D1.md", pattern, replacement)(root)
                 said = checker.check_citation_table(True)
             self.assertEqual([path for path, _, _ in said],
                              [checker.CITATIONS_DATA], said)
@@ -531,11 +531,9 @@ class CitationTable(unittest.TestCase):
         with tree(copied=self.INPUTS) as root:
             spec = root / "spec.md"
             text = spec.read_text()
-            entry = re.search(r"^### D(\d+) — [^\n]+\n.*?(?=^### )", text,
-                              re.M | re.S)
-            spec.write_text(text + "\n" + entry.group())
+            spec.write_text(text + "\n### D1 — Duplicate\n\n**Chosen:** x.\n")
             said = [why for _, _, why in checker.check_citation_table(True)]
-            self.assertIn("D%s is recorded 2 times" % entry.group(1), said)
+            self.assertIn("D1 is recorded 2 times", said)
             spec.write_text(text + "\n### D99999 — A decision with no"
                             " rule\n\n**The alternatives:** none.\n")
             said = [why for _, _, why in checker.check_citation_table(True)]
