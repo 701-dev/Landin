@@ -288,7 +288,7 @@ push gate `49127835337` (passed on `5651121e3149`) and `scope=full` dispatch
 
 ### R25.20 — Standalone, human-readable `spec.md`
 
-Status: planned
+Status: active
 Depends on: none
 
 After the pre-R4 split moved the 1,682 decisions out into `docs/decisions/`,
