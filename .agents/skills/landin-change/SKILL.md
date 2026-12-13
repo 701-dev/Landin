@@ -60,10 +60,12 @@ what a successor needs is never only in the conversation.
    activations against the item's base, the passes it lists, the `Done:`
    paragraph naming the findings fixed, rows deleted or filed, the
    register's cap and age rule, the pointer, the full `python3 check.py`.
-4. **Commit it complete and report.** The complete gate belongs to a
-   batch, not to an item, and runs every lane: an item does not push or gate alone, and
+4. **Commit it complete, review, and report.** The complete gate belongs to
+   a batch, not to an item: an item does not push or gate alone, and
    `item.py push` and `promote` refuse it. Commit it complete on its
-   branch, its closing commit included, and report the branch and head.
+   branch, its closing commit included, run `item.py review ITEM` when
+   `process.toml`'s `[review]` requires a cross-provider review, and report
+   the branch and head.
    The session that runs the roadmap adds it to
    [a batch](../../../docs/process.md#a-batch), `item.py batch add BATCH
    ITEM`; leave the branch alone from then on. A failed job the batch's
@@ -74,12 +76,12 @@ what a successor needs is never only in the conversation.
    batch's branch into its own and resolves it there. An item that cannot
    be fixed so is dropped and joins a later batch. A batch formed with
    `batch form NAME --after BATCH` sits on BATCH's passed head and gates
-   while BATCH is in its boards or main's gate; its boards and promotion
-   wait until that head is on main.
+   while BATCH is in its main gate; its promotion waits until that head is
+   on main.
    A change to the toolchain, CI or the rig gates alone, as a batch of
    one, by steps 5 to 8 itself.
-5. **Push and boards**, the batch's integrator, or an item that gates
-   alone. Before the first push, on the merged tree: `python3
+5. **Push (and boards when required)**, the batch's integrator, or an item
+   that gates alone. Before the first push, on the merged tree: `python3
    scripts/firmware_limits.py --base=origin/main`, `./scripts/dev-test.sh
    --base=origin/main --run`, then `--uncovered`, which names the lanes no
    local or container run of these inputs covered; run what can be run of
@@ -89,47 +91,49 @@ what a successor needs is never only in the conversation.
    and `boxctl fetch` it: `item.py push`'s pre-push step then takes that
    run for the same tree; a container run counts for `--uncovered` the
    same way, fetched under `box-runs/`.
-   `item.py push NAME --boards --watch` refuses a stale
-   `citations.txt`, runs the pre-push checks the changed paths select
-   (`--no-check` when a failure is not the change's), pushes, records the
-   head's runs, follows the gate in two detached watches and dispatches
-   the boards beside it once main is the head's ancestor. Wait on the
-   first watch: it returns at the first failed job, so read that job's
-   log and route it at once; push the fixes when the `--all` watch ends.
+   `item.py push NAME --watch` refuses a stale `citations.txt`, runs the
+   pre-push checks the changed paths select (`--no-check` when a failure is
+   not the change's), pushes for the Tier 2 lean gate, records the head's
+   runs, and follows the gate in two detached watches. Pass `--boards` when
+   boards are required (`Gate: complete`, a phase gate, or a change under
+   `environments/boards/` or `compiler/tests/board/`). Wait on the first
+   watch: it returns at the first failed job, so read that job's log and
+   route it at once; push the fixes when the `--all` watch ends.
    `item.py boards NAME --watch` follows a boards run already on the head
    rather than dispatching another. A run that failed only in timing,
    every board leg passed, is not a boards failure: `item.py boards NAME
    --rerun-failed --watch` re-runs only the failed jobs when it reads as
    noise; a slowdown the maintainer accepts is recorded as an `Accepted
    timing` table in the question answering it, in an explanatory commit,
-   and `promote` takes the run on it. After the gate
-   and the boards pass, one commit declared `Gate: explanatory` names
-   them in every member's `Done:` paragraph; then `item.py record NAME`
-   commits the figures and cycles they reported and pushes all of it at
-   once, a push whose gate reuses the pass in minutes. It refuses before
-   pushing, with the gate's reason, when the gate would not reuse it.
+   and `promote` takes the run on it. After the gate (and boards when
+   required) pass, one commit declared `Gate: explanatory` names them in
+   every member's `Done:` paragraph; then `item.py record NAME` commits the
+   figures and cycles they reported and pushes all of it at once, a push
+   whose gate reuses the pass in minutes. It refuses before pushing, with
+   the gate's reason, when the gate would not reuse it.
 6. **Promote** with `item.py promote NAME` (`--dry-run` first if unsure).
    It refuses unless the head is the pushed head, main is its ancestor, a
-   push gate on the head passed with every job passed or skipped, a
-   boards run passed on the same tree or before only explanatory commits
-   (or failed only in `measure-time` pairs a new `Accepted timing` row
-   names),
-   and every member is complete in the candidate. If main moved,
+   push gate on the head passed with every job passed or skipped, required
+   reviews are recorded for the candidate and its members, every member is
+   complete in the candidate, and — when `Gate: complete`, a board/rig file
+   changed, or a boards dispatch ran — a boards run passed on the same tree
+   or before only explanatory commits (or failed only in `measure-time`
+   pairs a new `Accepted timing` row names). If main moved,
    `item.py merge-main NAME`, once: it takes the clone's promotion token,
    merges `origin/main`, and declares the merge `Gate: explanatory` when
    everything main brings is declared and the gate key is unchanged, so
-   the pass and the boards are reused; otherwise push the merged tree with
-   its boards beside its gate. If another holds the token, wait with
-   `item.py queue --wait NAME` rather than merging twice. Promotion takes
-   the token too, and main's gate verdict or `finish` gives it up. A
-   batch with a member that says `Promotion: maintainer` stops at the
-   passed candidate: report it, and the maintainer promotes it, or its
+   the pass is reused; otherwise push the merged tree. If another holds the
+   token, wait with `item.py queue --wait NAME` rather than merging twice.
+   Promotion takes the token too, and main's gate verdict or `finish` gives
+   it up. A batch with a member that says `Promotion: maintainer` stops at
+   the passed candidate: report it, and the maintainer promotes it, or its
    integrator does, `promote --maintainer`, on the maintainer's own word
    for that candidate relayed verbatim.
 7. **Follow main**: `item.py gate NAME --main --watch`, to its verdict,
    the aggregate `gate` job; the cache jobs after it are no evidence.
-   Main's push takes the boards of the candidate's passed dispatch, so its
-   gate is short. A failure there is investigated, never rerun blindly.
+   Main's push reuses the candidate's lean pass (and takes its boards on
+   `Gate: complete`), so its gate is short. A failure there is investigated,
+   never rerun blindly.
 8. **Finish**: `item.py finish NAME` for the batch and for each member,
    from anywhere in the clone, refuses until main's gate passed, and while
    the branch holds a commit main does not, then removes the worktree, the local and remote branch, and moves the state

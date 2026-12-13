@@ -1,5 +1,7 @@
-#  The gate: every target, unless identical-tree reuse or an explanatory edit
-#  reuses a full pass.
+#  The gate: three-tier verification (Tier 2 lean push gate on branch/batch
+#  pushes, PRs and ordinary main pushes; Tier 3 full matrix + boards on the
+#  nightly schedule, manual scope=full dispatch and Gate: complete pushes),
+#  unless identical-tree reuse or an explanatory edit reuses a matching pass.
 #  RV64 runs under QEMU's user emulation (rv64-qemu); its physical RISE jobs
 #  stay suspended until they are dependable (see rv64-emit).
 #
@@ -35,10 +37,12 @@
 #  docs/process.md's gate reference describes every job.  Shared build
 #  artifacts are not acceptance records.
 #
-#  The physical boards run on a board-scope event: a push to main, the
-#  daily schedule and a manual dispatch, in this repository only.  The
-#  schedule, and a dispatch with scope `boards`, run boards, documents and
-#  scripts and no software lane; scripts/gate_inputs.py's `scope` decides.
+#  The physical boards run on a board-scope event: the daily schedule, a
+#  manual dispatch, or a `Gate: complete` push to main, in this repository
+#  only.  The daily schedule and a `scope=full` dispatch run the full Tier 3
+#  matrix and boards; a `scope=boards` dispatch runs boards, timing,
+#  documents, scripts and cross-host determinism with no software lane;
+#  scripts/gate_inputs.py's `scope` decides.
 
 name: gate
 
@@ -59,9 +63,9 @@ on:
         type: choice
         options: [full, boards]
         default: full
-  #  Recurring physical evidence, daily when main moved and weekly while it
-  #  is idle (D2775); GitHub runs a schedule on the default branch's latest
-  #  commit.
+  #  Nightly Tier 3 full matrix and physical evidence on main (boards and
+  #  timing skip when main is unmoved under a week, D2775); GitHub runs a
+  #  schedule on the default branch's latest commit.
   schedule:
     - cron: '0 4 * * *'
 

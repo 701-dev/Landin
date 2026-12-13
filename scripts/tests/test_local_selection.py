@@ -575,6 +575,48 @@ class LocalSelectionFixes(unittest.TestCase):
             tree = local_selection.working_tree(repo)
             self.assertIsNotNone(tree)
 
+    def test_transitive_library_import_selects_runtime_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "core/base").mkdir(parents=True)
+            (root / "core/base/base.ldn").write_text("-- base\n", encoding="utf-8")
+            (root / "numeric/high").mkdir(parents=True)
+            (root / "numeric/high/high.ldn").write_text("import core/base\n", encoding="utf-8")
+            (root / "compiler/tests/fixtures/runtime/uses-high").mkdir(parents=True)
+            (root / "compiler/tests/fixtures/runtime/uses-high/main.ldn").write_text(
+                "import numeric/high\n", encoding="utf-8")
+            fixtures = local_selection.library_runtime_fixtures(
+                ["core/base/base.ldn"], root=root)
+            self.assertEqual(fixtures, ["--fixture=runtime/uses-high"])
+
+    def test_report_names_merge_base_date(self):
+        table = json.loads(local_selection.TABLE.read_text(encoding="utf-8"))
+        known = local_selection.suites()
+        chosen = local_selection.select(table, ["README.md"], known)
+        since = subprocess.run(["git", "rev-parse", "HEAD"], cwd=local_selection.ROOT,
+                               check=True, capture_output=True, text=True).stdout.strip()
+        text = local_selection.report(chosen, "origin/main", since, ["README.md"])
+        self.assertRegex(text, r"merge base [0-9a-f]{12}, \d{4}-\d{2}-\d{2}")
+
+    def test_uncovered_credits_fetched_container_run_in_box_runs(self):
+        import temporary_git
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            env = temporary_git.environment()
+            subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+            (repo / "a.txt").write_text("hi\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=repo, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+            tree = local_selection.working_tree(repo)
+            run_dir = repo / "box-runs" / "r1"
+            run_dir.mkdir(parents=True)
+            (run_dir / "result.json").write_text(json.dumps({
+                "tree": tree, "exit_status": 0, "command": ["python3", "check.py"]
+            }), encoding="utf-8")
+            records = local_selection.run_records(repo)
+            self.assertTrue(any(r["tree"] == tree and r["exit_status"] == 0 for r in records),
+                            records)
+
 
 if __name__ == "__main__":
     unittest.main()

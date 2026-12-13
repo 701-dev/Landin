@@ -499,9 +499,16 @@ def what_tests_read(since, paths, known, cwd=ROOT):
     return reads(paths, ada_sources(Path(cwd)), removed_literals(diff), known)
 
 
-def report(chosen, base, since, paths):
+def commit_date(rev, cwd=ROOT):
+    """Short commit date and relative age of REV, or '' when unavailable."""
+    return git_text(cwd, "show", "-s", "--format=%cs, %cr", rev) or ""
+
+
+def report(chosen, base, since, paths, cwd=ROOT):
+    when = commit_date(since, cwd)
+    base_info = "%s, %s" % (since[:12], when) if when else since[:12]
     lines = ["The change since %s (merge base %s, %d paths) reaches these lanes of"
-             " .github/gate-lanes.json:" % (base, since[:12], len(paths))]
+             " .github/gate-lanes.json:" % (base, base_info, len(paths))]
     if not (chosen.lanes or chosen.unchecked or chosen.none):
         lines.append("  none")
     for lane, path, called in chosen.lanes:
@@ -956,30 +963,62 @@ HOW_RUNS_COUNT = (
 LIBRARY_ROOTS = ("core/", "numeric/", "strings/", "hosted/", "platform/")
 
 
+IMPORT_RE = re.compile(r"(?m)^\s*import\s+([a-z0-9_/-]+)\b")
+
+
+def library_module_of(rel_path):
+    """Module import name for a library .ldn path under LIBRARY_ROOTS."""
+    stem = rel_path[:-4]
+    parts = stem.split("/")
+    return "/".join(parts[:2]) if len(parts) >= 2 else stem
+
+
 def library_runtime_fixtures(paths, root=ROOT):
     """Runtime fixture selectors (`--fixture=runtime/NAME`) whose main.ldn
-    imports a library module touched by PATHS."""
+    imports a library module touched by PATHS, directly or transitively
+    through another library module."""
+    root = Path(root)
     modules = set()
     for path in paths:
         if path.startswith(LIBRARY_ROOTS) and path.endswith(".ldn"):
-            rel = path[:-4]
-            parts = rel.split("/")
-            if len(parts) >= 2:
-                modules.add("/".join(parts[:2]))
-            modules.add(rel)
+            modules.add(library_module_of(path))
+            modules.add(path[:-4])
     if not modules:
         return []
-    runtime_dir = Path(root) / "compiler/tests/fixtures/runtime"
+    #  Build reverse import edges across library modules so a change to a
+    #  low-level module reaches fixtures importing a higher-level module.
+    reverse = {}
+    for prefix in LIBRARY_ROOTS:
+        base_dir = root / prefix.rstrip("/")
+        if not base_dir.is_dir():
+            continue
+        for ldn in base_dir.rglob("*.ldn"):
+            rel = ldn.relative_to(root).as_posix()
+            mod = library_module_of(rel)
+            try:
+                text = ldn.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for imported in IMPORT_RE.findall(text):
+                if imported != mod:
+                    reverse.setdefault(imported, set()).add(mod)
+    stack = list(modules)
+    while stack:
+        current = stack.pop()
+        for dependent in reverse.get(current, ()):
+            if dependent not in modules:
+                modules.add(dependent)
+                stack.append(dependent)
+    runtime_dir = root / "compiler/tests/fixtures/runtime"
     if not runtime_dir.is_dir():
         return []
-    patterns = [re.compile(r"(?m)^\s*import\s+%s\b" % re.escape(mod)) for mod in sorted(modules)]
     found = []
     for main_ldn in sorted(runtime_dir.glob("*/main.ldn")):
         try:
             text = main_ldn.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if any(pat.search(text) for pat in patterns):
+        if any(imp in modules for imp in IMPORT_RE.findall(text)):
             found.append("--fixture=runtime/" + main_ldn.parent.name)
     return found
 

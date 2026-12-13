@@ -2977,6 +2977,96 @@ class Review(Clone):
                                 "--by", "second-model", "--pass")
         self.assertEqual(status, 2)
         self.assertIn("moved", out)
+        # Verdict flags without --pass/--fail are refused
+        status, out = self.item("review", FIRST, "--commit", new_head[:12],
+                                "--by", "second-model")
+        self.assertEqual(status, 2)
+        self.assertIn("belong with --pass or --fail", out)
+
+    def test_review_enforced_in_batch_add_and_promote(self):
+        self.assertEqual(self.item("start", FIRST, "--no-fetch")[0], 0)
+        state = item.load(FIRST)
+        wt = Path(state["worktree"])
+        (wt / "scripts").mkdir(exist_ok=True)
+        (wt / "scripts/helper.py").write_text("print('hi')\n", encoding="utf-8")
+        # Mark FIRST complete in ROADMAP.md
+        rm = (wt / "ROADMAP.md").read_text(encoding="utf-8")
+        (wt / "ROADMAP.md").write_text(
+            rm.replace("Status: active", "Status: complete\n\nDone: done.", 1),
+            encoding="utf-8")
+        git(wt, "add", "-A")
+        git(wt, "commit", "-q", "-m", "Close FIRST")
+        head = git(wt, "rev-parse", "HEAD")
+        # batch add refuses unreviewed item touching review.always
+        self.assertEqual(self.item("batch", "form", "batch-rev",
+                                   "--integrator", "tester")[0], 0)
+        status, out = self.item("batch", "add", "batch-rev", FIRST)
+        self.assertEqual(status, 1, out)
+        self.assertIn("needs a review", out)
+        # Passing review lets batch add succeed
+        self.assertEqual(self.item("review", FIRST, "--commit", head[:12],
+                                   "--by", "second-model", "--pass")[0], 0)
+        status, out = self.item("batch", "add", "batch-rev", FIRST)
+        self.assertEqual(status, 0, out)
+        # If the member edits further without a new review, batch promote refuses
+        (wt / "scripts/helper.py").write_text("print('edited')\n", encoding="utf-8")
+        git(wt, "commit", "-q", "-am", "Unreviewed edit")
+        bstate = item.load("batch-rev")
+        bwt = Path(bstate["worktree"])
+        git(bwt, "push", "-q", "origin", "HEAD:refs/heads/batch-rev")
+        bhead = git(bwt, "rev-parse", "HEAD")
+        bstate["gates"].append({"run": 10, "kind": "software", "commit": bhead,
+                                "tree": git(bwt, "rev-parse", bhead + "^{tree}"),
+                                "status": "completed", "conclusion": "success"})
+        item.save(bstate)
+        saved_listing = item.complete_listing
+        saved_record = item.record_gates
+        saved_moves = item.unrecorded_figures
+        item.complete_listing = lambda run: None
+        item.record_gates = lambda st, c: None
+        item.unrecorded_figures = lambda run: {}
+        try:
+            status, out = self.item("promote", "batch-rev", "--dry-run")
+            self.assertEqual(status, 2, out)
+            self.assertIn("needs a review", out)
+        finally:
+            item.complete_listing = saved_listing
+            item.record_gates = saved_record
+            item.unrecorded_figures = saved_moves
+
+    def test_board_record_change_requires_boards_and_tier2_does_not(self):
+        self.assertEqual(self.item("start", FIRST, "--no-fetch")[0], 0)
+        state = item.load(FIRST)
+        wt = Path(state["worktree"])
+        (wt / "ordinary.txt").write_text("ok\n", encoding="utf-8")
+        git(wt, "add", "ordinary.txt")
+        git(wt, "commit", "-q", "-m", "Ordinary change")
+        head = git(wt, "rev-parse", "HEAD")
+        state["gates"].append({"run": 1, "kind": "software", "commit": head,
+                               "tree": git(wt, "rev-parse", head + "^{tree}"),
+                               "status": "completed", "conclusion": "success"})
+        saved_listing = item.complete_listing
+        saved_moves = item.unrecorded_figures
+        item.complete_listing = lambda run: None
+        item.unrecorded_figures = lambda run: {}
+        try:
+            # Ordinary Tier 2 change passes evidence without boards
+            self.assertEqual(item.evidence(state, head), [])
+            # Changing a board record.json requires boards
+            rec = wt / "environments/boards/rp2040/record.json"
+            rec.parent.mkdir(parents=True, exist_ok=True)
+            rec.write_text("{}\n", encoding="utf-8")
+            git(wt, "add", str(rec))
+            git(wt, "commit", "-q", "-m", "Update board record")
+            head2 = git(wt, "rev-parse", "HEAD")
+            state["gates"].append({"run": 2, "kind": "software", "commit": head2,
+                                   "tree": git(wt, "rev-parse", head2 + "^{tree}"),
+                                   "status": "completed", "conclusion": "success"})
+            problems = item.evidence(state, head2)
+            self.assertTrue(any("no passed boards dispatch" in p for p in problems), problems)
+        finally:
+            item.complete_listing = saved_listing
+            item.unrecorded_figures = saved_moves
 
 
 if __name__ == "__main__":

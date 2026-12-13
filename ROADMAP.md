@@ -236,7 +236,7 @@ rows from real programs, and enables C ABI on RV32 and Xtensa.
 
 ### R25.10 — Trimmed three-tier gate and cross-provider review integration
 
-Status: complete
+Status: active
 Depends on: none
 
 Reduce per-batch CI/gate and local check cost by moving to a three-tier
@@ -255,32 +255,16 @@ cross-provider reviews from `project-template`) into Landin's `scripts/item.py`:
   `measure-time`, `scaling`, `outside-user-stock`, `flake`, and physical
   `board` legs on the rig.
 
-Takes on the CI-scoped rows `SR-2990`, `SR-2895`, `SR-2694` and `SR-3663` (where
-still applicable under the lean gate, settling or retiring each cleanly).
+Takes on the CI-scoped rows `SR-2990`, SR-2895, `SR-2694` and `SR-3663` (where
+still applicable under the lean gate, settling or retiring each cleanly;
+SR-2895 narrowed to its remaining non-aggregate clauses).
 Gates alone as a batch of one since it touches `.github/workflows/gate.yml`.
 
 Exit evidence: updated `.github/workflows/gate.yml`, `scripts/gate_inputs.py`,
 `scripts/item.py` (`review` subcommand) and `docs/process.md`;
 `test_gate_inputs.py` and `test_item.py` green; a passed lean push gate and
-a passed full-scope dispatch verifying both tiers; `SR-2990`, `SR-2895`, `SR-2694`
-and `SR-3663` settled or deleted.
-
-Done: implemented the three-tier gate in `.github/workflows/gate.yml`,
-`scripts/gate_inputs.py`, `scripts/release.py` and `docs/process.md`; integrated
-diff-fitted cross-provider `item.py review` (with `patch-id` stability and
-`process.toml` `[review]` enforcement) into `scripts/item.py`; settled and
-deleted `SR-2990` (`fixes` and `spec.md` bindings rules, library-to-runtime
-fixture selection, ignored `box-runs/` in `working_tree`, extra selectors with
-`--base`), `SR-2895` (`measure-time` moved to Tier 3; `noise.py aggregate`
-counts only each leg's latest attempt), `SR-2694` (`documents` grammar corpus
-cache, boards/determinism moved to Tier 3, `item.py push --boards` skips
-explanatory-only changes), and `SR-3663` (`fetch-http-error` matches
-`download.py` HTTP 5xx/429/408); fixed `.github/workflows/release.yml` to run
-`docker login ghcr.io` before `attest-build-provenance` with
-`push-to-registry: true`. Verified locally with `python3 check.py`,
-`python3 scripts/actionlint.py`, and `scripts/script_tests.py` (`test_gate_inputs`,
-`test_item`, `test_noise`, `test_local_selection`, `test_release`); awaiting
-cross-provider review, lean push gate, and full-scope dispatch.
+a passed full-scope dispatch verifying both tiers; `SR-2990`, `SR-2694` and
+`SR-3663` settled/deleted and SR-2895 narrowed.
 
 ### R25.20 — Standalone, human-readable `spec.md`
 

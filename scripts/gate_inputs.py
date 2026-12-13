@@ -2181,12 +2181,22 @@ TIER2_CORE = frozenset({
     "linux-release-compare",
     "measure-size",
 })
+#  Paths that affect every lane (CI workflow, actions, toolchain pins, flake):
+#  a change to any of these selects every software job in lean mode so no
+#  workflow or pin change reaches main on Linux evidence alone.
+TIER3_FULL_PATHS = (
+    ".github/workflows/gate.yml",
+    ".github/workflows/determinism.yml",
+    ".github/actions/**",
+    "environments/pins.sh",
+    "flake.nix",
+    "flake.lock",
+)
 TIER2_TRIGGERS = {
     "compiler-checks": (
         "compiler/ada/src/server/**",
         "compiler/tests/server/**",
         "compiler/tests/test_default_target.py",
-        "compiler/tests/test_determinism_closures.py",
     ),
     "arm64-compiler-checks": (
         "compiler/ada/src/server/**",
@@ -2243,6 +2253,11 @@ TIER2_TRIGGERS = {
         "compiler/ada/src/backend/*cortex_m*",
         "compiler/ada/src/backend/*arm32*",
         "compiler/ada/src/backend/*firmware*",
+        "compiler/ada/src/backend/*soft_float*",
+        "compiler/ada/src/backend/*images*",
+        "compiler/ada/src/backend/*placement*",
+        "compiler/ada/src/backend/*entry_point*",
+        "compiler/ada/src/backend/*trap_reports*",
         "compiler/ada/src/backend/*riscv*",
         "platform/cortex_m/**",
         "platform/riscv/**",
@@ -2251,6 +2266,11 @@ TIER2_TRIGGERS = {
         "environments/xtensa/**",
         "compiler/tests/xtensa/**",
         "compiler/ada/src/backend/*xtensa*",
+        "compiler/ada/src/backend/*soft_float*",
+        "compiler/ada/src/backend/*images*",
+        "compiler/ada/src/backend/*placement*",
+        "compiler/ada/src/backend/*entry_point*",
+        "compiler/ada/src/backend/*trap_reports*",
         "platform/xtensa/**",
     ),
     "scaling": (
@@ -2261,82 +2281,106 @@ TIER2_TRIGGERS = {
         "compiler/tests/darwin/**",
         "scripts/macos*",
         "scripts/macho_identity.py",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "darwin-host-release": (
         "environments/macos-arm64/**",
         "compiler/tests/darwin/**",
         "scripts/macos*",
         "scripts/macho_identity.py",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "darwin-parity": (
         "environments/macos-arm64/**",
         "compiler/tests/darwin/**",
         "scripts/macos*",
         "scripts/macho_identity.py",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "darwin-release-compare": (
         "environments/macos-arm64/**",
         "compiler/tests/darwin/**",
         "scripts/macos*",
         "scripts/macho_identity.py",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "freebsd": (
         "environments/freebsd/**",
         ".github/actions/freebsd-toolchain/**",
         "compiler/tests/freebsd/**",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "freebsd-host": (
         "environments/freebsd/**",
         ".github/actions/freebsd-toolchain/**",
         "compiler/tests/freebsd/**",
+        "compiler/ada/src/platform/**",
         "platform/kqueue/**",
+        "platform/libc/**",
+        "platform/posix/**",
     ),
     "windows-runtime": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "windows-microsoft": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "windows-debugger": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "windows-arm64-runtime": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "windows-arm64-microsoft": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "windows-arm64-debugger": (
         "compiler/tests/windows/**",
         "compiler/ada/src/backend/*coff*",
         "compiler/ada/src/backend/*codeview*",
-        "compiler/ada/src/backend/*arm64-platform*",
+        "compiler/ada/src/backend/*arm64*",
+        "compiler/ada/src/platform/**",
         "platform/windows/**",
     ),
     "rv64-qemu": (
@@ -2353,9 +2397,15 @@ TIER2_TRIGGERS = {
 
 def select_lean(changed, table_units):
     """The workflow job identities selected for a Tier 2 (lean) gate:
-    TIER2_CORE plus any Tier 3 job whose target-specific inputs in
-    TIER2_TRIGGERS match a path in CHANGED, closed over workflow `needs`."""
+    every software job when CHANGED touches TIER3_FULL_PATHS (CI workflows,
+    actions, toolchain pins or flake), otherwise TIER2_CORE plus any Tier 3
+    job whose target-specific inputs in TIER2_TRIGGERS match a path in
+    CHANGED, closed over workflow `needs`."""
     history = gate_history()
+    if history.reaches(changed, TIER3_FULL_PATHS) is not None:
+        return sorted(job for job, unit in table_units.items()
+                      if not unit["always"] and job not in PHYSICAL
+                      and job not in TIMING)
     selected = set(TIER2_CORE)
     for job, globs in TIER2_TRIGGERS.items():
         if history.reaches(changed, globs) is not None:

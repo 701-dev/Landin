@@ -3796,8 +3796,7 @@ def evidence(state, commit):
             complete_declared = bool(re.search(r"^Gate: complete$", head_msg, re.M))
             changed = change_of(worktree, state["base"], commit)
             board_change = any(
-                not BOARD_RECORD.fullmatch(p)
-                and p.startswith(("environments/boards/", "compiler/tests/board/"))
+                p.startswith(("environments/boards/", "compiler/tests/board/"))
                 for p in changed)
             needs_boards = complete_declared or board_change or any(
                 e["kind"] == "boards" for e in state["gates"])
@@ -3868,6 +3867,16 @@ def promote(arguments):
     if is_batch(state):
         problems += batch_landing_problems(state, commit, items,
                                            arguments.partial)
+        for member in state["batch"]["members"]:
+            if member["kind"] == "item" and alive(member["name"]):
+                mstate = load(member["name"])
+                mhead = git("rev-parse", "HEAD", cwd=mstate["worktree"],
+                            check=False) or member["head"]
+                why_review = review_reason(mstate, mhead)
+                if why_review and not passing_review(mstate, mhead):
+                    problems.append(
+                        "%s needs a review (%s): `item.py review %s`"
+                        % (member["name"], why_review, member["name"]))
     else:
         why_review = review_reason(state, commit)
         if why_review and not passing_review(state, commit):
@@ -4598,6 +4607,9 @@ def review(arguments):
                       " a commit")
     head = git("rev-parse", "HEAD", cwd=worktree)
     if arguments.passed is None:
+        if arguments.commit or arguments.by or arguments.findings:
+            raise Refused("--commit, --by and --findings belong with --pass"
+                          " or --fail")
         words = review_brief(state, head)
         path = item_directory(item) / "review-brief.md"
         path.write_text(words, encoding="utf-8")

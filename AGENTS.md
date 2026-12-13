@@ -158,20 +158,20 @@ and log paths instead of repeatedly pasting complete transcripts.
 ## The mechanical gate
 
 The complete gate belongs to a batch, not to an item: `item.py batch`
-merges locally checked item branches onto `main` or a window's branch, and
-its integrator pushes the merged tree once, every lane run (D4258). A change to the toolchain, CI
-or the rig gates alone, as a batch of one. An authorized promotion to main
-needs the batch's complete multi-host software gate passed, a
-`scope=boards` dispatch passed on the identical tree, or before only commits declared `Gate: explanatory`, unless the edit
-is itself declared explanatory, and main's own push
-gate followed to its verdict, which takes that dispatch's boards rather than
-running them again; the promoted tree must be the one tested, and those
-runs are every member's exit evidence. A boards
-dispatch builds its images and takes its legs from a passed run under a
-week old whose images, board harness, hardware records and board jobs are
-the same bytes, and runs them otherwise. A
-changed merge tree needs new evidence. Filtered local checks are
-development feedback; they do not replace the gate.
+merges locally checked, reviewed (`item.py review`) item branches onto
+`main` or a window's branch, and its integrator pushes once for the Tier 2
+lean batch gate (`documents`, `scripts`, Linux x86-64/arm64 debug compilers,
+`bindings`, `editor-grammar`, `measure-size`, plus any Tier 3 target lane
+whose target-specific inputs changed). The full Tier 3 matrix, cross-host
+determinism, `measure-time`, `scaling`, `flake` and physical boards run on
+the nightly schedule, manual `scope=full` dispatch, `Gate: complete` pushes,
+phase gates and releases. Changes to CI, `.github/actions/`,
+`environments/pins.sh`, `flake.nix` or `flake.lock` gate alone and select
+all software lanes. Promotion to `main` needs the batch's passed push gate
+(plus boards when `Gate: complete` or `environments/boards/` or
+`compiler/tests/board/` changed), required reviews, and `main`'s push gate
+followed to its verdict (which reuses the lean pass). Filtered local checks
+are feedback, not a gate.
 
 Read [the gate reference](docs/process.md#the-mechanical-gate) when changing
 CI, checking reuse, following a candidate or promoting it. It owns the job

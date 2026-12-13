@@ -79,22 +79,21 @@ lint or typecheck step: the pinned build treats every warning as an error
 and enforces GNAT style checks. Do not silence a warning without a recorded
 reason (`compiler/ada/TOOLCHAIN.md` holds the policy).
 
-The complete gate belongs to a batch, not to an item. An item is checked
-with the exact selectors for what it touches and committed complete on its
-branch, its closing commit included; it does not push or gate alone. A
-batch's integrator pushes the batch's merged tree once and lets its
-complete gate finish. A failed gate reports itself only when its last lane
-ends, so follow it with `python3 scripts/gate_watch.py`, which returns at
-the first failed job with its step and log command, and investigate the
-log rather than rerunning the matrix; a pushed fix cancels the superseded
-run. Every watch on a host reads one shared poller, which the first watch
-starts and which asks GitHub's GraphQL API once an interval for all of
-them; `gate_watch.py --help` says how it starts, ends and recovers. Promotion follows the [promotion rule](#physical-boards-and-promotion):
-the batch's complete software gate, a passed boards dispatch on its
-tree, or before only explanatory commits, unless the edit is itself
-explanatory, and `main`'s own gate followed to its verdict. A changed merge tree needs
-new evidence; neither reuse condition ever takes local filtered transcripts
-or build caches as evidence.
+The batch gate belongs to a batch, not to an item. An item is checked with
+exact selectors for what it touches, reviewed via `item.py review` when
+`process.toml` requires one (`--by` records the reviewer identity by
+convention, as in `project-template`), and committed complete on its branch;
+it does not push or gate alone. A batch's integrator pushes the merged tree
+once for its Tier 2 lean gate. Follow it with `python3 scripts/gate_watch.py`,
+which returns at the first failed job with its step and log command, and
+investigate rather than rerunning; a pushed fix cancels the superseded run.
+Every watch on a host reads one shared poller (`gate_watch.py --help`).
+Promotion follows the [promotion rule](#physical-boards-and-promotion): the
+batch's passed lean push gate (plus a passed boards dispatch when
+`Gate: complete` or any file under `environments/boards/` or
+`compiler/tests/board/` changed), required reviews recorded, and `main`'s
+own push gate followed to its verdict. A changed merge tree needs new
+evidence; neither reuse condition takes local transcripts or caches.
 
 An item closes on its own branch before a batch takes it, and the batch's
 integrator names the batch's runs in every member's `Done:` paragraph after
@@ -1107,8 +1106,8 @@ program corpus; it is not a FreeBSD-hosted Ada compiler claim.
 
 | job | runner | runs |
 |---|---|---|
-| `inputs` | `ubuntu-24.04-arm` | verify a recent full pass for an identical candidate, or a full push pass of main or a branch for a declared explanatory edit or a release's flake-hash commit, whose flake jobs then run (D4339); on a push to `main`, a passed board run of the same tree or an explanatory base whose boards the push takes (D1647); on a dispatch, a timed dispatch of the same key on the branch whose timing it takes (D1649); on the schedule, a passed schedule run of the same commit whose boards and timing it takes (D2775) |
-| `documents` | `ubuntu-24.04` | under the image's own Python 3.12, the licensed code face fetched (`assets/fonts.py --fetch`) so `check_fonts` checks its coverage, then `check.py` over a checkout with the whole history, which the register's age rule reads, about 88 seconds, needing neither the toolchain nor a built compiler; then `scripts/commit_identity.py`: every commit and tag is the maintainer's |
+| `inputs` | `ubuntu-24.04-arm` | choose tier (`lean` on pushes/PRs, `full` on schedule/`scope=full`/`Gate: complete`, `boards` on `scope=boards`) and `selected` jobs; verify tier-matching reuse for an identical candidate, explanatory edit or release flake-hash commit (D4339); take passed boards/timing/manifests where allowed (D1647, D1649, D2775, D6020) |
+| `documents` | `ubuntu-24.04` | Python 3.12, `assets/fonts.py --fetch`, cached `.scratch/check-grammar-corpus.json`, `check.py` over full history, and `scripts/commit_identity.py` |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `build-modes` and the Linux x86-64 determinism manifest |
 | `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8`, every library body checked among it (D3555) |
@@ -1322,22 +1321,15 @@ names the requests. One that reaches `main` without a dispatch, by an
 explanatory promotion or a direct push, shows at `main`'s push when it
 runs its own boards, or at the next daily schedule.
 
-So, as the maintainer chose for the case where no host's miss costs more
-than its minutes: a push or a pull request emits Linux x86-64's manifest
-alone. Every event that runs the boards emits the three hosts' and runs
-`agree`: a batch's boards dispatch on the identical tree, so each phase
-gate's dispatch too; `main`'s push when it runs its own boards; and the
-daily schedule. Where no software lane runs, each leg builds its own debug
-compiler. `main`'s push takes the batch's boards and their agreement
-over a tree that differs besides only in the size and instruction
-baselines, which no board leg, bundle or manifest reads, and from a
-dispatch that failed in its `measure-time` legs alone, which main does
-not run. The aggregate fails such an event whose `determinism` did not
-run every host (its output `hosts` is `all`), and a run's summary says
-which hosts emitted. `main`'s push and the schedule take a passed run's
-boards only when its manifests and `agree` ran and passed. `item.py
-promote` refuses a candidate whose boards run did not, naming the jobs;
-`item.py boards ITEM --again` dispatches another.
+On a Tier 2 lean push, `determinism` runs only when selected (emitting Linux
+x86-64 alone). Every board-scope event (nightly schedule, `scope=full` or
+`scope=boards` dispatch, or `Gate: complete` push to `main`) emits all three
+hosts and runs `agree`. On `scope=boards` (where no software lane runs),
+each determinism leg builds its own debug compiler; because `scope=boards`
+now runs only for Tier 3/rig changes rather than every batch, that per-dispatch
+build stands. `scope=boards` takes the three hosts' manifests from a passed
+run with matching `emission_key` (D6020). `item.py promote` checks `agree`
+whenever a boards run is required.
 
 A dispatch of scope `boards` takes the three hosts' manifests and their
 agreement from a passed run, under a week old, that ran them itself and
@@ -1594,60 +1586,26 @@ environments/cortex-m/test.py`, which `check.py` runs.
 
 ### Physical boards and promotion
 
-A board-scope event is a push to `main`, the daily schedule at 04:00 UTC,
-or a manual dispatch, in this repository only;
-`scripts/gate_inputs.py scope` decides it from the event. On such an event
-`board-bundles` and every board leg run whether or not the software lanes
-reuse a pass, and the aggregate requires each of them to succeed and every
-port's outcome to be `passed`. A skipped, cancelled or failed leg, a leg
-that never reached the rig, and any other outcome, `rig-busy`,
-`needs-setup` and `unavailable` among them, fail the aggregate job: missing physical
-evidence is not a pass. On every other event, a branch push or a pull
-request, the board jobs must be skipped, and the gate's summary says
-"physical boards: not run for this event". A green gate there is software
-evidence only.
+A board-scope event is the daily schedule at 04:00 UTC, a manual dispatch
+(`scope=full` or `scope=boards`), or a `Gate: complete` push to `main`, in
+this repository only (`scripts/gate_inputs.py scope`). Ordinary branch, PR
+and `main` pushes run Tier 2 (lean) with board jobs skipped ("physical
+boards: not run for this event"). On a board-scope event `board-bundles` and
+every board leg must succeed with every port's outcome `passed`; any missing
+or non-`passed` outcome fails the gate.
 
-A dispatch of scope `boards`, and the schedule, run `inputs`, `documents`,
-`scripts`, `board-bundles` and the board legs and no software lane. The
-schedule and every dispatch also time the boards: each leg runs its
-port's time steps, and the aggregate compares their figures with the base
-commit's baselines. A dispatch leaves the timing out when a successful
-dispatch on its branch under a week old, whose `measure-time` shards passed,
-was made on a commit with the same gate key over a base with the same key,
-the base `measure.py base` names (D1649); its summary names that run. Their
-run is named "gate: boards only", their summary says "boards only: no
-software lanes", and they never supply a software pass, because reuse takes
-only push runs whose every software job ran and succeeded. `gate_inputs.py`'s
-`PHYSICAL` keeps the board jobs out of the software reuse list. A push to
-`main` takes its boards instead from a successful run of this repository
-on a board-scope event under a week old, whose `board-bundles` and every
-leg ran and passed, on the identical tree or on a base the explanatory rule
-accepts (D1647): `gate_inputs.py physical` decides it in `inputs`, the
-board jobs are skipped, and the aggregate accepts that on a push to `main`
-alone and names the run. A run that took its legs by identity, as
-below, counts with the legs of the run it took them from (D5277).
-
-A dispatch, or a push to `main` that D1647 does not cover, still builds its
-bundles strict against the records, then takes its legs from a passed run
-whose board identity is its own (D2774). `board-bundles` writes the identity
-as its annotation `board identity`: every file of the bundles but
-`provenance.json` and `files.sha256`, `bundle.json` without its compiler
-and source identities, the timing bundle's files without the compiler,
-source identity and build seconds when the event times the boards; the
-blobs under `environments/boards/` and `compiler/tests/board/`, the hardware
-records apart; and the `board-bundles` and `board` jobs' text less
-comments. `gate_inputs.py legs` takes a run of a board-scope event under a
-week old whose `board-bundles` and every leg ran and passed and whose
-identity matches part for part, a timed one when this run times; it names
-each part that differed. The legs are then skipped, and the aggregate
-downloads that run's leg evidence, holds it to that run's id, requires
-every port `passed`, compares the cycles with this tree's base when the
-event times the boards, and names the run in its summary. The schedule runs
-its legs: it leaves its boards and timing out only on a commit a passed
-schedule run under a week old ran (D2775), so an unmoved `main` is sampled
-weekly and a moved one daily. A main run whose boards fail has a failed
-gate, and so cannot serve as a reuse base, and a run that took its boards or
-its legs is never a source.
+A `scope=boards` dispatch runs `inputs`, `documents`, `scripts`,
+`board-bundles`, the board legs, timing and cross-host `determinism` with no
+software lane. The daily schedule runs the full Tier 3 software matrix plus
+boards and timing (leaving boards and timing out when `main` is unmoved
+under a week, D2775; the full software matrix still runs nightly with
+`LANDIN_NOISE_RETRIES=0`). A `Gate: complete` push to `main` takes its
+boards from a passed board-scope run of the same tree or explanatory base
+(D1647); a dispatch or `main` push that builds bundles takes its legs from a
+passed run of matching board identity (D2774). `item.py promote` requires a
+passed boards run when `Gate: complete` is declared, when any file under
+`environments/boards/` or `compiler/tests/board/` (hardware records included)
+changed, or when a boards run was dispatched on the candidate.
 
 The board legs run on one non-ephemeral GitHub Actions runner on rigpi,
 labelled `landin-rig` alone, as the system user `landin-rig`. That user is

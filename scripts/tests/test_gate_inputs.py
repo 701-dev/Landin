@@ -4343,11 +4343,41 @@ class ThreeTier(unittest.TestCase):
         self.assertNotIn("freebsd", selected)
 
     def test_lean_selection_triggers_darwin_and_flake(self):
-        selected = gate_inputs.select_lean(["compiler/tests/darwin/check.py", "flake.nix"], self.units)
+        selected = gate_inputs.select_lean(["compiler/tests/darwin/check.py", "scripts/nix_route.py"], self.units)
         self.assertTrue({"darwin-debug-build", "darwin-host", "darwin-release-build",
                          "darwin-release-clean", "darwin-release-compare", "flake"}.issubset(selected),
                         selected)
         self.assertNotIn("windows-runtime", selected)
+
+    def test_ci_and_toolchain_pins_select_all_software_jobs(self):
+        for path in (".github/workflows/gate.yml", ".github/actions/nix-tools/action.yml",
+                     "environments/pins.sh", "flake.nix", "flake.lock"):
+            with self.subTest(path=path):
+                selected = gate_inputs.select_lean([path], self.units)
+                self.assertTrue({"darwin-host", "windows-runtime", "freebsd",
+                                 "cortex-m", "rv64-qemu", "flake"}.issubset(selected), selected)
+
+    def test_backend_and_platform_triggers(self):
+        sf = gate_inputs.select_lean(["compiler/ada/src/backend/landin-backend-soft_float.adb"], self.units)
+        self.assertTrue({"cortex-m", "xtensa"}.issubset(sf), sf)
+        arm64 = gate_inputs.select_lean(["compiler/ada/src/backend/landin-backend-arm64.adb"], self.units)
+        self.assertTrue({"darwin-host", "windows-arm64-runtime"}.issubset(arm64), arm64)
+        plat = gate_inputs.select_lean(["compiler/ada/src/platform/landin-platform.ads"], self.units)
+        self.assertTrue({"darwin-host", "freebsd", "windows-runtime"}.issubset(plat), plat)
+
+    def test_every_tier_trigger_glob_matches_a_tracked_file(self):
+        tracked = [p for p in subprocess.run(
+            ["git", "ls-files", "-z"], cwd=ROOT, check=True,
+            capture_output=True, text=True).stdout.split("\0") if p]
+        history = gate_inputs.gate_history()
+        for glob in gate_inputs.TIER3_FULL_PATHS:
+            with self.subTest(glob=glob):
+                self.assertIsNotNone(history.reaches(tracked, [glob]), glob)
+        for job_name, globs in gate_inputs.TIER2_TRIGGERS.items():
+            for glob in globs:
+                with self.subTest(job=job_name, glob=glob):
+                    self.assertIsNotNone(history.reaches(tracked, [glob]),
+                                         "%s: dead glob %s" % (job_name, glob))
 
     def test_lean_required_jobs_filters_to_selected(self):
         all_jobs = gate_inputs.reuse_jobs(GATE.read_text())
