@@ -119,15 +119,9 @@ UNCARRIED = {
                   "mapping prints",
         "\u01c6": "\u01c6, the lowercase digraph examples.md's case "
                   "mapping takes",
-        "\u02e2": "\u02e2, the exponent in spec.md's `2\u02e2` of the "
-                  "matrix exponential's scaling",
         "\u1d40": "\u1d40, a transpose in core/dense's and core/optimize's "
                   "matrix notation in spec.md, ROADMAP.md and the "
                   "capabilities inventory",
-        "\u1d62": "\u1d62, a subscript i in spec.md's matrix and vector "
-                  "notation",
-        "\u2c7c": "\u2c7c, a subscript j in spec.md's matrix and vector "
-                  "notation",
     },
 }
 

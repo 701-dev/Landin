@@ -441,6 +441,9 @@ SUCCESSOR_HEADING = "## Successor families"
 #  questions only the maintainer can answer, one file each.
 REGISTER_DIRECTORY = "roadmap/register"
 REGISTER_OVERVIEW = "roadmap/register.md"
+DECISIONS_DIRECTORY = "docs/decisions"
+DECISIONS_OVERVIEW = "docs/decisions.md"
+DECISION_FILE = re.compile(r"D([1-9]\d*)\.md")
 QUESTION_DIRECTORY = "roadmap/questions"
 ROADMAP_INPUTS = "roadmap/inputs"
 REGISTER_RECORD = re.compile(r"R551-\d\d|R730-\d\d|[A-F]\d|SR-\d{2,}")
@@ -3244,21 +3247,40 @@ def decision_citation_lines(path, text):
         yield n, re.sub(r"`[^`]*`", "", line)
 
 
-def check_decision_citations(full_run):
-    """Every decision a compiler comment or reference cites is in spec.md.
+def decision_files(root=None):
+    """Every decision file under docs/decisions/ as (number, relative_path, text),
+    sorted by decision number."""
+    base = root or ROOT
+    folder = os.path.join(base, DECISIONS_DIRECTORY)
+    if not os.path.isdir(folder):
+        return []
+    found = []
+    for name in sorted(os.listdir(folder)):
+        match = DECISION_FILE.fullmatch(name)
+        if not match:
+            continue
+        number = int(match.group(1))
+        rel = os.path.join(DECISIONS_DIRECTORY, name)
+        found.append((number, rel, read_file(os.path.join(folder, name),
+                                             encoding="utf-8")))
+    found.sort(key=lambda item: item[0])
+    return found
 
-    Streams cited decisions for hours before the register had them, and
-    nothing said so: the only complaint was a stale citations file, which
-    every compiler edit makes stale anyway.  A decision is defined by its
-    `### Dn — ` heading in spec.md's register.
+
+def check_decision_citations(full_run):
+    """Every decision a compiler comment or reference cites is defined.
+
+    A decision is defined by its `docs/decisions/D<n>.md` file (or a
+    `### Dn — ` heading in spec.md's register).
     """
     if not full_run:
         return []
     spec = os.path.join(ROOT, SPEC_NAME)
     if not os.path.exists(spec):
         return []
-    defined = {int(number) for number in re.findall(
-        r"^### D(\d+) — ", read_file(spec, encoding="utf-8"), re.M)}
+    defined = {number for number, _, _ in decision_files()} | {
+        int(number) for number in re.findall(
+            r"^### D(\d+) — ", read_file(spec, encoding="utf-8"), re.M)}
     paths = []
     for tree_path in DECISION_CITING_TREES:
         for directory, _, names in sorted(os.walk(os.path.join(ROOT,
@@ -6155,20 +6177,23 @@ def tour_example_witnesses():
 
 def decision_status_references():
     """Decision evidence cannot call a completed roadmap owner active."""
-    spec = read_file(os.path.join(ROOT, "spec.md"), encoding="utf-8")
     roadmap = read_file(os.path.join(ROOT, ROADMAP), encoding="utf-8")
     statuses = roadmap_statuses(roadmap)
     out = []
-    for pin in re.finditer(r"^\*\*Pinned by[^*]*\*\*.*?(?=^\*\*|^### |\Z)",
-                           spec, re.M | re.S):
-        for claim in re.finditer(r"\bactive\s+(R\d+\.\d+)\b", pin.group()):
-            owner = claim.group(1)
-            if statuses.get(owner) != "active":
-                line = spec.count("\n", 0, pin.start() + claim.start()) + 1
-                out.append(("spec.md", line,
-                            "decision evidence calls " + owner + " active, "
-                            "but ROADMAP.md records "
-                            + statuses.get(owner, "no such owner")))
+    sources = [(SPEC_NAME, read_file(os.path.join(ROOT, SPEC_NAME),
+                                     encoding="utf-8"))]
+    sources += [(rel, text) for _, rel, text in decision_files()]
+    for rel, text in sources:
+        for pin in re.finditer(r"^\*\*Pinned by[^*]*\*\*.*?(?=^\*\*|^### |\Z)",
+                               text, re.M | re.S):
+            for claim in re.finditer(r"\bactive\s+(R\d+\.\d+)\b", pin.group()):
+                owner = claim.group(1)
+                if statuses.get(owner) != "active":
+                    line = text.count("\n", 0, pin.start() + claim.start()) + 1
+                    out.append((rel, line,
+                                "decision evidence calls " + owner + " active, "
+                                "but ROADMAP.md records "
+                                + statuses.get(owner, "no such owner")))
     return out
 
 
@@ -7851,10 +7876,11 @@ def implemented_constructs():
 
 #  The four registers the coverage reading copies are generated from, each
 #  a file, its exact heading and its table's columns.
-GUARANTEE_REGISTER = (SPEC_NAME, "#### Guarantee coverage",
+D148_PATH = os.path.join(DECISIONS_DIRECTORY, "D148.md")
+GUARANTEE_REGISTER = (D148_PATH, "#### Guarantee coverage",
                       ("Operation", "Class", "Constructs", "Behaviour",
                        "Evidence"))
-CONFORMANCE_REGISTER = (SPEC_NAME, "#### Conformance and evidence coverage",
+CONFORMANCE_REGISTER = (D148_PATH, "#### Conformance and evidence coverage",
                         ("Mechanism", "Rules", "Evidence"))
 PROTOTYPE_REGISTER = (REGISTERS, "## Prototype derivation coverage",
                       ("Fixture", "Prototype", "Findings", "Pressure"))
@@ -7863,11 +7889,17 @@ TARGET_SCOPE_REGISTER = (REGISTERS, "## Target applicability coverage",
 
 
 def guarantee_rows():
-    return markdown_register(*GUARANTEE_REGISTER)
+    rows = markdown_register(*GUARANTEE_REGISTER)
+    if rows is None and not os.path.exists(os.path.join(ROOT, D148_PATH)):
+        return markdown_register(SPEC_NAME, *GUARANTEE_REGISTER[1:])
+    return rows
 
 
 def conformance_rows():
-    return markdown_register(*CONFORMANCE_REGISTER)
+    rows = markdown_register(*CONFORMANCE_REGISTER)
+    if rows is None and not os.path.exists(os.path.join(ROOT, D148_PATH)):
+        return markdown_register(SPEC_NAME, *CONFORMANCE_REGISTER[1:])
+    return rows
 
 
 def prototype_rows():
@@ -8287,12 +8319,15 @@ def check_coverage_registers(full_run):
                     out.append((where, line,
                                 "%s names missing fixture %s" % (key, name)))
             for decision in re.findall(r"D\d+", row["Rules"]):
-                text = read_file(os.path.join(ROOT, SPEC_NAME),
-                               encoding="utf-8")
-                if not re.search(r"^### %s\b" % decision, text, re.M):
-                    out.append((where, line,
-                                "%s names missing decision %s" %
-                                (key, decision)))
+                dec_file = os.path.join(ROOT, DECISIONS_DIRECTORY,
+                                        decision + ".md")
+                if not os.path.exists(dec_file):
+                    text = read_file(os.path.join(ROOT, SPEC_NAME),
+                                     encoding="utf-8")
+                    if not re.search(r"^### %s\b" % decision, text, re.M):
+                        out.append((where, line,
+                                    "%s names missing decision %s" %
+                                    (key, decision)))
         for key in sorted(required_mechanisms - mechanisms):
             out.append((where, 1,
                         "conformance/evidence mechanism %s is missing" % key))
@@ -9060,6 +9095,39 @@ def citation_entries():
                  render_html.sentence_case(section),
                  render_html.slug(line[4:].strip()),
                  terminal_text(chosen)))
+    for number, rel, text in decision_files():
+        lines = text.split("\n")
+        heading = lines[0] if lines else ""
+        found = re.match(r"^# D(\d+) — (.+)$", heading)
+        if not found:
+            problems.append((rel, 1, "D%d lacks `# D%d — Title` heading"
+                             % (number, number)))
+            continue
+        sec_name = ""
+        body_start = 1
+        for idx in range(1, min(len(lines), 6)):
+            if lines[idx].startswith("Section: "):
+                sec_name = lines[idx][9:].strip()
+                body_start = idx + 1
+                break
+        body = lines[body_start:]
+        chosen, keep = [], False
+        for n, text_line in enumerate(body):
+            opens = n == 0 or not body[n - 1].strip()
+            if opens and text_line.startswith("**"):
+                keep = bool(re.match(r"\*\*(Chosen|Decision)\b", text_line))
+            if keep:
+                chosen.append(text_line)
+        if not chosen:
+            problems.append((rel, 1,
+                             "D%s has no `**Chosen` paragraph for"
+                             " `refine explain --full`" % found.group(1)))
+        section_label = ("DECISIONS: " + sec_name) if sec_name else "DECISIONS"
+        decisions.append(
+            (int(found.group(1)), found.group(2).strip(),
+             render_html.sentence_case(section_label),
+             render_html.slug(heading[2:].strip()),
+             terminal_text(chosen)))
     seen = collections.Counter(entry[0] for entry in decisions)
     for number, count in seen.items():
         if count > 1:
@@ -11785,31 +11853,38 @@ def check_register_entries(full_run):
     """Every register entry records what it chose against, and what pins it.
 
     `spec.md`'s own rule for the register promises the chosen answer, the
-    alternative it was chosen over, and the fixture that pins it.  Review 5
-    found 41 entries with a choice and a pin but no alternative in any
-    form, and two with evidence under another heading; the register's
-    promise is now held mechanically.
+    alternative it was chosen over, and the fixture that pins it.
     """
     if not full_run:
         return []
-    path = os.path.join(ROOT, SPEC_NAME)
-    if not os.path.exists(path):
-        return []
-    text = read_file(path, encoding="utf-8")
     out = []
-    parts = re.split(r"\n### (D\d+) — [^\n]*\n", text)
-    for name, body in zip(parts[1::2], parts[2::2]):
-        line = text.index("### %s — " % name)
-        line = text.count("\n", 0, line) + 1
+    path = os.path.join(ROOT, SPEC_NAME)
+    if os.path.exists(path):
+        text = read_file(path, encoding="utf-8")
+        parts = re.split(r"\n### (D\d+) — [^\n]*\n", text)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            line = text.index("### %s — " % name)
+            line = text.count("\n", 0, line) + 1
+            if not re.search(r"\*\*(The alternatives?|Alternatives?|Why not[^*]*|"
+                             r"Declined[^*]*)[:*]", body) \
+                    and not re.search(r"\b(declined|instead|alternative|rejected|"
+                                      r"why not)\b", body, re.I):
+                out.append((SPEC_NAME, line, "%s records no alternative it was"
+                            " chosen over" % name))
+            if "**Pinned by" not in body:
+                out.append((SPEC_NAME, line, "%s names no fixture that pins it"
+                            % name))
+    for number, rel, text in decision_files():
+        name = "D%d" % number
         if not re.search(r"\*\*(The alternatives?|Alternatives?|Why not[^*]*|"
-                         r"Declined[^*]*)[:*]", body) \
+                         r"Declined[^*]*)[:*]", text) \
                 and not re.search(r"\b(declined|instead|alternative|rejected|"
-                                  r"why not)\b", body, re.I):
-            out.append((line, "%s records no alternative it was chosen"
-                        " over" % name))
-        if "**Pinned by" not in body:
-            out.append((line, "%s names no fixture that pins it" % name))
-    return [(SPEC_NAME, n, message) for n, message in out]
+                                  r"why not)\b", text, re.I):
+            out.append((rel, 1, "%s records no alternative it was chosen over"
+                        % name))
+        if "**Pinned by" not in text:
+            out.append((rel, 1, "%s names no fixture that pins it" % name))
+    return out
 
 
 def check_highlight_vocabulary(full_run):

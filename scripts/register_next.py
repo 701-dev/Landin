@@ -267,15 +267,45 @@ def claim(root, numbers, by, kind="D"):
                                   indent=2) + "\n")
 
 
+def branch_decision_files(root):
+    """Decision numbers from `docs/decisions/D*.md` across every local and
+    remote branch of ROOT's clone."""
+    def run(*arguments):
+        return subprocess.run(["git", *arguments], cwd=root,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, check=True).stdout
+    try:
+        refs = run("for-each-ref", "--format=%(refname)", "refs/heads",
+                   "refs/remotes").decode("utf-8").split()
+        numbers = set()
+        for ref in refs:
+            listed = subprocess.run(
+                ["git", "ls-tree", "--name-only", "%s:docs/decisions" % ref],
+                cwd=root, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL).stdout.decode("utf-8", "replace")
+            for match in re.finditer(r"^D(\d+)\.md$", listed, re.M):
+                numbers.add(int(match.group(1)))
+        return numbers
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+
+
 def decisions_taken(root):
-    """Every decision number taken: in `spec.md`'s working tree, at the
-    head of every branch of the clone, `origin/main`'s among them, and
-    claimed by work that is no running item."""
+    """Every decision number taken: in `docs/decisions/` and `spec.md` in
+    the working tree, at the head of every branch of the clone, and claimed
+    by work that is no running item."""
+    numbers = branch_decision_files(root)
+    dec_dir = Path(root) / "docs" / "decisions"
+    if dec_dir.is_dir():
+        for path in dec_dir.iterdir():
+            found = re.fullmatch(r"D(\d+)\.md", path.name)
+            if found:
+                numbers.add(int(found.group(1)))
     texts = branch_specs(root)
     spec = Path(root) / "spec.md"
     if spec.exists():
         texts.append(spec.read_text(encoding="utf-8"))
-    return ({int(n) for text in texts for n in DECISION.findall(text)}
+    return (numbers | {int(n) for text in texts for n in DECISION.findall(text)}
             | set(claims(root)) | {0})
 
 

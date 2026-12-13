@@ -3788,7 +3788,8 @@ class Registers(unittest.TestCase):
         for check in (checker.check_catalogue, checker.check_matrix,
                       checker.check_coverage_registers):
             with self.subTest(check=check.__name__):
-                self.assertEqual(faults(check, copied=REGISTERS), [])
+                self.assertEqual(
+                    faults(check, copied=[*REGISTERS, "docs/decisions"]), [])
 
     def test_the_test_program_lists_every_prototype_scope(self):
         #  Prototype 5's scope row passed check.py and failed every gate

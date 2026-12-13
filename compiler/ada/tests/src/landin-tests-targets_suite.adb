@@ -2523,7 +2523,7 @@ package body Landin.Tests.Targets_Suite is
         (if Find (Level) = 0 then "<no row>"
          else Unbounded.To_String (Rows (Find (Level)).Adds));
    begin
-      Host.Read_File ("../../spec.md", Spec_Text, Spec_Status);
+      Host.Read_File ("../../docs/decisions/D255.md", Spec_Text, Spec_Status);
       Host.Read_File
         ("../../platform/linux/linux.ldn", Library_Text, Library_Status);
       Host.Read_File
@@ -2536,7 +2536,7 @@ package body Landin.Tests.Targets_Suite is
         or else Windows_Status /= Landin.Platform.Read_Ok
       then
          Landin.Testing.Fail
-           (Item, "spec.md, platform/linux/linux.ldn,"
+           (Item, "docs/decisions/D255.md, platform/linux/linux.ldn,"
             & " platform/x86_64/x86_64.ldn and platform/windows/level.ldn"
             & " are read from the checkout this program runs in,"
             & " compiler/ada");
@@ -2548,7 +2548,7 @@ package body Landin.Tests.Targets_Suite is
          Spec : constant String := Unbounded.To_String (Spec_Text);
          Table : constant String := Between
            (Spec, "| family | level | features |", LF & LF,
-            Ada.Strings.Fixed.Index (Spec, "### D255 "));
+            Ada.Strings.Fixed.Index (Spec, "# D255 "));
          Line_First : Positive := Table'First;
          Family : Unbounded.Unbounded_String;
          Family_First : Natural := 0;

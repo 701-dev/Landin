@@ -461,8 +461,11 @@ def next_free(used, blocks, size):
 
 
 def decisions_used(revision, cwd):
+    listed = git("ls-tree", "--name-only", "%s:docs/decisions" % revision,
+                 cwd=cwd, check=False) or ""
+    used = {int(m.group(1)) for m in re.finditer(r"^D(\d+)\.md$", listed, re.M)}
     spec = git("show", "%s:spec.md" % revision, cwd=cwd, check=False) or ""
-    return {int(n) for n in DECISION.findall(spec)}
+    return used | {int(n) for n in DECISION.findall(spec)}
 
 
 def reserve(item, revision, cwd):

@@ -3569,7 +3569,12 @@ class DecisionReaders(unittest.TestCase):
     def test_the_held_decisions_are_in_the_register(self):
         text = (ROOT / "spec.md").read_text(encoding="utf-8")
         for number in gate_inputs.HELD:
-            self.assertIn("\n### D%d " % number, text)
+            dec = ROOT / "docs" / "decisions" / ("D%d.md" % number)
+            if dec.exists():
+                self.assertTrue(
+                    dec.read_text(encoding="utf-8").startswith("# D%d " % number))
+            else:
+                self.assertIn("\n### D%d " % number, text)
         self.assertIsNotNone(gate_inputs.register_free(text))
         self.assertIsNotNone(gate_inputs.citations_free(
             (ROOT / gate_inputs.CITATIONS).read_text(encoding="utf-8")))
