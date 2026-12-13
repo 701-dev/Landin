@@ -19,7 +19,8 @@ from backend import (HERE, LEVELS, ROOT, COUNTERPARTS, DESCRIPTIONS,
                      describe_stack, observed_stack,
                      execute as qemu, fixture, harness_start, image_contract, image_sizes,
                      hard_float, lane_inputs, lane_of, level_flags, levels_of, link,
-                     flash_region, measure_overflow, metadata, refine_level, region, target)
+                     flash_region, measure_overflow, metadata, refine_level, region, rv32, target,
+                     tool)
 from run import CommandFailed, Run, require, workers
 sys.path.insert(0, str(ROOT / 'scripts'))
 import measure_count  # noqa: E402
@@ -474,8 +475,8 @@ def convention_control(parent, refine, name, level):
 #  entry that stores what the program's `checks` returns, and `-L` for the
 #  archives' directory; compiler-owned startup runs it, and GDB holds the
 #  stored status to the fixture's.
-REFINE_LINK = 'abi/cortex-c-peer'
-REFINE_LINK_ENTRY = """--  The firmware entry of abi/cortex-c-peer linked by refine itself (D923).
+REFINE_LINKS = {'cortex-m0': 'abi/cortex-c-peer', 'rv32': 'abi/rv32-c-peer'}
+REFINE_LINK_ENTRY = """--  The firmware entry linked by refine itself with linker.library (D923).
 linker.library("peer")
 linker.library("cruntime")
 mut observed: i32 = 0
@@ -498,7 +499,7 @@ def refine_link_route(parent, refine, name, level):
     meta = metadata(base / 'fixture.meta')
     *peers, runtime = c_objects(run, meta, base, level)
     for library, objects in (('peer', peers), ('cruntime', [runtime])):
-        run.command('archive-' + library, [run.arm / 'arm-eabi-ar', 'rcs',
+        run.command('archive-' + library, [tool(run, level, 'ar'), 'rcs',
                                            out / 'lib' / ('lib%s.a' % library), *objects])
     (out / 'entry.ldn').write_text(REFINE_LINK_ENTRY)
     selected = [] if level == 'armv6-m' else ['--level=' + refine_level(level)]
@@ -506,7 +507,7 @@ def refine_link_route(parent, refine, name, level):
     run.command('compile', [
         *compile_command(refine), '--target=' + target(level), *selected,
         '--firmware-entry=start',
-        '--emit=exe', '--toolchain=' + str(run.arm / 'arm-eabi-gcc'), '-L', out / 'lib',
+        '--emit=exe', '--toolchain=' + str(tool(run, level, 'gcc')), '-L', out / 'lib',
         *lane_inputs(level, [*meta.module_arguments(base), str(out / 'entry.ldn')]),
         '-o', elf], timeout=60)
     linked = (out / 'firmware.elf.map').read_text()
@@ -518,7 +519,8 @@ def refine_link_route(parent, refine, name, level):
         'observed = v("*(unsigned*)&observed")',
         f'assert observed == {status}, "the program stored %d, expected {status}" % observed',
         'print("D985_REFINE_LINK_PASS")', 'end'], marker='D985_REFINE_LINK_PASS',
-        machine=LEVELS[level]['machine'])
+        machine=LEVELS[level]['machine'], rv32=rv32(level),
+        cpu=LEVELS[level].get('cpu'))
     return {'route': 'refine compile --emit=exe with linker.library and -L', 'status': status}
 
 
@@ -1165,9 +1167,9 @@ def execute(output, tools, refine, selected=(), profiles=(), lane=None, library=
                         'its %s lane restriction is stale: the program passes there; remove'
                         ' the "lanes" entry from its %s row (see %s)' % (lane_of(level), INVENTORY, RULES))
             else:
-                if name == CONVENTION_CONTROL and (opt, spec) == ('none', 'off'):
+                if name == CONVENTION_CONTROL and not rv32(level) and (opt, spec) == ('none', 'off'):
                     result['convention_control'] = convention_control(run, refine, name, level)
-                if name == REFINE_LINK and (opt, spec) == ('none', 'off'):
+                if name == REFINE_LINKS.get(target(level)) and (opt, spec) == ('none', 'off'):
                     result['refine_link'] = refine_link_route(run, refine, name, level)
                 try:
                     fixture(run, refine, name, opt, spec, level,

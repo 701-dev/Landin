@@ -206,41 +206,51 @@ REFUSAL_PAIRS = {
     ("from-c", "cortex-m0"),
     ("r630-memory-scalars", "cortex-m0"),
     ("r660-machine-directives", "cortex-m0"),
-    #  rv32 has no enabled C ABI (D660, D920), so it refuses every C
-    #  fixture cortex-m0 once refused, and r630-memory-scalars' read-modify-write at its
-    #  default rv32imc (D690).  assembly-operand-forms has no rv32 arm, and
-    #  its last arm's u64 operand is wider than an rv32 register.
+    #  rv32 enables ilp32 C signatures and records (D6320), keeping variadic
+    #  C calls refused (D922, r440-c-signatures), LP64 aliases refused
+    #  (r440-c-aliases), hosted imports refused (from-c), read-modify-write
+    #  atomics refused at default rv32imc (D690, r630-memory-scalars), and
+    #  assembly-operand-forms (no rv32 arm, u64 operand wider than XLEN 32).
     ("assembly-operand-forms", "rv32"),
-    ("c-packed-records", "rv32"),
-    ("external-scalar-c-boundary", "rv32"),
     ("fixed-conditional-cross-file-forward", "rv32"),
     ("fixed-conditional-generic-activity", "rv32"),
     ("fixed-conditional-nested-inactive", "rv32"),
     ("fixed-conditional-selects-declarations", "rv32"),
     ("from-c", "rv32"),
-    ("hosted-initializer-normalized", "rv32"),
-    ("r440-array-callback-type-argument", "rv32"),
     ("r440-c-aliases", "rv32"),
-    ("r440-c-layout-recursive-callback", "rv32"),
     ("r440-c-signatures", "rv32"),
-    ("r440-checker-callback-inference", "rv32"),
-    ("r440-checker-recursive-callback-contexts", "rv32"),
-    ("r440-checker-recursive-contexts", "rv32"),
-    ("r440-compatible-link-declarations", "rv32"),
-    ("r440-external-float", "rv32"),
-    ("r491-generic-pointee-layout", "rv32"),
-    ("r491-symbolic-c-layout", "rv32"),
     ("r630-memory-scalars", "rv32"),
-    ("written-type-c-function", "rv32"),
+    #  Xtensa's windowed C ABI is not enabled (D920), so it refuses every C
+    #  signature, layout(c) record and platform/c fixture in addition to
+    #  32-bit, non-x86-64, hosted, RMW-atomic and foreign-asm fixtures.
+    ("array-longer-than-a-host-natural", "xtensa"),
+    ("assembly-operand-forms", "xtensa"),
+    ("c-packed-records", "xtensa"),
+    ("external-scalar-c-boundary", "xtensa"),
+    ("fixed-conditional-cross-file-forward", "xtensa"),
+    ("fixed-conditional-generic-activity", "xtensa"),
+    ("fixed-conditional-nested-inactive", "xtensa"),
+    ("fixed-conditional-selects-declarations", "xtensa"),
+    ("from-c", "xtensa"),
+    ("hosted-initializer-normalized", "xtensa"),
+    ("r440-array-callback-type-argument", "xtensa"),
+    ("r440-c-aliases", "xtensa"),
+    ("r440-c-layout-recursive-callback", "xtensa"),
+    ("r440-c-signatures", "xtensa"),
+    ("r440-checker-callback-inference", "xtensa"),
+    ("r440-checker-recursive-callback-contexts", "xtensa"),
+    ("r440-checker-recursive-contexts", "xtensa"),
+    ("r440-compatible-link-declarations", "xtensa"),
+    ("r440-external-float", "xtensa"),
+    ("r491-generic-pointee-layout", "xtensa"),
+    ("r491-symbolic-c-layout", "xtensa"),
+    ("r630-memory-scalars", "xtensa"),
+    ("written-type-c-function", "xtensa"),
     #  The from-c page's examples import platform/posix, which Windows,
     #  being no POSIX system, does not have (D2188).
     ("from-c", "windows-x86-64"),
     ("from-c", "windows-arm64"),
 }
-# Xtensa's firmware surface has the same C-boundary refusals. The default
-# configuration also has no read-modify-write atomics or foreign asm arm.
-REFUSAL_PAIRS |= {(name, "xtensa") for name, target in REFUSAL_PAIRS
-                  if target == "rv32"}
 BASE_EXPECTED_REFUSALS = {
     "%s|%s|%s" % (fixture, target, mode)
     for fixture, target in REFUSAL_PAIRS for mode in MODES

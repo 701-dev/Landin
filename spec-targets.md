@@ -99,14 +99,17 @@ The selected hosted ABIs are Linux and FreeBSD x86-64 SysV AMD64 LP64, Darwin
 arm64 AAPCS64 with Apple's platform differences, both conventions with signed
 plain C `char`, and Linux and FreeBSD arm64's standard AAPCS64 LP64, whose plain
 `char` is unsigned, and RV64 Linux LP64D, also with unsigned plain `char`, and
-Windows x86-64's x64 convention, LLP64 with a 32-bit `long` and a signed plain
-`char` (D2190). Cortex-M firmware's C ABI is AAPCS32 (D920), ILP32 with an
-unsigned plain `char`, at the base PCS or, with a description's float unit, the
-VFP variant (D616). `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`,
-`compiler.c_aapcs64_lp64`, `compiler.c_riscv_lp64d`, `compiler.c_aapcs32` and
-`compiler.c_win64_llp64` are their respective fixed bool configuration facts, each
-true for its own ABI alone, not guesses from pointer width or architecture
-spelling. `compiler.c_runtime` is a fixed bool configuration fact too: true when
+Windows x86-64's x64 convention and Windows arm64's variant of AAPCS64, LLP64
+with a 32-bit `long` and a signed plain `char` (D2190, D2347). Cortex-M
+firmware's C ABI is AAPCS32 (D920), ILP32 with an unsigned plain `char`, at the
+base PCS or, with a description's float unit, the VFP variant (D616). RV32
+firmware's C ABI is soft-float `ilp32` (D677, D6320), ILP32 with an unsigned
+plain `char`. `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`,
+`compiler.c_aapcs64_lp64`, `compiler.c_riscv_lp64d`, `compiler.c_aapcs32`,
+`compiler.c_riscv_ilp32`, `compiler.c_win64_llp64` and
+`compiler.c_windows_arm64_llp64` are their respective fixed bool configuration
+facts, each true for its own ABI alone, not guesses from pointer width or
+architecture spelling. `compiler.c_runtime` is a fixed bool configuration fact too: true when
 C's runtime starts the program and its library is linked, which on Darwin and
 FreeBSD is always and on Linux only for a request with `--link=libc`, and false
 for every other Linux request, a check that emits nothing among them, on Windows,
@@ -118,10 +121,10 @@ ordinary `platform/c` aliases assert one supported fact before exposing `c_char`
 `c_double` and `c_bool`. These name existing scalar identities: signed/unsigned 8,
 16, 32 and 64-bit integers as appropriate, `usize`/`isize`, `f32`/`f64` and
 `bool`; under the LP64 ABIs `long` and `long long` are both 64-bit, and under
-AAPCS32 and Windows x64's LLP64 `long` is 32-bit (D921, D2190). C `char` is the
+AAPCS32, RV32 `ilp32` and Windows LLP64 `long` is 32-bit (D921, D2190, D6320). C `char` is the
 selected ABI's plain `char`, a numeric byte and not a Unicode scalar: `i8` under
-SysV, Darwin and Windows x64, `u8` under standard AAPCS64, RISC-V LP64D and
-AAPCS32; `c_schar` and `c_uchar` keep their signedness everywhere. A described
+SysV, Darwin and Windows LLP64, `u8` under standard AAPCS64, RISC-V LP64D,
+AAPCS32 and RV32 `ilp32`; `c_schar` and `c_uchar` keep their signedness everywhere. A described
 target's ABI identity and widths do not imply that its C boundary is implemented.
 C signature, record-layout and variadic-call capabilities are selected explicitly;
 neither `platform/c` nor generated bindings may infer them from LP64 alone.
@@ -228,11 +231,13 @@ a0–a7 in four-byte words: a value of up to eight bytes, scalar or C record, ta
 one or two, low word first, and splits between a7 and the stack when one register
 is left; a larger C record passes a pointer to a caller-owned copy, and a larger
 result comes back through a hidden pointer in a0. Stack arguments occupy four-byte
-words, aligned to their own alignment up to sixteen. An unnamed eight-byte
+words, aligned to their own alignment up to sixteen, with an indirect aggregate's
+pointer slot aligned to four bytes (XLEN) while its caller-owned copy keeps the
+aggregate's alignment. An unnamed eight-byte
 argument takes an even register pair. Every Landin frame keeps x8 as the entry
 CFA, the saved return address at CFA−4 and the previous frame pointer at CFA−8.
-The planner holds this convention to GCC's (D677); C signatures, records and
-variadic calls stay disabled on RV32 (D920).
+C signatures and `layout(c)` records are enabled for RV32 `ilp32` (D677, D6320);
+variadic C calls stay disabled as on Cortex-M (D922).
 
 A final `, ...` after at least one fixed parameter marks a variadic C signature.
 It is not [0960]'s `! ...`. Variadic calls use only positional arguments,
@@ -246,9 +251,10 @@ SSE-register count; Darwin places every promoted unnamed argument in an eight-by
 stack slot; standard AAPCS64 assigns them as named arguments. RISC-V LP64D assigns
 the promoted unnamed tail by the integer convention, including floating-point bit
 patterns; after one unnamed argument goes to the stack, all subsequent unnamed
-arguments go to the stack. AAPCS32 calls no variadic function yet: a variadic C
-signature is refused there, and a fixed-arity C function that makes the call is
-imported instead (D922). Fixed arguments retain their declared types. Variadic C
+arguments go to the stack. AAPCS32 and RV32 `ilp32` call no variadic function
+yet: a variadic C signature is refused there, and a fixed-arity C function that
+makes the call is imported instead (D922, D6320). Fixed arguments retain their
+declared types. Variadic C
 function values may be stored and called in Landin, but a C callback parameter,
 result or record field must have a fixed signature. A native Landin definition
 that receives varargs is refused: incoming entries require a generated C adapter

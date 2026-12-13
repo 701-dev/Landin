@@ -41,7 +41,7 @@ def landed(commands):
 
 
 def execute(run, elf, commands=None, marker="R660_FIRMWARE_BOOT_PASS", machine='microbit',
-            trace=()):
+            trace=(), rv32=False, cpu=None):
     listener, port, stub = gdb_listener()
     script = run.out / 'firmware.gdb'
     # Poison RAM before execution to distinguish reset initialization from
@@ -83,11 +83,14 @@ def execute(run, elf, commands=None, marker="R660_FIRMWARE_BOOT_PASS", machine='
         'print("R660_FIRMWARE_BOOT_PASS")', 'end', 'quit', '']
     script.write_text('\n'.join(boot if commands is None else [
         'set pagination off', 'set confirm off',
+        *(['set architecture riscv:rv32'] if rv32 else []),
         f'target remote 127.0.0.1:{port}',
         'python', 'import gdb',
         'def v(s): return int(gdb.parse_and_eval(s)) & 0xffffffff',
         'end', *landed(commands), 'quit', '']))
-    argv = [str(run.bin / 'qemu-system-arm'), '-M', machine, '-accel',
+    emulator = (run.espressif / 'qemu-system-riscv32') if rv32 else (run.bin / 'qemu-system-arm')
+    argv = [str(emulator), '-M', machine,
+            *(['-cpu', cpu] if cpu else []), '-accel',
             'tcg,thread=single', '-display', 'none', '-monitor', 'none',
             '-serial', 'none', '-kernel', str(elf), '-S', *stub,
             *(['-D', str(run.out / 'trace.log')] if trace else []),

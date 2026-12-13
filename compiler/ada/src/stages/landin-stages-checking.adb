@@ -1586,9 +1586,9 @@ package body Landin.Stages.Checking is
          Part : String := "";
          Returned : Boolean := False);
 
-      --  Why a target with no C signatures has none: RV32 and Xtensa name
-      --  the C ABI their target description holds, which no backend calls
-      --  through yet, and a target with no description of one has none.
+      --  Why a target with no C signatures has none: Xtensa names the C ABI
+      --  its target description holds, which no backend calls through yet,
+      --  and a target with no description of one has none.
       function No_C_Boundary return String is
         (if Landin.Targets."="
               (Landin.Targets.C_ABI_Of (Facts), Landin.Targets.No_C_ABI)
@@ -1613,9 +1613,9 @@ package body Landin.Stages.Checking is
                Message => Landin.Targets.Name (Facts) & No_C_Boundary
                           & ", so it has no C signature",
                Note => "[1580]: a C signature is called as the target's C"
-                       & " ABI calls it, which the hosted targets and"
-                       & " Cortex-M enable; a Landin routine needs no C"
-                       & " convention",
+                       & " ABI calls it, which the hosted targets,"
+                       & " Cortex-M and RV32 enable; a Landin routine"
+                       & " needs no C convention",
                Related => Fault, Because => Because, Into => Found);
             return;
          end if;
@@ -2058,8 +2058,8 @@ package body Landin.Stages.Checking is
               (case Fault is
                   when No_C_Records =>
                     "[1580]: a C record is laid out as the target's C ABI"
-                    & " lays it out, which the hosted targets and"
-                    & " Cortex-M enable; a"
+                    & " lays it out, which the hosted targets, Cortex-M"
+                    & " and RV32 enable; a"
                     & " byte-packed `layout(c, packed)` record needs no C"
                     & " alignment and stands here, or the record may be a"
                     & " Landin struct",

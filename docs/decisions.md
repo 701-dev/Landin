@@ -1226,6 +1226,7 @@ because writing the text layer is what forced them.
 | [D619](decisions/D619.md) | QEMU's mps2-an500 is the M7's emulator lane, selected by a description |
 | [D780](decisions/D780.md) | Without a float unit, Arm assembly declares IEEE floats passed in core registers |
 | [D920](decisions/D920.md) | Cortex-M's C ABI is AAPCS32, named by `compiler.c_aapcs32` and enabled at both variants |
+| [D6320](decisions/D6320.md) | RV32's C ABI is `ilp32`, named by `compiler.c_riscv_ilp32`, with soft-float integer transport and no variadic calls yet |
 | [D921](decisions/D921.md) | `platform/c` on AAPCS32 is ILP32 with an unsigned plain char |
 | [D922](decisions/D922.md) | AAPCS32 calls no variadic C function until a program needs one |
 | [D923](decisions/D923.md) | Firmware links C libraries as static archives |

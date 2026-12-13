@@ -396,33 +396,28 @@ class AddFixtureTest(unittest.TestCase):
            "c-sources: peer.c\nstatus: 42\nconstructs: 1580\n"
            "targets: linux-x86-64, linux-arm64, cortex-m0\n")
 
-    def test_a_c_abi_rv32_and_xtensa_do_not_enable_is_their_refusal(self):
-        #  Their lanes run every row Cortex-M0 executes, so a refusal there
-        #  is in the row, in the corpus's own words (D920), as every ABI
-        #  fixture's is; abi/c-function-to-address once lacked them.
-        self.elsewhere = {"rv32": ["L0346"], "xtensa": ["L0346"]}
+    def test_a_c_abi_xtensa_does_not_enable_is_its_refusal(self):
+        #  RV32 enables ilp32 (D6320) so it needs no lane override; Xtensa's
+        #  windowed C ABI stays refused (D920) in the corpus's own words.
+        self.elsewhere = {"xtensa": ["L0346"]}
         try:
             status, _, _, rows = self.run_main(
                 ["abi/first"], {"abi/first": self.ABI})
         finally:
             self.elsewhere = {}
-        rv32 = {"mode": "refuse", "codes": ["L0346"],
-                "reason": "RV32's ilp32 C ABI is not enabled (D920): refine"
-                          " refuses the fixture's C signatures and layout(c)"
-                          " records there (L0346)."}
         self.assertEqual((status, rows), (0, {"abi/first": {
             "mode": "execute",
-            "lanes": {"esp32c3": rv32, "sifive-e": rv32},
             "targets": {"xtensa": {
                 "mode": "refuse", "codes": ["L0346"],
                 "reason": "Xtensa's windowed C ABI is not enabled (D920):"
                           " refine refuses the fixture's C signatures and"
                           " layout(c) records there (L0346)."}}}}))
+        self.assertNotIn("lanes", rows["abi/first"])
         #  The words are the corpus's, so the row reads as its others do.
         import json
         corpus = json.loads(add_fixture.CORPUS.read_text())["fixtures"]
         known = corpus["abi/c-function-from-address"]
-        self.assertEqual(rows["abi/first"]["lanes"], known["lanes"])
+        self.assertNotIn("lanes", known)
         self.assertEqual(rows["abi/first"]["targets"], known["targets"])
 
     def test_a_module_of_c_aliases_is_said_and_other_codes_are_a_persons(
@@ -434,12 +429,13 @@ class AddFixtureTest(unittest.TestCase):
             "mode": "refuse", "codes": ["L0015"],
             "reason": "Xtensa's windowed C ABI is not enabled (D920), so the"
                       " module of C aliases is not available there."}}})
-        with self.assertRaises(SystemExit) as raised:
-            add_fixture.other_firmware(
-                meta("abi/new"), None, None,
-                lambda target, named: ["L0301"] if target == "rv32" else [])
-        self.assertIn("RV32 refuses it with L0301", str(raised.exception))
-        self.assertIn("esp32c3 and sifive-e", str(raised.exception))
+        for code in ("L0301", "L0346", "L0015"):
+            with self.assertRaises(SystemExit) as raised:
+                add_fixture.other_firmware(
+                    meta("abi/new"), None, None,
+                    lambda target, named, c=code: [c] if target == "rv32" else [])
+            self.assertIn(f"RV32 refuses it with {code}", str(raised.exception))
+            self.assertIn("esp32c3 and sifive-e", str(raised.exception))
 
     def test_a_recorded_limit_is_said_and_is_no_unmeasured_execution(self):
         hosted = self.RUNTIME.replace(", cortex-m0", "")

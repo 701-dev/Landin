@@ -1164,7 +1164,7 @@ package body Landin.Tests.Backend_Plans_Suite is
       Unit : IR.Unit;
       Site : Landin.Provenance.Origin;
       Facts : constant Targets.Target_Facts := Targets.RV32;
-      Rec12, Rec3, Rec8, Float_Pair, Rec16 : IR.Nominal_Type_Id;
+      Rec12, Rec3, Rec8, Float_Pair, Rec16, Rec16_Align8 : IR.Nominal_Type_Id;
 
       function Part (Kind : Landin.Types.Type_Kind) return IR.Signature_Part
         is (Kind => Kind, others => <>);
@@ -1277,6 +1277,9 @@ package body Landin.Tests.Backend_Plans_Suite is
       Rec16 := IR.Add_Nominal_Type (Unit, 1);
       IR.Set_Nominal_Shape
         (Unit, Rec16, Shape_Of (Landin.Types.U32, 4), Landin.Layouts.C);
+      Rec16_Align8 := IR.Add_Nominal_Type (Unit, 1);
+      IR.Set_Nominal_Shape
+        (Unit, Rec16_Align8, Shape_Of (Landin.Types.U64, 2), Landin.Layouts.C);
 
       --  An eight-byte scalar takes the next two registers, with no
       --  even-register alignment for a fixed argument.
@@ -1350,6 +1353,18 @@ package body Landin.Tests.Backend_Plans_Suite is
             "ilp32 passes and returns a sixteen-byte record by address");
          Expect ("big's arguments", Plan, [A (2), A (3)], [1 => A (1)], 0);
       end;
+      --  An eight-aligned sixteen-byte record passed past the registers
+      --  travels by four-byte pointer aligned to XLEN, not to eight: after
+      --  nine words (a0-a7 and sp+0), its pointer sits at sp+4 and the
+      --  trailing word at sp+8.
+      Expect ("indirect stack slot alignment",
+        ABI.Assign (Unit, IR.Signature_Part_Array'
+                            [1 .. 9 => Part (Landin.Types.U32)]
+                          & Record_Part (Rec16_Align8)
+                          & Part (Landin.Types.U32),
+                    Part (Landin.Types.No_Value), Facts),
+        [A (1), A (2), A (3), A (4), A (5), A (6), A (7), A (8), S (0),
+         S (4), S (8)], [1 .. 0 => <>], 16);
       --  A variadic eight-byte value takes an even pair.
       Expect ("varargs",
         ABI.Assign (Unit, [Part (Landin.Types.U32), Part (Landin.Types.I32),

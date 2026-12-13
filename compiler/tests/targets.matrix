@@ -73,6 +73,7 @@ abi/r640-reserved-trap | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64
 abi/r670-noreturn | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64, windows-x86-64, windows-arm64
 abi/r670-panic | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 abi/report-latch-one-line | darwin-arm64, freebsd-x86-64, freebsd-arm64
+abi/rv32-c-peer | rv32
 abi/sigchld-ignored-restored | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 abi/sigpipe-handler-kept | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 abi/socket-write-raises-no-sigpipe | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -312,6 +313,7 @@ negative/c-record-not-layout-c | linux-x86-64, linux-arm64, darwin-arm64, freebs
 negative/c-signature-over-a-refused-record | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/c-symbol-differs-only-in-escaping | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/c-variadic-cortex-m0 | cortex-m0
+negative/c-variadic-rv32 | rv32
 negative/cache-provider-cacheless | cortex-m0
 negative/call-array-result-dropped-by-omission | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/call-of-a-non-function | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -782,7 +784,7 @@ negative/library-name-removed-renames | linux-x86-64
 negative/library-name-removed-reorders | linux-x86-64
 negative/library-order-removed-calls | linux-x86-64
 negative/library-order-removed-conformance | linux-x86-64
-negative/library-platform-c-rv32 | rv32
+negative/library-platform-c-xtensa | xtensa
 negative/library-platform-cortex-m-hosted | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64
 negative/library-platform-cortex-m-l1-hosted | linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64
 negative/library-platform-cortex-m-l1-rv32 | rv32
@@ -1436,7 +1438,6 @@ negative/root-holding-library-module-is-told | linux-x86-64, linux-arm64, darwin
 negative/rooted-module-imports-the-library | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/rooted-negative-selects-its-target | darwin-arm64
 negative/rooted-source-file-reaches-its-roots | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
-negative/rv32-has-no-c-abi | rv32
 negative/scalar-selection-derived-origins | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/scalar-selection-operand-escaping | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/scalar-struct-field-is-not-indexable | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -1722,6 +1723,7 @@ negative/written-type-repetition-prefix | linux-x86-64, linux-arm64, darwin-arm6
 negative/written-type-text-permissions | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/written-type-unclosed-application | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 negative/written-type-wrong-from | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
+negative/xtensa-has-no-c-abi | xtensa
 negative/xtensa-outgoing-area-exceeds-stack | xtensa
 negative/zeroed-names-its-routes | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/alias-conversion | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
@@ -1754,6 +1756,7 @@ positive/binding-typed | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64
 positive/borrow-replaced-each-iteration | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/borrow-replaced-on-every-path | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/c-aliases-aapcs32 | cortex-m0
+positive/c-aliases-rv32-ilp32 | rv32
 positive/c-packed-records | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/call-fills-every-parameter | linux-x86-64, linux-arm64, darwin-arm64, freebsd-x86-64, freebsd-arm64, linux-rv64
 positive/caller-parameters | linux-x86-64, linux-arm64, darwin-arm64, synthetic-32, freebsd-x86-64, freebsd-arm64, linux-rv64

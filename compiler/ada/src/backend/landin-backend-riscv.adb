@@ -6216,7 +6216,7 @@ package body Landin.Backend.RiscV is
             if Home.Register = 0 then
                if Store then
                   Stack_Address ("x30", Home.Stack_At);
-                  Emit ("ld x19, 0(x30)");
+                  Emit (Load_Word & " x19, 0(x30)");
                else
                   Immediate ("x19", 0);
                end if;
@@ -6254,20 +6254,24 @@ package body Landin.Backend.RiscV is
                if Part.Class = Integer_Class
                  and then Part.Scalar in Landin.Types.Integer_Name
                then
-                  if Part.Bytes = 4 then
+                  if not Pairs and then Part.Bytes = 4 then
                      --  LP64D extends both signed and unsigned 32-bit
                      --  integers to XLEN with the sign of bit 31.
                      Emit ("sext.w x19, x19");
                   elsif Part.Scalar in Landin.Types.I8 | Landin.Types.I16 then
                      Emit ("slli x19, x19, "
-                       & Byte_Image (64 - Part.Bytes * 8));
+                       & Byte_Image
+                           (Landin.Targets.Byte_Count (Width)
+                            - Part.Bytes * 8));
                      Emit ("srai x19, x19, "
-                       & Byte_Image (64 - Part.Bytes * 8));
+                       & Byte_Image
+                           (Landin.Targets.Byte_Count (Width)
+                            - Part.Bytes * 8));
                   end if;
                end if;
                if Home.Register = 0 then
                   Stack_Address ("x30", Home.Stack_At);
-                  Emit ("sd x19, 0(x30)");
+                  Emit (Store_Word & " x19, 0(x30)");
                elsif Part.Class = Float_Class then
                   Emit ((if Part.Bytes = 4 then "fmv.w.x " else "fmv.d.x ")
                     & FPR & ", x19");
@@ -6303,7 +6307,7 @@ package body Landin.Backend.RiscV is
                      if Place.Parts (1).Register = 0 then
                         Emit ("mv x6, x8");
                         Add_Offset ("x6", Place.Parts (1).Stack_At);
-                        Emit ("ld x6, 0(x6)");
+                        Emit (Load_Word & " x6, 0(x6)");
                      else
                         Emit ("mv x6, x" & Image
                           (Place.Parts (1).Register + 9));
@@ -6318,7 +6322,7 @@ package body Landin.Backend.RiscV is
                         if Place.Parts (Chunk).Register = 0 then
                            Emit ("mv x30, x8");
                            Add_Offset ("x30", Place.Parts (Chunk).Stack_At);
-                           Emit ("ld x19, 0(x30)");
+                           Emit (Load_Word & " x19, 0(x30)");
                            --  Chunk's stack source is above the CFA,
                            --  whereas outgoing chunks use the current SP.
                            declare
@@ -6383,7 +6387,7 @@ package body Landin.Backend.RiscV is
                      Stack_Address ("x29", Copies (Index));
                      if Place.Parts (1).Register = 0 then
                         Stack_Address ("x5", Place.Parts (1).Stack_At);
-                        Emit ("sd x29, 0(x5)");
+                        Emit (Store_Word & " x29, 0(x5)");
                      else
                         Emit ("mv x" & Image
                           (Place.Parts (1).Register + 9) & ", x29");
@@ -9355,10 +9359,6 @@ package body Landin.Backend.RiscV is
                   begin
                      if Landin.IR.Signature_Uses_C_ABI (Of_Unit, Signature)
                      then
-                        if Pairs then
-                           raise Compiler_Defect with
-                             "RV32 checks no C signature (D660)";
-                        end if;
                         C_Call (Value);
                         return;
                      end if;
@@ -9703,9 +9703,6 @@ package body Landin.Backend.RiscV is
             end;
          end if;
          if Is_C_Item (Item) then
-            if Pairs then
-               raise Compiler_Defect with "RV32 checks no C signature (D660)";
-            end if;
             C_Entry;
          else
             declare

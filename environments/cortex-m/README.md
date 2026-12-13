@@ -713,9 +713,10 @@ reference's. It may instead carry `"lanes": {"mps2-an500": {"mode":
 what the reference lacks: the lane then builds and runs it at every
 profile and holds it to its oracle, as it does an `execute` row.
 A `lanes` entry may also give an `execute` or `restriction` row `"mode":
-"refuse"` and the codes that lane's target refuses it with: the RV32 lanes
-refuse every row that reaches the C surface, since RV32's ilp32 C ABI is
-not enabled (D920), with L0346, or L0015 for the C aliases module.
+"refuse"` and the codes that lane's target refuses it with, for example
+`abi/cortex-cmsis-bindings`, whose generated bindings assert
+`compiler.c_aapcs32` and are refused with L0324 on the RV32 lanes (while RV32
+enables its own `ilp32` C ABI, D6320).
 `runtime/assembly-float-square-root` has one: its float operands are L0304
 on the reference and the AN505's map, which have no float unit, and the
 M7's FPv5-D16 holds them (D630). A lane run whose refusal differs names the
@@ -1044,7 +1045,8 @@ The consumers that execute:
 
 | Fixture | What it holds | Lanes |
 |---|---|---|
-| `abi/cortex-c-peer` | a hand-written peer and the program call each other with every scalar width, 64-bit values in r2:r3 with r1 skipped and on the stack at eight, floats in core registers or the VFP bank, records of 3, 4, 16 and 32 bytes by value both ways, split between r2-r3 and the stack, and by address, a C function pointer to a program routine, the program's datum by its link name and a C global cleared and one initialised by start-up, an unsigned plain `char`, a 32-bit `long` and an int-sized enum; every value is checked where it arrives, each check its own status | every lane, both routes |
+| `abi/cortex-c-peer` | a hand-written peer and the program call each other with every scalar width, 64-bit values in r2:r3 with r1 skipped and on the stack at eight, floats in core registers or the VFP bank, records of 3, 4, 16 and 32 bytes by value both ways, split between r2-r3 and the stack, and by address, a C function pointer to a program routine, the program's datum by its link name and a C global cleared and one initialised by start-up, an unsigned plain `char`, a 32-bit `long` and an int-sized enum; every value is checked where it arrives, each check its own status | every lane, both routes on Cortex-M |
+| `abi/rv32-c-peer` | a hand-written freestanding C peer for RV32 `ilp32` (D6320): every scalar width, 64-bit scalars in consecutive pairs, split across `a7` and `0(sp)` and 8-byte aligned on the stack, soft-float `f32`/`f64`, 3-32 byte `layout(c)` structs by value both ways (including 8-byte split across `a7` and the stack and >8-byte indirect via `a0`) and by address, callbacks, C globals and a Landin datum, and archive linking via `linker.library` | every lane, both routes on RV32 (`sifive-e` and `esp32c3`) |
 | `abi/cortex-cmsis-bindings` | the generated RP2040 CMSIS adapters: NVIC enable, disable, pending and priority and `SysTick_Config`, each read back from the NVIC and SysTick registers with interrupts masked, since the harness's table has no handler: a pending interrupt stays pending, ARMv6-M's two priority bits keep 6 as 2 and read 0xff as 0xc0, a disabled interrupt keeps its priority, and a reload past 24 bits is refused with nothing written | the micro:bit; the AN505's M33 keeps more priority bits and the AN500's unit meets the header's `#error`, each a lane restriction |
 | `abi/cortex-vfp-bindings` | the generated STM32H753 adapters and its own `landin-vfp.h`: floats and doubles both ways, back-filled singles, a seventeenth single slot on the stack, a homogeneous aggregate of doubles by value and returned, a record by address both ways through pointers typed to it, `SCB_GetFPUType` 2 and an NVIC interrupt QEMU's AN500 implements | the AN500 only; the reference refuses it with L0324 (D936) |
 | `abi/c-packed-records`, `abi/link-symbol-exports`, `abi/public-routine-is-local`, `abi/r440-native-dollar-link`, `abi/r490-distinct-c-roundtrip`, `abi/c-function-from-address`, `abi/c-function-from-zero-address-traps` | shared ABI fixtures whose peers need nothing hosted | every lane |

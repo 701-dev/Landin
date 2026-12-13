@@ -267,11 +267,21 @@ package body Landin.Backend.RiscV_ABI is
                   Item.Parts (Part).Register := Answer.GP_Used;
                else
                   if Part = 1 then
-                     Stack_End := Stack_Align
-                       (Stack_End, Landin.Targets.Byte_Alignment'Min
-                         (16, Landin.Targets.Byte_Alignment'Max
-                            (Landin.Targets.Byte_Alignment (XLEN_Bytes),
-                             Item.Shape.Alignment)), Maximum);
+                     --  An indirect aggregate travels by XLEN pointer, so
+                     --  its stack slot takes pointer alignment; the caller's
+                     --  copy keeps Item.Shape.Alignment.
+                     declare
+                        Slot_Alignment : constant Landin.Targets.Byte_Alignment
+                          := (if Item.Shape.Indirect
+                              then Landin.Targets.Byte_Alignment (XLEN_Bytes)
+                              else Landin.Targets.Byte_Alignment'Min
+                                (16, Landin.Targets.Byte_Alignment'Max
+                                   (Landin.Targets.Byte_Alignment (XLEN_Bytes),
+                                    Item.Shape.Alignment)));
+                     begin
+                        Stack_End := Stack_Align
+                          (Stack_End, Slot_Alignment, Maximum);
+                     end;
                   end if;
                   Item.Parts (Part).Stack_At := Stack_End;
                   Stack_End := Stack_Add (Stack_End, XLEN_Bytes, Maximum);
