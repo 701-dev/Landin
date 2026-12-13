@@ -261,7 +261,7 @@ class Wiring(unittest.TestCase):
             out = io.StringIO()
             summary_out = io.StringIO()
             with contextlib.redirect_stdout(summary_out):
-                status = noise.command_aggregate(root, out=out)
+                status = noise.command_aggregate(root, environ={}, out=out)
             self.assertEqual(status, 0)
             self.assertIn("No job retried a part", summary_out.getvalue())
 
