@@ -102,11 +102,11 @@ package body Landin.Modules.Availability is
                | Landin.Targets.AAPCS64_LP64
                | Landin.Targets.RiscV_LP64D
                | Landin.Targets.Arm_AAPCS32_Soft
+               | Landin.Targets.RiscV_ILP32
                | Landin.Targets.Win64_LLP64
                | Landin.Targets.Windows_AAPCS64_LLP64 =>
                return Landin.Targets.Capabilities.C_Signatures (Facts);
             when Landin.Targets.No_C_ABI
-               | Landin.Targets.RiscV_ILP32
                | Landin.Targets.Xtensa_Windowed_ILP32 => return False;
          end case;
       end if;
@@ -146,7 +146,8 @@ package body Landin.Modules.Availability is
       elsif Under (Logical, "platform/c") then
          return "D267: platform/c requires an enabled C ABI: SysV AMD64"
            & " LP64, Darwin or standard AAPCS64 LP64, RISC-V LP64D,"
-           & " Cortex-M's AAPCS32 (D920) or Windows x64 LLP64";
+           & " Cortex-M's AAPCS32 (D920), RV32's ilp32 (D6320) or Windows"
+           & " LLP64";
       else
          return "D1022: " & Logical & " declares no targets, so it is"
            & " available on none; this is a fault of the library, whose"

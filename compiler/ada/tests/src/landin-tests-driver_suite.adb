@@ -8535,10 +8535,10 @@ package body Landin.Tests.Driver_Suite is
                & ": " & Unbounded.To_String (Result.Report));
          end;
       end CPU_Accepted;
-      --  D920: Cortex-M's AAPCS32 admits platform/c at every level, both
-      --  of the C ABI's variants among them, as its project copy shows.
-      procedure C_Accepted (Level : String);
-      procedure C_Accepted (Level : String) is
+      --  D920/D6320: Cortex-M's AAPCS32 and RV32's ilp32 admit platform/c
+      --  at every level, as a project copy shows.
+      procedure C_Accepted (Target, Level, Fact : String);
+      procedure C_Accepted (Target, Level, Fact : String) is
          Host : Landin.Testing.Fakes.Fake_Filesystem;
          Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
          Args : Landin.Platform.Path_List;
@@ -8549,14 +8549,14 @@ package body Landin.Tests.Driver_Suite is
          Host.Add_Directory ("root/platform/c");
          Host.Add_File
            ("root/platform/c/c.ldn",
-            "compiler.assert(compiler.c_aapcs32)" & LF
+            "compiler.assert(compiler." & Fact & ")" & LF
             & "public c_long: type = i32");
          Host.Add_File
            ("root/app/main.ldn", "import platform/c" & LF
             & "extern(c) peer: (v: c.c_long) -> (r: c.c_long)" & LF
             & "read: () -> (r: i32) = r = peer(v: 1) end read");
          Args.Append ("--root=root");
-         Args.Append ("--target=cortex-m0");
+         Args.Append ("--target=" & Target);
          Args.Append ("--level=" & Level);
          Args.Append ("root/app");
          declare
@@ -8566,12 +8566,12 @@ package body Landin.Tests.Driver_Suite is
             Landin.Testing.Check
               (Item, Result.Status = Landin.Driver.Status_Success
                and then Unbounded.Length (Result.Report) = 0,
-               "Cortex-M's AAPCS32 admits platform/c at " & Level
+               Target & " admits platform/c at " & Level
                & ": " & Unbounded.To_String (Result.Report));
          end;
       end C_Accepted;
-      --  D920: RV32's ilp32 and Xtensa's windowed ABI stay refused, and the
-      --  refusal names the C ABIs that are enabled.
+      --  D920/D6320: Xtensa's windowed ABI stays refused, and the refusal
+      --  names the C ABIs that are enabled.
       procedure C_Refused_Names_The_Enabled (Target : String);
       procedure C_Refused_Names_The_Enabled (Target : String) is
          Host : Landin.Testing.Fakes.Fake_Filesystem;
@@ -8590,6 +8590,7 @@ package body Landin.Tests.Driver_Suite is
               (Item, Result.Status = Landin.Driver.Status_Reported
                and then Occurrences (Report, Unavailable_Error) = 1
                and then Contains (Report, "Cortex-M's AAPCS32")
+               and then Contains (Report, "RV32's ilp32")
                and then Contains (Report, "RISC-V LP64D"),
                Target & " refuses platform/c naming the enabled C ABIs: "
                & Report);
@@ -8736,14 +8737,14 @@ package body Landin.Tests.Driver_Suite is
       Refused ("cortex-m0", "hosted/events", False);
       Refused ("cortex-m0", "hosted/events", True, True);
       Refused ("cortex-m0", "hosted/heap", True, True);
-      Refused ("rv32", "platform/c", True);
       Refused ("xtensa", "platform/c", False);
       Refused ("synthetic-32", "platform/c", True);
-      C_Accepted ("armv6-m");
-      C_Accepted ("armv7-m");
-      C_Accepted ("armv7e-m");
-      C_Accepted ("armv8-m.main");
-      C_Refused_Names_The_Enabled ("rv32");
+      C_Accepted ("cortex-m0", "armv6-m", "c_aapcs32");
+      C_Accepted ("cortex-m0", "armv7-m", "c_aapcs32");
+      C_Accepted ("cortex-m0", "armv7e-m", "c_aapcs32");
+      C_Accepted ("cortex-m0", "armv8-m.main", "c_aapcs32");
+      C_Accepted ("rv32", "rv32imc", "c_riscv_ilp32");
+      C_Accepted ("rv32", "rv32imac", "c_riscv_ilp32");
       C_Refused_Names_The_Enabled ("xtensa");
       --  The POSIX layer, the systems' own interfaces beneath it and
       --  Windows' serve the hosted systems: each is imported on all of

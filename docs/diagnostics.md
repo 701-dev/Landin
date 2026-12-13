@@ -343,8 +343,8 @@ no level to select. `refine targets` lists each target's levels.
 
 An import names a source namespace unavailable for the selected target (D267).
 `hosted/*` requires a hosted target; `platform/c` requires one of the currently
-enabled C ABIs, the four LP64 ones, Windows' two LLP64 ones or Cortex-M's
-AAPCS32 (D920), so RV32 and Xtensa refuse it; the submodules of `platform/cortex_m`, its constrained
+enabled C ABIs, the four LP64 ones, Windows' two LLP64 ones, Cortex-M's
+AAPCS32 (D920) or RV32's ilp32 (D6320), so Xtensa refuses it; the submodules of `platform/cortex_m`, its constrained
 reference description among them, require an M-profile target, including its
 higher supported feature levels. `platform/cortex_m` itself is available on
 every target and declares its operations only on an M-profile one (D575), so
@@ -1785,9 +1785,9 @@ extern(interrupt) tick: (count: u32) -> none = end tick
 ### L0346
 
 A C boundary declaration or call is something the C ABI cannot carry
-[1580]. RV32's and Xtensa's C ABIs are described and not enabled, so they
-take no C signature and lay out no `layout(c)` record, and the diagnostic
-names the target; the hosted targets and Cortex-M enable theirs. A
+[1580]. Xtensa's C ABI is described and not enabled, so it takes no C
+signature and lays out no `layout(c)` record, and the diagnostic names the
+target; the hosted targets, Cortex-M and RV32 enable theirs. A
 byte-packed `layout(c, packed)` record needs no C alignment and is accepted
 there. A signature over a record already refused for its layout adds no
 report of its own. The refusal of a signature names the part C cannot carry. Where a C
@@ -1806,8 +1806,9 @@ or nested record by value only when its alignment is one: `u8`, `i8`, `bool`
 or a packed record (D410). A packed record, a record with a flexible member,
 and a record holding either cross a C signature only by pointer (D414). A variadic C
 declaration needs at least one fixed parameter and target support; a variadic
-definition needs a generated adapter. Cortex-M's AAPCS32 calls no variadic C
-function yet (D922): its refusal names the target, and the repair is a C
+definition needs a generated adapter. Cortex-M's AAPCS32 and RV32's ilp32
+call no variadic C function yet (D922, D6320): their refusal names the target,
+and the repair is a C
 function of fixed arity that makes the variadic call, linked with the program
 and declared `extern(c)` instead. Variadic calls take positional scalar,
 pointer or fixed C callback tail arguments, without labels or static

@@ -1154,7 +1154,7 @@ def c_compiler(run, meta, base, level, flags=None, extra=()):
     for directory in fetched_inputs(meta):
         includes += ['-I', str(directory)]
     return [tool(run, level, 'gcc'), *flags, *C_STANDARD, *includes,
-            *meta.c_args_for('cortex-m0'), *extra]
+            *meta.c_args_for(target(level)), *extra]
 
 
 def c_objects(run, meta, base, level, flags=None, name='c', extra=()):

@@ -16,22 +16,6 @@
     },
     "abi/c-function-from-address": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -44,22 +28,6 @@
     },
     "abi/c-function-from-zero-address-traps": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -72,22 +40,6 @@
     },
     "abi/c-function-to-address": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -100,22 +52,6 @@
     },
     "abi/c-packed-records": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -142,22 +78,6 @@
     },
     "abi/cortex-c-peer": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -182,16 +102,16 @@
         "esp32c3": {
           "mode": "refuse",
           "codes": [
-            "L0015"
+            "L0324"
           ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
+          "reason": "Generated Cortex-M CMSIS bindings assert compiler.c_aapcs32, which is false on rv32."
         },
         "sifive-e": {
           "mode": "refuse",
           "codes": [
-            "L0015"
+            "L0324"
           ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
+          "reason": "Generated Cortex-M CMSIS bindings assert compiler.c_aapcs32, which is false on rv32."
         }
       },
       "targets": {
@@ -212,20 +132,6 @@
         "mps2-an500": {
           "mode": "execute",
           "reason": "The AN500's lane description selects FPv5-D16, which the VFP bindings' compiler.feature.fp_dp assertion requires (D936)."
-        },
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
         }
       },
       "mode": "refuse",
@@ -244,22 +150,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -349,22 +239,6 @@
     },
     "abi/link-symbol-exports": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -386,22 +260,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its independently compiled RV64 peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); AAPCS32's narrow extension is abi/cortex-c-peer's on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -433,22 +291,6 @@
     },
     "abi/public-routine-is-local": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -465,22 +307,6 @@
         "L0324"
       ],
       "reason": "Its bindings were generated for x86-64's LP64 C ABI and assert compiler.c_sysv_lp64, which Cortex-M0 refutes; abi/cortex-cmsis-bindings and abi/cortex-vfp-bindings are bindings generated for AAPCS32.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -509,22 +335,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -539,22 +349,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -569,22 +363,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer maps guard pages around the program's buffers and prints what it observed through the C library, which only a hosted system has.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -599,22 +377,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -629,22 +391,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -657,22 +403,6 @@
     },
     "abi/r440-native-dollar-link": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -696,24 +426,6 @@
         "L0347"
       ],
       "reason": "refine refuses its datum's link name main.foo.1 on Cortex-M0 as an invalid or reserved symbol (L0347).",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346",
-            "L0347"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its datum's link name main.foo.1 is refused as a reserved symbol too (L0347)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346",
-            "L0347"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its datum's link name main.foo.1 is refused as a reserved symbol too (L0347)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -729,22 +441,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -759,22 +455,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -798,24 +478,6 @@
         "L0300"
       ],
       "reason": "Its program passes isize values past 32 bits, -6000000000 among them, which Cortex-M0's 32-bit isize cannot hold (L0300); abi/cortex-c-peer passes every scalar width on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0300",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its isize values past 32 bits do not fit RV32's isize either (L0300)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0300",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its isize values past 32 bits do not fit RV32's isize either (L0300)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -873,22 +535,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -903,22 +549,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C peer prints what it observed through the C library's stdio, and that output is its oracle (run_expect:); the corpus's freestanding C has no C library, and abi/cortex-c-peer checks the same transport on Cortex-M0 by status.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -940,22 +570,6 @@
       "mode": "restriction",
       "stops": "oracle",
       "reason": "It builds and links on Cortex-M0, and its oracle includes its standard output (run_expect:), empty, which firmware has no channel to give.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -970,22 +584,6 @@
       "mode": "restriction",
       "stops": "c-source",
       "reason": "Its C peer clobbers each host architecture's caller-saved registers by name in inline assembly, x86-64's for any other, so it compiles for no Arm M-profile core.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -998,24 +596,6 @@
     },
     "abi/r490-distinct-c-roundtrip": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0301",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). A C function type is no function there, so calling a value of one is refused too (L0301)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0301",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). A C function type is no function there, so calling a value of one is refused too (L0301)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1031,22 +611,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C main checks the device model with the C library's assert; runtime and firmware DMA fixtures run the slice protocol on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1063,22 +627,6 @@
         "L0344"
       ],
       "reason": "Its program makes atomic read-modify-write operations, which ARMv6-M has no instruction for (L0344); its C peer also needs POSIX threads.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1093,22 +641,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C main checks the device model with the C library's assert; backend-dma.ldn runs the packed DMA protocol on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1123,22 +655,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C main forks a child process for each reserved encoding and waits for its signal, which only a hosted system has; packed-cortex.ldn holds the encodings on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1153,22 +669,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C main forks a child process for the reserved encoding and waits for its signal, which only a hosted system has; packed-cortex-hole.ldn runs the trap on Cortex-M0.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1183,24 +683,6 @@
       "mode": "restriction",
       "stops": "c-headers",
       "reason": "Its C main forks a child process for each path and waits for its signal, which only a hosted system has; freestanding.py executes ordinary direct, generic, evidence, deferred and recovery calls through compiler-owned firmware.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0343",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its noreturn body is refused as one that can return (L0343) beside the C signatures."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0343",
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346). Its noreturn body is refused as one that can return (L0343) beside the C signatures."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1223,22 +705,6 @@
       "mode": "restriction",
       "stops": "c-options",
       "reason": "Its C peer is built with POSIX threads, which firmware has none of, and its trap's report line is its oracle, which firmware does not write (D361).",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1246,6 +712,18 @@
             "L0346"
           ],
           "reason": "Xtensa's windowed C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
+        }
+      }
+    },
+    "abi/rv32-c-peer": {
+      "mode": "execute",
+      "targets": {
+        "xtensa": {
+          "mode": "refuse",
+          "codes": [
+            "L0015"
+          ],
+          "reason": "Xtensa's windowed C ABI is not enabled (D920), so the module of C aliases is not available there."
         }
       }
     },
@@ -1281,22 +759,6 @@
       "mode": "restriction",
       "stops": "c-options",
       "reason": "Its C peer starts POSIX threads, which firmware has none of, to show each its own thread storage.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1318,22 +780,6 @@
       "mode": "restriction",
       "reason": "Its C peer includes stdio.h, which the freestanding Cortex-M build has none of, and is Win64 assembly that sets and checks x86-64's callee-saved registers by name, so it compiles for no Arm M-profile core.",
       "stops": "c-headers",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1606,22 +1052,6 @@
       "mode": "restriction",
       "reason": "Its C import of the naked symbol compiles on Cortex-M0 since D920, but the naked body has x86-64, arm64 and RV64 arms and none for Cortex-M0, so the link has no definition of the symbol; a Cortex-M0 naked body's labels are pinned by the firmware lane's naked entries.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1953,22 +1383,6 @@
       ],
       "mode": "refuse",
       "reason": "The fixture holds platform/c's LP64 widths, assigning c_long to i64; under AAPCS32 c_long is i32 (D921), so the assignment is refused, and positive/c-aliases-aapcs32 holds the ILP32 aliases on Cortex-M0 instead.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -1983,22 +1397,6 @@
       "mode": "restriction",
       "reason": "Its C signatures compile on Cortex-M0 since D920 and firmware links archives since D923, but the fixture's C archives are built by the hosted lanes' C driver, and it calls libm's sqrtf and pow, which firmware links from no C library.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -2020,7 +1418,7 @@
     "runtime/calculus-integrals": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding both widths' Gauss–Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding both widths' Gauss\u2013Legendre rules, computed at f64, and adaptive integrals of ten integrands, with core/math's square root, exponential, sine and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 65,680 bytes of flash at size/auto, over by 32,912. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/calculus-minima": {
       "mode": "execute",
@@ -2723,22 +2121,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's strdup, and firmware links no C library.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -2753,22 +2135,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's strdup, and firmware links no C library.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -2783,22 +2149,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's strdup, and firmware links no C library.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -2837,22 +2187,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's exit, and firmware links no C library and has no process to end.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -2894,7 +2228,7 @@
     "runtime/dense-exponential": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the exponential's Padé approximants, the products and the LU solve they use, and its checks at f64 and f32, with libgcc's soft double, is past the 32 KiB profile: 101,840 bytes of flash at size/auto, over by 69,072. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the exponential's Pad\u00e9 approximants, the products and the LU solve they use, and its checks at f64 and f32, with libgcc's soft double, is past the 32 KiB profile: 101,840 bytes of flash at size/auto, over by 69,072. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes it whole; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-balance": {
       "mode": "execute",
@@ -2904,32 +2238,32 @@
     "runtime/dense-lapack-bidiagonal-f32": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,396 bytes of flash at size/auto, over by 116,628, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f32 is past the 32 KiB profile: 149,396 bytes of flash at size/auto, over by 116,628, and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-f64": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,324 bytes of flash at size/auto, over by 140,556, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks at f64, with libgcc's soft double is past the 32 KiB profile: 173,324 bytes of flash at size/auto, over by 140,556, and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f32-columns": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks, by columns, at f32 is past the 32 KiB profile: 149,324 bytes of flash at size/auto, over by 116,556 and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks, by columns, at f32 is past the 32 KiB profile: 149,324 bytes of flash at size/auto, over by 116,556 and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f32-rows": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks, by rows, at f32 is past the 32 KiB profile: 149,324 bytes of flash at size/auto, over by 116,556 and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks, by rows, at f32 is past the 32 KiB profile: 149,324 bytes of flash at size/auto, over by 116,556 and 14,020 bytes of RAM, over by 1,732. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f64-columns": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks, by columns, at f64, with libgcc's soft double is past the 32 KiB profile: 173,252 bytes of flash at size/auto, over by 140,484 and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks, by columns, at f64, with libgcc's soft double is past the 32 KiB profile: 173,252 bytes of flash at size/auto, over by 140,484 and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-bidiagonal-panels-f64-rows": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and Pᵀ, the bidiagonal singular value decomposition and their checks, by rows, at f64, with libgcc's soft double is past the 32 KiB profile: 173,252 bytes of flash at size/auto, over by 140,484 and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding dchkbd's generator, the bidiagonal reduction, the forming of Q and P\u1d40, the bidiagonal singular value decomposition and their checks, by rows, at f64, with libgcc's soft double is past the 32 KiB profile: 173,252 bytes of flash at size/auto, over by 140,484 and 28,024 bytes of RAM, over by 15,736. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes every 3rd matrix of the sizes up to 10; this image limit is not runtime evidence."
     },
     "runtime/dense-lapack-cholesky-f32": {
       "mode": "execute",
@@ -3933,22 +3267,6 @@
     },
     "runtime/flexible-member-trailing-bytes": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -4337,22 +3655,6 @@
     },
     "runtime/hosted-assembly-reaches-no-evidence-entry": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -5454,22 +4756,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's abs, and firmware links no C library; the cortex ABI case `C signatures from source at both variants` holds AAPCS32's narrow-argument extension.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -5698,7 +4984,7 @@
     "runtime/ode-symplectic": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding both widths' symplectic and Runge–Kutta integrations, with core/math's square root and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 42,416 bytes of flash at size/auto, over by 9,648. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding both widths' symplectic and Runge\u2013Kutta integrations, with core/math's square root and logarithm they call, and libgcc's soft float, is past the 32 KiB profile: 42,416 bytes of flash at size/auto, over by 9,648. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/one-module-across-two-files": {
       "mode": "execute"
@@ -5711,37 +4997,37 @@
     "runtime/optimize-conjugate-fletcher-reeves": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding conjugate gradients with Fletcher–Reeves's β on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding conjugate gradients with Fletcher\u2013Reeves's \u03b2 on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-conjugate-hager-zhang": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding conjugate gradients with Hager–Zhang's β on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding conjugate gradients with Hager\u2013Zhang's \u03b2 on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-conjugate-polak-ribiere": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding conjugate gradients with Polak–Ribière's β on the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding conjugate gradients with Polak\u2013Ribi\u00e8re's \u03b2 on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 101,756 bytes of flash at size/auto, over by 68,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-differences": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the limited-memory BFGS and Levenberg–Marquardt methods with differenced derivatives on the 35 Moré–Garbow–Hillstrom problems, with numeric/dense's QR factorization, core/math's functions and the soft float, is past the 32 KiB profile: 166,836 bytes of flash at size/auto, over by 134,068 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the limited-memory BFGS and Levenberg\u2013Marquardt methods with differenced derivatives on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with numeric/dense's QR factorization, core/math's functions and the soft float, is past the 32 KiB profile: 166,836 bytes of flash at size/auto, over by 134,068 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-edges": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding Nelder–Mead, the limited-memory BFGS and Powell's hybrid method at f64, with numeric/dense's LU factorization, core/math's sine and logarithm and the soft float, is past the 32 KiB profile: 101,196 bytes of flash at size/auto, over by 68,428. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding Nelder\u2013Mead, the limited-memory BFGS and Powell's hybrid method at f64, with numeric/dense's LU factorization, core/math's sine and logarithm and the soft float, is past the 32 KiB profile: 101,196 bytes of flash at size/auto, over by 68,428. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-equations": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Moré–Garbow–Hillstrom problems, with numeric/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding Newton's and Powell's hybrid methods on fourteen Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with numeric/dense's LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 123,940 bytes of flash at size/auto, over by 91,172. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-least-squares": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the Gauss–Newton and Levenberg–Marquardt methods on the 35 Moré–Garbow–Hillstrom problems, with numeric/dense's QR factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 154,084 bytes of flash at size/auto, over by 121,316 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the Gauss\u2013Newton and Levenberg\u2013Marquardt methods on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with numeric/dense's QR factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 154,084 bytes of flash at size/auto, over by 121,316 and its work space in the module's storage, 59,512 bytes of RAM, is past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-linear-programs": {
       "mode": "execute",
@@ -5751,32 +5037,32 @@
     "runtime/optimize-narrow": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding five methods at f32 on the 35 Moré–Garbow–Hillstrom problems, with numeric/dense's factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 145,092 bytes of flash at size/auto, over by 112,324 and its work space, 29,764 bytes of RAM, past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding five methods at f32 on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with numeric/dense's factorizations, core/math's functions and the soft float, is past the 32 KiB profile: 145,092 bytes of flash at size/auto, over by 112,324 and its work space, 29,764 bytes of RAM, past the 12 KiB too. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-nelder-mead-1-21": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding Nelder–Mead on problems 1 to 21 of the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,756 bytes of flash at size/auto, over by 59,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding Nelder\u2013Mead on problems 1 to 21 of the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,756 bytes of flash at size/auto, over by 59,988. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-nelder-mead-22-23": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding Nelder–Mead on problems 22 and 23 of the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,516 bytes of flash at size/auto, over by 59,748. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding Nelder\u2013Mead on problems 22 and 23 of the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,516 bytes of flash at size/auto, over by 59,748. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-nelder-mead-24-35": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding Nelder–Mead on problems 24 to 35 of the 35 Moré–Garbow–Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,636 bytes of flash at size/auto, over by 59,868. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding Nelder\u2013Mead on problems 24 to 35 of the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with core/math's functions the problems call and the soft float, is past the 32 KiB profile: 92,636 bytes of flash at size/auto, over by 59,868. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-problems": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding the 35 Moré–Garbow–Hillstrom problems' residuals and Jacobians at both widths, with core/math's functions and the soft float, is past the 32 KiB profile: 134,880 bytes of flash at size/auto, over by 102,112. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems' residuals and Jacobians at both widths, with core/math's functions and the soft float, is past the 32 KiB profile: 134,880 bytes of flash at size/auto, over by 102,112. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimize-quasi-newton": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding BFGS and the limited-memory BFGS on the 35 Moré–Garbow–Hillstrom problems, with numeric/dense's products and LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 140,532 bytes of flash at size/auto, over by 107,764. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding BFGS and the limited-memory BFGS on the 35 Mor\u00e9\u2013Garbow\u2013Hillstrom problems, with numeric/dense's products and LU factorization, core/math's functions and the soft float, is past the 32 KiB profile: 140,532 bytes of flash at size/auto, over by 107,764. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/optimizer-unsigned-empty-branches": {
       "mode": "execute"
@@ -5799,7 +5085,7 @@
     "runtime/pde-grid": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At every profile the image holding both widths' finite differences in one to three dimensions, conjugate gradients and BiCGSTAB with their incomplete factorizations, numeric/ode's classical Runge–Kutta method, core/math's sine, cosine and exponential, and libgcc's soft float, is past the 32 KiB profile: 132,512 bytes of flash at size/auto, over by 99,744, and 1,452,064 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
+      "reason": "At every profile the image holding both widths' finite differences in one to three dimensions, conjugate gradients and BiCGSTAB with their incomplete factorizations, numeric/ode's classical Runge\u2013Kutta method, core/math's sine, cosine and exponential, and libgcc's soft float, is past the 32 KiB profile: 132,512 bytes of flash at size/auto, over by 99,744, and 1,452,064 bytes of RAM. Each profile still attempts execution, and the M7 corpus lane, whose description has 4 MiB of code memory, executes the whole fixture; this image limit is not runtime evidence."
     },
     "runtime/pde-polygons": {
       "mode": "execute",
@@ -6198,22 +5484,6 @@
       "mode": "restriction",
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls libm's fegetround, and firmware links no C library.",
       "stops": "link",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6234,22 +5504,6 @@
       ],
       "mode": "refuse",
       "reason": "The fixture holds SysV LP64's signed plain char and 64-bit long; under AAPCS32 c_char is u8 and c_long i32 (D921), so its -1 char and its LP64 assignments are refused, and positive/c-aliases-aapcs32 holds the ILP32 aliases on Cortex-M0 instead.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6262,22 +5516,6 @@
     },
     "runtime/r440-callback-pointer-witness": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6297,22 +5535,6 @@
       ],
       "mode": "refuse",
       "reason": "The fixture converts 64-bit values through platform/c's LP64 c_ulong; under AAPCS32 c_ulong is u32 (D921), so its 64-bit literal does not fit, and positive/c-aliases-aapcs32 holds the ILP32 aliases on Cortex-M0 instead.",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0015"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920), so the module of C aliases is not available there."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6402,22 +5624,6 @@
     },
     "runtime/r450-optimal-layout-composition": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6468,22 +5674,6 @@
     },
     "runtime/r480-arena-independent-results": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -6983,22 +6173,6 @@
     },
     "runtime/rv64-indexed-address": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -7609,22 +6783,6 @@
     },
     "runtime/undo-does-not-unwind-traps": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",
@@ -8010,22 +7168,6 @@
     },
     "runtime/written-type-c-function": {
       "mode": "execute",
-      "lanes": {
-        "esp32c3": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        },
-        "sifive-e": {
-          "mode": "refuse",
-          "codes": [
-            "L0346"
-          ],
-          "reason": "RV32's ilp32 C ABI is not enabled (D920): refine refuses the fixture's C signatures and layout(c) records there (L0346)."
-        }
-      },
       "targets": {
         "xtensa": {
           "mode": "refuse",

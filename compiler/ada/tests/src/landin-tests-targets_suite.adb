@@ -234,7 +234,9 @@ package body Landin.Tests.Targets_Suite is
            and then Capabilities.Object_Format_Of (RV32) = Capabilities.ELF
            and then Capabilities.Debug_Format_Of (RV32)
              = Capabilities.ELF_DWARF_Lines
-           and then not Capabilities.C_Signatures (RV32)
+           and then Capabilities.C_Signatures (RV32)
+           and then Capabilities.C_Records (RV32)
+           and then not Capabilities.C_Variadic_Calls (RV32)
            and then Capabilities.Stack_Switching (RV32)
            and then Capabilities.Emits (RV32)
            and then Capabilities.Emits (Cortex_M)
