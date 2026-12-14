@@ -802,7 +802,7 @@ navigate — without losing factual or normative accuracy.
 
 ### R32.10 — Multi-provider documentation review playbook and first newcomer pass
 
-Status: planned
+Status: active
 Depends on: R25.20
 
 Establish a repeatable multi-provider review and rewrite procedure (extending
