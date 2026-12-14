@@ -701,10 +701,39 @@ package body Landin.Commands.Testing is
       end Number;
 
       procedure Take (Line : String);
-      --  Where the first record on Line begins, or 0: the prefix and one
-      --  of the words core/test writes after it.  A record can follow
+
+      function Is_Digits (Text : String) return Boolean;
+      function Is_Digits (Text : String) return Boolean is
+        (Text'Length > 0
+         and then (for all Letter of Text => Letter in '0' .. '9'));
+
+      --  Whether Said, what follows the prefix to the line's end, is a
+      --  whole record as core/test writes it: `run N`, `done N`, `end`,
+      --  or `fail FILE LINE COLUMN MESSAGE`.
+      function Is_Record (Said : String) return Boolean;
+      function Is_Record (Said : String) return Boolean is
+         Spaces : constant Natural :=
+           Ada.Strings.Fixed.Count (Said, " ");
+      begin
+         if Said = "end" then
+            return True;
+         elsif Starts_With (Said, "run ") then
+            return Is_Digits (After (Said, "run "));
+         elsif Starts_With (Said, "done ") then
+            return Is_Digits (After (Said, "done "));
+         elsif Starts_With (Said, "fail ") then
+            return Spaces >= 4
+              and then Is_Digits (Field (Said, 2))
+              and then Is_Digits (Field (Said, 3))
+              and then Is_Digits (Field (Said, 4));
+         end if;
+         return False;
+      end Is_Record;
+
+      --  Where the first record on Line begins, or 0.  A record can follow
       --  what a test wrote without a line feed of its own, the prefix
-      --  among it, so a prefix whose word is none of those is the test's.
+      --  perhaps among it, so a prefix that does not begin a whole record
+      --  to the line's end is the test's text.
       function Record_Start (Line : String) return Natural;
       function Record_Start (Line : String) return Natural is
          From : Positive := Line'First;
@@ -717,18 +746,11 @@ package body Landin.Commands.Testing is
             begin
                if At_Prefix = 0 then
                   return 0;
+               elsif Is_Record
+                 (After (Line (At_Prefix .. Line'Last), Report_Prefix))
+               then
+                  return At_Prefix;
                end if;
-               declare
-                  Word : constant String := Field
-                    (After (Line (At_Prefix .. Line'Last), Report_Prefix),
-                     1);
-               begin
-                  if Word = "run" or else Word = "fail"
-                    or else Word = "done" or else Word = "end"
-                  then
-                     return At_Prefix;
-                  end if;
-               end;
                From := At_Prefix + 1;
                if From > Line'Last then
                   return 0;
@@ -737,54 +759,72 @@ package body Landin.Commands.Testing is
          end loop;
       end Record_Start;
 
+      --  Text a test wrote, under the test running, or outside any.
+      procedure Keep_Output (Text : String);
+      procedure Keep_Output (Text : String) is
+      begin
+         if Current /= 0 then
+            US.Append (Records (Current).Output, "    | " & Text & LF);
+         elsif Text /= "" then
+            US.Append (Outside, "    | " & Text & LF);
+         end if;
+      end Keep_Output;
+
+      --  One whole record, its prefix first: what it says of the run.
+      procedure Handle (Line : String);
+
       procedure Take (Line : String) is
          At_Record : constant Natural :=
            (if Line = "" then 0 else Record_Start (Line));
       begin
-         if At_Record > Line'First then
-            Take (Line (Line'First .. At_Record - 1));
-            Take (Line (At_Record .. Line'Last));
-         elsif At_Record /= 0 then
-            declare
-               Said : constant String := After (Line, Report_Prefix);
-               Word : constant String := Field (Said, 1);
-            begin
-               if Word = "run" then
-                  Current := Number (Field (Said, 2)) + 1;
-                  if Current in Records.First_Index .. Records.Last_Index then
-                     Records (Current).Verdict := Stopped;
-                  else
-                     Current := 0;
-                  end if;
-               elsif Word = "fail" and then Current /= 0 then
-                  declare
-                     File : constant Natural := Number (Field (Said, 2));
-                     Message : constant String := Rest (Said, 4);
-                  begin
-                     US.Append (Records (Current).Failures, "    "
-                       & (if File = 0 then ""
-                          else (if File <= Natural (Names.Length)
-                                  and then Names (File) /= ""
-                                then Names (File) else "file " & Image (File))
-                            & ":" & Field (Said, 3) & ":" & Field (Said, 4)
-                            & ": ")
-                       & Message & LF);
-                  end;
-               elsif Word = "done" and then Current /= 0 then
-                  Records (Current).Verdict :=
-                    (if US.Length (Records (Current).Failures) = 0
-                     then Passed else Failed);
-                  Current := 0;
-               elsif Word = "end" then
-                  Ended := True;
-               end if;
-            end;
-         elsif Current /= 0 then
-            US.Append (Records (Current).Output, "    | " & Line & LF);
-         elsif Line /= "" then
-            US.Append (Outside, "    | " & Line & LF);
+         if At_Record = 0 then
+            Keep_Output (Line);
+            return;
          end if;
+         --  What comes before the record is the test's, kept as it is.
+         if At_Record > Line'First then
+            Keep_Output (Line (Line'First .. At_Record - 1));
+         end if;
+         Handle (Line (At_Record .. Line'Last));
       end Take;
+
+      procedure Handle (Line : String) is
+      begin
+         declare
+            Said : constant String := After (Line, Report_Prefix);
+            Word : constant String := Field (Said, 1);
+         begin
+            if Word = "run" then
+               Current := Number (Field (Said, 2)) + 1;
+               if Current in Records.First_Index .. Records.Last_Index then
+                  Records (Current).Verdict := Stopped;
+               else
+                  Current := 0;
+               end if;
+            elsif Word = "fail" and then Current /= 0 then
+               declare
+                  File : constant Natural := Number (Field (Said, 2));
+                  Message : constant String := Rest (Said, 4);
+               begin
+                  US.Append (Records (Current).Failures, "    "
+                    & (if File = 0 then ""
+                       else (if File <= Natural (Names.Length)
+                               and then Names (File) /= ""
+                             then Names (File) else "file " & Image (File))
+                         & ":" & Field (Said, 3) & ":" & Field (Said, 4)
+                         & ": ")
+                    & Message & LF);
+               end;
+            elsif Word = "done" and then Current /= 0 then
+               Records (Current).Verdict :=
+                 (if US.Length (Records (Current).Failures) = 0
+                  then Passed else Failed);
+               Current := 0;
+            elsif Word = "end" then
+               Ended := True;
+            end if;
+         end;
+      end Handle;
    begin
       for Index in 1 .. Natural (Tests.Length) loop
          Records.Append (Test_Record'(others => <>));

@@ -1923,6 +1923,41 @@ package body Landin.Tests.Commands_Suite is
          & "geometry: 0 passed, 1 failed" & LF,
          "a prefix the test wrote does not hide the record after it: "
          & US.To_String (Result.Report));
+      --  A marker that is no whole record, a word core/test writes among
+      --  it, is the test's text as written, and the failure after it
+      --  still fails the test.
+      declare
+         procedure Malformed (Marker : String);
+         procedure Malformed (Marker : String) is
+         begin
+            Tools.Add_Result (0, "");
+            Tools.Add_Result
+              (1, "@landin-test run 0" & LF & "hello " & Marker
+                  & "@landin-test fail 0 0 0 bad value" & LF
+                  & "@landin-test done 0" & LF & "@landin-test end" & LF);
+            Result := Landin.Commands.Execute
+              (["test", "--link=libc", "--filter=area", "src/geometry"],
+               Host, Tools, Meter, Built_For => Linux_Host);
+            Landin.Testing.Check
+              (Item, Result.Status = 1
+                 and then US.To_String (Result.Output)
+                   = "geometry: test_area: FAILED" & LF & "    bad value"
+                     & LF & "    | hello " & Marker & LF
+                     & "geometry: 0 passed, 1 failed" & LF,
+               "the malformed marker '" & Marker & "' is the test's: "
+               & US.To_String (Result.Output));
+         end Malformed;
+      begin
+         Malformed ("@landin-test done");
+         Malformed ("@landin-test done sample");
+         Malformed ("@landin-test done 0x");
+         Malformed ("@landin-test run");
+         Malformed ("@landin-test run x");
+         Malformed ("@landin-test fail 1 2");
+         Malformed ("@landin-test fail a 2 3 m");
+         Malformed ("@landin-test end of it");
+         Malformed ("@landin-test endless");
+      end;
 
       --  D6366: a filter nothing matches is misuse, status 2.
       Result := Landin.Commands.Execute
