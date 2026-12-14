@@ -1906,6 +1906,23 @@ package body Landin.Tests.Commands_Suite is
          "a record mid-line is read: " & US.To_String (Result.Report));
       Landin.Testing.Check_Equal
         (Item, Result.Status, 1, "the unterminated failure is status 1");
+      --  The prefix in what the test wrote, with a word core/test never
+      --  writes after it, is the test's, and the record after it counts.
+      Tools.Add_Result (0, "");
+      Tools.Add_Result
+        (1, "@landin-test run 0" & LF
+            & "hello @landin-test sample@landin-test fail 0 0 0 bad value"
+            & LF & "@landin-test done 0" & LF & "@landin-test end" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=area", "src/geometry"], Host,
+         Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area: FAILED" & LF & "    bad value" & LF
+         & "    | hello @landin-test sample" & LF
+         & "geometry: 0 passed, 1 failed" & LF,
+         "a prefix the test wrote does not hide the record after it: "
+         & US.To_String (Result.Report));
 
       --  D6366: a filter nothing matches is misuse, status 2.
       Result := Landin.Commands.Execute
@@ -2031,6 +2048,32 @@ package body Landin.Tests.Commands_Suite is
            and then Contains (US.To_String (Result.Report),
                               "helpers has no tests"),
          "test files without a test are refused: "
+         & US.To_String (Result.Report));
+
+      --  A test file that does not parse is no empty list: listing it is
+      --  refused with what is wrong, filter or not.
+      Host.Add_Directory ("bad");
+      Host.Add_File ("bad/b_test.ldn", "broken !!!" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--list", "--filter=typo", "bad"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then US.To_String (Result.Output) = ""
+           and then Contains (US.To_String (Result.Report),
+                              "bad/b_test.ldn:1:"),
+         "a broken test file fails the list: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  A library module's file named as the operand has to exist too.
+      Result := Landin.Commands.Execute
+        (["test", "--list", "core/test/no_file.ldn"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report),
+                              "no file core/test/no_file.ldn"),
+         "a missing library source names no module: "
          & US.To_String (Result.Report));
 
       --  A source operand has to exist; an import path under a --root

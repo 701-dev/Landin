@@ -172,6 +172,12 @@ package body Landin.Commands.Testing is
             Result.Problem := US.To_Unbounded_String
               ("the library at " & Library & " has no module "
                & Directory);
+         elsif Directory /= Named
+           and then not Host.Exists (Landin.Paths.Joined_Path (Library, Named))
+         then
+            Result.Problem := US.To_Unbounded_String
+              ("no file " & Operand & ": the library's module " & Directory
+               & " holds no such file");
          else
             Result.Directory := US.To_Unbounded_String
               (Landin.Paths.Joined_Path (Library, Directory));
@@ -266,7 +272,8 @@ package body Landin.Commands.Testing is
       Files     : out Natural;
       Found     : in out Landin.Diagnostics.Diagnostic_List;
       Sources   : in out Landin.Source.Sets.Source_Set;
-      Clean     : out Boolean);
+      Clean     : out Boolean;
+      Syntax    : in out Landin.Diagnostics.Diagnostic_List);
 
    procedure Discover
      (Host      : Landin.Platform.Filesystem'Class;
@@ -275,7 +282,8 @@ package body Landin.Commands.Testing is
       Files     : out Natural;
       Found     : in out Landin.Diagnostics.Diagnostic_List;
       Sources   : in out Landin.Source.Sets.Source_Set;
-      Clean     : out Boolean)
+      Clean     : out Boolean;
+      Syntax    : in out Landin.Diagnostics.Diagnostic_List)
    is
       Entries : Landin.Platform.Path_List;
       Listed  : Landin.Platform.List_Status;
@@ -373,6 +381,12 @@ package body Landin.Commands.Testing is
                      begin
                         if Landin.Diagnostics.Has_Errors (Faults) then
                            Clean := False;
+                           for Index in 1 .. Landin.Diagnostics.Count
+                                               (Faults)
+                           loop
+                              Syntax.Append
+                                (Landin.Diagnostics.Get (Faults, Index));
+                           end loop;
                         else
                            for Index in 1 .. Syn.Declaration_Count (Tree) loop
                               Consider (Syn.Nth_Declaration (Tree, Index));
@@ -687,17 +701,50 @@ package body Landin.Commands.Testing is
       end Number;
 
       procedure Take (Line : String);
-      procedure Take (Line : String) is
-         --  A record can follow what a test wrote without a line feed of
-         --  its own, so it is found where it starts on the line, and
-         --  what comes before it is the test's.
-         At_Prefix : constant Natural :=
-           Ada.Strings.Fixed.Index (Line, Report_Prefix);
+      --  Where the first record on Line begins, or 0: the prefix and one
+      --  of the words core/test writes after it.  A record can follow
+      --  what a test wrote without a line feed of its own, the prefix
+      --  among it, so a prefix whose word is none of those is the test's.
+      function Record_Start (Line : String) return Natural;
+      function Record_Start (Line : String) return Natural is
+         From : Positive := Line'First;
       begin
-         if At_Prefix > Line'First then
-            Take (Line (Line'First .. At_Prefix - 1));
-            Take (Line (At_Prefix .. Line'Last));
-         elsif Starts_With (Line, Report_Prefix) then
+         loop
+            declare
+               At_Prefix : constant Natural :=
+                 Ada.Strings.Fixed.Index
+                   (Line (From .. Line'Last), Report_Prefix);
+            begin
+               if At_Prefix = 0 then
+                  return 0;
+               end if;
+               declare
+                  Word : constant String := Field
+                    (After (Line (At_Prefix .. Line'Last), Report_Prefix),
+                     1);
+               begin
+                  if Word = "run" or else Word = "fail"
+                    or else Word = "done" or else Word = "end"
+                  then
+                     return At_Prefix;
+                  end if;
+               end;
+               From := At_Prefix + 1;
+               if From > Line'Last then
+                  return 0;
+               end if;
+            end;
+         end loop;
+      end Record_Start;
+
+      procedure Take (Line : String) is
+         At_Record : constant Natural :=
+           (if Line = "" then 0 else Record_Start (Line));
+      begin
+         if At_Record > Line'First then
+            Take (Line (Line'First .. At_Record - 1));
+            Take (Line (At_Record .. Line'Last));
+         elsif At_Record /= 0 then
             declare
                Said : constant String := After (Line, Report_Prefix);
                Word : constant String := Field (Said, 1);
@@ -939,13 +986,15 @@ package body Landin.Commands.Testing is
                Directory : constant String := US.To_String (Module.Directory);
                Shape_Errors : constant Natural :=
                  Landin.Diagnostics.Count (Found);
+               Syntax : Landin.Diagnostics.Diagnostic_List;
             begin
                if US.Length (Module.Problem) > 0 then
                   Refuse (US.To_String (Module.Problem), DC.Unknown_Option);
                   Misused := True;
                   goto Next_Operand;
                end if;
-               Discover (Host, Directory, Tests, Files, Found, Sources, Clean);
+               Discover (Host, Directory, Tests, Files, Found, Sources, Clean,
+                         Syntax);
                if Landin.Diagnostics.Count (Found) > Shape_Errors
                then
                   Any_Failed := True;
@@ -973,6 +1022,16 @@ package body Landin.Commands.Testing is
                end loop;
                if not Chosen.Is_Empty or else not Clean then
                   Any_Selected := True;
+               end if;
+               --  A test file that does not parse may hold tests no list
+               --  can name: the list is refused with what is wrong, where
+               --  a run reports it from the compilation.
+               if List_Only and then not Clean then
+                  for Index in 1 .. Landin.Diagnostics.Count (Syntax) loop
+                     Found.Append (Landin.Diagnostics.Get (Syntax, Index));
+                  end loop;
+                  Any_Failed := True;
+                  goto Next_Operand;
                end if;
                if List_Only then
                   for Item of Chosen loop
