@@ -52,6 +52,11 @@ something `tour.md` already said, it also gets a register entry, in the
 register section matching its subject — and that entry names the fixture
 that pins it, which `check.py` requires to exist.
 
+Give a decision file a `Section:` matching a subject heading in
+`docs/decisions.md`. Run `python3 check.py --generate` to refresh its
+index entry. The generator keeps the introductions and existing order
+and appends new titles to their subject tables in decision number order.
+
 A `**Pinned by**` or `**Evidence**` paragraph names live fixtures only, and
 `check.py` refuses one naming a fixture that is not in the tree, whatever
 tense the sentence is in. When a fixture a decision cites is retired, the
