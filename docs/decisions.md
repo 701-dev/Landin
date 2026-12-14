@@ -1177,6 +1177,15 @@ contract an optimization has to keep.
 | [D6372](decisions/D6372.md) | A project is the named directory's package and every package its `needs` reach, read once |
 | [D6373](decisions/D6373.md) | `refine build` builds a project's programs, or checks its library, from its manifests |
 | [D6374](decisions/D6374.md) | `refine test` in a project's directory reads its manifests |
+| [D6389](decisions/D6389.md) | A remote package is located by `HOST/OWNER/NAME` and named by `OWNER/NAME` |
+| [D6390](decisions/D6390.md) | Of the versions needed, the highest tag of one major is chosen, and anything else is a conflict |
+| [D6391](decisions/D6391.md) | `landin.lock` holds one line per remote package, in byte order, written only by `refine fetch` |
+| [D6392](decisions/D6392.md) | A tree's SHA-256 sums its files' sums by path, and a tree is portable or refused |
+| [D6393](decisions/D6393.md) | Fetched packages are kept in the user's cache, which each host names its own way |
+| [D6394](decisions/D6394.md) | `refine fetch` runs Git in a fixed environment and writes trees from its objects, never a checkout |
+| [D6395](decisions/D6395.md) | A build reads remote packages from the lock alone, from `vendor/` or the cache, verifying each tree |
+| [D6396](decisions/D6396.md) | An `instead` line in the project's own package stands a directory or a location in for a remote package |
+| [D6397](decisions/D6397.md) | A fetched package stays inside its tree, and `vendor/` holds the locked trees and nothing else |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

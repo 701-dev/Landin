@@ -15,7 +15,7 @@ package body Landin.Commands.Catalogue is
      (case Command is
          when Overview => "", when Check => "check",
          when Compile => "compile", when Run => "run",
-         when Test => "test", when Build => "build",
+         when Test => "test", when Build => "build", when Fetch => "fetch",
          when Format => "fmt",
          when Fix => "fix",
          when Explain => "explain",
@@ -33,6 +33,8 @@ package body Landin.Commands.Catalogue is
            "Compile a whole program to a temporary executable and run it",
          when Build =>
            "Build a project's programs as its landin.package says",
+         when Fetch =>
+           "Fetch, lock and vendor the remote packages a project needs",
          when Test =>
            "Compile a module with its *_test.ldn files and run its tests",
          when Format =>
@@ -87,7 +89,8 @@ package body Landin.Commands.Catalogue is
          when Allow => "--allow", when Deny => "--deny",
          when Fix_Code => "--code",
          when Filter => "--filter", when Runner => "--runner",
-         when List_Tests => "--list", when Profile => "--profile");
+         when List_Tests => "--list", when Profile => "--profile",
+         when Vendor => "--vendor", when Update => "--update");
 
    function Description (Flag : Option) return String is
      (case Flag is
@@ -160,7 +163,9 @@ package body Landin.Commands.Catalogue is
          when Runner =>
            "Run a firmware target's test image with COMMAND IMAGE",
          when List_Tests => "Name the tests that would run; run nothing",
-         when Profile => "Build with the landin.package's profile NAME");
+         when Profile => "Build with the landin.package's profile NAME",
+         when Vendor => "Keep the locked trees in the project's vendor/",
+         when Update => "Lock the newest release of each major version");
 
    --  D2186: a code `refine fix --code` may select: one the catalogue
    --  holds, live, whose diagnostics may carry a fix.
@@ -192,7 +197,7 @@ package body Landin.Commands.Catalogue is
    function Takes_Value (Flag : Option) return Boolean is
      (Flag not in Help_Flag | Verbose | Quiet | Panic_Map | Dry_Run
        | Format_Check | Format_Stdout | Explain_Full | Stdio | JSON
-       | Keep_Asm | List_Tests);
+       | Keep_Asm | List_Tests | Vendor | Update);
 
    function Shared (Flag : Option) return Boolean is
      (Flag in Help_Flag | Verbose | Quiet | Color | Diagnostics);
@@ -233,6 +238,8 @@ package body Landin.Commands.Catalogue is
                              | Stage_Report | Stack_Report)
             or else Flag in Warnings .. Deny
             or else Flag = Profile,
+          --  D6394: whether to vendor, check or update; nothing compiles.
+          when Fetch => Flag in Format_Check | Vendor | Update,
           when Format => Flag in Format_Check | Format_Stdout,
           --  D1847: check's, and fmt's --check, which writes nothing.
           when Fix => Flag in Target | Level | Root | Library
@@ -507,6 +514,7 @@ package body Landin.Commands.Catalogue is
             when Run => " [options] source.ldn ... [-- ARGUMENT ...]",
             when Test => " [options] [MODULE ...]",
             when Build => " [options] [DIR]",
+            when Fetch => " [options] [DIR]",
             when Format => " [options] source.ldn|DIR ...",
             when Explain => " [options] [CODE|[NNNN]|DNNN ...]",
             when Completion => " [options] bash|zsh|fish",
@@ -697,6 +705,24 @@ package body Landin.Commands.Catalogue is
               & LF & "package's, and a --root given here is searched first."
               & LF & "Example: refine build"
               & LF & "Example: refine build --profile=board app" & LF);
+         when Fetch =>
+            US.Append (Text, LF
+              & "DIR, or the working directory, holds the project's"
+              & LF & "landin.package. Each needs HOST/OWNER/NAME VERSION"
+              & LF & "line of its packages is fetched with Git from"
+              & LF & "https://HOST/OWNER/NAME into the user's cache, at"
+              & LF & "the highest version any package needs within one"
+              & LF & "major version, and landin.lock records each choice,"
+              & LF & "its commit and its tree's SHA-256. refine build and"
+              & LF & "refine test read the trees the lock names and never"
+              & LF & "fetch. --vendor keeps the trees in DIR/vendor/ too,"
+              & LF & "which builds then read offline; --update locks the"
+              & LF & "newest release of each major version; --check writes"
+              & LF & "nothing, reaches no network, and exits 1 when the"
+              & LF & "lock or a tree is not what a fetch would leave."
+              & LF & "Example: refine fetch"
+              & LF & "Example: refine fetch --vendor"
+              & LF & "Example: refine fetch --check" & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF

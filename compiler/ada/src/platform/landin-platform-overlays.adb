@@ -131,6 +131,10 @@ package body Landin.Platform.Overlays is
    overriding function Working_Directory (Host : Overlay) return String
      is (Host.Under.Working_Directory);
 
+   overriding function Environment_Value
+     (Host : Overlay; Name : String) return String
+     is (Host.Under.Environment_Value (Name));
+
    overriding function Executable_Path (Host : Overlay) return String
      is (Host.Under.Executable_Path);
 
@@ -567,5 +571,62 @@ package body Landin.Platform.Overlays is
          Next := Next + 1;
       end loop;
    end List_Directory;
+
+   --  What the host holds, whatever its kind, and what the overlay holds.
+   overriding procedure List_Every_Entry
+     (Host    : Overlay;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status)
+   is
+      Every : Path_List;
+      Every_Status : List_Status;
+      package Sorting is new Path_Vectors.Generic_Sorting;
+   begin
+      Host.List_Directory (Path, Entries, Status);
+      Host.Under.List_Every_Entry (Path, Every, Every_Status);
+      if Every_Status = List_Ok then
+         for Name of Every loop
+            if not Entries.Contains (Name) then
+               Entries.Append (Name);
+            end if;
+         end loop;
+         Sorting.Sort (Entries);
+         Status := List_Ok;
+      end if;
+   end List_Every_Entry;
+
+   overriding function Is_Regular_File
+     (Host : Overlay; Path : String) return Boolean
+     is (Host.Held.Contains (Path) or else Host.Under.Is_Regular_File (Path));
+
+   overriding function Real_Path
+     (Host : Overlay; Path : String) return String
+     is (if Host.Held.Contains (Path) then Path
+         else Host.Under.Real_Path (Path));
+
+   overriding procedure Inspect_Link
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String) is
+   begin
+      if Host.Held.Contains (Path) then
+         Status := Not_A_Link;
+         Target := Ada.Strings.Unbounded.Null_Unbounded_String;
+      else
+         Host.Under.Inspect_Link (Path, Status, Target);
+      end if;
+   end Inspect_Link;
+
+   overriding procedure Rename
+     (Host   : Overlay;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String) is
+   begin
+      Host.Under.Rename (From, To, Status, Reason);
+   end Rename;
 
 end Landin.Platform.Overlays;

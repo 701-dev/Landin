@@ -281,6 +281,16 @@ package body Landin.Testing.Fakes is
       Add (Host, Path, "", An_Unreadable_File);
    end Add_Unreadable;
 
+   procedure Add_Special (Host : in out Fake_Filesystem; Path : String) is
+   begin
+      Add (Host, Path, "", A_Special);
+   end Add_Special;
+
+   procedure Refuse_Rename (Host : in out Fake_Filesystem; From : String) is
+   begin
+      Host.Refused_Renames.Append (From);
+   end Refuse_Rename;
+
    function Written (Host : Fake_Filesystem; Path : String) return String is
    begin
       for Item of Host.Writes.Data.Items loop
@@ -362,6 +372,30 @@ package body Landin.Testing.Fakes is
    begin
       Host.Executable := Unbounded.To_Unbounded_String (Directory);
    end Set_Executable_Directory;
+
+   procedure Set_Variable
+     (Host : in out Fake_Filesystem; Name, Value : String) is
+   begin
+      Host.Variables.Append (Name & "=" & Value);
+   end Set_Variable;
+
+   overriding function Environment_Value
+     (Host : Fake_Filesystem; Name : String) return String is
+   begin
+      for Index in reverse 1 .. Natural (Host.Variables.Length) loop
+         declare
+            Item : constant String := Host.Variables (Index);
+         begin
+            if Item'Length > Name'Length
+              and then Item (Item'First .. Item'First + Name'Length)
+                = Name & "="
+            then
+               return Item (Item'First + Name'Length + 1 .. Item'Last);
+            end if;
+         end;
+      end loop;
+      return "";
+   end Environment_Value;
 
    procedure Add_Firmware_Library (Host : in out Fake_Filesystem) is
       --  Deliberate real-host read of the checkout's library, from the
@@ -729,7 +763,7 @@ package body Landin.Testing.Fakes is
             Content := Host.Writes.Data.Files.Element (Index).Content;
             Status := Landin.Platform.Read_Ok;
          when A_Link | A_Directory | An_Unlistable_Directory |
-              An_Unreadable_File =>
+              An_Unreadable_File | A_Special =>
             Status := Landin.Platform.Not_Readable;
       end case;
    end Read_File;
@@ -1711,11 +1745,18 @@ package body Landin.Testing.Fakes is
    --  is a fake that hides bugs.
    ---------------------------------------------------------------------
 
-   overriding procedure List_Directory
+   procedure List_Names
      (Host    : Fake_Filesystem;
       Path    : String;
       Entries : out Landin.Platform.Path_List;
-      Status  : out Landin.Platform.List_Status)
+      Status  : out Landin.Platform.List_Status;
+      Every   : Boolean);
+   procedure List_Names
+     (Host    : Fake_Filesystem;
+      Path    : String;
+      Entries : out Landin.Platform.Path_List;
+      Status  : out Landin.Platform.List_Status;
+      Every   : Boolean)
    is
       package Sorting is new Landin.Platform.Path_Vectors.Generic_Sorting
         ("<" => "<");
@@ -1791,7 +1832,8 @@ package body Landin.Testing.Fakes is
                      end if;
                   end loop;
 
-                  if not Slash then
+                  if not Slash and then (Every or else Item.Kind /= A_Special)
+                  then
                      Entries.Append (Tail);
                   end if;
                end;
@@ -1801,7 +1843,131 @@ package body Landin.Testing.Fakes is
 
       Sorting.Sort (Entries);
       Status := Landin.Platform.List_Ok;
+   end List_Names;
+
+   overriding procedure List_Directory
+     (Host    : Fake_Filesystem;
+      Path    : String;
+      Entries : out Landin.Platform.Path_List;
+      Status  : out Landin.Platform.List_Status) is
+   begin
+      List_Names (Host, Path, Entries, Status, Every => False);
    end List_Directory;
+
+   overriding procedure List_Every_Entry
+     (Host    : Fake_Filesystem;
+      Path    : String;
+      Entries : out Landin.Platform.Path_List;
+      Status  : out Landin.Platform.List_Status) is
+   begin
+      List_Names (Host, Path, Entries, Status, Every => True);
+   end List_Every_Entry;
+
+   overriding function Is_Regular_File
+     (Host : Fake_Filesystem; Path : String) return Boolean
+     is (not Host.Links.Contains (Path)
+         and then Find (Host, Path) /= 0
+         and then Host.Writes.Data.Files (Find (Host, Path)).Kind
+           in A_File | An_Unreadable_File);
+
+   --  Links followed through every component; the fake's paths carry no
+   --  dots to resolve.
+   overriding function Real_Path
+     (Host : Fake_Filesystem; Path : String) return String
+     is (Resolved (Host, Path));
+
+   overriding procedure Inspect_Link
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+      Index : constant Natural := Find (Host, Path);
+   begin
+      Target := Ada.Strings.Unbounded.Null_Unbounded_String;
+      if Host.Uninspectable_Links.Contains (Path) then
+         Status := Landin.Platform.Uninspectable;
+      elsif Index /= 0
+        and then Host.Writes.Data.Files (Index).Kind = A_Link
+      then
+         Status := Landin.Platform.A_Link;
+         Target := Ada.Strings.Unbounded.To_Unbounded_String
+           (Unbounded.To_String (Host.Writes.Data.Files (Index).Content));
+      else
+         Status := Landin.Platform.Not_A_Link;
+      end if;
+   end Inspect_Link;
+
+   procedure Refuse_Link_Inspection
+     (Host : in out Fake_Filesystem; Path : String) is
+   begin
+      Host.Uninspectable_Links.Append (Path);
+   end Refuse_Link_Inspection;
+
+   --  As a host's rename: To, a file or an empty directory, is replaced;
+   --  a directory From moves with everything under it.
+   overriding procedure Rename
+     (Host   : Fake_Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Landin.Platform.Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+      Existing : constant Natural := Find (Host, From);
+      Destination : constant Natural := Find (Host, To);
+      Index : Positive := 1;
+   begin
+      Reason := Unbounded.Null_Unbounded_String;
+      if Host.Refused_Renames.Contains (From) then
+         Status := Landin.Platform.Not_Movable;
+         Reason := Unbounded.To_Unbounded_String ("Permission denied");
+         return;
+      elsif Existing = 0 then
+         Status := Landin.Platform.Move_Source_Absent;
+         Reason := Unbounded.To_Unbounded_String
+           ("No such file or directory");
+         return;
+      elsif Destination /= 0 then
+         if Host.Writes.Data.Files (Destination).Kind = A_Directory then
+            for Item of Host.Writes.Data.Files loop
+               declare
+                  Name : constant String := Unbounded.To_String (Item.Path);
+               begin
+                  if Name'Length > To'Length
+                    and then Name (Name'First .. Name'First + To'Length)
+                      = To & "/"
+                  then
+                     Status := Landin.Platform.Not_Movable;
+                     Reason := Unbounded.To_Unbounded_String
+                       ("Directory not empty");
+                     return;
+                  end if;
+               end;
+            end loop;
+         end if;
+         Host.Writes.Data.Files.Delete (Destination);
+      end if;
+      while Index <= Natural (Host.Writes.Data.Files.Length) loop
+         declare
+            Item : File_Entry := Host.Writes.Data.Files (Index);
+            Name : constant String := Unbounded.To_String (Item.Path);
+         begin
+            if Name = From then
+               Item.Path := Unbounded.To_Unbounded_String (To);
+               Host.Writes.Data.Files.Replace_Element (Index, Item);
+            elsif Name'Length > From'Length
+              and then Name (Name'First .. Name'First + From'Length)
+                = From & "/"
+            then
+               Item.Path := Unbounded.To_Unbounded_String
+                 (To & Name (Name'First + From'Length .. Name'Last));
+               Host.Writes.Data.Files.Replace_Element (Index, Item);
+            end if;
+         end;
+         Index := Index + 1;
+      end loop;
+      Status := Landin.Platform.Moved;
+   end Rename;
 
    ---------------------------------------------------------------------
    --  Tool runner

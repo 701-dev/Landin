@@ -52,6 +52,12 @@ package Landin.Platform is
    function Executable_Directory (Host : Filesystem) return String
      is abstract;
 
+   --  The value of the caller's environment variable Name, or "" when it
+   --  has none.  `refine fetch` and `refine build` find the user's cache
+   --  so (D6393); a fake says what it likes, and by default nothing.
+   function Environment_Value (Host : Filesystem; Name : String)
+     return String is abstract;
+
    --  The running compiler's executable itself, with every link resolved,
    --  or "" when the host cannot say: the path a command `refine`
    --  dispatches is told to call back (D1486).  Executable_Directory is
@@ -294,6 +300,48 @@ package Landin.Platform is
       Path    : String;
       Entries : out Path_List;
       Status  : out List_Status) is abstract;
+
+   --  D6392: every entry of Path, whatever its kind, sorted as
+   --  List_Directory sorts: a link that leads nowhere or loops, a FIFO or
+   --  a socket is listed too, for a caller that must refuse what is not
+   --  a regular file or a directory.
+   procedure List_Every_Entry
+     (Host    : Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status) is abstract;
+
+   --  Whether Path itself, not what a link names, is a regular file.
+   function Is_Regular_File (Host : Filesystem; Path : String)
+     return Boolean is abstract;
+
+   --  D6397: Path, which exists, with every link and dot resolved, or ""
+   --  when the host cannot say.
+   function Real_Path (Host : Filesystem; Path : String) return String
+     is abstract;
+
+   --  D6397: whether Path itself is a link, and what it names as the link
+   --  writes it.  Not_A_Link only when the host shows it is something
+   --  else or nothing; Uninspectable when it cannot say, as for a name
+   --  too long or a directory it may not search, so a caller fails closed.
+   type Link_Status is (Not_A_Link, A_Link, Uninspectable);
+   procedure Inspect_Link
+     (Host   : Filesystem;
+      Path   : String;
+      Status : out Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String) is abstract;
+
+   --  D6391: give From the name To in one step, replacing a file To, or a
+   --  directory To that is empty; a directory From moves whole.  Nothing
+   --  is written through To: another hard link to the file To named keeps
+   --  its bytes, and a link To is replaced, not followed.  Moved, or
+   --  Not_Movable with Reason saying why.
+   procedure Rename
+     (Host   : Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String) is abstract;
 
    ---------------------------------------------------------------------
    --  External tools

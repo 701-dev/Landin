@@ -9,16 +9,17 @@ import runpy
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from temporary_git import environment   # noqa: E402
 
 REFINE = os.environ.get('LANDIN_REFINE')
 PROJECT = Path(__file__).resolve().parents[2] / 'compiler/tests/projects/three'
+FETCHED = PROJECT.parent / 'fetched'
 
 
 def copy_project(root):
@@ -712,6 +713,581 @@ class NativeCLI(unittest.TestCase):
         self.assertIn(os.path.join('..', 'deep', 'landin.package')
                       .replace(os.sep, '/') + ':3:7', refused.stderr)
 
+    def git(self, cwd, *args):
+        subprocess.run(['git', *args], cwd=cwd, env=environment(),
+                       check=True, capture_output=True, timeout=60)
+
+    def remote_package(self, name, files, tags):
+        """A repository of demo/NAME, served at example.com/demo/NAME
+        through Git's url.insteadOf: each tag of TAGS after writing its
+        files, FILES a function of the tag."""
+        source = self.root / 'src' / name
+        source.mkdir(parents=True)
+        self.git(source, 'init', '-q', '-b', 'main')
+        for tag in tags:
+            for path, text in files(tag).items():
+                (source / path).parent.mkdir(parents=True, exist_ok=True)
+                (source / path).write_text(text)
+            self.git(source, 'add', '-A')
+            self.git(source, 'commit', '-q', '-m', tag)
+            self.git(source, 'tag', tag)
+        bare = self.root / 'repos/demo' / name
+        if bare.exists():
+            shutil.rmtree(bare)
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        self.git(self.root, 'clone', '-q', '--bare', str(source), str(bare))
+
+    WORDS = 'public seven: () -> (result: i32) =\n    result = %d\nend seven\n'
+
+    def fetch_world(self, hooks=''):
+        """Repositories of demo/words and demo/greet served at example.com
+        through Git's url.insteadOf, a cache, and the application `app`
+        that needs both: (env, app, manifest)."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        words = self.WORDS
+        self.remote_package('words', lambda tag: {
+            'landin.package': 'package demo/words\nkind library\n',
+            'text/text.ldn': words % {'v1.0.0': 7, 'v1.1.0': 8, 'v1.2.0': 9,
+                                      'v2.0.0': 20}[tag]},
+            ['v1.0.0', 'v1.1.0', 'v1.2.0', 'v2.0.0'])
+        self.remote_package('greet', lambda tag: {
+            'landin.package': 'package demo/greet\nkind library\n'
+                              'needs example.com/demo/words v1.1.0\n',
+            'hi/hi.ldn': 'import demo/words/text\n'
+                         'public twice: () -> (result: i32) =\n'
+                         '    result = text.seven() * 2\nend twice\n'},
+            ['v1.0.0'])
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri() + hooks)
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        app = self.root / 'app'
+        (app / 'cmd').mkdir(parents=True)
+        manifest = ('package demo/app\nkind program\nprogram hello cmd\n'
+                    'needs example.com/demo/words v1.0.0\n'
+                    'needs example.com/demo/greet v1.0.0\n')
+        (app / 'landin.package').write_text(manifest)
+        (app / 'cmd/main.ldn').write_text(
+            'import demo/words/text\nimport demo/greet/hi\n'
+            'public main: () -> (code: i32) =\n'
+            '    code = text.seven() + hi.twice()\nend main\n')
+        return env, app, manifest
+
+    def test_fetch_locks_and_vendors(self):
+        """D6389-D6397: refine fetch fetches remote needs with Git into the
+        cache, locks them, vendors them, and refine build reads them from
+        there alone, offline, verifying every tree."""
+        env, app, manifest = self.fetch_world()
+        words = self.WORDS
+        program = app / '.landin/build/default/hello'
+
+        def built():
+            self.run_in('app', 'build', env=env)
+            return subprocess.run([str(program)], timeout=60).returncode
+
+        # greet needs words v1.1.0, the highest any package needs.
+        fetched = self.run_in('app', 'fetch', env=env)
+        self.assertEqual(fetched.stdout,
+                         'locked example.com/demo/greet v1.0.0\n'
+                         'locked example.com/demo/words v1.1.0\n')
+        lock = (app / 'landin.lock').read_text()
+        self.assertRegex(lock, r'\nlock 1\nfetched example.com/demo/greet v1.0.0'
+                               r' [0-9a-f]{40} sha256:[0-9a-f]{64}\nfetched'
+                               r' example.com/demo/words v1.1.0 ')
+        self.assertEqual(built(), 8 + 16)
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', env=env)
+
+        # A tree changed in the cache is refused, and fetched again.
+        commit = re.search(r'demo/words v1.1.0 ([0-9a-f]{40})', lock).group(1)
+        tree = self.root / 'cache/trees/example.com/demo/words' / commit
+        (tree / 'text/text.ldn').write_text(words % 1)
+        refused = self.run_in('app', 'build', status=1, env=env)
+        self.assertIn('error[L0707]', refused.stderr)
+        self.assertIn('is not the one landin.lock holds', refused.stderr)
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual(built(), 24)
+
+        # vendor/ serves the build with no cache and no repository.
+        vendored = self.run_in('app', 'fetch', '--vendor', env=env)
+        self.assertTrue(vendored.stdout.endswith('vendored 2 packages into'
+                                                 ' vendor\n'), vendored.stdout)
+        self.assertTrue((app / 'vendor/example.com/demo/words/text/text.ldn')
+                        .is_file())
+        shutil.rmtree(self.root / 'cache')
+        (self.root / 'repos').rename(self.root / 'away')
+        self.assertEqual(built(), 24)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        self.run_in('app', 'fetch', env=env)
+        link = app / 'vendor/example.com/demo/words/text/evil.ldn'
+        link.symlink_to(self.root / 'app/cmd/main.ldn')
+        refused = self.run_in('app', 'build', status=1, env=env)
+        self.assertIn('text/evil.ldn is a link', refused.stderr)
+        link.unlink()
+        refused = self.run_in('app', 'fetch', '--update', status=1, env=env)
+        self.assertIn('error[L0708]', refused.stderr)
+        (self.root / 'away').rename(self.root / 'repos')
+
+        # --update takes the newest release of each major.
+        shutil.rmtree(app / 'vendor')
+        updated = self.run_in('app', 'fetch', '--update', env=env)
+        self.assertIn('locked example.com/demo/words v1.2.0\n', updated.stdout)
+        self.assertEqual(built(), 9 + 18)
+
+        # Two majors of one package are refused; instead settles it.
+        (app / 'landin.package').write_text(
+            manifest.replace('words v1.0.0', 'words v2.0.0'))
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn('error[L0703]', refused.stderr)
+        self.assertIn('is needed at v1.1.0 here and at v2.0.0', refused.stderr)
+        (app / 'landin.package').write_text(
+            manifest + 'instead example.com/demo/words ../src/words\n')
+        self.run_in('app', 'fetch', env=env)
+        self.assertNotIn('demo/words', (app / 'landin.lock').read_text())
+        self.assertEqual(built(), 20 + 40)
+
+    def test_fetch_writes_nothing_through_a_link_or_another_name(self):
+        """D6391, D6397: landin.lock and vendor/ are staged in .landin/ and
+        renamed into place, so a link planted in vendor/, or a lock that
+        is another name of the manifest, changes neither."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        lock = (app / 'landin.lock').read_text()
+        # A link in vendor/ to the project's manifest, in a directory the
+        # fetch may not write in.
+        words = app / 'vendor/example.com/demo/words'
+        (words / 'landin.package').unlink()
+        (words / 'landin.package').symlink_to(app / 'landin.package')
+        words.chmod(0o555)
+        self.addCleanup(lambda: [path.chmod(0o755) for path in
+                                 (app / '.landin').rglob('*') if path.is_dir()])
+        try:
+            self.run_in('app', 'fetch', env=env)
+        finally:
+            for path in app.rglob('*'):
+                if path.is_dir() and not path.is_symlink():
+                    path.chmod(0o755)
+        self.assertEqual((app / 'landin.package').read_text(), manifest)
+        self.assertFalse((app / 'vendor/example.com/demo/words/landin.package')
+                         .is_symlink())
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        # A lock that is a hard link to the manifest is replaced, and the
+        # manifest keeps its bytes.
+        (app / 'landin.lock').unlink()
+        os.link(app / 'landin.package', app / 'landin.lock')
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual((app / 'landin.package').read_text(), manifest)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+
+    def test_fetch_keeps_a_vendor_it_did_not_write(self):
+        """D6397: a vendor/ without refine fetch's marker is the project's
+        own; a package of the project's own in vendor/ is refused."""
+        env, app, manifest = self.fetch_world()
+        lib = app / 'vendor/lib'
+        lib.mkdir(parents=True)
+        (lib / 'landin.package').write_text('package demo/lib\nkind library\n')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./vendor/lib\n')
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn("is in the project's vendor/", refused.stderr)
+        self.run_in('app', 'fetch', '--check', '--vendor', status=2, env=env)
+        refused = self.run_in('app', 'fetch', '--vendor', status=2, env=env)
+        self.assertIn('holds no locked', refused.stderr)
+        self.assertTrue((lib / 'landin.package').is_file())
+
+    def test_fetch_keeps_what_a_link_or_a_foreign_marker_leads_to(self):
+        """D6397: no link leads a package of the project's own into vendor/
+        or .landin/, and only a marker refine wrote lets a fetch replace
+        vendor/."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        for alias, target in (('alias', 'vendor/lib'),
+                              ('staged', '.landin/vendor.new/lib')):
+            lib = app / target
+            lib.mkdir(parents=True)
+            (lib / 'landin.package').write_text(
+                'package demo/lib\nkind library\n')
+            (app / alias).symlink_to(target)
+            (app / 'landin.package').write_text(
+                'package demo/app\nkind library\nneeds ./%s\n' % alias)
+            refused = self.run_in('app', 'fetch', status=1, env=env)
+            self.assertIn("is in the project's vendor/ or .landin/",
+                          refused.stderr)
+            self.assertTrue((lib / 'landin.package').is_file())
+        # Nor a manifest that is a link into vendor/, nor a path that
+        # passes through a link in vendor/ on its way out again.
+        (app / 'local').mkdir()
+        (app / 'vendor/lib.package').write_text(
+            'package demo/lib\nkind library\n')
+        (app / 'local/landin.package').symlink_to('../vendor/lib.package')
+        (app / 'other').mkdir()
+        (app / 'other/landin.package').write_text(
+            'package demo/other\nkind library\n')
+        (app / 'vendor/relay').symlink_to('../other')
+        (app / 'relayed').symlink_to('vendor/relay')
+        for alias in ('local', 'relayed'):
+            (app / 'landin.package').write_text(
+                'package demo/app\nkind library\nneeds ./%s\n' % alias)
+            refused = self.run_in('app', 'fetch', status=1, env=env)
+            self.assertIn("is in the project's vendor/ or .landin/",
+                          refused.stderr)
+        # Nor a directory in vendor/ that a `..` leaves again.
+        (app / 'vendor/sub').mkdir()
+        (app / 'upward').symlink_to('vendor/sub/../../other')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./upward\n')
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn("is in the project's vendor/ or .landin/",
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/sub').is_dir())
+        self.assertTrue((app / 'vendor/lib.package').is_file())
+        self.assertTrue((app / 'vendor/relay').is_symlink())
+        # Nor the project's own landin.package, linked there directly or
+        # through a link there.
+        (app / 'landin.package').unlink()
+        (app / 'vendor/root.package').write_text(
+            'package demo/app\nkind library\n')
+        (app / 'real.package').write_text('package demo/app\nkind library\n')
+        (app / 'vendor/back').symlink_to('../real.package')
+        for target in ('vendor/root.package', 'vendor/back'):
+            (app / 'landin.package').symlink_to(target)
+            refused = self.run_in('app', 'fetch', status=2, env=env)
+            self.assertIn("leads through, the project's vendor/ or .landin/",
+                          refused.stderr)
+            (app / 'landin.package').unlink()
+        self.assertTrue((app / 'vendor/root.package').is_file())
+        self.assertTrue((app / 'vendor/back').is_symlink())
+        (app / 'landin.package').write_text(manifest)
+        marker = app / 'vendor/locked'
+        marker.write_text('mine\n')
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('does not open with the line refine fetch --vendor'
+                      ' writes', refused.stderr)
+        self.assertTrue((app / 'vendor/lib/landin.package').is_file())
+        # A long chain of links outside them is followed, not refused: as
+        # many as the host follows, 40 on Linux and 32 on Darwin.
+        count = 40 if sys.platform.startswith('linux') else 30
+        for index in range(count):
+            (app / ('hop%d' % index)).symlink_to(
+                'hop%d' % (index + 1) if index + 1 < count else 'other')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./hop0\n')
+        marker.unlink()
+        self.run_in('app', 'fetch', env=env)
+
+    def test_fetch_refuses_what_it_cannot_inspect(self):
+        """D6397: a path whose links expand past the longest name a host
+        takes cannot be followed to its end, so it counts as leading into
+        vendor/: the project's manifest and a relay there survive."""
+        if not sys.platform.startswith('linux'):
+            self.skipTest("Linux's PATH_MAX of 4096 shapes this case")
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        (app / 'vendor/root.package').write_text(
+            'package demo/app\nkind library\n')
+        (app / 'other').mkdir()
+        (app / 'other/landin.package').write_text(
+            'package demo/other\nkind library\n')
+        (app / 'vendor/relay').symlink_to('../other')
+        # H is ten names of 210 bytes; H/H, past PATH_MAX, is made by
+        # directory descriptors; H/mid names H/last, which names the end.
+        names = ['x' * 210] * 10
+        long = '/'.join(names)
+
+        def descend(top, twice):
+            fd = os.open(top, os.O_RDONLY)
+            for name in names * (2 if twice else 1):
+                try:
+                    os.mkdir(name, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                inner = os.open(name, os.O_RDONLY, dir_fd=fd)
+                os.close(fd)
+                fd = inner
+            return fd
+
+        def chain(start, end):
+            fd = descend(app, True)
+            try:
+                os.unlink('last', dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(end, 'last', dir_fd=fd)
+            os.close(fd)
+            fd = descend(app, False)
+            try:
+                os.unlink('mid', dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(long + '/last', 'mid', dir_fd=fd)
+            os.close(fd)
+            if os.path.lexists(app / start):
+                os.unlink(app / start)
+            os.symlink(long + '/mid', app / start)
+
+        (app / 'landin.package').unlink()
+        chain('landin.package', str(app / 'vendor/root.package'))
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('or through a name refine cannot inspect',
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/root.package').is_file())
+        os.unlink(app / 'landin.package')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./alias\n')
+        chain('alias', str(app / 'vendor/relay'))
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn('or through a name refine cannot inspect',
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/relay').is_symlink())
+
+    def test_fetch_puts_back_what_it_could_not_finish(self):
+        """D6391, D6397: vendor/ is renamed before landin.lock, so a vendor/
+        that cannot be moved, or a leftover that cannot be cleared, leaves
+        both as they were and the project still checks."""
+        if hasattr(os, 'geteuid') and os.geteuid() == 0:
+            self.skipTest('root moves a directory it may not write')
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        lock = (app / 'landin.lock').read_text()
+        vendor = app / 'vendor'
+        vendor.chmod(0o555)
+        try:
+            refused = self.run_in('app', 'fetch', '--update', status=2,
+                                  env=env)
+        finally:
+            vendor.chmod(0o755)
+        self.assertIn('cannot move', refused.stderr)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        leftover = app / '.landin/vendor.old'
+        (leftover / 'held').mkdir(parents=True)
+        (leftover / 'held/file').write_text('')
+        (leftover / 'held').chmod(0o555)
+        try:
+            refused = self.run_in('app', 'fetch', '--update', status=2,
+                                  env=env)
+        finally:
+            (leftover / 'held').chmod(0o755)
+        self.assertIn('cannot remove', refused.stderr)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        updated = self.run_in('app', 'fetch', '--update', env=env)
+        self.assertIn('locked example.com/demo/words v1.2.0\n', updated.stdout)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+
+    def test_fetch_waits_for_another_fetch(self):
+        """D6397: a fetch holds the project's .landin/ from before it reads
+        the lock and vendor/ until it has renamed what it wrote, so a
+        --vendor and an --update queued behind one hold leave a lock and a
+        vendor/ that agree."""
+        import fcntl
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', env=env)
+        held = os.open(app / '.landin', os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            queued = [subprocess.Popen([self.refine, 'fetch', *extra],
+                                       cwd=app, env=env, text=True,
+                                       stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE)
+                      for extra in (['--vendor'], ['--update'])]
+            for each in queued:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    each.wait(timeout=1)
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+            os.close(held)
+        for each in queued:
+            out, err = each.communicate(timeout=120)
+            self.assertEqual(each.returncode, 0, out + err)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        self.assertIn('fetched example.com/demo/words v1.2.0 ',
+                      (app / 'landin.lock').read_text())
+
+    def test_fetch_verifies_every_entry(self):
+        """D6392: a link that leads nowhere, a FIFO and a directory that
+        cannot be listed in a vendored tree are refused."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        text = app / 'vendor/example.com/demo/words/text'
+        (text / 'gone.ldn').symlink_to(self.root / 'nowhere.ldn')
+        for command in (('build',), ('fetch', '--check')):
+            refused = self.run_in('app', *command, status=1, env=env)
+            self.assertIn('text/gone.ldn is a link', refused.stderr)
+        (text / 'gone.ldn').unlink()
+        os.mkfifo(text / 'pipe')
+        for command in (('build',), ('fetch', '--check')):
+            refused = self.run_in('app', *command, status=1, env=env)
+            self.assertIn('text/pipe is neither a file nor a directory',
+                          refused.stderr)
+        (text / 'pipe').unlink()
+        text.chmod(0o111)
+        try:
+            refused = self.run_in('app', 'fetch', '--check', status=1, env=env)
+            self.assertIn('text cannot be listed', refused.stderr)
+        finally:
+            text.chmod(0o755)
+        self.run_in('app', 'fetch', '--check', env=env)
+
+    def test_fetch_forgets_what_an_unchosen_version_needed(self):
+        """D6390: the needs of a version a later round raised are not held
+        against the project: A v1.0.0 needs X v1, but B raises A to
+        v1.1.0, which needs X v2; nor do they raise a version of the
+        same major."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        empty = 'kind library\n'
+        self.remote_package('x', lambda tag: {
+            'landin.package': 'package demo/x\n' + empty, 'note': tag},
+            ['v1.0.0', 'v2.0.0'])
+        self.remote_package('a', lambda tag: {
+            'landin.package': 'package demo/a\n' + empty
+            + 'needs example.com/demo/x %s\n'
+            % {'v1.0.0': 'v1.0.0', 'v1.1.0': 'v2.0.0'}[tag]},
+            ['v1.0.0', 'v1.1.0'])
+        self.remote_package('b', lambda tag: {
+            'landin.package': 'package demo/b\n' + empty
+            + 'needs example.com/demo/a v1.1.0\n'}, ['v1.0.0'])
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri())
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        (self.root / 'app').mkdir()
+        (self.root / 'app/landin.package').write_text(
+            'package demo/app\nkind library\n'
+            'needs example.com/demo/a v1.0.0\n'
+            'needs example.com/demo/b v1.0.0\n')
+        fetched = self.run_in('app', 'fetch', env=env)
+        self.assertEqual(fetched.stdout,
+                         'locked example.com/demo/a v1.1.0\n'
+                         'locked example.com/demo/b v1.0.0\n'
+                         'locked example.com/demo/x v2.0.0\n')
+        # Of one major too: C v1.0.0 needs Y v1.2.0, but D raises C to
+        # v1.1.0, which needs Y v1.0.0 alone, as a start at C v1.1.0 does.
+        self.remote_package('y', lambda tag: {
+            'landin.package': 'package demo/y\n' + empty, 'note': tag},
+            ['v1.0.0', 'v1.2.0'])
+        self.remote_package('c', lambda tag: {
+            'landin.package': 'package demo/c\n' + empty
+            + 'needs example.com/demo/y %s\n'
+            % {'v1.0.0': 'v1.2.0', 'v1.1.0': 'v1.0.0'}[tag]},
+            ['v1.0.0', 'v1.1.0'])
+        self.remote_package('d', lambda tag: {
+            'landin.package': 'package demo/d\n' + empty
+            + 'needs example.com/demo/c v1.1.0\n'}, ['v1.0.0'])
+        for start in ('v1.0.0', 'v1.1.0'):
+            (self.root / 'app/landin.lock').unlink()
+            (self.root / 'app/landin.package').write_text(
+                'package demo/app\nkind library\n'
+                'needs example.com/demo/c %s\n'
+                'needs example.com/demo/d v1.0.0\n' % start)
+            fetched = self.run_in('app', 'fetch', env=env)
+            self.assertEqual(fetched.stdout,
+                             'locked example.com/demo/c v1.1.0\n'
+                             'locked example.com/demo/d v1.0.0\n'
+                             'locked example.com/demo/y v1.0.0\n')
+        # Needs that cannot settle are refused: P v1.0.0 needs Q, Q raises
+        # P to v1.1.0, which needs no Q, which lowers P again.
+        self.remote_package('p', lambda tag: {
+            'landin.package': 'package demo/p\n' + empty
+            + {'v1.0.0': 'needs example.com/demo/q v1.0.0\n',
+               'v1.1.0': ''}[tag]}, ['v1.0.0', 'v1.1.0'])
+        self.remote_package('q', lambda tag: {
+            'landin.package': 'package demo/q\n' + empty
+            + 'needs example.com/demo/p v1.1.0\n'}, ['v1.0.0'])
+        (self.root / 'app/landin.lock').unlink()
+        (self.root / 'app/landin.package').write_text(
+            'package demo/app\nkind library\n'
+            'needs example.com/demo/p v1.0.0\n')
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('did not settle in 32 rounds', refused.stderr)
+
+    def test_fetch_runs_no_hook(self):
+        """D6394: a hook the user's configuration names, or a template
+        would install, never runs in the cache's repositories."""
+        ran = self.root / 'hook-ran'
+        hooks = self.root / 'hooks'
+        hooks.mkdir()
+        for name in ('reference-transaction', 'post-checkout', 'pre-auto-gc'):
+            (hooks / name).write_text('#!/bin/sh\ntouch "%s"\n' % ran)
+            (hooks / name).chmod(0o755)
+        env, app, manifest = self.fetch_world(
+            hooks='[core]\n\thooksPath = %s\n[init]\n\ttemplateDir = %s\n'
+            % (hooks, self.root / 'templates'))
+        (self.root / 'templates/hooks').mkdir(parents=True)
+        shutil.copy(hooks / 'reference-transaction',
+                    self.root / 'templates/hooks/reference-transaction')
+        self.run_in('app', 'fetch', env=env)
+        self.run_in('app', 'fetch', '--update', env=env)
+        self.assertFalse(ran.exists())
+
+    def test_fetch_takes_a_sha256_repository(self):
+        """D6394: a repository of SHA-256 objects is fetched by its tag and
+        by its 64-digit commit."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        probe = self.root / 'probe'
+        if subprocess.run(['git', 'init', '-q', '--object-format=sha256',
+                           str(probe)], capture_output=True).returncode:
+            self.skipTest('this git makes no SHA-256 repository')
+        source = self.root / 'src/words'
+        source.mkdir(parents=True)
+        self.git(source, 'init', '-q', '-b', 'main', '--object-format=sha256')
+        (source / 'landin.package').write_text(
+            'package demo/words\nkind library\n')
+        self.git(source, 'add', '-A')
+        self.git(source, 'commit', '-q', '-m', 'v1.0.0')
+        self.git(source, 'tag', 'v1.0.0')
+        commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=source,
+                                capture_output=True, text=True,
+                                check=True).stdout.strip()
+        self.assertEqual(len(commit), 64)
+        (self.root / 'repos/demo').mkdir(parents=True)
+        self.git(self.root, 'clone', '-q', '--bare', str(source),
+                 str(self.root / 'repos/demo/words'))
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri())
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        (self.root / 'app').mkdir()
+        for version in ('v1.0.0', commit):
+            (self.root / 'app/landin.package').write_text(
+                'package demo/app\nkind library\n'
+                'needs example.com/demo/words %s\n' % version)
+            fetched = self.run_in('app', 'fetch', env=env)
+            self.assertEqual(fetched.stdout,
+                             'locked example.com/demo/words %s\n' % version)
+            self.assertIn(' %s sha256:' % commit,
+                          (self.root / 'app/landin.lock').read_text())
+
+    def test_build_reads_a_vendored_project(self):
+        """D6395: the checked-in project's remote package is read from its
+        vendor/ alone, with no cache and no repository, and verified; a changed
+        file there is refused with L0707."""
+        shutil.copytree(FETCHED, self.root / 'fetched')
+        env = dict(os.environ, LANDIN_CACHE=str(self.root / 'no-cache'))
+        built = self.run_in('fetched', 'build', env=env)
+        self.assertEqual(built.stdout,
+                         'built hello: .landin/build/default/hello\n')
+        program = self.root / 'fetched/.landin/build/default/hello'
+        self.assertEqual(subprocess.run([str(program)], timeout=60).returncode,
+                         21)
+        self.run_in('fetched', 'fetch', '--check', env=env)
+        self.assertFalse((self.root / 'no-cache').exists())
+        text = self.root / 'fetched/vendor/example.com/demo/words/text/text.ldn'
+        text.write_text(text.read_text().replace('7', '8'))
+        refused = self.run_in('fetched', 'build', status=1, env=env)
+        self.assertIn('error[L0707]', refused.stderr)
+        self.assertIn('refine fetch --vendor fetches it again', refused.stderr)
+
     def test_build_a_firmware_profile(self):
         """D6373: a profile's target and firmware settings build an image."""
         if not (shutil.which('arm-eabi-gcc') or shutil.which('arm-none-eabi-gcc')):
@@ -962,6 +1538,25 @@ class NativeWindowsLink(unittest.TestCase):
                     self.assertEqual((output / 'hello.exe').read_bytes()[:2],
                                      b'MZ')
                     self.assertFalse((output / 'hello').exists())
+
+    def test_build_reads_vendor_for_windows(self):
+        """D6395: the vendored project builds for each Windows target from
+        its vendor/ alone, as the Windows runtime lane builds it."""
+        shutil.copytree(FETCHED, self.root / 'fetched')
+        environment = {name: value for name, value in os.environ.items()
+                       if name != 'SOURCE_DATE_EPOCH'}
+        environment['LANDIN_CACHE'] = str(self.root / 'no-cache')
+        for target in self.targets():
+            with self.subTest(target=target):
+                built = subprocess.run(
+                    [self.refine, 'build', '--target=' + target],
+                    cwd=self.root / 'fetched', text=True, capture_output=True,
+                    timeout=120, env=environment)
+                self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+                self.assertEqual(built.stdout,
+                                 'built hello: .landin/build/default/hello.exe\n')
+                self.assertEqual((self.root / 'fetched/.landin/build/default'
+                                  '/hello.exe').read_bytes()[:2], b'MZ')
 
     def test_an_image_without_exe_keeps_its_name(self):
         """D2485: llvm-mingw's driver writes `out.exe` for `-o out`; refine

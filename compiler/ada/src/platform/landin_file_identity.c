@@ -48,6 +48,11 @@ int landin_names_alias(const char *left_name, const char *right_name,
                        int rules);
 int landin_directory_access_denied(const char *path);
 int landin_list_directory(const char *path, char **names, size_t *size);
+int landin_list_every_entry(const char *path, char **names, size_t *size);
+int landin_is_regular_file(const char *path);
+int landin_rename_replacing(const char *from, const char *to);
+int landin_real_path(const char *path, char *out, size_t capacity);
+int landin_link_target(const char *path, char *out, size_t capacity);
 int landin_private_directory(const char *prefix, char *path,
                              size_t capacity);
 int landin_remove_tree(const char *path);
@@ -78,7 +83,75 @@ int landin_directory_access_denied(const char *path)
    loops or leads nowhere, an entry removed meanwhile) or that is neither
    kind is left out, and never makes the directory unlistable.
    0: listed; 1: no such directory; 2: not a directory; 3: not readable. */
+static int landin_list_names(const char *path, char **names, size_t *size,
+                             int every);
+
 int landin_list_directory(const char *path, char **names, size_t *size)
+{
+    return landin_list_names(path, names, size, 0);
+}
+
+/* D6392: every entry, whatever its kind: a dangling or looping link, a
+   FIFO or a socket is listed too, for a caller that must refuse it. */
+int landin_list_every_entry(const char *path, char **names, size_t *size)
+{
+    return landin_list_names(path, names, size, 1);
+}
+
+/* 1 when Path itself, not what a link names, is a regular file. */
+int landin_is_regular_file(const char *path)
+{
+    struct stat about;
+    return lstat(path, &about) == 0 && S_ISREG(about.st_mode);
+}
+
+/* D6397: what the link path names, as it is written, its length; -1 when
+   the host shows path is no link (it is something else, or nothing); -2
+   when it cannot say, as for a name too long, a directory it may not
+   search or a target that does not fit, so a caller fails closed. */
+int landin_link_target(const char *path, char *out, size_t capacity)
+{
+    ssize_t length;
+    if (capacity < 2)
+        return -2;
+    length = readlink(path, out, capacity - 1);
+    if (length < 0)
+        return errno == EINVAL || errno == ENOENT || errno == ENOTDIR
+               ? -1 : -2;
+    if ((size_t) length >= capacity - 1)
+        return -2;
+    out[length] = '\0';
+    return (int) length;
+}
+
+/* D6397: path with every link and dot resolved, its length; -1 when the
+   host cannot resolve it or it does not fit. */
+int landin_real_path(const char *path, char *out, size_t capacity)
+{
+    char *real = realpath(path, NULL);
+    size_t length;
+    if (real == NULL)
+        return -1;
+    length = strlen(real);
+    if (length >= capacity || length > INT_MAX) {
+        free(real);
+        return -1;
+    }
+    memcpy(out, real, length + 1);
+    free(real);
+    return (int) length;
+}
+
+/* rename(2): To is replaced in one step, a name another hard link gives
+   the old file keeps its bytes, and nothing is written through a link.
+   1 renamed; 0 failed, errno saying why. */
+int landin_rename_replacing(const char *from, const char *to)
+{
+    return rename(from, to) == 0;
+}
+
+static int landin_list_names(const char *path, char **names, size_t *size,
+                             int every)
 {
     DIR *directory = opendir(path);
     struct dirent *item;
@@ -96,8 +169,10 @@ int landin_list_directory(const char *path, char **names, size_t *size)
         struct stat about;
         size_t length = strlen(item->d_name);
         if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) continue;
-        if (fstatat(dirfd(directory), item->d_name, &about, 0) != 0
-            || (!S_ISREG(about.st_mode) && !S_ISDIR(about.st_mode))) continue;
+        if (!every
+            && (fstatat(dirfd(directory), item->d_name, &about, 0) != 0
+                || (!S_ISREG(about.st_mode) && !S_ISDIR(about.st_mode))))
+            continue;
         if (used + length + 1 > room) {
             size_t wanted = room ? room * 2 : 4096;
             char *larger;

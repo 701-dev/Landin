@@ -292,6 +292,14 @@ package body Landin.Platform.Native is
          raise;
    end Separation_Shortage;
 
+   overriding function Environment_Value
+     (Host : Native_Filesystem; Name : String) return String
+   is
+      pragma Unreferenced (Host);
+   begin
+      return Ada.Environment_Variables.Value (Name, "");
+   end Environment_Value;
+
    overriding function Working_Directory
      (Host : Native_Filesystem) return String
    is
@@ -985,13 +993,17 @@ package body Landin.Platform.Native is
    --  whose order depends on it is a test suite that passes on one machine.
    ---------------------------------------------------------------------
 
-   overriding procedure List_Directory
-     (Host    : Native_Filesystem;
-      Path    : String;
+   procedure List_Names
+     (Path    : String;
       Entries : out Path_List;
-      Status  : out List_Status)
+      Status  : out List_Status;
+      Every   : Boolean);
+   procedure List_Names
+     (Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status;
+      Every   : Boolean)
    is
-      pragma Unreferenced (Host);
       package C renames Interfaces.C;
       package Strings renames Interfaces.C.Strings;
       use type C.int;
@@ -1004,12 +1016,18 @@ package body Landin.Platform.Native is
       --  entry's modification time and status to answer a question nobody
       --  asked, and one entry it cannot convert (a time outside Ada's
       --  calendar, a link that loops) refuses the whole directory.
-      function List_Names
+      function List_Some
         (Path  : C.char_array;
          Names : out Strings.chars_ptr;
          Size  : out C.size_t) return C.int
         with Import, Convention => C,
              External_Name => "landin_list_directory";
+      function List_All
+        (Path  : C.char_array;
+         Names : out Strings.chars_ptr;
+         Size  : out C.size_t) return C.int
+        with Import, Convention => C,
+             External_Name => "landin_list_every_entry";
       procedure Free_Names (Names : Strings.chars_ptr)
         with Import, Convention => C,
              External_Name => "landin_snapshot_free";
@@ -1023,7 +1041,8 @@ package body Landin.Platform.Native is
          Status := Directory_Not_Found;
          return;
       end if;
-      Result := List_Names (C.To_C (Path), Names, Size);
+      Result := (if Every then List_All (C.To_C (Path), Names, Size)
+                 else List_Some (C.To_C (Path), Names, Size));
       if Result /= 0 then
          Status := (case Result is
                        when 1 => Directory_Not_Found,
@@ -1047,7 +1066,128 @@ package body Landin.Platform.Native is
       end;
       Sorting.Sort (Entries);
       Status := List_Ok;
+   end List_Names;
+
+   overriding procedure List_Directory
+     (Host    : Native_Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status)
+   is
+      pragma Unreferenced (Host);
+   begin
+      List_Names (Path, Entries, Status, Every => False);
    end List_Directory;
+
+   overriding procedure List_Every_Entry
+     (Host    : Native_Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status)
+   is
+      pragma Unreferenced (Host);
+   begin
+      List_Names (Path, Entries, Status, Every => True);
+   end List_Every_Entry;
+
+   overriding function Is_Regular_File
+     (Host : Native_Filesystem; Path : String) return Boolean
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Regular (Path : Interfaces.C.char_array) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_is_regular_file";
+   begin
+      return Nameable (Path) and then Regular (Interfaces.C.To_C (Path)) = 1;
+   end Is_Regular_File;
+
+   overriding function Real_Path
+     (Host : Native_Filesystem; Path : String) return String
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Resolve
+        (Path : Interfaces.C.char_array;
+         Into : out Interfaces.C.char_array;
+         Capacity : Interfaces.C.size_t) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_real_path";
+      Into : Interfaces.C.char_array (1 .. 8192);
+      Length : Interfaces.C.int;
+   begin
+      if not Nameable (Path) then
+         return "";
+      end if;
+      Length := Resolve (Interfaces.C.To_C (Path), Into, Into'Length);
+      if Length < 0 then
+         return "";
+      end if;
+      return Interfaces.C.To_Ada (Into, Trim_Nul => True);
+   end Real_Path;
+
+   overriding procedure Inspect_Link
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Read
+        (Path : Interfaces.C.char_array;
+         Into : out Interfaces.C.char_array;
+         Capacity : Interfaces.C.size_t) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_link_target";
+      Into : Interfaces.C.char_array (1 .. 8192);
+      Length : Interfaces.C.int;
+   begin
+      Target := Ada.Strings.Unbounded.Null_Unbounded_String;
+      if not Nameable (Path) then
+         Status := Uninspectable;
+         return;
+      end if;
+      Length := Read (Interfaces.C.To_C (Path), Into, Into'Length);
+      if Length = -1 then
+         Status := Not_A_Link;
+      elsif Length < 0 then
+         Status := Uninspectable;
+      else
+         Status := A_Link;
+         Target := Ada.Strings.Unbounded.To_Unbounded_String
+           (Interfaces.C.To_Ada (Into, Trim_Nul => True));
+      end if;
+   end Inspect_Link;
+
+   overriding procedure Rename
+     (Host   : Native_Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Replacing (From, To : Interfaces.C.char_array)
+        return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_rename_replacing";
+   begin
+      Reason := Unbounded.Null_Unbounded_String;
+      if not Nameable (From) or else not Nameable (To) then
+         Status := Not_Movable;
+         Reason := Unbounded.To_Unbounded_String
+           ("the name cannot be given to this host");
+      elsif Replacing (Interfaces.C.To_C (From), Interfaces.C.To_C (To)) = 1
+      then
+         Status := Moved;
+      else
+         Status := Not_Movable;
+         Reason := Unbounded.To_Unbounded_String
+           (GNAT.OS_Lib.Errno_Message);
+      end if;
+   end Rename;
 
    overriding function Sample (Host : Native_Meter) return Resource_Sample
    is

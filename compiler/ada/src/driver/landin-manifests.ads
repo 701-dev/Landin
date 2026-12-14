@@ -19,6 +19,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Landin.Diagnostics;
+with Landin.Diagnostics.Catalogue;
 with Landin.Driver;
 with Landin.Platform;
 with Landin.Source;
@@ -66,6 +67,32 @@ package Landin.Manifests is
    package Profile_Vectors is new Ada.Containers.Indefinite_Vectors
      (Positive, Profile);
 
+   --  D6389: `needs HOST/OWNER/NAME VERSION`, a package fetched by
+   --  `refine fetch`, and where its location word is.
+   type Remote_Need is record
+      Location : US.Unbounded_String;
+      Version  : US.Unbounded_String;
+      Span     : Landin.Source.Span := Landin.Source.Empty_Span;
+   end record;
+
+   package Remote_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Remote_Need);
+
+   --  D6396: `instead LOCATION ./DIR`, a local directory standing for a
+   --  remote package, or `instead LOCATION OTHER VERSION`, another
+   --  location, a fork, standing for it.  Only the project's own
+   --  package's take effect.
+   type Instead is record
+      Location   : US.Unbounded_String;
+      Path       : US.Unbounded_String;
+      By_Location : US.Unbounded_String;
+      By_Version : US.Unbounded_String;
+      Span       : Landin.Source.Span := Landin.Source.Empty_Span;
+   end record;
+
+   package Instead_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Instead);
+
    type Manifest is record
       --  Where it was read: the package's directory as it was reached,
       --  and its manifest's path there.
@@ -86,6 +113,14 @@ package Landin.Manifests is
       --  `--option=NAME=VALUE`, one for each top-level `option` line.
       Options   : Landin.Platform.Path_List;
       Profiles  : Profile_Vectors.Vector;
+      Remotes   : Remote_Vectors.Vector;
+      Insteads  : Instead_Vectors.Vector;
+      --  The location the package was fetched for, and the directory of
+      --  the tree fetched, for a package read from a fetched tree, a
+      --  package a local needs line of one reaches among them; "" for a
+      --  package of this machine.
+      Fetched_From : US.Unbounded_String;
+      Tree_Root : US.Unbounded_String;
    end record;
 
    package Manifest_Vectors is new Ada.Containers.Indefinite_Vectors
@@ -109,14 +144,34 @@ package Landin.Manifests is
       Needs    : Landin.Platform.Path_List;
    end record;
 
+   --  Where a project's remote packages come from (D6395): Find gives the
+   --  directory of the tree that serves a need of Location at Version, or
+   --  says in Problem why none does, the refusal Code at the needs line.
+   --  It is asked once for each needs line reached, so a source sees
+   --  every version a project asks for; it answers one directory for a
+   --  location throughout one read.
+   type Remote_Source is limited interface;
+   procedure Find
+     (Source    : in out Remote_Source;
+      Location  : String;
+      Version   : String;
+      Directory : out US.Unbounded_String;
+      Problem   : out US.Unbounded_String;
+      Code      : out Landin.Diagnostics.Catalogue.Code_Name) is abstract;
+
    --  How a project read went: Read, every manifest read and valid;
    --  Missing, the directory holds no `landin.package`, which Problem
    --  says; Refused, an L0702 or L0703 in Found.
    type Load_Status is (Read, Missing, Refused);
 
+   --  D6372, D6389: a remote need is given to Remote, after the root
+   --  package's `instead` lines (D6396), and the package its tree holds
+   --  must be the one its location names; a fetched package's local
+   --  needs stay inside the tree fetched.
    procedure Load
      (Host      : Landin.Platform.Filesystem'Class;
       Directory : String;
+      Remote    : in out Remote_Source'Class;
       Sources   : in out Landin.Source.Sets.Source_Set;
       Found     : in out Landin.Diagnostics.Diagnostic_List;
       Result    : out Project;

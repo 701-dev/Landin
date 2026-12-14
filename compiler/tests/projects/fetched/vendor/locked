@@ -1,0 +1,6 @@
+refine fetch --vendor wrote this vendor/ from this landin.lock:
+-- Written by refine fetch from the landin.package files: what each
+-- remote package was locked at, and its tree's SHA-256.
+-- Edit the landin.package files and run refine fetch, not this.
+lock 1
+fetched example.com/demo/words v1.1.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e sha256:a3d589c4647a9741ee4abae84ec065be4ab3d69fdc7585ab8bf8cf3f62de00f9

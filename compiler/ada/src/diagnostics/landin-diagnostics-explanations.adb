@@ -2523,14 +2523,18 @@ package body Landin.Diagnostics.Explanations is
                & "ames the word and says what the line takes there. The fi"
                & "le is keyword-first lines: `package OWNER/NAME` first, t"
                & "hen `kind program` or `kind library`, `program NAME MODU"
-               & "LE` for each program, `needs ./DIR` for each package it "
-               & "imports, `option NAME VALUE` and `profile NAME` blocks c"
-               & "losed by `end NAME`, with `--` starting a comment. A fil"
-               & "e over 64 KiB, a line over 1024 bytes, a control charact"
-               & "er, a path written with `\`, an absolute path, and a val"
-               & "ue outside its bounds are refused here too, so a manifes"
-               & "t means the same on every host. Correct the line; `docs/"
-               & "commands.md` has the whole form.",
+               & "LE` for each program, `needs ./DIR` for each package of "
+               & "this machine it imports and `needs HOST/OWNER/NAME VERSI"
+               & "ON` for each remote one (D6389), `instead HOST/OWNER/NAM"
+               & "E ./DIR` or `instead HOST/OWNER/NAME HOST/OTHER/NAME VER"
+               & "SION` for what stands for a remote package (D6396), `opt"
+               & "ion NAME VALUE` and `profile NAME` blocks closed by `end"
+               & " NAME`, with `--` starting a comment. A file over 64 KiB"
+               & ", a line over 1024 bytes, a control character, a path wr"
+               & "itten with `\`, an absolute path, and a value outside it"
+               & "s bounds are refused here too, so a manifest means the s"
+               & "ame on every host. Correct the line; `docs/commands.md` "
+               & "has the whole form.",
             when Catalogue.Package_Unresolved =>
                "A `needs` line of a `landin.package` names a directory t"
                & "hat is not there, or that holds no `landin.package`, or "
@@ -2549,7 +2553,20 @@ package body Landin.Diagnostics.Explanations is
                & "rectory it cannot list: a build reads no part of a packa"
                & "ge it cannot read whole, so move what lies beyond into a"
                & " package of its own, or let the build list the directory"
-               & ".",
+               & ". A remote package is one too: its location's last two s"
+               & "egments are its name, so two locations of one name, two "
+               & "major versions of one location, a tag and a commit, or t"
+               & "wo commits, are refused as one package of two kinds (D63"
+               & "90), and so is a tree, or an `instead` directory, whose "
+               & "`landin.package` names another package. Make the needs l"
+               & "ines agree, or put an `instead` line in the project's ow"
+               & "n `landin.package`. A `needs` or `instead` path that lie"
+               & "s in the project's `vendor/` or `.landin/`, or whose lin"
+               & "ks, `..` or `landin.package` lead through or into them, "
+               & "or through a name refine cannot inspect, such as one lon"
+               & "ger than a host takes, is refused too: refine fetch may "
+               & "replace all of them, so a package of the project's own l"
+               & "ies outside them.",
             when Catalogue.Phantom_Import =>
                "A module imported a module of another package that its o"
                & "wn package does not need (D6371). Under `refine build` a"
@@ -2573,7 +2590,58 @@ package body Landin.Diagnostics.Explanations is
                & "es by the package name its manifest gives. A `program` l"
                & "ine whose module lies in such a directory is refused the"
                & " same way, at its line: build that program from its own "
-               & "package's directory.");
+               & "package's directory.",
+            when Catalogue.Lock_Invalid =>
+               "`refine build`, `refine test` and `refine fetch` read th"
+               & "e project's `landin.lock` before anything else, and a li"
+               & "ne of it is not in the lock's form (D6391). `refine fetc"
+               & "h` writes the file: a first line `lock 1`, then one line"
+               & " for each remote package the project reaches, `fetched H"
+               & "OST/OWNER/NAME VERSION COMMIT sha256:HEX`, the location,"
+               & " the version chosen, the commit it named and the SHA-256"
+               & " of the tree that commit holds, with `--` starting a com"
+               & "ment. A lock that was edited by hand or merged badly is "
+               & "refused rather than read in part, and `refine fetch --ch"
+               & "eck` refuses one that holds the right lines in another o"
+               & "rder or form. Run `refine fetch` to write it again from "
+               & "the `landin.package` files; edit those, not the lock.",
+            when Catalogue.Fetched_Unverified =>
+               "A `needs` line names a remote package, and the project's"
+               & " `landin.lock` does not serve it, or the tree it pins is"
+               & " not there or not the one it pins (D6395). `refine build"
+               & "` and `refine test` never fetch: they read each remote p"
+               & "ackage's tree from the project's `vendor/` when refine f"
+               & "etch wrote it, holding its `vendor/locked`, and from the"
+               & " user's cache otherwise, and verify every tree against t"
+               & "he SHA-256 the lock holds each time. So a lock that hold"
+               & "s no such package, or holds it at a version lower than t"
+               & "he need, or of another major version, is out of date; a "
+               & "tree missing from the cache or `vendor/` was never fetch"
+               & "ed there; and a tree whose SHA-256 differs, or that hold"
+               & "s a link, a FIFO or a directory that cannot be listed, w"
+               & "as changed after it was fetched. `refine fetch --check` "
+               & "also refuses a lock line no package needs and anything i"
+               & "n `vendor/` the lock does not hold. Run `refine fetch`, "
+               & "or `refine fetch --vendor` for a project that keeps its "
+               & "trees in `vendor/`, which chooses again where it must an"
+               & "d fetches each tree afresh.",
+            when Catalogue.Fetch_Failed =>
+               "`refine fetch` could not fetch a remote package that a `"
+               & "needs` line names, or the tree it fetched holds what a f"
+               & "etched package may not (D6394). `refine fetch` runs Git:"
+               & " `https://HOST/OWNER/NAME` is fetched into the user's ca"
+               & "che, the tag or commit the version names is found in it,"
+               & " and its tree is written there. The message gives Git's "
+               & "own words when Git could not run, could not reach the ho"
+               & "st, or found no such tag or commit. A tree holds files a"
+               & "nd directories alone, each name one every host's files c"
+               & "an hold, no submodule and no link, within 10,000 files a"
+               & "nd 64 MiB; one whose `landin.package` names another pack"
+               & "age is L0703. Correct the location or the version; make "
+               & "Git reach the host, or let a mirror stand in through Git"
+               & "'s own `url.BASE.insteadOf` setting; or put an `instead`"
+               & " line in the project's `landin.package` that takes the p"
+               & "ackage from a local directory or a fork.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3795,6 +3863,12 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Phantom_Import =>
                "",
             when Catalogue.Nested_Package_Import =>
+               "",
+            when Catalogue.Lock_Invalid =>
+               "",
+            when Catalogue.Fetched_Unverified =>
+               "",
+            when Catalogue.Fetch_Failed =>
                "");
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4683,6 +4757,12 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Phantom_Import =>
                "",
             when Catalogue.Nested_Package_Import =>
+               "",
+            when Catalogue.Lock_Invalid =>
+               "",
+            when Catalogue.Fetched_Unverified =>
+               "",
+            when Catalogue.Fetch_Failed =>
                "");
 
 end Landin.Diagnostics.Explanations;

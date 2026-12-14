@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Landin.Commands.Building;
 with Landin.Commands.Catalogue;
 with Landin.Commands.External;
+with Landin.Commands.Fetching;
 with Landin.Commands.Fixing;
 with Landin.Commands.Testing;
 with Landin.Commands.Tracing;
@@ -95,6 +96,8 @@ package body Landin.Commands is
       List_Tests : Boolean := False;
       --  D6373: build's and test's --profile.
       Profile : US.Unbounded_String;
+      --  D6394: fetch's --vendor, --check and --update.
+      Vendor, Fetch_Check, Update : Boolean := False;
       Problem : US.Unbounded_String;
    end record;
 
@@ -353,7 +356,9 @@ package body Landin.Commands is
                         when C.JSON => Result.Structured := True;
                         when C.Dry_Run => Result.Dry_Run := True;
                         when C.Format_Check =>
-                           if Result.Command = C.Fix then
+                           if Result.Command = C.Fetch then
+                              Result.Fetch_Check := True;
+                           elsif Result.Command = C.Fix then
                               Result.Fix_Check := True;
                            else
                               Result.Forwarded.Append (C.Name (Flag));
@@ -366,6 +371,8 @@ package body Landin.Commands is
                         when C.Runner => Result.Runner := Value;
                         when C.List_Tests => Result.List_Tests := True;
                         when C.Profile => Result.Profile := Value;
+                        when C.Vendor => Result.Vendor := True;
+                        when C.Update => Result.Update := True;
                         when C.Warnings =>
                            if C.Valid_Value (Flag, US.To_String (Value)) then
                               WP.Set_Base (Result.Policy,
@@ -491,6 +498,14 @@ package body Landin.Commands is
             if Natural (Result.Operands.Length) > 1 then
                Refuse ("build takes one project directory, which holds its"
                  & " landin.package, or none for the working directory");
+            end if;
+         when C.Fetch =>
+            if Natural (Result.Operands.Length) > 1 then
+               Refuse ("fetch takes one project directory, which holds its"
+                 & " landin.package, or none for the working directory");
+            elsif Result.Fetch_Check and then Result.Update then
+               Refuse ("--check writes nothing and --update chooses afresh;"
+                 & " give one of them");
             end if;
          when others => null;
       end case;
@@ -1470,6 +1485,17 @@ package body Landin.Commands is
                end if;
                Normalize_Transcript;
                Result.Trace := Transcript & Result.Trace;
+            when C.Fetch =>
+               Result := Fetching.Execute
+                 (Asked.Operands, Asked.Vendor, Asked.Fetch_Check,
+                  Asked.Update, Asked.Verbosity > 0, Host, Tools, Built_For);
+               if Asked.Verbosity > 0 then
+                  Result.Trace := US.To_Unbounded_String
+                    ("refine fetch: host=" & Built_For & "; project="
+                     & (if Asked.Operands.Is_Empty then "."
+                        else Asked.Operands.First_Element)
+                     & LF) & Result.Trace;
+               end if;
             when C.Help => null;
          end case;
       end if;

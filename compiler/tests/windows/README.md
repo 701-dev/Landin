@@ -9,8 +9,10 @@ and `armv8.1-a`, where its `levels:` names the higher level, and holds each
 program's exit status, output and trap line to its fixture. The complete
 lane, or its first shard, also builds `compiler/tests/projects/three` with
 `refine build --target=TARGET`, once by default and once at its `big`
-profile, and holds `hello.exe` to the statuses 2 and 42 (D6373); a lane
-filtered by `--case` or using Microsoft's link builds fixtures alone.
+profile, and holds `hello.exe` to the statuses 2 and 42 (D6373), and
+`compiler/tests/projects/fetched` from its `vendor/` with no cache, holding
+its `hello.exe` to 21 (D6395); a lane filtered by `--case` or using
+Microsoft's link builds fixtures alone.
 
 The gate splits the lane in two jobs. `windows-emit` runs on Ubuntu with the
 checked release compiler and `--prepare-only`, linking with Clang 19, LLD

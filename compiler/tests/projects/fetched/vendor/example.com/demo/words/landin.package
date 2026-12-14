@@ -1,0 +1,4 @@
+-- A library fetched by its location: what the fetched project needs.
+package  demo/words
+kind     library
+licence  MIT OR Apache-2.0

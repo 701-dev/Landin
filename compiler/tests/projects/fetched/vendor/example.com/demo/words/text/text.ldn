@@ -1,0 +1,3 @@
+public seven: () -> (result: i32) =
+    result = 7
+end seven

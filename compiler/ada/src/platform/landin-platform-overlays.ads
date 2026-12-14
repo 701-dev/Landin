@@ -58,6 +58,8 @@ package Landin.Platform.Overlays is
      (Host : Overlay; Path : String) return Boolean;
 
    overriding function Working_Directory (Host : Overlay) return String;
+   overriding function Environment_Value
+     (Host : Overlay; Name : String) return String;
 
    overriding function Executable_Path (Host : Overlay) return String;
    overriding function Executable_Directory (Host : Overlay) return String;
@@ -191,6 +193,31 @@ package Landin.Platform.Overlays is
       Path    : String;
       Entries : out Path_List;
       Status  : out List_Status);
+
+   overriding procedure List_Every_Entry
+     (Host    : Overlay;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status);
+
+   overriding function Is_Regular_File
+     (Host : Overlay; Path : String) return Boolean;
+
+   overriding function Real_Path
+     (Host : Overlay; Path : String) return String;
+
+   overriding procedure Inspect_Link
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String);
+
+   overriding procedure Rename
+     (Host   : Overlay;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String);
 
 private
 

@@ -554,7 +554,7 @@ run 49337617758 passed on `b8c3e3b0b`, all 102 jobs.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 
-Status: planned
+Status: complete
 Depends on: R26.20
 
 Built into `refine`, add remote Git/HTTPS `needs` (semver tags or exact
@@ -571,6 +571,50 @@ SHA-256 tree checksum verification, one-version-per-package conflict
 rejection, `instead` overrides, cross-platform user cache and offline
 `vendor/` builds exercised end-to-end in the test suite on Linux, macOS and
 Windows.
+
+Done: a remote `needs` line names `HOST/OWNER/NAME` and a release tag or
+commit; the host says where the package is kept and `OWNER/NAME`, which
+its manifest must declare, what it is, so local `owner/name` packages and
+remote ones share one name space and the one-version rule (D6389).
+`refine fetch` chooses within one major as minimal version selection does,
+keeping a lock's version while it serves, `--update` taking the newest
+release, and refuses two majors, a tag and a commit, or two locations of
+one name with L0703 (D6390). It writes `landin.lock` deterministically,
+L0706 for a lock out of form (D6391), with each tree's SHA-256 over its
+files' sums by path and non-portable trees refused (D6392), fetching with
+the host's Git in a fixed environment into the user's cache, L0708 for a
+failed fetch (D6393, D6394). `refine build` and `refine test` read the
+lock alone, offline, from `vendor/` or the cache, verifying every tree,
+L0707 for anything missing, out of date or changed (D6395); the root's
+`instead` lines stand a checkout or fork in (D6396); fetched needs stay in
+their trees and `vendor/` holds the lock's trees exactly (D6397). The
+commands suite pins the forms, refusals, tampering, links, case collisions,
+conflicts and a scripted Git fetch on fakes; the native CLI cases fetch,
+lock, tamper, vendor, build offline, update and override with real Git,
+and build the checked-in vendored project `compiler/tests/projects/fetched`,
+which the Windows runtime lane also builds from `vendor/` and runs
+(status 21 under Wine locally; NativeWindowsLink builds it for both Windows
+targets). Native Darwin arm64 passed the commands and driver suites and
+the native CLI cases. After the cross-provider review: `vendor/` is
+refine's only when it holds `vendor/locked`, is staged in `.landin/` and
+renamed into place, and no local package may lie in it; the lock is
+renamed over, never written through another name; trees list every entry,
+so a dangling link, a FIFO or an unlistable directory is refused; a round
+forgets what an unchosen version needed; Git runs with no hook, monitor or
+template and in the server's SHA-1 or SHA-256 format, an interrupted cache
+repository made again; and a location's segments are no Windows device
+names. On a Windows 11 VM, `refine` in WSL fetched, vendored and checked a
+project, also on NTFS, with the Linux tree sum, and the vendored fixture's
+`hello.exe` returned 21 natively. After the second review: a local package
+is refused in `vendor/` or `.landin/` by its path and manifest, walked one
+component at a time as the host resolves them, and so is a project whose
+own manifest leads there;
+`vendor/locked` opens with refine's own line, and any other refuses the
+fetch; one fetch at a time holds `.landin/` from before it reads the lock and
+`vendor/`, renaming `vendor/` before the lock and putting back what it renamed when a later rename fails; and a
+round's floor sets where a package is read, not what it needs, so a
+discarded version raises nothing of its major. New rows
+`SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 

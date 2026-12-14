@@ -45,6 +45,9 @@ package Landin.Platform.Native is
    overriding function Working_Directory
      (Host : Native_Filesystem) return String;
 
+   overriding function Environment_Value
+     (Host : Native_Filesystem; Name : String) return String;
+
    --  Through the host C adapter `landin_executable.c`.
    overriding function Executable_Path
      (Host : Native_Filesystem) return String;
@@ -157,6 +160,31 @@ package Landin.Platform.Native is
      (Host : Native_Filesystem; Path : String; Handle : out Integer);
    overriding procedure Unlock_Output
      (Host : Native_Filesystem; Handle : Integer);
+
+   overriding procedure List_Every_Entry
+     (Host    : Native_Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status);
+
+   overriding function Is_Regular_File
+     (Host : Native_Filesystem; Path : String) return Boolean;
+
+   overriding function Real_Path
+     (Host : Native_Filesystem; Path : String) return String;
+
+   overriding procedure Inspect_Link
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String);
+
+   overriding procedure Rename
+     (Host   : Native_Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String);
 
    overriding procedure List_Directory
      (Host    : Native_Filesystem;

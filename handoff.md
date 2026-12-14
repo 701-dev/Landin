@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R26.30 — Package fetching, locking, and vendoring (`refine fetch`) (planned).**
+**Next roadmap item: R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`) (planned).**
 
 ## Versions
 

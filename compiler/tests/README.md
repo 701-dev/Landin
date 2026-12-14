@@ -33,6 +33,8 @@ compiler/tests/
                                          workspace; see "Language-server sessions"
   projects/three/                        a project of four packages that refine build
                                          and refine test read; see its README.md
+  projects/fetched/                      a project whose remote package refine build
+                                         reads from vendor/ by landin.lock; see its README.md
   fixture_meta.py                        the fixture format's reader for every Python consumer
   fixture-meta.cases                     source: what a metadata text means, which both readers are held to
   registers.md                           source: the four evidence registers the matrices are generated from
