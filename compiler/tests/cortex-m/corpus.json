@@ -466,6 +466,9 @@
       "mode": "refuse",
       "reason": "Its program calls a variadic C function, which AAPCS32 does not enable (D922); its C peer also prints its oracle through the C library."
     },
+    "abi/xtensa-c-peer": {
+      "mode": "execute"
+    },
     "runtime/a-zero-divisor-traps": {
       "mode": "execute",
       "selects": {
