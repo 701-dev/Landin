@@ -439,6 +439,17 @@ different model providers performed across `R25`'s distinct task types and
 cross-provider reviews, to tune `process.local.toml` role assignments for
 `R26` onward.
 
+Claimed after `R25.50` on `d12055f56cca`: all five `R25` items (`R25.10`,
+`R25.20`, `R25.30`, `R25.40`, `R25.50`) have their exit evidence,
+`roadmap/inputs/provider-routing.md` records the cross-provider rotation and
+`process.local.toml` routing for `R26` onward, `python3 scripts/records.py
+check --fail-stale` passed (`compiler/tests/records/math-f32-exhaustive.json`
+fresh across 30 routines on `linux-x86-64`, `linux-arm64` and `linux-rv64`,
+unchanged since `e6cbc601a08f`), full Tier 3 push gate `49225226607` passed
+(92 succeeded, 10 skipped, 0 failed), and boards dispatch `49225230062` passed
+(rebuilt board bundles bit-identical to `48938007617`, plus `measure-time-*`
+and cross-host `determinism`).
+
 ## R26 — `refine test` and `refine build` in mainline
 
 Gives Landin programs and external libraries a standard way to declare
