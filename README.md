@@ -685,7 +685,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R26.30 — Package fetching, locking, and vendoring (`refine fetch`).**
+**Next roadmap item: R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`) (planned).**
 
 ## Questions, bugs and ideas
 

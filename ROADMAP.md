@@ -554,7 +554,7 @@ run 49337617758 passed on `b8c3e3b0b`, all 102 jobs.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 
-Status: active
+Status: complete
 Depends on: R26.20
 
 Built into `refine`, add remote Git/HTTPS `needs` (semver tags or exact
@@ -571,6 +571,31 @@ SHA-256 tree checksum verification, one-version-per-package conflict
 rejection, `instead` overrides, cross-platform user cache and offline
 `vendor/` builds exercised end-to-end in the test suite on Linux, macOS and
 Windows.
+
+Done: a remote `needs` line names `HOST/OWNER/NAME` and a release tag or
+commit; the host says where the package is kept and `OWNER/NAME`, which
+its manifest must declare, what it is, so local `owner/name` packages and
+remote ones share one name space and the one-version rule (D6389).
+`refine fetch` chooses within one major as minimal version selection does,
+keeping a lock's version while it serves, `--update` taking the newest
+release, and refuses two majors, a tag and a commit, or two locations of
+one name with L0703 (D6390). It writes `landin.lock` deterministically,
+L0706 for a lock out of form (D6391), with each tree's SHA-256 over its
+files' sums by path and non-portable trees refused (D6392), fetching with
+the host's Git in a fixed environment into the user's cache, L0708 for a
+failed fetch (D6393, D6394). `refine build` and `refine test` read the
+lock alone, offline, from `vendor/` or the cache, verifying every tree,
+L0707 for anything missing, out of date or changed (D6395); the root's
+`instead` lines stand a checkout or fork in (D6396); fetched needs stay in
+their trees and `vendor/` holds the lock's trees exactly (D6397). The
+commands suite pins the forms, refusals, tampering, links, case collisions,
+conflicts and a scripted Git fetch on fakes; the native CLI cases fetch,
+lock, tamper, vendor, build offline, update and override with real Git,
+and build the checked-in vendored project `compiler/tests/projects/fetched`,
+which the Windows runtime lane also builds from `vendor/` and runs
+(status 21 under Wine locally; NativeWindowsLink builds it for both Windows
+targets). Native Darwin arm64 passed the commands and driver suites and
+the native CLI cases. New rows `SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 
