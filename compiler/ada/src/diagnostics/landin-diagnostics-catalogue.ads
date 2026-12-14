@@ -349,7 +349,13 @@ package Landin.Diagnostics.Catalogue is
       --  D5140: `compiler.fused_multiply_add` on a target and level whose
       --  float unit has no fused multiply-add of the operands' width.
       Fused_Multiply_Add_Unavailable,
-      Test_Shape);
+      Test_Shape,
+      --  D6369-D6374: a project's `landin.package` files, the packages
+      --  their `needs` lines reach, and the imports between them.
+      Manifest_Invalid,
+      Package_Unresolved,
+      Phantom_Import,
+      Nested_Package_Import);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1567,7 +1573,37 @@ package Landin.Diagnostics.Catalogue is
          Least => 0, Most => 0, Notes => 1, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
          Rule => +("D6363: a test file's routine named test_NAME that does"
-                   & " not take one inout test.case and return nothing"))];
+                   & " not take one inout test.case and return nothing")),
+      --  `refine build` and `refine test` read a project's manifest
+      --  before anything is compiled.
+      Manifest_Invalid =>
+        (Code => "L0702", Level => Error, State => Live,
+         Source => True, Bytes => False,
+         Least => 0, Most => 0, Notes => 0, Route => True,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6369: a landin.package line the manifest's form does"
+                   & " not admit")),
+      Package_Unresolved =>
+        (Code => "L0703", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 0, Route => True,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6372: a needs line whose directory holds no package,"
+                   & " or a package name two directories claim")),
+      Phantom_Import =>
+        (Code => "L0704", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6371: an import of a package that the importing"
+                   & " module's package does not need")),
+      Nested_Package_Import =>
+        (Code => "L0705", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6370: an import of a directory under a package that"
+                   & " holds a landin.package of its own"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

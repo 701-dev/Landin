@@ -2958,6 +2958,24 @@ The current compiler reads no versions or origins. It takes the first
 matching module directory from the ordered roots [1420], even when a later
 root holds another version.
 
+A package's directory says what it is in a `landin.package` file, keywords
+first, one statement a line:
+
+```text
+package  demo/app
+kind     program
+program  hello  cmd/hello
+needs    ../util
+```
+
+`refine build` reads it, and the manifest of every package its `needs`
+lines reach, and builds each `program` into `.landin/build/`; `refine
+test` reads it too. A module may import its own package, the library and
+the packages its manifest needs, and nothing else: importing a package that
+only some other package needs is refused, since it would stop resolving the
+day that package dropped its need. `docs/commands.md` has the whole form,
+profiles for targets and firmware among it.
+
 ### [1480] Where modules come from: the roots
 
 You tell the compiler where modules are. `refine` takes repeated
@@ -2986,8 +3004,11 @@ than one that can download things.
   [1470]'s one-version rule.
 - The intended root order is the project, then the user's Landin home, then
   a system-wide one.
-- Whether a path's leading segments name an owner and a package is a
-  convention for people and that tool. The compiler only sees directories.
+- A root written `--root=owner/name=DIR` maps one package to its
+  directory: `import owner/name/inner` is `DIR/inner`, and that root
+  serves no other import. `refine build` gives every package of a project
+  so, from its `landin.package` ([1470]), and a plain `--root=DIR` is
+  still a directory the compiler searches whatever its segments say.
 
 **The compiler's namespaces.** Six source namespaces come with the
 compiler:

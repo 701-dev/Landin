@@ -1,6 +1,7 @@
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with Landin.Commands.Building;
 with Landin.Commands.Catalogue;
 with Landin.Commands.External;
 with Landin.Commands.Fixing;
@@ -92,6 +93,8 @@ package body Landin.Commands is
       Filters : Landin.Platform.Path_List;
       Runner : US.Unbounded_String;
       List_Tests : Boolean := False;
+      --  D6373: build's and test's --profile.
+      Profile : US.Unbounded_String;
       Problem : US.Unbounded_String;
    end record;
 
@@ -362,6 +365,7 @@ package body Landin.Commands is
                            Result.Filters.Append (US.To_String (Value));
                         when C.Runner => Result.Runner := Value;
                         when C.List_Tests => Result.List_Tests := True;
+                        when C.Profile => Result.Profile := Value;
                         when C.Warnings =>
                            if C.Valid_Value (Flag, US.To_String (Value)) then
                               WP.Set_Base (Result.Policy,
@@ -483,10 +487,10 @@ package body Landin.Commands is
                Refuse ("run needs a source to compile and run: refine run"
                  & " program.ldn");
             end if;
-         when C.Test =>
-            if Result.Operands.Is_Empty and then not Result.Wants_Help then
-               Refuse ("test needs a module to test: refine test DIR, or a"
-                 & " library module such as refine test core/fault");
+         when C.Build =>
+            if Natural (Result.Operands.Length) > 1 then
+               Refuse ("build takes one project directory, which holds its"
+                 & " landin.package, or none for the working directory");
             end if;
          when others => null;
       end case;
@@ -624,13 +628,6 @@ package body Landin.Commands is
             if Where.Of_Kind /= External.Absent then
                Rest.Delete_First;
                return Run_External (First, Where, Rest, Host, Tools);
-            elsif First = External.Build_Name then
-               --  D1603: `build` is a contributed tool's, and without one
-               --  the refusal says so rather than calling it unknown.
-               return Refused
-                 (Landin.Diagnostics.Catalogue.Unknown_Option,
-                  External.Build_Absent_Message,
-                  Landin.Driver.Status_Misuse);
             end if;
          end;
       end if;
@@ -1241,11 +1238,7 @@ package body Landin.Commands is
                          (Name, Host, Tools, External.Names (Shipped))
                   else (others => <>));
             begin
-               if Where.Of_Kind = External.Absent
-                 and then Name = External.Build_Name
-               then
-                  Refuse (External.Build_Absent_Message);
-               elsif Where.Of_Kind = External.Absent then
+               if Where.Of_Kind = External.Absent then
                   Refuse ("unknown command: " & Name);
                else
                   --  D1488: an external command's help is its own.
@@ -1438,6 +1431,13 @@ package body Landin.Commands is
                   US.To_String (Asked.Runner), Asked.List_Tests,
                   Asked.Verbosity > 0, Host, Tools, Meter, Built_For,
                   Asked.Policy, Asked.Consumed_Response_Files,
+                  Asked.Consumed_Response_Identities,
+                  Profile => US.To_String (Asked.Profile));
+            when C.Build =>
+               Result := Building.Execute
+                 (Asked.Operands, Forwarded, US.To_String (Asked.Profile),
+                  Host, Tools, Meter, Built_For, Asked.Policy,
+                  Asked.Consumed_Response_Files,
                   Asked.Consumed_Response_Identities);
             when C.Help => null;
          end case;

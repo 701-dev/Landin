@@ -324,11 +324,6 @@ package body Landin.Commands.External is
       return Code (Code'First .. Last_Letter);
    end Forwarded_Prefix;
 
-   function Build_Absent_Message return String is
-     ("refine has no build command of its own: refine build runs a"
-      & " contributed " & Prefix & Build_Name & ", and none is on PATH;"
-      & " install one, or compile a program with refine compile");
-
    function Missing_Message (Name : String; Where : Location) return String
    is
      (if Where.Path = ""

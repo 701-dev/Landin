@@ -4,8 +4,8 @@ This page is the whole contract between `refine` and a contributed
 `refine-NAME`, a tool of your own that `refine NAME` runs. It is derived
 from the dispatcher and held to it by `scripts/tests/test_cli_native.py`,
 which runs this page's example. It decides nothing: `spec.md`'s decisions
-D1384, D1385, D1387, D1484-D1488 and D1603 do, and `refine explain D1384`
-prints one.
+D1384, D1385, D1387, D1484-D1488 and D6369-D6374 do, and `refine explain
+D1384` prints one.
 
 ## Finding the command
 
@@ -19,9 +19,8 @@ The executable is `refine-NAME` in a directory on `PATH`. The first
 directory that has one wins. An empty `PATH` element is skipped, not read
 as the working directory (D1384, D1484).
 
-`build` is such a name. `refine` has no build command of its own, so
-`refine build` runs a contributed `refine-build` (D1603). With none on
-`PATH`, `refine build` is refused with L0002, which says so.
+`build` is a built-in command (D6373): a contributed `refine-build` is
+not run. A build tool of your own takes another name.
 
 An option written before NAME, as in `refine -v NAME`, is `refine`'s own,
 and the request is refused. Write the tool's options after its name. A
@@ -128,6 +127,62 @@ a filter that selects no test among it (D6366). `refine test` writes
 nothing outside the private directory its program is built in, so a build
 tool takes a module's sources from `refine check --build-report` and its
 test files from the module's directory.
+
+## A project's landin.package
+
+`refine build` and `refine test` read a package's description from
+`landin.package` in its directory (D6369). A tool of your own reads the
+same file rather than inventing another. It is data, one statement a line,
+each begun by its keyword, and `--` begins a comment:
+
+```text
+-- An application that needs a library in a sibling checkout.
+package  demo/app
+kind     program
+licence  MIT OR Apache-2.0
+program  hello  cmd/hello
+needs    ../util
+option   loud false
+
+profile  firmware
+   target  cortex-m0
+   layout  ram
+   option  loud true
+end firmware
+```
+
+| statement | what it says |
+|---|---|
+| `package OWNER/NAME` | first: the package's name, two import segments, and the prefix of its modules' imports, `demo/app/greet` for `greet/` |
+| `kind program` or `kind library` | once: whether `refine build` links programs or checks modules |
+| `licence TERMS...` | at most once, kept as written |
+| `program NAME MODULE` | a program of a package of kind program: its executable's name and its entry module's directory below the package, `.` for the package's own |
+| `needs PATH` | a package this one imports from, by a relative path begun by `./` or `../`, written with `/` on every host |
+| `option NAME VALUE` | a build option for every build: `true`, `false` or a decimal integer |
+| `profile NAME` ... `end NAME` | settings `refine build --profile=NAME` takes: `target`, `level`, `option NAME VALUE`, `layout` (`boot` or `ram`), `entry`, `build-mode`, `debug` and `runner` |
+
+A file is at most 64 KiB, a line 1,024 bytes, a word 255 and a statement
+16 words; outside comments it is ASCII. A line out of the form is refused
+with L0702 at its word.
+
+The project is the package of the directory named, or of the working
+directory, and every package its `needs` lines reach, each read once
+(D6372). Each is given to the compiler as a mapped root,
+`--root=OWNER/NAME=DIR`, which serves that package's imports alone
+(D6370), and a module imports only its own package, the library and the
+packages its manifest needs (D6371). A directory holding a
+`landin.package` of its own is another package, never a module of the
+one around it.
+
+`refine build` writes each program to `.landin/build/PROFILE/NAME` under
+the package's directory, PROFILE `default` when none is named, and prints
+`built NAME: PATH`; a library's modules are checked and printed as
+`checked MODULE` (D6373). Options come from the package, then the
+profile, then the command line, each replacing the one before. A
+`--root` on the command line is searched before the project's roots, so a
+local checkout stands in for the package a manifest needs. In a project's
+directory `refine test` with no operand tests every module of the package
+that holds a test file, and takes a profile's `runner` (D6374).
 
 ## An example
 

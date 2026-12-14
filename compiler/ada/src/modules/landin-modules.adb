@@ -15,7 +15,8 @@ package body Landin.Modules is
            (Logical    => Unbounded.Null_Unbounded_String,
             Directory  => Unbounded.Null_Unbounded_String,
             Root_Index => 0,
-            Implicit   => False));
+            Implicit   => False,
+            Package_Name => Unbounded.Null_Unbounded_String));
       Into.Logical_Index.Insert ("", Entry_Module);
    end Initialize;
 
@@ -29,7 +30,8 @@ package body Landin.Modules is
            (Logical    => Unbounded.Null_Unbounded_String,
             Directory  => Unbounded.To_Unbounded_String (Directory),
             Root_Index => 0,
-            Implicit   => False));
+            Implicit   => False,
+            Package_Name => Unbounded.Null_Unbounded_String));
    end Set_Entry_Directory;
 
    function Find_Logical (Of_Table : Table; Logical : String) return Module_Id
@@ -59,7 +61,8 @@ package body Landin.Modules is
      (Into       : in out Table;
       Logical    : String;
       Directory  : String;
-      Root_Index : Positive) return Module_Id
+      Root_Index : Positive;
+      Package_Name : String := "") return Module_Id
    is
    begin
       Into.Modules.Append
@@ -67,7 +70,8 @@ package body Landin.Modules is
            (Logical    => Unbounded.To_Unbounded_String (Logical),
             Directory  => Unbounded.To_Unbounded_String (Directory),
             Root_Index => Root_Index,
-            Implicit   => False));
+            Implicit   => False,
+            Package_Name => Unbounded.To_Unbounded_String (Package_Name)));
       Into.Logical_Index.Insert (Logical, Module_Id (Into.Modules.Length));
       return Module_Id (Into.Modules.Length);
    end Add_Module;
@@ -79,6 +83,46 @@ package body Landin.Modules is
    function Directory_Path (Of_Table : Table; Id : Module_Id) return String
      is (Unbounded.To_String
            (Of_Table.Modules.Element (Positive (Id)).Directory));
+
+   procedure Declare_Package (Into : in out Table; Name : String) is
+   begin
+      Into.Packages.Include (Name, Entry_Module);
+   end Declare_Package;
+
+   procedure Declare_Need (Into : in out Table; Name, Needed : String) is
+   begin
+      Into.Needs.Include (Name & " " & Needed, Entry_Module);
+   end Declare_Need;
+
+   procedure Set_Entry_Package (Into : in out Table; Name : String) is
+   begin
+      Into.Entry_Package := Unbounded.To_Unbounded_String (Name);
+   end Set_Entry_Package;
+
+   function Has_Packages (Of_Table : Table) return Boolean
+     is (not Of_Table.Packages.Is_Empty);
+
+   function Is_Declared (Of_Table : Table; Name : String) return Boolean
+     is (Of_Table.Packages.Contains (Name));
+
+   function Package_Of (Of_Table : Table; Id : Module_Id) return String
+     is (if Id = Entry_Module then Unbounded.To_String (Of_Table.Entry_Package)
+         else Unbounded.To_String
+                (Of_Table.Modules.Element (Positive (Id)).Package_Name));
+
+   function Admits (Of_Table : Table; From, Target : Module_Id)
+     return Boolean
+   is
+      From_Package : constant String := Package_Of (Of_Table, From);
+      Target_Package : constant String := Package_Of (Of_Table, Target);
+   begin
+      return not Has_Packages (Of_Table)
+        or else From_Package = ""
+        or else Target_Package = ""
+        or else From_Package = Target_Package
+        or else Of_Table.Needs.Contains
+                  (From_Package & " " & Target_Package);
+   end Admits;
 
    procedure Mark_Implicit (Into : in out Table; Id : Module_Id) is
    begin

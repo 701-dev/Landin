@@ -1,16 +1,15 @@
 # The Landin specification
 
 > **You probably do not want to read this.** It is the normative reference:
-> grammar and rules, written to settle questions exactly, not to teach.
-> Nobody reads it from the top. To learn Landin,
-> read [the tour](tour.md); to write a program,
-> copy one from [the examples](examples.md); if you know C, start with
-> [Landin for C programmers](docs/from-c.md); for the library's calls, see
-> [the library reference](docs/library.md).
+> grammar and rules, written to settle questions exactly, not to teach. Nobody
+> reads it from the top. To learn Landin, read [the tour](tour.md); to write a
+> program, copy one from [the examples](examples.md); if you know C, start
+> with [Landin for C programmers](docs/from-c.md); for the library's calls,
+> see [the library reference](docs/library.md).
 >
-> Come here with a number. The tour ends many entries with
-> "Exact rules: spec [NNNN]", and a compiler message names the paragraph it
-> enforces; follow that number to the one paragraph you need.
+> Come here with a number. The tour ends many entries with "Exact rules: spec
+> [NNNN]", and a compiler message names the paragraph it enforces; follow that
+> number to the one paragraph you need.
 
 This document says what the Landin language is: the language the compiler accepts
 today, not one that is intended. `tour.md` explains it by example; where the two
@@ -762,46 +761,44 @@ A call with two or more results has [0990]'s anonymous structural aggregate: its
 declaration-order field names and complete field types are its value shape. That
 shape supplies an inferred whole binding and every arm of a control value.
 
-And two give none: the inferred form [0050] and a discard [1020], where an integer
-is i32 [0200] and a float is f32 [0210]. A character literal [0250] is different:
-it already has type `u32`, so a surrounding context must agree and an inferred
-binding keeps `u32`. For a text literal [0260], those same direct positions may
-instead supply a complete text view: a quoted or raw literal is a `[]u8`, a
-`utf8`, a `utf16` or a `cstring`, and with no supplied context either literal
-defaults to `utf8`. These identities remain distinct in a generic actual and in
-every reference-bearing signature or aggregate field. For a float literal [0210],
-the same positions supply f32 or f64. There is no implicit conversion from an
-integer literal or integer value; with no context the float defaults to f32. The
-decimal spelling rounds once to the contextual IEEE format. A finite spelling that
-would round to infinity is refused rather than silently becoming the named special
-value [0240]. The named values `f32.infinity`, `f64.infinity`, `f32.nan` and
-`f64.nan` have the type written before the dot rather than taking one from
-context. Each width has one canonical quiet NaN pattern; unary minus changes only
-its sign bit, as it does for infinity. With no surrounding context, the first
-written answer of a control expression supplies its scalar type, fixed-array
-element and extent, or nominal aggregate body; every other answer must have that
-same complete shape. An untyped numeric first answer of an `if` takes its width
-from a typed answer of the same class in a later arm, so
-`if c then 0 else j end if` is a `usize` when `j` is; with only untyped answers
-the literal default holds. An edge that returns without an answer is not a second answer
-and does not participate in inference. A context reaches inward through [1820]'s
-arithmetic, bitwise, shift and unary levels and stops at a comparison and at the
-logical words. What those give back is a bool [1890] and a bool says nothing about
-what was compared, so 'r: bool = 1 | 2 == 3' compares two i32 by [0200] and not
-two bools. Reference agreement includes the complete referred type and shallow
-permission. There is one relaxation [0440]: `ptr mut T` satisfies `ptr T`, and
-`[]mut T` satisfies `[]T`; neither direction changes bits, and the reverse is
-refused. It relaxes a value that flows in: an `inout` place of reference type also
-flows back out, so it agrees exactly. Function signature agreement also includes
-parameter conventions, `escaping`, and each result's ordered `from` positions.
-[1975] additionally includes C versus Landin convention and variadicness
-recursively, including function-valued fields and nested signature parts. A
-literal whose value the type does not hold is refused [0190], and the report names
-the literal. A unary minus over a literal is part of the value that check reads,
-which is what makes 'i8 = -128' the smallest i8 rather than 128 refused and then
-negated. Nothing else is folded: 'u8 = 200 + 100' is two literals a u8 holds and a
-sum it does not, which traps [0300] rather than being refused here. This
-literal-range rule does not suppress [1975]'s separate refusal of a known null
+And two give none: the inferred form [0050] and a discard [1020], where an integer is
+i32 [0200] and a float is f32 [0210]. A character literal [0250] is different: it
+already has type `u32`, so a surrounding context must agree and an inferred binding
+keeps `u32`. For a text literal [0260], those same direct positions may instead supply
+a complete text view: a quoted or raw literal is a `[]u8`, a `utf8`, a `utf16` or a
+`cstring`, and with no supplied context either literal defaults to `utf8`. These
+identities remain distinct in a generic actual and in every reference-bearing
+signature or aggregate field. For a float literal [0210], the same positions supply
+f32 or f64. There is no implicit conversion from an integer literal or integer value;
+with no context the float defaults to f32. The decimal spelling rounds once to the
+contextual IEEE format. A finite spelling that would round to infinity is refused
+rather than silently becoming the named special value [0240]. The named values
+`f32.infinity`, `f64.infinity`, `f32.nan` and `f64.nan` have the type written before
+the dot rather than taking one from context. Each width has one canonical quiet NaN
+pattern; unary minus changes only its sign bit, as it does for infinity. With no
+surrounding context, the first written answer of a control expression supplies its
+scalar type, fixed-array element and extent, or nominal aggregate body; every other
+answer must have that same complete shape. An untyped numeric first answer of an `if`
+takes its width from a typed answer of the same class in a later arm, so `if c then 0
+else j end if` is a `usize` when `j` is; with only untyped answers the literal default
+holds. An edge that returns without an answer is not a second answer and does not
+participate in inference. A context reaches inward through [1820]'s arithmetic,
+bitwise, shift and unary levels and stops at a comparison and at the logical words.
+What those give back is a bool [1890] and a bool says nothing about what was compared,
+so 'r: bool = 1 | 2 == 3' compares two i32 by [0200] and not two bools. Reference
+agreement includes the complete referred type and shallow permission. There is one
+relaxation [0440]: `ptr mut T` satisfies `ptr T`, and `[]mut T` satisfies `[]T`;
+neither direction changes bits, and the reverse is refused. It relaxes a value that
+flows in: an `inout` place of reference type also flows back out, so it agrees
+exactly. Function signature agreement also includes parameter conventions, `escaping`,
+and each result's ordered `from` positions. [1975] additionally includes C versus
+Landin convention and variadicness recursively, including function-valued fields and
+nested signature parts. A literal whose value the type does not hold is refused
+[0190], and the report names the literal. A unary minus over a literal is part of the
+value that check reads, which is what makes 'i8 = -128' the smallest i8 rather than
+128 refused and then negated. Nothing else is folded: 'u8 = 200 + 100' is two literals
+a u8 holds and a sum it does not, which traps [0300] rather than being refused here.
+This literal-range rule does not suppress [1975]'s separate refusal of a known null
 pointer construction, whose closed expression is folded before testing its
 target-width value.
 
@@ -1456,13 +1453,12 @@ is instead filled by the compiler with the three source coordinates of the call
 [1040], unless a named argument forwards another `caller` parameter into that
 position. A positional prefix skips caller positions and fills the other runtime
 parameters in order, before every label, a static label included, so
-`fibre.group_over(runs, stacks, 2, failure_type: failures)` names its static
-tuple after its runtime arguments; a named suffix may write the
-remaining parameters in any order, but may not repeat one or name one the
-callable signature does not have.
-Matching uses the labels of the static callable signature for a stored or selected
-function value. Those labels are retained call-shape facts but remain excluded
-from [1000]'s structural function-type identity. Each runtime argument is
+`fibre.group_over(runs, stacks, 2, failure_type: failures)` names its static tuple
+after its runtime arguments; a named suffix may write the remaining parameters in
+any order, but may not repeat one or name one the callable signature does not
+have. Matching uses the labels of the static callable signature for a stored or
+selected function value. Those labels are retained call-shape facts but remain
+excluded from [1000]'s structural function-type identity. Each runtime argument is
 synthesized and checked in written order, then its checked value is placed at the
 matched formal position for the ABI. A static-role label is not a runtime argument
 of a nongeneric or indirect callable. Each argument has its parameter's type
@@ -1873,6 +1869,10 @@ defaults and assertions [1530].
 **Tests.** A file named `*_test.ldn` joins its module only under `refine test`. A
 test is a module-level `test_` routine of one, with no generic parameters, one `inout`
 parameter and no results; a declared error it returns fails it; another shape is refused.
+
+**Packages.** A directory whose `landin.package` names it `owner/name` is a package; a
+root `owner/name=DIR` serves its imports alone. Its modules import only it, the library
+and the packages its manifest `needs`; a nested manifest's directory is another package.
 
 ### [1940] A module value is known when the compiler reads it
 

@@ -5,7 +5,6 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Maps;
-with Ada.Strings.Unbounded;
 
 with Landin.Backend.Entry_Point;
 with Landin.Backend.Firmware;
@@ -39,6 +38,7 @@ with Landin.Driver.ESP_Image;
 with Landin.Driver.Image_Block;
 with Landin.Library;
 with Landin.Library_Roots;
+with Landin.Package_Names;
 with Landin.Driver.Loading;
 with Landin.Formatting;
 with Landin.IR;
@@ -1048,6 +1048,38 @@ package body Landin.Driver is
    --  Execute
    ---------------------------------------------------------------------
 
+   --  D6371: the project's packages into the compilation's module table,
+   --  before anything is loaded.  A function, so a declaration can run it.
+   function Declare_Packages
+     (Context  : in out Landin.Stages.Compilation;
+      Packages : Package_Rules) return Boolean;
+
+   function Declare_Packages
+     (Context  : in out Landin.Stages.Compilation;
+      Packages : Package_Rules) return Boolean
+   is
+      Table : constant not null access Landin.Modules.Table :=
+        Landin.Stages.Modules (Context);
+   begin
+      for Name of Packages.Names loop
+         Landin.Modules.Declare_Package (Table.all, Name);
+      end loop;
+      for Pair of Packages.Needs loop
+         declare
+            Space : constant Natural := Ada.Strings.Fixed.Index (Pair, " ");
+         begin
+            if Space > Pair'First and then Space < Pair'Last then
+               Landin.Modules.Declare_Need
+                 (Table.all, Pair (Pair'First .. Space - 1),
+                  Pair (Space + 1 .. Pair'Last));
+            end if;
+         end;
+      end loop;
+      Landin.Modules.Set_Entry_Package
+        (Table.all, Unbounded.To_String (Packages.Entry_Package));
+      return True;
+   end Declare_Packages;
+
    function Execute
      (Arguments : Landin.Platform.Path_List;
       Host      : Landin.Platform.Filesystem'Class;
@@ -1072,7 +1104,8 @@ package body Landin.Driver is
         Landin.Platform.No_Arguments;
       Protected_Identities : Landin.Platform.Identity_List :=
         Landin.Platform.Identity_Vectors.Empty_Vector;
-      Tests_Of : String := "") return Outcome
+      Tests_Of : String := "";
+      Packages : Package_Rules := No_Packages) return Outcome
    is
       --  D257: the compiler's own host unless --target= names another.  A
       --  host no description covers has no default, and a build that then
@@ -1561,6 +1594,9 @@ package body Landin.Driver is
       declare
          Context : Landin.Stages.Compilation :=
            Landin.Stages.Create (Facts, Level);
+         Declared_Packages : constant Boolean :=
+           Declare_Packages (Context, Packages);
+         pragma Unreferenced (Declared_Packages);
          Panic : aliased Landin.Panics.Plan;
          Panic_Problem : Unbounded.Unbounded_String;
          --  The driver a link runs, once the program is known to need one.
@@ -6126,7 +6162,7 @@ package body Landin.Driver is
             Check_Dependency_Path (Path);
          end loop;
          for Path of Roots loop
-            Check_Dependency_Path (Path);
+            Check_Dependency_Path (Landin.Package_Names.Root_Directory (Path));
          end loop;
          Check_Dependency_Path (Unbounded.To_String (Library_Path));
          for Mode of Modes loop
@@ -6254,6 +6290,31 @@ package body Landin.Driver is
                Bad_Use := True;
                Note_Failure
                  (Code_Unknown_Option, "--root= names no directory");
+            elsif Landin.Package_Names.Is_Mapped_Root (Root)
+              and then not Landin.Package_Names.Is_Package_Name
+                (Landin.Package_Names.Root_Package (Root))
+            then
+               --  D6370: a mapped root names a package and its directory.
+               Bad_Use := True;
+               Note_Failure
+                 (Code_Unknown_Option,
+                  "--root=" & Root & ": "
+                  & Landin.Package_Names.Root_Package (Root)
+                  & " is no package name: "
+                  & Landin.Package_Names.Package_Name_Problem
+                      (Landin.Package_Names.Root_Package (Root))
+                  & "; a directory whose name holds = is written with ./"
+                  & " in front");
+            elsif Landin.Package_Names.Is_Mapped_Root (Root)
+              and then Landin.Package_Names.Root_Directory (Root) = ""
+            then
+               Bad_Use := True;
+               Note_Failure
+                 (Code_Unknown_Option,
+                  "--root=" & Root & " names no directory for "
+                  & Landin.Package_Names.Root_Package (Root)
+                  & "; write --root=" & Landin.Package_Names.Root_Package
+                      (Root) & "=DIR");
             end if;
          end loop;
 

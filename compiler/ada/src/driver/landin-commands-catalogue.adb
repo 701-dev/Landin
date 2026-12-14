@@ -15,7 +15,7 @@ package body Landin.Commands.Catalogue is
      (case Command is
          when Overview => "", when Check => "check",
          when Compile => "compile", when Run => "run",
-         when Test => "test",
+         when Test => "test", when Build => "build",
          when Format => "fmt",
          when Fix => "fix",
          when Explain => "explain",
@@ -31,6 +31,8 @@ package body Landin.Commands.Catalogue is
            "Compile a whole program to an executable or assembly",
          when Run =>
            "Compile a whole program to a temporary executable and run it",
+         when Build =>
+           "Build a project's programs as its landin.package says",
          when Test =>
            "Compile a module with its *_test.ldn files and run its tests",
          when Format =>
@@ -85,7 +87,7 @@ package body Landin.Commands.Catalogue is
          when Allow => "--allow", when Deny => "--deny",
          when Fix_Code => "--code",
          when Filter => "--filter", when Runner => "--runner",
-         when List_Tests => "--list");
+         when List_Tests => "--list", when Profile => "--profile");
 
    function Description (Flag : Option) return String is
      (case Flag is
@@ -157,7 +159,8 @@ package body Landin.Commands.Catalogue is
            "Run only the tests whose names contain TEXT (repeatable)",
          when Runner =>
            "Run a firmware target's test image with COMMAND IMAGE",
-         when List_Tests => "Name the tests that would run; run nothing");
+         when List_Tests => "Name the tests that would run; run nothing",
+         when Profile => "Build with the landin.package's profile NAME");
 
    --  D2186: a code `refine fix --code` may select: one the catalogue
    --  holds, live, whose diagnostics may carry a fix.
@@ -221,7 +224,15 @@ package body Landin.Commands.Catalogue is
                             | Panic_Map | Build_Report | Stage_Report
                             | Stack_Report)
             or else Flag in Warnings .. Deny
-            or else Flag in Filter | Runner | List_Tests,
+            or else Flag in Filter | Runner | List_Tests | Profile,
+          --  D6373: what shapes the programs a project builds, which
+          --  build writes where its landin.package says, and the profile.
+          when Build => (Flag in Target .. Depfile
+                           and then Flag not in Emit | Output | Keep_Asm
+                             | Dry_Run | Depfile | Build_Report
+                             | Stage_Report | Stack_Report)
+            or else Flag in Warnings .. Deny
+            or else Flag = Profile,
           when Format => Flag in Format_Check | Format_Stdout,
           --  D1847: check's, and fmt's --check, which writes nothing.
           when Fix => Flag in Target | Level | Root | Library
@@ -494,7 +505,8 @@ package body Landin.Commands.Catalogue is
         (case Command is
             when Check | Compile | Fix => " [options] source.ldn ...",
             when Run => " [options] source.ldn ... [-- ARGUMENT ...]",
-            when Test => " [options] MODULE ...",
+            when Test => " [options] [MODULE ...]",
+            when Build => " [options] [DIR]",
             when Format => " [options] source.ldn|DIR ...",
             when Explain => " [options] [CODE|[NNNN]|DNNN ...]",
             when Completion => " [options] bash|zsh|fish",
@@ -557,8 +569,6 @@ package body Landin.Commands.Catalogue is
               & LF & "  refine check SOURCE.ldn"
               & LF & "--identify is a compatibility spelling; use 'version'"
               & LF & "and 'targets'."
-              & LF & "'build' runs a contributed refine-build; refine has"
-              & LF & "no build command of its own."
               & LF);
          when Check | Compile | Run =>
             US.Append (Text, LF
@@ -671,6 +681,22 @@ package body Landin.Commands.Catalogue is
               & LF & "Example: refine test geometry"
               & LF & "Example: refine test --filter=area geometry"
               & LF & "Example: refine test core/fault" & LF);
+         when Build =>
+            US.Append (Text, LF
+              & "DIR, or the working directory, holds the project's"
+              & LF & "landin.package: its package, its kind, its programs,"
+              & LF & "the packages it needs by their directories, options"
+              & LF & "and profiles. Every package its needs lines reach is"
+              & LF & "read and given to the compiler as"
+              & LF & "--root=OWNER/NAME=DIR, and a module may import only"
+              & LF & "its own package, the library and the packages its"
+              & LF & "package needs. Each program is compiled into"
+              & LF & "DIR/.landin/build/PROFILE/NAME, PROFILE default"
+              & LF & "without --profile; a library's modules are checked."
+              & LF & "An option given here replaces the profile's and the"
+              & LF & "package's, and a --root given here is searched first."
+              & LF & "Example: refine build"
+              & LF & "Example: refine build --profile=board app" & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF
@@ -713,8 +739,7 @@ package body Landin.Commands.Catalogue is
          return US.To_String (Words);
       end Options;
       --  D1485: the words no external command can be: every built-in
-      --  command, as Separator joins them.  `build` is not among them
-      --  (D1603): a contributed refine-build completes its own words.
+      --  command, as Separator joins them, `build` among them (D6373).
       function Builtins (Separator : String) return String;
       function Builtins (Separator : String) return String is
          Words : US.Unbounded_String;

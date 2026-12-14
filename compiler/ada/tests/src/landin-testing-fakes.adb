@@ -1731,8 +1731,11 @@ package body Landin.Testing.Fakes is
       Listed : constant String := (if Through = "" then Path else Through);
       Index  : constant Natural := Find (Host, Listed);
       Base   : constant String := Directory_Path (Listed);
+      --  The working directory, `.`, lists the relative paths of one
+      --  component, as a real host lists what `lib` and `./lib` name.
       Prefix : constant String :=
-        (if Base'Length > 0 and then Base (Base'Last) = '/'
+        (if Base = "." then ""
+         elsif Base'Length > 0 and then Base (Base'Last) = '/'
          then Base else Base & "/");
    begin
       Entries := Landin.Platform.Path_Vectors.Empty_Vector;
@@ -1773,6 +1776,9 @@ package body Landin.Testing.Fakes is
             if Full'Length > Prefix'Length
               and then Full (Full'First .. Full'First + Prefix'Length - 1)
                        = Prefix
+              and then (Prefix /= ""
+                        or else (Full /= "."
+                                 and then Full (Full'First) /= '/'))
             then
                declare
                   Tail : constant String :=

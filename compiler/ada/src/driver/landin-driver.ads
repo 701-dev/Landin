@@ -12,6 +12,7 @@
 --  now write a file and run a tool.  Both are parameters rather than package
 --  state, so a test names exactly the host it wants.
 
+with Ada.Strings.Unbounded;
 
 with Landin.Diagnostics;
 with Landin.Diagnostics.Warning_Policy;
@@ -31,6 +32,21 @@ package Landin.Driver is
    package Position_Vectors renames Landin.Outcomes.Position_Vectors;
 
    subtype Outcome is Landin.Outcomes.Outcome;
+
+   --  D6371: the packages of a project, which `refine build` and `refine
+   --  test` read from its `landin.package` files: every package's name,
+   --  each `NAME NEEDED` pair of a package and one its `needs` lines
+   --  reach, and the package the entry module belongs to.  No_Packages,
+   --  every other request's, admits every import.
+   type Package_Rules is record
+      Names         : Landin.Platform.Path_List;
+      Needs         : Landin.Platform.Path_List;
+      Entry_Package : Ada.Strings.Unbounded.Unbounded_String;
+   end record;
+
+   No_Packages : constant Package_Rules :=
+     (Names | Needs => Landin.Platform.No_Arguments,
+      Entry_Package => Ada.Strings.Unbounded.Null_Unbounded_String);
 
    --  Host and Tools are the only ways this reaches a disk or a process,
    --  which is why the whole driver is testable without either.
@@ -59,10 +75,13 @@ package Landin.Driver is
         Landin.Platform.No_Arguments;
       Protected_Identities : Landin.Platform.Identity_List :=
         Landin.Platform.Identity_Vectors.Empty_Vector;
-      Tests_Of : String := "") return Outcome;
+      Tests_Of : String := "";
+      Packages : Package_Rules := No_Packages) return Outcome;
 
    --  Tests_Of is the import path of the module `refine test` tests,
    --  whose `*_test.ldn` files join it (D6362); "" for every other request.
+   --  Packages are the project's (D6371), which the loader holds every
+   --  import between two of them to.
 
    --  Identity without a version.  This roadmap assigns no release
    --  designation, so neither does the executable.

@@ -64,7 +64,8 @@ package Landin.Modules is
      (Into       : in out Table;
       Logical    : String;
       Directory  : String;
-      Root_Index : Positive) return Module_Id
+      Root_Index : Positive;
+      Package_Name : String := "") return Module_Id
      with Pre  => Contains (Into, Entry_Module)
                   and then Logical /= ""
                   and then Directory /= ""
@@ -75,6 +76,37 @@ package Landin.Modules is
 
    function Logical_Path (Of_Table : Table; Id : Module_Id) return String
      with Pre => Contains (Of_Table, Id);
+
+   --  D6371: a project's packages and what each needs.  `refine build`
+   --  and `refine test` declare every package of the project's
+   --  `landin.package` files, each with the packages its own `needs`
+   --  lines name, and the package the entry module belongs to.  A module
+   --  found under a mapped root belongs to that root's package (D6370);
+   --  the entry module to the entry package; any other to none.  With no
+   --  package declared every import is admitted, as it is for a request
+   --  that names its roots itself.
+   procedure Declare_Package (Into : in out Table; Name : String)
+     with Pre => Name /= "";
+   procedure Declare_Need (Into : in out Table; Name, Needed : String)
+     with Pre => Name /= "" and then Needed /= "";
+   procedure Set_Entry_Package (Into : in out Table; Name : String);
+
+   function Has_Packages (Of_Table : Table) return Boolean;
+   function Is_Declared (Of_Table : Table; Name : String) return Boolean;
+
+   --  The package Id belongs to, or "".
+   function Package_Of (Of_Table : Table; Id : Module_Id) return String
+     with Pre => Contains (Of_Table, Id);
+
+   --  Whether a module of From may import Target: always with no package
+   --  declared, when either belongs to no package, when both belong to
+   --  one, and otherwise only when From's package needs Target's.  An
+   --  import refused here is a phantom one: Target's package is in the
+   --  program only because another package needs it.
+   function Admits (Of_Table : Table; From, Target : Module_Id)
+     return Boolean
+     with Pre => Contains (Of_Table, From)
+                 and then Contains (Of_Table, Target);
 
    function Directory_Path (Of_Table : Table; Id : Module_Id) return String
      with Pre => Contains (Of_Table, Id);
@@ -136,6 +168,7 @@ private
       Directory  : Ada.Strings.Unbounded.Unbounded_String;
       Root_Index : Natural := 0;
       Implicit   : Boolean := False;
+      Package_Name : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    package Module_Vectors is new Ada.Containers.Vectors
@@ -172,6 +205,11 @@ private
       Supplied      : Logical_Maps.Map;
       Sources       : Source_Module_Vectors.Vector;
       Imports       : Import_Maps.Map;
+      --  D6371: each declared package, and each `NAME needs NEEDED` pair
+      --  keyed as NAME & " " & NEEDED.
+      Packages      : Logical_Maps.Map;
+      Needs         : Logical_Maps.Map;
+      Entry_Package : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
 end Landin.Modules;

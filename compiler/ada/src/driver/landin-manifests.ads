@@ -1,0 +1,155 @@
+--  A project's `landin.package` files (D6369, D6372).
+--
+--  A package's directory holds its manifest: data, never executed, one
+--  statement a line, each begun by its keyword.  This reads one manifest
+--  into a record, refusing every line out of the form with L0702 at the
+--  word that is wrong, and reads a project: the manifest of the directory
+--  named and of every package its `needs` lines reach, each read once,
+--  with L0703 for a `needs` line that reaches no package and for two
+--  directories that claim one package name.  What a project is then given
+--  to the compiler as is computed here too: a mapped root for each
+--  package (D6370), the rules the loader holds imports to (D6371), and a
+--  profile's options (D6373).
+--
+--  Every host effect goes through Host, and the manifests read join
+--  Sources, so their refusals render with the line they are about.
+
+with Ada.Containers.Indefinite_Vectors;
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+
+with Landin.Diagnostics;
+with Landin.Driver;
+with Landin.Platform;
+with Landin.Source;
+with Landin.Source.Sets;
+
+package Landin.Manifests is
+
+   --  The bounds every manifest is held to, so a file means the same and
+   --  costs the same on every host.
+   Most_Bytes    : constant := 65_536;
+   Most_Line     : constant := 1_024;
+   Most_Word     : constant := 255;
+   Most_Statements : constant := 64;
+   Most_Options  : constant := 128;
+   Most_Packages : constant := 256;
+
+   --  The directory a build writes into, under the package's own
+   --  directory, and the profile a build that names none writes for.
+   Build_Directory : constant String := ".landin/build";
+   Default_Profile : constant String := "default";
+
+   package US renames Ada.Strings.Unbounded;
+
+   package Span_Vectors is new Ada.Containers.Vectors
+     (Positive, Landin.Source.Span, Landin.Source."=");
+
+   type Program is record
+      Name   : US.Unbounded_String;
+      --  The module the program starts in, below the package: `.` for
+      --  the package's directory itself.
+      Module : US.Unbounded_String;
+   end record;
+
+   package Program_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Program);
+
+   --  A profile's settings, each as the compilation option it gives,
+   --  `--target=T` and the rest, and the runner `refine test` takes.
+   type Profile is record
+      Name     : US.Unbounded_String;
+      Settings : Landin.Platform.Path_List;
+      Runner   : US.Unbounded_String;
+   end record;
+
+   package Profile_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Profile);
+
+   type Manifest is record
+      --  Where it was read: the package's directory as it was reached,
+      --  and its manifest's path there.
+      Directory : US.Unbounded_String;
+      Path      : US.Unbounded_String;
+      Source    : Landin.Source.Source_Id := Landin.Source.No_Source;
+      Name      : US.Unbounded_String;
+      Is_Library : Boolean := False;
+      Licence   : US.Unbounded_String;
+      Programs  : Program_Vectors.Vector;
+      --  Each `needs` line's path as written, and the span it is at.
+      Needs     : Landin.Platform.Path_List;
+      Need_Spans : Span_Vectors.Vector;
+      --  `--option=NAME=VALUE`, one for each top-level `option` line.
+      Options   : Landin.Platform.Path_List;
+      Profiles  : Profile_Vectors.Vector;
+   end record;
+
+   package Manifest_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Manifest);
+
+   --  Text, the manifest at Path, read into Result.  Every line out of
+   --  the form is an L0702 in Found; Valid says whether there was none.
+   procedure Parse
+     (Text    : String;
+      Path    : String;
+      Sources : in out Landin.Source.Sets.Source_Set;
+      Found   : in out Landin.Diagnostics.Diagnostic_List;
+      Result  : out Manifest;
+      Valid   : out Boolean);
+
+   type Project is record
+      --  The first is the package of the directory named; the rest in the
+      --  order their `needs` lines were reached, each once.
+      Packages : Manifest_Vectors.Vector;
+      --  `NAME NEEDED` for each package and one its `needs` lines name.
+      Needs    : Landin.Platform.Path_List;
+   end record;
+
+   --  How a project read went: Read, every manifest read and valid;
+   --  Missing, the directory holds no `landin.package`, which Problem
+   --  says; Refused, an L0702 or L0703 in Found.
+   type Load_Status is (Read, Missing, Refused);
+
+   procedure Load
+     (Host      : Landin.Platform.Filesystem'Class;
+      Directory : String;
+      Sources   : in out Landin.Source.Sets.Source_Set;
+      Found     : in out Landin.Diagnostics.Diagnostic_List;
+      Result    : out Project;
+      Status    : out Load_Status;
+      Problem   : out US.Unbounded_String);
+
+   --  The project's packages as mapped roots, `--root=NAME=DIR`, in the
+   --  order of Packages.
+   function Roots (Of_Project : Project) return Landin.Platform.Path_List;
+
+   --  The rules the loader holds every import to, the first package the
+   --  entry's.
+   function Rules (Of_Project : Project) return Landin.Driver.Package_Rules;
+
+   --  The root package's profile Name, or a profile with no settings and
+   --  Found false.  "" is the default profile, which is always found.
+   function Profile_Of
+     (Of_Project : Project; Name : String; Found : out Boolean)
+      return Profile;
+
+   --  The profile names the root package declares, "a, b and c", or
+   --  "none".
+   function Profile_Names (Of_Project : Project) return String;
+
+   --  D6373: the compilation options of a build: the root package's
+   --  options, then the profile's settings, each replacing an earlier one
+   --  of its option, `--option` by name, and then Given, the command
+   --  line's, which replace both.  Given's roots are left out: the caller
+   --  puts them before the project's own.
+   function Options
+     (Of_Project : Project;
+      Chosen     : Profile;
+      Given      : Landin.Platform.Path_List) return Landin.Platform.Path_List;
+
+   --  Whether Name may name a program's executable: letters, digits, `.`,
+   --  `_` and `-`, beginning with a letter or digit, not ending with `.`,
+   --  and no name a Windows device has.
+   function Is_Program_Name (Name : String) return Boolean;
+
+end Landin.Manifests;

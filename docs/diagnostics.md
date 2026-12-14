@@ -181,10 +181,10 @@ operand with a firmware target is refused here: compile the program's source
 with `--root` and `--firmware-entry`, or assemble the `--keep-asm` output and
 link it with the toolchain and the `OUT.ld` written beside the image (D2996).
 
-`refine` has no `build` command of its own: `refine build` runs a
-contributed `refine-build` on PATH. With none there, `refine build` and
-`refine help build` are refused here, saying so; install one, or compile a
-program with `refine compile` (D1603).
+`refine build` and `refine test` read a project's `landin.package`. A
+directory with none, a `--profile` its root package does not declare, and
+`--profile` given to `refine test` outside a project are refused here, each
+saying what there is instead (D6373, D6374).
 
 ### L0003
 
@@ -3489,3 +3489,48 @@ returns, or it is generic. Declare it as a test is declared,
 `test_NAME: (inout each: test.case) -> none`, adding `! ERRORS` when it may
 fail, where `test` is `import core/test`. A helper the tests call is named
 without the `test_` prefix.
+
+### L0702
+
+`refine build` and `refine test` read the project's `landin.package` before
+they compile anything, and a line of it is not in the manifest's form (D6369).
+The message names the word and says what the line takes there. The file is
+keyword-first lines: `package OWNER/NAME` first, then `kind program` or
+`kind library`, `program NAME MODULE` for each program, `needs ./DIR` for each
+package it imports, `option NAME VALUE` and `profile NAME` blocks closed by
+`end NAME`, with `--` starting a comment. A file over 64 KiB, a line over 1024
+bytes, a control character, a path written with `\`, an absolute path, and a
+value outside its bounds are refused here too, so a manifest means the same on
+every host. Correct the line; `docs/commands.md` has the whole form.
+
+### L0703
+
+A `needs` line of a `landin.package` names a directory that is not there, or
+that holds no `landin.package`, or two directories describe packages of the
+same name (D6372). A `needs` path is relative to the directory of the manifest
+that writes it, and the package found there is named by its own `package`
+line, which is what a source imports. A program holds one package of each
+name [1470], so two directories that both say `package owner/name` are
+refused, each named with the package that needs it. Correct the path, give
+the directory its `landin.package`, or make every package need the same
+directory. A package never needs itself.
+
+### L0704
+
+A module imported a module of another package that its own package does not
+need (D6371). Under `refine build` and `refine test` every package of the
+project is mapped to its directory, so this import found the module, but only
+because some other package needs that package: if that one stopped needing it,
+this import would stop resolving. A module may import its own package's
+modules, the library's, and those of the packages its package's
+`landin.package` names in a `needs` line. Add a `needs` line for the imported
+package's directory to the importing package's manifest.
+
+### L0705
+
+An import reached, under a package's directory, a directory that holds a
+`landin.package` of its own (D6370). That directory is a separate package,
+named by its own `package` line, and never a module of the package around it,
+so its modules are not reached by the outer package's name. Add a `needs` line
+for that directory to the manifest of the package that imports it, and import
+its modules by the package name its manifest gives.

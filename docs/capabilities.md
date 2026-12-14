@@ -514,7 +514,24 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   the run's verdict (D6367). It takes `run`'s options but `--firmware-entry`,
   which it writes, and the reports and maps written beside a program; it
   writes nothing outside its private directory. `core/fault` has its tests
-  so.
+  so. In a directory that holds a `landin.package`, `refine test` reads the
+  project: with no MODULE it tests every module of the package that holds a
+  test file, holds every import to the manifests' needs, and
+  `--profile=NAME` takes a profile's settings and runner (D6374).
+- `refine build [DIR]` builds a project from its `landin.package` files,
+  the form [`docs/commands.md`](commands.md#a-projects-landinpackage)
+  gives: `package OWNER/NAME`, `kind program|library`, `program NAME
+  MODULE`, `needs ./PATH`, `option NAME VALUE` and `profile NAME` blocks of
+  `target`, `level`, `option`, `layout`, `entry`, `build-mode`, `debug` and
+  `runner` settings, every line out of the form refused at its word with
+  L0702 (D6369). The project is DIR's package and every package its
+  `needs` reach (D6372); each is a mapped root, `--root=OWNER/NAME=DIR`,
+  serving its own imports alone (D6370), and an import of a package the
+  importer does not need, a phantom import, is refused with L0704 (D6371).
+  A program package's programs are linked into
+  `.landin/build/PROFILE/NAME`, `.exe` on Windows, and a library's modules
+  are checked; `--profile=NAME` selects a profile, and options on the
+  command line replace the profile's and the package's (D6373).
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when
@@ -523,9 +540,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   the commands.
 - The default target is the compiler's own host; cross-compilation names a
   `--target`. `compile`'s `--emit=asm|exe` remain compatibility spellings.
-  `refine` has no `build` of its own: `refine build` runs a contributed
-  `refine-build` on PATH as any contributed command, and without one is
-  refused saying so.
+  `--root=OWNER/NAME=DIR` maps a package to its directory, so
+  `import OWNER/NAME/inner` is `DIR/inner`, and a root written so serves
+  that package's imports alone (D6370).
 - `refine fmt source.ldn ...` rewrites each named source, or every `.ldn`
   file under a named directory, in the one layout
   [`docs/format.md`](format.md) shows, changing its space and nothing else.

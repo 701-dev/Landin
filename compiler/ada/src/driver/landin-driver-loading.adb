@@ -19,6 +19,7 @@ with Landin.Library_Roots;
 with Landin.Modules;
 with Landin.Modules.Availability;
 with Landin.Modules.Removed;
+with Landin.Package_Names;
 with Landin.Paths;
 with Landin.Source.Names;
 with Landin.Syntax;
@@ -89,6 +90,8 @@ package body Landin.Driver.Loading is
 
    function Joined_Path (Directory, Child : String) return String
      renames Landin.Paths.Joined_Path;
+
+   Manifest_Name : constant String := Landin.Paths.Manifest_Name;
 
    function Is_Source_Name (Name : String) return Boolean
      renames Landin.Paths.Is_Source_Name;
@@ -343,7 +346,9 @@ package body Landin.Driver.Loading is
             return 0;
          end if;
          for Index in 1 .. Named_Roots loop
-            if Host.Same_File (Roots.Element (Index), Library) then
+            if not Landin.Package_Names.Is_Mapped_Root (Roots.Element (Index))
+              and then Host.Same_File (Roots.Element (Index), Library)
+            then
                return Index;
             end if;
          end loop;
@@ -354,9 +359,14 @@ package body Landin.Driver.Loading is
 
       function Search_Order return Landin.Platform.Path_List;
 
+      --  D6370: a mapped root is searched at its directory, for its own
+      --  package's imports alone.
       function Search_Order return Landin.Platform.Path_List is
-         Result : Landin.Platform.Path_List := Roots;
+         Result : Landin.Platform.Path_List;
       begin
+         for Root of Roots loop
+            Result.Append (Landin.Package_Names.Root_Directory (Root));
+         end loop;
          if Library_At > Named_Roots then
             Result.Append (Library);
          end if;
@@ -364,6 +374,46 @@ package body Landin.Driver.Loading is
       end Search_Order;
 
       Searched : constant Landin.Platform.Path_List := Search_Order;
+
+      --  The root at Index as the request wrote it, `owner/name=DIR` for a
+      --  mapped one, for a message to name.
+      function Written_Root (Index : Positive) return String
+        is (if Index <= Named_Roots then Roots.Element (Index)
+            else Searched.Element (Index));
+
+      --  The package a mapped root at Index serves, or "".
+      function Root_Package (Index : Positive) return String
+        is (if Index <= Named_Roots
+            then Landin.Package_Names.Root_Package (Roots.Element (Index))
+            else "");
+
+      --  Whether the root at Index serves Logical, and the directory
+      --  Logical names under it, or "" when it does not serve it.
+      --  The first mapped root of a package serves it alone: a later one
+      --  of the same package is not merged in [1420].
+      function Shadowed (Index : Positive) return Boolean
+        is (Root_Package (Index) /= ""
+            and then (for some Earlier in 1 .. Index - 1 =>
+                        Root_Package (Earlier) = Root_Package (Index)));
+
+      function Serves (Index : Positive; Logical : String) return Boolean
+        is (Index > Named_Roots
+            or else (Landin.Package_Names.Serves
+                       (Roots.Element (Index), Logical)
+                     and then not Shadowed (Index)));
+
+      function Candidate (Index : Positive; Logical : String) return String
+        is (if not Serves (Index, Logical) then ""
+            elsif Root_Package (Index) = "" then
+              Joined_Path (Searched.Element (Index), Logical)
+            elsif Logical = Root_Package (Index) then Searched.Element (Index)
+            elsif Searched.Element (Index) = "." then
+              Landin.Package_Names.Below_Package
+                (Roots.Element (Index), Logical)
+            else Joined_Path
+              (Searched.Element (Index),
+               Landin.Package_Names.Below_Package
+                 (Roots.Element (Index), Logical)));
 
       type Directory_Listing is record
          Entries : Landin.Platform.Path_List;
@@ -426,7 +476,8 @@ package body Landin.Driver.Loading is
         (Directory : String;
          Child     : String;
          Found     : out Boolean;
-         Status    : out Landin.Platform.List_Status);
+         Status    : out Landin.Platform.List_Status;
+         Bare      : Boolean := False);
 
       procedure Cached_Listing
         (Directory : String;
@@ -452,15 +503,21 @@ package body Landin.Driver.Loading is
       --  Include the parent's exact spelling in the key: distinct root
       --  spellings can produce the same joined child path.  Cache successful
       --  parent lookups only; a failed listing keeps its status in Listings.
+      --  Bare names a child of `.` by its own name, as a mapped root's
+      --  module paths are spelt (D6370).
       procedure Find_Child_Directory
         (Directory : String;
          Child     : String;
          Found     : out Boolean;
-         Status    : out Landin.Platform.List_Status)
+         Status    : out Landin.Platform.List_Status;
+         Bare      : Boolean := False)
       is
-         Path : constant String := Joined_Path (Directory, Child);
+         Path : constant String :=
+           (if Bare and then Directory = "." then Child
+            else Joined_Path (Directory, Child));
          Key  : constant String :=
-           Natural'Image (Directory'Length) & ":" & Directory & Child;
+           Natural'Image (Directory'Length) & ":" & Directory & Child
+           & (if Bare then ":bare" else "");
       begin
          Status := Landin.Platform.List_Ok;
          if Children.Contains (Key) then
@@ -516,16 +573,25 @@ package body Landin.Driver.Loading is
 
       function Looked_For (Logical : String) return String is
          Text : Unbounded.Unbounded_String;
-         First : constant Natural := First_Root (Logical);
-         Last : constant Natural := Last_Root (Logical);
+         Places : Landin.Platform.Path_List;
       begin
-         for Index in First .. Last loop
+         for Index in First_Root (Logical) .. Last_Root (Logical) loop
+            if Serves (Index, Logical) then
+               Places.Append (Candidate (Index, Logical));
+            end if;
+         end loop;
+         if Places.Is_Empty then
+            return "[1420]: an import names a directory under a root, and"
+              & " each root given as owner/name=DIR serves only its own"
+              & " package's imports (D6370); no root serves this one";
+         end if;
+         for Index in 1 .. Natural (Places.Length) loop
             Unbounded.Append
               (Text,
-               (if Index = First then ""
-                elsif Index = Last then " and "
+               (if Index = 1 then ""
+                elsif Index = Natural (Places.Length) then " and "
                 else ", ")
-               & Joined_Path (Searched.Element (Index), Logical));
+               & Places.Element (Index));
          end loop;
          return "[1420]: an import names a directory under a root, and"
            & " roots are searched in the order given; no directory "
@@ -580,10 +646,22 @@ package body Landin.Driver.Loading is
                Current : Unbounded.Unbounded_String :=
                  Unbounded.To_Unbounded_String
                    (Searched.Element (Root_Index));
-               Matched : Boolean := True;
+               --  D6370: a mapped root's directory is its package, so
+               --  the package's two segments are not looked for in it.
+               Skipped : constant Natural :=
+                 (if Root_Package (Root_Index) = "" then 0 else 2);
+               Matched : Boolean :=
+                 Serves (Root_Index, Logical)
+                 and then (Skipped = 0
+                   or else Host.Is_Directory
+                     (Searched.Element (Root_Index)));
             begin
                for Position in
-                 1 .. Landin.Syntax.Import_Segment_Count (Of_Tree, Node)
+                 Skipped + 1
+                   .. (if Matched
+                       then Landin.Syntax.Import_Segment_Count
+                              (Of_Tree, Node)
+                       else 0)
                loop
                   declare
                      Segment : constant String :=
@@ -598,7 +676,7 @@ package body Landin.Driver.Loading is
                   begin
                      Find_Child_Directory
                        (Unbounded.To_String (Current), Segment,
-                        Found, Status);
+                        Found, Status, Bare => Skipped /= 0);
                      if Status = Landin.Platform.Directory_Not_Readable then
                         Unlistable := Current;
                         return "";
@@ -612,8 +690,10 @@ package body Landin.Driver.Loading is
                         exit;
                      end if;
                      Current := Unbounded.To_Unbounded_String
-                       (Joined_Path
-                          (Unbounded.To_String (Current), Segment));
+                       ((if Skipped /= 0 and then Current = "."
+                         then Segment
+                         else Joined_Path
+                           (Unbounded.To_String (Current), Segment)));
                   end;
                end loop;
                if Matched then
@@ -652,6 +732,53 @@ package body Landin.Driver.Loading is
          end loop;
          return False;
       end Holds_Source;
+
+      --  D6370: the first directory below a mapped root's own, on the way
+      --  to Directory, that holds a `landin.package` of its own and so is
+      --  another package, or "".
+      function Nested_Package
+        (Root_Index : Natural; Logical : String) return String;
+
+      function Nested_Package
+        (Root_Index : Natural; Logical : String) return String
+      is
+         Below : constant String :=
+           (if Root_Index = 0 or else Root_Package (Root_Index) = "" then ""
+            else Landin.Package_Names.Below_Package
+                   (Roots.Element (Root_Index), Logical));
+         Current : Unbounded.Unbounded_String :=
+           (if Root_Index = 0 then Unbounded.Null_Unbounded_String
+            else Unbounded.To_Unbounded_String
+                   (Searched.Element (Root_Index)));
+         First : Positive := Below'First;
+      begin
+         if Below = "" then
+            return "";
+         end if;
+         for Position in Below'First .. Below'Last + 1 loop
+            if Position > Below'Last or else Below (Position) = '/' then
+               Current := Unbounded.To_Unbounded_String
+                 ((if Current = "." then Below (First .. Position - 1)
+                   else Joined_Path
+                     (Unbounded.To_String (Current),
+                      Below (First .. Position - 1))));
+               First := Position + 1;
+               declare
+                  Entries : Landin.Platform.Path_List;
+                  Status  : Landin.Platform.List_Status;
+               begin
+                  Cached_Listing
+                    (Unbounded.To_String (Current), Entries, Status);
+                  if Status = Landin.Platform.List_Ok
+                    and then Entries.Contains (Manifest_Name)
+                  then
+                     return Unbounded.To_String (Current);
+                  end if;
+               end;
+            end if;
+         end loop;
+         return "";
+      end Nested_Package;
 
       --  D563: the directory of the same path under a root after
       --  Selected that holds a source, or "", and that root.  A later
@@ -757,16 +884,46 @@ package body Landin.Driver.Loading is
                  (Offered, Written, Name);
             end if;
          end Offer_Library;
+         --  D6370: the mapped roots whose package the segments so far
+         --  spell, which offer their package's own segment until the
+         --  path reaches their directory.
+         Spelling_Package : Module_Vectors.Vector;
       begin
          for Index in First_Root (Logical) .. Last_Root (Logical) loop
-            Reached.Append (Searched.Element (Index));
+            if Root_Package (Index) = "" then
+               Reached.Append (Searched.Element (Index));
+            else
+               Spelling_Package.Append (Landin.Modules.Module_Id (Index));
+            end if;
          end loop;
          for Position in 1 .. Count loop
             declare
                Written : constant String := Segment (Position);
                Deeper  : Landin.Platform.Path_List;
                Offered : Landin.Diagnostics.Suggestions.Ranking;
+               Still_Spelling : Module_Vectors.Vector;
             begin
+               for Mapped of Spelling_Package loop
+                  declare
+                     Index : constant Positive := Positive (Mapped);
+                     Name : constant String := Root_Package (Index);
+                     Slash : constant Natural :=
+                       Ada.Strings.Fixed.Index (Name, "/");
+                     Own : constant String :=
+                       (if Position = 1 then Name (Name'First .. Slash - 1)
+                        else Name (Slash + 1 .. Name'Last));
+                  begin
+                     if Own /= Written then
+                        Landin.Diagnostics.Suggestions.Consider
+                          (Offered, Written, Own);
+                     elsif Position = 1 then
+                        Still_Spelling.Append (Mapped);
+                     elsif Host.Is_Directory (Searched.Element (Index)) then
+                        Deeper.Append (Searched.Element (Index));
+                     end if;
+                  end;
+               end loop;
+               Spelling_Package := Still_Spelling;
                for Directory of Reached loop
                   declare
                      Entries : Landin.Platform.Path_List;
@@ -799,7 +956,7 @@ package body Landin.Driver.Loading is
                   end loop;
                end if;
 
-               if Deeper.Is_Empty then
+               if Deeper.Is_Empty and then Spelling_Package.Is_Empty then
                   return Landin.Diagnostics.Fixes.Respellings
                     (Landin.Syntax.Source_Of (Of_Tree),
                      Landin.Syntax.Anchor
@@ -1022,8 +1179,8 @@ package body Landin.Driver.Loading is
             return;
          end if;
          for Index in 1 .. Named_Roots loop
-            if Host.Is_Directory
-              (Joined_Path (Searched.Element (Index), Logical))
+            if Serves (Index, Logical)
+              and then Host.Is_Directory (Candidate (Index, Logical))
             then
                declare
                   Found : Landin.Diagnostics.Diagnostic_List;
@@ -1034,7 +1191,7 @@ package body Landin.Driver.Loading is
                      Where   => Where,
                      Message => "`" & Logical & "` is read from refine's"
                        & " library, " & Library & ", and not from "
-                       & Joined_Path (Searched.Element (Index), Logical),
+                       & Candidate (Index, Logical),
                      Note    => "D275: " & Landin.Library_Roots.Listed
                        & " come from the library alone; to compile against "
                        & Searched.Element (Index) & "'s, name it with"
@@ -1551,10 +1708,10 @@ package body Landin.Driver.Loading is
                                  for Index in First_Root (Logical)
                                    .. Selected_Root - 1
                                  loop
-                                    Missing_Directories.Append
-                                      (Joined_Path
-                                         (Searched.Element (Index),
-                                          Logical));
+                                    if Serves (Index, Logical) then
+                                       Missing_Directories.Append
+                                         (Candidate (Index, Logical));
+                                    end if;
                                  end loop;
                               end if;
                               if Unlistable /=
@@ -1629,10 +1786,10 @@ package body Landin.Driver.Loading is
                                     for Index in First_Root (Logical)
                                       .. Last_Root (Logical)
                                     loop
-                                       Missing_Directories.Append
-                                         (Joined_Path
-                                            (Searched.Element (Index),
-                                             Logical));
+                                       if Serves (Index, Logical) then
+                                          Missing_Directories.Append
+                                            (Candidate (Index, Logical));
+                                       end if;
                                     end loop;
                                  end if;
                                  declare
@@ -1682,16 +1839,16 @@ package body Landin.Driver.Loading is
                                          & Directory_Path & ", which holds"
                                          & " no .ldn source, and the later"
                                          & " root "
-                                         & Searched.Element (Rival_Root)
+                                         & Written_Root (Rival_Root)
                                          & " holds the module: " & Rival,
                                        Note    => "D563: the first root"
                                          & " holding an import's directory"
                                          & " supplies its module, and an"
                                          & " empty one there would hide"
                                          & " this one; name --root="
-                                         & Searched.Element (Rival_Root)
+                                         & Written_Root (Rival_Root)
                                          & " before --root="
-                                         & Searched.Element (Selected_Root)
+                                         & Written_Root (Selected_Root)
                                          & ", or give the empty directory"
                                          & " a source",
                                        Into    => Found);
@@ -1749,11 +1906,56 @@ package body Landin.Driver.Loading is
                                                (Found, 1));
                                        end;
                                     elsif Target = Landin.Modules.No_Module
+                                      and then Nested_Package
+                                        (Selected_Root, Logical) /= ""
+                                    then
+                                       --  D6370: a directory with a
+                                       --  manifest of its own is that
+                                       --  package, never a module of the
+                                       --  one around it.
+                                       declare
+                                          Found : Landin.Diagnostics
+                                            .Diagnostic_List;
+                                          Other : constant String :=
+                                            Nested_Package
+                                              (Selected_Root, Logical);
+                                       begin
+                                          Module_Diagnostics.Report
+                                            (Item    => Module_Diagnostics
+                                               .Nested_Package_Import,
+                                             Source  => Source_Id,
+                                             Where   => Landin.Syntax.Where
+                                               (Tree.all, Import_Node),
+                                             Message => "`" & Logical
+                                               & "` is " & Directory_Path
+                                               & ", inside " & Other
+                                               & ", which holds a "
+                                               & Manifest_Name
+                                               & " of its own and so is"
+                                               & " another package than "
+                                               & Root_Package
+                                                   (Selected_Root),
+                                             Note    => "D6370: a"
+                                               & " directory with its own "
+                                               & Manifest_Name & " is the"
+                                               & " package it names; add a"
+                                               & " needs line for it and"
+                                               & " import its modules by"
+                                               & " that package's name",
+                                             Into    => Found);
+                                          Landin.Stages.Report
+                                            (Context,
+                                             Landin.Diagnostics.Get
+                                               (Found, 1));
+                                       end;
+                                    elsif Target = Landin.Modules.No_Module
                                     then
                                        Target := Landin.Modules.Add_Module
                                          (Graph.all, Logical,
                                           Directory_Path,
-                                          Positive (Selected_Root));
+                                          Positive (Selected_Root),
+                                          Package_Name => Root_Package
+                                            (Selected_Root));
                                        Remember_Directory (Target, Identity);
                                        Queue.Append (Target);
                                        Note_Shadowed_Root
@@ -1766,7 +1968,52 @@ package body Landin.Driver.Loading is
                               end if;
                            end;
                         end if;
-                        if Target /= Landin.Modules.No_Module then
+                        if Target /= Landin.Modules.No_Module
+                          and then not Landin.Modules.Admits
+                            (Graph.all,
+                             Landin.Modules.Module_Of (Graph.all, Source_Id),
+                             Target)
+                        then
+                           --  D6371: a phantom import, of a package that
+                           --  is in the program only because another
+                           --  package needs it.
+                           declare
+                              Found : Landin.Diagnostics.Diagnostic_List;
+                              From : constant String :=
+                                Landin.Modules.Package_Of
+                                  (Graph.all,
+                                   Landin.Modules.Module_Of
+                                     (Graph.all, Source_Id));
+                              Needed : constant String :=
+                                Landin.Modules.Package_Of
+                                  (Graph.all, Target);
+                           begin
+                              Module_Diagnostics.Report
+                                (Item    => Module_Diagnostics
+                                   .Phantom_Import,
+                                 Source  => Source_Id,
+                                 Where   => Landin.Syntax.Where
+                                   (Tree.all, Import_Node),
+                                 Message => "`" & Logical & "` is a module"
+                                   & " of the package " & Needed & ", which "
+                                   & From & " does not need"
+                                   & (if Landin.Modules.Is_Declared
+                                        (Graph.all, Needed)
+                                      then ": it is in the program only"
+                                        & " because another package"
+                                        & " needs it"
+                                      else ""),
+                                 Note    => "D6371: a module imports its own"
+                                   & " package's modules, the library's and"
+                                   & " those of the packages its package's "
+                                   & Manifest_Name & " needs; add a needs"
+                                   & " line for " & Needed & " to " & From
+                                   & "'s " & Manifest_Name,
+                                 Into    => Found);
+                              Landin.Stages.Report
+                                (Context, Landin.Diagnostics.Get (Found, 1));
+                           end;
+                        elsif Target /= Landin.Modules.No_Module then
                            Landin.Modules.Record_Import
                              (Graph.all, Source_Id, Import_Node, Target);
                         end if;

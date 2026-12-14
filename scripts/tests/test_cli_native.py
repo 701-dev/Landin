@@ -639,45 +639,140 @@ class NativeCLI(unittest.TestCase):
             self.assertIn('cannot run landin-test-cc', ran.stderr)
             self.assertFalse(Path(str(tool) + '.ran').exists(), search)
 
-    def test_contributed_build(self):
-        """D1603: a contributed refine-build is `refine build`, and none is said."""
+    def write_project(self):
+        """Three packages in sibling directories: an application that needs
+        a library, which needs a third, and a firmware program that needs
+        the library too."""
+        files = {
+            'app/landin.package':
+                '-- The application.\n'
+                'package  demo/app\n'
+                'kind     program\n'
+                'program  hello  cmd/hello\n'
+                'needs    ../util\n'
+                'option   loud false\n'
+                'profile  big\n'
+                '   option  loud true\n'
+                '   build-mode  release\n'
+                'end big\n',
+            'app/cmd/hello/main.ldn':
+                'import demo/app/greet\n'
+                'public main: () -> (code: i32) =\n'
+                '    code = greet.code()\n'
+                'end main\n',
+            'app/greet/greet.ldn':
+                'import demo/util/text\n'
+                'option loud: bool = false\n'
+                'fixed if loud then\n'
+                'public code: () -> (result: i32) =\n'
+                '    result = text.twice(21)\n'
+                'end code\n'
+                'else\n'
+                'public code: () -> (result: i32) =\n'
+                '    result = text.twice(1)\n'
+                'end code\n'
+                'end if\n',
+            'util/landin.package':
+                'package demo/util\r\nkind library\r\nneeds ../deep\r\n',
+            'util/text/text.ldn':
+                'import demo/deep/inner\n'
+                'public twice: (value: i32) -> (result: i32) =\n'
+                '    result = value * 2 + inner.seven() - 7\n'
+                'end twice\n',
+            'util/text/text_test.ldn':
+                'import core/test\n'
+                'test_twice: (inout each: test.case) -> none =\n'
+                '    test.equal_i64(each, i64(twice(4)), 8)\n'
+                'end test_twice\n',
+            'deep/landin.package': 'package demo/deep\nkind library\n',
+            'deep/inner/inner.ldn':
+                'public seven: () -> (result: i32) =\n'
+                '    result = 7\n'
+                'end seven\n',
+            'blink/landin.package':
+                'package demo/blink\n'
+                'kind program\n'
+                'program blink fw\n'
+                'needs ../util\n'
+                'profile firmware\n'
+                '   target cortex-m0\n'
+                '   entry start\n'
+                '   layout ram\n'
+                'end firmware\n',
+            'blink/fw/main.ldn':
+                'import demo/util/text\n'
+                'start: () -> none =\n'
+                '    _ = text.twice(2)\n'
+                'end start\n',
+        }
+        for name, text in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode())
+
+    def run_in(self, directory, *args, status=0, env=None):
+        result = subprocess.run([self.refine, *args], cwd=self.root / directory,
+                                text=True, capture_output=True, timeout=120,
+                                env=env)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return result
+
+    def test_build_builds_a_project(self):
+        """D6369-D6374: refine build and refine test read a project's
+        landin.package files, its local needs, options and profiles."""
+        self.write_project()
+        # A contributed refine-build is not what `refine build` runs.
         tools = self.root / 'build-tools'
         tools.mkdir()
         tool = tools / 'refine-build'
-        tool.write_text(
-            '#!/bin/sh\n'
-            'case "$1" in\n'
-            '--describe) printf \'%s\\n\' \'{"format":"landin-command-1",'
-            '"name":"build","summary":"a stand-in build tool","codes":["RB"]}\';;\n'
-            '--help) printf \'usage: refine build\\n\';;\n'
-            'explain) printf \'RB explains %s\\n\' "$2";;\n'
-            '*) printf \'[%s]\' "$@"; printf \'\\n\'; exit 5;;\n'
-            'esac\n')
+        tool.write_text('#!/bin/sh\ntouch "$0.ran"\nexit 5\n')
         tool.chmod(0o755)
-        bare = dict(os.environ, PATH=os.pathsep.join(
-            entry for entry in os.environ.get('PATH', '').split(os.pathsep)
-            if entry and not (Path(entry) / 'refine-build').exists()))
-        env = dict(bare, PATH=str(tools) + os.pathsep + bare['PATH'])
+        env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ['PATH'])
+        built = self.run_in('app', 'build', env=env)
+        self.assertEqual(built.stdout,
+                         'built hello: .landin/build/default/hello\n')
+        self.assertFalse(Path(str(tool) + '.ran').exists())
+        program = self.root / 'app/.landin/build/default/hello'
+        self.assertEqual(subprocess.run([str(program)], timeout=60).returncode, 2)
+        # A profile's option, and the command line's over it.
+        self.run_in('.', 'build', '--profile=big', 'app')
+        big = self.root / 'app/.landin/build/big/hello'
+        self.assertEqual(subprocess.run([str(big)], timeout=60).returncode, 42)
+        self.run_in('app', 'build', '--profile=big', '--option=loud=false')
+        self.assertEqual(subprocess.run([str(big)], timeout=60).returncode, 2)
+        # The library is checked; its tests run from its own directory.
+        self.assertEqual(self.run_in('util', 'build').stdout,
+                         'checked demo/util/text\n')
+        self.assertEqual(self.run_in('util', 'test').stdout,
+                         'demo/util/text: test_twice: ok\n'
+                         'demo/util/text: 1 passed\n')
+        # A phantom import: demo/deep is util's need, not app's.
+        (self.root / 'app/greet/extra.ldn').write_text(
+            'import demo/deep/inner\n'
+            'extra: () -> (result: i32) =\n'
+            '    result = inner.seven()\n'
+            'end extra\n')
+        refused = self.run_in('app', 'build', status=1)
+        self.assertIn('error[L0704]', refused.stderr)
+        self.assertIn('add a needs line for demo/deep to demo/app', refused.stderr)
+        (self.root / 'app/greet/extra.ldn').unlink()
+        # A manifest out of its form is refused at its word.
+        (self.root / 'deep/landin.package').write_text(
+            'package demo/deep\nkind library\nneeds ..\\up\n')
+        refused = self.run_in('app', 'build', status=1)
+        self.assertIn('error[L0702]', refused.stderr)
+        self.assertIn(os.path.join('..', 'deep', 'landin.package')
+                      .replace(os.sep, '/') + ':3:7', refused.stderr)
 
-        def run(environment, *args):
-            return subprocess.run([self.refine, *args], cwd=self.root, env=environment,
-                                  text=True, capture_output=True, timeout=60)
-
-        built = run(env, 'build', '--release', 'app')
-        self.assertEqual((built.returncode, built.stdout), (5, '[--release][app]\n'),
-                         built.stderr)
-        self.assertEqual(run(env, 'help', 'build').stdout, 'usage: refine build\n')
-        self.assertIn('\n  build       a stand-in build tool (' + str(tool) + ')\n',
-                      run(env, 'help').stdout)
-        explained = run(env, 'explain', 'RB0001')
-        self.assertEqual(explained.stdout,
-                         'RB0001 is explained by refine-build at ' + str(tool)
-                         + ', not by Landin\nRB explains RB0001\n', explained.stderr)
-        for words in (('build',), ('help', 'build')):
-            refused = run(bare, *words)
-            self.assertEqual(refused.returncode, 2, refused.stderr)
-            self.assertIn('error[L0002]: refine has no build command of its own',
-                          refused.stderr)
+    def test_build_a_firmware_profile(self):
+        """D6373: a profile's target and firmware settings build an image."""
+        self.write_project()
+        built = self.run_in('blink', 'build', '--profile=firmware')
+        self.assertEqual(built.stdout,
+                         'built blink: .landin/build/firmware/blink\n')
+        image = (self.root / 'blink/.landin/build/firmware/blink').read_bytes()
+        self.assertEqual(image[:4], b'\x7fELF')
+        self.assertEqual(image[18:20], b'\x28\x00')  # EM_ARM
 
     def test_documented_command(self):
         """docs/commands.md's example is a command this refine dispatches."""

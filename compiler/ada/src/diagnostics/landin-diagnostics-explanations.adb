@@ -86,11 +86,11 @@ package body Landin.Diagnostics.Explanations is
                & "`OUT.ld` written beside the image (D2996)."
                & LF
                & LF
-               & "`refine` has no `build` command of its own: `refine buil"
-               & "d` runs a contributed `refine-build` on PATH. With none "
-               & "there, `refine build` and `refine help build` are refuse"
-               & "d here, saying so; install one, or compile a program wit"
-               & "h `refine compile` (D1603).",
+               & "`refine build` and `refine test` read a project's `landi"
+               & "n.package`. A directory with none, a `--profile` its roo"
+               & "t package does not declare, and `--profile` given to `re"
+               & "fine test` outside a project are refused here, each sayi"
+               & "ng what there is instead (D6373, D6374).",
             when Catalogue.Unreadable_Source =>
                "A source or supplied tool input is missing or cannot be "
                & "read. Check the path and its permissions. Assembly `.inc"
@@ -2515,7 +2515,56 @@ package body Landin.Diagnostics.Explanations is
                & " it as a test is declared, `test_NAME: (inout each: test"
                & ".case) -> none`, adding `! ERRORS` when it may fail, whe"
                & "re `test` is `import core/test`. A helper the tests call"
-               & " is named without the `test_` prefix.");
+               & " is named without the `test_` prefix.",
+            when Catalogue.Manifest_Invalid =>
+               "`refine build` and `refine test` read the project's `lan"
+               & "din.package` before they compile anything, and a line of"
+               & " it is not in the manifest's form (D6369). The message n"
+               & "ames the word and says what the line takes there. The fi"
+               & "le is keyword-first lines: `package OWNER/NAME` first, t"
+               & "hen `kind program` or `kind library`, `program NAME MODU"
+               & "LE` for each program, `needs ./DIR` for each package it "
+               & "imports, `option NAME VALUE` and `profile NAME` blocks c"
+               & "losed by `end NAME`, with `--` starting a comment. A fil"
+               & "e over 64 KiB, a line over 1024 bytes, a control charact"
+               & "er, a path written with `\`, an absolute path, and a val"
+               & "ue outside its bounds are refused here too, so a manifes"
+               & "t means the same on every host. Correct the line; `docs/"
+               & "commands.md` has the whole form.",
+            when Catalogue.Package_Unresolved =>
+               "A `needs` line of a `landin.package` names a directory t"
+               & "hat is not there, or that holds no `landin.package`, or "
+               & "two directories describe packages of the same name (D637"
+               & "2). A `needs` path is relative to the directory of the m"
+               & "anifest that writes it, and the package found there is n"
+               & "amed by its own `package` line, which is what a source i"
+               & "mports. A program holds one package of each name [1470],"
+               & " so two directories that both say `package owner/name` a"
+               & "re refused, each named with the package that needs it. C"
+               & "orrect the path, give the directory its `landin.package`"
+               & ", or make every package need the same directory. A packa"
+               & "ge never needs itself.",
+            when Catalogue.Phantom_Import =>
+               "A module imported a module of another package that its o"
+               & "wn package does not need (D6371). Under `refine build` a"
+               & "nd `refine test` every package of the project is mapped "
+               & "to its directory, so this import found the module, but o"
+               & "nly because some other package needs that package: if th"
+               & "at one stopped needing it, this import would stop resolv"
+               & "ing. A module may import its own package's modules, the "
+               & "library's, and those of the packages its package's `land"
+               & "in.package` names in a `needs` line. Add a `needs` line "
+               & "for the imported package's directory to the importing pa"
+               & "ckage's manifest.",
+            when Catalogue.Nested_Package_Import =>
+               "An import reached, under a package's directory, a direct"
+               & "ory that holds a `landin.package` of its own (D6370). Th"
+               & "at directory is a separate package, named by its own `pa"
+               & "ckage` line, and never a module of the package around it"
+               & ", so its modules are not reached by the outer package's "
+               & "name. Add a `needs` line for that directory to the manif"
+               & "est of the package that imports it, and import its modul"
+               & "es by the package name its manifest gives.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3729,6 +3778,14 @@ package body Landin.Diagnostics.Explanations is
                & "end fused"
                & LF,
             when Catalogue.Test_Shape =>
+               "",
+            when Catalogue.Manifest_Invalid =>
+               "",
+            when Catalogue.Package_Unresolved =>
+               "",
+            when Catalogue.Phantom_Import =>
+               "",
+            when Catalogue.Nested_Package_Import =>
                "");
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4609,6 +4666,14 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Fused_Multiply_Add_Unavailable =>
                "",
             when Catalogue.Test_Shape =>
+               "",
+            when Catalogue.Manifest_Invalid =>
+               "",
+            when Catalogue.Package_Unresolved =>
+               "",
+            when Catalogue.Phantom_Import =>
+               "",
+            when Catalogue.Nested_Package_Import =>
                "");
 
 end Landin.Diagnostics.Explanations;

@@ -30,4 +30,8 @@ package Landin.Paths is
      (Name'Length > 9
       and then Name (Name'Last - 8 .. Name'Last) = "_test.ldn");
 
+   --  D6369: the file that makes a directory a package's, and describes
+   --  it to `refine build` and `refine test`.
+   Manifest_Name : constant String := "landin.package";
+
 end Landin.Paths;

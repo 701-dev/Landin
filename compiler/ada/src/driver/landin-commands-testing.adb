@@ -1,11 +1,14 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with Landin.Commands.Building;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
 with Landin.Diagnostics.Lexical;
 with Landin.Diagnostics.Text;
 with Landin.Library;
+with Landin.Manifests;
+with Landin.Package_Names;
 with Landin.Paths;
 with Landin.Platform.Overlays;
 with Landin.Source;
@@ -198,10 +201,20 @@ package body Landin.Commands.Testing is
          if Is_Import_Path (Directory) then
             for Root of Roots loop
                declare
+                  Base : constant String := Trimmed
+                    (Landin.Package_Names.Root_Directory (Root));
                   Under : constant String :=
-                    Landin.Paths.Joined_Path (Trimmed (Root), Directory);
+                    (if not Landin.Package_Names.Serves (Root, Directory)
+                     then ""
+                     elsif not Landin.Package_Names.Is_Mapped_Root (Root)
+                     then Landin.Paths.Joined_Path (Base, Directory)
+                     elsif Landin.Package_Names.Below_Package
+                       (Root, Directory) = "" then Base
+                     else Landin.Paths.Joined_Path
+                       (Base, Landin.Package_Names.Below_Package
+                          (Root, Directory)));
                begin
-                  if Host.Is_Directory (Under) then
+                  if Under /= "" and then Host.Is_Directory (Under) then
                      Result.Directory := US.To_Unbounded_String (Under);
                      Result.Logical := US.To_Unbounded_String (Directory);
                      return Result;
@@ -219,14 +232,39 @@ package body Landin.Commands.Testing is
       --  there, so its own imports resolve as they do in its program.
       for Root of Roots loop
          declare
-            Base : constant String := Trimmed (Root);
+            Base : constant String :=
+              Trimmed (Landin.Package_Names.Root_Directory (Root));
+            Name : constant String := Landin.Package_Names.Root_Package (Root);
+            --  Directory's path below Base, "" for Base itself, or "/"
+            --  when it is not below it.
+            Below : constant String :=
+              (if Directory = Base then ""
+               elsif Starts_With (Directory, Base & "/")
+               then After (Directory, Base & "/")
+               elsif Base = "." and then Starts_With (Directory, "./")
+               then After (Directory, "./")
+               elsif Base = "." and then Directory'Length > 0
+                 and then Directory (Directory'First) /= '/'
+                 and then not Starts_With (Directory, "..")
+               then Directory
+               else "/");
          begin
-            if Starts_With (Directory, Base & "/")
-              and then Is_Import_Path (After (Directory, Base & "/"))
+            if Name = "" and then Below /= "/" and then Below /= ""
+              and then Is_Import_Path (Below)
             then
                Result.Directory := US.To_Unbounded_String (Directory);
-               Result.Logical := US.To_Unbounded_String
-                 (After (Directory, Base & "/"));
+               Result.Logical := US.To_Unbounded_String (Below);
+               return Result;
+            elsif Name /= "" and then Below = "" then
+               --  D6370: a mapped root's directory is its package.
+               Result.Directory := US.To_Unbounded_String (Directory);
+               Result.Logical := US.To_Unbounded_String (Name);
+               return Result;
+            elsif Name /= "" and then Below /= "/"
+              and then Is_Import_Path (Below)
+            then
+               Result.Directory := US.To_Unbounded_String (Directory);
+               Result.Logical := US.To_Unbounded_String (Name & "/" & Below);
                return Result;
             end if;
          end;
@@ -887,7 +925,10 @@ package body Landin.Commands.Testing is
         and then Count (Passed) = Natural (Records.Length);
    end Report_Run;
 
-   function Execute
+   --  The tests of each operand's module, with Forwarded and Runner as the
+   --  command line and a project's manifests together give them, and the
+   --  project's Packages.
+   function Execute_Tests
      (Operands  : Landin.Platform.Path_List;
       Forwarded : Landin.Platform.Path_List;
       Filters   : Landin.Platform.Path_List;
@@ -899,10 +940,26 @@ package body Landin.Commands.Testing is
       Meter     : Landin.Platform.Resource_Meter'Class;
       Built_For : String;
       Policy    : Landin.Diagnostics.Warning_Policy.Policy;
-      Protected_Inputs : Landin.Platform.Path_List :=
-        Landin.Platform.No_Arguments;
-      Protected_Identities : Landin.Platform.Identity_List :=
-        Landin.Platform.Identity_Vectors.Empty_Vector)
+      Protected_Inputs : Landin.Platform.Path_List;
+      Protected_Identities : Landin.Platform.Identity_List;
+      Packages  : Landin.Driver.Package_Rules)
+      return Landin.Driver.Outcome;
+
+   function Execute_Tests
+     (Operands  : Landin.Platform.Path_List;
+      Forwarded : Landin.Platform.Path_List;
+      Filters   : Landin.Platform.Path_List;
+      Runner    : String;
+      List_Only : Boolean;
+      Verbose   : Boolean;
+      Host      : Landin.Platform.Filesystem'Class;
+      Tools     : Landin.Platform.Tool_Runner'Class;
+      Meter     : Landin.Platform.Resource_Meter'Class;
+      Built_For : String;
+      Policy    : Landin.Diagnostics.Warning_Policy.Policy;
+      Protected_Inputs : Landin.Platform.Path_List;
+      Protected_Identities : Landin.Platform.Identity_List;
+      Packages  : Landin.Driver.Package_Rules)
       return Landin.Driver.Outcome
    is
       Result : Landin.Driver.Outcome;
@@ -982,8 +1039,9 @@ package body Landin.Commands.Testing is
          end if;
       end loop;
       if Operands.Is_Empty then
-         Refuse ("test needs a module to test: refine test DIR, or a"
-           & " library module such as refine test core/fault",
+         Refuse ("test needs a module to test: refine test DIR, a library"
+           & " module such as refine test core/fault, or no operand in a"
+           & " project's directory, which holds its landin.package",
            DC.Unknown_Option);
          Result.Status := Landin.Driver.Status_Misuse;
          Result.Found := Found;
@@ -1136,7 +1194,8 @@ package body Landin.Commands.Testing is
                         Warnings => Policy,
                         Protected_Inputs => Protected_Inputs,
                         Protected_Identities => Protected_Identities,
-                        Tests_Of => Logical);
+                        Tests_Of => Logical,
+                        Packages => Packages);
                      US.Append (Result.Report, Compiled.Report);
                      for Index in 1 .. Landin.Diagnostics.Count
                                          (Compiled.Found)
@@ -1373,6 +1432,153 @@ package body Landin.Commands.Testing is
          elsif Any_Failed then Landin.Driver.Status_Reported
          else Landin.Driver.Status_Success);
       return Result;
+   end Execute_Tests;
+
+   function Execute
+     (Operands  : Landin.Platform.Path_List;
+      Forwarded : Landin.Platform.Path_List;
+      Filters   : Landin.Platform.Path_List;
+      Runner    : String;
+      List_Only : Boolean;
+      Verbose   : Boolean;
+      Host      : Landin.Platform.Filesystem'Class;
+      Tools     : Landin.Platform.Tool_Runner'Class;
+      Meter     : Landin.Platform.Resource_Meter'Class;
+      Built_For : String;
+      Policy    : Landin.Diagnostics.Warning_Policy.Policy;
+      Protected_Inputs : Landin.Platform.Path_List :=
+        Landin.Platform.No_Arguments;
+      Protected_Identities : Landin.Platform.Identity_List :=
+        Landin.Platform.Identity_Vectors.Empty_Vector;
+      Profile   : String := "")
+      return Landin.Driver.Outcome
+   is
+      package M renames Landin.Manifests;
+      Sources : Landin.Source.Sets.Source_Set;
+      Found : Landin.Diagnostics.Diagnostic_List;
+      Project : M.Project;
+      Status : M.Load_Status;
+      Problem : US.Unbounded_String;
+
+      --  A refusal of the project, rendered from its manifests.
+      function Refused (Code : Natural) return Landin.Driver.Outcome;
+      function Refused (Code : Natural) return Landin.Driver.Outcome is
+         Outcome : Landin.Driver.Outcome;
+      begin
+         Outcome.Status := Code;
+         Outcome.Found := Found;
+         Outcome.Report := US.To_Unbounded_String
+           (Landin.Diagnostics.Text.Render (Found, Sources));
+         for Index in 1 .. Landin.Diagnostics.Count (Found) loop
+            declare
+               use type Landin.Source.Source_Id;
+               Id : constant Landin.Source.Source_Id :=
+                 Landin.Diagnostics.Source_Of (Landin.Diagnostics.Primary
+                   (Landin.Diagnostics.Get (Found, Index)));
+            begin
+               if Id /= Landin.Source.No_Source
+                 and then Natural (Outcome.Named.Length) < Natural (Id)
+               then
+                  for Named in Natural (Outcome.Named.Length) + 1
+                    .. Natural (Id)
+                  loop
+                     Outcome.Named.Append (Landin.Source.Name
+                       (Sources.Get (Landin.Source.Source_Id (Named))));
+                  end loop;
+               end if;
+               Outcome.Positions.Append
+                 ((if Id /= Landin.Source.No_Source
+                     and then Landin.Source.Is_Valid
+                       (Sources.Get (Id),
+                        Landin.Diagnostics.Span_Of (Landin.Diagnostics.Primary
+                          (Landin.Diagnostics.Get (Found, Index))))
+                   then Landin.Source.Position_Of
+                     (Sources.Get (Id),
+                      Landin.Diagnostics.Span_Of (Landin.Diagnostics.Primary
+                        (Landin.Diagnostics.Get (Found, Index))).First)
+                   else (others => <>)));
+            end;
+         end loop;
+         return Outcome;
+      end Refused;
+
+      procedure Refuse (Message : String);
+      procedure Refuse (Message : String) is
+      begin
+         Found.Append
+           (Landin.Diagnostics.Make
+              (Code => DC.Code (DC.Unknown_Option),
+               Level => Landin.Diagnostics.Error,
+               Source => Landin.Source.No_Source,
+               Where => Landin.Source.Empty_Span, Message => Message));
+      end Refuse;
+   begin
+      --  D6374: in a project's directory, the project's packages, options
+      --  and profile are the tests' too.
+      if not Host.Exists (Landin.Paths.Manifest_Name)
+        or else Host.Is_Directory (Landin.Paths.Manifest_Name)
+      then
+         if Profile /= "" then
+            Refuse ("--profile=" & Profile & " names a profile of a"
+              & " landin.package, and the working directory holds none");
+            return Refused (Landin.Driver.Status_Misuse);
+         end if;
+         return Execute_Tests
+           (Operands, Forwarded, Filters, Runner, List_Only, Verbose, Host,
+            Tools, Meter, Built_For, Policy, Protected_Inputs,
+            Protected_Identities, Landin.Driver.No_Packages);
+      end if;
+      M.Load (Host, ".", Sources, Found, Project, Status, Problem);
+      case Status is
+         when M.Missing =>
+            Refuse (US.To_String (Problem));
+            return Refused (Landin.Driver.Status_Misuse);
+         when M.Refused =>
+            return Refused (Landin.Driver.Status_Reported);
+         when M.Read => null;
+      end case;
+      declare
+         Profile_Found : Boolean;
+         Chosen : constant M.Profile :=
+           M.Profile_Of (Project, Profile, Profile_Found);
+         Merged : Landin.Platform.Path_List;
+         Modules : Landin.Platform.Path_List := Operands;
+         Rules : Landin.Driver.Package_Rules := M.Rules (Project);
+      begin
+         if not Profile_Found then
+            Refuse ("no profile " & Profile & " in "
+              & Landin.Paths.Manifest_Name & ", which declares "
+              & M.Profile_Names (Project));
+            return Refused (Landin.Driver.Status_Misuse);
+         end if;
+         for Text of Forwarded loop
+            if Starts_With (Text, "--root=") then
+               Merged.Append (Text);
+            end if;
+         end loop;
+         for Text of M.Roots (Project) loop
+            Merged.Append (Text);
+         end loop;
+         for Text of M.Options (Project, Chosen, Forwarded) loop
+            Merged.Append (Text);
+         end loop;
+         --  The entry is the run's own, which belongs to no package.
+         Rules.Entry_Package := US.Null_Unbounded_String;
+         if Modules.Is_Empty then
+            Landin.Commands.Building.Find_Modules (Host, ".", True, Modules);
+            if Modules.Is_Empty then
+               Refuse ("test needs a module to test, and no directory of "
+                 & US.To_String (Project.Packages.First_Element.Name)
+                 & " holds a *_test.ldn file (D6362)");
+               return Refused (Landin.Driver.Status_Misuse);
+            end if;
+         end if;
+         return Execute_Tests
+           (Modules, Merged, Filters,
+            (if Runner = "" then US.To_String (Chosen.Runner) else Runner),
+            List_Only, Verbose, Host, Tools, Meter, Built_For, Policy,
+            Protected_Inputs, Protected_Identities, Rules);
+      end;
    end Execute;
 
 end Landin.Commands.Testing;

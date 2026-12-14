@@ -42,6 +42,15 @@ package Landin.Commands.Testing is
    --  passing test wrote too.  Protected_Inputs and Protected_Identities
    --  are the response files the request was read from, which no output
    --  of the run may replace.
+   --
+   --  D6374: when the working directory holds a `landin.package`, its
+   --  project is read as `refine build` reads it: every package is a
+   --  mapped root searched after the command line's roots, imports are
+   --  held to what the manifests need, the root package's options and the
+   --  profile Profile names come before the command line's, which replace
+   --  them, and the profile's runner is the runner when --runner gives
+   --  none.  With no operand, every module of the package that holds a
+   --  test file is tested.
    function Execute
      (Operands  : Landin.Platform.Path_List;
       Forwarded : Landin.Platform.Path_List;
@@ -57,7 +66,8 @@ package Landin.Commands.Testing is
       Protected_Inputs : Landin.Platform.Path_List :=
         Landin.Platform.No_Arguments;
       Protected_Identities : Landin.Platform.Identity_List :=
-        Landin.Platform.Identity_Vectors.Empty_Vector)
+        Landin.Platform.Identity_Vectors.Empty_Vector;
+      Profile   : String := "")
       return Landin.Driver.Outcome;
 
 end Landin.Commands.Testing;

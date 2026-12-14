@@ -494,6 +494,8 @@ ordinary resolution begins.
 | [D4238](decisions/D4238.md) | A root of the library is one row, and a subject namespace is available wherever `core` is |
 | [D6362](decisions/D6362.md) | A module's `*_test.ldn` files join it only when `refine test` compiles it |
 | [D6363](decisions/D6363.md) | A test is a `test_` routine taking one `inout test.case` and returning nothing |
+| [D6370](decisions/D6370.md) | A root written `OWNER/NAME=DIR` is that package's directory and serves its imports alone |
+| [D6371](decisions/D6371.md) | A package's modules import only their own package, the library and what it `needs` |
 
 ## THE TOOLCHAIN, C AND THE MACHINE
 
@@ -1171,6 +1173,10 @@ contract an optimization has to keep.
 | [D6366](decisions/D6366.md) | `refine test` reports each test and exits 0, 1 or 2 |
 | [D6367](decisions/D6367.md) | A firmware target's tests build, and run only under a `--runner` |
 | [D6368](decisions/D6368.md) | A build tool keys its cache on the build report's sources and the compiler's identity |
+| [D6369](decisions/D6369.md) | A package's `landin.package` is data: one statement a line, begun by its keyword, bounded |
+| [D6372](decisions/D6372.md) | A project is the named directory's package and every package its `needs` reach, read once |
+| [D6373](decisions/D6373.md) | `refine build` builds a project's programs, or checks its library, from its manifests |
+| [D6374](decisions/D6374.md) | `refine test` in a project's directory reads its manifests |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
