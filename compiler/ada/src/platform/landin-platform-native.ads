@@ -173,8 +173,11 @@ package Landin.Platform.Native is
    overriding function Real_Path
      (Host : Native_Filesystem; Path : String) return String;
 
-   overriding function Link_Target
-     (Host : Native_Filesystem; Path : String) return String;
+   overriding procedure Inspect_Link
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String);
 
    overriding procedure Rename
      (Host   : Native_Filesystem;

@@ -106,15 +106,20 @@ int landin_is_regular_file(const char *path)
 }
 
 /* D6397: what the link path names, as it is written, its length; -1 when
-   path is no link or its target does not fit. */
+   the host shows path is no link (it is something else, or nothing); -2
+   when it cannot say, as for a name too long, a directory it may not
+   search or a target that does not fit, so a caller fails closed. */
 int landin_link_target(const char *path, char *out, size_t capacity)
 {
     ssize_t length;
-    if (capacity == 0)
-        return -1;
+    if (capacity < 2)
+        return -2;
     length = readlink(path, out, capacity - 1);
-    if (length < 0 || (size_t) length >= capacity - 1)
-        return -1;
+    if (length < 0)
+        return errno == EINVAL || errno == ENOENT || errno == ENOTDIR
+               ? -1 : -2;
+    if ((size_t) length >= capacity - 1)
+        return -2;
     out[length] = '\0';
     return (int) length;
 }

@@ -979,6 +979,71 @@ class NativeCLI(unittest.TestCase):
         marker.unlink()
         self.run_in('app', 'fetch', env=env)
 
+    def test_fetch_refuses_what_it_cannot_inspect(self):
+        """D6397: a path whose links expand past the longest name a host
+        takes cannot be followed to its end, so it counts as leading into
+        vendor/: the project's manifest and a relay there survive."""
+        if not sys.platform.startswith('linux'):
+            self.skipTest("Linux's PATH_MAX of 4096 shapes this case")
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        (app / 'vendor/root.package').write_text(
+            'package demo/app\nkind library\n')
+        (app / 'other').mkdir()
+        (app / 'other/landin.package').write_text(
+            'package demo/other\nkind library\n')
+        (app / 'vendor/relay').symlink_to('../other')
+        # H is ten names of 210 bytes; H/H, past PATH_MAX, is made by
+        # directory descriptors; H/mid names H/last, which names the end.
+        names = ['x' * 210] * 10
+        long = '/'.join(names)
+
+        def descend(top, twice):
+            fd = os.open(top, os.O_RDONLY)
+            for name in names * (2 if twice else 1):
+                try:
+                    os.mkdir(name, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                inner = os.open(name, os.O_RDONLY, dir_fd=fd)
+                os.close(fd)
+                fd = inner
+            return fd
+
+        def chain(start, end):
+            fd = descend(app, True)
+            try:
+                os.unlink('last', dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(end, 'last', dir_fd=fd)
+            os.close(fd)
+            fd = descend(app, False)
+            try:
+                os.unlink('mid', dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            os.symlink(long + '/last', 'mid', dir_fd=fd)
+            os.close(fd)
+            if os.path.lexists(app / start):
+                os.unlink(app / start)
+            os.symlink(long + '/mid', app / start)
+
+        (app / 'landin.package').unlink()
+        chain('landin.package', str(app / 'vendor/root.package'))
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('or through a name refine cannot inspect',
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/root.package').is_file())
+        os.unlink(app / 'landin.package')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./alias\n')
+        chain('alias', str(app / 'vendor/relay'))
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn('or through a name refine cannot inspect',
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/relay').is_symlink())
+
     def test_fetch_puts_back_what_it_could_not_finish(self):
         """D6391, D6397: vendor/ is renamed before landin.lock, so a vendor/
         that cannot be moved, or a leftover that cannot be cleared, leaves

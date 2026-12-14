@@ -320,10 +320,16 @@ package Landin.Platform is
    function Real_Path (Host : Filesystem; Path : String) return String
      is abstract;
 
-   --  D6397: what the link Path names, as the link writes it, or "" when
-   --  Path is no link.
-   function Link_Target (Host : Filesystem; Path : String) return String
-     is abstract;
+   --  D6397: whether Path itself is a link, and what it names as the link
+   --  writes it.  Not_A_Link only when the host shows it is something
+   --  else or nothing; Uninspectable when it cannot say, as for a name
+   --  too long or a directory it may not search, so a caller fails closed.
+   type Link_Status is (Not_A_Link, A_Link, Uninspectable);
+   procedure Inspect_Link
+     (Host   : Filesystem;
+      Path   : String;
+      Status : out Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String) is abstract;
 
    --  D6391: give From the name To in one step, replacing a file To, or a
    --  directory To that is empty; a directory From moves whole.  Nothing

@@ -79,6 +79,11 @@ package Landin.Testing.Fakes is
    --  not write in.
    procedure Refuse_Rename (Host : in out Fake_Filesystem; From : String);
 
+   --  Inspect_Link cannot say whether Path is a link, as a host cannot
+   --  for a name too long or a directory it may not search.
+   procedure Refuse_Link_Inspection
+     (Host : in out Fake_Filesystem; Path : String);
+
    --  The last bytes written directly to Path, not its current contents:
    --  moving a file onto Path does not update this write record.
    function Written (Host : Fake_Filesystem; Path : String) return String;
@@ -342,8 +347,11 @@ package Landin.Testing.Fakes is
    overriding function Real_Path
      (Host : Fake_Filesystem; Path : String) return String;
 
-   overriding function Link_Target
-     (Host : Fake_Filesystem; Path : String) return String;
+   overriding procedure Inspect_Link
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String);
 
    overriding procedure Rename
      (Host   : Fake_Filesystem;
@@ -685,6 +693,7 @@ private
       Aliases : Landin.Platform.Path_List;
       Links : Landin.Platform.Path_List;
       Refused_Renames : Landin.Platform.Path_List;
+      Uninspectable_Links : Landin.Platform.Path_List;
       Executable : Unbounded.Unbounded_String;
       Variables : Landin.Platform.Path_List;
       Writes : Store_Owner;

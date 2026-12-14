@@ -605,10 +605,19 @@ package body Landin.Platform.Overlays is
      is (if Host.Held.Contains (Path) then Path
          else Host.Under.Real_Path (Path));
 
-   overriding function Link_Target
-     (Host : Overlay; Path : String) return String
-     is (if Host.Held.Contains (Path) then ""
-         else Host.Under.Link_Target (Path));
+   overriding procedure Inspect_Link
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String) is
+   begin
+      if Host.Held.Contains (Path) then
+         Status := Not_A_Link;
+         Target := Ada.Strings.Unbounded.Null_Unbounded_String;
+      else
+         Host.Under.Inspect_Link (Path, Status, Target);
+      end if;
+   end Inspect_Link;
 
    overriding procedure Rename
      (Host   : Overlay;

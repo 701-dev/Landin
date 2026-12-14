@@ -13,6 +13,7 @@ package body Landin.Manifests is
    package PV renames Landin.Package_Versions;
 
    use type Landin.Platform.Read_Status;
+   use type Landin.Platform.Link_Status;
    use type US.Unbounded_String;
 
    --  Whether Text begins with Prefix.
@@ -820,8 +821,9 @@ package body Landin.Manifests is
    --  resolves it, passes through or ends in Root's vendor/ or .landin/:
    --  each directory it enters, each link it follows and where it ends,
    --  checked before a `..` leaves it, so a fetch that replaced them
-   --  would take nothing on the way.  A path the host could not resolve
-   --  either, a chain of more links than it follows, counts as passing.
+   --  would take nothing on the way.  What the walk cannot inspect counts
+   --  as passing: a component the host cannot say is no link, a name
+   --  longer than every host takes, a chain of more links than it follows.
    function Leads_Into_Fetched
      (Host : Landin.Platform.Filesystem'Class; Root, Path : String)
       return Boolean;
@@ -850,6 +852,11 @@ package body Landin.Manifests is
           (if Path'Length > 0 and then Path (Path'First) = '/' then "/"
            else "");
       Links : Natural := 0;
+      Kind : Landin.Platform.Link_Status;
+      Target : US.Unbounded_String;
+      --  The longest path every host takes whole, PATH_MAX less its NUL
+      --  on Linux; Darwin's is shorter, and its own refusal fails closed.
+      Longest_Path : constant := 4095;
    begin
       while US.Length (Rest) > 0 loop
          declare
@@ -892,21 +899,28 @@ package body Landin.Manifests is
                      elsif At_Now = "/" then "/" & Part
                      else At_Now & "/" & Part);
                begin
-                  if Owned (Next) then
+                  --  Fail closed: a name the host may not take, or a
+                  --  component it cannot say is no link, counts as
+                  --  passing through them.
+                  if Next'Length > Longest_Path or else Owned (Next) then
                      return True;
-                  elsif Host.Is_Link (Next) then
+                  end if;
+                  Host.Inspect_Link (Next, Kind, Target);
+                  if Kind = Landin.Platform.Uninspectable then
+                     return True;
+                  elsif Kind = Landin.Platform.A_Link then
                      Links := Links + 1;
                      declare
-                        Target : constant String := Host.Link_Target (Next);
+                        Named : constant String := US.To_String (Target);
                      begin
-                        if Links > 255 or else Target = "" then
+                        if Links > 255 or else Named = "" then
                            return True;
                         end if;
                         Rest := US.To_Unbounded_String
-                          (Target
+                          (Named
                            & (if US.Length (Rest) = 0 then ""
                               else "/" & US.To_String (Rest)));
-                        if Target (Target'First) = '/' then
+                        if Named (Named'First) = '/' then
                            Here := US.To_Unbounded_String ("/");
                         end if;
                      end;
@@ -1034,8 +1048,10 @@ package body Landin.Manifests is
                if Inside then
                   Refuse_At (Current, Where, "needs " & Written & ": "
                     & Place & " is in the project's vendor/ or .landin/,"
-                    & " which hold what refine fetch writes and nothing of"
-                    & " the project's own; move the package out of it");
+                    & " or reached through them or through a name refine"
+                    & " cannot inspect, and they hold what refine fetch"
+                    & " writes and nothing of the project's own; move the"
+                    & " package out of them, by a short path of its own");
                   return True;
                end if;
             end;
@@ -1161,8 +1177,9 @@ package body Landin.Manifests is
             Problem := US.To_Unbounded_String
               (Joined (Directory, Landin.Paths.Manifest_Name) & " lies in,"
                & " or leads through, the project's vendor/ or .landin/,"
-               & " which hold what refine fetch writes and nothing of the"
-               & " project's own; make it a file of the project's own");
+               & " or through a name refine cannot inspect, and they hold"
+               & " what refine fetch writes and nothing of the project's"
+               & " own; make it a file of the project's own");
             return;
          end if;
          Result.Packages.Append (First);

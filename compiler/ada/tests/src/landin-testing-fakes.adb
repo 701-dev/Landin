@@ -1876,13 +1876,33 @@ package body Landin.Testing.Fakes is
      (Host : Fake_Filesystem; Path : String) return String
      is (Resolved (Host, Path));
 
-   overriding function Link_Target
-     (Host : Fake_Filesystem; Path : String) return String
-   is (if Find (Host, Path) /= 0
-         and then Host.Writes.Data.Files (Find (Host, Path)).Kind = A_Link
-       then Unbounded.To_String (Host.Writes.Data.Files (Find (Host, Path))
-                                   .Content)
-       else "");
+   overriding procedure Inspect_Link
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Link_Status;
+      Target : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+      Index : constant Natural := Find (Host, Path);
+   begin
+      Target := Ada.Strings.Unbounded.Null_Unbounded_String;
+      if Host.Uninspectable_Links.Contains (Path) then
+         Status := Landin.Platform.Uninspectable;
+      elsif Index /= 0
+        and then Host.Writes.Data.Files (Index).Kind = A_Link
+      then
+         Status := Landin.Platform.A_Link;
+         Target := Ada.Strings.Unbounded.To_Unbounded_String
+           (Unbounded.To_String (Host.Writes.Data.Files (Index).Content));
+      else
+         Status := Landin.Platform.Not_A_Link;
+      end if;
+   end Inspect_Link;
+
+   procedure Refuse_Link_Inspection
+     (Host : in out Fake_Filesystem; Path : String) is
+   begin
+      Host.Uninspectable_Links.Append (Path);
+   end Refuse_Link_Inspection;
 
    --  As a host's rename: To, a file or an empty directory, is replaced;
    --  a directory From moves with everything under it.

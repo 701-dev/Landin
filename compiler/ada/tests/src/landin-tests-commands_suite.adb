@@ -5116,6 +5116,17 @@ package body Landin.Tests.Commands_Suite is
          Landin.Testing.Check
            (Item, Host.Is_Link ("app/vendor/relay"),
             "and the link stays where it is");
+         --  A component the host cannot say is no link counts as one
+         --  that leads there: the walk fails closed.
+         Host.Add_Symbolic_Link ("app/hidden", "/elsewhere/local");
+         Host.Refuse_Link_Inspection ("app/hidden");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs ./hidden" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "app/hidden is in the project's vendor/ or"
+                 & " .landin/, or reached through them or through a name"
+                 & " refine cannot inspect",
+                 "a link that cannot be inspected is refused");
       end;
 
       --  A vendor/ without its marker is the project's own (D6397).
