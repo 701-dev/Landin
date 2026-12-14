@@ -180,40 +180,35 @@ package body Landin.Manifests is
       procedure Refuse_Span
         (First : Landin.Source.Byte_Offset;
          Last  : Landin.Source.Byte_Offset;
-         Message : String;
-         Note : String := "");
+         Message : String);
+      --  L0702 carries no note: its row admits none (D761), and the
+      --  message says what the form wants.
       procedure Refuse_Span
         (First : Landin.Source.Byte_Offset;
          Last  : Landin.Source.Byte_Offset;
-         Message : String;
-         Note : String := "")
+         Message : String)
       is
-         Made : Landin.Diagnostics.Diagnostic :=
-           Landin.Diagnostics.Make
-             (Code    => DC.Code (DC.Manifest_Invalid),
-              Level   => Landin.Diagnostics.Error,
-              Source  => Id,
-              Where   => (First => First, Last => Last),
-              Message => Message);
       begin
-         if Note /= "" then
-            Landin.Diagnostics.Add_Note (Made, Note);
-         end if;
-         Landin.Diagnostics.Append (Found, Made);
+         Landin.Diagnostics.Append
+           (Found,
+            Landin.Diagnostics.Make
+              (Code    => DC.Code (DC.Manifest_Invalid),
+               Level   => Landin.Diagnostics.Error,
+               Source  => Id,
+               Where   => (First => First, Last => Last),
+               Message => Message));
          Valid := False;
       end Refuse_Span;
 
       function Offset (Index : Natural) return Landin.Source.Byte_Offset
         is (Landin.Source.Byte_Offset (Index - Text'First));
 
-      procedure Refuse
-        (Which : Positive; Message : String; Note : String := "");
-      procedure Refuse
-        (Which : Positive; Message : String; Note : String := "") is
+      procedure Refuse (Which : Positive; Message : String);
+      procedure Refuse (Which : Positive; Message : String) is
       begin
          Refuse_Span
            (Offset (Words (Which).First), Offset (Words (Which).Last + 1),
-            Message, Note);
+            Message);
       end Refuse;
 
       --  Refuse unless the statement has exactly Wanted words, naming
@@ -649,8 +644,8 @@ package body Landin.Manifests is
       end if;
       if Statements = 0 then
          Refuse_Span (0, 0, "the landin.package is empty; it begins with"
-           & " package OWNER/NAME and names its kind",
-           Note => "D6369: docs/commands.md shows a whole landin.package");
+           & " package OWNER/NAME and names its kind, as the whole one in"
+           & " docs/commands.md does");
       elsif Result.Name = US.Null_Unbounded_String and then Valid then
          Refuse_Span (0, 0, "the landin.package names no package: write"
            & " package OWNER/NAME first");
@@ -733,24 +728,20 @@ package body Landin.Manifests is
       Needed_By : Landin.Platform.Path_List;
 
       procedure Refuse
-        (From : Manifest; Need : Positive; Message : String;
-         Note : String := "");
+        (From : Manifest; Need : Positive; Message : String);
+      --  L0703 carries no note: its row admits none (D761).
       procedure Refuse
-        (From : Manifest; Need : Positive; Message : String;
-         Note : String := "")
+        (From : Manifest; Need : Positive; Message : String)
       is
-         Made : Landin.Diagnostics.Diagnostic :=
-           Landin.Diagnostics.Make
-             (Code    => DC.Code (DC.Package_Unresolved),
-              Level   => Landin.Diagnostics.Error,
-              Source  => From.Source,
-              Where   => From.Need_Spans (Need),
-              Message => Message);
       begin
-         if Note /= "" then
-            Landin.Diagnostics.Add_Note (Made, Note);
-         end if;
-         Landin.Diagnostics.Append (Found, Made);
+         Landin.Diagnostics.Append
+           (Found,
+            Landin.Diagnostics.Make
+              (Code    => DC.Code (DC.Package_Unresolved),
+               Level   => Landin.Diagnostics.Error,
+               Source  => From.Source,
+               Where   => From.Need_Spans (Need),
+               Message => Message));
          Status := Refused;
       end Refuse;
 
@@ -839,10 +830,9 @@ package body Landin.Manifests is
                begin
                   if not Host.Is_Directory (Place) then
                      Refuse (Current, Need, "needs " & Written & ": no"
-                       & " directory " & Place,
-                       Note => "D6372: a needs path is relative to the"
-                         & " directory of the landin.package that writes"
-                         & " it");
+                       & " directory " & Place & "; a needs path is"
+                       & " relative to the directory of the"
+                       & " landin.package that writes it");
                      goto Next_Need;
                   end if;
                   if Host.Same_File (Place, US.To_String (Current.Directory))
@@ -871,9 +861,8 @@ package body Landin.Manifests is
                      if not Was_Read then
                         Refuse (Current, Need, "needs " & Written & ": "
                           & Place & " holds no readable "
-                          & Landin.Paths.Manifest_Name,
-                          Note => "D6372: a package's directory holds the"
-                            & " landin.package that names it");
+                          & Landin.Paths.Manifest_Name & ", which a"
+                          & " package's directory holds to name it");
                         goto Next_Need;
                      elsif not Is_Valid then
                         Status := Refused;
@@ -888,10 +877,10 @@ package body Landin.Manifests is
                                  (Result.Packages (Index).Directory)
                              & (if Index = 1 then ", the project's own"
                                 else ", which " & Needed_By (Index)
-                                  & " needs"),
-                             Note => "D6372: a program holds one package"
-                               & " of each name [1470]; make every needs"
-                               & " line of it name one directory");
+                                  & " needs")
+                             & "; a program holds one package of each"
+                             & " name [1470], so make every needs line of"
+                             & " it name one directory");
                            goto Next_Need;
                         end if;
                      end loop;

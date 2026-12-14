@@ -1579,14 +1579,14 @@ package Landin.Diagnostics.Catalogue is
       Manifest_Invalid =>
         (Code => "L0702", Level => Error, State => Live,
          Source => True, Bytes => False,
-         Least => 0, Most => 0, Notes => 0, Route => True,
+         Least => 0, Most => 0, Notes => 0, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
          Rule => +("D6369: a landin.package line the manifest's form does"
                    & " not admit")),
       Package_Unresolved =>
         (Code => "L0703", Level => Error, State => Live,
          Source => True, Bytes => True,
-         Least => 0, Most => 0, Notes => 0, Route => True,
+         Least => 0, Most => 0, Notes => 0, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
          Rule => +("D6372: a needs line whose directory holds no package,"
                    & " or a package name two directories claim")),
