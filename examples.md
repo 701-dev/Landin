@@ -1,33 +1,16 @@
 # Running examples
 
-Complete Landin programs you can copy, compile and run. They come in this
-order:
+Complete Landin programs you can copy, compile and run. They come in six
+groups, in this order:
 
-- Two short lessons come first,
-  [Printing formatted values](#printing-formatted-values) and
-  [Reporting a failure in words](#reporting-a-failure-in-words), with two
-  small tools: [one](#counting-lines-in-a-named-file) counts the lines of
-  the file you name, and [one](#adding-up-the-arguments) adds up however
-  many numbers you give it.
-- Then come the classic exercises, from [FizzBuzz](#fizzbuzz) to
-  [Merge sort](#merge-sort) and
-  [Dice and a shuffled deck](#dice-and-a-shuffled-deck), and
-  [Sensors](#sensors), a program that puts the language's main ideas
-  together, and [Heat and transport](#heat-and-transport), two fields
-  solved on a grid and on a mesh.
-- Then come three small tools that read their input,
-  [Word count](#word-count),
-  [Correcting a misspelling](#correcting-a-misspelling), which reads it
-  as text, and [Line numbers](#line-numbers).
-- Then come larger tools that use threads, load a library or use
-  processes, the network and the file system, shortest first, from
-  [Counting primes on threads](#counting-primes-on-threads) to
-  [Copying a tree](#copying-a-tree).
-- Then comes [firmware](#firmware-for-a-microcontroller): a program with
-  no operating system under it, built for a Cortex-M0 and run in an
-  emulator.
-- Last come [the Benchmarks Game ports](#benchmarks-game-programs), used to
-  compare Landin with other languages.
+| group | what it covers |
+| --- | --- |
+| Short lessons | [Printing formatted values](#printing-formatted-values) and [Reporting a failure in words](#reporting-a-failure-in-words), with two small tools: [one](#counting-lines-in-a-named-file) counts the lines of the file you name, and [one](#adding-up-the-arguments) adds up however many numbers you give it |
+| Classic exercises | from [FizzBuzz](#fizzbuzz) to [Merge sort](#merge-sort) and [Dice and a shuffled deck](#dice-and-a-shuffled-deck); [Sensors](#sensors), a program that puts the language's main ideas together; and [Heat and transport](#heat-and-transport), two fields solved on a grid and on a mesh |
+| Small tools that read their input | [Word count](#word-count), [Correcting a misspelling](#correcting-a-misspelling), which reads its input as text, and [Line numbers](#line-numbers) |
+| Larger tools | tools that use threads, load a library or use processes, the network and the file system, shortest first, from [Counting primes on threads](#counting-primes-on-threads) to [Copying a tree](#copying-a-tree) |
+| [Firmware](#firmware-for-a-microcontroller) | a program with no operating system under it, built for a Cortex-M0 and run in an emulator |
+| [Benchmarks Game ports](#benchmarks-game-programs) | the programs used to compare Landin with other languages |
 
 Each section names the tour entries it leans on, such as [0570], so you can
 read up on anything new.
@@ -35,8 +18,14 @@ read up on anything new.
 ## Compile and run
 
 Install `refine` as [the README](README.md#installing) describes. Copy a
-program into a file called `main.ldn` in a directory of its own, then
-compile and run it there:
+program into a file called `main.ldn` in a directory of its own, then run
+it there:
+
+```sh
+refine run main.ldn
+```
+
+To keep the executable, compile the program and run the result:
 
 ```sh
 refine compile main.ldn -o fizzbuzz
@@ -50,9 +39,10 @@ Each program prints what it computes and returns 0 when it succeeds. Its
 output is shown under its listing. A program that reads its standard input
 or takes an argument says so in its section.
 
-Every program here is compiled and run, and what it prints is checked, on
-Linux, macOS and FreeBSD, and all but seven of them on Windows. The
-`Fixture source:` line above each listing says where the program lives in the repository.
+The project's automated tests compile and run every program here and
+check what it prints. They do so on Linux, macOS and FreeBSD, and for all
+but seven of the programs on Windows. The `Fixture source:` line above
+each listing says where the program lives in the repository.
 [The firmware example](#firmware-for-a-microcontroller) is the exception
 to both paragraphs: it is built for a microcontroller, runs in an emulator
 and has its own commands.
@@ -601,8 +591,9 @@ Numbers past any machine integer, with `core/big`: two to the 200th and
 50 factorial as integers of any size, and the 30th harmonic number, a sum
 of thirty fractions kept exact and in lowest terms after every step. An
 `f64` holds only about sixteen significant digits, so its forty decimal
-places come from integer arithmetic: the whole part of the sum times ten
-to the 40th, printed with a point before its last forty digits.
+places come from integer arithmetic: the program multiplies the exact sum
+by ten to the 40th, takes the integer part of the product, and prints it
+with a point before its last forty digits.
 
 `app.run` passes the blocking host and heap to `show`, then returns its
 exit status. `show` passes the heap through to the routines that need it.
@@ -1235,16 +1226,20 @@ the program says what in words on standard error and returns 1.
   variable-length form WebAssembly writes them in. It fails
   `bits.invalid_varint` for one longer than 64 bits allow.
 - A read with too few bytes left fails `mem.out_of_bounds` and does not
-  trap, and `try` passes the failure on [0960]. A truncated or corrupt
-  file therefore ends in a message.
+  trap, and `try` passes the failure on [0960]. A file cut short in a
+  header, a length or a name the program reads therefore ends in a
+  message. The program checks only those and each section's length: it
+  skips the contents of every section except a custom section's name and
+  the export section, so most corruption inside a section goes unnoticed.
 - `read_name` returns a view declared `from bytes`, so the name it lends
   is known to come from the module's bytes [0790]. The program checks a
   length against the bytes left before narrowing it to `usize`.
 - `list_exports` reads a section's contents with an offset of its own,
   starting at 0, since `contents` is a slice like any other.
 - The file is read into a module-level buffer of 65536 bytes, and a
-  `defer` closes it on every way out of `read_file` [1100]. A larger file
-  is the failure `mem.out_of_memory`.
+  `defer` closes it on every way out of `read_file` [1100]. A file that
+  fills the buffer, one of 65,536 bytes or more, is the failure
+  `mem.out_of_memory`.
 - `not_a_module` begins its doc comment with its phrase. `complain` is
   generic over the failure set, so it takes the library's failures and
   `not_a_module` in one parameter, and `compiler.summary` gives the words
@@ -1419,7 +1414,8 @@ custom section, 29 bytes: producers
 
 Merge sort halves the range, sorts each half by calling itself, and merges
 the two halves through a work array the caller lends. `return when` ends
-the recursion at a range of one [0970].
+the recursion at a range of fewer than two elements, an empty range
+included [0970].
 
 Fixture source: `compiler/tests/fixtures/runtime/example-merge-sort/main.ldn`.
 
@@ -1517,8 +1513,8 @@ argument the seed comes from the system's entropy.
 - `random.shuffle(deck, source)` puts the deck in a random order with the
   Fisher-Yates shuffle, every order equally likely.
   `random.pick(source, suits)` then draws one of the four suits.
-- A template has no field widths, so `roll_dice` pads its columns by hand,
-  writing a space before a short number. A `while` loop draws each bar
+- `roll_dice` pads its columns by hand, writing a space before a short
+  number. A `while` loop draws each bar
   [1140], and `for` walks the totals and the first five cards [1150].
 - When the system's entropy cannot be read, `main` says why on standard
   error and returns 1 [1030].
@@ -2282,9 +2278,8 @@ number and a tab, the number right-aligned in six columns.
   [0790] [0800], without its `\n` or `\r\n`.
 - A line too long for the buffer is the failure `mem.out_of_memory`. The
   program numbers it with a note in its place and goes on.
-- A placeholder has no width, so the number is right-aligned with
-  `text.align_right` in a small `text.builder`, and each piece is written
-  with `io.put`.
+- The program right-aligns the number with `text.align_right` in a small
+  `text.builder`, and writes each piece with `io.put`.
 - The output goes through a buffered writer. There are no destructors, so
   `main` flushes at the end and a `defer` flushes on every other way out
   [1100].

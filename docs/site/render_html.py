@@ -1360,8 +1360,8 @@ GUIDES = [
                "yet."),
     dict(key="readme", src="README.md", out="readme.html",
          nav="the project",
-         blurb="What Landin is, what is in the repository, and how to build "
-               "the part of it that exists."),
+         blurb="What Landin is, how to install it, a first program, and "
+               "what is in the repository."),
     dict(key="capabilities", src="docs/capabilities.md",
          out="capabilities.html",
          nav="what refine does today",
@@ -1455,8 +1455,8 @@ GUIDES = [
     dict(key="editors", src="highlight/README.md", out="editors.html",
          nav="editor and IDE support",
          blurb="Installable Landin highlighting for Zed, VS Code, Neovim, "
-               "Vim, Emacs, Helix and the other major editor families, "
-               "and the language server each of them starts."),
+               "Vim, Emacs, Helix and the other major editor families; "
+               "most of them also start the language server."),
     dict(key="fixtures", src="compiler/tests/README.md", out="fixtures.html",
          nav="the fixtures",
          blurb="The test format that has to outlive the implementation "
@@ -2417,12 +2417,11 @@ def render_guide(text, links, targets, hl, captions=False, lead_paras=1,
 #  renderer runs.
 NAV_GROUPS = [
     ("the language", ["tour", "spec", "spec-targets", "examples",
-                      "from-c", "library", "documents"]),
+                      "from-c", "library", "editors"]),
     ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
-                     "handoff"]),
+                     "handoff", "documents"]),
     ("the compiler", ["compiler", "ir", "diagnostics", "format", "server",
-                      "commands", "targets", "core", "bindings", "toolchain",
-                      "editors"]),
+                      "commands", "targets", "core", "bindings", "toolchain"]),
     ("tests and evidence", ["fixtures", "registers", "harness", "process",
                             "environments", "devices", "driver",
                             "cortex-m", "native-ci"]),
@@ -3104,11 +3103,10 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
         hello_path, hello_lines, printed = hello
         hello_hl = Highlighter(*collect_symbols(hello_lines),
                                links=lambda ref: None)
-        run = ("$ refine compile main.ldn -o hello &amp;&amp; ./hello\n"
-               + esc(printed))
+        run = ("$ refine run main.ldn\n" + esc(printed))
         first = (
             '<p class="lead">A whole program that prints one line, saved as '
-            '<code>main.ldn</code>, compiled and run:</p>'
+            '<code>main.ldn</code> and run:</p>'
             '<div class="program">'
             '<figure class="panel">'
             '<figcaption><span class="dot"></span>'
@@ -3116,7 +3114,10 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
             + '<span class="grow"></span>'
             f'<span>{line_count(hello_lines)}</span></figcaption>'
             f'{listing(hello_hl.block(hello_lines), wrap=True)}'
-            '<div class="foot"><span>in a terminal</span></div>'
+            '<div class="foot"><span>in a terminal</span>'
+            '<span class="grow"></span>'
+            f'<a href="readme.html#{INSTALL_ANCHOR}">need refine? install it →</a>'
+            '</div>'
             f'<div class="out">{listing(run, wrap=True)}</div>'
             '</figure></div>')
     body.append('<section class="landing" id="what-it-looks-like">'
@@ -3129,8 +3130,9 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
     #  means nothing to a reader who has not opened it yet.
     routes = [
         ("tour.html", "the tour", "learn the language",
-         "The tour teaches it in numbered constructs, from comments to "
-         "runtime dispatch. Start at the top and read down."),
+         "The tour teaches it in numbered constructs, from two small "
+         "programs up through modules; the sections after that are "
+         "reference, for when you need them."),
         ("examples.html", "examples", "run real programs",
          "Printing, reporting failures and the classic exercises, then "
          "everyday tools: counting lines, a directory listing, a shell, an "
@@ -3171,8 +3173,9 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
         'concept, polled through runtime dispatch. The poll is generic over '
         'its allocator, which the caller lends as an arena over a stack '
         'buffer; each failure is declared in a signature and either skipped '
-        'or passed on at the call. This is the whole file; it compiles and '
-        'runs as shown.</p>'
+        'or passed on at the call, and <code>main</code> reports one that '
+        'reaches it. This is the whole file; it compiles and runs as '
+        'shown.</p>'
         '<div class="program">'
         '<figure class="panel">'
         '<figcaption><span class="dot"></span>'
@@ -3320,7 +3323,8 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
     }
     extra = ('<script type="application/ld+json">'
              + json.dumps(ld, ensure_ascii=False) + "</script>")
-    return page("Landin — a systems language from 32 KB to 32 TB",
+    return page("Landin — a systems language from microcontrollers to "
+                "hosted applications",
                 "", "Landin", hero, chr(10).join(body), nav,
                 "the repository", logo=True, out="index.html",
                 description=summary, extra=extra, says=says)
