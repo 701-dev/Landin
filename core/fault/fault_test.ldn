@@ -1,0 +1,78 @@
+--  core/fault's tests, which `refine test core/fault` runs.  Each wraps an
+--  arena over a small array of its own in an injector and checks what the
+--  injector let through and what it counted.
+
+import core/arena
+import core/mem
+import core/test
+
+--  The budget runs out after the allocations it allows, and an injected
+--  failure never reaches the arena.
+test_budget_runs_out: (inout each: test.case) -> none ! mem.out_of_memory =
+    mut backing: [64]u8 = zeroed
+    mut arena_space: arena.space = zeroed
+    memory := arena.over_unchecked(arena_space, addr backing[0], 64)
+    mut state: space = zeroed
+    counted := over(state, memory, usize(2))
+    _ = try mem.allocate(counted, usize(8), usize(1))
+    _ = try mem.allocate(counted, usize(8), usize(1))
+    mut refused := false
+    _ = mem.allocate(counted, usize(8), usize(1)) else (problem)
+        _ = problem
+        refused = true
+    end
+    test.check(each, refused, "the third allocation is refused")
+    test.equal_u64(each, u64(attempts(counted)), 3)
+    test.equal_u64(each, u64(delegated(counted)), 2)
+    test.equal_u64(each, u64(successes(counted)), 2)
+    test.equal_u64(each, u64(injected_failures(counted)), 1)
+    test.equal_u64(each, u64(inner_failures(counted)), 0)
+    test.equal_u64(each, u64(remaining(counted)), 0)
+end test_budget_runs_out
+
+--  A new budget lets allocations through again and keeps the counts, so
+--  a retry can be told from the failure before it.
+test_permit_keeps_counts: (inout each: test.case) -> none
+                          ! mem.out_of_memory =
+    mut backing: [64]u8 = zeroed
+    mut arena_space: arena.space = zeroed
+    memory := arena.over_unchecked(arena_space, addr backing[0], 64)
+    mut state: space = zeroed
+    counted := over(state, memory, usize(0))
+    _ = mem.allocate(counted, usize(4), usize(1)) else none
+    permit(counted, usize(1))
+    _ = try mem.allocate(counted, usize(4), usize(1))
+    test.equal_u64(each, u64(attempts(counted)), 2)
+    test.equal_u64(each, u64(injected_failures(counted)), 1)
+    test.equal_u64(each, u64(successes(counted)), 1)
+end test_permit_keeps_counts
+
+--  The arena's own failure is counted apart from an injected one, and it
+--  still spends the budget.
+test_inner_failure_counted: (inout each: test.case) -> none =
+    mut backing: [16]u8 = zeroed
+    mut arena_space: arena.space = zeroed
+    memory := arena.over_unchecked(arena_space, addr backing[0], 16)
+    mut state: space = zeroed
+    counted := over(state, memory, usize(5))
+    _ = mem.allocate(counted, usize(64), usize(1)) else none
+    test.equal_u64(each, u64(inner_failures(counted)), 1)
+    test.equal_u64(each, u64(injected_failures(counted)), 0)
+    test.equal_u64(each, u64(remaining(counted)), 4)
+end test_inner_failure_counted
+
+--  Each delegated free is counted, and the live count follows.
+test_frees_and_live: (inout each: test.case) -> none ! mem.out_of_memory =
+    mut backing: [64]u8 = zeroed
+    mut arena_space: arena.space = zeroed
+    memory := arena.over_unchecked(arena_space, addr backing[0], 64)
+    mut state: space = zeroed
+    counted := over(state, memory, usize(4))
+    first := try mem.allocate(counted, usize(8), usize(1))
+    second := try mem.allocate(counted, usize(8), usize(1))
+    test.equal_u64(each, u64(live(counted)), 2)
+    mem.release(counted, second, usize(8))
+    mem.release(counted, first, usize(8))
+    test.equal_u64(each, u64(frees(counted)), 2)
+    test.equal_u64(each, u64(live(counted)), 0)
+end test_frees_and_live

@@ -1071,7 +1071,8 @@ package body Landin.Driver is
       Protected_Inputs : Landin.Platform.Path_List :=
         Landin.Platform.No_Arguments;
       Protected_Identities : Landin.Platform.Identity_List :=
-        Landin.Platform.Identity_Vectors.Empty_Vector) return Outcome
+        Landin.Platform.Identity_Vectors.Empty_Vector;
+      Tests_Of : String := "") return Outcome
    is
       --  D257: the compiler's own host unless --target= names another.  A
       --  host no description covers has no default, and a build that then
@@ -6622,7 +6623,8 @@ package body Landin.Driver is
                         Parsing => Watch_Parsing'Access,
                         Steps => (if Stage_Report_Seen then Watch_Source'Access
                                   else null),
-                        Observed => Observed_Input'Access);
+                        Observed => Observed_Input'Access,
+                        Tests_Of => Tests_Of);
                   end if;
                elsif Natural (Roots.Length) > 0 then
                   if Natural (Inputs.Length) = 1 then
@@ -6636,7 +6638,8 @@ package body Landin.Driver is
                         Parsing => Watch_Parsing'Access,
                         Steps => (if Stage_Report_Seen then Watch_Source'Access
                                   else null),
-                        Observed => Observed_Input'Access);
+                        Observed => Observed_Input'Access,
+                        Tests_Of => Tests_Of);
                   end if;
                else
                   Loading.Load_Files
@@ -6658,7 +6661,8 @@ package body Landin.Driver is
                         Parsing => Watch_Parsing'Access,
                         Steps => (if Stage_Report_Seen then Watch_Source'Access
                                   else null),
-                        Observed => Observed_Input'Access);
+                        Observed => Observed_Input'Access,
+                        Tests_Of => Tests_Of);
                   end if;
                end if;
             end;

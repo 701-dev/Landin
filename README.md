@@ -172,6 +172,7 @@ The commands you use while writing a program:
 | --- | --- |
 | `refine check main.ldn` | check a whole program, writing nothing |
 | `refine run main.ldn -- ARGS` | compile, run and remove a program, exiting with its status |
+| `refine test geometry` | compile a module with its `*_test.ldn` files and run its `test_` routines, each failed check reported at its line; `--filter=TEXT` runs those whose names contain TEXT, and `refine test core/vec` a library module's |
 | `refine compile main.ldn -o prog` | compile and link an executable |
 | `refine compile --debug=full ...` | include source debugging for GDB or LLDB |
 | `refine compile --target=linux-arm64 ...` | compile for another target; `refine targets` lists them |
@@ -680,7 +681,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R26.10 — Built-in test runner (`refine test`).**
+**Next roadmap item: R26.20 — Project manifest and `refine build` (planned).**
 
 ## Questions, bugs and ideas
 

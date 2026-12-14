@@ -348,7 +348,8 @@ package Landin.Diagnostics.Catalogue is
       Declaration_Text_Operand,
       --  D5140: `compiler.fused_multiply_add` on a target and level whose
       --  float unit has no fused multiply-add of the operands' width.
-      Fused_Multiply_Add_Unavailable);
+      Fused_Multiply_Add_Unavailable,
+      Test_Shape);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1558,7 +1559,15 @@ package Landin.Diagnostics.Catalogue is
          Fixes => No_Fix, Shown_By => Negative_Fixture,
          Rule => +("D5140: compiler.fused_multiply_add of a width the"
                    & " target's float unit has no fused multiply-add for"
-                   & " at the level"))];
+                   & " at the level")),
+      --  `refine test` reads a test file's routines before compiling it.
+      Test_Shape =>
+        (Code => "L0701", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6363: a test file's routine named test_NAME that does"
+                   & " not take one inout test.case and return nothing"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

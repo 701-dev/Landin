@@ -60,7 +60,8 @@ package Landin.Driver.Loading is
         (Id : Landin.Source.Source_Id;
          Step : Landin.Stages.Syntax.Source_Step) := null;
       Observed : access procedure
-        (Path : String; Identity : Landin.Platform.File_Identity) := null);
+        (Path : String; Identity : Landin.Platform.File_Identity) := null;
+      Tests_Of : String := "");
 
    --  After Load_Files, for named files with a library root: what they
    --  read is parsed, and every library module their imports reach is
@@ -84,7 +85,8 @@ package Landin.Driver.Loading is
         (Id : Landin.Source.Source_Id;
          Step : Landin.Stages.Syntax.Source_Step) := null;
       Observed : access procedure
-        (Path : String; Identity : Landin.Platform.File_Identity) := null);
+        (Path : String; Identity : Landin.Platform.File_Identity) := null;
+      Tests_Of : String := "");
 
    --  D383: named source files with roots.  The files are read already
    --  by Load_Files and are the entry module, as they are without a root;
@@ -102,7 +104,8 @@ package Landin.Driver.Loading is
         (Id : Landin.Source.Source_Id;
          Step : Landin.Stages.Syntax.Source_Step) := null;
       Observed : access procedure
-        (Path : String; Identity : Landin.Platform.File_Identity) := null);
+        (Path : String; Identity : Landin.Platform.File_Identity) := null;
+      Tests_Of : String := "");
 
    --  Parsing, when given, is told as each batch of newly read sources
    --  begins and finishes scanning and parsing, so a stage report can
@@ -110,6 +113,10 @@ package Landin.Driver.Loading is
    --  Steps, when given, is Landin.Stages.Syntax.Run_Using's watcher of
    --  each source's scan and parse inside those batches, so a stage
    --  report can also say which source the time went to.
+
+   --  Tests_Of, in any load, is the import path of the module `refine
+   --  test` tests (D6362): its `*_test.ldn` files join it.  Every other
+   --  module's, and every one when it is empty, are left out.
 
    --  Implicit, in either load, names one library module the program holds
    --  whether or not an import reaches it: platform/linux, whose process

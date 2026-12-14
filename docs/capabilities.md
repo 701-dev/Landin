@@ -495,6 +495,23 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   their recovery location and what to do. It takes `compile`'s
   options except those that say what is written, and runs only the
   compiler's own host.
+- `refine test MODULE ...` runs a module's tests: the routines named
+  `test_NAME` of its `*_test.ldn` files, each taking one `inout` case of
+  `core/test`, which no other command compiles (D6362, D6363). MODULE is a
+  module's directory, one of its files, or a library module's import path,
+  `core/fault`. The module is compiled with its test files and a run that
+  calls each test in turn, into a private directory as `run`'s program is,
+  and run on the compiler's host; each test is reported `ok`, `FAILED` with
+  every failed check at its file, line and column, `STOPPED` with what it
+  wrote and the trap that ended the program, or `not run`, and the status
+  is 0 when every test passed and 1 otherwise (D6364-D6366). `--filter=TEXT`,
+  repeatable, runs the tests whose names contain one TEXT, `--list` names
+  them and compiles nothing, and `-v` shows what a passing test wrote too.
+  For another target the program is built and, with `--runner=COMMAND`,
+  run as `COMMAND IMAGE`; on firmware the first failed check stops the
+  image at that check, as `panic.require` does (D6367). It takes `run`'s
+  options but `--firmware-entry`, which it writes. `core/fault` has its
+  tests so.
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when

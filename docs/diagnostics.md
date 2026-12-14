@@ -3478,3 +3478,14 @@ fused: (x: f64, y: f64, z: f64) -> (result: f64) =
     result = compiler.fused_multiply_add(x, y, z)
 end fused
 ```
+
+### L0701
+
+`refine test` runs every routine of a module's `*_test.ldn` files whose name
+begins `test_`, and calls each with the one case it reports through (D6363).
+This routine has that name and another shape: it takes no parameter or more
+than one, its one parameter is not `inout`, it returns a value or never
+returns, or it is generic. Declare it as a test is declared,
+`test_NAME: (inout each: test.case) -> none`, adding `! ERRORS` when it may
+fail, where `test` is `import core/test`. A helper the tests call is named
+without the `test_` prefix.

@@ -1,0 +1,263 @@
+--  Unit tests: the capability `refine test` hands each test routine.
+--
+--  A module's tests are the `test_` routines of its `*_test.ldn` files,
+--  which only `refine test` compiles (spec.md, "Tests").  Each takes one
+--  `inout` case and records what it finds there; a failed check is reported
+--  at the line that called it, through `caller`, and the test goes on, so
+--  one run says every check that did not hold.  The case writes what it
+--  records as lines for the runner, `refine test`, which names the files
+--  the call sites are in and prints the summary.
+--
+--  Nothing here reaches a host or allocates: a hosted run writes its lines
+--  to standard output, and firmware, which has nowhere to write them,
+--  stops at the first failed check as `panic.require` does, at the call
+--  site.
+
+import core/panic
+
+--- Where a case writes each of its report lines: the line's bytes, its line
+--- feed included.  `refine test` supplies one; a program that drives tests
+--- itself supplies its own.
+public line_writer: type = (line: []u8) -> none
+
+case_value: type = struct
+    output: line_writer
+    stop_at_failure: bool
+    running: usize
+    failures: usize
+    failed_tests: usize
+end case_value
+
+--- What a test routine takes: a test is `test_NAME: (inout each:
+--- test.case) -> none`, and may also fail with errors of its own, which
+--- count as a failure of the test.  Copies do not share their counts.
+public case: type = case_value
+
+--  One report line as it is built.  Longer lines are cut at its capacity,
+--  their line feed kept.
+line_value: type = struct
+    bytes: [512]u8
+    length: usize
+end line_value
+
+--  What every report line begins with, so the runner tells them from what
+--  a test writes itself.
+put_prefix: (inout line: line_value) -> none =
+    put(line, "@landin-test ")
+end put_prefix
+
+put_byte: (inout line: line_value, byte: u8) -> none =
+    if line.length < 511 then
+        line.bytes[line.length] = byte
+        inc line.length
+    end if
+end put_byte
+
+--  A message stays on its one line: a line feed or carriage return in it
+--  is written as a space.
+put: (inout line: line_value, bytes: []u8) -> none =
+    for byte in bytes do
+        if byte == u8('\n') or byte == u8('\r') then
+            put_byte(line, u8(' '))
+        else
+            put_byte(line, byte)
+        end if
+    end for
+end put
+
+put_u64: (inout line: line_value, value: u64) -> none =
+    mut digits: [20]u8 = zeroed
+    mut count: usize = 0
+    mut rest: u64 = value
+    while count == 0 or rest > 0 do
+        digits[count] = u8('0') + u8(rest % 10)
+        rest = rest / 10
+        inc count
+    end while
+    while count > 0 do
+        dec count
+        put_byte(line, digits[count])
+    end while
+end put_u64
+
+put_i64: (inout line: line_value, value: i64) -> none =
+    if value < 0 then
+        put_byte(line, u8('-'))
+        --  The most negative value has no positive i64, so its magnitude
+        --  is taken one short and made up as a u64.
+        put_u64(line, u64(-(value + 1)) + 1)
+    else
+        put_u64(line, u64(value))
+    end if
+end put_i64
+
+--  Write the line with its line feed and start the next one empty.
+send: (each: case, inout line: line_value) -> none =
+    if line.length < 512 then
+        line.bytes[line.length] = u8('\n')
+        inc line.length
+    end if
+    output: line_writer = each.output
+    output(line.bytes[0..<line.length])
+    line.length = 0
+end send
+
+--  The start of a failure's line: the call site, then the message.
+begin_failure: (inout each: case, where: panic.call_site,
+                inout line: line_value) -> none =
+    inc each.failures
+    put_prefix(line)
+    put(line, "fail ")
+    put_u64(line, u64(where.file_id))
+    put_byte(line, u8(' '))
+    put_u64(line, u64(where.line))
+    put_byte(line, u8(' '))
+    put_u64(line, u64(where.column))
+    put_byte(line, u8(' '))
+end begin_failure
+
+--- Start a run whose report lines go to `output`.  With `stop_at_failure` the
+--- first failed check stops the program at its call site, as
+--- `panic.require` does, for a target with nowhere to write.
+public start: (output: line_writer, stop_at_failure: bool) -> (result: case) =
+    result = (output: output, stop_at_failure: stop_at_failure, running: 0,
+              failures: 0, failed_tests: 0)
+end start
+
+--- Begin the test numbered `index` of the run.
+public begin_test: (inout each: case, index: usize) -> none =
+    each.running = index
+    each.failures = 0
+    mut line: line_value = zeroed
+    put_prefix(line)
+    put(line, "run ")
+    put_u64(line, u64(index))
+    send(each, line)
+end begin_test
+
+--- End the test begun last, which failed when any of its checks did.
+public end_test: (inout each: case) -> none =
+    if each.failures > 0 then
+        inc each.failed_tests
+    end if
+    mut line: line_value = zeroed
+    put_prefix(line)
+    put(line, "done ")
+    put_u64(line, u64(each.running))
+    send(each, line)
+end end_test
+
+--- End the run: the program's status, 0 when every test passed and 1 when
+--- one failed.
+public close: (each: case) -> (code: i32) =
+    mut line: line_value = zeroed
+    put_prefix(line)
+    put(line, "end")
+    send(each, line)
+    code = 0
+    if each.failed_tests > 0 then
+        code = 1
+    end if
+end close
+
+--- Record that the test returned one of its declared errors instead of
+--- finishing.  `refine test` calls it; a test does not.
+public returned: (inout each: case) -> none =
+    if each.stop_at_failure then
+        panic.require(false)
+    end if
+    inc each.failures
+    mut line: line_value = zeroed
+    put_prefix(line)
+    put(line, "fail 0 0 0 the test returned one of its declared errors")
+    send(each, line)
+end returned
+
+--- Fail the test where this was called, with `message`, and go on.
+public failure: (inout each: case, message: []u8, caller where: panic.call_site)
+                -> none =
+    if each.stop_at_failure then
+        compiler.unreachable(where)
+    end if
+    mut line: line_value = zeroed
+    begin_failure(each, where, line)
+    put(line, message)
+    send(each, line)
+end failure
+
+--- Fail the test where this was called, with `message`, unless `holds`.
+public check: (inout each: case, holds: bool, message: []u8,
+               caller where: panic.call_site) -> none =
+    if not holds then
+        failure(each, message, where: where)
+    end if
+end check
+
+--- Fail the test where this was called unless `got` is `wanted`; the
+--- report says both.
+public equal_u64: (inout each: case, got: u64, wanted: u64,
+                   caller where: panic.call_site) -> none =
+    if got <> wanted then
+        if each.stop_at_failure then
+            compiler.unreachable(where)
+        end if
+        mut line: line_value = zeroed
+        begin_failure(each, where, line)
+        put(line, "expected ")
+        put_u64(line, wanted)
+        put(line, ", got ")
+        put_u64(line, got)
+        send(each, line)
+    end if
+end equal_u64
+
+--- Fail the test where this was called unless `got` is `wanted`; the
+--- report says both.
+public equal_i64: (inout each: case, got: i64, wanted: i64,
+                   caller where: panic.call_site) -> none =
+    if got <> wanted then
+        if each.stop_at_failure then
+            compiler.unreachable(where)
+        end if
+        mut line: line_value = zeroed
+        begin_failure(each, where, line)
+        put(line, "expected ")
+        put_i64(line, wanted)
+        put(line, ", got ")
+        put_i64(line, got)
+        send(each, line)
+    end if
+end equal_i64
+
+--- Fail the test where this was called unless `got` holds the bytes of
+--- `wanted`; the report quotes both.
+public equal_bytes: (inout each: case, got: []u8, wanted: []u8,
+                     caller where: panic.call_site) -> none =
+    mut same := lenof got == lenof wanted
+    if same then
+        for byte, index in got do
+            if byte <> wanted[index] then
+                same = false
+            end if
+        end for
+    end if
+    if not same then
+        if each.stop_at_failure then
+            compiler.unreachable(where)
+        end if
+        mut line: line_value = zeroed
+        begin_failure(each, where, line)
+        put(line, "expected \"")
+        put(line, wanted)
+        put(line, "\", got \"")
+        put(line, got)
+        put_byte(line, u8('"'))
+        send(each, line)
+    end if
+end equal_bytes
+
+--- Whether a check of the test running now has failed, so a test can stop
+--- before a step that needs the ones before it.
+public failed: (each: case) -> (yes: bool) =
+    yes = each.failures > 0
+end failed

@@ -492,6 +492,8 @@ ordinary resolution begins.
 | [D2174](decisions/D2174.md) | An unresolved prefix names the import the file is missing |
 | [D3014](decisions/D3014.md) | An immutable module value is read-only on every target |
 | [D4238](decisions/D4238.md) | A root of the library is one row, and a subject namespace is available wherever `core` is |
+| [D6362](decisions/D6362.md) | A module's `*_test.ldn` files join it only when `refine test` compiles it |
+| [D6363](decisions/D6363.md) | A test is a `test_` routine taking one `inout test.case` and returning nothing |
 
 ## THE TOOLCHAIN, C AND THE MACHINE
 
@@ -1165,6 +1167,10 @@ contract an optimization has to keep.
 | [D2475](decisions/D2475.md) | A Windows image holds the processor to its level in the entry |
 | [D2476](decisions/D2476.md) | x86-64's processor reading is platform/x86_64, which every system's entry shares |
 | [D2477](decisions/D2477.md) | Windows arm64 asks IsProcessorFeaturePresent, which reports no RDM |
+| [D6365](decisions/D6365.md) | `refine test` compiles a harness it holds in memory, beside the module |
+| [D6366](decisions/D6366.md) | `refine test` reports each test and exits 0, 1 or 2 |
+| [D6367](decisions/D6367.md) | A firmware target's tests build, and run only under a `--runner` |
+| [D6368](decisions/D6368.md) | A build tool keys its cache on the build report's sources and the compiler's identity |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 
@@ -1808,3 +1814,4 @@ because writing the text layer is what forced them.
 | [D6302](decisions/D6302.md) | `io.write_text` writes a UTF-8 value's byte view |
 | [D3275](decisions/D3275.md) | Each other language runs the game's own program, chosen by one rule |
 | [D3276](decisions/D3276.md) | The other languages' toolchains are flake.lock's nixpkgs, built by the script |
+| [D6364](decisions/D6364.md) | core/test checks at the caller's line and goes on |

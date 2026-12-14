@@ -1870,6 +1870,10 @@ build switch with a default; option names are global to the program, each declar
 once, unconditionally, at module level, and read only in fixed conditions, option
 defaults and assertions [1530].
 
+**Tests.** A file named `*_test.ldn` joins its module only under `refine test`. A
+test is a module-level `test_` routine of one, with no generic parameters, one `inout`
+parameter and no results; a declared error it returns fails it; another shape is refused.
+
 ### [1940] A module value is known when the compiler reads it
 
 A value at module level must be known when the compiler reads it, because nothing

@@ -25,7 +25,7 @@ EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
                 ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'diag', 'fault',
                  'fibre', 'io', 'iter', 'line', 'map', 'math', 'mem', 'net', 'panic',
-                 'pool', 'random', 'region', 'sort', 'spill', 'text', 'time', 'tree',
+                 'pool', 'random', 'region', 'sort', 'spill', 'test', 'text', 'time', 'tree',
                  'vec', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',

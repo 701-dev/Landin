@@ -3075,6 +3075,28 @@ the arena's own.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-fault/main.ldn)
 
+## core/test
+
+The capability `refine test` hands each test routine, and the report lines
+it writes for the runner.
+
+A test is `test_NAME: (inout each: test.case) -> none` in a `*_test.ldn`
+file of the module it tests (spec.md, "Tests"). A failed check records the
+call site through `caller` and the test goes on, so one run reports every
+check that did not hold.
+
+- `check`, `failure`, `equal_u64`, `equal_i64` and `equal_bytes` fail the
+  test at the line that called them; the equalities report both values.
+- `failed` says whether a check of the running test has failed, so a test
+  can stop before a step that needs the earlier ones.
+- `start`, `begin_test`, `end_test`, `returned` and `close` drive a run.
+  `refine test` calls them from the harness it generates; a program that
+  drives tests itself supplies its own `line_writer`.
+- With `stop_at_failure`, for firmware with nowhere to write, the first
+  failed check stops the program at its call site, as `panic.require` does.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-test/main.ldn)
+
 ## core/panic
 
 The compiler's five panic atoms and their shared panic-kind domain.

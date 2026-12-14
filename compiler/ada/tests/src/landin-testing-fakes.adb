@@ -1,5 +1,6 @@
 with Ada.Strings.Fixed;
 with Landin.Platform.Native;
+with Landin.Platform.Overlays;
 with Landin.Targets.Firmware;
 with Landin.Targets.Selection;
 with Ada.Unchecked_Deallocation;
@@ -2293,7 +2294,14 @@ package body Landin.Testing.Fakes is
       Path : String)
    is
    begin
-      Host.State.Data.Output_Store := Fake_Filesystem (Files).Writes.Data;
+      --  D6365: `refine test` compiles through an overlay of the fake,
+      --  and what the tool writes lands in the fake beneath it.
+      if Files in Landin.Platform.Overlays.Overlay'Class then
+         Host.State.Data.Output_Store := Fake_Filesystem
+           (Landin.Platform.Overlays.Overlay (Files).Under.all).Writes.Data;
+      else
+         Host.State.Data.Output_Store := Fake_Filesystem (Files).Writes.Data;
+      end if;
       Host.State.Data.Output_Path := Unbounded.To_Unbounded_String (Path);
    end Prepare_Output;
 

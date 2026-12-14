@@ -23,4 +23,11 @@ package Landin.Paths is
      (Name'Length > 4
       and then Name (Name'Last - 3 .. Name'Last) = ".ldn");
 
+   --  D6362: whether Name is a test file's, `NAME_test.ldn`, which joins
+   --  its module only when `refine test` tests that module; every other
+   --  request leaves it out.
+   function Is_Test_Source_Name (Name : String) return Boolean is
+     (Name'Length > 9
+      and then Name (Name'Last - 8 .. Name'Last) = "_test.ldn");
+
 end Landin.Paths;

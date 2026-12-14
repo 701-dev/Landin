@@ -15,6 +15,7 @@ package body Landin.Commands.Catalogue is
      (case Command is
          when Overview => "", when Check => "check",
          when Compile => "compile", when Run => "run",
+         when Test => "test",
          when Format => "fmt",
          when Fix => "fix",
          when Explain => "explain",
@@ -30,6 +31,8 @@ package body Landin.Commands.Catalogue is
            "Compile a whole program to an executable or assembly",
          when Run =>
            "Compile a whole program to a temporary executable and run it",
+         when Test =>
+           "Compile a module with its *_test.ldn files and run its tests",
          when Format =>
            "Format source files, or a directory's, in the one Landin layout",
          when Fix =>
@@ -80,7 +83,9 @@ package body Landin.Commands.Catalogue is
          when Stdio => "--stdio", when JSON => "--json",
          when Warnings => "--warnings", when Warn => "--warn",
          when Allow => "--allow", when Deny => "--deny",
-         when Fix_Code => "--code");
+         when Fix_Code => "--code",
+         when Filter => "--filter", when Runner => "--runner",
+         when List_Tests => "--list");
 
    function Description (Flag : Option) return String is
      (case Flag is
@@ -147,7 +152,12 @@ package body Landin.Commands.Catalogue is
          when Allow => "Suppress a warning code or all (repeatable)",
          when Deny => "Enable and promote a warning to an error (repeatable)",
          when Fix_Code =>
-           "Apply only this code's exact fixes (repeatable)");
+           "Apply only this code's exact fixes (repeatable)",
+         when Filter =>
+           "Run only the tests whose names contain TEXT (repeatable)",
+         when Runner =>
+           "Run a firmware target's test image with COMMAND IMAGE",
+         when List_Tests => "Name the tests that would run; run nothing");
 
    --  D2186: a code `refine fix --code` may select: one the catalogue
    --  holds, live, whose diagnostics may carry a fix.
@@ -179,7 +189,7 @@ package body Landin.Commands.Catalogue is
    function Takes_Value (Flag : Option) return Boolean is
      (Flag not in Help_Flag | Verbose | Quiet | Panic_Map | Dry_Run
        | Format_Check | Format_Stdout | Explain_Full | Stdio | JSON
-       | Keep_Asm);
+       | Keep_Asm | List_Tests);
 
    function Shared (Flag : Option) return Boolean is
      (Flag in Help_Flag | Verbose | Quiet | Color | Diagnostics);
@@ -202,6 +212,13 @@ package body Landin.Commands.Catalogue is
                          and then Flag not in Emit | Output | Keep_Asm
                            | Dry_Run | Depfile)
             or else Flag in Warnings .. Deny,
+          --  D6365: run's, less the firmware entry, which test writes,
+          --  and the selection of its tests.
+          when Test => (Flag in Target .. Depfile
+                          and then Flag not in Emit | Output | Keep_Asm
+                            | Dry_Run | Depfile | Firmware_Entry)
+            or else Flag in Warnings .. Deny
+            or else Flag in Filter | Runner | List_Tests,
           when Format => Flag in Format_Check | Format_Stdout,
           --  D1847: check's, and fmt's --check, which writes nothing.
           when Fix => Flag in Target | Level | Root | Library
@@ -251,7 +268,7 @@ package body Landin.Commands.Catalogue is
 
    function Repeatable (Flag : Option) return Boolean is
      (Flag in Help_Flag | Verbose | Quiet | Root | Library_Directory
-       | Build_Option | Warn | Allow | Deny | Fix_Code);
+       | Build_Option | Warn | Allow | Deny | Fix_Code | Filter);
 
    function Valid_Value (Flag : Option; Text : String) return Boolean is
    begin
@@ -474,6 +491,7 @@ package body Landin.Commands.Catalogue is
         (case Command is
             when Check | Compile | Fix => " [options] source.ldn ...",
             when Run => " [options] source.ldn ... [-- ARGUMENT ...]",
+            when Test => " [options] MODULE ...",
             when Format => " [options] source.ldn|DIR ...",
             when Explain => " [options] [CODE|[NNNN]|DNNN ...]",
             when Completion => " [options] bash|zsh|fish",
@@ -628,6 +646,25 @@ package body Landin.Commands.Catalogue is
               & LF & "fix that was left out is still reported. A code that is"
               & LF & "unknown, retired or never carries a fix is refused."
               & LF & "Example: refine fix program.ldn" & LF);
+         when Test =>
+            US.Append (Text, LF
+              & "MODULE is a module's directory, one of its files, or a"
+              & LF & "library module's import path such as core/vec. Its"
+              & LF & "tests are the routines named test_NAME in its"
+              & LF & "*_test.ldn files, which no other command compiles;"
+              & LF & "each takes one 'inout each: test.case' of core/test."
+              & LF & "The module and its tests are compiled into one"
+              & LF & "program in a new directory only you may enter, under"
+              & LF & "TMPDIR or /tmp; on this compiler's host it is run,"
+              & LF & "each test's failures are reported at the file and line"
+              & LF & "of the failed check, and the status is 0 when every"
+              & LF & "test passed and 1 when one failed or stopped."
+              & LF & "With --target naming a firmware target the image is"
+              & LF & "built and, with --runner, run as COMMAND IMAGE; its"
+              & LF & "first failed check stops it at that check."
+              & LF & "Example: refine test geometry"
+              & LF & "Example: refine test --filter=area geometry"
+              & LF & "Example: refine test core/vec" & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF

@@ -104,6 +104,23 @@ cannot name that path. A tool that calls the compiler back should run that
 path, and fall back to `refine` on `PATH` when the variable is unset, as
 it is when the tool is run by its own name (D1486).
 
+## What a build tool reads
+
+A command that builds programs, and so keeps a cache, takes what a build
+read from the build report rather than from `refine version --json`, which
+identifies the compiler alone. `--build-report=PATH`'s `sources` lists
+every source the program was compiled from, the library's included, each
+with its path and sha256, and `--depfile=PATH` lists the same files for a
+tool that compares times. The cache key is those files, the compiler's
+identity, the options the command passes and the assembler and linker the
+tool put on `PATH` or named with `--toolchain`, which it chose itself.
+`refine` reports no digest of the whole library, which would change for
+files a program never reads (D6368).
+
+A module's tests are `refine test MODULE`'s, built in rather than a
+`refine-test`: it compiles the module with its `*_test.ldn` files, which no
+other command reads (D6362).
+
 ## An example
 
 A complete `refine-hello`. Save it as `refine-hello` in a directory on
