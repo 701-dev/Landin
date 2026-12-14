@@ -15,8 +15,7 @@ says more.
 ## Hello, world
 
 Make a directory, `mkdir hello && cd hello`, and save this in it as
-`main.ldn`. A program gets a directory of its own because every `.ldn`
-file in a directory belongs to one module [1410]:
+`main.ldn`:
 
 ```landin
 import core/io

@@ -22,7 +22,7 @@ what to write today, and [What has no answer yet](#what-has-no-answer-yet)
 lists those gaps together.
 
 Every Landin block on this page is compiled as part of one module, so a
-later block may use a name that an earlier block declares.
+block may use a name that another block declares.
 
 ## Write Landin, not C in Landin
 
@@ -64,7 +64,7 @@ end minutes_only
 
 A function returns as many named results as it needs [0920]. The compiler
 checks that each one is set on every path that returns successfully; a
-path that ends in `fail` sets none [0930]. The caller takes the
+path that fails returns no results [0930]. The caller takes the
 results apart by name and ignores the rest with `_` [0990]. Nothing is
 passed by address, so nothing can be left unwritten.
 
@@ -507,8 +507,10 @@ A function that can fail declares its failures as a set of atoms after `!`.
 A caller handles them with `else` or passes them on with `try` [0940]
 [1030]. Nothing is set behind your back and nothing can be forgotten: a
 call that can fail and is neither handled nor passed on is a compile error.
-The design advice is to keep failures for what cannot be foreseen: what
-can be checked is checked first and not made a failure [0950].
+Where a problem is visible in what you already hold, the advice is to
+check for it and carry on rather than fail; input with no usable answer
+may still be a failure, and what depends on the world, such as a missing
+file, is one [0950].
 
 The errno is still there when a log wants it. `blocking.last_errno(host)`
 gives the number that the failed call set: `errno` on POSIX systems, and

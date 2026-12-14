@@ -1360,8 +1360,8 @@ GUIDES = [
                "yet."),
     dict(key="readme", src="README.md", out="readme.html",
          nav="the project",
-         blurb="What Landin is, how to install it, a first program, and "
-               "what is in the repository."),
+         blurb="What Landin is, how to install or build it, a first "
+               "program, and what is in the repository."),
     dict(key="capabilities", src="docs/capabilities.md",
          out="capabilities.html",
          nav="what refine does today",
@@ -3174,8 +3174,8 @@ def index_page(docs, counts, intro, status, progress, program, symbols,
         'its allocator, which the caller lends as an arena over a stack '
         'buffer; each failure is declared in a signature and either skipped '
         'or passed on at the call, and <code>main</code> reports one that '
-        'reaches it. This is the whole file; it compiles and runs as '
-        'shown.</p>'
+        '<code>poll</code> passes on. This is the whole file; it compiles '
+        'and runs as shown.</p>'
         '<div class="program">'
         '<figure class="panel">'
         '<figcaption><span class="dot"></span>'

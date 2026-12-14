@@ -50,35 +50,33 @@ language server and debug adapter your editor starts. An install gives you
 library.
 
 On Linux x86-64 or arm64, on a Mac with Apple Silicon and macOS 26 or
-later, or on FreeBSD x86-64, the install script is the quickest way:
+later, or on FreeBSD x86-64, run the install script:
 
 ```sh
 curl -fsSL https://www.701.dev/install.sh | sh
 ```
 
 It unpacks the newest release into `~/.landin` and prints the line that
-puts `~/.landin/bin` on your `PATH`. There are six ways to get `refine`,
+puts `~/.landin/bin` on your `PATH`, which you add to your shell's startup
+file. There are six ways to get `refine`,
 each described under [Install routes in detail](#install-routes-in-detail):
 
 | route | where `refine` runs |
 | --- | --- |
 | [the install script](#with-the-install-script) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon, FreeBSD x86-64 |
 | [Homebrew](#with-homebrew) | macOS 26 or later on Apple Silicon, Linux x86-64 and arm64 |
-| [a release archive](#from-a-release) | Linux x86-64 and arm64, macOS 26 or later on arm64, FreeBSD x86-64 |
+| [a release archive](#from-a-release) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon, FreeBSD x86-64 |
 | [a container](#in-a-container) | Linux amd64 and arm64, under Docker or Podman |
-| [nix](#with-nix) | Linux x86-64 and arm64, macOS arm64 |
-| [from source](#from-source) | Linux x86-64 and arm64, macOS on Apple Silicon, FreeBSD x86-64 with a toolchain built from source |
+| [nix](#with-nix) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon |
+| [from source](#from-source) | Linux x86-64 and arm64, macOS on Apple Silicon, FreeBSD x86-64 and arm64 with a toolchain built from source |
 
-No route runs `refine` on Windows, on an Intel Mac or on FreeBSD arm64.
-Programs for Windows and FreeBSD arm64 are built with `refine` on Linux;
-see [Targets](#targets).
+No route runs `refine` on Windows or on an Intel Mac. Programs for
+Windows are built with `refine` on Linux; see [Targets](#targets).
 
-Linking, and so `refine run`, needs the system's GCC on Linux and Xcode's
-command-line tools on macOS; see
+Linking, and so `refine run`, needs the system's GCC on Linux, Xcode's
+command-line tools on macOS, and the base system's `cc` with binutils'
+`as` on FreeBSD; see
 [the linker on Linux and macOS](#the-linker-on-linux-and-macos).
-
-Use 0.2.9 or later: [the first program](#your-first-program) needs
-`refine run` and `hosted/blocking`, both newer than 0.2.8.
 
 ### Checking the install
 
@@ -90,11 +88,12 @@ clone. The lines under it name the `citations.txt`
 that `refine explain` reads, say whether it can be read, and list each
 command shipped beside `refine` with its path.
 
+Use 0.2.9 or later: [the first program](#your-first-program) needs
+`refine run` and `hosted/blocking`, both newer than 0.2.8.
+
 ## Your first program
 
-With `refine` installed, make a directory for the program and go into it.
-Each program gets a directory of its own, because every `.ldn` file in a
-directory belongs to one module:
+With `refine` installed, make a directory for the program and go into it:
 
 ```sh
 mkdir hello
@@ -157,15 +156,16 @@ the compiler crashing.
 | [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
-| [Discussions](https://github.com/701-dev/Landin/discussions) | questions, bugs, friction and ideas; see [Questions, bugs and ideas](#questions-bugs-and-ideas) |
 
-All of these documents are also published as reading copies at
+All of them are also published as reading copies at
 <https://www.701.dev>, where every `[NNNN]` citation links to the construct
-it names.
+it names. Questions, bugs and ideas go to
+[Discussions](https://github.com/701-dev/Landin/discussions), as
+[Questions, bugs and ideas](#questions-bugs-and-ideas) describes.
 
 ## refine in brief
 
-Everyday, the commands you use while writing a program:
+The commands you use while writing a program:
 
 | command | what it does |
 | --- | --- |
@@ -176,7 +176,7 @@ Everyday, the commands you use while writing a program:
 | `refine compile --target=linux-arm64 ...` | compile for another target; `refine targets` lists them |
 | `refine fmt main.ldn` | rewrite a source in the one layout; `--check` only reports |
 | `refine fix main.ldn` | apply every exact fix the compiler's report carries, such as a removed form's rewrite; `--code=L0696` applies only that code's fixes; `--check` only reports |
-| `refine explain L0301` | explain a diagnostic code and what to change. It also explains a numbered paragraph of the tour or `spec.md`, `[1760]`, or a decision, `D275`; each decision is a file under `docs/decisions/`, indexed in `docs/decisions.md`. It reads them from the `citations.txt` installed with the library |
+| `refine explain L0301` | explain a diagnostic code and what to change. It also explains a numbered paragraph of the tour or `spec.md`, `[1760]`, or a decision, `D275`, one of the files under `docs/decisions/`. It reads them from the `citations.txt` installed with the library |
 | `refine version` | name the compiler, the library it uses and the commands shipped beside it |
 | `refine targets` | list the described targets, their CPU feature levels and debug modes; `--json` gives structured output |
 | `refine --help`, `refine compile --help` | every command, and one command's options |
@@ -255,10 +255,12 @@ run records and what CI checks for each target.
   records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
   unit's variant and RV32's soft-float `ilp32` (both without variadic calls),
   and `refine bindings`, a binding generator over Clang.
-- **Code generation:** on every target, the target code and the build
-  report are byte-identical whatever the build directory, environment or
-  order. A linked hosted image without `--debug` is too, on one host's
-  toolchain and under one output name. The backends allocate registers,
+- **Code generation:** on every target, the target code is
+  byte-identical whatever the build directory, environment or order, with
+  the conditions [the target contracts](docs/targets.md) list for each
+  artifact: debug information records the compilation directory, and the
+  build report the source paths as written. A linked hosted image without
+  `--debug` is too, on one host's toolchain and under one output name. The backends allocate registers,
   inline and simplify for speed, and emit only the functions a program
   reaches.
   [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
@@ -328,7 +330,7 @@ an old release it may name archives that release never published.
 `--help` lists the options. The script is [`install.sh`](install.sh) in
 this repository, served unchanged; read it before you run it if you like.
 
-The script refuses in two cases:
+Two of its refusals concern your host:
 
 - A host no archive serves: Intel Macs, Macs older than macOS 26, FreeBSD
   on arm64, Windows and other CPU architectures among them.
@@ -563,8 +565,9 @@ In a clone, `nix build .#refine` builds the checkout into `result/`, and
 ### From source
 
 On Linux x86-64, Linux arm64 or a Mac with Apple Silicon, you can fetch
-the pinned GNAT and GPRbuild and build from a clone. No archive of them
-exists for FreeBSD: there the pinned versions are built from source first,
+the pinned GNAT and GPRbuild and build from a clone. Their makers publish
+no FreeBSD archive: on FreeBSD x86-64 and arm64 the pinned versions are
+built from source first,
 as [the toolchain's record](compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)
 describes.
 
@@ -778,9 +781,10 @@ docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" -e HOME=/tmp \
 check and tedious to re-check by hand, and every defect it missed once
 belongs in it.
 
-Changes are pushed in batches, and a batch's push runs the lean form of
-[the gate](AGENTS.md#the-mechanical-gate). The full matrix, which tests
-every target in separate jobs, runs on a schedule, on dispatch, at phase
+Every push runs [the gate](AGENTS.md#the-mechanical-gate). An ordinary
+push runs its lean form, with the target lanes the change reaches. The
+full matrix, which tests every target in separate jobs, runs on the
+nightly schedule, on a full dispatch, on a `Gate: complete` push, at phase
 gates and before releases. The gate is a safety net, not a verdict on a
 revision.
 

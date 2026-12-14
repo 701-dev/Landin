@@ -6,7 +6,7 @@ groups, in this order:
 | group | what it covers |
 | --- | --- |
 | Short lessons | [Printing formatted values](#printing-formatted-values) and [Reporting a failure in words](#reporting-a-failure-in-words), with two small tools: [one](#counting-lines-in-a-named-file) counts the lines of the file you name, and [one](#adding-up-the-arguments) adds up however many numbers you give it |
-| Classic exercises | from [FizzBuzz](#fizzbuzz) to [Merge sort](#merge-sort) and [Dice and a shuffled deck](#dice-and-a-shuffled-deck); [Sensors](#sensors), a program that puts the language's main ideas together; and [Heat and transport](#heat-and-transport), two fields solved on a grid and on a mesh |
+| Classic exercises and applications | from [FizzBuzz](#fizzbuzz) to [Merge sort](#merge-sort) and [Dice and a shuffled deck](#dice-and-a-shuffled-deck); [Sensors](#sensors), a program that puts the language's main ideas together; and [Heat and transport](#heat-and-transport), two fields solved on a grid and on a mesh |
 | Small tools that read their input | [Word count](#word-count), [Correcting a misspelling](#correcting-a-misspelling), which reads its input as text, and [Line numbers](#line-numbers) |
 | Larger tools | tools that use threads, load a library or use processes, the network and the file system, shortest first, from [Counting primes on threads](#counting-primes-on-threads) to [Copying a tree](#copying-a-tree) |
 | [Firmware](#firmware-for-a-microcontroller) | a program with no operating system under it, built for a Cortex-M0 and run in an emulator |
@@ -1226,11 +1226,11 @@ the program says what in words on standard error and returns 1.
   variable-length form WebAssembly writes them in. It fails
   `bits.invalid_varint` for one longer than 64 bits allow.
 - A read with too few bytes left fails `mem.out_of_bounds` and does not
-  trap, and `try` passes the failure on [0960]. A file cut short in a
-  header, a length or a name the program reads therefore ends in a
-  message. The program checks only those and each section's length: it
-  skips the contents of every section except a custom section's name and
-  the export section, so most corruption inside a section goes unnoticed.
+  trap, and `try` passes the failure on [0960]. A file cut short where
+  the program reads, in the magic number, a header, a length, a name or an
+  export entry, therefore ends in a message. The program skips the
+  contents of most sections, so most corruption inside one goes
+  unnoticed.
 - `read_name` returns a view declared `from bytes`, so the name it lends
   is known to come from the module's bytes [0790]. The program checks a
   length against the bytes left before narrowing it to `usize`.
