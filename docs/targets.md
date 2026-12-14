@@ -196,14 +196,13 @@ edges are Darwin's instructions; `hosted/system`, `hosted/blocking` and
 
 `platform/c` asserts `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or
 compiler.c_aapcs64_lp64 or compiler.c_riscv_lp64d or compiler.c_aapcs32 or
-compiler.c_riscv_ilp32 or compiler.c_win64_llp64 or
-compiler.c_windows_arm64_llp64`,
-and its `c_char` is `u8` under standard AAPCS64, RISC-V LP64D, AAPCS32 and
-RV32 `ilp32` and `i8` otherwise; under `compiler.c_aapcs32` and
-`compiler.c_riscv_ilp32` its `long` aliases are 32
-bits (D921, D6320). Each fact identifies its own implemented ABI, not a data model
-generally. Generated bindings
-assert the selected fact. The generator supports `x86_64-pc-linux-gnu`, the
+compiler.c_riscv_ilp32 or compiler.c_xtensa_windowed_ilp32 or
+compiler.c_win64_llp64 or compiler.c_windows_arm64_llp64`.
+Its `c_char` is `u8` under standard AAPCS64, RISC-V LP64D, AAPCS32,
+RV32 `ilp32` and Xtensa windowed ILP32, and `i8` otherwise. Its `long`
+aliases are 32 bits on ILP32 and LLP64 (D921, D2190, D2347, D6320, D6321).
+Each fact identifies a specific ABI. Generated bindings assert the selected
+fact. The generator supports `x86_64-pc-linux-gnu`, the
 pinned `arm64-apple-macos26.0.0` deployment triple,
 `aarch64-unknown-linux-gnu`, and for `cortex-m0` the freestanding AAPCS32
 triples `thumbv6m-unknown-none-eabi` and `thumbv7em-unknown-none-eabihf`, its
@@ -1562,9 +1561,11 @@ assumed; the native execution lane confirms XTheadBa before executing it.
 `--level=xtensa-esp32` as default and `--level=xtensa-esp32s3` selecting
 its independent chip configuration. Both share ILP32 layout: four-byte
 pointers, eight-byte alignment for 64-bit scalars and a sixteen-byte
-stack. `compiler.c_xtensa_windowed_ilp32` identifies this ABI; the general
-C source boundary remains refused. Floating values travel in integer
-carriers; pinned runtime helpers may use the configured FPU.
+stack. `compiler.c_xtensa_windowed_ilp32` identifies this ABI.
+Both levels enable `layout(c)`, fixed-arity C function types,
+`extern(c)` imports and `public extern(c)` definitions (D6321).
+Floating values travel in integer carriers. Pinned runtime helpers may
+use the configured FPU.
 
 The backend works in two layers. `Landin.Backend.Xtensa`, which began as a
 copy of the RISC-V emitter, still lowers verified IR to RISC-V-form logical
@@ -1590,9 +1591,9 @@ transients. A web that finds no register stays in its home in the frame,
 the value's or slot's own, or a logical word's in the 80-byte bank, and is
 loaded into a8 or a9 where it is read; the scratch words x5-x7, x9 and
 x18 have no home and always take a register, another web giving up its
-own if it must. A call moves its argument words into
+own if it must. A Landin call moves its argument words into
 a10-a15 for CALL8 or CALLX8 and its results from a10-a13 and a14, the
-failure word x31; the entry moves the incoming a2-a6 into x10-x14 and the
+failure word x31. Its entry moves the incoming a2-a6 into x10-x14 and the
 exit x10-x13 and x31 into a2-a6. A comparison only the branch after it
 reads is that branch (D1628), and a conditional branch is the native one,
 which the assembler relaxes to an inverse branch around a `j` when its
@@ -1629,12 +1630,16 @@ Their images use internal executable SRAM and byte-accessible data SRAM,
 with caches disabled, CPU1 hardware-stalled and no external-memory claim.
 RAM development entry and ROM boot validation are separate workflows.
 
-Independent vendor-C peers check the shared sizes, alignments, scalar
-integer/float carriers and stack alignment, including calls into emitted
-Landin scalar routines. Native peers check C aggregate transport without
-admitting Landin by-value C signatures. Both vendor configurations refuse
-C `unsigned __int128`; Landin's 128-bit scalar layout therefore supplies
-no C integer-mode compatibility claim.
+`abi/xtensa-c-peer` checks the C boundary with the pinned vendor compilers on
+both Espressif QEMU configurations. Its archive links via `linker.library`
+and exchanges scalars, by-value records and callbacks with Landin. C
+arguments use a2-a7 at entry and a10-a15 at the CALL8 site. An argument
+that needs more registers than remain goes as a whole to the stack,
+followed by all later arguments. A result of up to sixteen bytes uses
+a2-a5 at exit. Larger results use a caller-provided pointer in the first
+argument register. See [the C transport in the target specification](../spec-targets.md#the-selected-c-abis).
+Variadic calls need fixed-arity C wrappers. The vendor compilers refuse
+C `unsigned __int128`.
 
 The tool adapter selects `xtensa-esp32-elf-gcc` or
 `xtensa-esp32s3-elf-gcc` from the pinned Espressif archive and uses

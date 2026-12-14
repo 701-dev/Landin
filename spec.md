@@ -2011,7 +2011,8 @@ already absent backing; a successful release clears backing to its atom.
 This paragraph continues in [`spec-targets.md`](spec-targets.md): the platform's
 symbol prefix, which symbols a program exports and how names that collide are
 qualified; a C function value made from an address, what a C signature admits,
-variadic signatures included; the selected C ABIs, their `compiler.c_*` facts,
+including which targets require fixed arity; the selected C ABIs, their
+`compiler.c_*` facts,
 `platform/c`'s aliases and each ABI's transport; the binding generator's contract;
 and hosted start-up, foreign failure detail and the host library.
 

@@ -103,15 +103,16 @@ Windows x86-64's x64 convention and Windows arm64's variant of AAPCS64, LLP64
 with a 32-bit `long` and a signed plain `char` (D2190, D2347). Cortex-M
 firmware's C ABI is AAPCS32 (D920), ILP32 with an unsigned plain `char`, at the
 base PCS or, with a description's float unit, the VFP variant (D616). RV32
-firmware's C ABI is soft-float `ilp32` (D677, D6320), ILP32 with an unsigned
+firmware's C ABI is soft-float `ilp32` (D677, D6320). ESP32 and ESP32-S3 use
+Xtensa windowed ILP32 (D903, D6321). Both RV32 and Xtensa have an unsigned
 plain `char`. `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`,
 `compiler.c_aapcs64_lp64`, `compiler.c_riscv_lp64d`, `compiler.c_aapcs32`,
-`compiler.c_riscv_ilp32`, `compiler.c_win64_llp64` and
-`compiler.c_windows_arm64_llp64` are their respective fixed bool configuration
-facts, each true for its own ABI alone, not guesses from pointer width or
-architecture spelling. `compiler.c_runtime` is a fixed bool configuration fact too: true when
-C's runtime starts the program and its library is linked, which on Darwin and
-FreeBSD is always and on Linux only for a request with `--link=libc`, and false
+`compiler.c_riscv_ilp32`, `compiler.c_xtensa_windowed_ilp32`,
+`compiler.c_win64_llp64` and `compiler.c_windows_arm64_llp64` are their respective
+fixed bool configuration facts. Each is true for its own ABI alone. The fixed
+bool configuration fact `compiler.c_runtime` is true when C's runtime starts
+the program and its library is linked, which on Darwin and FreeBSD is always
+and on Linux only for a request with `--link=libc`, and false
 for every other Linux request, a check that emits nothing among them, on Windows,
 which links no C runtime (D2188), and on a target with no hosted system. A source
 selects C library calls by it, so a static Linux program never reaches one. The
@@ -121,11 +122,13 @@ ordinary `platform/c` aliases assert one supported fact before exposing `c_char`
 `c_double` and `c_bool`. These name existing scalar identities: signed/unsigned 8,
 16, 32 and 64-bit integers as appropriate, `usize`/`isize`, `f32`/`f64` and
 `bool`; under the LP64 ABIs `long` and `long long` are both 64-bit, and under
-AAPCS32, RV32 `ilp32` and Windows LLP64 `long` is 32-bit (D921, D2190, D6320). C `char` is the
-selected ABI's plain `char`, a numeric byte and not a Unicode scalar: `i8` under
-SysV, Darwin and Windows LLP64, `u8` under standard AAPCS64, RISC-V LP64D,
-AAPCS32 and RV32 `ilp32`; `c_schar` and `c_uchar` keep their signedness everywhere. A described
-target's ABI identity and widths do not imply that its C boundary is implemented.
+AAPCS32, RV32 `ilp32`, Xtensa windowed ILP32 and Windows LLP64 `long` is 32-bit
+(D921, D2190, D6320, D6321). The selected ABI determines the signedness of
+plain C `char`. It is `i8` under SysV, Darwin and Windows LLP64 and `u8` under
+standard AAPCS64, RISC-V LP64D, AAPCS32, RV32 `ilp32` and Xtensa windowed
+ILP32. It is a numeric byte. `c_schar` is always signed and `c_uchar` is
+always unsigned. A described target's ABI identity and widths do not imply
+that its C boundary is implemented.
 C signature, record-layout and variadic-call capabilities are selected explicitly;
 neither `platform/c` nor generated bindings may infer them from LP64 alone.
 
@@ -239,6 +242,22 @@ CFA, the saved return address at CFA−4 and the previous frame pointer at CFA�
 C signatures and `layout(c)` records are enabled for RV32 `ilp32` (D677, D6320);
 variadic C calls stay disabled as on Cortex-M (D922).
 
+Xtensa firmware's windowed ILP32 C ABI (D903, D6321) is little-endian,
+with four-byte pointers, `int` and `long`, eight-byte alignment for 64-bit
+scalars and a 16-byte-aligned stack. Fixed-arity C calls use CALL8 or CALLX8,
+with six four-byte argument words in a10–a15 at the caller and a2–a7 at the
+callee. Floating scalars use integer words. The caller extends narrow integer
+arguments to a word according to their signedness, and the callee does the same
+for narrow integer results. An eight-byte-aligned argument
+starts at an even register or an eight-byte-aligned stack offset. When an
+argument cannot fit the remaining registers, the whole argument and every
+following argument go on the stack. Stack slots are rounded up to whole
+four-byte words. C records are passed by value, including records that
+occupy the stack. A result of up to sixteen bytes uses a2–a5 at the callee,
+visible as a10–a13 at the caller. A larger result uses a caller-owned
+destination addressed by a hidden first argument in a2. Copies stay within
+the object extent. C objects use the windowed ABI of their selected chip.
+
 A final `, ...` after at least one fixed parameter marks a variadic C signature.
 It is not [0960]'s `! ...`. Variadic calls use only positional arguments,
 including their fixed prefix, evaluated in written order. Their unnamed tail
@@ -251,12 +270,12 @@ SSE-register count; Darwin places every promoted unnamed argument in an eight-by
 stack slot; standard AAPCS64 assigns them as named arguments. RISC-V LP64D assigns
 the promoted unnamed tail by the integer convention, including floating-point bit
 patterns; after one unnamed argument goes to the stack, all subsequent unnamed
-arguments go to the stack. AAPCS32 and RV32 `ilp32` call no variadic function
-yet: a variadic C signature is refused there, and a fixed-arity C function that
-makes the call is imported instead (D922, D6320). Fixed arguments retain their
-declared types. Variadic C
-function values may be stored and called in Landin, but a C callback parameter,
-result or record field must have a fixed signature. A native Landin definition
+arguments go to the stack. AAPCS32, RV32 `ilp32` and Xtensa windowed ILP32
+require fixed-arity C signatures (D922, D6320, D6321). Import a fixed-arity
+C wrapper for a variadic C routine on those targets. Fixed arguments retain
+their declared types. Variadic C function values may be stored and called
+in Landin, but a C callback parameter, result or record field must have a
+fixed signature. A native Landin definition
 that receives varargs is refused: incoming entries require a generated C adapter
 with an explicit extraction schema rather than an untyped Landin `va_list`. No
 declared or inferred Landin error set, exception unwinding, or `longjmp` across

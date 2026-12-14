@@ -600,9 +600,9 @@ run records and what the gate checks for each target.
   work with explicit I/O and heap handles and reports a failure in words.
   A Linux executable links no C library unless `--link=libc` asks for one.
 - **The C boundary:** each hosted target's C ABI, packed and flexible
-  records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
-  unit's variant and RV32's soft-float `ilp32` (both without variadic calls),
-  and `refine bindings`, a binding generator over Clang.
+  records, callbacks and variadic calls. Cortex-M's AAPCS32, RV32's soft-float
+  `ilp32` and Xtensa's windowed ILP32 support fixed-arity C signatures.
+  `refine bindings` generates bindings over Clang.
 - **Code generation:** byte-identical output on every target whatever the
   build environment; register allocation, inlining and simplification at
   speed; and only the functions a program reaches are emitted.
