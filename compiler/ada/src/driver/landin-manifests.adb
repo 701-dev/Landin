@@ -22,6 +22,12 @@ package body Landin.Manifests is
          and then Text (Text'First .. Text'First + Prefix'Length - 1)
            = Prefix);
 
+   --  Whether Text ends with Suffix.
+   function Ends_With (Text, Suffix : String) return Boolean
+     is (Text'Length >= Suffix'Length
+         and then Text (Text'Last - Suffix'Length + 1 .. Text'Last)
+           = Suffix);
+
    --  The keywords of each place, for a refusal to list.
    Top_Words : constant String :=
      "package, kind, licence, program, needs, instead, option and profile";
@@ -810,6 +816,110 @@ package body Landin.Manifests is
       return (if US.Length (Result) = 0 then "." else US.To_String (Result));
    end Joined;
 
+   --  D6397: whether Path, walked one component at a time as the host
+   --  resolves it, passes through or ends in Root's vendor/ or .landin/:
+   --  each directory it enters, each link it follows and where it ends,
+   --  checked before a `..` leaves it, so a fetch that replaced them
+   --  would take nothing on the way.  A path the host could not resolve
+   --  either, a chain of more links than it follows, counts as passing.
+   function Leads_Into_Fetched
+     (Host : Landin.Platform.Filesystem'Class; Root, Path : String)
+      return Boolean;
+   function Leads_Into_Fetched
+     (Host : Landin.Platform.Filesystem'Class; Root, Path : String)
+      return Boolean
+   is
+      Real_Root : constant String := Host.Real_Path (Root);
+
+      function Below (Item, Kept : String) return Boolean
+      is (Starts_With (Item & "/", Kept & "/")
+          or else Host.Same_File (Item, Kept));
+      function Owned (Item : String) return Boolean
+      is (Below (Item, Joined (Root, "vendor"))
+          or else Below (Item, Joined (Root, ".landin"))
+          or else (Real_Root /= ""
+                   and then (Below (Item, Joined (Real_Root, "vendor"))
+                             or else Below
+                               (Item, Joined (Real_Root, ".landin")))));
+
+      --  What is left to walk, and where the walk is: a directory with
+      --  no link in it, "" for the working directory, "/" for the root.
+      Rest : US.Unbounded_String := US.To_Unbounded_String (Path);
+      Here : US.Unbounded_String :=
+        US.To_Unbounded_String
+          (if Path'Length > 0 and then Path (Path'First) = '/' then "/"
+           else "");
+      Links : Natural := 0;
+   begin
+      while US.Length (Rest) > 0 loop
+         declare
+            Left : constant String := US.To_String (Rest);
+            Slash : constant Natural := Ada.Strings.Fixed.Index (Left, "/");
+            Part : constant String :=
+              (if Slash = 0 then Left else Left (Left'First .. Slash - 1));
+            At_Now : constant String := US.To_String (Here);
+         begin
+            Rest := US.To_Unbounded_String
+              (if Slash = 0 then "" else Left (Slash + 1 .. Left'Last));
+            if Part = "" or else Part = "." then
+               null;
+            elsif Part = ".." then
+               declare
+                  Last : constant Natural := Ada.Strings.Fixed.Index
+                    (At_Now, "/", Ada.Strings.Backward);
+               begin
+                  if At_Now = "/" then
+                     null;
+                  elsif At_Now = ""
+                    or else At_Now = ".."
+                    or else Ends_With (At_Now, "/..")
+                  then
+                     Here := US.To_Unbounded_String
+                       ((if At_Now = "" then "" else At_Now & "/") & "..");
+                  elsif Last = 0 then
+                     Here := US.Null_Unbounded_String;
+                  elsif Last = At_Now'First then
+                     Here := US.To_Unbounded_String ("/");
+                  else
+                     Here := US.To_Unbounded_String
+                       (At_Now (At_Now'First .. Last - 1));
+                  end if;
+               end;
+            else
+               declare
+                  Next : constant String :=
+                    (if At_Now = "" then Part
+                     elsif At_Now = "/" then "/" & Part
+                     else At_Now & "/" & Part);
+               begin
+                  if Owned (Next) then
+                     return True;
+                  elsif Host.Is_Link (Next) then
+                     Links := Links + 1;
+                     declare
+                        Target : constant String := Host.Link_Target (Next);
+                     begin
+                        if Links > 255 or else Target = "" then
+                           return True;
+                        end if;
+                        Rest := US.To_Unbounded_String
+                          (Target
+                           & (if US.Length (Rest) = 0 then ""
+                              else "/" & US.To_String (Rest)));
+                        if Target (Target'First) = '/' then
+                           Here := US.To_Unbounded_String ("/");
+                        end if;
+                     end;
+                  else
+                     Here := US.To_Unbounded_String (Next);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      return False;
+   end Leads_Into_Fetched;
+
    procedure Load
      (Host      : Landin.Platform.Filesystem'Class;
       Directory : String;
@@ -911,99 +1021,15 @@ package body Landin.Manifests is
          end if;
          --  D6397: the project's vendor/ and .landin/ are refine fetch's,
          --  which may replace all of them, so no package of the project's
-         --  own is there, by any name: the place with its links resolved,
-         --  and each directory above it, is neither.
+         --  own, nor its landin.package, is there or reached through them.
          if Fetched_From = "" then
             declare
                Root : constant String :=
                  US.To_String (Result.Packages.First_Element.Directory);
-               Vendor : constant String := Joined (Root, "vendor");
-               Private_Place : constant String := Joined (Root, ".landin");
-               Real_Root : constant String := Host.Real_Path (Root);
-
-               function Below (Path, Kept : String) return Boolean
-               is (Starts_With (Path & "/", Kept & "/")
-                   or else Host.Same_File (Path, Kept));
-               function Owned (Path : String) return Boolean
-               is (Below (Path, Vendor) or else Below (Path, Private_Place)
-                   or else (Real_Root /= ""
-                            and then
-                              (Below (Path, Joined (Real_Root, "vendor"))
-                               or else
-                                 Below
-                                   (Path, Joined (Real_Root, ".landin")))));
-
-               --  Whether Real, a path with no link in it, or a directory
-               --  above it is one of them.
-               function Real_Inside (Real : String) return Boolean is
-                 (Real /= ""
-                  and then (for some Stop in Real'First + 1 .. Real'Last + 1
-                            => (Stop > Real'Last or else Real (Stop) = '/')
-                               and then Owned
-                                 (Real (Real'First .. Stop - 1))));
-
-               --  Whether Start, followed one link at a time, passes
-               --  through a link that lies in them or ends in them: a fetch
-               --  that replaced them would take the link or the end away.
-               function Crosses (Start : String) return Boolean;
-               function Crosses (Start : String) return Boolean is
-                  Work : US.Unbounded_String := US.To_Unbounded_String (Start);
-               begin
-                  for Hop in 1 .. 40 loop
-                     declare
-                        Now : constant String := US.To_String (Work);
-                        Followed : Boolean := False;
-                     begin
-                        for Stop in Now'First + 1 .. Now'Last + 1 loop
-                           if (Stop > Now'Last or else Now (Stop) = '/')
-                             and then Host.Is_Link
-                               (Now (Now'First .. Stop - 1))
-                           then
-                              declare
-                                 Link : constant String :=
-                                   Now (Now'First .. Stop - 1);
-                                 Slash : constant Natural :=
-                                   Ada.Strings.Fixed.Index
-                                     (Link, "/", Ada.Strings.Backward);
-                                 Parent : constant String :=
-                                   (if Slash = 0 then "."
-                                    elsif Slash = Link'First then "/"
-                                    else Link (Link'First .. Slash - 1));
-                                 Real_Parent : constant String :=
-                                   Host.Real_Path (Parent);
-                                 Target : constant String :=
-                                   Host.Link_Target (Link);
-                              begin
-                                 if (if Real_Parent = "" then Owned (Link)
-                                     else Real_Inside
-                                       (Joined
-                                          (Real_Parent,
-                                           Link (Slash + 1 .. Link'Last))))
-                                 then
-                                    return True;
-                                 elsif Target = "" then
-                                    exit;
-                                 end if;
-                                 Work := US.To_Unbounded_String
-                                   ((if Target (Target'First) = '/' then ""
-                                     else Link (Link'First .. Slash))
-                                    & Target & Now (Stop .. Now'Last));
-                                 Followed := True;
-                                 exit;
-                              end;
-                           end if;
-                        end loop;
-                        if not Followed then
-                           return Real_Inside (Host.Real_Path (Now));
-                        end if;
-                     end;
-                  end loop;
-                  return True;
-               end Crosses;
-
                Inside : constant Boolean :=
-                 Owned (Place) or else Crosses (Place)
-                 or else Crosses (Joined (Place, "landin.package"));
+                 Leads_Into_Fetched (Host, Root, Place)
+                 or else Leads_Into_Fetched
+                   (Host, Root, Joined (Place, Landin.Paths.Manifest_Name));
             begin
                if Inside then
                   Refuse_At (Current, Where, "needs " & Written & ": "
@@ -1125,6 +1151,18 @@ package body Landin.Manifests is
          end if;
          if not Is_Valid then
             Status := Refused;
+            return;
+         end if;
+         --  D6397: nor the project's own landin.package.
+         if Leads_Into_Fetched
+           (Host, Directory, Joined (Directory, Landin.Paths.Manifest_Name))
+         then
+            Status := Missing;
+            Problem := US.To_Unbounded_String
+              (Joined (Directory, Landin.Paths.Manifest_Name) & " lies in,"
+               & " or leads through, the project's vendor/ or .landin/,"
+               & " which hold what refine fetch writes and nothing of the"
+               & " project's own; make it a file of the project's own");
             return;
          end if;
          Result.Packages.Append (First);

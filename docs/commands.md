@@ -269,8 +269,9 @@ to date. A `vendor/` without `vendor/locked` is the project's own: no
 build reads it, no fetch changes it, and `--vendor` refuses to write over
 it. A `vendor/locked` that does not open with refine's line is refused,
 so it lets no fetch replace `vendor/`. A `needs` path, or its `landin.package`,
-that lies in the project's `vendor/` or `.landin/` or passes through a link
-there is refused. A build reads `vendor/` when it holds
+that lies in the project's `vendor/` or `.landin/` or passes through them
+on its way, by a link or a `..`, is refused, and so is a project whose own
+`landin.package` does. A build reads `vendor/` when it holds
 `vendor/locked` and the cache otherwise, and verifies each tree's SHA-256
 against the lock before it reads it (D6395).
 

@@ -9,10 +9,10 @@ import runpy
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from temporary_git import environment   # noqa: E402
@@ -935,8 +935,32 @@ class NativeCLI(unittest.TestCase):
             refused = self.run_in('app', 'fetch', status=1, env=env)
             self.assertIn("is in the project's vendor/ or .landin/",
                           refused.stderr)
+        # Nor a directory in vendor/ that a `..` leaves again.
+        (app / 'vendor/sub').mkdir()
+        (app / 'upward').symlink_to('vendor/sub/../../other')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./upward\n')
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn("is in the project's vendor/ or .landin/",
+                      refused.stderr)
+        self.assertTrue((app / 'vendor/sub').is_dir())
         self.assertTrue((app / 'vendor/lib.package').is_file())
         self.assertTrue((app / 'vendor/relay').is_symlink())
+        # Nor the project's own landin.package, linked there directly or
+        # through a link there.
+        (app / 'landin.package').unlink()
+        (app / 'vendor/root.package').write_text(
+            'package demo/app\nkind library\n')
+        (app / 'real.package').write_text('package demo/app\nkind library\n')
+        (app / 'vendor/back').symlink_to('../real.package')
+        for target in ('vendor/root.package', 'vendor/back'):
+            (app / 'landin.package').symlink_to(target)
+            refused = self.run_in('app', 'fetch', status=2, env=env)
+            self.assertIn("leads through, the project's vendor/ or .landin/",
+                          refused.stderr)
+            (app / 'landin.package').unlink()
+        self.assertTrue((app / 'vendor/root.package').is_file())
+        self.assertTrue((app / 'vendor/back').is_symlink())
         (app / 'landin.package').write_text(manifest)
         marker = app / 'vendor/locked'
         marker.write_text('mine\n')
@@ -944,6 +968,16 @@ class NativeCLI(unittest.TestCase):
         self.assertIn('does not open with the line refine fetch --vendor'
                       ' writes', refused.stderr)
         self.assertTrue((app / 'vendor/lib/landin.package').is_file())
+        # A long chain of links outside them is followed, not refused: as
+        # many as the host follows, 40 on Linux and 32 on Darwin.
+        count = 40 if sys.platform.startswith('linux') else 30
+        for index in range(count):
+            (app / ('hop%d' % index)).symlink_to(
+                'hop%d' % (index + 1) if index + 1 < count else 'other')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./hop0\n')
+        marker.unlink()
+        self.run_in('app', 'fetch', env=env)
 
     def test_fetch_puts_back_what_it_could_not_finish(self):
         """D6391, D6397: vendor/ is renamed before landin.lock, so a vendor/
