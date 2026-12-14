@@ -368,7 +368,9 @@ is an untyped literal (D6303); and `args.requires` and `args.conflicts`
 declare co-required and exclusive rows (D6300). Each has runtime and negative
 fixtures, `spec.md`, `tour.md` and the examples follow, and `SR-2920`,
 `SR-2838`, `SR-2839`, `SR-1407`, `SR-2183` and `SR-1979` are deleted, the
-unrelated refusals merged into `SR-1979` kept as `SR-3849`.
+unrelated refusals merged into `SR-1979` kept as `SR-3849`; Batch 36
+candidate gate `49175474482` on `batch-36` and `main` gate `49185087488`
+(both passed on `b22c5c72bb0b`).
 
 ### R25.40 — RV32 C ABI (`ilp32`)
 
@@ -402,7 +404,8 @@ and `negative/library-platform-c-xtensa`; removed 108 stale RV32 C-ABI
 refusal overrides from `compiler/tests/cortex-m/corpus.json` and verified all
 55 changed corpus cases on QEMU `sifive_e` (`rv32imac`) and `esp32c3`
 (`rv32imc`) plus `abi/rv32-c-peer` on `cortex-m0`. No register rows deleted or
-filed.
+filed; Batch 36 candidate gate `49175474482` on `batch-36` and `main` gate
+`49185087488` (both passed on `b22c5c72bb0b`).
 
 ### R25.50 — Xtensa C ABI (windowed `call8`)
 
