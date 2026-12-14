@@ -8,7 +8,9 @@ Named after Peter Landin, who coined the term "syntactic sugar" and
 wrote "The Next 700 Programming Languages". This one is the 701st.
 
 Coming from C? [Landin for C programmers](docs/from-c.md) maps each habit
-you bring to its Landin form.
+you bring to its Landin form. A bracketed number, such as [1030], names the
+entry that explains a rule; [How to read this tour](#how-to-read-this-tour)
+says more.
 
 ## Hello, world
 

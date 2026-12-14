@@ -8,10 +8,10 @@
 macOS, FreeBSD and Windows, and firmware builds for Cortex-M, RV32 and
 Xtensa microcontrollers.**
 
-The language is pre-v1 and still growing. Its compiler, `refine`, runs
-programs on Linux (x86-64, arm64 and RV64), FreeBSD (x86-64 and arm64),
-macOS (arm64) and Windows (x86-64 and arm64), and builds firmware for
-Cortex-M, 32-bit RISC-V and the Xtensa cores of the ESP32 and ESP32-S3.
+The language is pre-v1 and still growing. Its compiler, `refine`, builds
+programs for Linux (x86-64, arm64 and RV64), FreeBSD (x86-64 and arm64),
+macOS (arm64) and Windows (x86-64 and arm64), and firmware for Cortex-M,
+32-bit RISC-V and the Xtensa cores of the ESP32 and ESP32-S3.
 [Current compiler capabilities](#current-compiler-capabilities) lists what
 works today.
 
@@ -47,16 +47,250 @@ application is at the other. This is what it is like to write:
 too: checking, running and compiling programs, formatting source, and the
 language server and debug adapter your editor starts. An install gives you
 `refine`, a few further commands you run through it, and Landin's standard
-library. There are six ways to get it: with the install script, with
-Homebrew, from a release, in a container, with nix, or from source.
+library.
+
+On Linux x86-64 or arm64, on a Mac with Apple Silicon and macOS 26 or
+later, or on FreeBSD x86-64, run the install script:
+
+```sh
+curl -fsSL https://www.701.dev/install.sh | sh
+```
+
+It unpacks the newest release into `~/.landin` and prints the line that
+puts `~/.landin/bin` on your `PATH`: run that line in your shell, and add
+it to your shell's startup file for the shells you open later. There are
+six ways to get `refine`,
+each described under [Install routes in detail](#install-routes-in-detail):
+
+| route | where `refine` runs |
+| --- | --- |
+| [the install script](#with-the-install-script) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon, FreeBSD x86-64 |
+| [Homebrew](#with-homebrew) | macOS 26 or later on Apple Silicon, Linux x86-64 and arm64 |
+| [a release archive](#from-a-release) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon, FreeBSD x86-64 |
+| [a container](#in-a-container) | Linux amd64 and arm64, under Docker or Podman |
+| [nix](#with-nix) | Linux x86-64 and arm64, macOS 26 or later on Apple Silicon |
+| [from source](#from-source) | Linux x86-64 and arm64, macOS on Apple Silicon, FreeBSD x86-64 and arm64 with a toolchain built from source |
+
+No route runs `refine` on Windows or on an Intel Mac. Programs for
+Windows are built with `refine` on Linux; see [Targets](#targets).
+
+Linking, and so `refine run`, needs the system's GCC on Linux, Xcode's
+command-line tools on macOS, and the base system's `cc` on FreeBSD, with
+binutils' `as` on FreeBSD x86-64; see
+[the linker on Linux and macOS](#the-linker-on-linux-and-macos).
+
+### Checking the install
+
+Run `refine version`. It names the compiler: a release, or
+`refine dev (01234567)` for a build from a clone. Its `library: ` line
+names the directory the standard library is read from: the archive's
+`lib/landin`, the one in Homebrew's directory for the package, or the
+clone. The lines under it name the `citations.txt`
+that `refine explain` reads, say whether it can be read, and list each
+command shipped beside `refine` with its path.
 
 Use 0.2.9 or later: [the first program](#your-first-program) needs
 `refine run` and `hosted/blocking`, both newer than 0.2.8.
 
+## Your first program
+
+With `refine` installed, make a directory for the program and go into it:
+
+```sh
+mkdir hello
+cd hello
+```
+
+Save this there as `main.ldn`:
+
+```landin
+import core/io
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    io.write(host, io.out(host), "Hello, world!\n") else none
+    code = 0
+end main
+```
+
+Run it:
+
+```sh
+refine run main.ldn
+```
+
+It prints
+
+```text
+Hello, world!
+```
+
+`refine run` compiles the program into a private temporary directory, runs
+it, exits with its status and removes the directory. To keep the
+executable, compile it instead; the executable prints the same line:
+
+```sh
+refine compile main.ldn -o hello
+./hello
+```
+
+`blocking.new()` is the program's handle on the operating system, and
+`io.write` writes through it. Writing can fail; `else none` says that here
+it does not matter. [The tour](tour.md) starts from this program and
+explains each line.
+
+### When a check stops your program
+
+A failed check stops the program and prints its place. An index past the
+end of an array, for example, prints `main.ldn:4:12: trap: out_of_range`.
+The shell then reports an illegal instruction, or on some systems a trace
+trap, with a status above 128. That is the check stopping the program, not
+the compiler crashing.
+
+## What to read next
+
+| read | for |
+| --- | --- |
+| [The tour](tour.md) | the language, from this program up, one numbered entry at a time |
+| [`examples.md`](examples.md) | complete programs to copy, compile and run |
+| [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
+| [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
+| [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
+
+All of them are also published as reading copies at
+<https://www.701.dev>, where every `[NNNN]` citation links to the construct
+it names. Questions, bugs and ideas go to
+[Discussions](https://github.com/701-dev/Landin/discussions), as
+[Questions, bugs and ideas](#questions-bugs-and-ideas) describes.
+
+## refine in brief
+
+The commands you use while writing a program:
+
+| command | what it does |
+| --- | --- |
+| `refine check main.ldn` | check a whole program, writing nothing |
+| `refine run main.ldn -- ARGS` | compile, run and remove a program, exiting with its status |
+| `refine compile main.ldn -o prog` | compile and link an executable |
+| `refine compile --debug=full ...` | include source debugging for GDB or LLDB |
+| `refine compile --target=linux-arm64 ...` | compile for another target; `refine targets` lists them |
+| `refine fmt main.ldn` | rewrite a source in the one layout; `--check` only reports |
+| `refine fix main.ldn` | apply every exact fix the compiler's report carries, such as a removed form's rewrite; `--code=L0696` applies only that code's fixes; `--check` only reports |
+| `refine explain L0301` | explain a diagnostic code and what to change. It also explains a numbered paragraph of the tour or `spec.md`, `[1760]`, or a decision, `D275`, one of the files under `docs/decisions/`. It reads them from the `citations.txt` installed with the library |
+| `refine version` | name the compiler, the library it uses and the commands shipped beside it |
+| `refine targets` | list the described targets, their CPU feature levels and debug modes; `--json` gives structured output |
+| `refine --help`, `refine compile --help` | every command, and one command's options |
+| `refine help compile`, `refine help reference` | the same command help, and the reference of every built-in command |
+
+Editors, firmware, C and extensions:
+
+| command | what it does |
+| --- | --- |
+| `refine site prog SITE` | name the source line and the failed check of the panic site a program's handler received, from the table `--panic-map` writes beside it |
+| `refine site prog FILE LINE COLUMN` | name the source position of a caller's three coordinates, from the same table |
+| `refine lsp` | the language server an editor starts |
+| `refine dap` | the debug adapter an editor starts: a Debug Adapter Protocol server that debugs through GDB or LLDB and shows a panic at its source line |
+| `refine svd --policy=P.json --out-dir=DIR CHIP.svd` | generate a chip's register modules and interrupts from its SVD (System View Description); see [devices](devices/README.md) |
+| `refine bindings --clang=clang-19 ... api.h` | generate Landin bindings and C adapters for C headers; see [bindings](bindings/README.md) |
+| `refine completion bash` | print shell completion definitions; also `zsh` and `fish` |
+| `refine NAME ...` | run `refine-NAME`, a command shipped beside `refine` or found on `PATH`; `refine help` lists them |
+
+`refine help reference` prints the complete interface of the built-in
+commands, and [the command line](docs/capabilities.md#the-command-line)
+describes it. `svd`, `bindings`, `site` and `dap` are split commands,
+executables of their own that `refine` runs from `libexec/landin`, and
+print their own help: `refine help svd` or `refine svd --help`.
+
+## Current compiler capabilities
+
+This section is a summary. [What refine does today](docs/capabilities.md)
+is the full inventory.
+
+### Targets
+
+The tables say what `refine` builds for each target and how the
+project's automated tests, its continuous integration (CI), run that
+target; see [Building and checking](#building-and-checking).
+
+Hosted targets:
+
+| target | builds | tested |
+| --- | --- | --- |
+| Linux x86-64, Linux arm64 | hosted executables | natively, with GDB |
+| Linux RV64 | hosted executables | under QEMU's user emulation, with GDB |
+| macOS arm64 | hosted executables | natively, with LLDB |
+| FreeBSD x86-64 and arm64 | hosted executables, emitted on Linux, or on FreeBSD by `refine` built there | in FreeBSD VMs, with LLDB |
+| Windows x86-64 and arm64 | hosted executables, emitted on Linux | natively on Windows runners, with LLDB |
+
+An x86-64 build assumes `x86-64-v3` unless it names another level: AVX2
+and fused multiply-add, which Intel has had since Haswell (2013) and AMD
+since Excavator (2015). `--level=x86-64-v1` builds for any x86-64
+processor.
+
+On a processor without the level, a default build stops before `main`,
+saying so. That check is in a static Linux executable (the default, not
+one built with `--link=libc`) and in every Windows image.
+
+Firmware targets:
+
+| target | builds | on boards | tested |
+| --- | --- | --- | --- |
+| Cortex-M | boot or RAM firmware for the device description it imports, or for the reference firmware profile of 32 KiB flash and 16 KiB RAM | RP2040, RP2350 and STM32H753, whose Cortex-M7 uses its float unit and caches | under the pinned QEMU, with GDB |
+| Xtensa | firmware at `xtensa-esp32` (LX6, default) or `xtensa-esp32s3` (LX7) | ESP32 and ESP32-S3 | under Espressif's QEMU |
+| RV32 | firmware at `rv32imc` or `rv32imac` for the device description it imports, or within the same reference's capacities | ESP32-C3, ESP32-C5 and RP2350 Hazard3 | under Espressif's QEMU |
+
+[What refine does today](docs/capabilities.md#targets) says what each board
+run records and what CI checks for each target.
+
+### Language, library and tooling
+
+- **The enabled language:** functions, aggregates and variants, declared
+  failures with `else` and `try`, `defer` and `undo`, generics and concepts
+  with static or `any` dispatch, local origin and escape checks, directory
+  modules, atomics, volatile access and packed register images, and
+  stackful fibres on every native target.
+- **The library,** in five namespaces: `core`, `strings`, `numeric`,
+  `hosted` and `platform`. The table under this list says what they hold.
+- **The C boundary:** each hosted target's C ABI, packed and flexible
+  records, callbacks and variadic calls. Cortex-M's AAPCS32, RV32's soft-float
+  `ilp32` and Xtensa's windowed ILP32 support fixed-arity C signatures.
+  `refine bindings` generates bindings over Clang.
+- **Code generation:** on every target, the target code is
+  byte-identical whatever the build directory, environment or order, with
+  the conditions [the target contracts](docs/targets.md) list for each
+  artifact: debug information records the compilation directory, and the
+  build report the source paths as written. A linked hosted image without
+  `--debug` is too, on one host's toolchain and under one output name. The backends allocate registers,
+  inline and simplify for speed, and emit only the functions a program
+  reaches.
+  [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
+  of the game's programs with C, Ada, Rust, Go, Node.js and Python.
+- **Tooling:** source debugging with GDB or LLDB on the hosted targets,
+  line and function debugging with GDB on Cortex-M and line information
+  under `--debug=lines` on RV32 and Xtensa, a formatter, a language
+  server, a debug adapter that an editor runs over GDB or LLDB, explained
+  diagnostics with fixes, stack-depth reports, and `refine site`, which
+  turns a panic site into its source line.
+
+What the library's namespaces hold:
+
+| namespace | what it holds |
+| --- | --- |
+| `core` | allocators, containers, text, I/O, time, networking, serial line settings, random numbers, atomic cells, bit operations and byte order; the elementary mathematical functions; integers and rationals of any size; command-line arguments parsed against a table with their help; and floats written and read as text, with a template's placeholders taking Rust's format specification. Each provider has a fake for testing. |
+| `strings` | as available as `core`: Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
+| `numeric` | as available as `core`: the special functions; complex numbers; Q15 and Q31 fixed point; Fourier transforms, convolution and correlation; dense linear algebra's vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra; statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; digital filters with their windows, FIR and IIR filtering and the design of both; sparse matrices and their iterative solvers; small vectors, rotations and transforms |
+| `hosted` | providers over POSIX on Linux, macOS and FreeBSD and over Windows' own interface (`platform/windows`) on Windows, among them threads started as a group a function joins. `hosted/app` runs a command's work with explicit I/O and heap handles and reports a failure in words. |
+| `platform` | modules for the narrower target scope each one declares, such as `platform/windows` |
+
+A Linux executable links no C library unless `--link=libc` asks for one.
+
+## Install routes in detail
+
 ### With the install script
 
 On Linux x86-64 or arm64, on a Mac with Apple Silicon and macOS 26 or
-later, or, from the release after 0.2.11, on FreeBSD x86-64:
+later, or, from 0.2.12, on FreeBSD x86-64:
 
 ```sh
 curl -fsSL https://www.701.dev/install.sh | sh
@@ -77,7 +311,7 @@ of your choosing:
 curl -fsSL https://www.701.dev/install.sh | sh -s -- --version 0.2.11 --dir ~/opt/landin
 ```
 
-From the release after 0.2.11 a release has two archives for each Linux
+From 0.2.12 a release has two archives for each Linux
 architecture, and `--variant static` or `--variant dynamic` chooses
 between them. Without the option you get the static one, which starts on
 any Linux. The dynamic one uses your system's glibc and needs glibc 2.38
@@ -88,25 +322,33 @@ curl -fsSL https://www.701.dev/install.sh | sh -s -- --variant dynamic
 ```
 
 The option is for Linux only. On a Mac or on FreeBSD the script refuses
-it, because each of them has one archive. `--list` names the archives a
-release has, both Linux ones among them.
+it, because each of them has one archive.
 
-`--help` lists the options. The script is
-[`install.sh`](install.sh) in this repository, served unchanged; read it
-before you run it if you like. It refuses a host no archive serves,
-Intel Macs, Macs older than macOS 26, FreeBSD on arm64, Windows and other
-CPU architectures among them. It
-also refuses an archive whose `refine` does not start on your host, after
-downloading and checking it. That is what the dynamic archive, and every
-archive of 0.2.11 and earlier, does on NixOS, on musl distributions and
-with a glibc older than 2.38. In both cases it says so, installs nothing,
-and names nix and the source build instead. For `--variant dynamic` it
-also says that the dynamic archive needs glibc 2.38 and that the static
-one starts on any Linux.
-With the GitHub CLI installed it also prints the commands that check the
-archive's attestation, as
-[From a release](#from-a-release) describes. To remove the install,
-delete `~/.landin`.
+`--list` prints the archive names that today's packaging gives for the
+version, both Linux ones among them. It does not ask the release, so for
+an old release it may name archives that release never published.
+
+`--help` lists the options. The script is [`install.sh`](install.sh) in
+this repository, served unchanged; read it before you run it if you like.
+
+Two of its refusals concern your host:
+
+- A host no archive serves: Intel Macs, Macs older than macOS 26, FreeBSD
+  on arm64, Windows and other CPU architectures among them.
+- An archive whose `refine` does not start on your host, which the script
+  finds after downloading and checking it. That is what the dynamic
+  archive, and every archive of 0.2.11 and earlier, does on NixOS, on
+  musl distributions and with a glibc older than 2.38.
+
+In both cases it says so, installs nothing, and names nix and the source
+build instead. For `--variant dynamic` it also says that the dynamic
+archive needs glibc 2.38 and that the static one starts on any Linux.
+
+With the GitHub CLI installed, the script also prints the commands that
+check the archive's attestation, as [From a release](#from-a-release)
+describes.
+
+To remove the install, delete `~/.landin`.
 
 ### With Homebrew
 
@@ -123,8 +365,8 @@ uninstall landin`, then the command above.
 The formula moves to a new release within a day of its publication.
 
 This installs the release archive for your platform, the one
-[From a release](#from-a-release) describes; on Linux, from the release
-after 0.2.11, that is the static one. Its `bin/refine`,
+[From a release](#from-a-release) describes; on Linux, from 0.2.12,
+that is the static one. Its `bin/refine`,
 `libexec/landin` and `lib/landin` stay together in Homebrew's own
 directory for the package, and Homebrew puts `refine` on your `PATH`.
 
@@ -141,50 +383,42 @@ that directory, for example
 The archive for your platform on
 [the releases page](https://github.com/701-dev/Landin/releases) holds
 `bin/refine`, the commands it runs from `libexec/landin` and the library
-under `lib/landin`, with no top-level directory. Unpack it into a directory of its own and put its `bin` on your
-`PATH`.
+under `lib/landin`, with no top-level directory. Unpack it into a
+directory of its own and put its `bin` on your `PATH`.
 
-From the release after 0.2.11, a release publishes two archives for each
-Linux architecture, x86-64 and arm64. macOS has one archive, as before,
-and its `refine` needs macOS 26 or later. FreeBSD x86-64 has one too,
-`landin-VERSION-x86_64-freebsd.tar.gz`, whose
-`refine` needs only the base system and links with its `cc` and binutils'
-`as` (`pkg install binutils`).
+From 0.2.12, a release publishes two archives for each Linux
+architecture, x86-64 and arm64: a static one, which has the platform's
+name, and a dynamic one beside it. macOS has one archive, as before, and
+FreeBSD x86-64 has one too.
 
-The static archive has the platform's name:
-`landin-VERSION-x86_64-linux.tar.gz` and
-`landin-VERSION-aarch64-linux.tar.gz`. Its `refine` and the commands it
-runs have glibc linked in. It asks for no loader and no shared library,
-so it runs on any Linux: musl distributions such as Alpine, NixOS, and
-distributions whose glibc is older.
+| archive | what it needs and where it runs |
+| --- | --- |
+| Linux, static: `landin-VERSION-x86_64-linux.tar.gz` and `landin-VERSION-aarch64-linux.tar.gz` | Its `refine` and the commands it runs have glibc linked in. It asks for no loader and no shared library, so it runs on any Linux: musl distributions such as Alpine, NixOS, and distributions whose glibc is older. |
+| Linux, dynamic: `landin-VERSION-x86_64-linux-dynamic.tar.gz` and `landin-VERSION-aarch64-linux-dynamic.tar.gz` | Its `refine` uses the system's glibc, so it takes the system's glibc fixes. It needs glibc 2.38 or later and its standard loader, `/lib64/ld-linux-x86-64.so.2` on x86-64 and `/lib/ld-linux-aarch64.so.1` on arm64. It does not start on Debian 12 (glibc 2.36), Ubuntu 22.04 (2.35) or RHEL 9 (2.34), nor on NixOS or a musl distribution. |
+| macOS: `landin-VERSION-aarch64-darwin.tar.gz` | Its `refine` needs macOS 26 or later. |
+| FreeBSD x86-64: `landin-VERSION-x86_64-freebsd.tar.gz` | Its `refine` needs only the base system and links with its `cc` and binutils' `as` (`pkg install binutils`). |
 
-The dynamic archive is beside it:
-`landin-VERSION-x86_64-linux-dynamic.tar.gz` and
-`landin-VERSION-aarch64-linux-dynamic.tar.gz`. Its `refine` uses the
-system's glibc, so it takes the system's glibc fixes. It needs glibc 2.38
-or later and its standard loader, `/lib64/ld-linux-x86-64.so.2` on x86-64
-and `/lib/ld-linux-aarch64.so.1` on arm64. It does not start on Debian 12
-(glibc 2.36), Ubuntu 22.04 (2.35) or RHEL 9 (2.34), nor on NixOS or a
-musl distribution.
-
-0.2.11 and earlier have one Linux archive for each architecture, and
-those stay published. It has the platform's name but is a dynamic one,
+**0.2.11 and earlier** have one Linux archive for each architecture, and
+those stay published. Each has the platform's name but is a dynamic one,
 linked against the glibc of Ubuntu 24.04, with the same needs as the
 dynamic archive above. Where it does not start, install with nix or build
 from source.
 
-The static archive holds two more files at its top level, which the
-dynamic one does not have.
-`LICENSE-GLIBC` is the copyright file of the Debian or Ubuntu `libc6-dev`
-package whose `libc.a` was linked in, with glibc's licence, the LGPL,
-version 2.1 or later. `NOTICE-GLIBC` names that glibc by its package
-version and distribution, says where its source is, and says how to
-relink `refine` with a modified glibc from Landin's public source.
+**glibc's licence.** The static archive holds two more files at its top
+level, which the dynamic one does not have:
 
-Beside each archive is `landin-VERSION-PLATFORM.tar.gz.sha256`, one line
-in `sha256sum`'s own format: `SUM  landin-VERSION-PLATFORM.tar.gz`.
-For a dynamic archive, `PLATFORM` here and below ends in `-dynamic`, as
-in `x86_64-linux-dynamic`. Download it into the same directory as the
+- `LICENSE-GLIBC` is the copyright file of the Debian or Ubuntu
+  `libc6-dev` package whose `libc.a` was linked in, with glibc's licence,
+  the LGPL, version 2.1 or later.
+- `NOTICE-GLIBC` names that glibc by its package version and
+  distribution, says where its source is, and says how to relink `refine`
+  with a modified glibc from Landin's public source.
+
+**The checksum.** Beside each archive is
+`landin-VERSION-PLATFORM.tar.gz.sha256`, one line in `sha256sum`'s own
+format: `SUM  landin-VERSION-PLATFORM.tar.gz`. For a dynamic archive,
+`PLATFORM` here and below ends in `-dynamic`, as in
+`x86_64-linux-dynamic`. Download it into the same directory as the
 archive and check the archive against it:
 
 ```sh
@@ -195,8 +429,8 @@ shasum -a 256 -c landin-VERSION-PLATFORM.tar.gz.sha256    # macOS
 It prints `OK` after the file name when the archive arrived whole and
 unchanged. It does not say who built it.
 
-The attestation does: the release workflow built each archive from its
-tag. With the GitHub CLI, check a downloaded archive before you unpack it:
+**The attestation** does: the release workflow built each archive from
+its tag. With the GitHub CLI, check a downloaded archive before you unpack it:
 
 ```sh
 gh attestation verify landin-VERSION-PLATFORM.tar.gz --repo 701-dev/Landin \
@@ -209,40 +443,45 @@ account `JanHaan` to the organisation `701-dev`, and their attestations
 name the old owner: for those, write `JanHaan` for `701-dev` in both
 options.
 
-Each archive leaves the compiler's debug information out and publishes
-it beside it as `landin-VERSION-PLATFORM-debug.tar.gz`, which for a
-dynamic archive ends in `-dynamic-debug.tar.gz`. You need that file
-only to read a crash of the compiler itself.
+**Debug archives.** Each archive leaves the compiler's debug information
+out and publishes it beside it as `landin-VERSION-PLATFORM-debug.tar.gz`,
+which for a dynamic archive ends in `-dynamic-debug.tar.gz`. You need
+that file only to read a crash of the compiler itself.
 
 ### In a container
 
 Each release publishes an image on GitHub's container registry,
-`ghcr.io/701-dev/landin:VERSION`. The tag is the release's version without
-the `v`: release `vVERSION` is tag `VERSION`. There is no `latest` tag, so
-name the version. Each tag holds Linux amd64 and arm64, and Docker or
-Podman picks the one for your host. Images start with the first release
-after 0.2.11; 0.2.11 and earlier have none.
+`ghcr.io/701-dev/landin:VERSION`. Images start with 0.2.12; 0.2.11 and
+earlier have none.
+
+The tag is the release's version without the `v`: release `vVERSION` is
+tag `VERSION`. There is no `latest` tag, so name the version. Each tag
+holds Linux amd64 and arm64, and Docker or Podman picks the one for your
+host.
 
 The image is Debian 13 with the static release archive for its platform
 unpacked in `/usr/local`: `refine` in `/usr/local/bin`, its commands in
 `/usr/local/libexec/landin` and the library in `/usr/local/lib/landin`. It
 also holds Debian's `gcc` and `libc6-dev`, which `refine` links with.
 
-Its working directory is `/work`. Mount your directory there and run as
-your own user, so the files `refine` writes are yours:
+**Running a program.** The image's working directory is `/work`. Mount
+your directory there and run as your own user, so the files `refine`
+writes are yours:
 
 ```sh
 docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" \
   ghcr.io/701-dev/landin:VERSION refine run main.ldn
 ```
 
-Compile and run a program the same way: give `refine compile main.ldn -o main`
-as the command, and then `./main`. `podman` takes the same arguments.
+Compile and run a program the same way: give
+`refine compile main.ldn -o main` as the command, and then `./main`.
+`podman` takes the same arguments.
 
 With no command the image runs `refine version`, whose `library: ` line
 then says `/usr/local/lib/landin`.
 
-The release workflow attests each image. With the GitHub CLI, check one:
+**Checking an image.** The release workflow attests each image. With the
+GitHub CLI, check one:
 
 ```sh
 gh attestation verify oci://ghcr.io/701-dev/landin:VERSION --repo 701-dev/Landin \
@@ -250,10 +489,10 @@ gh attestation verify oci://ghcr.io/701-dev/landin:VERSION --repo 701-dev/Landin
   --source-ref refs/tags/vVERSION --deny-self-hosted-runners
 ```
 
-The image links only for Linux on its own architecture. It holds no
-toolchain for firmware (Cortex-M, RISC-V, Xtensa) or for the other Linux
-architecture. Add one from Debian in an image of your own, for example for
-Cortex-M:
+**Other targets.** The image links only for Linux on its own
+architecture. It holds no toolchain for firmware (Cortex-M, RISC-V,
+Xtensa) or for the other Linux architecture. Add one from Debian in an
+image of your own, for example for Cortex-M:
 
 ```dockerfile
 FROM ghcr.io/701-dev/landin:VERSION
@@ -273,17 +512,17 @@ RUN apt-get update \
 Espressif's Xtensa compiler is not in Debian; it comes from Espressif.
 When a driver is missing, `refine`'s error names the package to install.
 
-To debug inside a container, install `gdb` the same way. It needs no
-extra capability. It warns that it cannot turn off address randomisation,
-which Docker's default security profile refuses, so a program's addresses
-can differ from one run to the next.
+**Debugging.** To debug inside a container, install `gdb` the same way.
+It needs no extra capability. It warns that it cannot turn off address
+randomisation, which Docker's default security profile refuses, so a
+program's addresses can differ from one run to the next.
 
-An image moves only at a release: the Debian packages inside are the ones
-of the day the release was built.
+**Updates.** An image moves only at a release: the Debian packages inside
+are the ones of the day the release was built.
 
-A second image, `ghcr.io/701-dev/landin-contributor:VERSION`, is for
-building the compiler itself. See
-[Building and checking](#building-and-checking).
+**Building the compiler.** A second image,
+`ghcr.io/701-dev/landin-contributor:VERSION`, is for building the
+compiler itself. See [Building and checking](#building-and-checking).
 
 ### With nix
 
@@ -296,8 +535,8 @@ nix --extra-experimental-features 'nix-command flakes' \
 ```
 
 It works on Linux x86-64, Linux arm64 and macOS arm64. It fetches the
-latest release archive, about 17 MB, and compiles nothing, so it takes
-seconds. On Linux, from the release after 0.2.11, that is the static
+release archive that the flake's revision pins, about 17 MB, and compiles nothing, so it takes
+seconds. On Linux, from 0.2.12, that is the static
 archive.
 
 You can leave the `--extra-experimental-features` option out once
@@ -326,8 +565,12 @@ In a clone, `nix build .#refine` builds the checkout into `result/`, and
 
 ### From source
 
-On Linux x86-64, Linux arm64 or a Mac, you can fetch the pinned GNAT and
-GPRbuild and build from a clone. Any other host needs nix.
+On Linux x86-64, Linux arm64 or a Mac with Apple Silicon, you can fetch
+the pinned GNAT and GPRbuild and build from a clone. Their makers publish
+no FreeBSD archive: on FreeBSD x86-64 and arm64 the pinned versions are
+built from source first,
+as [the toolchain's record](compiler/ada/TOOLCHAIN.md#freebsd-built-from-source)
+describes.
 
 `environments/pins.sh` holds the versions, URLs and SHA-256 sums of GNAT
 and GPRbuild. Its `landin_install_toolchain` downloads both archives and
@@ -412,209 +655,6 @@ language server and emitting assembly or the intermediate representation
 
 macOS links through the Xcode command-line tools.
 
-### Checking the install
-
-Run `refine version`. It names the compiler: a release, or
-`refine dev (01234567)` for a build from a clone. Its `library: ` line
-names the directory the standard library is read from: the archive's
-`lib/landin`, the one in Homebrew's directory for the package, or the
-clone. The lines under it name the `citations.txt`
-that `refine explain` reads, say whether it can be read, and list each
-command shipped beside `refine` with its path.
-
-## Your first program
-
-With `refine` installed, make a directory for the program and go into it:
-
-```sh
-mkdir hello
-cd hello
-```
-
-Save this there as `main.ldn`:
-
-```landin
-import core/io
-import hosted/blocking
-
-public main: () -> (code: i32) =
-    host := blocking.new()
-    io.write(host, io.out(host), "Hello, world!\n") else none
-    code = 0
-end main
-```
-
-Run it:
-
-```sh
-refine run main.ldn
-```
-
-It prints
-
-```text
-Hello, world!
-```
-
-`refine run` compiles the program into a private temporary directory, runs
-it, exits with its status and removes the directory. To keep the
-executable, compile it instead; the executable prints the same line:
-
-```sh
-refine compile main.ldn -o hello
-./hello
-```
-
-`blocking.new()` is the program's handle on the operating system, and
-`io.write` writes through it. Writing can fail; `else none` says that here
-it does not matter. [The tour](tour.md) starts from this program and
-explains each line.
-
-### When a check stops your program
-
-A failed check stops the program and prints its place. An index past the
-end of an array, for example, prints `main.ldn:4:12: trap: out_of_range`.
-The shell then reports an illegal instruction, or on some systems a trace
-trap, with a status above 128. That is the check stopping the program, not
-the compiler crashing.
-
-## What to read next
-
-| read | for |
-| --- | --- |
-| [The tour](tour.md) | the language, from this program up, one numbered entry at a time |
-| [`examples.md`](examples.md) | complete programs to copy, compile and run |
-| [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
-| [The library reference](docs/library.md) | every public module of `core`, `hosted` and `platform`, with examples |
-| [Editor support](highlight/README.md) | highlighting and the language server for Zed, VS Code, Neovim, Emacs, JetBrains IDEs and more |
-
-All of them are also published as reading copies at
-<https://www.701.dev>, where every `[NNNN]` citation links to the construct
-it names.
-
-## refine in brief
-
-| command | what it does |
-| --- | --- |
-| `refine check main.ldn` | check a whole program, writing nothing |
-| `refine run main.ldn -- ARGS` | compile, run and remove a program, exiting with its status |
-| `refine compile main.ldn -o prog` | compile and link an executable |
-| `refine compile --debug=full ...` | include source debugging for GDB or LLDB |
-| `refine compile --target=linux-arm64 ...` | compile for another target; `refine targets` lists them |
-| `refine fmt main.ldn` | rewrite a source in the one layout; `--check` only reports |
-| `refine fix main.ldn` | apply every exact fix the compiler's report carries, such as a removed form's rewrite; `--code=L0696` applies only that code's fixes; `--check` only reports |
-| `refine explain L0301` | explain a diagnostic code and what to change. It also explains a numbered paragraph of the tour or `spec.md`, `[1760]`, or a decision recorded in `spec.md`, `D275`, which it reads from the `citations.txt` installed with the library |
-| `refine site prog SITE` | name the source line and the failed check of the panic site a program's handler received, from the table `--panic-map` writes beside it |
-| `refine site prog FILE LINE COLUMN` | name the source position of a caller's three coordinates, from the same table |
-| `refine lsp` | the language server an editor starts |
-| `refine dap` | the debug adapter an editor starts: a Debug Adapter Protocol server that debugs through GDB or LLDB and shows a panic at its source line |
-| `refine svd --policy=P.json --out-dir=DIR CHIP.svd` | generate a chip's register modules and interrupts from its SVD (System View Description); see [devices](devices/README.md) |
-| `refine bindings --clang=clang-19 ... api.h` | generate Landin bindings and C adapters for C headers; see [bindings](bindings/README.md) |
-| `refine version` | name the compiler, the library it uses and the commands shipped beside it |
-| `refine targets` | list the described targets, their CPU feature levels and debug modes; `--json` gives structured output |
-| `refine completion bash` | print shell completion definitions; also `zsh` and `fish` |
-| `refine --help`, `refine compile --help` | every command, and one command's options |
-| `refine help compile`, `refine help reference` | the same command help, and the reference of every built-in command |
-| `refine NAME ...` | run `refine-NAME`, a command shipped beside `refine` or found on `PATH`; `refine help` lists them |
-
-`refine help reference` prints the complete interface of the built-in
-commands, and [the command line](docs/capabilities.md#the-command-line)
-describes it. `svd`, `bindings`, `site` and `dap` are split commands,
-executables of their own that `refine` runs from `libexec/landin`, and print their own
-help: `refine help svd` or `refine svd --help`.
-
-## Current compiler capabilities
-
-This section is a summary. [What refine does today](docs/capabilities.md)
-is the full inventory.
-
-### Targets
-
-The tables say what `refine` builds for each target and how the gate runs
-it. Every push runs the gate; see
-[Building and checking](#building-and-checking).
-
-Hosted targets:
-
-| target | builds | runs in the gate |
-| --- | --- | --- |
-| Linux x86-64, Linux arm64 | hosted executables | natively, with GDB |
-| Linux RV64 | hosted executables | under QEMU's user emulation, with GDB |
-| macOS arm64 | hosted executables | natively, with LLDB |
-| FreeBSD x86-64 and arm64 | hosted executables, emitted on Linux, or on FreeBSD by `refine` built there | in FreeBSD VMs, with LLDB |
-| Windows x86-64 and arm64 | hosted executables, emitted on Linux | natively on Windows runners, with LLDB |
-
-An x86-64 build assumes `x86-64-v3` unless it names another level: AVX2
-and fused multiply-add, which Intel has had since Haswell (2013) and AMD
-since Excavator (2015). `--level=x86-64-v1` builds for any x86-64
-processor, and a default build on an older one stops before `main`,
-saying so.
-
-Firmware targets:
-
-| target | builds | on boards | runs in the gate |
-| --- | --- | --- | --- |
-| Cortex-M | boot or RAM firmware for the device description it imports, or for the reference firmware profile of 32 KiB flash and 16 KiB RAM | RP2040, RP2350 and STM32H753, whose Cortex-M7 uses its float unit and caches | under the pinned QEMU, with GDB |
-| Xtensa | firmware at `xtensa-esp32` (LX6, default) or `xtensa-esp32s3` (LX7) | ESP32 and ESP32-S3 | under Espressif's QEMU |
-| RV32 | firmware at `rv32imc` or `rv32imac` for the device description it imports, or within the same reference's capacities | ESP32-C3, ESP32-C5 and RP2350 Hazard3 | under Espressif's QEMU |
-
-[What refine does today](docs/capabilities.md#targets) says what each board
-run records and what the gate checks for each target.
-
-### Language, library and tooling
-
-- **The enabled language:** functions, aggregates and variants, declared
-  failures with `else` and `try`, `defer` and `undo`, generics and concepts
-  with static or `any` dispatch, local origin and escape checks, directory
-  modules, atomics, volatile access and packed register images, and
-  stackful fibres on every native target.
-- **The library:** `core` modules of allocators, containers, text, I/O,
-  time, networking, serial line settings, random numbers, atomic cells,
-  bit operations and byte order, the elementary
-  mathematical functions, integers and rationals of any size,
-  command-line arguments parsed against a table with their
-  help, and floats written and read as text, with a template's
-  placeholders taking Rust's format specification, each provider with a
-  fake for testing;
-  `strings` modules, as available as `core`, of Unicode text, character
-  encodings, numbers written for CLDR's locales and regular expressions;
-  `numeric` modules, as available as `core`, of the special functions,
-  complex numbers, Q15 and Q31 fixed point, Fourier transforms,
-  convolution and correlation, dense linear algebra's vectors
-  and matrices with LAPACK's factorizations, solves, least squares,
-  eigenvalues and singular values, and a matrix's exponential and square
-  root, roots, minima, derivatives and integrals of a function of one
-  variable, polynomials and their roots, interpolation by polynomials and
-  splines, minimization, least squares, nonlinear equations and linear
-  programs, ordinary differential equations, stiff ones and events among
-  them, partial differential equations by finite differences on grids
-  and finite volumes on meshes of polygons and polyhedra, statistics with the common distributions, their draws, the
-  standard tests and linear regression, learning from data by clustering,
-  principal components, nearest neighbours, regression, naive Bayes and
-  decision trees, digital filters with their
-  windows, FIR and IIR filtering and the design of both, sparse matrices and their iterative solvers, small vectors,
-  rotations and transforms; and
-  `hosted` providers over POSIX on Linux, macOS and FreeBSD and over
-  Windows' own interface (`platform/windows`) on Windows, among them
-  threads started as a group a function joins. `hosted/app` runs a command's
-  work with explicit I/O and heap handles and reports a failure in words.
-  A Linux executable links no C library unless `--link=libc` asks for one.
-- **The C boundary:** each hosted target's C ABI, packed and flexible
-  records, callbacks and variadic calls. Cortex-M's AAPCS32, RV32's soft-float
-  `ilp32` and Xtensa's windowed ILP32 support fixed-arity C signatures.
-  `refine bindings` generates bindings over Clang.
-- **Code generation:** byte-identical output on every target whatever the
-  build environment; register allocation, inlining and simplification at
-  speed; and only the functions a program reaches are emitted.
-  [The Benchmarks Game, measured](docs/benchmarks.md) compares all ten
-  of the game's programs with C, Ada, Rust, Go, Node.js and Python.
-- **Tooling:** source debugging with GDB or LLDB on the hosted targets,
-  line and function debugging with GDB on Cortex-M and line information
-  under `--debug=lines` on RV32 and Xtensa, a formatter, a language
-  server, a debug adapter that an editor runs over GDB or LLDB, explained
-  diagnostics with fixes, stack-depth reports, and `refine site`, which
-  turns a panic site into its source line.
-
 ## The roadmap
 
 [`ROADMAP.md`](ROADMAP.md) is the sole authority for open work. In short:
@@ -640,7 +680,7 @@ run records and what the gate checks for each target.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R32.10 — Multi-provider documentation review playbook and first newcomer pass (planned).**
+**Next roadmap item: R26.10 — Built-in test runner (`refine test`) (planned).**
 
 ## Questions, bugs and ideas
 
@@ -666,8 +706,9 @@ becomes an item in `ROADMAP.md` or a register record under
 
 [`AGENTS.md`](AGENTS.md) is the guide to working in this repository, for
 people and agents alike. It holds the order of authority among the
-documents, every command, the continuous-integration (CI) gate and the
-rules the compiler keeps.
+documents, the common commands, the continuous-integration (CI) gate and
+the rules the compiler keeps. For the full command reference it points to
+[`docs/process.md`](docs/process.md#command-reference).
 
 [The validation workflow](docs/process.md) explains the edit, test and push
 loop.
@@ -682,7 +723,7 @@ documentation, or the focused tests the workflow describes for code.
 | path | what it is |
 | --- | --- |
 | `tour.md` | the language explained, as a numbered "learn X in Y minutes". Teaches; does not decide. |
-| `spec.md` | the normative specification: the grammar and the rules in ten chapters by subject, with the register of decisions. |
+| `spec.md` | the normative specification: the grammar and the rules in ten chapters by subject. Its paragraphs cite the decisions, which are recorded one file each under `docs/decisions/` and indexed in `docs/decisions.md`. |
 | `spec-targets.md` | its normative companion: what a rule leaves to the selected target, C ABI or toolchain. |
 | `handoff.md` | the design in one page, and which decisions must not be quietly reversed. |
 | `ROADMAP.md` | the sole authority for open work: phases, dependencies, gates and the retained positions. The register of work waiting for a trigger is one file a row under `roadmap/register/`, with a generated overview in `roadmap/register.md`; decisions only the maintainer can take are under `roadmap/questions/`, and the inputs the decision items cite under `roadmap/inputs/`. |
@@ -690,7 +731,7 @@ documentation, or the focused tests the workflow describes for code.
 | `prototype-*.md` | the five design stress tests; see [The prototypes](#the-prototypes). |
 | `compiler/ada/` | [the Ada 2022 bootstrap compiler](compiler/ada/README.md): `refine`, its frontend, verified IR, native backends and test harness. |
 | `compiler/tests/` | [the fixtures](compiler/tests/README.md), in a format that outlives the implementation checking them. |
-| `core/`, `hosted/`, `platform/` | the standard library. |
+| `core/`, `strings/`, `numeric/`, `hosted/`, `platform/` | the standard library. |
 | `docs/` | derived guides, never authorities: [the documents' arrangement](docs/documents.md), [diagnostics](docs/diagnostics.md), [formatting](docs/format.md), [the language server](docs/server.md), [writing a command for refine](docs/commands.md), [the IR](docs/ir.md), [target contracts](docs/targets.md), [environments](docs/environments.md), and non-normative [design notes](docs/notes/printf-alternative.md). |
 | `examples/` | the programs derived from prototypes 2, 3, 4 and 5: [`config_parser/`](examples/config_parser/), [`derived_containers/`](examples/derived_containers/), [`derived_hosted/`](examples/derived_hosted/) and [`derived_server/`](examples/derived_server/). |
 | [`bindings/`](bindings/README.md) | `refine bindings`' policy, its tests and its documentation. The C binding generator asks an external Clang for a header's AST (abstract syntax tree), so the compiler never parses C. |
@@ -741,8 +782,12 @@ docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" -e HOME=/tmp \
 check and tedious to re-check by hand, and every defect it missed once
 belongs in it.
 
-Every push runs [the gate](AGENTS.md#the-mechanical-gate), which tests
-every target in separate jobs. The gate is a safety net, not a verdict on a
+Changes are pushed in batches, and every push runs
+[the gate](AGENTS.md#the-mechanical-gate). An ordinary
+push runs its lean form, with the target lanes the change reaches. The
+full matrix, which tests every target in separate jobs, runs on the
+nightly schedule, on a full dispatch, on a `Gate: complete` push, at phase
+gates and before releases. The gate is a safety net, not a verdict on a
 revision.
 
 [The site](https://www.701.dev) is rendered from these files by

@@ -21,8 +21,8 @@ The page says plainly where Landin has no answer yet. The entry then says
 what to write today, and [What has no answer yet](#what-has-no-answer-yet)
 lists those gaps together.
 
-Every Landin block on this page is a file of one module that the test
-program compiles, so a block may use a name that another block declares.
+Every Landin block on this page is compiled as part of one module, so a
+block may use a name that another block declares.
 
 ## Write Landin, not C in Landin
 
@@ -63,7 +63,8 @@ end minutes_only
 ```
 
 A function returns as many named results as it needs [0920]. The compiler
-checks that each one is set on every path [0930]. The caller takes the
+checks that each one is set on every path that returns successfully; a
+path that fails returns no results [0930]. The caller takes the
 results apart by name and ignores the rest with `_` [0990]. Nothing is
 passed by address, so nothing can be left unwritten.
 
@@ -223,7 +224,8 @@ end scratch_sum
 the block is left: by falling through, by `return`, or by a `try` that
 fails [1100]. Several run in the reverse of their order, which is the
 ladder of labels that C writes by hand. [`goto` cleanup](#goto-cleanup)
-below closes two files that way.
+below closes two files that way. A trap is the exception: it stops the
+program without unwinding, so no cleanup runs.
 
 ### Passed capabilities, not global I/O
 
@@ -459,10 +461,11 @@ from_heap_or_arena: () -> (sum: i32) ! mem.out_of_memory =
 end from_heap_or_arena
 ```
 
-There is no ambient heap. Whatever allocates is passed an allocator, so
-the same code runs on the heap, in an arena over a buffer, or under a
-failure injector in a test [1360]. A failed allocation is `out_of_memory`,
-which the caller must handle.
+There is no ambient heap. By the library's convention, code that
+allocates takes an allocator as a parameter, so the same code runs on the
+heap, in an arena over a buffer, or under a failure injector in a test
+[1360]. A failed allocation is `out_of_memory`, which the caller must
+handle.
 
 Nothing is freed for you: Landin has no garbage collector and no
 destructor. A free goes in a `defer` [1100]. An arena gives everything back
@@ -504,12 +507,15 @@ A function that can fail declares its failures as a set of atoms after `!`.
 A caller handles them with `else` or passes them on with `try` [0940]
 [1030]. Nothing is set behind your back and nothing can be forgotten: a
 call that can fail and is neither handled nor passed on is a compile error.
-Only what cannot be foreseen is a failure; what can be checked is checked
-first [0950].
+Where a problem is visible in what you already hold, the advice is to
+check for it and carry on rather than fail; input with no usable answer
+may still be a failure, and what depends on the world, such as a missing
+file, is one [0950].
 
 The errno is still there when a log wants it. `blocking.last_errno(host)`
-gives the number that the failed call set, and `platform/posix` names every
-errno as an atom.
+gives the number that the failed call set: `errno` on POSIX systems, and
+the Win32 or Winsock last-error code on Windows. `platform/posix` names
+every errno as an atom.
 
 For a person, `compiler.summary(problem)` turns a failure into a short
 phrase, the one its atom's doc comment begins with: it is Landin's
@@ -565,9 +571,11 @@ end print_arguments
 ```
 
 The arguments belong to the hosted provider, which lends each one as a host
-string: the bytes the system gave, unconverted and not necessarily UTF-8
-[1660]. The sequence starts after the program's name, at C's `argv[1]`.
-`text.from_os_string` is the checked conversion to `utf8`.
+string, not necessarily UTF-8 [1660]. On POSIX systems it is the bytes the
+system gave, unconverted. On Windows the provider converts the UTF-16
+arguments to WTF-8, which keeps unpaired surrogates. The sequence starts
+after the program's name, at C's `argv[1]`. `text.from_os_string` is the
+checked conversion to `utf8`.
 
 ### `fgets`
 
@@ -809,7 +817,7 @@ header_size: usize = sizeof header -- 8: one byte of padding after kind
 ```
 
 Every struct keeps its fields in the order they are written, with natural
-alignment, so a hexdump matches the source [0750].
+alignment unless it is packed, so a hexdump matches the source [0750].
 
 `layout(c)` applies the selected target's C rules and is what may cross to
 C. Nothing reorders fields: for a smaller struct, write them largest
@@ -874,10 +882,11 @@ as_address: (cell: ptr mut u32) -> (address: usize) =
 end as_address
 ```
 
-A conversion is the type applied to the value, and nothing converts
-implicitly. A conversion converts the value, never the bits: a value that
-does not fit traps, and one known when compiling is a compile error [0310].
-To keep the low byte, a mask says so.
+A conversion is the type applied to the value, and no numeric conversion
+is implicit. (A writable reference does become read-only implicitly, and
+a derived concept's `any` becomes its base.) A conversion converts the
+value, never the bits: a value that does not fit traps, and one known when
+compiling is a compile error [0310]. To keep the low byte, a mask says so.
 
 A pointer becomes an integer and back the same way, and the integer carries
 no origin [0470].
@@ -1101,7 +1110,7 @@ for the target [1580].
 
 A Linux program is linked statically, with no C library unless it asks. A
 program that calls one is therefore compiled with
-`refine compile --link=libc`, which links C's runtime and library. Darwin
+`refine compile --link=libc`, which links C's runtime and library. macOS
 and FreeBSD always have it. `linker.library("m")` names another library
 beside the code that needs it [1590].
 
@@ -1398,7 +1407,7 @@ takes an hour or two. These parts have the least in common with C:
 | tour section | what it gives you |
 | --- | --- |
 | [Control flow](../tour.md#control-flow) | errors with `fail`, `try` and `else`, `defer` and `undo`, `match` |
-| [Types you declare](../tour.md#types-you-declare) | atoms, variants, distinct and range types, register layouts |
+| [Types you declare](../tour.md#types-you-declare) | atoms, variants, distinct types, register layouts |
 | [Lifetime and escape](../tour.md#lifetime-and-escape) | how the compiler catches a pointer to a dead frame, without a borrow checker |
 | [Concepts and generic code](../tour.md#concepts-and-generic-code) | one function for every type, without `void *` or macros |
 | [The toolchain, C, and the machine](../tour.md#the-toolchain-c-and-the-machine) | linking, C calls both ways, assembly and placement |

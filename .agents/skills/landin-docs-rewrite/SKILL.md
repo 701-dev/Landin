@@ -1,6 +1,6 @@
 ---
 name: landin-docs-rewrite
-description: Rewrite a Landin document or passage so a reader takes it in quickly and accurately, keeping every piece of its meaning. Use for readability edits to the tour, the guides, the README, contributor references and library doc comments; exclude changes to what a rule says, which go through landin-change.
+description: Rewrite a Landin document or passage so a reader takes it in quickly and accurately, keeping every piece of its meaning, and run the two-provider review pass (newcomer audit, accuracy audit, rewrite, accuracy re-check) over a scoped set of documents. Use for readability edits and documentation passes over the tour, the guides, the README, contributor references and library doc comments; exclude changes to what a rule says, which go through landin-change.
 ---
 
 # Rewrite Landin documentation for its reader
@@ -276,6 +276,71 @@ error: `spec.md` decides, and resolving it is the maintainer's decision.
      the pages; read the changed page as rendered.
    - Review the prose against what it describes, as AGENTS.md asks after
      any documentation edit.
+
+## A documentation pass with two providers
+
+A pass applies this skill to a named set of documents (a "surface"), with
+two reviewers from different providers around the rewrite. One provider
+cannot see its own blind spots: a model that rewrote a passage reads its
+rewrite as faithful. The second provider is `process.toml`'s `second`
+tier, the one `item.py review` uses; the host's `process.local.toml` names
+the models. Each reviewer gets a short brief, the surface and the rubric
+below, and writes its findings to a file; neither edits the checkout.
+
+1. **Scope.** Name the surface and its reader: the files, the passages,
+   and for the site its landing page and `NAV_GROUPS` in
+   `docs/site/render_html.py`. Measure what the rubric counts on the
+   current tree rather than trusting an earlier pass's figures.
+2. **Audit before editing, both providers in parallel.**
+   - The *newcomer audit* reads as the reader in [The reader](#the-reader)
+     and reports against rubric items A-F.
+   - The *accuracy audit* checks the surface's claims against `spec.md`,
+     `spec-targets.md`, the compiler, the fixtures and
+     `docs/capabilities.md`, reports rubric item G, and lists the facts a
+     rewrite could easily soften.
+3. **Triage.** Merge the two lists. Each finding is one of: fix in this
+   pass; a question for the maintainer (Method, step 3); a rule that needs
+   a home in `spec.md`; or a Usability row when it outlives the pass.
+   Prefer the change with the largest payoff for the reader per line
+   touched. Keep the merged list with its dispositions; it is the pass's
+   record.
+4. **Rewrite** with the Method above. End-user prose goes to the `prose`
+   role, one passage per small brief carrying the meaning contract, never a
+   whole session's context. Structural moves (splitting a page, moving a
+   section to the page that owns it, changing navigation) are done by the
+   editor running the pass, who keeps every link and anchor working.
+5. **Accuracy re-check, by the provider that did not rewrite.** It reads
+   the diff against the base, with the meaning contract and the facts list
+   from step 2, and reports every dropped, weakened, strengthened or added
+   piece of meaning. Repair each one and have it re-read the repairs. The
+   pass is not done until this reviewer reports no lost meaning.
+6. **Checks.** The full `python3 check.py`; `python3 check.py --generate`
+   after a tour or `spec.md` prose edit; the tour's layout case; and
+   `./scripts/site.sh`, which renders the pages and refuses a broken link
+   or a missing document. Read the changed pages as rendered.
+7. **Record.** The commit names the surface, both audits, the dispositions
+   and the re-check's verdict; findings that outlive the pass become rows
+   or questions as Output says.
+
+### Rubric
+
+Every audit finding names the file and line, the problem as the reader
+meets it, and a concrete fix.
+
+| | criterion | what counts as a finding |
+|---|---|---|
+| A | Path length | more than two clicks or one long scroll from the README or the site's front page to: installing, a first program running, the tour, the library reference, the examples |
+| B | Walls of text | a paragraph over about eight lines; a section over about sixty lines with no sub-heading; list-like content as prose, or reasoning chopped into a list |
+| C | Slop and archaeology | a sentence that carries no information; project history a reader does not need; contributor detail (the gate, `check.py`, fixture paths, IR, roadmap identities) in a reader page; stacked hedges |
+| D | Order | the main point after its supporting detail; on an entry page, anything before "what it is, why it matters, how to try it" |
+| E | Coverage gaps | what the reader looks for and cannot find from the page: platforms at a glance, a first program, where to get help, editor set-up |
+| F | Terms | a term used before it is defined, or two names for one thing |
+| G | Accuracy | a claim that is wrong, stale, overstated or understated against `spec.md`, the compiler, the fixtures or `docs/capabilities.md`; a document that contradicts another |
+
+The newcomer audit ends with its top fifteen changes ranked by payoff per
+line touched; the accuracy audit ends with the facts list. A finding about
+a fixture-bound block, a fixed title or a construct number proposes a fix
+that keeps it (see the meaning contract).
 
 ## Output
 

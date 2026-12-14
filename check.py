@@ -10624,26 +10624,29 @@ def check_command_reference(full_run):
                  " `refine help reference`?"
                  % ("commands" if not commands else "options"))]
 
+    #  The README may group its commands in several tables, everyday ones
+    #  apart from the rest; together they name every command.
     lines = read_file(readme, encoding="utf-8").splitlines()
     header = "| command | what it does |"
-    if lines.count(header) != 1:
-        out.append(("README.md", 1, "has %d command tables headed %r"
-                    " instead of one" % (lines.count(header), header)))
+    starts = [i for i, line in enumerate(lines) if line == header]
+    if not starts:
+        out.append(("README.md", 1, "has no command table headed %r"
+                    % header))
     else:
-        start = lines.index(header)
         rows = []
-        for line in lines[start + 2:]:
-            if not line.startswith("|"):
-                break
-            rows.append(line.split("|")[1])
+        for start in starts:
+            for line in lines[start + 2:]:
+                if not line.startswith("|"):
+                    break
+                rows.append(line.split("|")[1])
         named = set()
         for cell in rows:
             for span in re.findall(r"`([^`]*)`", cell):
                 named.update(re.findall(r"\brefine ([a-z]+)", span))
         for command in commands:
             if command not in named:
-                out.append(("README.md", start + 1,
-                            "the command table has no row for `refine %s`,"
+                out.append(("README.md", starts[0] + 1,
+                            "the command tables have no row for `refine %s`,"
                             " which %s lists; add one" % (command,
                                                         COMMAND_REFERENCE)))
 
