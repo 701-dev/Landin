@@ -434,7 +434,7 @@ Three-tier gate and cross-provider reviews live, `spec.md` standalone and
 reviewed, all six ergonomics rows settled, and C ABI enabled and passing
 against GCC C peers on every target Landin supports (including RV32 and
 Xtensa), with the full multi-OS/firmware matrix green. Includes a short
-recorded note (proposed `roadmap/inputs/provider-routing.md`) summarizing how the
+recorded note (`roadmap/inputs/provider-routing.md`) summarizing how the
 different model providers performed across `R25`'s distinct task types and
 cross-provider reviews, to tune `process.local.toml` role assignments for
 `R26` onward.
