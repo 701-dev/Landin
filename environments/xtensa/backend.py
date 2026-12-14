@@ -132,6 +132,10 @@ def stage(run, inputs, chip, memory_profile='chip'):
         else:
             shutil.copy2(path, destination)
             staged.append(destination)
+            # Preserve the source-relative linker.directory in archive fixtures.
+            if (path.parent / 'lib').is_dir() and not (app / 'lib').exists():
+                (app / 'lib').symlink_to((path.parent / 'lib').resolve(),
+                                         target_is_directory=True)
     module = 'xtensa_lane_' + chip
     desc = source / 'descriptions' / module
     desc.mkdir(parents=True)

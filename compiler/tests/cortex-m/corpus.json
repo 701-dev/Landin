@@ -68,6 +68,15 @@
           ],
           "reason": "Generated Cortex-M CMSIS bindings assert compiler.c_aapcs32, which is false on rv32."
         }
+      },
+      "targets": {
+        "xtensa": {
+          "mode": "refuse",
+          "codes": [
+            "L0324"
+          ],
+          "reason": "The RP2040 CMSIS bindings assert compiler.c_aapcs32, which is false on Xtensa."
+        }
       }
     },
     "abi/cortex-vfp-bindings": {

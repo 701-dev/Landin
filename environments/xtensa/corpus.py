@@ -80,6 +80,18 @@ def inputs_of(name, row):
     return meta, inputs
 
 
+def execution_inputs(run, name, meta, inputs, chip):
+    """The same linked objects and entry declaration for execution and sizing."""
+    if name == 'abi/r440-native-dollar-link':
+        # The C peer owns main. Declare it to the Landin status wrapper.
+        entry = run.out / 'c-entry.ldn'
+        entry.write_text('extern(c) main: () -> (status: i32)\n')
+        inputs = [*inputs, entry]
+    objects = (backend.c_objects(run, meta, backend.c_compiler(run, meta, chip))
+               if meta.c_sources else [])
+    return inputs, objects
+
+
 def refusal(run, refine, inputs, chip, row):
     run.command('compile-refusal', [*compile_command(refine), *inputs, '--target=xtensa',
                 '--level=xtensa-' + chip, '--emit=asm', '-o', run.out / 'refused.s'],
@@ -469,8 +481,7 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                 if meta.get('args') or any(meta.get(key) for key in (
                         'run_args', 'run_files', 'run_expect', 'stdin')):
                     raise RuntimeError('execute row requires a hosted/compiler argument oracle')
-                objects = (backend.c_objects(run, meta, backend.c_compiler(run, meta, chip))
-                           if meta.c_sources else [])
+                inputs, objects = execution_inputs(run, name, meta, inputs, chip)
                 result = execute(run, refine, qemu, inputs, chip,
                                  expected=row.get('status', meta.status_at('xtensa-' + chip)),
                                  traps=meta.traps,
