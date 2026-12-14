@@ -6,6 +6,7 @@ four of check.py's checks vacuous while the run still said `all clean`.  So
 the comparison is exercised against differing manifests, unexpected shared
 refusals, and agreeing manifests with real assembly evidence.
 """
+import contextlib
 import hashlib
 import io
 import json
@@ -262,20 +263,19 @@ class Comparison(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("unexpected emission result", result.stderr)
 
-    def test_written_c_function_refusal_is_confined_to_xtensa(self):
-        #  Cortex-M's AAPCS32 (D920) and RV32's ilp32 (D6320) enable C
-        #  signatures; only Xtensa's windowed C ABI remains disabled.
-        for target in ("cortex-m0", "linux-x86-64", "linux-arm64",
-                       "darwin-arm64", "freebsd-x86-64", "freebsd-arm64",
-                       "linux-rv64", "rv32", "xtensa"):
-            other = dict(BASE)
-            key = (f"written-type-c-function|{target}|debug"
-                   "|optimize=size|specialize=auto")
-            other[key] = "refused:1"
-            result = compare(other, dict(other))
-            self.assertEqual(result.returncode,
-                             0 if target == "xtensa" else 1,
-                             result.stderr)
+    def test_all_manifest_targets_must_emit_a_fixed_c_function(self):
+        sys.path.insert(0, str(CHECK.parent))
+        self.addCleanup(sys.path.remove, str(CHECK.parent))
+        import emit_manifest
+        for target in emit_manifest.TARGETS:
+            with self.subTest(target=target):
+                other = dict(BASE)
+                key = (f"written-type-c-function|{target}|debug"
+                       "|optimize=size|specialize=auto")
+                other[key] = "refused:1"
+                result = compare(other, dict(other))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(key, result.stderr)
 
     def test_every_expected_refusal_names_a_positive_fixture(self):
         #  A retired fixture left in the list is never checked again, so its
@@ -329,33 +329,45 @@ class Comparison(unittest.TestCase):
         self.assertNotIn("m0.json fails", result.stderr)
 
     def test_a_runtime_refusal_the_inventory_records_is_expected(self):
-        #  `compare` reads this checkout's firmware inventory, as `emit`
-        #  reads its ROOT's, so the documented before-and-after of the
-        #  runtime corpus passes on an unchanged tree.
-        inventory = json.loads(
-            (ROOT / "compiler/tests/cortex-m/corpus.json").read_text())["fixtures"]
-        name = next(name for name, row in sorted(inventory.items())
-                    if name.startswith("runtime/") and row["mode"] == "execute"
-                    and row.get("targets", {}).get("xtensa", {}).get("mode") == "refuse"
-                    and row.get("lanes", {}).get("esp32c3", {}).get("mode") != "refuse")
+        sys.path.insert(0, str(CHECK.parent))
+        self.addCleanup(sys.path.remove, str(CHECK.parent))
+        import emit_manifest
+
+        name = "runtime/board-specific"
         recorded = dict(BASE)
-        for target, level in (("xtensa", "|level=xtensa-esp32"),
-                              ("xtensa", "|level=xtensa-esp32s3")):
+        for level in ("xtensa-esp32", "xtensa-esp32s3"):
             for debug in ("", "|debug=lines"):
-                recorded["%s|%s|debug|optimize=size|specialize=auto%s%s"
-                         % (name, target, level, debug)] = "refused:1"
-        result = compare(recorded, dict(recorded))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("agree on all 7 entries", result.stdout)
-        #  On targets the inventory does not record (rv32 and cortex-m0),
-        #  it is still a fault.
-        for unrecorded in ("rv32", "cortex-m0"):
-            broken = dict(recorded)
-            broken["%s|%s|debug|optimize=size|specialize=auto"
-                   % (name, unrecorded)] = "refused:1"
-            result = compare(broken, dict(broken))
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("%s|%s" % (name, unrecorded), result.stderr)
+                recorded[f"{name}|xtensa|debug|optimize=size|specialize=auto"
+                         f"|level={level}{debug}"] = "refused:1"
+
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            corpus = root / "compiler/tests/cortex-m/corpus.json"
+            corpus.parent.mkdir(parents=True)
+            corpus.write_text(json.dumps({"fixtures": {name: {
+                "mode": "execute",
+                "targets": {"xtensa": {"mode": "refuse", "codes": ["L0346"]}},
+            }}}))
+            first, second = root / "first.json", root / "second.json"
+            for manifest in (first, second):
+                manifest.write_text(json.dumps(recorded))
+            with contextlib.redirect_stdout(io.StringIO()) as out, \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                status = emit_manifest.compare([first, second], root)
+            self.assertEqual(status, 0, err.getvalue())
+            self.assertIn("agree on all 7 entries", out.getvalue())
+
+            for target in ("rv32", "cortex-m0"):
+                broken = dict(recorded)
+                key = f"{name}|{target}|debug|optimize=size|specialize=auto"
+                broken[key] = "refused:1"
+                for manifest in (first, second):
+                    manifest.write_text(json.dumps(broken))
+                with contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    status = emit_manifest.compare([first, second], root)
+                self.assertEqual(status, 1)
+                self.assertIn(key, err.getvalue())
 
     def test_one_manifest_is_not_a_comparison(self):
         result = compare(BASE)

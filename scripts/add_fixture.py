@@ -40,10 +40,9 @@ fixture.  This then
    fixture: nothing here links the image or measures it against the map,
    and a closing line says so and names the lane that does.  A row
    Cortex-M0 executes or restricts is compiled for RV32 and Xtensa too,
-   whose lanes run every such row, and a refusal there becomes the RV32
-   lanes' `lanes` entries or Xtensa's `targets` entry, with the corpus's
-   reason for an L0346 or L0015 refusal; any other code is left to a
-   person, and the fixture is not added;
+   whose lanes run every such row. A refusal needs a hand-written
+   `lanes` entry for RV32 or `targets` entry for Xtensa before the
+   fixture is added;
 3. puts a positive, runtime or ABI fixture's sources in the layout
    `refine fmt` gives, which `formatting/the corpus is formatted` holds
    them to, unless the fixture says `layout: evidence` or names [1750]
@@ -134,52 +133,25 @@ def target_codes(meta, directory, refine, target, named):
     return codes
 
 
-#  The firmware corpus's other targets, each run over every row Cortex-M0
-#  executes or restricts: RV32 by its two lanes, `lanes` entries, and
-#  Xtensa by its target, a `targets` entry.  RV32 enables its ilp32 C ABI
-#  (D6320), so an unexpected refusal there asks for a hand-written reason;
-#  Xtensa's windowed C ABI is not enabled (D920), refusing a fixture's C
-#  signatures with L0346 or its module of C aliases with L0015.
+#  Each row Cortex-M0 executes or restricts also runs in RV32's two
+#  lanes and on Xtensa. An unexpected refusal needs a written reason.
 OTHER_FIRMWARE = (
-    ("rv32", "RV32", "lanes", ("esp32c3", "sifive-e"), None),
-    ("xtensa", "Xtensa", "targets", ("xtensa",), "Xtensa's windowed"),
+    ("rv32", "RV32", "lanes", ("esp32c3", "sifive-e")),
+    ("xtensa", "Xtensa", "targets", ("xtensa",)),
 )
-FIRMWARE_REASONS = {
-    "L0346": "%s C ABI is not enabled (D920): refine refuses the fixture's"
-             " C signatures and layout(c) records there (L0346).",
-    "L0015": "%s C ABI is not enabled (D920), so the module of C aliases is"
-             " not available there.",
-}
 
 
-def other_firmware(meta, directory, refine, codes_of=None):
-    """The `lanes` and `targets` entries a row Cortex-M0 executes or
-    restricts needs for each other firmware target that refuses the
-    fixture: those targets run every such row, and one that refuses it
-    fails unless the row records the refusal.  CODES_OF(target, named)
-    gives a target's codes, refine's by default."""
-    codes_of = codes_of or (lambda target, named: target_codes(
-        meta, directory, refine, target, named))
-    entries = {}
-    for target, named, key, names, abi in OTHER_FIRMWARE:
-        codes = codes_of(target, named)
-        if not codes:
-            continue
-        known = (None if abi is None
-                 else "L0346" if "L0346" in codes
-                 else "L0015" if codes == ["L0015"] else None)
-        if known is None:
+def check_other_firmware(meta, directory, refine):
+    """Require the fixture to compile for RV32 and Xtensa before recording it."""
+    for target, named, key, names in OTHER_FIRMWARE:
+        codes = target_codes(meta, directory, refine, target, named)
+        if codes:
             raise SystemExit(
                 "%s: Cortex-M0 compiles it and %s refuses it with %s; give"
                 " its row a %s entry for %s by hand, with those codes and"
                 " why (environments/cortex-m/README.md, The corpus"
                 " inventory)" % (meta.label, named, ", ".join(codes), key,
                                  " and ".join(names)))
-        for name in names:
-            entries.setdefault(key, {})[name] = {
-                "mode": "refuse", "codes": codes,
-                "reason": FIRMWARE_REASONS[known] % abi}
-    return entries
 
 
 def held_to_layout(meta):
@@ -570,7 +542,7 @@ def add_one(fixture, args, refine, executing):
                 deepest, reserved)
             if (row["mode"] in ("execute", "restriction")
                     and "profile_limit" not in row and refine is not None):
-                row.update(other_firmware(meta, directory, refine))
+                check_other_firmware(meta, directory, refine)
             record["fixtures"][meta.label] = row
             record["fixtures"] = dict(sorted(record["fixtures"].items()))
             CORPUS.write_text(corpus_text(record), encoding="utf-8")

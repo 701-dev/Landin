@@ -368,7 +368,9 @@ is an untyped literal (D6303); and `args.requires` and `args.conflicts`
 declare co-required and exclusive rows (D6300). Each has runtime and negative
 fixtures, `spec.md`, `tour.md` and the examples follow, and `SR-2920`,
 `SR-2838`, `SR-2839`, `SR-1407`, `SR-2183` and `SR-1979` are deleted, the
-unrelated refusals merged into `SR-1979` kept as `SR-3849`.
+unrelated refusals merged into `SR-1979` kept as `SR-3849`; Batch 36
+candidate gate `49175474482` on `batch-36` and `main` gate `49185087488`
+(both passed on `b22c5c72bb0b`).
 
 ### R25.40 — RV32 C ABI (`ilp32`)
 
@@ -402,11 +404,12 @@ and `negative/library-platform-c-xtensa`; removed 108 stale RV32 C-ABI
 refusal overrides from `compiler/tests/cortex-m/corpus.json` and verified all
 55 changed corpus cases on QEMU `sifive_e` (`rv32imac`) and `esp32c3`
 (`rv32imc`) plus `abi/rv32-c-peer` on `cortex-m0`. No register rows deleted or
-filed.
+filed; Batch 36 candidate gate `49175474482` on `batch-36` and `main` gate
+`49185087488` (both passed on `b22c5c72bb0b`).
 
 ### R25.50 — Xtensa C ABI (windowed `call8`)
 
-Status: planned
+Status: complete
 Depends on: R25.40
 
 Enable `layout(c)`, `extern(c)` and `public extern(c)` on `--target=xtensa`
@@ -416,6 +419,14 @@ Exit evidence: freestanding C peers compiled with pinned Xtensa GCC and
 linked with Landin programs executing on Espressif QEMU (`xtensa-esp32` and
 `xtensa-esp32s3`), covering scalars, structs, callbacks and C archives;
 updated `docs/capabilities.md` and target contracts.
+
+Done: D6321 enables fixed-arity windowed C calls, callbacks, records and
+`platform/c` on both Xtensa levels. The archived `abi/xtensa-c-peer` returned
+42 on both QEMU chips. Each passed 120 filtered corpus checks across 57
+fixtures. The runners now resolve relative output paths before changing
+directory. Decision tables now regenerate with `check.py --generate`, and
+the specification identifies the toolchain details in the tour. Retired
+`SR-3869` and `SR-3870`. No new rows.
 
 ### R25 gate
 
@@ -832,14 +843,14 @@ Gemini newcomer audit and a GPT accuracy audit before and after the
 rewrite: the README's first program and reading list now come before
 the install routes' detail, the six audited destinations are within two
 clicks or scrolls of the README and the front page, and over thirty stale
-or wrong claims were corrected. Of the GPT re-check's sixteen findings of lost or changed
-meaning, fifteen were repaired and one declined with its reason; its
+or wrong claims were corrected. Of the GPT re-check's sixteen findings
+of lost or changed meaning, fifteen were repaired and one declined with
+its reason; its
 third re-read found the pages' meaning restored and two imprecisions in
 the pass's own record, corrected after it.
 `check.py` now lets the README group its commands in several tables.
-`roadmap/inputs/docs-pass-2026-12-14.md` records the pass, `SR-3881`
-carries the findings it left open, and `SR-3870`'s activation is
-restated.
+`roadmap/inputs/docs-pass-2026-12-14.md` records the pass, and
+`SR-3881` carries the findings it left open.
 
 ### Repeatable documentation and prose passes
 

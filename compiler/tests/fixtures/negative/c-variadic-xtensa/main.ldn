@@ -1,0 +1,8 @@
+--  D922: A variadic C import on Xtensa is refused with the repair.
+--  The fixed-arity wrapper beside it is a valid C import.
+extern(c) printf: (format: ptr u8, ...) -> (written: i32)
+extern(c) print_count: (format: ptr u8, count: i32) -> (written: i32)
+
+public report: (format: ptr u8) -> (written: i32) =
+    written = print_count(format: format, count: 3)
+end report

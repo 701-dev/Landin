@@ -49,6 +49,17 @@ class GeneratorFlags(unittest.TestCase):
             os.chdir(here)
         return status, ran, output.getvalue()
 
+    def test_decision_tables_keep_order_and_append_new_titles_by_subject(self):
+        source = ("# Decisions\n\n## Calls\n\nIntro.\n\n| Decision | Title |\n"
+                  "| --- | --- |\n| [D2](decisions/D2.md) | Old |\n")
+        decisions = [(1, "D1.md", "# D1 — a | b\nSection: Calls\n"),
+                     (2, "D2.md", "# D2 — Revised\nSection: Calls\n")]
+        with patch.object(CHECK, "read_file", return_value=source), \
+                patch.object(CHECK, "decision_files", return_value=decisions):
+            self.assertEqual(CHECK.decision_overview("."),
+                             source.replace("Old", "Revised")
+                             + "| [D1](decisions/D1.md) | a \\| b |\n")
+
     def test_the_generators_are_the_ones_named(self):
         self.assertEqual([flag for flag, _ in CHECK.GENERATORS], ORDER[:-1])
 

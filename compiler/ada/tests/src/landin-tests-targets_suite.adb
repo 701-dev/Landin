@@ -2886,8 +2886,8 @@ package body Landin.Tests.Targets_Suite is
          and then Selection.Described ("xtensa") = Xtensa
          and then Capabilities.Backend_For (Xtensa) = Capabilities.Xtensa_ELF
          and then Capabilities.Object_Format_Of (Xtensa) = Capabilities.ELF
-         and then not Capabilities.C_Signatures (Xtensa)
-         and then not Capabilities.C_Records (Xtensa)
+         and then Capabilities.C_Signatures (Xtensa)
+         and then Capabilities.C_Records (Xtensa)
          and then not Capabilities.C_Variadic_Calls (Xtensa),
          "Xtensa shares one explicit windowed ILP32 firmware ABI");
       Landin.Testing.Check

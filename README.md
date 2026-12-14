@@ -253,9 +253,9 @@ run records and what CI checks for each target.
 - **The library,** in five namespaces: `core`, `strings`, `numeric`,
   `hosted` and `platform`. The table under this list says what they hold.
 - **The C boundary:** each hosted target's C ABI, packed and flexible
-  records, callbacks and variadic calls, Cortex-M's AAPCS32 with its float
-  unit's variant and RV32's soft-float `ilp32` (both without variadic calls),
-  and `refine bindings`, a binding generator over Clang.
+  records, callbacks and variadic calls. Cortex-M's AAPCS32, RV32's soft-float
+  `ilp32` and Xtensa's windowed ILP32 support fixed-arity C signatures.
+  `refine bindings` generates bindings over Clang.
 - **Code generation:** on every target, the target code is
   byte-identical whatever the build directory, environment or order, with
   the conditions [the target contracts](docs/targets.md) list for each
@@ -680,7 +680,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R25.50 — Xtensa C ABI (windowed `call8`) (planned).**
+**Next roadmap item: R26.10 — Built-in test runner (`refine test`) (planned).**
 
 ## Questions, bugs and ideas
 

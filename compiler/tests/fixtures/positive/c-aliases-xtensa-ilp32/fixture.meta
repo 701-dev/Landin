@@ -1,0 +1,9 @@
+class: positive
+summary: Xtensa's windowed ILP32 C ABI has unsigned plain char, 32-bit long and pointer-sized aliases, and eight-aligned 64-bit scalars in C signatures and records
+program: main.ldn
+root: ../../../../..
+args: --target=xtensa
+expect: expected.txt
+status: 0
+constructs: 0120, 0750, 1500, 1580, 1600, 1795
+targets: xtensa

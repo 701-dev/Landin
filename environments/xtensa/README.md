@@ -151,10 +151,10 @@ cause is fixed or an explicit target disposition establishes a real
 boundary. Target overrides live in the shared inventory's `targets`
 object, `"targets": {"xtensa": {...}}`, and are exposed to other tools by
 `backend.disposition`; the Cortex-M lanes' `lanes` entries are the same
-idea per lane. Xtensa's windowed C ABI is disabled (D920), so every row
-that runs or is restricted on Cortex-M through its C surface carries an
-Xtensa refusal with the codes Xtensa gives, L0346 for its C signatures and
-records, or L0015 for the C aliases module. A `restriction` row is built
+idea per lane. The lane compiles the ABI fixtures’ C peers with the
+chip's windowed GCC, using its freestanding headers, the fixture's C options
+and any pinned header inputs. It links the peer objects and the freestanding
+copy, comparison and clear routines GCC can call for record values. A `restriction` row is built
 as D986 has it and must stop where its `stops` says: refine's compilation,
 then an ABI fixture's C, compiled by the chip's pinned GCC with the
 freestanding contract, then the link and the oracle; a row that refine
@@ -189,7 +189,13 @@ run several; two that share a file name are told apart by their
 directories. `--library DIR` names the library for a `refine` copied out
 of its build directory, for the corpus and `--program` alike; a compiler
 that found none fails each run saying so, never as a changed verdict. Its
-runs are no corpus evidence:
+runs are no corpus evidence. The `--program` runner assembles and links
+the staged source with libgcc. For a program using `linker.library` and
+`linker.directory`, use `refine compile --emit=exe` so the driver resolves
+the archives. The `archive_peer` example in [abi.py](abi.py) shows the
+driver invocation and QEMU observation.
+
+An example with a Landin entry follows.
 
 ```sh
 python3 environments/xtensa/corpus.py \
@@ -241,13 +247,18 @@ python3 environments/xtensa/abi.py \
   --refine "$REFINE" --tools "$TOOLS" --output "$OUT/abi"
 ```
 
+Pass `--library DIR` here too for a compiler copied outside its build tree.
 Both configurations check C sizes and alignments, integer and floating-point
 carriers, aggregate register/stack placement, 12/16/20-byte returns and
-sixteen-byte stack alignment. C peers call actual emitted Landin scalar
-routines through a source-authored entry thunk. Separate native peers test
-C aggregate transport; this does not admit Landin by-value C signatures.
-Each chip must return zero and a deliberate nonzero status, with no trap
-and an intact stack guard. Both vendor configurations refuse C
+sixteen-byte stack alignment. Handwritten assembly checks GCC's carriers.
+These controls must return zero and a deliberate nonzero status, with no trap
+and an intact stack guard. A separate [C peer](../../compiler/tests/fixtures/abi/xtensa-c-peer/peer.c)
+is compiled into `libpeer.a` and linked by `refine compile --emit=exe` using
+`linker.library("peer")` and `-L`. The program and its C peer check each
+other's scalar and record arguments, register and hidden-pointer returns, and
+calls through function pointers in each direction. The link map identifies the
+archive member and each chip must return 42.
+Both vendor configurations refuse C
 `unsigned __int128`; sixteen-byte vector storage alignment is checked
 separately and supplies no C integer-mode claim.
 

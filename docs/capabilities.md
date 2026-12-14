@@ -226,8 +226,14 @@ each target, by language construct and by library module.
   ILP32 `platform/c` aliases and unsigned plain `char`, archive linking via
   `linker.library` (D923), and variadic C calls refused as on Cortex-M
   (D922), executed against freestanding C peers on QEMU `sifive_e` and
-  `esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures). Xtensa's
-  windowed C ABI stays disabled.
+  `esp32c3` (`abi/rv32-c-peer` and the shared ABI fixtures).
+- **C on Xtensa** follows windowed ILP32 on ESP32 and ESP32-S3
+  (`compiler.c_xtensa_windowed_ilp32`, D903, D6321). It supports
+  `layout(c)` records, fixed C function types, imports, exports and
+  callbacks, with float values in integer carriers, ILP32 `platform/c`
+  aliases and unsigned plain `char`. Static C archives use `linker.library`.
+  A variadic routine needs a fixed-arity C wrapper. `abi/xtensa-c-peer`
+  exercises both directions with the pinned GCC drivers on Espressif QEMU.
 - **A cache** is a fact of a description too: a Cortex-M7's
   `compiler.cache("armv7-m-l1", 32)` makes a cached profile, whose reset
   invalidates and enables the level 1 caches once memory is written and
@@ -1725,9 +1731,9 @@ over `core/text`, whose `utf8` they read and write.
   (D923), and refuses an image whose archives bring C constructors,
   thread-local storage or a dynamic linkage, with L0587 (D924).
 - `platform/c` supplies aliases for the supported C ABIs, the four LP64
-  ones, the two Windows LLP64 ones (x64 and arm64) and Cortex-M's ILP32
-  AAPCS32, and
-  `platform/cortex_m` supplies M-profile CPU operations; it declares nothing
+  ones, the two Windows LLP64 ones (x64 and arm64) and the three ILP32 ones
+  (Cortex-M AAPCS32, RV32 `ilp32` and Xtensa windowed).
+  `platform/cortex_m` supplies M-profile CPU operations. It declares nothing
   on another target, so a program for every target imports it and calls it
   from a `fixed if compiler.arch == cortex_m0` arm (D575).
   `platform/cortex_m/l1` is the Cortex-M7's cache provider on a cached
