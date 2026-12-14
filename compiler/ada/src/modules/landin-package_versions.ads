@@ -25,6 +25,11 @@ package Landin.Package_Versions is
    function Is_Location (Text : String) return Boolean
      is (Location_Problem (Text) = "");
 
+   --  D6392: whether Name, one segment of a path, is a name Windows
+   --  gives a device whatever follows its first `.`: CON, PRN, AUX, NUL,
+   --  CONIN$, CONOUT$, COM0-COM9 and LPT0-LPT9, in any case.
+   function Is_Windows_Device (Name : String) return Boolean;
+
    --  A location's host and its package's name, `owner/name`.
    --  Pre: Is_Location.
    function Host_Of (Location : String) return String;

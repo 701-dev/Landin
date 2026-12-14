@@ -737,13 +737,15 @@ class NativeCLI(unittest.TestCase):
         bare.parent.mkdir(parents=True, exist_ok=True)
         self.git(self.root, 'clone', '-q', '--bare', str(source), str(bare))
 
-    def test_fetch_locks_and_vendors(self):
-        """D6389-D6397: refine fetch fetches remote needs with Git into the
-        cache, locks them, vendors them, and refine build reads them from
-        there alone, offline, verifying every tree."""
+    WORDS = 'public seven: () -> (result: i32) =\n    result = %d\nend seven\n'
+
+    def fetch_world(self, hooks=''):
+        """Repositories of demo/words and demo/greet served at example.com
+        through Git's url.insteadOf, a cache, and the application `app`
+        that needs both: (env, app, manifest)."""
         if not shutil.which('git'):
             self.skipTest('no git on PATH')
-        words = 'public seven: () -> (result: i32) =\n    result = %d\nend seven\n'
+        words = self.WORDS
         self.remote_package('words', lambda tag: {
             'landin.package': 'package demo/words\nkind library\n',
             'text/text.ldn': words % {'v1.0.0': 7, 'v1.1.0': 8, 'v1.2.0': 9,
@@ -759,7 +761,7 @@ class NativeCLI(unittest.TestCase):
         config = self.root / 'gitconfig'
         config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
                           '[protocol "file"]\n\tallow = always\n'
-                          % (self.root / 'repos').as_uri())
+                          % (self.root / 'repos').as_uri() + hooks)
         env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
                    GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
         app = self.root / 'app'
@@ -772,6 +774,14 @@ class NativeCLI(unittest.TestCase):
             'import demo/words/text\nimport demo/greet/hi\n'
             'public main: () -> (code: i32) =\n'
             '    code = text.seven() + hi.twice()\nend main\n')
+        return env, app, manifest
+
+    def test_fetch_locks_and_vendors(self):
+        """D6389-D6397: refine fetch fetches remote needs with Git into the
+        cache, locks them, vendors them, and refine build reads them from
+        there alone, offline, verifying every tree."""
+        env, app, manifest = self.fetch_world()
+        words = self.WORDS
         program = app / '.landin/build/default/hello'
 
         def built():
@@ -839,6 +849,175 @@ class NativeCLI(unittest.TestCase):
         self.run_in('app', 'fetch', env=env)
         self.assertNotIn('demo/words', (app / 'landin.lock').read_text())
         self.assertEqual(built(), 20 + 40)
+
+    def test_fetch_writes_nothing_through_a_link_or_another_name(self):
+        """D6391, D6397: landin.lock and vendor/ are staged in .landin/ and
+        renamed into place, so a link planted in vendor/, or a lock that
+        is another name of the manifest, changes neither."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        lock = (app / 'landin.lock').read_text()
+        # A link in vendor/ to the project's manifest, in a directory the
+        # fetch may not write in.
+        words = app / 'vendor/example.com/demo/words'
+        (words / 'landin.package').unlink()
+        (words / 'landin.package').symlink_to(app / 'landin.package')
+        words.chmod(0o555)
+        self.addCleanup(lambda: [path.chmod(0o755) for path in
+                                 (app / '.landin').rglob('*') if path.is_dir()])
+        try:
+            self.run_in('app', 'fetch', env=env)
+        finally:
+            for path in app.rglob('*'):
+                if path.is_dir() and not path.is_symlink():
+                    path.chmod(0o755)
+        self.assertEqual((app / 'landin.package').read_text(), manifest)
+        self.assertFalse((app / 'vendor/example.com/demo/words/landin.package')
+                         .is_symlink())
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        # A lock that is a hard link to the manifest is replaced, and the
+        # manifest keeps its bytes.
+        (app / 'landin.lock').unlink()
+        os.link(app / 'landin.package', app / 'landin.lock')
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual((app / 'landin.package').read_text(), manifest)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+
+    def test_fetch_keeps_a_vendor_it_did_not_write(self):
+        """D6397: a vendor/ without refine fetch's marker is the project's
+        own; a package of the project's own in vendor/ is refused."""
+        env, app, manifest = self.fetch_world()
+        lib = app / 'vendor/lib'
+        lib.mkdir(parents=True)
+        (lib / 'landin.package').write_text('package demo/lib\nkind library\n')
+        (app / 'landin.package').write_text(
+            'package demo/app\nkind library\nneeds ./vendor/lib\n')
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn("is in the project's vendor/", refused.stderr)
+        self.run_in('app', 'fetch', '--check', '--vendor', status=2, env=env)
+        refused = self.run_in('app', 'fetch', '--vendor', status=2, env=env)
+        self.assertIn('holds no locked', refused.stderr)
+        self.assertTrue((lib / 'landin.package').is_file())
+
+    def test_fetch_verifies_every_entry(self):
+        """D6392: a link that leads nowhere, a FIFO and a directory that
+        cannot be listed in a vendored tree are refused."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        text = app / 'vendor/example.com/demo/words/text'
+        (text / 'gone.ldn').symlink_to(self.root / 'nowhere.ldn')
+        for command in (('build',), ('fetch', '--check')):
+            refused = self.run_in('app', *command, status=1, env=env)
+            self.assertIn('text/gone.ldn is a link', refused.stderr)
+        (text / 'gone.ldn').unlink()
+        os.mkfifo(text / 'pipe')
+        for command in (('build',), ('fetch', '--check')):
+            refused = self.run_in('app', *command, status=1, env=env)
+            self.assertIn('text/pipe is neither a file nor a directory',
+                          refused.stderr)
+        (text / 'pipe').unlink()
+        text.chmod(0o111)
+        try:
+            refused = self.run_in('app', 'fetch', '--check', status=1, env=env)
+            self.assertIn('text cannot be listed', refused.stderr)
+        finally:
+            text.chmod(0o755)
+        self.run_in('app', 'fetch', '--check', env=env)
+
+    def test_fetch_forgets_what_an_unchosen_version_needed(self):
+        """D6390: the needs of a version a later round raised are not held
+        against the project: A v1.0.0 needs X v1, but B raises A to
+        v1.1.0, which needs X v2."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        empty = 'kind library\n'
+        self.remote_package('x', lambda tag: {
+            'landin.package': 'package demo/x\n' + empty, 'note': tag},
+            ['v1.0.0', 'v2.0.0'])
+        self.remote_package('a', lambda tag: {
+            'landin.package': 'package demo/a\n' + empty
+            + 'needs example.com/demo/x %s\n'
+            % {'v1.0.0': 'v1.0.0', 'v1.1.0': 'v2.0.0'}[tag]},
+            ['v1.0.0', 'v1.1.0'])
+        self.remote_package('b', lambda tag: {
+            'landin.package': 'package demo/b\n' + empty
+            + 'needs example.com/demo/a v1.1.0\n'}, ['v1.0.0'])
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri())
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        (self.root / 'app').mkdir()
+        (self.root / 'app/landin.package').write_text(
+            'package demo/app\nkind library\n'
+            'needs example.com/demo/a v1.0.0\n'
+            'needs example.com/demo/b v1.0.0\n')
+        fetched = self.run_in('app', 'fetch', env=env)
+        self.assertEqual(fetched.stdout,
+                         'locked example.com/demo/a v1.1.0\n'
+                         'locked example.com/demo/b v1.0.0\n'
+                         'locked example.com/demo/x v2.0.0\n')
+
+    def test_fetch_runs_no_hook(self):
+        """D6394: a hook the user's configuration names, or a template
+        would install, never runs in the cache's repositories."""
+        ran = self.root / 'hook-ran'
+        hooks = self.root / 'hooks'
+        hooks.mkdir()
+        for name in ('reference-transaction', 'post-checkout', 'pre-auto-gc'):
+            (hooks / name).write_text('#!/bin/sh\ntouch "%s"\n' % ran)
+            (hooks / name).chmod(0o755)
+        env, app, manifest = self.fetch_world(
+            hooks='[core]\n\thooksPath = %s\n[init]\n\ttemplateDir = %s\n'
+            % (hooks, self.root / 'templates'))
+        (self.root / 'templates/hooks').mkdir(parents=True)
+        shutil.copy(hooks / 'reference-transaction',
+                    self.root / 'templates/hooks/reference-transaction')
+        self.run_in('app', 'fetch', env=env)
+        self.run_in('app', 'fetch', '--update', env=env)
+        self.assertFalse(ran.exists())
+
+    def test_fetch_takes_a_sha256_repository(self):
+        """D6394: a repository of SHA-256 objects is fetched by its tag and
+        by its 64-digit commit."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        probe = self.root / 'probe'
+        if subprocess.run(['git', 'init', '-q', '--object-format=sha256',
+                           str(probe)], capture_output=True).returncode:
+            self.skipTest('this git makes no SHA-256 repository')
+        source = self.root / 'src/words'
+        source.mkdir(parents=True)
+        self.git(source, 'init', '-q', '-b', 'main', '--object-format=sha256')
+        (source / 'landin.package').write_text(
+            'package demo/words\nkind library\n')
+        self.git(source, 'add', '-A')
+        self.git(source, 'commit', '-q', '-m', 'v1.0.0')
+        self.git(source, 'tag', 'v1.0.0')
+        commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=source,
+                                capture_output=True, text=True,
+                                check=True).stdout.strip()
+        self.assertEqual(len(commit), 64)
+        (self.root / 'repos/demo').mkdir(parents=True)
+        self.git(self.root, 'clone', '-q', '--bare', str(source),
+                 str(self.root / 'repos/demo/words'))
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri())
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        (self.root / 'app').mkdir()
+        for version in ('v1.0.0', commit):
+            (self.root / 'app/landin.package').write_text(
+                'package demo/app\nkind library\n'
+                'needs example.com/demo/words %s\n' % version)
+            fetched = self.run_in('app', 'fetch', env=env)
+            self.assertEqual(fetched.stdout,
+                             'locked example.com/demo/words %s\n' % version)
+            self.assertIn(' %s sha256:' % commit,
+                          (self.root / 'app/landin.lock').read_text())
 
     def test_build_reads_a_vendored_project(self):
         """D6395: the checked-in project's remote package is read from its

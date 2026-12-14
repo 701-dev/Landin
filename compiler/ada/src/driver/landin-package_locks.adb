@@ -253,9 +253,6 @@ package body Landin.Package_Locks is
          if Position > Path'Last or else Path (Position) = '/' then
             declare
                Name : constant String := Path (First .. Position - 1);
-               Dot : constant Natural := Ada.Strings.Fixed.Index (Name, ".");
-               Stem : constant String := Ada.Characters.Handling.To_Upper
-                 (if Dot = 0 then Name else Name (Name'First .. Dot - 1));
             begin
                if Name'Length = 0 then
                   return "a path in a fetched package has no empty name";
@@ -268,12 +265,7 @@ package body Landin.Package_Locks is
                     & " space nor a ., which Windows takes away";
                elsif Ada.Characters.Handling.To_Lower (Name) = ".git" then
                   return "a fetched package holds no .git";
-               elsif Stem in "CON" | "PRN" | "AUX" | "NUL"
-                 or else (Stem'Length = 4
-                   and then (Stem (Stem'First .. Stem'First + 2) = "COM"
-                     or else Stem (Stem'First .. Stem'First + 2) = "LPT")
-                   and then Stem (Stem'Last) in '0' .. '9')
-               then
+               elsif PV.Is_Windows_Device (Name) then
                   return "a name in a fetched package is no Windows"
                     & " device's, as " & Name & " is";
                end if;
@@ -326,7 +318,9 @@ package body Landin.Package_Locks is
               & " directories deep at " & Below);
             return;
          end if;
-         Host.List_Directory (Path, Entries, Status);
+         --  Every entry, so that a link leading nowhere, a FIFO or a
+         --  socket is refused rather than passed over.
+         Host.List_Every_Entry (Path, Entries, Status);
          if Status /= Landin.Platform.List_Ok then
             Stop ((if Below = "" then "it" else Below) & " cannot be listed");
             return;
@@ -353,6 +347,10 @@ package body Landin.Package_Locks is
                   Folded.Insert (Ada.Characters.Handling.To_Lower (Relative));
                   if Host.Is_Directory (Full) then
                      Visit (Relative, Depth + 1);
+                  elsif not Host.Is_Regular_File (Full) then
+                     Stop (Relative & " is neither a file nor a directory;"
+                       & " a fetched package holds files and directories"
+                       & " alone");
                   else
                      declare
                         Content : US.Unbounded_String;
@@ -487,6 +485,42 @@ package body Landin.Package_Locks is
    --  A project read from its lock
    ------------------------------------------------------------------
 
+   function Is_Vendored
+     (Host : Landin.Platform.Filesystem'Class; Project : String)
+      return Boolean
+   is
+      Marker : constant String :=
+        M.Joined (Project, Vendor_Name & "/" & Marker_Name);
+   begin
+      return Host.Exists (Marker) or else Host.Is_Link (Marker);
+   end Is_Vendored;
+
+   function Vendor_Problem
+     (Host : Landin.Platform.Filesystem'Class;
+      Project, Lock_Text : String) return String
+   is
+      Vendor : constant String := M.Joined (Project, Vendor_Name);
+      Marker : constant String := M.Joined (Vendor, Marker_Name);
+      Content : US.Unbounded_String;
+      Read : Landin.Platform.Read_Status;
+   begin
+      if Host.Is_Link (Vendor) then
+         return Vendor & " is a link; vendor/ is a directory of the"
+           & " project's own, which refine fetch --vendor writes";
+      elsif not Host.Is_Regular_File (Marker) then
+         return Marker & " is not a file; refine fetch --vendor writes it";
+      end if;
+      Host.Read_File (Marker, Content, Read);
+      if Read /= Landin.Platform.Read_Ok then
+         return Marker & " cannot be read";
+      elsif Lock_Text /= "" and then US.To_String (Content) /= Lock_Text then
+         return Vendor & " was written for another " & Lock_Name & ": "
+           & Marker & " holds the lock vendor/ was written from, and it is"
+           & " not this one";
+      end if;
+      return "";
+   end Vendor_Problem;
+
    procedure Open
      (Source    : in out Locked_Source;
       Directory : String;
@@ -496,7 +530,6 @@ package body Landin.Package_Locks is
       Valid     : out Boolean)
    is
       Path : constant String := M.Joined (Directory, Lock_Name);
-      Vendor : constant String := M.Joined (Directory, Vendor_Name);
       Content : US.Unbounded_String;
       Read : Landin.Platform.Read_Status;
    begin
@@ -504,8 +537,7 @@ package body Landin.Package_Locks is
       Source.Project := US.To_Unbounded_String (Directory);
       Source.Cache := US.To_Unbounded_String
         (Cache_Directory (Source.Host.all, Built_For));
-      Source.Vendored := Source.Host.Exists (Vendor)
-        or else Source.Host.Is_Link (Vendor);
+      Source.Vendored := Is_Vendored (Source.Host.all, Directory);
       Source.Has_Lock := False;
       if Source.Host.Exists (Path) and then not Source.Host.Is_Directory (Path)
       then
@@ -516,6 +548,12 @@ package body Landin.Package_Locks is
             Source.Lock_Source := Landin.Source.Source_Id (Sources.Count);
             Source.Has_Lock := Valid;
          end if;
+      end if;
+      if Source.Vendored then
+         --  Only what vendor/ is: each tree is verified against the lock
+         --  when it is reached, whatever lock the marker records.
+         Source.Vendor_Fault := US.To_Unbounded_String
+           (Vendor_Problem (Source.Host.all, Directory, ""));
       end if;
    end Open;
 
@@ -541,6 +579,11 @@ package body Landin.Package_Locks is
            ("the project has no " & Lock_Name & " that says which tree"
             & " serves it; " & Remedy & " writes one, and fetches what it"
             & " names");
+         return;
+      elsif Source.Vendored and then Source.Vendor_Fault /= "" then
+         Problem := US.To_Unbounded_String
+           (US.To_String (Source.Vendor_Fault) & "; " & Remedy
+            & " writes it again");
          return;
       elsif Index = 0 then
          Problem := US.To_Unbounded_String

@@ -161,6 +161,22 @@ package Landin.Platform.Native is
    overriding procedure Unlock_Output
      (Host : Native_Filesystem; Handle : Integer);
 
+   overriding procedure List_Every_Entry
+     (Host    : Native_Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status);
+
+   overriding function Is_Regular_File
+     (Host : Native_Filesystem; Path : String) return Boolean;
+
+   overriding procedure Rename
+     (Host   : Native_Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String);
+
    overriding procedure List_Directory
      (Host    : Native_Filesystem;
       Path    : String;

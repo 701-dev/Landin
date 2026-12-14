@@ -29,6 +29,25 @@ package Landin.Package_Locks is
    Lock_Name : constant String := "landin.lock";
    Vendor_Name : constant String := "vendor";
 
+   --  D6397: the file in vendor/ that says refine fetch --vendor wrote
+   --  it, holding the text of the landin.lock it was written for.  A
+   --  vendor/ without it is the project's own: no build reads it and no
+   --  fetch changes it.  Its name has no `.`, so no host's is the same.
+   Marker_Name : constant String := "locked";
+
+   --  Whether Project's vendor/ is one refine fetch --vendor wrote: a
+   --  directory, or a link, holding a Marker_Name.
+   function Is_Vendored
+     (Host : Landin.Platform.Filesystem'Class; Project : String)
+      return Boolean;
+
+   --  Why Project's vendor/, which Is_Vendored, cannot serve a lock, or
+   --  "": it is a link, or its marker is not a readable file, or, when
+   --  Lock_Text is not "", the marker holds another lock's text.
+   function Vendor_Problem
+     (Host : Landin.Platform.Filesystem'Class;
+      Project, Lock_Text : String) return String;
+
    --  The variable that names the cache, over the host's own place.
    Cache_Variable : constant String := "LANDIN_CACHE";
 
@@ -114,6 +133,8 @@ package Landin.Package_Locks is
       Cache     : US.Unbounded_String;
       Has_Lock  : Boolean := False;
       Vendored  : Boolean := False;
+      --  Why vendor/ cannot serve the lock, when Vendored.
+      Vendor_Fault : US.Unbounded_String;
       Entries   : Entry_Vectors.Vector;
       --  The lock's source, where a refusal of one of its lines points.
       Lock_Source : Landin.Source.Source_Id := Landin.Source.No_Source;

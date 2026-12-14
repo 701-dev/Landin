@@ -3706,6 +3706,10 @@ package body Landin.Tests.Commands_Suite is
       Refused (Head & "needs example.com/o/n v1.0.0" & LF
                & "needs example.com/o/n v1.1.0" & LF,
                "needs example.com/o/n is given twice");
+      Refused (Head & "needs example.com/demo/con v1.0.0" & LF,
+               "a segment of it is a name Windows gives a device, as con is");
+      Refused (Head & "needs aux.example/demo/words v1.0.0" & LF,
+               "as aux.example is");
       Refused (Head & "instead example.com/o/n" & LF,
                "instead takes a remote package and what stands for it");
       Refused (Head & "instead example.com/o/n /abs" & LF,
@@ -4698,6 +4702,9 @@ package body Landin.Tests.Commands_Suite is
          Host.Add_File ("app/landin.lock",
                         Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
                                  Sum_Of (Host, Words)));
+         Host.Add_File ("app/vendor/locked",
+                        Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
+                                 Sum_Of (Host, Words)));
       end Add_Vendored;
 
       function Run
@@ -4970,6 +4977,84 @@ package body Landin.Tests.Commands_Suite is
          Expect (Result, 1, "text/evil.ldn is a link; a fetched package"
                  & " holds files and directories alone",
                  "a link in a vendored tree is refused");
+         Host.Remove_File (Words & "/text/evil.ldn", Removed);
+
+         --  A link that leads nowhere and an entry of another kind are
+         --  listed and refused, not passed over (D6392).
+         Host.Add_Symbolic_Link (Words & "/text/gone.ldn", "/nowhere.ldn");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "text/gone.ldn is a link",
+                 "a link that leads nowhere is refused");
+         Host.Remove_File (Words & "/text/gone.ldn", Removed);
+         Host.Add_Special (Words & "/text/pipe");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "text/pipe is neither a file nor a directory",
+                 "a FIFO in a vendored tree is refused");
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "text/pipe is neither a file nor a directory",
+                 "and --check refuses it");
+         Host.Remove_File (Words & "/text/pipe", Removed);
+         Host.Add_Unlistable_Directory ("app/vendor/example.com/other");
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "app/vendor/example.com/other is no package"
+                 & " landin.lock holds", "--check names what it cannot list");
+         Host.Remove_Tree ("app/vendor/example.com/other", Removed);
+
+         --  vendor/ is staged and renamed into place: a vendor/ that
+         --  cannot be moved aside is left as it was (D6397).
+         Host.Add_Directory ("app/vendor/example.com/demo/stale");
+         Host.Refuse_Rename ("app/vendor");
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 2, "cannot move app/vendor aside",
+                 "a vendor/ that cannot be moved is refused");
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/vendor/example.com/demo/stale")
+              and then Host.Exists (Words & "/text/text.ldn"),
+            "and nothing in it changed");
+
+         --  A tree that cannot be listed is not taken as verified.
+         Host.Remove_Tree (Words, Removed);
+         Host.Add_Unlistable_Directory (Words);
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "cannot be verified: it cannot be listed",
+                 "an unlistable vendored tree is refused");
+      end;
+
+      --  A vendor/ without its marker is the project's own (D6397).
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Removed : Landin.Platform.Remove_Status;
+      begin
+         Add_Vendored (Host);
+         Host.Remove_File ("app/vendor/locked", Removed);
+         Tools.Set_Result (0, "");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "this host names no cache directory",
+                 "a build reads no vendor/ refine fetch did not write");
+         Result := Run (Host, Tools, ["fetch", "--vendor", "app"]);
+         Expect (Result, 2, "app/vendor is there and holds no locked",
+                 "fetch --vendor writes over no vendor/ of the project's");
+         Result := Run (Host, Tools, ["fetch", "--check", "--vendor", "app"]);
+         Expect (Result, 2, "has no vendor/ that refine fetch --vendor"
+                 & " wrote", "--check --vendor asks for its marker");
+         Landin.Testing.Check
+           (Item, Host.Exists (Words & "/text/text.ldn"),
+            "and the directory is left as it was");
+
+         --  No package of the project's own is in vendor/.
+         Host.Add_Directory ("app/vendor/lib");
+         Host.Add_File ("app/vendor/lib/landin.package",
+                        "package demo/lib" & LF & "kind library" & LF);
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs ./vendor/lib" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "app/vendor/lib is in the project's vendor/",
+                 "a local package in vendor/ is refused");
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/vendor/lib/landin.package"),
+            "and stays where it is");
       end;
 
       --  The cache serves a project without vendor/; instead lines; a
@@ -5137,6 +5222,8 @@ package body Landin.Tests.Commands_Suite is
                         App_Head & "needs example.com/demo/words v1.0.0"
                         & LF);
          Host.Add_File ("app/main.ldn", App_Main);
+         Tools.Add_Result (0, Commit & ASCII.HT     --  ls-remote: SHA-1
+                              & "refs/tags/v1.0.0" & LF);
          Tools.Add_Result (0, "");                  --  init --bare
          Tools.Add_Result (1, "");                  --  rev-parse: no tag
          Tools.Add_Result (0, "");                  --  fetch the tag
@@ -5167,8 +5254,20 @@ package body Landin.Tests.Commands_Suite is
                "Git runs in an environment of its own");
          end loop;
          Landin.Testing.Check
-           (Item, Prompt_Off and then Tools.Run_Count = 7,
-            "Git asks for no password, seven runs");
+           (Item, Prompt_Off and then Tools.Run_Count = 8,
+            "Git asks for no password, eight runs");
+         Landin.Testing.Check
+           (Item, Tools.Call_At (1).Environment.Contains
+                    ("GIT_CONFIG_KEY_2=core.hooksPath")
+              and then Tools.Call_At (1).Environment.Contains
+                    ("GIT_CONFIG_VALUE_2=/dev/null")
+              and then Tools.Call_At (1).Environment.Contains
+                    ("GIT_CONFIG_VALUE_3=false")
+              and then Tools.Call_At (2).Arguments.Contains ("--template=")
+              and then Tools.Call_At (2).Arguments.Contains
+                    ("--object-format=sha1"),
+            "no hook or template runs, and the repository takes the"
+            & " server's object format");
          Tools.Set_Result (0, "");
          Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
          Expect (Result, 0, "built hello", "what a fetch locked builds");
@@ -5180,6 +5279,7 @@ package body Landin.Tests.Commands_Suite is
                         App_Head & "needs example.com/demo/words v1.1.0"
                         & LF);
          Host.Add_Directory ("/cache/git/example.com/demo/words.git");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (0, Other_Commit & LF);   --  rev-parse
          Tools.Add_Result
            (0, "120000 blob 3333333333333333333333333333333333333333"
@@ -5188,6 +5288,7 @@ package body Landin.Tests.Commands_Suite is
          Expect (Result, 1, "error[L0708]: needs example.com/demo/words"
                  & " v1.1.0: the tree holds a link, text/link.ldn",
                  "a link in a fetched tree is refused");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (0, Other_Commit & LF);
          Tools.Add_Result
            (0, "160000 commit 3333333333333333333333333333333333333333"
@@ -5195,12 +5296,14 @@ package body Landin.Tests.Commands_Suite is
          Result := Run (Host, Tools, ["fetch", "app"]);
          Expect (Result, 1, "the tree holds a submodule, sub",
                  "a submodule is refused");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (0, Other_Commit & LF);
          Tools.Add_Result
            (0, "100644 blob 3333333333333333333333333333333333333333"
                & "       1" & ASCII.HT & "aux.txt" & LF);
          Result := Run (Host, Tools, ["fetch", "app"]);
          Expect (Result, 1, "no Windows device's", "a device's name");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (0, Other_Commit & LF);
          Tools.Add_Result
            (0, "100644 blob 3333333333333333333333333333333333333333"
@@ -5209,6 +5312,7 @@ package body Landin.Tests.Commands_Suite is
                & "       1" & ASCII.HT & "a.ldn" & LF);
          Result := Run (Host, Tools, ["fetch", "app"]);
          Expect (Result, 1, "differ only in case", "two names of one file");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (0, Other_Commit & LF);
          Tools.Add_Result
            (0, "100644 blob 3333333333333333333333333333333333333333"
@@ -5216,6 +5320,7 @@ package body Landin.Tests.Commands_Suite is
          Result := Run (Host, Tools, ["fetch", "app"]);
          Expect (Result, 1, "a name that is no printable ASCII",
                  "a name Git quotes");
+         Tools.Add_Result (0, "sha1" & LF);         --  object format
          Tools.Add_Result (1, "");                  --  rev-parse
          Tools.Add_Result (128, "", Error_Output =>
                              "fatal: couldn't find remote ref");
@@ -5223,6 +5328,36 @@ package body Landin.Tests.Commands_Suite is
          Expect (Result, 1, "Git could not fetch tag v1.1.0 from"
                  & " https://example.com/demo/words: fatal: couldn't find"
                  & " remote ref", "Git's own words");
+
+         --  A SHA-256 commit asked of a SHA-1 repository is named so.
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words "
+                        & [1 .. 64 => 'a'] & LF);
+         Tools.Add_Result (0, "sha1" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "holds sha1 objects, and a sha256 commit is"
+                 & " asked of it", "a commit of another object format");
+
+         --  A directory Git takes for no repository, as an interrupted
+         --  fetch leaves, is made again, in the commit's format.
+         declare
+            Before : constant Natural := Tools.Run_Count;
+         begin
+            Tools.Add_Result (128, "", Error_Output => "not a git repository");
+            Tools.Add_Result (0, "");                  --  init --bare
+            Tools.Add_Result (1, "");                  --  cat-file -e: no
+            Tools.Add_Result (1, "");                  --  fetch: no
+            Tools.Add_Result (1, "");                  --  cat-file -e: no
+            Tools.Add_Result (1, "", Error_Output => "unreachable");
+            Tools.Add_Result (1, "");                  --  cat-file -e: no
+            Result := Run (Host, Tools, ["fetch", "app"]);
+            Expect (Result, 1, "Git found no commit " & [1 .. 64 => 'a'],
+                    "a commit no server gives");
+            Landin.Testing.Check
+              (Item, Tools.Call_At (Before + 2).Arguments.Contains
+                       ("--object-format=sha256"),
+               "an interrupted repository is made again, in SHA-256");
+         end;
       end;
    end Remote_Packages;
 

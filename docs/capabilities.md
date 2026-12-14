@@ -540,14 +540,18 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   two majors, a tag and a commit, or two locations of one name with L0703
   (D6390). It writes `landin.lock`, one line per package with its commit
   and its tree's SHA-256, the same bytes for the same needs (D6391,
-  D6392); `--vendor` keeps the locked trees in `vendor/`, `--check`
+  D6392); `--vendor` keeps the locked trees in `vendor/`, marked by
+  `vendor/locked` and replaced by staging and renaming, `--check`
   verifies the lock, the trees and `vendor/` without changing them, and
-  `--update` locks the newest release of each major. An `instead` line in
+  `--update` locks the newest release of each major (D6397). Git runs with
+  no hook, monitor or template, in the server's SHA-1 or SHA-256 object
+  format (D6394). An `instead` line in
   the project's package stands a checkout or a fork in for a remote
   package (D6396). `refine build` and `refine test` read the lock alone,
   offline, from `vendor/` or the cache, and verify every tree, refusing a
   missing, out-of-date or changed one with L0707 (D6395); the Windows
-  runtime lane builds and runs a vendored project.
+  runtime lane builds and runs a vendored project, and on Windows `refine`
+  fetches and vendors from WSL.
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when

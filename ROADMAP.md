@@ -595,7 +595,17 @@ and build the checked-in vendored project `compiler/tests/projects/fetched`,
 which the Windows runtime lane also builds from `vendor/` and runs
 (status 21 under Wine locally; NativeWindowsLink builds it for both Windows
 targets). Native Darwin arm64 passed the commands and driver suites and
-the native CLI cases. New rows `SR-3924`-`SR-3926`.
+the native CLI cases. After the cross-provider review: `vendor/` is
+refine's only when it holds `vendor/locked`, is staged in `.landin/` and
+renamed into place, and no local package may lie in it; the lock is
+renamed over, never written through another name; trees list every entry,
+so a dangling link, a FIFO or an unlistable directory is refused; a round
+forgets what an unchosen version needed; Git runs with no hook, monitor or
+template and in the server's SHA-1 or SHA-256 format, an interrupted cache
+repository made again; and a location's segments are no Windows device
+names. On a Windows 11 VM, `refine` in WSL fetched, vendored and checked a
+project, also on NTFS, with the Linux tree sum, and the vendored fixture's
+`hello.exe` returned 21 natively. New rows `SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 

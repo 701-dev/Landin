@@ -194,6 +194,22 @@ package Landin.Platform.Overlays is
       Entries : out Path_List;
       Status  : out List_Status);
 
+   overriding procedure List_Every_Entry
+     (Host    : Overlay;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status);
+
+   overriding function Is_Regular_File
+     (Host : Overlay; Path : String) return Boolean;
+
+   overriding procedure Rename
+     (Host   : Overlay;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String);
+
 private
 
    --  Ordered, so a directory's held entries are found in the order a

@@ -301,6 +301,32 @@ package Landin.Platform is
       Entries : out Path_List;
       Status  : out List_Status) is abstract;
 
+   --  D6392: every entry of Path, whatever its kind, sorted as
+   --  List_Directory sorts: a link that leads nowhere or loops, a FIFO or
+   --  a socket is listed too, for a caller that must refuse what is not
+   --  a regular file or a directory.
+   procedure List_Every_Entry
+     (Host    : Filesystem;
+      Path    : String;
+      Entries : out Path_List;
+      Status  : out List_Status) is abstract;
+
+   --  Whether Path itself, not what a link names, is a regular file.
+   function Is_Regular_File (Host : Filesystem; Path : String)
+     return Boolean is abstract;
+
+   --  D6391: give From the name To in one step, replacing a file To, or a
+   --  directory To that is empty; a directory From moves whole.  Nothing
+   --  is written through To: another hard link to the file To named keeps
+   --  its bytes, and a link To is replaced, not followed.  Moved, or
+   --  Not_Movable with Reason saying why.
+   procedure Rename
+     (Host   : Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String) is abstract;
+
    ---------------------------------------------------------------------
    --  External tools
    --

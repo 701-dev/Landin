@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 
 with Landin.Package_Names;
@@ -56,13 +57,25 @@ package body Landin.Package_Versions is
       return "";
    end Host_Problem;
 
+   function Is_Windows_Device (Name : String) return Boolean is
+      Dot : constant Natural := Ada.Strings.Fixed.Index (Name, ".");
+      Stem : constant String := Ada.Characters.Handling.To_Upper
+        (if Dot = 0 then Name else Name (Name'First .. Dot - 1));
+   begin
+      return Stem in "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        or else (Stem'Length = 4
+                 and then Stem (Stem'First .. Stem'First + 2) in "COM" | "LPT"
+                 and then Stem (Stem'Last) in '0' .. '9');
+   end Is_Windows_Device;
+
    function Location_Problem (Text : String) return String is
       First_Slash : constant Natural := Slash_At (Text, 1);
+      Second_Slash : constant Natural := Slash_At (Text, 2);
    begin
       if Text'Length > Most_Location then
          return "a remote package's location is at most"
            & Natural'Image (Most_Location) & " bytes";
-      elsif First_Slash = 0 or else Slash_At (Text, 2) = 0
+      elsif First_Slash = 0 or else Second_Slash = 0
         or else Slash_At (Text, 3) /= 0
       then
          return "a remote package is named HOST/OWNER/NAME, three segments,"
@@ -72,6 +85,9 @@ package body Landin.Package_Versions is
          Host_Problem_Text : constant String :=
            Host_Problem (Text (Text'First .. First_Slash - 1));
          Name : constant String := Text (First_Slash + 1 .. Text'Last);
+         Owner : constant String := Text (First_Slash + 1 .. Second_Slash - 1);
+         Last : constant String := Text (Second_Slash + 1 .. Text'Last);
+         Host : constant String := Text (Text'First .. First_Slash - 1);
       begin
          if Host_Problem_Text /= "" then
             return Host_Problem_Text;
@@ -79,6 +95,16 @@ package body Landin.Package_Versions is
             return "its last two segments, " & Name & ", are the package's"
               & " name, and " & Landin.Package_Names.Package_Name_Problem
                 (Name);
+         end if;
+         --  D6392: each segment is a directory of vendor/ and the cache,
+         --  which every host must be able to hold.
+         if Is_Windows_Device (Host) or else Is_Windows_Device (Owner)
+           or else Is_Windows_Device (Last)
+         then
+            return "a segment of it is a name Windows gives a device, as "
+              & (if Is_Windows_Device (Host) then Host
+                 elsif Is_Windows_Device (Owner) then Owner else Last)
+              & " is, and vendor/ could not hold it there";
          end if;
       end;
       return "";

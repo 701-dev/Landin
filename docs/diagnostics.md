@@ -3525,7 +3525,9 @@ last two segments are its name, so two locations of one name, two major
 versions of one location, a tag and a commit, or two commits, are refused as
 one package of two kinds (D6390), and so is a tree, or an `instead` directory,
 whose `landin.package` names another package. Make the needs lines agree, or
-put an `instead` line in the project's own `landin.package`.
+put an `instead` line in the project's own `landin.package`. A `needs` or
+`instead` path into the project's `vendor/` is refused too: refine fetch may
+replace all of `vendor/`, so a package of the project's own lies outside it.
 
 ### L0704
 
@@ -3567,14 +3569,15 @@ another order or form. Run `refine fetch` to write it again from the
 A `needs` line names a remote package, and the project's `landin.lock` does
 not serve it, or the tree it pins is not there or not the one it pins (D6395).
 `refine build` and `refine test` never fetch: they read each remote package's
-tree from the project's `vendor/` when it has one, and from the user's cache
-otherwise, and verify every tree against the SHA-256 the lock holds each time.
+tree from the project's `vendor/` when refine fetch wrote it, holding its
+`vendor/locked`, and from the user's cache otherwise, and verify every tree
+against the SHA-256 the lock holds each time.
 So a lock that holds no such package, or holds it at a version lower than the
 need, or of another major version, is out of date; a tree missing from the
 cache or `vendor/` was never fetched there; and a tree whose SHA-256 differs,
-or that holds a link, was changed after it was fetched. `refine fetch --check`
-also refuses a lock line no package needs and anything in `vendor/` the lock
-does not hold. Run `refine fetch`, or `refine fetch --vendor` for a project
+or that holds a link, a FIFO or a directory that cannot be listed, was changed
+after it was fetched. `refine fetch --check` also refuses a lock line no
+package needs and anything in `vendor/` the lock does not hold. Run `refine fetch`, or `refine fetch --vendor` for a project
 that keeps its trees in `vendor/`, which chooses again where it must and
 fetches each tree afresh.
 

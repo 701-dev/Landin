@@ -909,6 +909,25 @@ package body Landin.Manifests is
               & " landin.package that writes it");
             return True;
          end if;
+         --  D6397: the project's vendor/ is refine fetch's, which may
+         --  replace all of it, so no package of the project's own is there.
+         if Fetched_From = "" then
+            declare
+               Vendor : constant String := Joined
+                 (US.To_String (Result.Packages.First_Element.Directory),
+                  "vendor");
+            begin
+               if Starts_With (Place & "/", Vendor & "/")
+                 or else Host.Same_File (Place, Vendor)
+               then
+                  Refuse_At (Current, Where, "needs " & Written & ": "
+                    & Place & " is in the project's vendor/, which holds"
+                    & " what refine fetch --vendor writes and nothing of"
+                    & " the project's own; move the package out of it");
+                  return True;
+               end if;
+            end;
+         end if;
          if Host.Same_File (Place, US.To_String (Current.Directory)) then
             Refuse_At (Current, Where, "needs " & Written & " names "
               & US.To_String (Current.Name) & "'s own directory;"

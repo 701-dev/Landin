@@ -70,6 +70,15 @@ package Landin.Testing.Fakes is
    --  unreadable-source diagnostic gets tested.
    procedure Add_Unreadable (Host : in out Fake_Filesystem; Path : String);
 
+   --  An entry that is neither a file, a directory nor a link, as a FIFO
+   --  or a socket is: List_Directory leaves it out, as a host does, and
+   --  List_Every_Entry lists it.
+   procedure Add_Special (Host : in out Fake_Filesystem; Path : String);
+
+   --  Rename refuses to move From, as a host refuses a directory it may
+   --  not write in.
+   procedure Refuse_Rename (Host : in out Fake_Filesystem; From : String);
+
    --  The last bytes written directly to Path, not its current contents:
    --  moving a file onto Path does not update this write record.
    function Written (Host : Fake_Filesystem; Path : String) return String;
@@ -321,6 +330,22 @@ package Landin.Testing.Fakes is
       Entries : out Landin.Platform.Path_List;
       Status  : out Landin.Platform.List_Status);
 
+   overriding procedure List_Every_Entry
+     (Host    : Fake_Filesystem;
+      Path    : String;
+      Entries : out Landin.Platform.Path_List;
+      Status  : out Landin.Platform.List_Status);
+
+   overriding function Is_Regular_File
+     (Host : Fake_Filesystem; Path : String) return Boolean;
+
+   overriding procedure Rename
+     (Host   : Fake_Filesystem;
+      From   : String;
+      To     : String;
+      Status : out Landin.Platform.Move_Status;
+      Reason : out Ada.Strings.Unbounded.Unbounded_String);
+
    ---------------------------------------------------------------------
    --  Tool runner
    ---------------------------------------------------------------------
@@ -550,7 +575,7 @@ private
 
    type Entry_Kind is
      (A_File, A_Link, A_Directory, An_Unreadable_File,
-      An_Unlistable_Directory);
+      An_Unlistable_Directory, A_Special);
 
    type File_Entry is record
       Path    : Unbounded.Unbounded_String;
@@ -653,6 +678,7 @@ private
       Raising_Identities : Landin.Platform.Path_List;
       Aliases : Landin.Platform.Path_List;
       Links : Landin.Platform.Path_List;
+      Refused_Renames : Landin.Platform.Path_List;
       Executable : Unbounded.Unbounded_String;
       Variables : Landin.Platform.Path_List;
       Writes : Store_Owner;

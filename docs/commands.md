@@ -243,30 +243,41 @@ still declares the replaced package's name.
 
 The tree's SHA-256 is that of one line per file, `HEX  PATH`, each
 file's own SHA-256 and its path below the package, in byte order (D6392).
-A tree holding a link, a submodule, a name Windows or macOS cannot hold
-apart or at all, or more than 10,000 files or 64 MiB is refused with
-L0708 when it is fetched, so every tree a lock holds checks out on every
-host.
+A tree holding a link, a submodule, a FIFO or anything else that is not a
+file or a directory, a name Windows or macOS cannot hold apart or at all,
+or more than 10,000 files or 64 MiB is refused with L0708 when it is
+fetched, and with L0707 when a build finds it, so every tree a lock holds
+checks out on every host.
 
 Fetched trees are kept in the user's cache (D6393): `LANDIN_CACHE` when it
-is set; otherwise `%LOCALAPPDATA%\landin\cache` on Windows,
-`~/Library/Caches/landin` on macOS, and `$XDG_CACHE_HOME/landin` or
-`~/.cache/landin` elsewhere. `refine fetch --vendor` also copies each
-locked tree into the project's `vendor/HOST/OWNER/NAME`, and removes what
-the lock no longer holds there; commit `vendor/` and a build needs neither
-the network nor a cache (D6397). A build reads `vendor/` when the project
-has one and the cache otherwise, and verifies each tree's SHA-256 against
-the lock before it reads it (D6395).
+is set; otherwise `~/Library/Caches/landin` on macOS and
+`$XDG_CACHE_HOME/landin` or `~/.cache/landin` on Linux and FreeBSD. On
+Windows `refine` runs in WSL, a Linux program there, and uses WSL's
+`~/.cache/landin`; a `refine` built for Windows would use
+`%LOCALAPPDATA%\landin\cache`.
+
+`refine fetch --vendor` also writes the project's `vendor/`: each locked
+tree in `vendor/HOST/OWNER/NAME` and a file `vendor/locked`, a copy of the
+lock, which says refine fetch wrote the directory. Commit `vendor/` and a
+build needs neither the network nor a cache (D6397). The new `vendor/` and
+lock are written in the project's `.landin/` and renamed into place, so a
+fetch that fails leaves both as they were and nothing is written through a
+link. Later fetches keep such a `vendor/` up to date. A `vendor/` without
+`vendor/locked` is the project's own: no build reads it, no fetch changes
+it, and `--vendor` refuses to write over it; a `needs` path into the
+project's `vendor/` is refused. A build reads `vendor/` when it holds
+`vendor/locked` and the cache otherwise, and verifies each tree's SHA-256
+against the lock before it reads it (D6395).
 
 `refine fetch --check` changes nothing and exits 1, with L0706 or L0707,
 when the lock is not what `refine fetch` would write from the manifests,
 a locked tree is missing or changed, or `vendor/` holds what the lock
-does not; with `--vendor` it also requires `vendor/`. `--check` and
+does not; with `--vendor` it also requires `vendor/locked`. `--check` and
 `--update` are not given together. Git runs with a fixed environment
-that keeps its own configuration, credentials and proxies, and never
-prompts (D6394). A refusal says what to run: a missing, out-of-date or
-changed tree is L0707, a lock out of its form L0706, and a fetch that
-failed L0708 with Git's own words.
+that keeps its own configuration, credentials and proxies, never prompts,
+and runs no hook (D6394). A refusal says what to run: a missing,
+out-of-date or changed tree is L0707, a lock out of its form L0706, and a
+fetch that failed L0708 with Git's own words.
 
 ## An example
 

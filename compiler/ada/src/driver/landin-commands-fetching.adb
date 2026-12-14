@@ -26,6 +26,7 @@ package body Landin.Commands.Fetching is
    use type Landin.Platform.List_Status;
    use type Landin.Platform.Read_Status;
    use type Landin.Platform.Remove_Status;
+   use type Landin.Platform.Move_Status;
    use type Landin.Platform.Termination;
    use type Landin.Platform.Write_Status;
    use type US.Unbounded_String;
@@ -46,9 +47,18 @@ package body Landin.Commands.Fetching is
      & " SSL_CERT_DIR NIX_SSL_CERT_FILE CURL_CA_BUNDLE http_proxy"
      & " https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY all_proxy"
      & " ALL_PROXY GIT_ASKPASS DEVELOPER_DIR GIT_TERMINAL_PROMPT=0 LC_ALL=C"
-     --  No collection or maintenance left running in the cache after Git.
-     & " GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0"
-     & " GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false";
+     --  Settings over every configuration file's: no hook, file-system
+     --  monitor or submodule runs a program, no `ext::` transport runs a
+     --  command, and no collection or maintenance is left running in the
+     --  cache after Git.
+     & " GIT_CONFIG_COUNT=7"
+     & " GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0"
+     & " GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false"
+     & " GIT_CONFIG_KEY_2=core.hooksPath GIT_CONFIG_VALUE_2=/dev/null"
+     & " GIT_CONFIG_KEY_3=core.fsmonitor GIT_CONFIG_VALUE_3=false"
+     & " GIT_CONFIG_KEY_4=submodule.recurse GIT_CONFIG_VALUE_4=false"
+     & " GIT_CONFIG_KEY_5=fetch.recurseSubmodules GIT_CONFIG_VALUE_5=false"
+     & " GIT_CONFIG_KEY_6=protocol.ext.allow GIT_CONFIG_VALUE_6=never";
 
    function Git_Environment return Landin.Platform.Path_List;
    function Git_Environment return Landin.Platform.Path_List is
@@ -149,9 +159,15 @@ package body Landin.Commands.Fetching is
       Update   : Boolean := False;
       Verbose  : Boolean := False;
       Old      : L.Entry_Vectors.Vector;
-      --  The highest version each location is wanted at so far, kept
-      --  from round to round.
-      Seen_Locations, Seen_Versions : Landin.Platform.Path_List;
+      --  D6390: the version each location was chosen at in the round
+      --  before, which this round keeps while every need of it this round
+      --  is of its major: a floor, so no round reads a version a round
+      --  before raised.  What only an earlier round's packages needed is
+      --  forgotten with them.
+      Floor_Locations, Floor_Versions : Landin.Platform.Path_List;
+      --  This round's choices: each location once, at the highest version
+      --  the packages read this round need, over the floor.
+      Round_Locations, Round_Versions : Landin.Platform.Path_List;
       --  D6390, under --update: the newest release of a location's major.
       Newest_Keys, Newest_Values : Landin.Platform.Path_List;
       --  What this round read: each location once, its version, commit,
@@ -220,31 +236,99 @@ package body Landin.Commands.Fetching is
          Ok := False;
    end Git_Run;
 
+   --  The object format a commit's name belongs to: SHA-1's 40 digits or
+   --  SHA-256's 64.
+   function Format_Of (Commit : String) return String
+     is (if Commit'Length = 64 then "sha256" else "sha1");
+
    --  D6394: the location's repository in the cache, made when it is not
-   --  there, as a bare repository nothing is checked out of.
+   --  there, as a bare repository nothing is checked out of, in the object
+   --  format Format names, or the one the server's refs are named in when
+   --  Format is "" (Tag the ref asked for).  A directory there that Git
+   --  does not take for a repository, as an interrupted fetch can leave,
+   --  is made again.
    procedure Open_Repository
      (Source  : in out Fetch_Source;
       Location : String;
+      Format : String;
+      Tag : String;
       Repository : out US.Unbounded_String;
       Problem : out US.Unbounded_String);
    procedure Open_Repository
      (Source  : in out Fetch_Source;
       Location : String;
+      Format : String;
+      Tag : String;
       Repository : out US.Unbounded_String;
       Problem : out US.Unbounded_String)
    is
+      Host : Landin.Platform.Filesystem'Class renames Source.Host.all;
       Path : constant String :=
         L.Repository_Directory (US.To_String (Source.Cache), Location);
       Result : Landin.Platform.Tool_Result;
       Ok : Boolean;
+      Removed : Landin.Platform.Remove_Status;
+      Chosen : US.Unbounded_String := US.To_Unbounded_String (Format);
    begin
       Problem := US.Null_Unbounded_String;
       Repository := US.To_Unbounded_String (Path);
-      if Source.Host.Is_Directory (Path) then
+      if Host.Is_Directory (Path) then
+         Git_Run (Source, Args ("--git-dir=" & Path, "rev-parse",
+                                 "--show-object-format"), Result, Ok);
+         if Ok then
+            declare
+               Held : constant String :=
+                 Trimmed (US.To_String (Result.Output));
+            begin
+               if Format /= "" and then Held /= Format then
+                  Problem := US.To_Unbounded_String
+                    ("the cache's repository " & Path & " holds " & Held
+                     & " objects, and a " & Format & " commit is asked"
+                     & " of it; one repository holds one object format,"
+                     & " so the version names a commit of another"
+                     & " repository, or the cache's is out of date:"
+                     & " remove " & Path & " and fetch again");
+               end if;
+               return;
+            end;
+         end if;
+         --  Not a repository: what an interrupted fetch left.
+         Host.Remove_Tree (Path, Removed);
+      end if;
+      if US.Length (Chosen) = 0 then
+         Git_Run (Source, Args ("ls-remote", "--refs",
+                                 PV.Fetch_URL (Location),
+                                 "refs/tags/" & Tag), Result, Ok);
+         if not Ok then
+            Problem := US.To_Unbounded_String
+              ("Git could not list the tags of " & PV.Fetch_URL (Location)
+               & ": " & Said (US.To_String (Result.Error_Output)));
+            return;
+         end if;
+         declare
+            Listed : constant String := Trimmed (US.To_String (Result.Output));
+            Tab : constant Natural := Ada.Strings.Fixed.Index
+              (Listed, [1 => ASCII.HT]);
+         begin
+            if Tab = 0 then
+               Problem := US.To_Unbounded_String
+                 (PV.Fetch_URL (Location) & " has no tag " & Tag);
+               return;
+            end if;
+            Chosen := US.To_Unbounded_String
+              (Format_Of (Listed (Listed'First .. Tab - 1)));
+         end;
+      end if;
+      if Host.Exists (Path) or else Host.Is_Link (Path) then
+         Problem := US.To_Unbounded_String
+           ("cannot remove " & Path & ", which is no repository Git reads;"
+            & " remove it and fetch again");
          return;
       end if;
-      Make_Directories (Source.Host.all, Path);
-      Git_Run (Source, Args ("init", "--bare", "--quiet", Path), Result, Ok);
+      Make_Directories (Host, Path);
+      Git_Run (Source, Args ("init", "--bare", "--quiet", "--template=",
+                              "--object-format=" & US.To_String (Chosen),
+                              Path), Result, Ok);
       if not Ok then
          Problem := US.To_Unbounded_String
            ("Git could not make the cache's repository " & Path & ": "
@@ -303,7 +387,7 @@ package body Landin.Commands.Fetching is
       end Look;
    begin
       Commit := US.Null_Unbounded_String;
-      Open_Repository (Source, Location, Repository, Problem);
+      Open_Repository (Source, Location, "", Tag, Repository, Problem);
       if Problem /= US.Null_Unbounded_String then
          return;
       end if;
@@ -349,7 +433,8 @@ package body Landin.Commands.Fetching is
       Result : Landin.Platform.Tool_Result;
       Ok : Boolean;
    begin
-      Open_Repository (Source, Location, Repository, Problem);
+      Open_Repository (Source, Location, Format_Of (Commit), "", Repository,
+                       Problem);
       if Problem /= US.Null_Unbounded_String
         or else Has_Commit (Source, US.To_String (Repository), Commit)
       then
@@ -817,7 +902,8 @@ package body Landin.Commands.Fetching is
       Code      : out Landin.Diagnostics.Catalogue.Code_Name)
    is
       Want : US.Unbounded_String;
-      Seen : Natural := Index (Source.Seen_Locations, Location);
+      Chosen : Natural := Index (Source.Round_Locations, Location);
+      Floor : constant Natural := Index (Source.Floor_Locations, Location);
       Read : constant Natural := Index (Source.Read_Locations, Location);
    begin
       Directory := US.Null_Unbounded_String;
@@ -826,44 +912,53 @@ package body Landin.Commands.Fetching is
       if Problem /= US.Null_Unbounded_String then
          return;
       end if;
-      if Seen = 0 then
-         Source.Seen_Locations.Append (Location);
-         Source.Seen_Versions.Append (US.To_String (Want));
-         Seen := Natural (Source.Seen_Locations.Length);
-      elsif not PV.Compatible (Source.Seen_Versions (Seen),
+      if Chosen = 0 then
+         Source.Round_Locations.Append (Location);
+         Source.Round_Versions.Append
+           (if Floor /= 0
+              and then PV.Compatible (Source.Floor_Versions (Floor),
+                                      US.To_String (Want))
+            then PV.Higher (Source.Floor_Versions (Floor),
+                            US.To_String (Want))
+            else US.To_String (Want));
+         Chosen := Natural (Source.Round_Locations.Length);
+      elsif not PV.Compatible (Source.Round_Versions (Chosen),
                                US.To_String (Want))
       then
+         --  A conflict among the packages read this round; a round that
+         --  then changes a version reads them again, and only the round
+         --  that changes none reports it.
          Code := DC.Package_Unresolved;
          Problem := US.To_Unbounded_String
            (Location & " is needed at " & Version & " here and at "
-            & Source.Seen_Versions (Seen) & " by another package; a program"
-            & " holds one version of each package [1470], and"
+            & Source.Round_Versions (Chosen) & " by another package; a"
+            & " program holds one version of each package [1470], and"
             & (if PV.Is_Commit (Version)
-                 or else PV.Is_Commit (Source.Seen_Versions (Seen))
+                 or else PV.Is_Commit (Source.Round_Versions (Chosen))
                then " a commit stands for no other version"
                else " two major versions are two packages of one name")
             & ": make the needs lines agree, or choose one with an instead"
             & " line in the project's landin.package");
          return;
       else
-         Source.Seen_Versions.Replace_Element
-           (Seen, PV.Higher (Source.Seen_Versions (Seen),
-                             US.To_String (Want)));
+         Source.Round_Versions.Replace_Element
+           (Chosen, PV.Higher (Source.Round_Versions (Chosen),
+                               US.To_String (Want)));
       end if;
       if Read /= 0 then
          Directory := US.To_Unbounded_String (Source.Read_Trees (Read));
          return;
       end if;
       declare
-         Chosen : constant String := Source.Seen_Versions (Seen);
+         Picked : constant String := Source.Round_Versions (Chosen);
          Tree, Commit, Sum : US.Unbounded_String;
       begin
-         Obtain (Source, Location, Chosen, Tree, Commit, Sum, Problem);
+         Obtain (Source, Location, Picked, Tree, Commit, Sum, Problem);
          if Problem /= US.Null_Unbounded_String then
             return;
          end if;
          Source.Read_Locations.Append (Location);
-         Source.Read_Versions.Append (Chosen);
+         Source.Read_Versions.Append (Picked);
          Source.Read_Commits.Append (US.To_String (Commit));
          Source.Read_Sums.Append (US.To_String (Sum));
          Source.Read_Trees.Append (US.To_String (Tree));
@@ -929,16 +1024,20 @@ package body Landin.Commands.Fetching is
    end Copy_Tree;
 
    --  The paths under vendor/ that are no locked package's, three names
-   --  deep: hosts, owners and names no entry of Entries has.
-   function Stale
+   --  deep: hosts, owners and names no entry of Entries has, and any
+   --  entry that is not a directory where one belongs, whatever its kind.
+   --  Problem says which directory could not be listed.
+   procedure Stale
      (Host : Landin.Platform.Filesystem'Class; Project : String;
-      Entries : L.Entry_Vectors.Vector) return Landin.Platform.Path_List;
-   function Stale
+      Entries : L.Entry_Vectors.Vector;
+      Result : out Landin.Platform.Path_List;
+      Problem : out US.Unbounded_String);
+   procedure Stale
      (Host : Landin.Platform.Filesystem'Class; Project : String;
-      Entries : L.Entry_Vectors.Vector) return Landin.Platform.Path_List
+      Entries : L.Entry_Vectors.Vector;
+      Result : out Landin.Platform.Path_List;
+      Problem : out US.Unbounded_String)
    is
-      Result : Landin.Platform.Path_List;
-
       --  Whether some locked location is Below or lies under it.
       function Held (Below : String) return Boolean;
       function Held (Below : String) return Boolean is
@@ -960,8 +1059,11 @@ package body Landin.Commands.Fetching is
          Path : constant String := M.Joined
            (Project, L.Vendor_Name & (if Below = "" then "" else "/" & Below));
       begin
-         Host.List_Directory (Path, Entries_Here, Status);
+         Host.List_Every_Entry (Path, Entries_Here, Status);
          if Status /= Landin.Platform.List_Ok then
+            if Problem = US.Null_Unbounded_String then
+               Problem := US.To_Unbounded_String (Path & " cannot be listed");
+            end if;
             return;
          end if;
          for Name of Entries_Here loop
@@ -971,8 +1073,12 @@ package body Landin.Commands.Fetching is
                Full : constant String :=
                  M.Joined (Project, L.Vendor_Name & "/" & Next);
             begin
-               if not Held (Next) or else Host.Is_Link (Full)
-                 or else (Depth < 3 and then not Host.Is_Directory (Full))
+               if Depth = 1 and then Name = L.Marker_Name
+                 and then Host.Is_Regular_File (Full)
+               then
+                  null;
+               elsif not Held (Next) or else Host.Is_Link (Full)
+                 or else not Host.Is_Directory (Full)
                then
                   Result.Append (Next);
                elsif Depth < 3 then
@@ -982,8 +1088,9 @@ package body Landin.Commands.Fetching is
          end loop;
       end Visit;
    begin
+      Result.Clear;
+      Problem := US.Null_Unbounded_String;
       Visit ("", 1);
-      return Result;
    end Stale;
 
    ------------------------------------------------------------------
@@ -1078,6 +1185,13 @@ package body Landin.Commands.Fetching is
          Kept : L.Entry_Vectors.Vector;
       begin
          Locked.Open (Directory, Built_For, Sources, Found, Valid);
+         if Vendor and then not Locked.Vendored then
+            Refuse ("the project in " & Directory & " has no vendor/ that"
+              & " refine fetch --vendor wrote, holding its "
+              & L.Marker_Name & ", to check; refine fetch --vendor writes"
+              & " it");
+            return;
+         end if;
          M.Load (Host, Directory, Locked, Sources, Found, Project, Status,
                  Problem);
          if Status = M.Missing then
@@ -1086,11 +1200,12 @@ package body Landin.Commands.Fetching is
          elsif Status = M.Refused or else not Valid then
             Failed := True;
             return;
-         elsif Vendor and then not Locked.Vendored then
-            Refuse ("the project in " & Directory & " has no vendor/ to"
-              & " check; refine fetch --vendor writes it");
-            return;
-         elsif not Present then
+         elsif Locked.Vendored and then Locked.Vendor_Fault /= "" then
+            Refuse_At (DC.Fetched_Unverified, Locked.Lock_Source,
+              Landin.Source.Empty_Span, US.To_String (Locked.Vendor_Fault)
+              & "; refine fetch --vendor writes it again");
+         end if;
+         if not Present then
             return;
          end if;
          for Each of Locked.Entries loop
@@ -1111,14 +1226,26 @@ package body Landin.Commands.Fetching is
               & " writes it again");
          end if;
          if Locked.Vendored then
-            for Extra of Stale (Host, Directory, Kept) loop
-               Refuse_At (DC.Fetched_Unverified, Locked.Lock_Source,
-                 Landin.Source.Empty_Span,
-                 M.Joined (Vendor_Path, Extra) & " is no package "
-                 & L.Lock_Name & " holds; vendor/ holds what refine fetch"
-                 & " --vendor wrote and nothing else, and refine fetch"
-                 & " --vendor takes it out");
-            end loop;
+            declare
+               Extras : Landin.Platform.Path_List;
+               Unlisted : US.Unbounded_String;
+            begin
+               Stale (Host, Directory, Kept, Extras, Unlisted);
+               if Unlisted /= US.Null_Unbounded_String then
+                  Refuse_At (DC.Fetched_Unverified, Locked.Lock_Source,
+                    Landin.Source.Empty_Span, US.To_String (Unlisted)
+                    & ", so what vendor/ holds cannot be checked; refine"
+                    & " fetch --vendor writes it again");
+               end if;
+               for Extra of Extras loop
+                  Refuse_At (DC.Fetched_Unverified, Locked.Lock_Source,
+                    Landin.Source.Empty_Span,
+                    M.Joined (Vendor_Path, Extra) & " is no package "
+                    & L.Lock_Name & " holds; vendor/ holds what refine fetch"
+                    & " --vendor wrote and nothing else, and refine fetch"
+                    & " --vendor takes it out");
+               end loop;
+            end;
          end if;
       end Check_Project;
 
@@ -1140,9 +1267,19 @@ package body Landin.Commands.Fetching is
            (L.Cache_Directory (Host, Built_For));
          Fetching.Update := Update;
          Fetching.Verbose := Verbose;
-         Fetching.Vendored := Host.Exists (Vendor_Path)
-           or else Host.Is_Link (Vendor_Path);
+         --  D6397: a vendor/ without its marker is the project's own.
+         Fetching.Vendored := L.Is_Vendored (Host, Directory);
          Vendoring := Vendor or else Fetching.Vendored;
+         if Vendor and then not Fetching.Vendored
+           and then (Host.Exists (Vendor_Path)
+                     or else Host.Is_Link (Vendor_Path))
+         then
+            Refuse (Vendor_Path & " is there and holds no " & L.Marker_Name
+              & ", so refine fetch --vendor did not write it, and it writes"
+              & " only a vendor/ of its own: move that directory away, or"
+              & " fetch without --vendor");
+            return;
+         end if;
          --  A lock out of its form is written again, not refused: its
          --  choices are kept only when it reads whole.
          if Present then
@@ -1160,6 +1297,8 @@ package body Landin.Commands.Fetching is
             Fetching.Read_Commits.Clear;
             Fetching.Read_Sums.Clear;
             Fetching.Read_Trees.Clear;
+            Fetching.Round_Locations.Clear;
+            Fetching.Round_Versions.Clear;
             M.Load (Host, Directory, Fetching, Sources, Found, Project,
                     Status, Problem);
             if Status = M.Missing then
@@ -1169,15 +1308,21 @@ package body Landin.Commands.Fetching is
             declare
                Changed : Boolean := False;
             begin
+               --  A version raised after its package was read this round
+               --  is read again in the next, from the floor this round
+               --  leaves; a round that raises none read every package at
+               --  the version it chose, and the next would read the same.
                for Index in 1 .. Natural (Fetching.Read_Locations.Length) loop
-                  if Fetching.Seen_Versions
-                       (Index_Of_Seen (Fetching.Seen_Locations,
+                  if Fetching.Round_Versions
+                       (Index_Of_Seen (Fetching.Round_Locations,
                                        Fetching.Read_Locations (Index)))
                      /= Fetching.Read_Versions (Index)
                   then
                      Changed := True;
                   end if;
                end loop;
+               Fetching.Floor_Locations := Fetching.Round_Locations;
+               Fetching.Floor_Versions := Fetching.Round_Versions;
                exit when not Changed;
                if Round = Most_Rounds then
                   Refuse ("the versions the project's packages need did not"
@@ -1203,86 +1348,175 @@ package body Landin.Commands.Fetching is
                   Span => Landin.Source.Empty_Span));
          end loop;
 
-         --  D6397: vendor/ holds the locked trees and nothing else.
-         if Vendoring then
-            if Host.Is_Link (Vendor_Path) then
-               Refuse (Vendor_Path & " is a link; vendor/ is a directory of"
-                 & " the project's own, which refine fetch --vendor writes");
-               return;
-            end if;
-            declare
-               Made : Landin.Platform.Write_Status;
-               Removed : Landin.Platform.Remove_Status;
+         --  D6391, D6397: what changes is staged in the project's .landin/
+         --  first, then given its name by renaming, so nothing is written
+         --  through a link or another name of a file, and a failure before
+         --  the renames leaves landin.lock and vendor/ as they were.
+         declare
+            Text : constant String := L.Render (Entries);
+            Private_Place : constant String := M.Joined (Directory, ".landin");
+            Staged_Vendor : constant String :=
+              M.Joined (Private_Place, "vendor.new");
+            Old_Vendor : constant String :=
+              M.Joined (Private_Place, "vendor.old");
+            Staged_Lock : constant String :=
+              M.Joined (Private_Place, L.Lock_Name & ".new");
+            Write_Lock : constant Boolean :=
+              (Present or else not Entries.Is_Empty)
+              and then Text /= US.To_String (Old_Text);
+            Restage : Boolean := False;
+            Made : Landin.Platform.Write_Status;
+            Removed : Landin.Platform.Remove_Status;
+            Moved : Landin.Platform.Move_Status;
+            Why : US.Unbounded_String;
+
+            --  Path removed, and gone; otherwise refused.
+            function Cleared (Path : String) return Boolean;
+            function Cleared (Path : String) return Boolean is
             begin
-               Host.Make_Directory (Vendor_Path, Made);
-               if Made /= Landin.Platform.Write_Ok then
-                  Refuse ("cannot make " & Vendor_Path);
+               if Host.Is_Directory (Path) and then not Host.Is_Link (Path)
+               then
+                  Host.Remove_Tree (Path, Removed);
+               else
+                  Host.Remove_File (Path, Removed);
+               end if;
+               if Host.Exists (Path) or else Host.Is_Link (Path) then
+                  Refuse ("cannot remove " & Path & ", which an earlier"
+                    & " fetch left; remove it and fetch again");
+                  return False;
+               end if;
+               return True;
+            end Cleared;
+         begin
+            if Vendoring then
+               if Host.Is_Link (Vendor_Path) then
+                  Refuse (Vendor_Path & " is a link; vendor/ is a directory"
+                    & " of the project's own, which refine fetch --vendor"
+                    & " writes");
                   return;
                end if;
-               for Extra of Stale (Host, Directory, Entries) loop
-                  Host.Remove_Tree (M.Joined (Vendor_Path, Extra), Removed);
-                  if Removed = Landin.Platform.Not_Removable then
-                     Host.Remove_File (M.Joined (Vendor_Path, Extra), Removed);
+               --  Up to date when it was written for this lock, holds
+               --  nothing else, and served every tree, verified.
+               declare
+                  Extras : Landin.Platform.Path_List;
+                  Unlisted : US.Unbounded_String;
+               begin
+                  Restage := not Fetching.Vendored
+                    or else L.Vendor_Problem (Host, Directory, Text) /= "";
+                  if not Restage then
+                     Stale (Host, Directory, Entries, Extras, Unlisted);
+                     Restage := Unlisted /= US.Null_Unbounded_String
+                       or else not Extras.Is_Empty;
                   end if;
-                  if Removed = Landin.Platform.Not_Removable then
-                     Refuse ("cannot remove " & M.Joined (Vendor_Path, Extra)
-                       & ", which no locked package is");
-                     return;
-                  end if;
-               end loop;
+                  for Index in 1 .. Natural (Entries.Length) loop
+                     if Fetching.Read_Trees (Index)
+                       /= L.Vendor_Directory
+                         (Directory, US.To_String (Entries (Index).Location))
+                     then
+                        Restage := True;
+                     end if;
+                  end loop;
+               end;
+            end if;
+            if (Restage or else Write_Lock)
+              and then Free_Of_Links (Host, Directory, ".landin") /= ""
+            then
+               Refuse (Free_Of_Links (Host, Directory, ".landin")
+                 & " is a link; refine fetch stages what it writes in the"
+                 & " project's own .landin/");
+               return;
+            elsif Restage or else Write_Lock then
+               Host.Make_Directory (Private_Place, Made);
+               if Made /= Landin.Platform.Write_Ok then
+                  Refuse ("cannot make " & Private_Place);
+                  return;
+               end if;
+            end if;
+            if Restage then
+               if not Cleared (Staged_Vendor) then
+                  return;
+               end if;
+               Host.Make_Directory (Staged_Vendor, Made);
+               if Made /= Landin.Platform.Write_Ok then
+                  Refuse ("cannot make " & Staged_Vendor);
+                  return;
+               end if;
                for Index in 1 .. Natural (Entries.Length) loop
                   declare
                      Location : constant String :=
                        US.To_String (Entries (Index).Location);
                      Target : constant String :=
-                       L.Vendor_Directory (Directory, Location);
-                     Linked : constant String := Free_Of_Links
-                       (Host, Directory, L.Vendor_Name & "/" & Location);
-                     Why : US.Unbounded_String;
+                       M.Joined (Staged_Vendor, Location);
                   begin
-                     if Linked /= "" then
-                        Refuse (Linked & " is a link; vendor/ holds the trees"
-                          & " themselves");
+                     Make_Directories (Host, Target);
+                     Copy_Tree (Host, Fetching.Read_Trees (Index), Target,
+                                Why);
+                     if Why /= US.Null_Unbounded_String
+                       or else not Verifies
+                         (Host, Target, US.To_String (Entries (Index).Sum))
+                     then
+                        Refuse ("cannot write " & Target & " whole"
+                          & (if Why = US.Null_Unbounded_String then ""
+                             else ": " & US.To_String (Why))
+                          & "; " & L.Lock_Name & " and vendor/ are as they"
+                          & " were");
                         return;
-                     end if;
-                     if Fetching.Read_Trees (Index) /= Target then
-                        if Host.Exists (Target) then
-                           Host.Remove_Tree (Target, Removed);
-                        end if;
-                        Make_Directories (Host, Target);
-                        Copy_Tree (Host, Fetching.Read_Trees (Index), Target,
-                                   Why);
-                        if Why /= US.Null_Unbounded_String
-                          or else not Verifies
-                            (Host, Target, US.To_String (Entries (Index).Sum))
-                        then
-                           Refuse ("cannot write " & Target & " whole"
-                             & (if Why = US.Null_Unbounded_String then ""
-                                else ": " & US.To_String (Why)));
-                           return;
-                        end if;
                      end if;
                   end;
                end loop;
-            end;
-         end if;
-
-         declare
-            Text : constant String := L.Render (Entries);
-            Written : Landin.Platform.Write_Status;
-            Reason : US.Unbounded_String;
-         begin
-            if (Present or else not Entries.Is_Empty)
-              and then Text /= US.To_String (Old_Text)
-            then
-               Host.Write_File (Lock_Path, Text, Written, Reason);
-               if Written /= Landin.Platform.Write_Ok then
-                  Refuse ("cannot write " & Lock_Path & ": "
-                    & US.To_String (Reason));
+               Host.Write_File
+                 (M.Joined (Staged_Vendor, L.Marker_Name), Text, Made, Why);
+               if Made /= Landin.Platform.Write_Ok then
+                  Refuse ("cannot write " & M.Joined
+                    (Staged_Vendor, L.Marker_Name) & ": "
+                    & US.To_String (Why));
                   return;
                end if;
             end if;
+            if Write_Lock then
+               if not Cleared (Staged_Lock) then
+                  return;
+               end if;
+               Host.Write_File (Staged_Lock, Text, Made, Why);
+               if Made = Landin.Platform.Write_Ok then
+                  Host.Rename (Staged_Lock, Lock_Path, Moved, Why);
+               end if;
+               if Made /= Landin.Platform.Write_Ok
+                 or else Moved /= Landin.Platform.Moved
+               then
+                  Refuse ("cannot write " & Lock_Path & ": "
+                    & US.To_String (Why) & "; it and vendor/ are as they"
+                    & " were");
+                  return;
+               end if;
+            end if;
+            if Restage then
+               if Host.Exists (Vendor_Path) then
+                  if not Cleared (Old_Vendor) then
+                     return;
+                  end if;
+                  Host.Rename (Vendor_Path, Old_Vendor, Moved, Why);
+                  if Moved /= Landin.Platform.Moved then
+                     Refuse ("cannot move " & Vendor_Path & " aside to "
+                       & Old_Vendor & ": " & US.To_String (Why)
+                       & "; vendor/ is as it was, and refine fetch --vendor"
+                       & " writes it again");
+                     return;
+                  end if;
+               end if;
+               Host.Rename (Staged_Vendor, Vendor_Path, Moved, Why);
+               if Moved /= Landin.Platform.Moved then
+                  Host.Rename (Old_Vendor, Vendor_Path, Moved, Why);
+                  Refuse ("cannot rename " & Staged_Vendor & " to "
+                    & Vendor_Path & ": " & US.To_String (Why));
+                  return;
+               end if;
+               if Host.Exists (Old_Vendor) then
+                  Host.Remove_Tree (Old_Vendor, Removed);
+               end if;
+            end if;
          end;
+
          declare
             Order : Landin.Platform.Path_List;
             package Sorting is
