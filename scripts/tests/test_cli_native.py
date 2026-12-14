@@ -357,6 +357,46 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(run.stderr,
                          'standard output: input or output failed\n')
 
+    def test_test_runs_a_modules_tests(self):
+        # D6362-D6367: refine test compiles a module with its *_test.ldn
+        # files and runs it here, a failed check reported at its line.
+        module = self.root / 'geometry'
+        module.mkdir()
+        (module / 'geometry.ldn').write_text(
+            'area: (width: u64, height: u64) -> (result: u64) =\n'
+            '    result = width * height\n'
+            'end area\n')
+        (module / 'geometry_test.ldn').write_text(
+            'import core/test\n'
+            '\n'
+            'test_area: (inout each: test.case) -> none =\n'
+            '    test.equal_u64(each, area(2, 3), 6)\n'
+            'end test_area\n'
+            '\n'
+            'test_perimeter: (inout each: test.case) -> none =\n'
+            '    test.equal_u64(each, area(2, 3), 10)\n'
+            '    test.check(each, area(0, 4) == 1, "nothing has no area")\n'
+            'end test_perimeter\n')
+        failed = self.run_cli('test', 'geometry', status=1)
+        self.assertEqual(failed.stdout,
+                         'geometry: test_area: ok\n'
+                         'geometry: test_perimeter: FAILED\n'
+                         '    geometry/geometry_test.ldn:8:5: expected 10, got 6\n'
+                         '    geometry/geometry_test.ldn:9:5: nothing has no area\n'
+                         'geometry: 1 passed, 1 failed\n', failed.stderr)
+        passed = self.run_cli('test', '--filter=area', 'geometry')
+        self.assertEqual(passed.stdout,
+                         'geometry: test_area: ok\ngeometry: 1 passed\n')
+        # A test file is no part of the module anywhere else.
+        (module / 'main.ldn').write_text(SOURCE)
+        self.run_cli('check', 'geometry/main.ldn', 'geometry/geometry.ldn')
+        self.run_cli('check', '--root', '.', 'geometry')
+        # The library's own module, by its import path.
+        library = self.run_cli('test', 'core/fault')
+        self.assertRegex(library.stdout,
+                         r'^(core/fault: test_[a-z_]+: ok\n){4}'
+                         r'core/fault: 4 passed\n$')
+
     def test_fmt_check_stdout_and_rewrite(self):
         # D358 and D359 as a user meets them, unprivileged: every
         # line out of the layout is reported with the line it should be,

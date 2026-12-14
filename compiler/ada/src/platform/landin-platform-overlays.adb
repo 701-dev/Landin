@@ -36,6 +36,11 @@ package body Landin.Platform.Overlays is
       Host.Held.Exclude (Path);
    end Release;
 
+   procedure Pass_Writes (Host : in out Overlay) is
+   begin
+      Host.Writes_Through := True;
+   end Pass_Writes;
+
    function Holds (Host : Overlay; Path : String) return Boolean
      is (Host.Held.Contains (Path));
 
@@ -132,28 +137,52 @@ package body Landin.Platform.Overlays is
    overriding function Executable_Directory (Host : Overlay) return String
      is (Host.Under.Executable_Directory);
 
+   --  Whether Path is held and the host beneath does not have it: bytes
+   --  in memory, which overlap no path but their own (D6365).
+   function Only_Held (Host : Overlay; Path : String) return Boolean
+     is (Host.Held.Contains (Path) and then not Host.Under.Exists (Path));
+
    overriding function Paths_Overlap
      (Host : Overlay; Left, Right : String) return Boolean
-     is (Left = Right or else Host.Under.Paths_Overlap (Left, Right));
+     is (Left = Right
+         or else (not Only_Held (Host, Left)
+                  and then not Only_Held (Host, Right)
+                  and then Host.Under.Paths_Overlap (Left, Right)));
 
    overriding function Paths_Overlap_Any
      (Host : Overlay; Left : String; Rights : Path_List) return Boolean
    is
+      On_Host : Path_List;
    begin
       for Right of Rights loop
          if Left = Right then
             return True;
+         elsif not Only_Held (Host, Right) then
+            On_Host.Append (Right);
          end if;
       end loop;
-      return Host.Under.Paths_Overlap_Any (Left, Rights);
+      return not Only_Held (Host, Left)
+        and then Host.Under.Paths_Overlap_Any (Left, On_Host);
    end Paths_Overlap_Any;
 
    --  A held path or a spelling of one is an overlap the overlay answers
-   --  itself, with no lookup to run short.
+   --  itself, with no lookup to run short.  A held file the host beneath
+   --  does not have is bytes in memory, which no output can be: it is
+   --  left out of what the host is asked about (D6365).
    overriding function Separation_Shortage
      (Host : Overlay; Left : String; Rights : Path_List) return String
-     is (if (for some Right of Rights => Left = Right) then ""
-         else Host.Under.Separation_Shortage (Left, Rights));
+   is
+      On_Host : Path_List;
+   begin
+      for Right of Rights loop
+         if Left = Right then
+            return "";
+         elsif not Only_Held (Host, Right) then
+            On_Host.Append (Right);
+         end if;
+      end loop;
+      return Host.Under.Separation_Shortage (Left, On_Host);
+   end Separation_Shortage;
 
    overriding function Same_File
      (Host : Overlay; Left, Right : String) return Boolean
@@ -221,8 +250,11 @@ package body Landin.Platform.Overlays is
       Content : String;
       Status  : out Write_Status)
    is
-      pragma Unreferenced (Host, Path, Content);
    begin
+      if Host.Writes_Through then
+         Host.Under.Write_File (Path, Content, Status);
+         return;
+      end if;
       Status := Not_Writable;
    end Write_File;
 
@@ -233,8 +265,11 @@ package body Landin.Platform.Overlays is
       Status  : out Write_Status;
       Reason  : out Ada.Strings.Unbounded.Unbounded_String)
    is
-      pragma Unreferenced (Host, Path, Content);
    begin
+      if Host.Writes_Through then
+         Host.Under.Write_File (Path, Content, Status, Reason);
+         return;
+      end if;
       Status := Not_Writable;
       Reason := Unbounded.To_Unbounded_String ("the overlay is read-only");
    end Write_File;
@@ -246,8 +281,11 @@ package body Landin.Platform.Overlays is
       Status  : out Write_Status;
       Reason  : out Ada.Strings.Unbounded.Unbounded_String)
    is
-      pragma Unreferenced (Host, Path, Content);
    begin
+      if Host.Writes_Through then
+         Host.Under.Replace_File (Path, Content, Status, Reason);
+         return;
+      end if;
       Status := Not_Writable;
       Reason := Unbounded.To_Unbounded_String
         ("an editor's buffer is not written to the file it shows");
@@ -261,9 +299,13 @@ package body Landin.Platform.Overlays is
       Require_Absent : Boolean := False;
       Directory : Boolean := False)
    is
-      pragma Unreferenced
-        (Host, Path, Delete_Only, Root, Require_Absent, Directory);
    begin
+      if Host.Writes_Through then
+         Host.Under.Open_Publication
+           (Path, Delete_Only, Root, Handle, Stage, Status, Reason,
+            Require_Absent, Directory);
+         return;
+      end if;
       Handle := No_Publication;
       Stage := Unbounded.Null_Unbounded_String;
       Status := Not_Writable;
@@ -277,9 +319,19 @@ package body Landin.Platform.Overlays is
       Protected_Identities : Identity_List; Status : out Write_Status;
       Reason : out Unbounded.Unbounded_String)
    is
-      pragma Unreferenced
-        (Host, Handle, Action, Protected_Paths, Protected_Identities);
+      --  A held file only memory has is no name a publication can alias.
+      On_Host : Path_List;
    begin
+      if Host.Writes_Through then
+         for Path of Protected_Paths loop
+            if not Only_Held (Host, Path) then
+               On_Host.Append (Path);
+            end if;
+         end loop;
+         Host.Under.Advance_Publication
+           (Handle, Action, On_Host, Protected_Identities, Status, Reason);
+         return;
+      end if;
       Status := Not_Writable;
       Reason := Unbounded.To_Unbounded_String
         ("an editor overlay is read-only");
@@ -346,8 +398,11 @@ package body Landin.Platform.Overlays is
       Path   : String;
       Status : out Remove_Status)
    is
-      pragma Unreferenced (Host, Path);
    begin
+      if Host.Writes_Through then
+         Host.Under.Remove_File (Path, Status);
+         return;
+      end if;
       Status := Not_Removable;
    end Remove_File;
 
@@ -356,8 +411,11 @@ package body Landin.Platform.Overlays is
       Path   : String;
       Status : out Write_Status)
    is
-      pragma Unreferenced (Host, Path);
    begin
+      if Host.Writes_Through then
+         Host.Under.Make_Directory (Path, Status);
+         return;
+      end if;
       Status := Not_Writable;
    end Make_Directory;
 
@@ -367,8 +425,11 @@ package body Landin.Platform.Overlays is
       Path   : out Ada.Strings.Unbounded.Unbounded_String;
       Status : out Write_Status)
    is
-      pragma Unreferenced (Host, Prefix);
    begin
+      if Host.Writes_Through then
+         Host.Under.Make_Private_Directory (Prefix, Path, Status);
+         return;
+      end if;
       Path := Ada.Strings.Unbounded.Null_Unbounded_String;
       Status := Not_Writable;
    end Make_Private_Directory;
@@ -378,8 +439,11 @@ package body Landin.Platform.Overlays is
       Path   : String;
       Status : out Remove_Status)
    is
-      pragma Unreferenced (Host, Path);
    begin
+      if Host.Writes_Through then
+         Host.Under.Remove_Tree (Path, Status);
+         return;
+      end if;
       Status := Not_Removable;
    end Remove_Tree;
 
@@ -388,24 +452,33 @@ package body Landin.Platform.Overlays is
       From, To : String;
       Status : out Move_Status)
    is
-      pragma Unreferenced (Host, From, To);
    begin
+      if Host.Writes_Through then
+         Host.Under.Move_File (From, To, Status);
+         return;
+      end if;
       Status := Not_Movable;
    end Move_File;
 
    overriding procedure Lock_Output
      (Host : Overlay; Path : String; Handle : out Integer)
    is
-      pragma Unreferenced (Host, Path);
    begin
+      if Host.Writes_Through then
+         Host.Under.Lock_Output (Path, Handle);
+         return;
+      end if;
       Handle := -1;
    end Lock_Output;
 
    overriding procedure Unlock_Output
      (Host : Overlay; Handle : Integer)
    is
-      pragma Unreferenced (Host, Handle);
    begin
+      if Host.Writes_Through then
+         Host.Under.Unlock_Output (Handle);
+         return;
+      end if;
       null;
    end Unlock_Output;
 

@@ -23,8 +23,9 @@
 --  spellings of one existing directory (D1069).  A host that cannot prove
 --  an identity leaves the comparison to the bytes of the name.
 --
---  Nothing is written or removed through an overlay: every write and every
---  removal is refused, and the host beneath is never changed by one.
+--  Nothing is written or removed through an overlay unless its holder
+--  passes writes through: until then every write and every removal is
+--  refused, and the host beneath is never changed by one.
 
 private with Ada.Containers.Indefinite_Ordered_Maps;
 private with Ada.Containers.Indefinite_Ordered_Sets;
@@ -41,6 +42,12 @@ package Landin.Platform.Overlays is
    procedure Release (Host : in out Overlay; Path : String);
 
    function Holds (Host : Overlay; Path : String) return Boolean;
+
+   --  D6365: from now on, every write, removal and publication reaches the
+   --  host beneath, as it would without the overlay; reads still find the
+   --  held files.  `refine test` holds the sources it writes for a run and
+   --  writes the program it compiles into a directory of its own.
+   procedure Pass_Writes (Host : in out Overlay);
 
    --  The held path Path is read as: Path itself when it is held, a held
    --  path the host proves is the same file, or "" when it is read from
@@ -198,6 +205,7 @@ private
    type Overlay (Under : not null access constant Filesystem'Class) is
      limited new Filesystem with record
       Held : Content_Maps.Map;
+      Writes_Through : Boolean := False;
    end record;
 
 end Landin.Platform.Overlays;

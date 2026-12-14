@@ -457,18 +457,31 @@ projects, wire local dependencies and run unit tests without ad-hoc scripts.
 
 ### R26.10 — Built-in test runner (`refine test`)
 
-Status: planned
+Status: complete
 Depends on: R25.30
 
-Takes on SR-1410. Define the module test convention (how test files/routines
+Takes on `SR-1410`. Define the module test convention (how test files/routines
 are marked and discovered, how test failures report file/line/message) and
 implement `refine test` with filtering (`--filter`), target selection, and
 clean integration with `core/io/fake` and `core/fault`.
 
 Exit evidence: `spec.md` / `docs/commands.md` documenting `refine test` and
 the test convention; `refine test` running passing, failing and filtered
-test suites natively on Linux, macOS and Windows; SR-1410 deleted; at least
+test suites natively on Linux, macOS and Windows; `SR-1410` deleted; at least
 one standard-library module exercised through `refine test`.
+
+Done: `refine test MODULE ...` compiles a module with its `*_test.ldn`
+files, which no other command reads (D6362), and runs its `test_` routines,
+each taking one `inout core/test.case` (D6363, L0701 for another shape).
+`core/test` checks at the caller's line and goes on (D6364). The harness is
+held in an overlay that passes writes through (D6365); `--filter`, `--list`,
+`-v` and statuses 0/1/2 follow D6366, and firmware targets build and run only
+under `--runner` (D6367). `refine test core/fault` runs four tests.
+`SR-1410` deleted: its second clause is D6368, the build report's sources as
+a build tool's cache key, written in `docs/commands.md`. New rows `SR-3902`
+(the Companion tool family's record now), `SR-3903`, `SR-3904` and
+`SR-3905`. Native Darwin arm64 passes; Windows images built on Linux pass,
+fail and filter natively on a Windows 11 VM through `--runner`.
 
 ### R26.20 — Project manifest and `refine build`
 

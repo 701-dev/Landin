@@ -2504,7 +2504,18 @@ package body Landin.Diagnostics.Explanations is
                & "` for arrays: it uses the instruction where there is one"
                & " and computes the same correctly rounded result where th"
                & "ere is not. Otherwise, compile for a target and level wh"
-               & "ose float unit has the instruction.");
+               & "ose float unit has the instruction.",
+            when Catalogue.Test_Shape =>
+               "`refine test` runs every routine of a module's `*_test.l"
+               & "dn` files whose name begins `test_`, and calls each with"
+               & " the one case it reports through (D6363). This routine h"
+               & "as that name and another shape: it takes no parameter or"
+               & " more than one, its one parameter is not `inout`, it ret"
+               & "urns a value or never returns, or it is generic. Declare"
+               & " it as a test is declared, `test_NAME: (inout each: test"
+               & ".case) -> none`, adding `! ERRORS` when it may fail, whe"
+               & "re `test` is `import core/test`. A helper the tests call"
+               & " is named without the `test_` prefix.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3716,7 +3727,9 @@ package body Landin.Diagnostics.Explanations is
                & "    result = compiler.fused_multiply_add(x, y, z)"
                & LF
                & "end fused"
-               & LF);
+               & LF,
+            when Catalogue.Test_Shape =>
+               "");
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -4594,6 +4607,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Declaration_Text_Operand =>
                "",
             when Catalogue.Fused_Multiply_Add_Unavailable =>
+               "",
+            when Catalogue.Test_Shape =>
                "");
 
 end Landin.Diagnostics.Explanations;

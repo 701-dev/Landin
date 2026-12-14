@@ -58,7 +58,11 @@ package Landin.Driver is
       Protected_Inputs : Landin.Platform.Path_List :=
         Landin.Platform.No_Arguments;
       Protected_Identities : Landin.Platform.Identity_List :=
-        Landin.Platform.Identity_Vectors.Empty_Vector) return Outcome;
+        Landin.Platform.Identity_Vectors.Empty_Vector;
+      Tests_Of : String := "") return Outcome;
+
+   --  Tests_Of is the import path of the module `refine test` tests,
+   --  whose `*_test.ldn` files join it (D6362); "" for every other request.
 
    --  Identity without a version.  This roadmap assigns no release
    --  designation, so neither does the executable.

@@ -327,7 +327,7 @@ hide an outer name [0140]. These are the scopes, outermost first:
 | --- | --- |
 | program | every module reachable from the entry directory after [1420]'s ordered-root selection. This is the outer identity and the one whole-program conformance register; it is not a source namespace. |
 | configuration | the global options [1530] and the implicit tool namespaces `compiler`, `assembler` and `linker` [1560], used by the closed configuration fold before ordinary resolution. It has no runtime declarations or storage. |
-| module | every direct `.ldn` file in one directory [1410]. Its named declarations are shared by those files regardless of order, module-internal by default and public only when written so. Active `linker.library` directives retain source order [1590]. |
+| module | every direct `.ldn` file in one directory [1410], a `*_test.ldn` file only under `refine test` (Tests, below). Its named declarations are shared by those files regardless of order, module-internal by default and public only when written so. Active `linker.library` directives retain source order [1590]. |
 | file imports | the final segment of a plain import or the written alias in this file's prelude [1420]-[1450]. A namespace binding is not a declaration or value. This scope encloses the module scope for lookups performed from that file. |
 | type declaration | the complete ordered formal list of a parameterized type [1350]. The scope encloses the declaring file's imports and is visible in every fixed formal's declared type, direct concept constraint and in the alias or struct body, regardless of formal order. It closes with that declaration: its names do not enter the module or another type declaration. A type declaration without formals opens no scope. |
 | concept declaration | the complete ordered type-formal list of a concept [1230]. It encloses the declaring file's imports and is visible in every direct constraint, parent name and entry signature. Entry parameter and result labels describe signature positions and declare nothing in this scope. |
@@ -1841,7 +1841,7 @@ other concept of that name [1320] [1810].
 
 ## 9. MODULES AND COMPILE-TIME CONFIGURATION
 
-**Modules.** Every `.ldn` file directly inside one directory is one module, and
+**Modules.** Every `.ldn` file directly inside one directory, a test file aside, is one module, and
 those files share their declarations without importing anything; a subdirectory is
 another module [1410]. `import a/b` finds the directory `b` in `a` under the
 import roots, searched in the order given, the first that has the directory
@@ -1869,6 +1869,10 @@ its fixed condition is false [1510]. An `option` declares a `bool` or integer
 build switch with a default; option names are global to the program, each declared
 once, unconditionally, at module level, and read only in fixed conditions, option
 defaults and assertions [1530].
+
+**Tests.** A file named `*_test.ldn` joins its module only under `refine test`. A
+test is a module-level `test_` routine of one, with no generic parameters, one `inout`
+parameter and no results; a declared error it returns fails it; another shape is refused.
 
 ### [1940] A module value is known when the compiler reads it
 

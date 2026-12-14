@@ -4,6 +4,7 @@ with Ada.Strings.Unbounded;
 with Landin.Commands.Catalogue;
 with Landin.Commands.External;
 with Landin.Commands.Fixing;
+with Landin.Commands.Testing;
 with Landin.Commands.Tracing;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
@@ -87,6 +88,10 @@ package body Landin.Commands is
       Operands : Landin.Platform.Path_List;
       --  D526: what follows `run`'s `--`, the program's, exactly.
       Program_Arguments : Landin.Platform.Path_List;
+      --  D6366: test's --filter texts, --runner command and --list.
+      Filters : Landin.Platform.Path_List;
+      Runner : US.Unbounded_String;
+      List_Tests : Boolean := False;
       Problem : US.Unbounded_String;
    end record;
 
@@ -353,6 +358,10 @@ package body Landin.Commands is
                         when C.Depfile => Result.Depfile := Value;
                         when C.Fix_Code =>
                            Result.Fix_Codes.Append (US.To_String (Value));
+                        when C.Filter =>
+                           Result.Filters.Append (US.To_String (Value));
+                        when C.Runner => Result.Runner := Value;
+                        when C.List_Tests => Result.List_Tests := True;
                         when C.Warnings =>
                            if C.Valid_Value (Flag, US.To_String (Value)) then
                               WP.Set_Base (Result.Policy,
@@ -473,6 +482,11 @@ package body Landin.Commands is
             if Result.Operands.Is_Empty and then not Result.Wants_Help then
                Refuse ("run needs a source to compile and run: refine run"
                  & " program.ldn");
+            end if;
+         when C.Test =>
+            if Result.Operands.Is_Empty and then not Result.Wants_Help then
+               Refuse ("test needs a module to test: refine test DIR, or a"
+                 & " library module such as refine test core/fault");
             end if;
          when others => null;
       end case;
@@ -1418,6 +1432,13 @@ package body Landin.Commands is
                end if;
                Normalize_Transcript;
                Result.Trace := Transcript & Result.Trace;
+            when C.Test =>
+               Result := Testing.Execute
+                 (Asked.Operands, Forwarded, Asked.Filters,
+                  US.To_String (Asked.Runner), Asked.List_Tests,
+                  Asked.Verbosity > 0, Host, Tools, Meter, Built_For,
+                  Asked.Policy, Asked.Consumed_Response_Files,
+                  Asked.Consumed_Response_Identities);
             when C.Help => null;
          end case;
       end if;

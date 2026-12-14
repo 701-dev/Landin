@@ -2801,7 +2801,9 @@ slice operations instead.
 Every `.ldn` file directly inside one directory belongs to one module. Those
 files see each other's declarations without importing anything. Everything
 is private to its module unless it is marked `public`. There is no separate
-interface file.
+interface file. A file whose name ends in `_test.ldn` is the exception: it
+holds the module's tests, and joins the module only when `refine test`
+compiles it.
 
 ```text
 geometry/area.ldn

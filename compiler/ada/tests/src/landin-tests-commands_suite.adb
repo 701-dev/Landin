@@ -1506,18 +1506,18 @@ package body Landin.Tests.Commands_Suite is
    begin
       Host.Raise_On_Read;
       Refused (["--root=lib", "compile", "a.ldn"],
-               "--root=lib is an option of check, compile, run and fix, and"
-               & " follows its command: refine compile --root=lib ...");
+               "--root=lib is an option of check, compile, run, test and fix,"
+               & " and follows its command: refine compile --root=lib ...");
       Refused (["--library", "/opt/lib", "compile", "a.ldn"],
                "--library=/opt/lib is an option of check, compile, run,"
-               & " fix, explain and version, and follows its command: refine"
-               & " compile --library=/opt/lib ...");
+               & " test, fix, explain and version, and follows its command:"
+               & " refine compile --library=/opt/lib ...");
       Refused (["--emit=asm", "check", "a.ldn"],
                "--emit=asm is an option of compile, not of check, and"
                & " follows its command: refine compile --emit=asm ...");
       Refused (["--target=linux-x86-64", "--version"],
                "--target=linux-x86-64 is an option of check, compile,"
-               & " run and fix, not of version");
+               & " run, test and fix, not of version");
       --  D1463: with no command, the request is named again after the
       --  command of the option `check` does not take.
       Refused (["-o", "x.s", "main.ldn"],
@@ -1527,8 +1527,8 @@ package body Landin.Tests.Commands_Suite is
                "name the command first: refine compile --library=/opt/lib"
                & " --depfile=d main.ldn");
       Refused (["--root=lib"],
-               "--root=lib is an option of check, compile, run and fix, and"
-               & " follows its command: refine check --root=lib ...");
+               "--root=lib is an option of check, compile, run, test and fix,"
+               & " and follows its command: refine check --root=lib ...");
       Landin.Testing.Check_Equal
         (Item, Host.Write_Count, 0, "misuse writes nothing");
    end Options_Before_Their_Command;
@@ -1715,6 +1715,470 @@ package body Landin.Tests.Commands_Suite is
          "/virtual/tmp/refine-run-2/-tool",
          "a source spelt with a leading hyphen is ./-name.ldn");
    end Run_Compiles_And_Runs;
+
+   --  D6362-D6366: `refine test` on a fake host.  The library holds
+   --  stand-ins for the three modules the run's entry imports, with the
+   --  calls it makes, so the case is about the command and not core/test;
+   --  the program's output is scripted as core/test writes it.
+   procedure Add_Test_Library
+     (Host : in out Landin.Testing.Fakes.Fake_Filesystem);
+   procedure Add_Test_Library
+     (Host : in out Landin.Testing.Fakes.Fake_Filesystem)
+   is
+      LF : constant Character := ASCII.LF;
+      Library : constant String := "/opt/landin/lib/landin";
+   begin
+      Host.Set_Executable_Directory ("/opt/landin/bin");
+      Host.Add_Directory (Library);
+      Host.Add_Directory (Library & "/core");
+      Host.Add_Directory (Library & "/core/io");
+      Host.Add_Directory (Library & "/core/test");
+      Host.Add_Directory (Library & "/hosted");
+      Host.Add_Directory (Library & "/hosted/blocking");
+      Host.Add_File
+        (Library & "/core/test/test.ldn",
+         "public line_writer: type = (line: []u8) -> none" & LF
+         & "public case: type = struct" & LF
+         & "    output: line_writer" & LF
+         & "    failures: usize" & LF
+         & "end case" & LF
+         & "public start: (output: line_writer, stop_at_failure: bool)" & LF
+         & "             -> (result: case) =" & LF
+         & "    _ = stop_at_failure" & LF
+         & "    result = (output: output, failures: 0)" & LF
+         & "end start" & LF
+         & "public begin_test: (inout each: case, index: usize) -> none =" & LF
+         & "    _ = index" & LF
+         & "    each.failures = 0" & LF
+         & "end begin_test" & LF
+         & "public end_test: (inout each: case) -> none =" & LF
+         & "    each.failures = 0" & LF
+         & "end end_test" & LF
+         & "public returned: (inout each: case) -> none =" & LF
+         & "    inc each.failures" & LF
+         & "end returned" & LF
+         & "public close: (each: case) -> (code: i32) =" & LF
+         & "    code = i32(each.failures)" & LF
+         & "end close" & LF);
+      Host.Add_File
+        (Library & "/core/io/io.ldn",
+         "public io_failed: atom" & LF
+         & "public out: (host: u32) -> (opened: u32) =" & LF
+         & "    opened = host" & LF
+         & "end out" & LF
+         & "public write: (host: u32, opened: u32, bytes: []u8)" & LF
+         & "             -> none ! io_failed =" & LF
+         & "    fail io_failed when host + opened > 0 and lenof bytes > 0"
+         & LF & "end write" & LF);
+      Host.Add_File
+        (Library & "/hosted/blocking/blocking.ldn",
+         "public new: () -> (host: u32) =" & LF
+         & "    host = 0" & LF
+         & "end new" & LF);
+   end Add_Test_Library;
+
+   procedure Test_Runs_A_Module (Item : in out Landin.Testing.Context);
+   procedure Test_Runs_A_Module (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+      Module_Text : constant String :=
+        "area: (width: u32, height: u32) -> (result: u32) =" & LF
+        & "    result = width * height" & LF
+        & "end area" & LF;
+      Tests_Text : constant String :=
+        "import core/test" & LF
+        & "test_area: (inout each: test.case) -> none =" & LF
+        & "    _ = area(2, 3)" & LF
+        & "    test.returned(each)" & LF
+        & "end test_area" & LF
+        & "nope: atom" & LF
+        & "test_fallible: (inout each: test.case) -> none ! nope =" & LF
+        & "    _ = each" & LF
+        & "end test_fallible" & LF
+        & "test_stops: (inout each: test.case) -> none =" & LF
+        & "    _ = each" & LF
+        & "end test_stops" & LF
+        & "helper: (inout each: test.case) -> none =" & LF
+        & "    _ = each" & LF
+        & "end helper" & LF;
+   begin
+      Add_Test_Library (Host);
+      Host.Add_Directory ("src");
+      Host.Add_Directory ("src/geometry");
+      Host.Add_File ("src/geometry/geometry.ldn", Module_Text);
+      Host.Add_File ("src/geometry/geometry_test.ldn", Tests_Text);
+
+      --  --list names the tests in declaration order, helpers left out,
+      --  and compiles nothing.
+      Result := Landin.Commands.Execute
+        (["test", "--list", "src/geometry"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area" & LF & "geometry: test_fallible" & LF
+         & "geometry: test_stops" & LF,
+         "--list names every test: " & US.To_String (Result.Report));
+      Landin.Testing.Check_Equal
+        (Item, Tools.Run_Count, 0, "--list runs no tool");
+      Result := Landin.Commands.Execute
+        (["test", "--list", "--filter=stop", "--filter=area", "src/geometry"],
+         Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area" & LF & "geometry: test_stops" & LF,
+         "a test runs when its name contains one --filter text");
+
+      --  The run: the link, then the program, whose output says the first
+      --  test passed, the second failed at a call site and the third
+      --  stopped the program.
+      Tools.Add_Result (0, "");
+      Tools.Add_Result
+        (0,
+         "@landin-test run 0" & LF & "@landin-test done 0" & LF
+         & "@landin-test run 1" & LF
+         & "@landin-test fail 0 0 0 the test returned one of its declared"
+         & " errors" & LF
+         & "@landin-test done 1" & LF
+         & "@landin-test run 2" & LF & "written by the test" & LF
+         & "geometry/geometry.ldn:2:14: trap: overflow" & LF,
+         Ended => Landin.Platform.Signaled);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "src/geometry"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area: ok" & LF
+         & "geometry: test_fallible: FAILED" & LF
+         & "    the test returned one of its declared errors" & LF
+         & "geometry: test_stops: STOPPED" & LF
+         & "    the program stopped in this test: a signal ended it" & LF
+         & "    | written by the test" & LF
+         & "    | geometry/geometry.ldn:2:14: trap: overflow" & LF
+         & "geometry: 1 passed, 1 failed, 1 stopped" & LF,
+         "each test's verdict, its failures and a stopped test's output: "
+         & US.To_String (Result.Report));
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 1, "a failed test is status 1");
+      Landin.Testing.Check
+        (Item, Tools.Run_Count = 2
+           and then US.To_String (Tools.Call_At (2).Program)
+             = "/virtual/tmp/refine-test-1/tests",
+         "the program is compiled into a private directory and run there");
+      Landin.Testing.Check
+        (Item, not Host.Exists ("/virtual/tmp/refine-test-1")
+           and then not Host.Exists ("src/geometry/refine-test-harness.ldn"),
+         "the directory is removed, and the held sources were never"
+         & " written");
+
+      --  Every test passed: status 0.
+      Tools.Add_Result (0, "");
+      Tools.Add_Result
+        (0, "@landin-test run 0" & LF & "@landin-test done 0" & LF
+            & "@landin-test end" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=area", "src/geometry"], Host,
+         Tools,
+         Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then US.To_String (Result.Output)
+             = "geometry: test_area: ok" & LF & "geometry: 1 passed" & LF,
+         "a filtered run that passed is status 0: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  A record after what a test wrote without a line feed is still
+      --  read, and what came before it is the test's.
+      Tools.Add_Result (0, "");
+      Tools.Add_Result
+        (1, "@landin-test run 0" & LF
+            & "hello@landin-test fail 0 0 0 bad value" & LF
+            & "@landin-test done 0" & LF & "@landin-test end" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=area", "src/geometry"], Host,
+         Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area: FAILED" & LF & "    bad value" & LF
+         & "    | hello" & LF & "geometry: 0 passed, 1 failed" & LF,
+         "a record mid-line is read: " & US.To_String (Result.Report));
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 1, "the unterminated failure is status 1");
+      --  The prefix in what the test wrote, with a word core/test never
+      --  writes after it, is the test's, and the record after it counts.
+      Tools.Add_Result (0, "");
+      Tools.Add_Result
+        (1, "@landin-test run 0" & LF
+            & "hello @landin-test sample@landin-test fail 0 0 0 bad value"
+            & LF & "@landin-test done 0" & LF & "@landin-test end" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=area", "src/geometry"], Host,
+         Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, US.To_String (Result.Output),
+         "geometry: test_area: FAILED" & LF & "    bad value" & LF
+         & "    | hello @landin-test sample" & LF
+         & "geometry: 0 passed, 1 failed" & LF,
+         "a prefix the test wrote does not hide the record after it: "
+         & US.To_String (Result.Report));
+      --  A marker that is no whole record, a word core/test writes among
+      --  it, is the test's text as written, and the failure after it
+      --  still fails the test.
+      declare
+         procedure Malformed (Marker : String; Feed : Boolean := False);
+         procedure Malformed (Marker : String; Feed : Boolean := False) is
+         begin
+            Tools.Add_Result (0, "");
+            Tools.Add_Result
+              (1, "@landin-test run 0" & LF & "hello " & Marker
+                  & (if Feed then [1 => LF] else "")
+                  & "@landin-test fail 0 0 0 bad value" & LF
+                  & "@landin-test done 0" & LF & "@landin-test end" & LF);
+            Result := Landin.Commands.Execute
+              (["test", "--link=libc", "--filter=area", "src/geometry"],
+               Host, Tools, Meter, Built_For => Linux_Host);
+            Landin.Testing.Check
+              (Item, Result.Status = 1
+                 and then US.To_String (Result.Output)
+                   = "geometry: test_area: FAILED" & LF & "    bad value"
+                     & LF & "    | hello " & Marker & LF
+                     & "geometry: 0 passed, 1 failed" & LF,
+               "the malformed marker '" & Marker & "' is the test's: "
+               & US.To_String (Result.Output));
+         end Malformed;
+      begin
+         Malformed ("@landin-test done");
+         Malformed ("@landin-test done sample");
+         Malformed ("@landin-test done 0x");
+         Malformed ("@landin-test run");
+         Malformed ("@landin-test run x");
+         Malformed ("@landin-test fail 1 2");
+         Malformed ("@landin-test fail a 2 3 m");
+         Malformed ("@landin-test end of it");
+         Malformed ("@landin-test endless");
+         --  Numbers past what a run holds, past u64 among them, and an
+         --  index that is not the running test's, are the test's text,
+         --  on a line of their own or not, and never raise.
+         for Feed in Boolean loop
+            Malformed ("@landin-test run 18446744073709551616", Feed);
+            Malformed ("@landin-test done 18446744073709551616", Feed);
+            Malformed
+              ("@landin-test fail 18446744073709551616 1 1 m", Feed);
+            Malformed ("@landin-test fail 1 99999999999 1 m", Feed);
+            Malformed ("@landin-test run 1", Feed);
+            Malformed ("@landin-test done 1", Feed);
+         end loop;
+      end;
+
+      --  D6366: a filter nothing matches is misuse, status 2.
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=volume", "src/geometry"], Host,
+         Tools,
+         Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then US.To_String (Result.Output)
+             = "geometry: no test matches --filter" & LF
+           and then Contains (US.To_String (Result.Report),
+                              "no test matches --filter"),
+         "no test matches: " & US.To_String (Result.Output)
+         & US.To_String (Result.Report));
+
+      --  D6366: test writes nothing beside its program, so an option
+      --  that would is refused, and a response file is never replaced.
+      Result := Landin.Commands.Execute
+        (["test", "--build-report=src/geometry/geometry.ldn",
+          "src/geometry"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Host.Written ("src/geometry/geometry.ldn") = "",
+         "test takes no --build-report: " & US.To_String (Result.Report));
+
+      --  A file of the module named like the run's own is the module's,
+      --  and the run takes another name.
+      Host.Add_File
+        ("src/geometry/refine-test-harness.ldn", "this is not Landin" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "--filter=area", "src/geometry"], Host,
+         Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "refine-test-harness.ldn:1:"),
+         "the module's own file is compiled, not hidden: "
+         & US.To_String (Result.Report));
+   end Test_Runs_A_Module;
+
+   --  D6362, D6363: test files join only the module under test; what is
+   --  no module or holds no test, and a test_ routine of another shape,
+   --  are refused.
+   procedure Test_Refusals (Item : in out Landin.Testing.Context);
+   procedure Test_Refusals (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+   begin
+      Add_Test_Library (Host);
+      Host.Add_Directory ("app");
+      Host.Add_File ("app/app.ldn", Source);
+      Host.Add_File ("app/app_test.ldn", "this is not Landin" & LF);
+      Result := Landin.Commands.Execute
+        (["check", "--link=libc", "--root=.", "app"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 0,
+         "check leaves a module's test file out: "
+         & US.To_String (Result.Report));
+      Result := Landin.Commands.Execute
+        (["test", "--list", "nowhere"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report), "no module at"),
+         "an operand that is no module is refused: "
+         & US.To_String (Result.Report));
+      Host.Add_Directory ("plain");
+      Host.Add_File ("plain/plain.ldn", Source);
+      Result := Landin.Commands.Execute
+        (["test", "plain"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report),
+                              "plain has no tests"),
+         "a module with no test file is refused: "
+         & US.To_String (Result.Report));
+      Host.Add_Directory ("shapes");
+      Host.Add_File
+        ("shapes/shapes_test.ldn",
+         "test_nothing: () -> none =" & LF & "end test_nothing" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "shapes"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "[" & "L0701" & "]")
+           and then Contains (US.To_String (Result.Report),
+                              "shapes/shapes_test.ldn:1:1")
+           and then Tools.Run_Count = 0,
+         "a test_ routine of another shape is L0701 at its declaration: "
+         & US.To_String (Result.Report));
+      declare
+         Id : constant Natural :=
+           (if Landin.Diagnostics.Count (Result.Found) = 0 then 0
+            else Natural (Landin.Diagnostics.Source_Of
+                    (Landin.Diagnostics.Primary
+                       (Landin.Diagnostics.Get (Result.Found, 1)))));
+      begin
+         Landin.Testing.Check
+           (Item, Id in 1 .. Natural (Result.Named.Length)
+              and then Result.Named (Id) = "shapes/shapes_test.ldn",
+            "L0701's source names its file for a structured report");
+      end;
+      Result := Landin.Commands.Execute
+        (["test"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 2, "test needs a module");
+
+      --  A test file of helpers alone declares no test.
+      Host.Add_Directory ("helpers");
+      Host.Add_File ("helpers/helpers.ldn", Source);
+      Host.Add_File
+        ("helpers/helpers_test.ldn",
+         "helper: () -> none =" & LF & "end helper" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "helpers"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report),
+                              "helpers has no tests"),
+         "test files without a test are refused: "
+         & US.To_String (Result.Report));
+
+      --  A test file that does not parse is no empty list: listing it is
+      --  refused with what is wrong, filter or not.
+      Host.Add_Directory ("bad");
+      Host.Add_File ("bad/b_test.ldn", "broken !!!" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--list", "--filter=typo", "bad"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then US.To_String (Result.Output) = ""
+           and then Contains (US.To_String (Result.Report),
+                              "bad/b_test.ldn:1:"),
+         "a broken test file fails the list: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  A library module's file named as the operand has to exist too.
+      Result := Landin.Commands.Execute
+        (["test", "--list", "core/test/no_file.ldn"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report),
+                              "no file core/test/no_file.ldn"),
+         "a missing library source names no module: "
+         & US.To_String (Result.Report));
+
+      --  A source operand has to exist; an import path under a --root
+      --  names the module there.
+      Result := Landin.Commands.Execute
+        (["test", "--list", "plain/no_file.ldn"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 2
+           and then Contains (US.To_String (Result.Report),
+                              "no file plain/no_file.ldn"),
+         "a missing source names no module: "
+         & US.To_String (Result.Report));
+      Host.Add_Directory ("src");
+      Host.Add_Directory ("src/geom");
+      Host.Add_File ("src/geom/geom.ldn", Source);
+      Host.Add_File
+        ("src/geom/geom_test.ldn",
+         "test_one: (inout each: u32) -> none =" & LF & "    _ = each" & LF
+         & "end test_one" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--list", "--root=src", "geom"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then US.To_String (Result.Output) = "geom: test_one" & LF,
+         "geom under --root=src is that root's module: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  D563: a first root's directory of tests alone holds no source of
+      --  the module, so it still hides the later root's.
+      Host.Add_Directory ("first");
+      Host.Add_Directory ("first/lib");
+      Host.Add_File
+        ("first/lib/other_test.ldn",
+         "test_x: (inout each: u32) -> none =" & LF & "    _ = each" & LF
+         & "end test_x" & LF);
+      Host.Add_Directory ("second");
+      Host.Add_Directory ("second/lib");
+      Host.Add_File
+        ("second/lib/lib.ldn",
+         "public value: () -> (result: i32) =" & LF & "    result = 0" & LF
+         & "end value" & LF);
+      Host.Add_File
+        ("uses.ldn",
+         "import lib" & LF & "public main: () -> (code: i32) =" & LF
+         & "    code = lib.value()" & LF & "end main" & LF);
+      Result := Landin.Commands.Execute
+        (["check", "--root=first", "--root=second", "uses.ldn"], Host,
+         Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status /= 0
+           and then Contains (US.To_String (Result.Report),
+                              "[" & "L0532" & "]"),
+         "a directory of tests alone still hides a later root's module: "
+         & US.To_String (Result.Report));
+   end Test_Refusals;
 
    --  D526: a program a signal ended is named, with 128 and its number.
    procedure Run_Reports_A_Signal (Item : in out Landin.Testing.Context);
@@ -2969,6 +3433,11 @@ package body Landin.Tests.Commands_Suite is
       Landin.Testing.Register
         (Into, "commands", "run compiles and runs",
          Run_Compiles_And_Runs'Access);
+      Landin.Testing.Register
+        (Into, "commands", "test runs a module's tests",
+         Test_Runs_A_Module'Access);
+      Landin.Testing.Register
+        (Into, "commands", "test refusals", Test_Refusals'Access);
       Landin.Testing.Register
         (Into, "commands", "run reports a signal",
          Run_Reports_A_Signal'Access);
