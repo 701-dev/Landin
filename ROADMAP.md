@@ -426,7 +426,7 @@ Done: D6321 enables fixed-arity windowed C calls, callbacks, records and
 fixtures. The runners now resolve relative output paths before changing
 directory. Decision tables now regenerate with `check.py --generate`, and
 the specification identifies the toolchain details in the tour. Retired
-`SR-3869` and `SR-3870`. No new rows.
+`SR-3869` and `SR-3870`. No new rows. Candidate gate run `49211930486` passed.
 
 ### R25 gate
 
@@ -850,7 +850,8 @@ third re-read found the pages' meaning restored and two imprecisions in
 the pass's own record, corrected after it.
 `check.py` now lets the README group its commands in several tables.
 `roadmap/inputs/docs-pass-2026-12-14.md` records the pass, and
-`SR-3881` carries the findings it left open.
+`SR-3881` carries the findings it left open. Candidate gate run `49211930486`
+passed.
 
 ### Repeatable documentation and prose passes
 
