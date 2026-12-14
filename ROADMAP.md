@@ -613,8 +613,8 @@ own manifest leads there;
 fetch; one fetch at a time holds `.landin/` from before it reads the lock and
 `vendor/`, renaming `vendor/` before the lock and putting back what it renamed when a later rename fails; and a
 round's floor sets where a package is read, not what it needs, so a
-discarded version raises nothing of its major. New rows
-`SR-3924`-`SR-3926`.
+discarded version raises nothing of its major. Gate run 49404765063 passed
+on `5b4dfbed6`, all 76 jobs. New rows `SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 
