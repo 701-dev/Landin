@@ -267,7 +267,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R26.10 — Built-in test runner (`refine test`) (planned).**
+**Current roadmap work: R26.10 — Built-in test runner (`refine test`).**
 
 ## Versions
 

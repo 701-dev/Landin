@@ -446,7 +446,7 @@ projects, wire local dependencies and run unit tests without ad-hoc scripts.
 
 ### R26.10 — Built-in test runner (`refine test`)
 
-Status: planned
+Status: active
 Depends on: R25.30
 
 Takes on SR-1410. Define the module test convention (how test files/routines

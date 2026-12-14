@@ -680,7 +680,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R26.10 — Built-in test runner (`refine test`) (planned).**
+**Current roadmap work: R26.10 — Built-in test runner (`refine test`).**
 
 ## Questions, bugs and ideas
 
