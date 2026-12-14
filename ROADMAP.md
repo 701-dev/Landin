@@ -406,7 +406,7 @@ filed.
 
 ### R25.50 — Xtensa C ABI (windowed `call8`)
 
-Status: planned
+Status: active
 Depends on: R25.40
 
 Enable `layout(c)`, `extern(c)` and `public extern(c)` on `--target=xtensa`

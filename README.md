@@ -640,7 +640,7 @@ run records and what the gate checks for each target.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R25.50 — Xtensa C ABI (windowed `call8`) (planned).**
+**Current roadmap work: R25.50 — Xtensa C ABI (windowed `call8`).**
 
 ## Questions, bugs and ideas
 
