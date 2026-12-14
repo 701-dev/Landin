@@ -230,7 +230,10 @@ package body Landin.Commands.Testing is
          --  absolute path or one through `..`, is that package's: the
          --  directory and each above it, read as a needs path is, are
          --  compared with each mapped root's by the host's identity, so a
-         --  test of it is held to the package's needs.
+         --  test of it is held to the package's needs.  The lexical form
+         --  is used only when the host agrees it is Dir: through a link,
+         --  `jump/..` is not where `jump` was, and the module identity
+         --  walk below decides instead.
          declare
             Whole : constant String :=
               Landin.Manifests.Joined
@@ -250,7 +253,9 @@ package body Landin.Commands.Testing is
                   Below : US.Unbounded_String;
                begin
                   for Step in 1 .. 64 loop
-                     exit when Name = "" or else Base = "";
+                     exit when Name = "" or else Base = ""
+                       or else (Whole /= Dir
+                                and then not Host.Same_File (Whole, Dir));
                      if Host.Is_Directory (US.To_String (Candidate))
                        and then Host.Same_File (US.To_String (Candidate), Base)
                      then
@@ -258,7 +263,7 @@ package body Landin.Commands.Testing is
                           or else Is_Import_Path (US.To_String (Below))
                         then
                            Result.Directory := US.To_Unbounded_String
-                             (Whole);
+                             (Dir);
                            Result.Logical := US.To_Unbounded_String
                              (Name & (if US.Length (Below) = 0 then ""
                                       else "/" & US.To_String (Below)));

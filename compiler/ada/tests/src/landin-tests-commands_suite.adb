@@ -4494,15 +4494,34 @@ package body Landin.Tests.Commands_Suite is
       Host.Add_Alias ("../alias", "lib/shapes");
       Host.Add_File ("../alias/shapes.ldn", Shapes);
       Host.Add_File ("../alias/far_test.ldn", Far_Test);
+      --  And under a plain root spelt through a link and `..`: on the
+      --  host, dep/jump leads out of dep, so dep/jump/../alias is the
+      --  module, while read lexically it would be dep/alias, a
+      --  directory with tests of its own that pass.
+      Host.Add_Directory ("dep/jump/..");
+      Host.Add_Directory ("dep/jump/../alias");
+      Host.Add_Alias ("dep/jump/../alias", "lib/shapes");
+      Host.Add_File ("dep/jump/../alias/shapes.ldn", Shapes);
+      Host.Add_File ("dep/jump/../alias/far_test.ldn", Far_Test);
+      Host.Add_Directory ("dep/alias");
+      Host.Add_File
+        ("dep/alias/y_test.ldn",
+         "import core/test" & LF
+         & "test_unrelated: (inout each: test.case) -> none =" & LF
+         & "    test.returned(each)" & LF
+         & "end test_unrelated" & LF);
       for Operand of Landin.Platform.Path_List'
         ["lib/shapes", "lib/../lib/shapes", "/virtual/compile/lib/shapes",
-         "../alias", "--root=. lib/shapes", "--root=.. alias"]
+         "../alias", "--root=. lib/shapes", "--root=.. alias",
+         "--root=dep/jump/.. alias"]
       loop
          Result := Landin.Commands.Execute
            ((if Operand = "--root=. lib/shapes"
              then ["test", "--link=libc", "--root=.", "lib/shapes"]
              elsif Operand = "--root=.. alias"
              then ["test", "--link=libc", "--root=..", "alias"]
+             elsif Operand = "--root=dep/jump/.. alias"
+             then ["test", "--link=libc", "--root=dep/jump/..", "alias"]
              else ["test", "--link=libc", Operand]), Host, Tools, Meter,
             Built_For => Linux_Host);
          Landin.Testing.Check
