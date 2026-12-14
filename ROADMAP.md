@@ -24,7 +24,9 @@ continue here.
 
 This roadmap trims the CI gate to three tiers with cross-provider reviews,
 makes the specification readable on its own, closes the last target C ABI
-gaps, brings `refine test` and `refine build` into mainline, adds the
+gaps, brings `refine test`, `refine build`, package management
+(`refine fetch`, `landin.lock`, `vendor/`), project commands (`refine init`,
+`add`, `tree`) and `refine doc` into mainline, adds the
 everyday library facilities programs reach for next (dates and time zones,
 wire and web primitives, structured logging, immediate and retained
 serialization with XML, and pure-Landin cryptography with constant-time
@@ -37,7 +39,7 @@ improvement (R32) run continuously beside all of it.
 
 Outside this roadmap, and staying outside: separate compilation and
 incremental caching (revisited once build times show they pay), self-hosting,
-package acquisition and publishing, running `refine` itself in WebAssembly
+central package registries and publishing, running `refine` itself in WebAssembly
 (non-blocking), and every release or version decision, each of which needs an
 explicit decision of its own. Landin does not assume SemVer.
 
@@ -450,25 +452,37 @@ unchanged since `e6cbc601a08f`), full Tier 3 push gate `49225226607` passed
 (rebuilt board bundles bit-identical to `48938007617`, plus `measure-time-*`
 and cross-host `determinism`).
 
-## R26 — `refine test` and `refine build` in mainline
+## R26 — Built-in project tooling (`refine test`, `build`, `fetch`, `init`/`add`/`tree`, `doc`)
 
-Gives Landin programs and external libraries a standard way to declare
-projects, wire local dependencies and run unit tests without ad-hoc scripts.
+Gives Landin programs and external libraries a complete, cross-platform
+(Linux, macOS and Windows) project workflow built directly into `refine`:
+unit testing (`refine test`), declarative project manifests and builds
+(`refine build`), remote package fetching, locking and vendoring
+(`refine fetch`, `landin.lock`, `vendor/`), everyday project ergonomics
+(`refine init`, `refine add`, `refine tree`), and static package
+documentation (`refine doc`).
 
 ### R26.10 — Built-in test runner (`refine test`)
 
 Status: complete
 Depends on: R25.30
 
-Takes on `SR-1410`. Define the module test convention (how test files/routines
-are marked and discovered, how test failures report file/line/message) and
-implement `refine test` with filtering (`--filter`), target selection, and
-clean integration with `core/io/fake` and `core/fault`.
+Takes on `SR-1410` (including its `refine version --json` library and tool
+digest clause). Built into `refine` (Ada), define the module test convention
+using sibling `*_test.ldn` files (no new language grammar; compiled only by
+`refine test`) with `test_*` routines taking a `core/test` capability
+(`caller: call_site` for file/line/message reporting, pairing cleanly with
+`core/io/fake` and `core/fault`). Implement `refine test` with `--filter`,
+target selection, native execution on hosted targets, and compile plus
+optional runner command on firmware targets.
 
 Exit evidence: `spec.md` / `docs/commands.md` documenting `refine test` and
 the test convention; `refine test` running passing, failing and filtered
-test suites natively on Linux, macOS and Windows; `SR-1410` deleted; at least
-one standard-library module exercised through `refine test`.
+test suites natively on Linux, macOS and Windows and compiling (with
+optional runner command) on firmware targets; `refine version --json`
+reporting library and tool digests (or its documented rationale); `SR-1410`
+deleted; at least one standard-library module exercised through
+`refine test`.
 
 Done: `refine test MODULE ...` compiles a module with its `*_test.ldn`
 files, which no other command reads (D6362), and runs its `test_` routines,
@@ -483,28 +497,85 @@ a build tool's cache key, written in `docs/commands.md`. New rows `SR-3902`
 `SR-3905`. Native Darwin arm64 passes; Windows images built on Linux pass,
 fail and filter natively on a Windows 11 VM through `--runner`.
 
-### R26.20 — Project manifest and `refine build`
+### R26.20 — Project manifest (`landin.package`) and `refine build`
 
 Status: planned
 Depends on: R26.10
 
-Bring the core project manifest and build workflow into mainline as
-`refine build`: declare package name, roots, targets/profiles, build options,
-and local path dependencies so multi-package and multi-repo Landin projects
-build and test with `refine build` and `refine test` without hand-assembled
-`--root` flags. Remote package acquisition and registries stay outside this
-roadmap.
+Built into `refine`, bring the core project manifest and build workflow into
+mainline as `refine build`: keyword-first `landin.package`
+(`package owner/name`, `kind`, `program`, declarative `profile` blocks for
+targets, firmware and options, and forward-compatible `needs` starting with
+local paths), mapped `--root owner/name=PATH` in `refine`, and
+`Landin.Modules` phantom-import enforcement so multi-package and multi-repo
+Landin projects build and test with `refine build` and `refine test` without
+hand-assembled `--root` flags. Explicitly no `landin.recipe` DAG, no
+POSIX-only symlinks, and no content-addressed XDG store.
 
-Exit evidence: manifest schema documented and validated with clear
-diagnostics; `refine build` and `refine test` building a multi-package
-project with local path dependencies, custom options and a firmware profile
-end-to-end in the test suite.
+Exit evidence: `landin.package` schema documented and validated with clear
+diagnostics; mapped `--root owner/name=PATH` and `Landin.Modules`
+phantom-import enforcement tested; `refine build` and `refine test` building
+a multi-package project with local path dependencies, custom options and a
+firmware profile end-to-end in the test suite on Linux, macOS and Windows.
+
+### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
+
+Status: planned
+Depends on: R26.20
+
+Built into `refine`, add remote Git/HTTPS `needs` (semver tags or exact
+commits, using Go-style `host/owner/name` package identity so no central
+registry is required on day 1), deterministic `landin.lock` with SHA-256
+tree checksums enforcing Landin's one-version-per-package rule, `instead`
+local/fork overrides, a cross-platform user cache, and offline `vendor/`
+support (`--vendor`, `--check`, `--update`) feeding directly into
+`R26.20`'s `--root` seam.
+
+Exit evidence: `landin.lock` format and `refine fetch` (`--vendor`,
+`--check`, `--update`) documented; deterministic lockfile generation,
+SHA-256 tree checksum verification, one-version-per-package conflict
+rejection, `instead` overrides, cross-platform user cache and offline
+`vendor/` builds exercised end-to-end in the test suite on Linux, macOS and
+Windows.
+
+### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
+
+Status: planned
+Depends on: R26.30
+
+Built into `refine`, add the everyday project commands: `refine init`
+scaffolds `landin.package` plus a starter module and test, `refine add`
+edits `needs` and updates `landin.lock`, and `refine tree` inspects the
+resolved dependency graph, accompanied by a newcomer "Starting a project"
+guide.
+
+Exit evidence: `refine init`, `refine add` and `refine tree` documented and
+tested end-to-end (including round-tripping an initialized project through
+`refine add`, `refine tree`, `refine build` and `refine test`); newcomer
+"Starting a project" guide added and passing `python3 check.py`.
+
+### R26.50 — Project documentation generator (`refine doc`)
+
+Status: planned
+Depends on: R26.20
+
+Built into `refine`, add a compiler-backed static HTML package documentation
+generator from `landin.package`, public declarations, and doc comments
+(matching Landin's clean zero-JS-bloat library reference style, emitted to
+`.landin/doc/` with intra-doc link checking and dependency docs).
+
+Exit evidence: `refine doc` documented and tested end-to-end on a
+multi-package project, emitting static HTML under `.landin/doc/` for the
+package and its dependencies with verified intra-doc links and clear
+diagnostics on broken doc references.
 
 ### R26 gate
 
-A multi-package Landin project (both hosted and firmware) builds and runs
-its unit tests cleanly using only `refine build` and `refine test`, with full
-matrix verification green.
+A multi-package Landin project (both hosted and firmware) is initialized,
+wired with fetched, locked and vendored dependencies, built, tested, and
+documented cleanly using only `refine` (`init`, `add`, `tree`, `fetch`,
+`build`, `test`, `doc`), covering `R26.10`–`R26.50` end-to-end with the full
+multi-OS/firmware matrix verification green.
 
 ## R27 — Everyday library: time, wire/web primitives and logging
 
@@ -901,9 +972,10 @@ Kept as owners of register rows that wait for a trigger outside this roadmap:
 - **Scale and self-hosting:** separate compilation and interface files,
   incremental caching (when build times show it pays), cross-language stage
   transport and incremental replacement of tested Ada stages.
-- **Companion tool and ecosystem:** remote package acquisition, version
-  solving, locks, publishing, naming authority and generalized generator
-  orchestration beyond R26's local `refine build` and `refine test`.
+- **Companion tool and ecosystem:** central package registries, publishing,
+  naming authority and generalized generator orchestration beyond R26's
+  built-in `refine` project workflow (`test`, `build`, `fetch`,
+  `init`/`add`/`tree`, `doc`).
 - **Broader standard library:** TLS 1.3 / X.509, HTTP/2+, compression
   (`deflate`/`zstd`/`lz4`), SQL/storage drivers and further domain libraries.
 - **Competitive optimization:** optimization beyond current R16/R22 scope.

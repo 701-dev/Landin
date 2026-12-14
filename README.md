@@ -674,14 +674,16 @@ macOS links through the Xcode command-line tools.
   encodings, locales and regular expressions.
 - **The current roadmap** trims the gate to three tiers with cross-provider
   reviews, makes `spec.md` standalone and readable, closes the RV32/Xtensa C
-  ABI gaps, brings `refine test` and `refine build` into mainline, adds dates
+  ABI gaps, brings `refine test`, `refine build`, package management
+  (`refine fetch`, `landin.lock`, `vendor/`), project commands and
+  `refine doc` into mainline, adds dates
   and time zones, wire/web primitives, structured logging, immediate and
   retained serdes with XML, pure-Landin cryptography with constant-time
   verification and a native WebAssembly (`wasm32`) backend. Measured compiler
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R26.20 — Project manifest and `refine build` (planned).**
+**Next roadmap item: R26.20 — Project manifest (`landin.package`) and `refine build` (planned).**
 
 ## Questions, bugs and ideas
 
