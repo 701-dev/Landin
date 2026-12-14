@@ -25,6 +25,12 @@ each teaches, for its examples. `refine explain 1880` prints a paragraph of eith
 document. A heading is part of its anchor and is not reworded: "the kernel" in one
 is the name the language had while the compiler was being built.
 
+For toolchain details outside these chapters, [1550] to [1675] in
+[`tour.md`](tour.md#1550-what-the-compiler-produces) describe generated frames,
+the built-in toolchain modules, assembly blocks, firmware placement and
+vectors, hosted startup, panic handlers and fibre stack operations. The
+rules here and in `spec-targets.md` decide any disagreement.
+
 Three things are kept beside the rules:
 
 - **Targets.** What a rule leaves to the selected target, C ABI or toolchain is in
@@ -2011,7 +2017,8 @@ already absent backing; a successful release clears backing to its atom.
 This paragraph continues in [`spec-targets.md`](spec-targets.md): the platform's
 symbol prefix, which symbols a program exports and how names that collide are
 qualified; a C function value made from an address, what a C signature admits,
-variadic signatures included; the selected C ABIs, their `compiler.c_*` facts,
+including which targets require fixed arity; the selected C ABIs, their
+`compiler.c_*` facts,
 `platform/c`'s aliases and each ABI's transport; the binding generator's contract;
 and hosted start-up, foreign failure detail and the host library.
 

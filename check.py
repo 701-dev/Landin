@@ -3275,6 +3275,39 @@ def decision_files(root=None):
     return found
 
 
+def decision_overview(root):
+    """Refresh each subject's table, preserving its prose and editorial order."""
+    source = read_file(os.path.join(root, DECISIONS_OVERVIEW), encoding="utf-8")
+    intro, *sections = source.split("\n## ")
+    tables = {}
+    for number, path, text in decision_files(root):
+        subject = re.search(r"^Section: (.+)$", text, re.M)
+        heading = re.match(r"# D%d — (.+)" % number, text)
+        if not subject or not heading:
+            raise ValueError("%s needs its decision heading and Section" % path)
+        title = heading.group(1).replace("|", r"\|")
+        tables.setdefault(subject.group(1), {})[number] = (
+            "| [D%d](decisions/D%d.md) | %s |" % (number, number, title))
+    result = [intro]
+    for section in sections:
+        subject = section.splitlines()[0]
+        before, divider, rows = section.partition("| --- | --- |\n")
+        if not divider:
+            raise ValueError("missing decision table for " + subject)
+        if any(line and not line.startswith("| [D") for line in rows.splitlines()):
+            raise ValueError("unexpected text in decision table for " + subject)
+        pending = tables.pop(subject, {})
+        ordered = []
+        for number in re.findall(r"^\| \[D(\d+)\]", rows, re.M):
+            if int(number) in pending:
+                ordered.append(pending.pop(int(number)))
+        ordered.extend(pending.values())
+        result.append(before + divider + "\n".join(ordered) + "\n")
+    if tables:
+        raise ValueError("unknown decision section: " + ", ".join(sorted(tables)))
+    return "\n## ".join(result)
+
+
 def check_decision_citations(full_run):
     """Every decision a compiler comment or reference cites is defined.
 
@@ -3304,6 +3337,14 @@ def check_decision_citations(full_run):
         elif os.path.exists(whole):
             paths.append(whole)
     out = []
+    overview = os.path.join(ROOT, DECISIONS_OVERVIEW)
+    if os.path.exists(overview):
+        try:
+            if read_file(overview, encoding="utf-8") != decision_overview(ROOT):
+                out.append((DECISIONS_OVERVIEW, 1, "stale decision tables; run "
+                            + regenerating(DECISIONS_OVERVIEW)))
+        except ValueError as error:
+            out.append((DECISIONS_OVERVIEW, 1, str(error)))
     for path in paths:
         relative = os.path.relpath(path, ROOT)
         text = read_file(path, encoding="utf-8")
@@ -13725,6 +13766,11 @@ def write_generated(relative, text):
 
 def generate_register():
     write_generated(REGISTER_OVERVIEW, register_overview(ROOT))
+    try:
+        write_generated(DECISIONS_OVERVIEW, decision_overview(ROOT))
+    except ValueError as error:
+        print(error)
+        return 2
     return 0
 
 
@@ -13858,7 +13904,7 @@ GENERATED = (("--tokens", ("compiler/tests/lexical.tokens",)),
                              "compiler/tests/prototypes.matrix",
                              "compiler/tests/targets.matrix")),
              ("--matrix", ("compiler/tests/constructs.matrix",)),
-             ("--register", (REGISTER_OVERVIEW,)))
+             ("--register", (REGISTER_OVERVIEW, DECISIONS_OVERVIEW)))
 
 
 def regenerating(relative):

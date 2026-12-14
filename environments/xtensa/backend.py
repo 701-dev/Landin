@@ -15,7 +15,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / 'environments/cortex-m'))
 from backend_corpus import PROFILES, SPECIALIZATION_PROFILES, inventory  # noqa: E402
-from backend import metadata  # noqa: E402
+from backend import C_RUNTIME, fetched_inputs, metadata  # noqa: E402
 from remote import configuration, observe  # noqa: E402
 from run import CommandFailed, workers  # noqa: E402
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -67,7 +67,7 @@ def disposition(row, target='xtensa'):
 
 class Run:
     def __init__(self, output):
-        self.out = output
+        self.out = output.resolve()
         output.mkdir(parents=True, exist_ok=False)
         self.commands = []
 
@@ -132,6 +132,10 @@ def stage(run, inputs, chip, memory_profile='chip'):
         else:
             shutil.copy2(path, destination)
             staged.append(destination)
+            # Preserve the source-relative linker.directory in archive fixtures.
+            if (path.parent / 'lib').is_dir() and not (app / 'lib').exists():
+                (app / 'lib').symlink_to((path.parent / 'lib').resolve(),
+                                         target_is_directory=True)
     module = 'xtensa_lane_' + chip
     desc = source / 'descriptions' / module
     desc.mkdir(parents=True)
@@ -171,7 +175,32 @@ def symbols(run, tool, elf):
             re.findall(r'^([0-9a-fA-F]+)\s+(\S)\s+(\S+)$', listing, re.M)}
 
 
-def build(run, refine, inputs, chip, optimize='none', specialize='off', memory_profile='chip'):
+def c_compiler(run, meta, chip):
+    gcc = 'xtensa-' + chip + '-elf-gcc'
+    include = run.command('c-include-directory', [gcc, '-print-file-name=include']).strip()
+    flags = [gcc, '-mabi=windowed', '-std=c11', '-nostdinc', '-ffreestanding',
+             '-fno-builtin', '-fno-short-enums', '-O1', '-Wall', '-Wextra', '-Werror',
+             '-isystem', include, '-I', meta.directory]
+    for directory in fetched_inputs(meta):
+        flags.extend(['-I', directory])
+    return [*flags, *meta.c_args_for('xtensa')]
+
+
+def c_objects(run, meta, compiler):
+    """Compile the fixture's C and the four routines a freestanding GCC may call."""
+    objects = []
+    for index, source in enumerate(meta.c_sources, start=1):
+        obj = run.out / ('c-%d.o' % index)
+        run.command('compile-c-%d' % index, [*compiler, '-c', meta.directory / source, '-o', obj])
+        objects.append(obj)
+    runtime = run.out / 'c-runtime.o'
+    run.command('compile-c-runtime', [*compiler, '-ffunction-sections',
+                '-fno-tree-loop-distribute-patterns', '-c', C_RUNTIME, '-o', runtime])
+    return [*objects, runtime]
+
+
+def build(run, refine, inputs, chip, optimize='none', specialize='off', memory_profile='chip',
+          objects=()):
     tool = 'xtensa-' + chip + '-elf-'
     staged = stage(run, inputs, chip, memory_profile)
     base = [*compile_command(refine), *staged, '--target=xtensa', '--level=xtensa-' + chip,
@@ -199,7 +228,7 @@ def build(run, refine, inputs, chip, optimize='none', specialize='off', memory_p
                             '--longcalls', '-o', obj, assembly], timeout=300)
     run.command('link', [tool + 'gcc', '-mabi=windowed', '-nostdlib',
                         '-Wl,-T,' + str(script) + ',--gc-sections,-Map,program.map',
-                        '-o', elf, obj, '-lgcc'])
+                        '-o', elf, obj, *objects, '-lgcc'])
     run.command('disassembly', [tool + 'objdump', '-dr', elf])
     library = Path(run.command('libgcc', [tool + 'gcc', '-mabi=windowed',
                                         '-print-libgcc-file-name']).strip())
@@ -223,8 +252,8 @@ def verify(result, expected=0, traps=False):
 
 
 def execute(run, refine, qemu, inputs, chip, expected=0, traps=False,
-            optimize='none', specialize='off', memory_profile='chip'):
-    elf, named = build(run, refine, inputs, chip, optimize, specialize, memory_profile)
+            optimize='none', specialize='off', memory_profile='chip', objects=()):
+    elf, named = build(run, refine, inputs, chip, optimize, specialize, memory_profile, objects)
     result = observe(qemu, chip, elf, named, run.out, memory_profile=memory_profile)
     (run.out / 'observation.json').write_text(json.dumps(result, indent=2) + '\n')
     verify(result, expected, traps)

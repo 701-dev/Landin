@@ -80,6 +80,18 @@ def inputs_of(name, row):
     return meta, inputs
 
 
+def execution_inputs(run, name, meta, inputs, chip):
+    """The same linked objects and entry declaration for execution and sizing."""
+    if name == 'abi/r440-native-dollar-link':
+        # The C peer owns main. Declare it to the Landin status wrapper.
+        entry = run.out / 'c-entry.ldn'
+        entry.write_text('extern(c) main: () -> (status: i32)\n')
+        inputs = [*inputs, entry]
+    objects = (backend.c_objects(run, meta, backend.c_compiler(run, meta, chip))
+               if meta.c_sources else [])
+    return inputs, objects
+
+
 def refusal(run, refine, inputs, chip, row):
     run.command('compile-refusal', [*compile_command(refine), *inputs, '--target=xtensa',
                 '--level=xtensa-' + chip, '--emit=asm', '-o', run.out / 'refused.s'],
@@ -105,42 +117,32 @@ def c_stage(run, meta, chip):
     """Where an ABI fixture's C stops for CHIP, by the Cortex-M corpus's
     freestanding contract (D985) with the chip's pinned GCC: an option it
     refuses, a header no freestanding C has, or an error of its source;
-    (None, []) when every source compiles."""
-    gcc = 'xtensa-' + chip + '-elf-gcc'
-    include = run.command('c-include-directory', [gcc, '-print-file-name=include']).strip()
-    base = meta.directory
-    compiler = [gcc, '-mabi=windowed', '-std=c11', '-nostdinc', '-ffreestanding',
-                '-fno-builtin', '-O1', '-Wall', '-Wextra', '-Werror', '-isystem', include,
-                '-I', base, *meta.c_args]
-    for index, source in enumerate(meta.c_sources, start=1):
-        for step, extra in (('headers', ['-M', '-MG']), ('compile', ['-c', '-o',
-                                                                      run.out / 'c.o'])):
-            name = '%s-%d' % (step, index)
-            try:
-                listed = run.command(name, [*compiler, *extra, base / source])
-            except CommandFailed:
-                text = (run.out / (name + '.log')).read_text()
-                options = re.findall(r"unrecognized command-line option '(-[^']+)'", text)
-                if options:
-                    return 'c-options', sorted(set(options))
-                error = next((line for line in text.splitlines() if 'error:' in line), text)
-                return 'c-source', [error[error.find('error:'):].strip()]
-            if step == 'headers':
-                named = listed.replace('\\\n', ' ').split()[2:]
-                missing = [one for one in named
-                           if not Path(one).is_absolute() and not (base / one).exists()]
-                if missing:
-                    return 'c-headers', missing
-    return None, []
+    (None, objects) when every source compiles."""
+    compiler = backend.c_compiler(run, meta, chip)
+    try:
+        for index, source in enumerate(meta.c_sources, start=1):
+            listed = run.command('headers-%d' % index,
+                                 [*compiler, '-M', '-MG', meta.directory / source])
+            named = listed.replace('\\\n', ' ').split()[2:]
+            missing = [one for one in named
+                       if not Path(one).is_absolute() and not (meta.directory / one).exists()]
+            if missing:
+                return 'c-headers', missing
+        return None, backend.c_objects(run, meta, compiler)
+    except CommandFailed as error:
+        log = Path(error.log).read_text()
+        options = re.findall(r"unrecognized command-line option '(-[^']+)'", log)
+        if options:
+            return 'c-options', sorted(set(options))
+        diagnostic = next((line for line in log.splitlines() if 'error:' in line), log)
+        return 'c-source', [diagnostic[diagnostic.find('error:'):].strip()]
 
 
 def restriction(run, refine, name, meta, inputs, chip, row, memory_profile):
     """D986 on Xtensa: build the fixture as an execute row is and require it
     to stop where `stops` says: refine's compilation, the C sources by the
     freestanding contract with the chip's GCC, the link and the oracle.
-    Xtensa's C ABI is disabled, so its corpus links no C peer, and a
-    fixture refine refuses here needs a `targets.xtensa` refusal with its
-    codes."""
+    A fixture refine refuses here needs a target refusal with its codes."""
     reached, found = None, []
     try:
         run.command('compile-restricted', [*compile_command(refine), *inputs,
@@ -161,15 +163,14 @@ def restriction(run, refine, name, meta, inputs, chip, row, memory_profile):
                 ' inspect %s' % (name, ', '.join(codes) or 'no code', json.dumps(codes),
                                  run.out / 'compile-restricted.log')) from None
         reached, found = 'defect', [said]
+    objects = []
     if reached is None and meta.c_sources:
         reached, found = c_stage(run, meta, chip)
         if reached is None:
-            raise RuntimeError('%s: Xtensa compiles it and its C, and Xtensa\'s C ABI is'
-                               ' disabled, so its corpus links no C peer; give its row a'
-                               ' "targets": {"xtensa": ...} disposition' % name)
+            objects = found
     if reached is None:
         try:
-            build(run, refine, inputs, chip, memory_profile=memory_profile)
+            build(run, refine, inputs, chip, memory_profile=memory_profile, objects=objects)
         except CommandFailed as error:
             text = Path(error.log).read_text()
             symbols = sorted(set(re.findall(r"undefined reference to `([^']+)'", text)))
@@ -480,10 +481,12 @@ def execute_inventory(output, refine, qemu, chip, selected=(), profiles=(),
                 if meta.get('args') or any(meta.get(key) for key in (
                         'run_args', 'run_files', 'run_expect', 'stdin')):
                     raise RuntimeError('execute row requires a hosted/compiler argument oracle')
+                inputs, objects = execution_inputs(run, name, meta, inputs, chip)
                 result = execute(run, refine, qemu, inputs, chip,
                                  expected=row.get('status', meta.status_at('xtensa-' + chip)),
                                  traps=meta.traps,
-                                 optimize=opt, specialize=spec, memory_profile=memory_profile)
+                                 optimize=opt, specialize=spec, memory_profile=memory_profile,
+                                 objects=objects)
                 record.update(verdict='executed', image_sha256=result['image_sha256'],
                               values=result['values'], qemu_command=result['qemu_command'])
                 timed(record, result['guest_clock'])

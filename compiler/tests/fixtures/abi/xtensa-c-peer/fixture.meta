@@ -1,0 +1,8 @@
+class: abi
+profiles: standard
+summary: Freestanding windowed C and Landin exchange narrow integers, aligned doublewords and floats in registers and on the stack, three- and sixteen-byte register results, a hidden large result, whole stack records at the end of the argument window, and a C callback taking a record by value
+program: program.ldn
+c-sources: peer.c
+status: 42
+constructs: 1570, 1580, 1600, 1975
+targets: xtensa

@@ -18,7 +18,7 @@ end single
 
 -- This source-authored boundary is deliberately naked. It establishes a
 -- windowed C frame, calls the independent peer and records its returned
--- status for the existing remote oracle. It adds no extern(c) admission.
+-- status for the remote oracle independently of the extern(c) fixture.
 extern(naked) abi_entry: () -> none =
     assembler.block("""
         entry a1, 32

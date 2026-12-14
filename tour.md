@@ -3001,7 +3001,7 @@ Within `platform`, availability goes by module:
 
 | `platform` module | available |
 |---|---|
-| `platform/c` | wherever a C ABI (application binary interface) is enabled: the hosted targets, Cortex-M's AAPCS32 and RV32's `ilp32` |
+| `platform/c` | wherever a C ABI (application binary interface) is enabled: the hosted targets, Cortex-M's AAPCS32, RV32's `ilp32` and Xtensa's windowed ILP32 |
 | a CPU module: `platform/cortex_m`, `platform/riscv`, `platform/xtensa` or `platform/x86_64` | everywhere, with its operations, submodules and reference descriptions only on its own targets: Cortex-M at any level, `rv32`, `xtensa`, `x86_64` |
 | the POSIX layer: `platform/posix` over `platform/linux`, `platform/libc` and `platform/kqueue` | on every hosted system, with its declarations only on Linux, macOS and FreeBSD |
 | `platform/windows` | on every hosted system, with its declarations only on Windows |
@@ -4481,7 +4481,7 @@ effect. Arms may nest, an arm may be empty, and an arm opens no scope.
 | `compiler.word_size` | the width of `usize`, in bits |
 | `compiler.byte_order` | `little` or `big` |
 | `compiler.build_mode` | `debug`, the default, or `release` |
-| `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`, `compiler.c_aapcs64_lp64`, `compiler.c_riscv_lp64d`, `compiler.c_aapcs32`, `compiler.c_riscv_ilp32`, `compiler.c_xtensa_windowed_ilp32` | which C ABI the target uses, each true for its own ABI alone |
+| `compiler.c_sysv_lp64`, `compiler.c_darwin_lp64`, `compiler.c_aapcs64_lp64`, `compiler.c_riscv_lp64d`, `compiler.c_aapcs32`, `compiler.c_riscv_ilp32`, `compiler.c_xtensa_windowed_ilp32`, `compiler.c_win64_llp64`, `compiler.c_windows_arm64_llp64` | which C ABI the target uses, each true for its own ABI alone |
 | `compiler.c_runtime` | whether C's runtime starts the program and its library is linked |
 | `compiler.feature.NAME` | whether the selected CPU level has feature NAME |
 | `compiler.cache_line` | the line of the device description's cache, in bytes, or 0 without one |
@@ -4786,8 +4786,8 @@ What works today:
 - Every hosted target has the compiler facts, `compiler.assert`,
   `linker.library` ([1590]) and the scalar atomics and barriers ([1620]).
 - Firmware targets also have placement annotations ([1640]) and the firmware
-  entry request ([1650]), which hosted targets refuse, and Cortex-M firmware
-  links C archives through `linker.library` ([1590]). The
+  entry request ([1650]), which hosted targets refuse. Firmware links C
+  archives through `linker.library` ([1590]). The
   [capability inventory](docs/capabilities.md) names the supported firmware
   targets and their limits.
 - `assembler.block` is checked on every target ([1630]).
@@ -4854,7 +4854,7 @@ end add_at
 Nothing can check that code of that type is there, as nothing checks a C
 cast, and the value is yours to call only while the library stays loaded.
 
-**The supported ABIs.** Landin supports eight C application binary
+**The supported ABIs.** Landin supports nine C application binary
 interfaces (ABIs):
 
 | C ABI | where |
@@ -4865,26 +4865,28 @@ interfaces (ABIs):
 | RV64 LP64D | Linux RV64 |
 | AAPCS32 | Cortex-M |
 | RV32 `ilp32` (soft-float) | RV32 |
+| Xtensa windowed ILP32 | ESP32 and ESP32-S3 |
 | the Windows x64 convention, LLP64 | Windows x86-64 |
 | Microsoft's arm64 variant of AAPCS64, LLP64 | Windows arm64 |
 
 Under Cortex-M's AAPCS32, floats travel in the float unit's registers when
 the device description has one and in core registers when it has none.
+RV32 and Xtensa pass floating values in integer words.
 
 **C's types.** `platform/c` names them: the signed and unsigned integer
 widths, `c_size`, `c_ptrdiff`, `c_float`, `c_double` and `c_bool`. It asserts
 `compiler.c_sysv_lp64 or compiler.c_darwin_lp64 or compiler.c_aapcs64_lp64
 or compiler.c_riscv_lp64d or compiler.c_aapcs32 or compiler.c_riscv_ilp32
-or compiler.c_win64_llp64 or compiler.c_windows_arm64_llp64`, so it admits
-exactly those eight ABIs; another target with the same pointer width,
-Xtensa's, is not admitted.
+or compiler.c_xtensa_windowed_ilp32 or compiler.c_win64_llp64 or
+compiler.c_windows_arm64_llp64`, so it admits exactly those nine ABIs.
 
-- The first four are LP64, with a 64-bit `long`. AAPCS32 and RV32 `ilp32`
-  are ILP32, so there `c_long` is an `i32` and `c_size` a 32-bit `usize`.
+- The first four are LP64, with a 64-bit `long`. AAPCS32, RV32 `ilp32` and
+  Xtensa's windowed ABI are ILP32, so there `c_long` is an `i32` and `c_size`
+  a 32-bit `usize`.
   Both Windows ABIs are LLP64: `c_long` is an `i32` beside a 64-bit `c_size`.
 - Plain `c_char` is the ABI's plain `char`, a number and not a Unicode
   scalar: `i8` under SysV, Apple's ABI and both Windows ABIs, `u8` under
-  the standard AAPCS64, RV64, AAPCS32 and RV32 `ilp32`.
+  the standard AAPCS64, RV64, AAPCS32, RV32 `ilp32` and Xtensa.
 
 What crosses the boundary:
 
@@ -4923,8 +4925,8 @@ end say_count
   cannot fill a C callback field or parameter.
 - A Landin definition cannot receive varargs; the generator writes a C
   adapter from an explicit extraction schema instead.
-- Cortex-M and RV32 declare no variadic C function yet. Write a C function of
-  fixed arity that makes the variadic call, and import that one.
+- Cortex-M, RV32 and Xtensa require fixed-arity C signatures. To call a
+  variadic routine there, import a fixed-arity C wrapper that makes the call.
 
 Exact rules: spec [1975].
 
@@ -4956,8 +4958,7 @@ Limits:
   return the status or value the C interface promises.
 - Nothing is promised if a foreign exception or a `longjmp` crosses
   Landin frames.
-- On Cortex-M and RV32 a C signature cannot be variadic: import a fixed-arity C
-  function that makes the variadic call instead.
+- Cortex-M, RV32 and Xtensa require fixed-arity C signatures.
 
 ### [1610] Choosing a symbol's linker name
 
@@ -5073,10 +5074,11 @@ from wherever the C driver keeps it.
 - **On Linux** a library links beside the C library, so a build that asks
   for one needs `--link=libc`. The default static link ([1650]) refuses a
   library, and refuses a directory too.
-- **Cortex-M firmware** links each library as a static archive built for
-  its core, after the program and before the compiler's runtime. It
-  refuses one that brings C constructors, thread-local storage or a
-  dynamic linkage, none of which its startup can honour.
+- **Firmware** links each library as a static archive built for the
+  selected core and ABI, after the program and before the compiler's runtime.
+  Firmware startup requires archives free of C constructors, thread-local
+  storage and dynamic linkage. Xtensa archives use `-mabi=windowed` with
+  the GCC driver for the selected chip.
 
 ### [1570] Calling conventions
 

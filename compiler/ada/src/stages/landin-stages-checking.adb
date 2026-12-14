@@ -1586,15 +1586,6 @@ package body Landin.Stages.Checking is
          Part : String := "";
          Returned : Boolean := False);
 
-      --  Why a target with no C signatures has none: Xtensa names the C ABI
-      --  its target description holds, which no backend calls through yet,
-      --  and a target with no description of one has none.
-      function No_C_Boundary return String is
-        (if Landin.Targets."="
-              (Landin.Targets.C_ABI_Of (Facts), Landin.Targets.No_C_ABI)
-         then " has no C ABI"
-         else "'s C ABI is described and not enabled");
-
       procedure Reject_C_Signature
         (Site : Landin.Provenance.Origin;
          Fault : Landin.Provenance.Origin;
@@ -1610,12 +1601,10 @@ package body Landin.Stages.Checking is
               (Item => Bad.Foreign_Boundary,
                Source => Site.Source,
                Where => Site.Where,
-               Message => Landin.Targets.Name (Facts) & No_C_Boundary
-                          & ", so it has no C signature",
-               Note => "[1580]: a C signature is called as the target's C"
-                       & " ABI calls it, which the hosted targets,"
-                       & " Cortex-M and RV32 enable; a Landin routine"
-                       & " needs no C convention",
+               Message => Landin.Targets.Name (Facts)
+                          & " has no C ABI, so it has no C signature",
+               Note => "[1580]: a Landin routine uses the Landin calling"
+                       & " convention and needs no target C ABI",
                Related => Fault, Because => Because, Into => Found);
             return;
          end if;
@@ -1957,7 +1946,7 @@ package body Landin.Stages.Checking is
                               or else Syn.Is_External (Of_Tree, Node))
                   then
                      --  D922: a C ABI with signatures and no variadic
-                     --  calls yet, AAPCS32's, refuses the tail alone, and
+                     --  calls yet refuses the tail alone, and
                      --  says what a program calls instead.
                      Bad.Report
                        (Item => Bad.Foreign_Boundary,
@@ -2031,8 +2020,8 @@ package body Landin.Stages.Checking is
             Message =>
               (case Fault is
                   when No_C_Records =>
-                    Landin.Targets.Name (Facts) & No_C_Boundary
-                    & ", so it lays out no layout(c) record",
+                    Landin.Targets.Name (Facts)
+                    & " has no C ABI, so it lays out no layout(c) record",
                   when Fine | Not_C =>
                     (if Field = Syn.No_Node
                      then "this layout(c) struct has a non-C representation"
@@ -2057,12 +2046,9 @@ package body Landin.Stages.Checking is
             Note =>
               (case Fault is
                   when No_C_Records =>
-                    "[1580]: a C record is laid out as the target's C ABI"
-                    & " lays it out, which the hosted targets, Cortex-M"
-                    & " and RV32 enable; a"
-                    & " byte-packed `layout(c, packed)` record needs no C"
-                    & " alignment and stands here, or the record may be a"
-                    & " Landin struct",
+                    "[1580]: use a Landin struct or a byte-packed"
+                    & " `layout(c, packed)` record, which needs no C"
+                    & " alignment",
                   when Fine | Not_C =>
                     "[1580]: C fields are scalars, pointers, fixed C"
                     & " callbacks, nonempty fixed arrays or recursively"

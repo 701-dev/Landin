@@ -400,11 +400,12 @@ class Judge:
     def xtensa_image(self, out, name, chip, optimize, specialize):
         xtensa_corpus, xtensa_backend = self.xtensa
         row = xtensa_backend.disposition(self.rows[name])
-        _, inputs = xtensa_corpus.inputs_of(name, row)
+        meta, inputs = xtensa_corpus.inputs_of(name, row)
         run = xtensa_backend.Run(out)
+        inputs, objects = xtensa_corpus.execution_inputs(run, name, meta, inputs, chip)
         try:
             xtensa_backend.build(run, self.refine, inputs, chip, optimize, specialize,
-                                 XTENSA_MEMORY)
+                                 XTENSA_MEMORY, objects=objects)
         except Exception as error:  # noqa: BLE001 - a capacity limit or not
             #  The lane's own reading of a capacity failure, as if the row
             #  recorded a limit: None when it is not one.

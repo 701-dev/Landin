@@ -1,9 +1,0 @@
-class: negative
-summary: D267 D920 D6320 xtensa refuses platform/c by its namespace, its windowed C ABI being described and not enabled, and the refusal names the C ABIs that are
-program: main.ldn
-root: ../../../../..
-args: --target=xtensa
-expect: expected.txt
-codes: L0015
-constructs: 1410, 1420, 1580
-targets: xtensa
