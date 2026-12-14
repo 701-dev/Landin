@@ -2545,9 +2545,11 @@ package body Landin.Diagnostics.Explanations is
                & ", or make every package need the same directory. A packa"
                & "ge never needs itself. It is also reported at a package'"
                & "s name when the walk that finds its modules meets its bo"
-               & "unds, 32 directories deep or 10,000 directories: a build"
-               & " reads no part of a package it cannot read whole, so mov"
-               & "e what lies beyond into a package of its own.",
+               & "unds, 32 directories deep or 10,000 directories, or a di"
+               & "rectory it cannot list: a build reads no part of a packa"
+               & "ge it cannot read whole, so move what lies beyond into a"
+               & " package of its own, or let the build list the directory"
+               & ".",
             when Catalogue.Phantom_Import =>
                "A module imported a module of another package that its o"
                & "wn package does not need (D6371). Under `refine build` a"

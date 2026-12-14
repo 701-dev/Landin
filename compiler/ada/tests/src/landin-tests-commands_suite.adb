@@ -4419,6 +4419,24 @@ package body Landin.Tests.Commands_Suite is
             "a module deeper than the walk's bound is refused: "
             & US.To_String (Result.Report));
       end;
+
+      --  And so does a walk that meets a directory it cannot list,
+      --  which might hold a module that does not compile.
+      Host.Add_Directory ("bare");
+      Host.Add_File ("bare/landin.package",
+                     "package demo/bare" & LF & "kind library" & LF);
+      Host.Add_File ("bare/bare.ldn", Source);
+      Host.Add_Unlistable_Directory ("bare/bad");
+      Result := Build (["build", "--link=libc", "bare"]);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "error[L0703]: the package in bare has a"
+                              & " directory it cannot list, bare/bad (its"
+                              & " contents cannot be read)")
+           and then US.Length (Result.Output) = 0,
+         "an unlistable directory is refused, not skipped: "
+         & US.To_String (Result.Report));
    end Build_Regressions;
 
    --  D6374: a test of a package's module is held to its needs however
@@ -4470,11 +4488,20 @@ package body Landin.Tests.Commands_Suite is
       Host.Add_Directory ("/virtual/compile/lib/shapes");
       Host.Add_File ("/virtual/compile/lib/shapes/shapes.ldn", Shapes);
       Host.Add_File ("/virtual/compile/lib/shapes/far_test.ldn", Far_Test);
+      --  And through a link outside the project straight to the
+      --  module's directory, which never passes through the package's.
+      Host.Add_Directory ("../alias");
+      Host.Add_Alias ("../alias", "lib/shapes");
+      Host.Add_File ("../alias/shapes.ldn", Shapes);
+      Host.Add_File ("../alias/far_test.ldn", Far_Test);
       for Operand of Landin.Platform.Path_List'
-        ["lib/shapes", "lib/../lib/shapes", "/virtual/compile/lib/shapes"]
+        ["lib/shapes", "lib/../lib/shapes", "/virtual/compile/lib/shapes",
+         "../alias", "--root=. lib/shapes"]
       loop
          Result := Landin.Commands.Execute
-           (["test", "--link=libc", Operand], Host, Tools, Meter,
+           ((if Operand = "--root=. lib/shapes"
+             then ["test", "--link=libc", "--root=.", "lib/shapes"]
+             else ["test", "--link=libc", Operand]), Host, Tools, Meter,
             Built_For => Linux_Host);
          Landin.Testing.Check
            (Item, Result.Status = 1
@@ -4482,7 +4509,8 @@ package body Landin.Tests.Commands_Suite is
                                  "error[L0704]: `demo/far/away` is a module"
                                  & " of the package demo/far, which"
                                  & " demo/lib does not need"),
-            "test " & Operand & " is held to demo/lib's needs: "
+            "test " & Operand & " is held to demo/lib's needs:"
+            & Result.Status'Image & " " & US.To_String (Result.Output)
             & US.To_String (Result.Report));
       end loop;
 

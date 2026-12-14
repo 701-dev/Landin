@@ -3515,8 +3515,9 @@ refused, each named with the package that needs it. Correct the path, give
 the directory its `landin.package`, or make every package need the same
 directory. A package never needs itself. It is also reported at a package's name when
 the walk that finds its modules meets its bounds, 32 directories deep or
-10,000 directories: a build reads no part of a package it cannot read
-whole, so move what lies beyond into a package of its own.
+10,000 directories, or a directory it cannot list: a build reads no part of
+a package it cannot read whole, so move what lies beyond into a package of
+its own, or let the build list the directory.
 
 ### L0704
 

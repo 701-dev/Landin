@@ -50,7 +50,8 @@ package Landin.Commands.Building is
    --  `landin.package` of its own, which is another package (D6370).
    --  `refine test` with no operand tests the ones that hold test files.
    --  Complete is false when the walk met its bounds, 32 directories
-   --  deep or 10,000 directories, and stopped: Problem then says which,
+   --  deep or 10,000 directories, or a directory it could not list, and
+   --  stopped: Problem then says which,
    --  and a caller refuses rather than act on a part of the package.
    procedure Find_Modules
      (Host      : Landin.Platform.Filesystem'Class;

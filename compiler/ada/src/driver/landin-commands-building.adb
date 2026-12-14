@@ -41,6 +41,16 @@ package body Landin.Commands.Building is
      is (Text (Text'First + Prefix'Length .. Text'Last));
 
    --  Directory and Child joined, `.` meaning the working directory.
+   --  Why a directory could not be listed, as a refusal says it.
+   function Unlisted (Status : Landin.Platform.List_Status) return String;
+   function Unlisted (Status : Landin.Platform.List_Status) return String
+   is (case Status is
+          when Landin.Platform.List_Ok => "listed",
+          when Landin.Platform.Directory_Not_Found => "it is not there",
+          when Landin.Platform.Not_A_Directory => "it is not a directory",
+          when Landin.Platform.Directory_Not_Readable =>
+             "its contents cannot be read");
+
    function Under (Directory, Child : String) return String;
    function Under (Directory, Child : String) return String
      is (if Child = "." then Directory
@@ -57,16 +67,21 @@ package body Landin.Commands.Building is
    is
       Visited : Natural := 0;
 
-      procedure Stop (Why : String);
-      procedure Stop (Why : String) is
+      procedure Stop
+        (Why    : String;
+         Remedy : String := "move what lies beyond into a package of its"
+                            & " own, which this one needs");
+      procedure Stop
+        (Why    : String;
+         Remedy : String := "move what lies beyond into a package of its"
+                            & " own, which this one needs") is
       begin
          if Complete then
             Complete := False;
             Problem := US.To_Unbounded_String
               ("the package in " & Directory & " " & Why & ", and a build"
-               & " reads no part of a package it cannot read whole; move"
-               & " what lies beyond into a package of its own, which"
-               & " this one needs");
+               & " reads no part of a package it cannot read whole; "
+               & Remedy);
          end if;
       end Stop;
 
@@ -88,6 +103,11 @@ package body Landin.Commands.Building is
          end if;
          Host.List_Directory (Path, Entries, Status);
          if Status /= Landin.Platform.List_Ok then
+            --  A directory the walk cannot list may hold a module, so
+            --  the package is not read whole.
+            Stop ("has a directory it cannot list, " & Path & " ("
+                  & Unlisted (Status) & ")",
+                  "let the build list it, or move it out of the package");
             return;
          end if;
          --  Another package's directory is none of this one's modules.
@@ -157,13 +177,21 @@ package body Landin.Commands.Building is
       end loop;
       for Module of Modules loop
          Host.List_Directory (Under (Directory, Module), Entries, Status);
-         if Status = Landin.Platform.List_Ok then
-            for Name of Entries loop
-               if Landin.Paths.Is_Source_Name (Name) then
-                  Inputs.Append (Under (Under (Directory, Module), Name));
-               end if;
-            end loop;
+         if Status /= Landin.Platform.List_Ok then
+            Complete := False;
+            Problem := US.To_Unbounded_String
+              ("the package in " & Directory & " has a directory it cannot"
+               & " list, " & Under (Directory, Module) & " ("
+               & Unlisted (Status) & "), and a build reads no part of a"
+               & " package it cannot read whole; let the build list it, or"
+               & " move it out of the package");
+            return;
          end if;
+         for Name of Entries loop
+            if Landin.Paths.Is_Source_Name (Name) then
+               Inputs.Append (Under (Under (Directory, Module), Name));
+            end if;
+         end loop;
       end loop;
    end Package_Inputs;
 

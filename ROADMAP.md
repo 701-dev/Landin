@@ -535,11 +535,13 @@ CLI cases build a three-package project with options, a profile and a
 Cortex-M0 firmware profile. After the cross-provider review, a build never
 writes over a package's own sources or manifest, a needs path names no
 hidden directory, a program line inside a nested package is L0705, a walk
-past its bounds is L0703 rather than a silent partial read, only a program
+past its bounds or into a directory it cannot list is L0703 rather than a
+silent partial read, only a program
 that compiled prints `built`, `-v` and `-vv` trace the build, repeatable
 options such as `-L` reach the compiler each time, and the option bound
-counts options alone; test operands resolve by identity and lexically, so
-an absolute or `..` operand meets L0704 too ("build regressions", "test
+counts options alone; test operands resolve by identity and lexically,
+package roots before a plain `--root`, so an absolute, `..`, linked or
+`--root=.` operand meets L0704 too ("build regressions", "test
 regressions"). The fixture `compiler/tests/projects/three` runs in the
 Windows runtime lane (statuses 2 and 42, passed on a Windows 11 VM), in
 NativeWindowsLink and in the Cortex-M job, which now requires an Arm GCC
