@@ -766,6 +766,8 @@ class NativeCLI(unittest.TestCase):
 
     def test_build_a_firmware_profile(self):
         """D6373: a profile's target and firmware settings build an image."""
+        if not (shutil.which('arm-eabi-gcc') or shutil.which('arm-none-eabi-gcc')):
+            self.skipTest('no Arm embedded GCC on PATH to link cortex-m0')
         self.write_project()
         built = self.run_in('blink', 'build', '--profile=firmware')
         self.assertEqual(built.stdout,

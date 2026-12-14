@@ -500,7 +500,7 @@ fail and filter natively on a Windows 11 VM through `--runner`. Gate run
 
 ### R26.20 — Project manifest (`landin.package`) and `refine build`
 
-Status: active
+Status: complete
 Depends on: R26.10
 
 Built into `refine`, bring the core project manifest and build workflow into
@@ -518,6 +518,25 @@ diagnostics; mapped `--root owner/name=PATH` and `Landin.Modules`
 phantom-import enforcement tested; `refine build` and `refine test` building
 a multi-package project with local path dependencies, custom options and a
 firmware profile end-to-end in the test suite on Linux, macOS and Windows.
+
+Done: a package's `landin.package` is keyword-first data, bounded in bytes,
+lines, words and counts, every line out of form refused at its word with
+L0702 (D6369). `--root=owner/name=DIR` maps a package to its directory and
+serves its imports alone, a nested package under it L0705 (D6370), and
+`Landin.Modules` refuses a phantom import with L0704 (D6371). A project is
+the named directory's package and every package its `needs` reach, `..`
+read lexically, with L0703 for a need that reaches no package or a name
+claimed twice (D6372). `refine build` is built in: programs into
+`.landin/build/PROFILE/NAME`, `.exe` on Windows, libraries checked, options
+package < profile < command line (D6373, superseding D1603); `refine test`
+in a project's directory reads it (D6374). The commands suite pins the
+form, refusals, mapped roots and phantom imports on every host; the native
+CLI cases build a three-package project with options, a profile and a
+Cortex-M0 firmware profile. Windows x86-64 programs built on Linux return
+their option-chosen statuses on a Windows 11 VM, and `refine test` passes
+and fails there through a profile's runner. Native Darwin arm64 passes the
+commands and driver suites and the project's CLI case. `SR-3902` restated;
+new rows `SR-3914`-`SR-3918`.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 
