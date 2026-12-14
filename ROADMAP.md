@@ -540,8 +540,9 @@ silent partial read, only a program
 that compiled prints `built`, `-v` and `-vv` trace the build, repeatable
 options such as `-L` reach the compiler each time, and the option bound
 counts options alone; test operands resolve by identity and lexically,
-package roots before a plain `--root`, so an absolute, `..`, linked or
-`--root=.` operand meets L0704 too ("build regressions", "test
+package roots before a plain `--root`, so an absolute, `..`, linked,
+`--root=.` or `--root=..` operand meets L0704 too, and an unfinished walk
+refuses it with L0703 ("build regressions", "test
 regressions"). The fixture `compiler/tests/projects/three` runs in the
 Windows runtime lane (statuses 2 and 42, passed on a Windows 11 VM), in
 NativeWindowsLink and in the Cortex-M job, which now requires an Arm GCC

@@ -4496,11 +4496,13 @@ package body Landin.Tests.Commands_Suite is
       Host.Add_File ("../alias/far_test.ldn", Far_Test);
       for Operand of Landin.Platform.Path_List'
         ["lib/shapes", "lib/../lib/shapes", "/virtual/compile/lib/shapes",
-         "../alias", "--root=. lib/shapes"]
+         "../alias", "--root=. lib/shapes", "--root=.. alias"]
       loop
          Result := Landin.Commands.Execute
            ((if Operand = "--root=. lib/shapes"
              then ["test", "--link=libc", "--root=.", "lib/shapes"]
+             elsif Operand = "--root=.. alias"
+             then ["test", "--link=libc", "--root=..", "alias"]
              else ["test", "--link=libc", Operand]), Host, Tools, Meter,
             Built_For => Linux_Host);
          Landin.Testing.Check
@@ -4542,6 +4544,23 @@ package body Landin.Tests.Commands_Suite is
                & "demo/lib/lib/shapes: test_area" & LF,
          "a discovered core/test is the project's module: "
          & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  A walk of the packages that cannot finish decides no owner, so
+      --  a module reached through a link is refused rather than tested
+      --  outside its package's needs.
+      Host.Add_Unlistable_Directory ("bad");
+      Result := Landin.Commands.Execute
+        (["test", "--link=libc", "../alias"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "error[L0703]: the package in . has a"
+                              & " directory it cannot list, bad")
+           and then US.Length (Result.Output) = 0,
+         "an unfinished walk refuses a linked operand:"
+         & Result.Status'Image & " " & US.To_String (Result.Output)
+         & US.To_String (Result.Report));
    end Test_Regressions;
 
    procedure Register (Into : in out Landin.Testing.Registry) is

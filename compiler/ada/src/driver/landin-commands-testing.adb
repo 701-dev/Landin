@@ -137,6 +137,9 @@ package body Landin.Commands.Testing is
       Logical   : US.Unbounded_String;
       Root      : US.Unbounded_String;
       Problem   : US.Unbounded_String;
+      --  The walk of a package's modules could not finish: Problem says
+      --  why, and the operand is refused with L0703 (D6373).
+      Walk_Failed : Boolean := False;
    end record;
 
    function Resolve
@@ -171,18 +174,161 @@ package body Landin.Commands.Testing is
          then Parent_Of (Named) else Named);
       --  Directory's path below Base, "" for Base itself, or "/" when
       --  it is not below it.
-      function Below_Of (Base : String) return String;
-      function Below_Of (Base : String) return String is
-        (if Directory = Base then ""
-         elsif Starts_With (Directory, Base & "/")
-         then After (Directory, Base & "/")
-         elsif Base = "." and then Starts_With (Directory, "./")
-         then After (Directory, "./")
-         elsif Base = "." and then Directory'Length > 0
-           and then Directory (Directory'First) /= '/'
-           and then not Starts_With (Directory, "..")
-         then Directory
+      function Below_Of (Dir, Base : String) return String;
+      function Below_Of (Dir, Base : String) return String is
+        (if Dir = Base then ""
+         elsif Starts_With (Dir, Base & "/")
+         then After (Dir, Base & "/")
+         elsif Base = "." and then Starts_With (Dir, "./")
+         then After (Dir, "./")
+         elsif Base = "." and then Dir'Length > 0
+           and then Dir (Dir'First) /= '/'
+           and then not Starts_With (Dir, "..")
+         then Dir
          else "/");
+
+      --  D6374: the package Dir is a module of, however it is spelt,
+      --  when one is: Owned is then true and Result names the module, or
+      --  says why the packages could not be read.
+      procedure Owner (Dir : String; Owned : out Boolean);
+      procedure Owner (Dir : String; Owned : out Boolean) is
+      begin
+         Owned := False;
+         --  Under a root the request names, the module has the path it
+         --  has there, so its own imports resolve as they do in its
+         --  program.  A package's root is asked first, by spelling and
+         --  then by identity, so a plain root over the same directory,
+         --  `--root=.`, never takes a package's module out of its needs
+         --  (D6374).
+         for Root of Roots loop
+            declare
+               Name : constant String :=
+                 Landin.Package_Names.Root_Package (Root);
+               Below : constant String := Below_Of
+                 (Dir, Trimmed (Landin.Package_Names.Root_Directory (Root)));
+            begin
+               if Name = "" then
+                  null;
+               elsif Below = "" then
+                  --  D6370: a mapped root's directory is its package.
+                  Result.Directory := US.To_Unbounded_String (Dir);
+                  Result.Logical := US.To_Unbounded_String (Name);
+                  Owned := True;
+                  return;
+               elsif Name /= "" and then Below /= "/"
+                 and then Is_Import_Path (Below)
+               then
+                  Result.Directory := US.To_Unbounded_String (Dir);
+                  Result.Logical := US.To_Unbounded_String
+                    (Name & "/" & Below);
+                  Owned := True;
+                  return;
+               end if;
+            end;
+         end loop;
+         --  D6374: a directory of a package however it is spelt, an
+         --  absolute path or one through `..`, is that package's: the
+         --  directory and each above it, read as a needs path is, are
+         --  compared with each mapped root's by the host's identity, so a
+         --  test of it is held to the package's needs.
+         declare
+            Whole : constant String :=
+              Landin.Manifests.Joined
+                ((if Dir'Length > 0 and then Dir (Dir'First)
+                       = '/'
+                  then "/" else "."),
+                 Dir);
+         begin
+            for Root of Roots loop
+               declare
+                  Name : constant String :=
+                    Landin.Package_Names.Root_Package (Root);
+                  Base : constant String :=
+                    Trimmed (Landin.Package_Names.Root_Directory (Root));
+                  Candidate : US.Unbounded_String :=
+                    US.To_Unbounded_String (Whole);
+                  Below : US.Unbounded_String;
+               begin
+                  for Step in 1 .. 64 loop
+                     exit when Name = "" or else Base = "";
+                     if Host.Is_Directory (US.To_String (Candidate))
+                       and then Host.Same_File (US.To_String (Candidate), Base)
+                     then
+                        if US.Length (Below) = 0
+                          or else Is_Import_Path (US.To_String (Below))
+                        then
+                           Result.Directory := US.To_Unbounded_String
+                             (Whole);
+                           Result.Logical := US.To_Unbounded_String
+                             (Name & (if US.Length (Below) = 0 then ""
+                                      else "/" & US.To_String (Below)));
+                           Owned := True;
+                           return;
+                        end if;
+                        exit;
+                     end if;
+                     exit when US.To_String (Candidate) in "/" | ".";
+                     Below := US.To_Unbounded_String
+                       (Last_Name (US.To_String (Candidate))
+                        & (if US.Length (Below) = 0 then ""
+                           else "/" & US.To_String (Below)));
+                     Candidate := US.To_Unbounded_String
+                       (Parent_Of (US.To_String (Candidate)));
+                  end loop;
+               end;
+            end loop;
+         end;
+         --  A link straight to a module's directory never passes through
+         --  its package's: each package's module directories are compared
+         --  with it by the host's identity (D6374).
+         if Host.Is_Directory (Dir) then
+            for Root of Roots loop
+               declare
+                  Name : constant String :=
+                    Landin.Package_Names.Root_Package (Root);
+                  Base : constant String :=
+                    Trimmed (Landin.Package_Names.Root_Directory (Root));
+                  Modules, Plain : Landin.Platform.Path_List;
+                  Complete : Boolean;
+                  Why : US.Unbounded_String;
+               begin
+                  if Name /= "" and then Base /= "" then
+                     Landin.Commands.Building.Find_Modules
+                       (Host, Base, True, Modules, Complete, Why);
+                     if Complete then
+                        Landin.Commands.Building.Find_Modules
+                          (Host, Base, False, Plain, Complete, Why);
+                     end if;
+                     --  A part of a package may lack the very module, so
+                     --  a walk that stopped decides nothing (D6373).
+                     if not Complete then
+                        Result.Problem := Why;
+                        Result.Walk_Failed := True;
+                        Owned := True;
+                        return;
+                     end if;
+                     Modules.Append (Plain);
+                     for Module of Modules loop
+                        if Host.Same_File
+                          ((if Module = "." then Base
+                            elsif Base = "." then Module
+                            else Landin.Paths.Joined_Path (Base, Module)),
+                           Dir)
+                        then
+                           Result.Directory := US.To_Unbounded_String
+                             (Dir);
+                           Result.Logical := US.To_Unbounded_String
+                             (Name & (if Module = "." then ""
+                                      else "/" & Module));
+                           Owned := True;
+                           return;
+                        end if;
+                     end loop;
+                  end if;
+               end;
+            end loop;
+         end if;
+      end Owner;
    begin
       --  A library module by its import path: the library's namespaces
       --  come from the library alone [1480], so `core/vec` is the
@@ -238,8 +384,17 @@ package body Landin.Commands.Testing is
                      else Landin.Paths.Joined_Path
                        (Base, Landin.Package_Names.Below_Package
                           (Root, Directory)));
+                  Owned : Boolean := False;
                begin
                   if Under /= "" and then Host.Is_Directory (Under) then
+                     --  A plain root's directory may be a package's
+                     --  module, which keeps its package's needs.
+                     if not Landin.Package_Names.Is_Mapped_Root (Root) then
+                        Owner (Under, Owned);
+                        if Owned then
+                           return Result;
+                        end if;
+                     end if;
                      Result.Directory := US.To_Unbounded_String (Under);
                      Result.Logical := US.To_Unbounded_String (Directory);
                      return Result;
@@ -253,128 +408,20 @@ package body Landin.Commands.Testing is
             & " module such as core/vec");
          return Result;
       end if;
-      --  Under a root the request names, the module has the path it has
-      --  there, so its own imports resolve as they do in its program.  A
-      --  package's root is asked first, by spelling and then by identity,
-      --  so a plain root over the same directory, `--root=.`, never takes
-      --  a package's module out of its needs (D6374).
-      for Root of Roots loop
-         declare
-            Name : constant String := Landin.Package_Names.Root_Package (Root);
-            Below : constant String := Below_Of
-              (Trimmed (Landin.Package_Names.Root_Directory (Root)));
-         begin
-            if Name = "" then
-               null;
-            elsif Below = "" then
-               --  D6370: a mapped root's directory is its package.
-               Result.Directory := US.To_Unbounded_String (Directory);
-               Result.Logical := US.To_Unbounded_String (Name);
-               return Result;
-            elsif Name /= "" and then Below /= "/"
-              and then Is_Import_Path (Below)
-            then
-               Result.Directory := US.To_Unbounded_String (Directory);
-               Result.Logical := US.To_Unbounded_String (Name & "/" & Below);
-               return Result;
-            end if;
-         end;
-      end loop;
-      --  D6374: a directory of a package however it is spelt, an
-      --  absolute path or one through `..`, is that package's: the
-      --  directory and each above it, read as a needs path is, are
-      --  compared with each mapped root's by the host's identity, so a
-      --  test of it is held to the package's needs.
       declare
-         Whole : constant String :=
-           Landin.Manifests.Joined
-             ((if Directory'Length > 0 and then Directory (Directory'First)
-                    = '/'
-               then "/" else "."),
-              Directory);
+         Owned : Boolean;
       begin
-         for Root of Roots loop
-            declare
-               Name : constant String :=
-                 Landin.Package_Names.Root_Package (Root);
-               Base : constant String :=
-                 Trimmed (Landin.Package_Names.Root_Directory (Root));
-               Candidate : US.Unbounded_String :=
-                 US.To_Unbounded_String (Whole);
-               Below : US.Unbounded_String;
-            begin
-               for Step in 1 .. 64 loop
-                  exit when Name = "" or else Base = "";
-                  if Host.Is_Directory (US.To_String (Candidate))
-                    and then Host.Same_File (US.To_String (Candidate), Base)
-                  then
-                     if US.Length (Below) = 0
-                       or else Is_Import_Path (US.To_String (Below))
-                     then
-                        Result.Directory := US.To_Unbounded_String
-                          (Whole);
-                        Result.Logical := US.To_Unbounded_String
-                          (Name & (if US.Length (Below) = 0 then ""
-                                   else "/" & US.To_String (Below)));
-                        return Result;
-                     end if;
-                     exit;
-                  end if;
-                  exit when US.To_String (Candidate) in "/" | ".";
-                  Below := US.To_Unbounded_String
-                    (Last_Name (US.To_String (Candidate))
-                     & (if US.Length (Below) = 0 then ""
-                        else "/" & US.To_String (Below)));
-                  Candidate := US.To_Unbounded_String
-                    (Parent_Of (US.To_String (Candidate)));
-               end loop;
-            end;
-         end loop;
+         Owner (Directory, Owned);
+         if Owned then
+            return Result;
+         end if;
       end;
-      --  A link straight to a module's directory never passes through
-      --  its package's: each package's module directories are compared
-      --  with it by the host's identity (D6374).
-      if Host.Is_Directory (Directory) then
-         for Root of Roots loop
-            declare
-               Name : constant String :=
-                 Landin.Package_Names.Root_Package (Root);
-               Base : constant String :=
-                 Trimmed (Landin.Package_Names.Root_Directory (Root));
-               Modules, Plain : Landin.Platform.Path_List;
-               Complete : Boolean;
-               Why : US.Unbounded_String;
-            begin
-               if Name /= "" and then Base /= "" then
-                  Landin.Commands.Building.Find_Modules
-                    (Host, Base, True, Modules, Complete, Why);
-                  Landin.Commands.Building.Find_Modules
-                    (Host, Base, False, Plain, Complete, Why);
-                  Modules.Append (Plain);
-                  for Module of Modules loop
-                     if Host.Same_File
-                       ((if Module = "." then Base
-                         elsif Base = "." then Module
-                         else Landin.Paths.Joined_Path (Base, Module)),
-                        Directory)
-                     then
-                        Result.Directory := US.To_Unbounded_String
-                          (Directory);
-                        Result.Logical := US.To_Unbounded_String
-                          (Name & (if Module = "." then ""
-                                   else "/" & Module));
-                        return Result;
-                     end if;
-                  end loop;
-               end if;
-            end;
-         end loop;
-      end if;
       --  A plain root's module is the path it has there.
       for Root of Roots loop
          declare
             Below : constant String := Below_Of
-              (Trimmed (Landin.Package_Names.Root_Directory (Root)));
+              (Directory, Trimmed
+                 (Landin.Package_Names.Root_Directory (Root)));
          begin
             if Landin.Package_Names.Root_Package (Root) = ""
               and then Below /= "/" and then Below /= ""
@@ -1206,7 +1253,12 @@ package body Landin.Commands.Testing is
                  Landin.Diagnostics.Count (Found);
                Syntax : Landin.Diagnostics.Diagnostic_List;
             begin
-               if US.Length (Module.Problem) > 0 then
+               if Module.Walk_Failed then
+                  Refuse (US.To_String (Module.Problem),
+                          DC.Package_Unresolved);
+                  Any_Failed := True;
+                  goto Next_Operand;
+               elsif US.Length (Module.Problem) > 0 then
                   Refuse (US.To_String (Module.Problem), DC.Unknown_Option);
                   Misused := True;
                   goto Next_Operand;
