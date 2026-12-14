@@ -189,7 +189,13 @@ run several; two that share a file name are told apart by their
 directories. `--library DIR` names the library for a `refine` copied out
 of its build directory, for the corpus and `--program` alike; a compiler
 that found none fails each run saying so, never as a changed verdict. Its
-runs are no corpus evidence:
+runs are no corpus evidence. The `--program` runner assembles and links
+the staged source with libgcc. For a program using `linker.library` and
+`linker.directory`, use `refine compile --emit=exe` so the driver resolves
+the archives. The `archive_peer` example in [abi.py](abi.py) shows the
+driver invocation and QEMU observation.
+
+An example with a Landin entry follows.
 
 ```sh
 python3 environments/xtensa/corpus.py \
@@ -241,6 +247,7 @@ python3 environments/xtensa/abi.py \
   --refine "$REFINE" --tools "$TOOLS" --output "$OUT/abi"
 ```
 
+Pass `--library DIR` here too for a compiler copied outside its build tree.
 Both configurations check C sizes and alignments, integer and floating-point
 carriers, aggregate register/stack placement, 12/16/20-byte returns and
 sixteen-byte stack alignment. Handwritten assembly checks GCC's carriers.

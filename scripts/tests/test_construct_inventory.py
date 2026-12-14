@@ -385,7 +385,7 @@ class Inventory(unittest.TestCase):
         altered[runs] = (meta, dict(fields,
                                     targets=fields["targets"] + ", xtensa"))
         #  An ABI fixture Cortex-M executes and Xtensa refuses may not.
-        refused = "abi/c-function-from-address"
+        refused = "abi/cortex-cmsis-bindings"
         meta, fields = records[refused]
         altered[refused] = (meta, dict(fields,
                                        targets=fields["targets"] + ", xtensa"))
@@ -403,7 +403,7 @@ class Inventory(unittest.TestCase):
             messages = [m for _, _, m in CHECK.xtensa_target_problems()]
         self.assertEqual(len(messages), 3, messages)
         self.assertTrue(any(message.startswith(
-            "abi/c-function-from-address names xtensa, and only the firmware"
+            "abi/cortex-cmsis-bindings names xtensa, and only the firmware"
             " corpus's Xtensa lane runs a program there") for message
             in messages), messages)
         self.assertIn("negative/name-declared-nowhere names xtensa and no"

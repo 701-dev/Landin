@@ -10,8 +10,9 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
-from environments.xtensa.backend import (Run, c_compiler, c_objects, description,
-    metadata, sha, stage, symbols, verify)  # noqa: E402
+from environments.xtensa.backend import (  # noqa: E402
+    Run, c_compiler, c_objects, compile_command, description, metadata, sha,
+    stage, symbols, use_library, verify)
 from environments.xtensa.remote import observe  # noqa: E402
 from environments.xtensa.tools import Tools  # noqa: E402
 
@@ -43,7 +44,7 @@ def build(run, refine, chip, failure=0):
     desc.mkdir(parents=True)
     (desc / 'core.ldn').write_text(description(chip))
     (app / 'description.ldn').write_text('import descriptions/abi\n')
-    base = [refine, 'compile', '--root=' + str(run.out / 'source'), app,
+    base = [*compile_command(refine), '--root=' + str(run.out / 'source'), app,
             '--target=xtensa', '--level=xtensa-' + chip, '--firmware-layout=ram',
             '--firmware-entry=abi_entry', '--optimize=none', '--specialize=off']
     assembly = run.out / 'program.s'
@@ -119,7 +120,7 @@ def archive_peer(output, refine, qemu, chip):
     declaration.write_text('linker.library("peer")\n')
     inputs = stage(run, [*meta.module_arguments(fixture), declaration], chip)
     elf = run.out / 'program.elf'
-    run.command('compile', [refine, 'compile', *inputs, '--target=xtensa',
+    run.command('compile', [*compile_command(refine), *inputs, '--target=xtensa',
                 '--level=xtensa-' + chip, '--firmware-layout=ram',
                 '--firmware-entry=landin_xtensa_fixture_start', '--emit=exe',
                 '--optimize=none', '--specialize=off', '-L', run.out, '-o', elf])
@@ -143,9 +144,11 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
     import lane_refine  # the --refine every lane takes
     lane_refine.argument(parser)
+    lane_refine.library_argument(parser)
     parser.add_argument('--tools', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    use_library(args.library)
     tools = Tools(args.tools)
     args.output.mkdir(parents=True, exist_ok=False)
     try:
