@@ -155,6 +155,7 @@ the compiler crashing.
 | [The tour](tour.md) | the language, from this program up, one numbered entry at a time |
 | [`examples.md`](examples.md) | complete programs to copy, compile and run |
 | [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
+| [Starting a project](docs/starting.md) | a package of your own with `refine init`, the packages it needs with `refine add`, and `refine tree` |
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
 
@@ -174,6 +175,9 @@ The commands you use while writing a program:
 | `refine run main.ldn -- ARGS` | compile, run and remove a program, exiting with its status |
 | `refine test geometry` | compile a module with its `*_test.ldn` files and run its `test_` routines, each failed check reported at its line; `--filter=TEXT` runs those whose names contain TEXT, and `refine test core/fault` a library module's |
 | `refine build` | build the project in the working directory from its `landin.package`: its packages, their `needs` and a `--profile=NAME`'s target and options, each program into `.landin/build/` |
+| `refine init me/hello` | start a package in the working directory: its `landin.package`, a program, a module and a test that `refine build` and `refine test` take at once |
+| `refine add ../util` | add a package to `landin.package`'s `needs`, keeping its comments and layout, and update `landin.lock`; a remote one is `refine add example.com/owner/name v1.2.0` |
+| `refine tree` | show the packages the project needs, and what each of them needs, with the versions the lock chose |
 | `refine fetch --vendor` | fetch the remote packages the project needs with Git, lock each in `landin.lock` with its tree's SHA-256, and keep them in `vendor/` for offline builds |
 | `refine compile main.ldn -o prog` | compile and link an executable |
 | `refine compile --debug=full ...` | include source debugging for GDB or LLDB |
@@ -685,7 +689,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Current roadmap work: R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`).**
+**Next roadmap item: R26.50 — Project documentation generator (`refine doc`) (planned).**
 
 ## Questions, bugs and ideas
 
@@ -737,7 +741,7 @@ documentation, or the focused tests the workflow describes for code.
 | `compiler/ada/` | [the Ada 2022 bootstrap compiler](compiler/ada/README.md): `refine`, its frontend, verified IR, native backends and test harness. |
 | `compiler/tests/` | [the fixtures](compiler/tests/README.md), in a format that outlives the implementation checking them. |
 | `core/`, `strings/`, `numeric/`, `hosted/`, `platform/` | the standard library. |
-| `docs/` | derived guides, never authorities: [the documents' arrangement](docs/documents.md), [diagnostics](docs/diagnostics.md), [formatting](docs/format.md), [the language server](docs/server.md), [writing a command for refine](docs/commands.md), [the IR](docs/ir.md), [target contracts](docs/targets.md), [environments](docs/environments.md), and non-normative [design notes](docs/notes/printf-alternative.md). |
+| `docs/` | derived guides, never authorities: [the documents' arrangement](docs/documents.md), [diagnostics](docs/diagnostics.md), [formatting](docs/format.md), [the language server](docs/server.md), [starting a project](docs/starting.md), [writing a command for refine](docs/commands.md), [the IR](docs/ir.md), [target contracts](docs/targets.md), [environments](docs/environments.md), and non-normative [design notes](docs/notes/printf-alternative.md). |
 | `examples/` | the programs derived from prototypes 2, 3, 4 and 5: [`config_parser/`](examples/config_parser/), [`derived_containers/`](examples/derived_containers/), [`derived_hosted/`](examples/derived_hosted/) and [`derived_server/`](examples/derived_server/). |
 | [`bindings/`](bindings/README.md) | `refine bindings`' policy, its tests and its documentation. The C binding generator asks an external Clang for a header's AST (abstract syntax tree), so the compiler never parses C. |
 | [`highlight/`](highlight/README.md) | highlighting and editor packages, from VS Code and JetBrains IDEs through Vim, Emacs and Notepad++. |
