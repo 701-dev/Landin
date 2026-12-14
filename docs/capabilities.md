@@ -554,6 +554,18 @@ put back when a rename fails, `--check`
   missing, out-of-date or changed one with L0707 (D6395); the Windows
   runtime lane builds and runs a vendored project, and on Windows `refine`
   fetches and vendors from WSL.
+- `refine init [--kind=program|library] OWNER/NAME [DIR]` starts a
+  package: its `landin.package`, a module with a test and, for a program,
+  a program that prints the module's greeting, staged in `.landin/` and
+  moved into place; it writes only names that are not there and nothing
+  when one is taken, a link included (D6398). `refine add` puts a `needs`
+  line, local or remote (the newest release when no version is given),
+  into the `landin.package` of the working directory or `--project=DIR`,
+  keeping every other byte, renames the staged text
+  over it and fetches, putting the old text back when the fetch fails
+  (D6399). `refine tree` prints the needs a project's packages reach, as
+  written and as locked, each package's once, marking cycles (D6400).
+  [Starting a project](starting.md) is the newcomer's guide to them.
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when

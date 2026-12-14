@@ -1186,6 +1186,9 @@ contract an optimization has to keep.
 | [D6395](decisions/D6395.md) | A build reads remote packages from the lock alone, from `vendor/` or the cache, verifying each tree |
 | [D6396](decisions/D6396.md) | An `instead` line in the project's own package stands a directory or a location in for a remote package |
 | [D6397](decisions/D6397.md) | A fetched package stays inside its tree, and `vendor/` holds the locked trees and nothing else |
+| [D6398](decisions/D6398.md) | `refine init` writes a new package's files beside nothing it would replace |
+| [D6399](decisions/D6399.md) | `refine add` edits one `needs` line in place, fetches, and puts the file back when the fetch fails |
+| [D6400](decisions/D6400.md) | `refine tree` prints the needs a project's packages reach, as written and as locked |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

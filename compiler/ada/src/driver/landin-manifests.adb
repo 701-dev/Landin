@@ -1012,7 +1012,10 @@ package body Landin.Manifests is
          Place        : String;
          Fetched_From : String;
          Tree_Root    : String;
-         Wanted       : String) return Boolean;
+         Wanted       : String;
+         From_Index   : Positive;
+         Location     : String := "";
+         Stood_In     : String := "") return Boolean;
       function Reach
         (Current      : Manifest;
          Where        : Landin.Source.Span;
@@ -1020,7 +1023,10 @@ package body Landin.Manifests is
          Place        : String;
          Fetched_From : String;
          Tree_Root    : String;
-         Wanted       : String) return Boolean
+         Wanted       : String;
+         From_Index   : Positive;
+         Location     : String := "";
+         Stood_In     : String := "") return Boolean
       is
          Other : Manifest;
          Was_Read, Is_Valid : Boolean;
@@ -1133,6 +1139,11 @@ package body Landin.Manifests is
                Result.Needs.Append (Pair);
             end if;
          end;
+         Result.Edges.Append
+           (Edge'(From => From_Index, To => Known,
+                  Written => US.To_Unbounded_String (Written),
+                  Location => US.To_Unbounded_String (Location),
+                  Stood_In => US.To_Unbounded_String (Stood_In)));
          return True;
       end Reach;
 
@@ -1212,7 +1223,8 @@ package body Landin.Manifests is
                   else
                      exit when not Reach
                        (Current, Current.Need_Spans (Need), Written, Place,
-                        US.To_String (Current.Fetched_From), Tree, "");
+                        US.To_String (Current.Fetched_From), Tree, "",
+                        Next);
                   end if;
                end;
             end loop;
@@ -1245,7 +1257,9 @@ package body Landin.Manifests is
                        (Current, Each.Span, Written,
                         Joined (US.To_String (Root.Directory),
                                 US.To_String (Local)),
-                        "", "", Wanted);
+                        "", "", Wanted, Next,
+                        US.To_String (Each.Location),
+                        US.To_String (Local));
                   else
                      Remote.Find (US.To_String (Location),
                                   US.To_String (Version), Tree, Why, Code);
@@ -1257,7 +1271,10 @@ package body Landin.Manifests is
                         exit when not Reach
                           (Current, Each.Span, Written, US.To_String (Tree),
                            US.To_String (Location), US.To_String (Tree),
-                           Wanted);
+                           Wanted, Next, US.To_String (Each.Location),
+                           (if Location = Each.Location then ""
+                            else US.To_String (Location) & " "
+                              & US.To_String (Version)));
                      end if;
                   end if;
                end;

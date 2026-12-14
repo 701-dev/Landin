@@ -4,7 +4,8 @@ with Ada.Strings.Unbounded;
 package Landin.Commands.Catalogue is
 
    type Action is
-     (Overview, Check, Compile, Run, Test, Build, Fetch, Format, Fix, Explain,
+     (Overview, Check, Compile, Run, Test, Build, Fetch, Init, Add, Tree,
+      Format, Fix, Explain,
       Server,
       Version, Targets, Completion, Help);
 
@@ -24,7 +25,7 @@ package Landin.Commands.Catalogue is
       Depfile,
       Format_Check, Format_Stdout, Explain_Full, Stdio, JSON, Warnings, Warn,
       Allow, Deny, Fix_Code, Filter, Runner, List_Tests, Profile, Vendor,
-      Update);
+      Update, Kind, Project);
 
    function Name (Flag : Option) return String;
    function Description (Flag : Option) return String;

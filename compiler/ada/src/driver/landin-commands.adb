@@ -5,6 +5,7 @@ with Landin.Commands.Building;
 with Landin.Commands.Catalogue;
 with Landin.Commands.External;
 with Landin.Commands.Fetching;
+with Landin.Commands.Projects;
 with Landin.Commands.Fixing;
 with Landin.Commands.Testing;
 with Landin.Commands.Tracing;
@@ -98,6 +99,8 @@ package body Landin.Commands is
       Profile : US.Unbounded_String;
       --  D6394: fetch's --vendor, --check and --update.
       Vendor, Fetch_Check, Update : Boolean := False;
+      --  D6398, D6399: init's --kind and add's --project.
+      Kind, Project : US.Unbounded_String;
       Problem : US.Unbounded_String;
    end record;
 
@@ -373,6 +376,8 @@ package body Landin.Commands is
                         when C.Profile => Result.Profile := Value;
                         when C.Vendor => Result.Vendor := True;
                         when C.Update => Result.Update := True;
+                        when C.Kind => Result.Kind := Value;
+                        when C.Project => Result.Project := Value;
                         when C.Warnings =>
                            if C.Valid_Value (Flag, US.To_String (Value)) then
                               WP.Set_Base (Result.Policy,
@@ -506,6 +511,28 @@ package body Landin.Commands is
             elsif Result.Fetch_Check and then Result.Update then
                Refuse ("--check writes nothing and --update chooses afresh;"
                  & " give one of them");
+            end if;
+         when C.Init =>
+            if (Result.Operands.Is_Empty
+                or else Natural (Result.Operands.Length) > 2)
+              and then not Result.Wants_Help
+            then
+               Refuse ("init takes the new package's name and, if it is not"
+                 & " the working directory, its directory: refine init"
+                 & " OWNER/NAME [DIR]");
+            end if;
+         when C.Add =>
+            if (Result.Operands.Is_Empty
+                or else Natural (Result.Operands.Length) > 2)
+              and then not Result.Wants_Help
+            then
+               Refuse ("add takes the package to need: refine add ../DIR,"
+                 & " or refine add HOST/OWNER/NAME [VERSION]");
+            end if;
+         when C.Tree =>
+            if Natural (Result.Operands.Length) > 1 then
+               Refuse ("tree takes one project directory, which holds its"
+                 & " landin.package, or none for the working directory");
             end if;
          when others => null;
       end case;
@@ -1496,6 +1523,15 @@ package body Landin.Commands is
                         else Asked.Operands.First_Element)
                      & LF) & Result.Trace;
                end if;
+            when C.Init =>
+               Result := Projects.Initialize
+                 (Asked.Operands, US.To_String (Asked.Kind), Host);
+            when C.Add =>
+               Result := Projects.Add
+                 (Asked.Operands, US.To_String (Asked.Project),
+                  Asked.Verbosity > 0, Host, Tools, Built_For);
+            when C.Tree =>
+               Result := Projects.Tree (Asked.Operands, Host, Built_For);
             when C.Help => null;
          end case;
       end if;

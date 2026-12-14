@@ -16,6 +16,7 @@ package body Landin.Commands.Catalogue is
          when Overview => "", when Check => "check",
          when Compile => "compile", when Run => "run",
          when Test => "test", when Build => "build", when Fetch => "fetch",
+         when Init => "init", when Add => "add", when Tree => "tree",
          when Format => "fmt",
          when Fix => "fix",
          when Explain => "explain",
@@ -35,6 +36,12 @@ package body Landin.Commands.Catalogue is
            "Build a project's programs as its landin.package says",
          when Fetch =>
            "Fetch, lock and vendor the remote packages a project needs",
+         when Init =>
+           "Start a package: its landin.package, a program, a module, a test",
+         when Add =>
+           "Add a package to landin.package's needs and update the lock",
+         when Tree =>
+           "Show the packages a project needs, and what each needs",
          when Test =>
            "Compile a module with its *_test.ldn files and run its tests",
          when Format =>
@@ -90,7 +97,8 @@ package body Landin.Commands.Catalogue is
          when Fix_Code => "--code",
          when Filter => "--filter", when Runner => "--runner",
          when List_Tests => "--list", when Profile => "--profile",
-         when Vendor => "--vendor", when Update => "--update");
+         when Vendor => "--vendor", when Update => "--update",
+         when Kind => "--kind", when Project => "--project");
 
    function Description (Flag : Option) return String is
      (case Flag is
@@ -165,7 +173,10 @@ package body Landin.Commands.Catalogue is
          when List_Tests => "Name the tests that would run; run nothing",
          when Profile => "Build with the landin.package's profile NAME",
          when Vendor => "Keep the locked trees in the project's vendor/",
-         when Update => "Lock the newest release of each major version");
+         when Update => "Lock the newest release of each major version",
+         when Kind => "Start a package of kind program (default) or library",
+         when Project =>
+           "The directory of the package to change; default the working one");
 
    --  D2186: a code `refine fix --code` may select: one the catalogue
    --  holds, live, whose diagnostics may carry a fix.
@@ -192,6 +203,7 @@ package body Landin.Commands.Catalogue is
          when Specialize => "off|auto|all",
          when Emit => "asm|exe|ir|ir-annotated|linker-script",
          when Debug => "none|full|lines", when Link => "static|libc",
+         when Kind => "program|library",
          when others => "");
 
    function Takes_Value (Flag : Option) return Boolean is
@@ -240,6 +252,10 @@ package body Landin.Commands.Catalogue is
             or else Flag = Profile,
           --  D6394: whether to vendor, check or update; nothing compiles.
           when Fetch => Flag in Format_Check | Vendor | Update,
+          --  D6398-D6400: the package's kind, the package to change; the
+          --  tree takes none of its own.
+          when Init => Flag = Kind,
+          when Add => Flag = Project,
           when Format => Flag in Format_Check | Format_Stdout,
           --  D1847: check's, and fmt's --check, which writes nothing.
           when Fix => Flag in Target | Level | Root | Library
@@ -310,6 +326,7 @@ package body Landin.Commands.Catalogue is
               | "linker-script";
          when Debug => return Text in "none" | "full" | "lines";
          when Link => return Text in "static" | "libc";
+         when Kind => return Text in "program" | "library";
          when others => return Text /= "";
       end case;
    end Valid_Value;
@@ -515,6 +532,9 @@ package body Landin.Commands.Catalogue is
             when Test => " [options] [MODULE ...]",
             when Build => " [options] [DIR]",
             when Fetch => " [options] [DIR]",
+            when Init => " [options] OWNER/NAME [DIR]",
+            when Add => " [options] ../DIR|HOST/OWNER/NAME [VERSION]",
+            when Tree => " [options] [DIR]",
             when Format => " [options] source.ldn|DIR ...",
             when Explain => " [options] [CODE|[NNNN]|DNNN ...]",
             when Completion => " [options] bash|zsh|fish",
@@ -723,6 +743,45 @@ package body Landin.Commands.Catalogue is
               & LF & "Example: refine fetch"
               & LF & "Example: refine fetch --vendor"
               & LF & "Example: refine fetch --check" & LF);
+         when Init =>
+            US.Append (Text, LF
+              & "Writes a new package named OWNER/NAME into DIR, or the"
+              & LF & "working directory, which is made when it is not"
+              & LF & "there: its landin.package, a module greeting/ with a"
+              & LF & "test beside it, and for a program, the default kind,"
+              & LF & "a program NAME starting in cmd/NAME. It writes only"
+              & LF & "files that are not there, and none when one is."
+              & LF & "Then refine build builds the program and refine test"
+              & LF & "runs the test."
+              & LF & "Example: refine init me/hello"
+              & LF & "Example: refine init --kind=library me/words words"
+              & LF);
+         when Add =>
+            US.Append (Text, LF
+              & "Adds a needs line to the landin.package in --project's"
+              & LF & "directory, or the working directory, and then fetches"
+              & LF & "as refine fetch does, so landin.lock (and a vendor/"
+              & LF & "refine fetch wrote) hold the new package. A local"
+              & LF & "package is named by its directory, begun with ./ or"
+              & LF & "../ and relative to the package's own directory; a"
+              & LF & "remote one by HOST/OWNER/NAME and a version, the"
+              & LF & "newest release when none is given. A remote package"
+              & LF & "already needed takes the version given. Comments and"
+              & LF & "layout are kept, and when the fetch fails"
+              & LF & "landin.package is put back as it was."
+              & LF & "Example: refine add ../util"
+              & LF & "Example: refine add example.com/demo/words v1.2.0"
+              & LF);
+         when Tree =>
+            US.Append (Text, LF
+              & "DIR, or the working directory, holds the project's"
+              & LF & "landin.package. Prints its package, and under each"
+              & LF & "package the packages its needs lines reach, with the"
+              & LF & "line as written and the version landin.lock chose; a"
+              & LF & "package shown before is marked and not repeated. It"
+              & LF & "reads the project as refine build does, offline."
+              & LF & "Example: refine tree"
+              & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF
