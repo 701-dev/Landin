@@ -716,11 +716,19 @@ class GeneratedReference(unittest.TestCase):
                       (self.destination / 'index.html').read_text())
         readme = (self.destination / 'readme.html').read_text()
         self.assertIn(f'id="{anchor}"', readme)
+        # The short section installs and checks, and leads to every
+        # route's detail; the archive's layout is under its own route.
         section = readme[readme.index(f'id="{anchor}"'):]
         section = section[:section.index('id="your-first-program"')]
-        for said in ('no top-level directory', 'lib/landin',
+        for said in ('install.sh', 'href="#install-routes-in-detail"',
+                     'href="#from-a-release"', 'lib/landin',
                      'refine version', 'library: '):
             self.assertIn(said, section)
+        self.assertIn('id="install-routes-in-detail"', readme)
+        release = readme[readme.index('id="from-a-release"'):]
+        release = release[:release.index('id="in-a-container"')]
+        for said in ('no top-level directory', 'lib/landin'):
+            self.assertIn(said, release)
 
     def test_missing_item_prose_is_detected_despite_search_and_source_copies(self):
         target = self.destination / 'library-core-vec.html'
