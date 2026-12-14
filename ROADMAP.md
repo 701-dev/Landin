@@ -495,7 +495,8 @@ under `--runner` (D6367). `refine test core/fault` runs four tests.
 a build tool's cache key, written in `docs/commands.md`. New rows `SR-3902`
 (the Companion tool family's record now), `SR-3903`, `SR-3904` and
 `SR-3905`. Native Darwin arm64 passes; Windows images built on Linux pass,
-fail and filter natively on a Windows 11 VM through `--runner`.
+fail and filter natively on a Windows 11 VM through `--runner`. Gate run
+49253300246 passed.
 
 ### R26.20 — Project manifest (`landin.package`) and `refine build`
 
