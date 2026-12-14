@@ -1,0 +1,92 @@
+import platform/c
+
+compiler.assert(compiler.c_xtensa_windowed_ilp32)
+
+tiny: type = layout(c) struct
+    a: u8
+    b: u8
+    c_: u8
+end tiny
+
+pair: type = layout(c) struct
+    lo: u32
+    hi: i32
+end pair
+
+quad: type = layout(c) struct
+    a: u32
+    b: u32
+    c_: u32
+    d: u32
+end quad
+
+large: type = layout(c) struct
+    value: quad
+    last: u32
+end large
+
+transform: type = extern(c) (value: large, key: u32) -> (result: large)
+
+-- A doubleword following one word starts in a4:a5. The double after
+-- the float skips the last argument register and starts on the stack.
+extern(c) peer_scalars: (tag: c.c_char, wide: u64, single: f32, double_: f64,
+                         narrow: i16, signed_: i8, last: c.c_long) -> (result: i8)
+
+public extern(c) landin_scalars: (tag: c.c_char, wide: u64, single: f32, double_: f64,
+                                  narrow: i16, signed_: i8, last: c.c_long) -> (result: i8) =
+    result = 1
+    return when tag <> 241 or wide <> 0x1122334455667788 or single <> -1.5
+    result = 2
+    return when double_ <> 3.25 or narrow <> -12345 or signed_ <> -9 or last <> -1000001
+    result = -121
+end landin_scalars
+
+extern(c) peer_tiny: (value: tiny) -> (result: tiny)
+
+-- Five words fill a2 through a6. The pair goes wholly on the stack
+-- and the following word immediately after it. All four result words
+-- return in registers.
+extern(c) peer_stack: (a: u32, b: u32, c_: u32, d: u32, e: u32,
+                       value: pair, last: u32) -> (result: quad)
+public extern(c) landin_stack: (a: u32, b: u32, c_: u32, d: u32, e: u32,
+                                value: pair, last: u32) -> (result: quad) =
+    result = (a: a + b, b: c_ + d + e, c_: value.lo + last, d: u32(-value.hi))
+end landin_stack
+
+-- With the hidden result pointer in a2, this five-word argument fills
+-- a3 through a7. The key is on the stack.
+public extern(c) landin_transform: (value: large, key: u32) -> (result: large) =
+    result.value = (a: value.value.d + key, b: value.value.c_ + key,
+                    c_: value.value.b + key, d: value.value.a + key)
+    result.last = value.last + key
+end landin_transform
+
+extern(c) peer_transform: (value: large, key: u32) -> (result: large)
+extern(c) peer_call: (callback: transform) -> (result: c.c_int)
+extern(c) peer_address: () -> (callback: transform)
+
+public main: () -> (code: i32) =
+    code = 1
+    return when peer_scalars(241, 0x1122334455667788, -1.5, 3.25, -12345, -9, -1000001) <> -121
+    three := peer_tiny((a: 7, b: 8, c_: 9))
+    code = 2
+    return when three.a <> 9 or three.b <> 8 or three.c_ <> 7
+    four := peer_stack(1, 2, 4, 8, 16, (lo: 0x33445566, hi: -7722), 0x10)
+    code = 3
+    return when four.a <> 3 or four.b <> 28 or four.c_ <> 0x33445576 or four.d <> 7722
+
+    five: large = (value: (a: 11, b: 22, c_: 33, d: 44), last: 55)
+    direct := peer_transform(five, 1)
+    code = 4
+    return when direct.value.a <> 45 or direct.value.b <> 34 or direct.value.c_ <> 23
+      or direct.value.d <> 12 or direct.last <> 56
+    callback := peer_address()
+    indirect := callback(five, 9)
+    code = 5
+    return when indirect.value.a <> 53 or indirect.value.b <> 42 or indirect.value.c_ <> 31
+      or indirect.value.d <> 20 or indirect.last <> 64
+    fault := peer_call(landin_transform)
+    code = 100 + fault
+    return when fault <> 0
+    code = 42
+end main

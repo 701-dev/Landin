@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Independent vendor-C layout and windowed carrier checks on both chips.
-
-Only scalar Landin routines cross the C boundary. Native assembly peers
-pin C aggregate transport; they do not admit Landin by-value C aggregates.
-"""
+"""Independent windowed C ABI controls and an archived C peer on both chips."""
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +10,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
-from environments.xtensa.backend import Run, description, sha, symbols, verify  # noqa: E402
+from environments.xtensa.backend import (Run, c_compiler, c_objects, description,
+    metadata, sha, stage, symbols, verify)  # noqa: E402
 from environments.xtensa.remote import observe  # noqa: E402
 from environments.xtensa.tools import Tools  # noqa: E402
 
@@ -108,6 +105,39 @@ def execute(output, refine, qemu, chip, failure=0):
     return result
 
 
+def archive_peer(output, refine, qemu, chip):
+    run = Run(output)
+    prefix = 'xtensa-' + chip + '-elf-'
+    fixture = ROOT / 'compiler/tests/fixtures/abi/xtensa-c-peer'
+    meta = metadata(fixture / 'fixture.meta')
+    # The driver finds the peer via the program's linker.library and -L.
+    # The runtime member supplies copies and clears GCC can emit for structs.
+    objects = c_objects(run, meta, c_compiler(run, meta, chip))
+    archive = run.out / 'libpeer.a'
+    run.command('archive', [prefix + 'ar', 'rcs', archive, *objects])
+    declaration = run.out / 'archive.ldn'
+    declaration.write_text('linker.library("peer")\n')
+    inputs = stage(run, [*meta.module_arguments(fixture), declaration], chip)
+    elf = run.out / 'program.elf'
+    run.command('compile', [refine, 'compile', *inputs, '--target=xtensa',
+                '--level=xtensa-' + chip, '--firmware-layout=ram',
+                '--firmware-entry=landin_xtensa_fixture_start', '--emit=exe',
+                '--optimize=none', '--specialize=off', '-L', run.out, '-o', elf])
+    if 'libpeer.a(c-1.o)' not in (run.out / 'program.elf.map').read_text():
+        raise RuntimeError('the firmware link map did not include the C peer archive member')
+    run.command('disassembly', [prefix + 'objdump', '-dr', elf])
+    observation = observe(qemu, chip, elf, symbols(run, prefix, elf), run.out)
+    (run.out / 'observation.json').write_text(json.dumps(observation, indent=2) + '\n')
+    verify(observation, expected=meta.status)
+    result = {'status': 'passed', 'chip': chip, 'expected': meta.status,
+              'scope': 'bidirectional Landin/C calls through a driver-linked archive',
+              'observation': observation, 'archive_sha256': sha(archive),
+              'compiler_sha256': sha(refine), 'image_sha256': sha(elf),
+              'peer_sha256': {path.name: sha(path) for path in sorted(fixture.iterdir())}}
+    (run.out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
@@ -122,6 +152,8 @@ def main():
         results = [execute(args.output / (chip + ('--nonzero' if failure else '--zero')),
                            args.refine.resolve(), tools.qemu, chip, failure)
                    for chip in ('esp32', 'esp32s3') for failure in (0, 37)]
+        results.extend(archive_peer(args.output / (chip + '--archive'), args.refine.resolve(),
+                                    tools.qemu, chip) for chip in ('esp32', 'esp32s3'))
     finally:
         tools.finish(args.output)
     result = {'status': 'passed', 'scope': 'FILTERED independent C ABI probes',
