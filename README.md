@@ -174,6 +174,7 @@ The commands you use while writing a program:
 | `refine run main.ldn -- ARGS` | compile, run and remove a program, exiting with its status |
 | `refine test geometry` | compile a module with its `*_test.ldn` files and run its `test_` routines, each failed check reported at its line; `--filter=TEXT` runs those whose names contain TEXT, and `refine test core/fault` a library module's |
 | `refine build` | build the project in the working directory from its `landin.package`: its packages, their `needs` and a `--profile=NAME`'s target and options, each program into `.landin/build/` |
+| `refine fetch --vendor` | fetch the remote packages the project needs with Git, lock each in `landin.lock` with its tree's SHA-256, and keep them in `vendor/` for offline builds |
 | `refine compile main.ldn -o prog` | compile and link an executable |
 | `refine compile --debug=full ...` | include source debugging for GDB or LLDB |
 | `refine compile --target=linux-arm64 ...` | compile for another target; `refine targets` lists them |

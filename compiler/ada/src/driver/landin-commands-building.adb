@@ -5,6 +5,7 @@ with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
 with Landin.Diagnostics.Text;
 with Landin.Manifests;
+with Landin.Package_Locks;
 with Landin.Package_Names;
 with Landin.Paths;
 with Landin.Source;
@@ -322,7 +323,10 @@ package body Landin.Commands.Building is
          Misused := True;
          goto Report;
       end if;
-      M.Load (Host, Directory, Sources, Found, Project, Status, Problem);
+      --  D6395: remote packages from the lock, never the network.
+      Landin.Package_Locks.Load
+        (Host, Directory, Built_For, Sources, Found, Project, Status,
+         Problem);
       case Status is
          when M.Missing =>
             Refuse (US.To_String (Problem), DC.Unknown_Option);
@@ -392,6 +396,7 @@ package body Landin.Commands.Building is
                goto Report;
             end if;
          end loop;
+         Inputs.Append (M.Joined (Directory, Landin.Package_Locks.Lock_Name));
          for Text of Forwarded loop
             if Starts_With (Text, "--root=") then
                Roots.Append (Text);

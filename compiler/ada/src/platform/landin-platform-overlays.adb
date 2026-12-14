@@ -131,6 +131,10 @@ package body Landin.Platform.Overlays is
    overriding function Working_Directory (Host : Overlay) return String
      is (Host.Under.Working_Directory);
 
+   overriding function Environment_Value
+     (Host : Overlay; Name : String) return String
+     is (Host.Under.Environment_Value (Name));
+
    overriding function Executable_Path (Host : Overlay) return String
      is (Host.Under.Executable_Path);
 

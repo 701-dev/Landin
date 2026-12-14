@@ -8,6 +8,7 @@ with Landin.Diagnostics.Lexical;
 with Landin.Diagnostics.Text;
 with Landin.Library;
 with Landin.Manifests;
+with Landin.Package_Locks;
 with Landin.Package_Names;
 with Landin.Paths;
 with Landin.Platform.Overlays;
@@ -1702,7 +1703,8 @@ package body Landin.Commands.Testing is
             Tools, Meter, Built_For, Policy, Protected_Inputs,
             Protected_Identities, Landin.Driver.No_Packages);
       end if;
-      M.Load (Host, ".", Sources, Found, Project, Status, Problem);
+      Landin.Package_Locks.Load
+        (Host, ".", Built_For, Sources, Found, Project, Status, Problem);
       case Status is
          when M.Missing =>
             Refuse (US.To_String (Problem));

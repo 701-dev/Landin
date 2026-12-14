@@ -1870,9 +1870,9 @@ defaults and assertions [1530].
 test is a module-level `test_` routine of one, with no generic parameters, one `inout`
 parameter and no results; a declared error it returns fails it; another shape is refused.
 
-**Packages.** A directory whose `landin.package` names it `owner/name` is a package; a
-root `owner/name=DIR` serves its imports alone. Its modules import only it, the library
-and the packages its manifest `needs`; a nested manifest's directory is another package.
+**Packages.** A directory, or a tree fetched from `host/owner/name`, whose `landin.package` names
+it `owner/name` is that package; a root `owner/name=DIR` serves its imports alone. Its modules
+import only it, the library and its `needs`; a nested manifest's directory is another package.
 
 ### [1940] A module value is known when the compiler reads it
 

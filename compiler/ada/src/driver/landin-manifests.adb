@@ -2,14 +2,15 @@ with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 
 with Landin.Configuration;
-with Landin.Diagnostics.Catalogue;
 with Landin.Package_Names;
+with Landin.Package_Versions;
 with Landin.Paths;
 with Landin.Targets.Selection;
 
 package body Landin.Manifests is
 
    package DC renames Landin.Diagnostics.Catalogue;
+   package PV renames Landin.Package_Versions;
 
    use type Landin.Platform.Read_Status;
    use type US.Unbounded_String;
@@ -23,7 +24,7 @@ package body Landin.Manifests is
 
    --  The keywords of each place, for a refusal to list.
    Top_Words : constant String :=
-     "package, kind, licence, program, needs, option and profile";
+     "package, kind, licence, program, needs, instead, option and profile";
    Profile_Words : constant String :=
      "target, level, option, layout, entry, build-mode, debug, runner and"
      & " end";
@@ -82,7 +83,8 @@ package body Landin.Manifests is
                  or else Starts_With (Path, "../"))
       then
          return "a needs path names a local directory and begins with ./"
-           & " or ../; fetching a package by its location is not done";
+           & " or ../; a remote package is named with its version, as"
+           & " needs example.com/owner/name v1.2.3 names one";
       end if;
       for Position in Path'First .. Path'Last + 1 loop
          if Position > Path'Last or else Path (Position) = '/' then
@@ -107,6 +109,15 @@ package body Landin.Manifests is
       end loop;
       return "";
    end Need_Problem;
+
+   --  D6389: whether a needs line's word names a remote package rather
+   --  than a directory: it holds a `/` and begins with none of `.`, `/`
+   --  and `\`, nor with a drive's letter.
+   function Is_Remote_Word (Text : String) return Boolean
+     is (Ada.Strings.Fixed.Index (Text, "/") > Text'First
+         and then Text (Text'First) not in '.' | '/' | '\'
+         and then Ada.Strings.Fixed.Index (Text, "\") = 0
+         and then not (Text'Length >= 2 and then Text (Text'First + 1) = ':'));
 
    --  Whether Text is a value an option takes [1530]: true, false or an
    --  optional minus and up to twenty decimal digits.
@@ -264,6 +275,10 @@ package body Landin.Manifests is
          end if;
          Into.Append ("--option=" & Spelled (2) & "=" & Spelled (3));
       end Take_Option;
+
+      --  How many needs lines, local and remote, are held.
+      function Need_Count return Natural
+        is (Natural (Result.Needs.Length) + Natural (Result.Remotes.Length));
 
       procedure Profile_Statement;
       procedure Profile_Statement is
@@ -466,7 +481,41 @@ package body Landin.Manifests is
                end if;
             end if;
          elsif Keyword = "needs" then
-            if Arity (2, "the needed package's directory: needs ../DIR") then
+            if Count >= 2 and then Is_Remote_Word (Spelled (2)) then
+               --  D6389: a remote package and its version.
+               if Arity (3, "a remote package and its version: needs"
+                   & " HOST/OWNER/NAME v1.2.3")
+               then
+                  if PV.Location_Problem (Spelled (2)) /= "" then
+                     Refuse (2, Spelled (2) & " is no remote package: "
+                       & PV.Location_Problem (Spelled (2)));
+                  elsif PV.Version_Problem (Spelled (3)) /= "" then
+                     Refuse (3, Spelled (3) & " is no version: "
+                       & PV.Version_Problem (Spelled (3)));
+                  elsif Need_Count >= Most_Statements then
+                     Refuse (1, "a landin.package holds at most"
+                       & Natural'Image (Most_Statements) & " needs lines");
+                  else
+                     for Earlier of Result.Remotes loop
+                        if US.To_String (Earlier.Location) = Spelled (2)
+                        then
+                           Refuse (2, "needs " & Spelled (2)
+                             & " is given twice");
+                           return;
+                        end if;
+                     end loop;
+                     Result.Remotes.Append
+                       (Remote_Need'
+                          (Location => US.To_Unbounded_String (Spelled (2)),
+                           Version => US.To_Unbounded_String (Spelled (3)),
+                           Span => (First => Offset (Words (2).First),
+                                    Last => Offset (Words (2).Last + 1))));
+                  end if;
+               end if;
+            elsif Arity (2, "the needed package's directory, needs ../DIR,"
+                & " or a remote package and its version, needs"
+                & " HOST/OWNER/NAME v1.2.3")
+            then
                if Spelled (2)'Length > Most_Word then
                   Refuse (2, "a needs path is at most"
                     & Natural'Image (Most_Word) & " bytes");
@@ -474,7 +523,7 @@ package body Landin.Manifests is
                   Refuse (2, Spelled (2) & ": " & Need_Problem (Spelled (2)));
                elsif Result.Needs.Contains (Spelled (2)) then
                   Refuse (2, "needs " & Spelled (2) & " is given twice");
-               elsif Natural (Result.Needs.Length) >= Most_Statements then
+               elsif Need_Count >= Most_Statements then
                   Refuse (1, "a landin.package holds at most"
                     & Natural'Image (Most_Statements) & " needs lines");
                else
@@ -483,6 +532,52 @@ package body Landin.Manifests is
                     (Landin.Source.Span'(First => Offset (Words (2).First),
                       Last => Offset (Words (2).Last + 1)));
                end if;
+            end if;
+         elsif Keyword = "instead" then
+            --  D6396: what stands for a remote package.
+            if Count < 3 or else Count > 4 then
+               Refuse ((if Count < 3 then Count else 5), "instead takes a"
+                 & " remote package and what stands for it: instead"
+                 & " HOST/OWNER/NAME ../DIR, or instead HOST/OWNER/NAME"
+                 & " HOST/OTHER/NAME v1.2.3");
+            elsif PV.Location_Problem (Spelled (2)) /= "" then
+               Refuse (2, Spelled (2) & " is no remote package: "
+                 & PV.Location_Problem (Spelled (2)));
+            elsif Count = 3 and then Need_Problem (Spelled (3)) /= "" then
+               Refuse (3, Spelled (3) & ": " & Need_Problem (Spelled (3)));
+            elsif Count = 4 and then PV.Location_Problem (Spelled (3)) /= ""
+            then
+               Refuse (3, Spelled (3) & " is no remote package: "
+                 & PV.Location_Problem (Spelled (3)));
+            elsif Count = 4 and then Spelled (3) = Spelled (2) then
+               Refuse (3, "instead " & Spelled (2) & " names the package"
+                 & " itself; name a fork's location or a local directory");
+            elsif Count = 4 and then PV.Version_Problem (Spelled (4)) /= ""
+            then
+               Refuse (4, Spelled (4) & " is no version: "
+                 & PV.Version_Problem (Spelled (4)));
+            elsif Natural (Result.Insteads.Length) >= Most_Statements then
+               Refuse (1, "a landin.package holds at most"
+                 & Natural'Image (Most_Statements) & " instead lines");
+            else
+               for Earlier of Result.Insteads loop
+                  if US.To_String (Earlier.Location) = Spelled (2) then
+                     Refuse (2, "instead " & Spelled (2)
+                       & " is given twice");
+                     return;
+                  end if;
+               end loop;
+               Result.Insteads.Append
+                 (Instead'
+                    (Location => US.To_Unbounded_String (Spelled (2)),
+                     Path => US.To_Unbounded_String
+                       (if Count = 3 then Spelled (3) else ""),
+                     By_Location => US.To_Unbounded_String
+                       (if Count = 4 then Spelled (3) else ""),
+                     By_Version => US.To_Unbounded_String
+                       (if Count = 4 then Spelled (4) else ""),
+                     Span => (First => Offset (Words (3).First),
+                              Last => Offset (Words (3).Last + 1))));
             end if;
          elsif Keyword = "option" then
             Take_Option (Result.Options);
@@ -718,6 +813,7 @@ package body Landin.Manifests is
    procedure Load
      (Host      : Landin.Platform.Filesystem'Class;
       Directory : String;
+      Remote    : in out Remote_Source'Class;
       Sources   : in out Landin.Source.Sets.Source_Set;
       Found     : in out Landin.Diagnostics.Diagnostic_List;
       Result    : out Project;
@@ -727,23 +823,26 @@ package body Landin.Manifests is
       --  Who needs each package, by its index, for a refusal to name.
       Needed_By : Landin.Platform.Path_List;
 
-      procedure Refuse
-        (From : Manifest; Need : Positive; Message : String);
-      --  L0703 carries no note: its row admits none (D761).
-      procedure Refuse
-        (From : Manifest; Need : Positive; Message : String)
+      --  L0703 and the codes beside it carry no note: their rows admit
+      --  none (D761).
+      procedure Refuse_At
+        (From : Manifest; Where : Landin.Source.Span; Message : String;
+         Code : DC.Code_Name := DC.Package_Unresolved);
+      procedure Refuse_At
+        (From : Manifest; Where : Landin.Source.Span; Message : String;
+         Code : DC.Code_Name := DC.Package_Unresolved)
       is
       begin
          Landin.Diagnostics.Append
            (Found,
             Landin.Diagnostics.Make
-              (Code    => DC.Code (DC.Package_Unresolved),
+              (Code    => DC.Code (Code),
                Level   => Landin.Diagnostics.Error,
                Source  => From.Source,
-               Where   => From.Need_Spans (Need),
+               Where   => Where,
                Message => Message));
          Status := Refused;
-      end Refuse;
+      end Refuse_At;
 
       --  The manifest of the package in Package_Directory read into Into;
       --  Read_Ok false when it could not be read, which Problem says.
@@ -777,6 +876,118 @@ package body Landin.Manifests is
             Into.Directory := US.To_Unbounded_String (Package_Directory);
          end if;
       end Read_One;
+
+      --  Current's need, written Written at Where, of the package in
+      --  Place.  Fetched_From and Tree_Root are what the package found
+      --  there was fetched as; Wanted the name its location gives it, or
+      --  "" for a local need.  False when the read must stop.
+      function Reach
+        (Current      : Manifest;
+         Where        : Landin.Source.Span;
+         Written      : String;
+         Place        : String;
+         Fetched_From : String;
+         Tree_Root    : String;
+         Wanted       : String) return Boolean;
+      function Reach
+        (Current      : Manifest;
+         Where        : Landin.Source.Span;
+         Written      : String;
+         Place        : String;
+         Fetched_From : String;
+         Tree_Root    : String;
+         Wanted       : String) return Boolean
+      is
+         Other : Manifest;
+         Was_Read, Is_Valid : Boolean;
+         Known : Natural := 0;
+      begin
+         if not Host.Is_Directory (Place) then
+            Refuse_At (Current, Where, "needs " & Written & ": no"
+              & " directory " & Place & "; a needs path is"
+              & " relative to the directory of the"
+              & " landin.package that writes it");
+            return True;
+         end if;
+         if Host.Same_File (Place, US.To_String (Current.Directory)) then
+            Refuse_At (Current, Where, "needs " & Written & " names "
+              & US.To_String (Current.Name) & "'s own directory;"
+              & " a package does not need itself");
+            return True;
+         end if;
+         for Index in 1 .. Natural (Result.Packages.Length) loop
+            if Host.Same_File
+              (Place, US.To_String (Result.Packages (Index).Directory))
+            then
+               Known := Index;
+               exit;
+            end if;
+         end loop;
+         if Known = 0 then
+            if Natural (Result.Packages.Length) >= Most_Packages then
+               Refuse_At (Current, Where, "a project holds at most"
+                 & Natural'Image (Most_Packages) & " packages");
+               return False;
+            end if;
+            Read_One (Place, Other, Was_Read, Is_Valid);
+            if not Was_Read then
+               Refuse_At (Current, Where, "needs " & Written & ": "
+                 & Place & " holds no readable "
+                 & Landin.Paths.Manifest_Name & ", which a"
+                 & " package's directory holds to name it");
+               return True;
+            elsif not Is_Valid then
+               Status := Refused;
+               return True;
+            end if;
+            Other.Fetched_From := US.To_Unbounded_String (Fetched_From);
+            Other.Tree_Root := US.To_Unbounded_String (Tree_Root);
+            if Wanted /= "" and then US.To_String (Other.Name) /= Wanted then
+               --  D6389: a location names its package.
+               Refuse_At (Current, Where, "needs " & Written & ": "
+                 & Place & " is package " & US.To_String (Other.Name)
+                 & ", and the location names " & Wanted & "; a remote"
+                 & " package's landin.package names it by its location's"
+                 & " last two segments, and a fork keeps the name of the"
+                 & " package it stands for");
+               return True;
+            end if;
+            for Index in 1 .. Natural (Result.Packages.Length) loop
+               if Result.Packages (Index).Name = Other.Name then
+                  Refuse_At (Current, Where, "needs " & Written & ": "
+                    & Place & " is package "
+                    & US.To_String (Other.Name) & ", and so is "
+                    & US.To_String (Result.Packages (Index).Directory)
+                    & (if Index = 1 then ", the project's own"
+                       else ", which " & Needed_By (Index) & " needs")
+                    & "; a program holds one package of each"
+                    & " name [1470], so make every needs line of"
+                    & " it name one directory or one remote package");
+                  return True;
+               end if;
+            end loop;
+            Result.Packages.Append (Other);
+            Needed_By.Append (US.To_String (Current.Name));
+            Known := Natural (Result.Packages.Length);
+         elsif Wanted /= ""
+           and then US.To_String (Result.Packages (Known).Name) /= Wanted
+         then
+            Refuse_At (Current, Where, "needs " & Written & ": "
+              & Place & " is package "
+              & US.To_String (Result.Packages (Known).Name)
+              & ", and the location names " & Wanted);
+            return True;
+         end if;
+         declare
+            Pair : constant String := US.To_String (Current.Name)
+              & " " & US.To_String (Result.Packages (Known).Name);
+         begin
+            if not Result.Needs.Contains (Pair) then
+               Result.Needs.Append (Pair);
+            end if;
+         end;
+         return True;
+      end Reach;
 
       Next : Positive := 1;
    begin
@@ -818,86 +1029,78 @@ package body Landin.Manifests is
       while Next <= Natural (Result.Packages.Length) loop
          declare
             Current : constant Manifest := Result.Packages (Next);
+            Root : constant Manifest := Result.Packages.First_Element;
+            Fetched : constant Boolean := Current.Fetched_From /= "";
          begin
             for Need in 1 .. Natural (Current.Needs.Length) loop
                declare
                   Written : constant String := Current.Needs (Need);
                   Place : constant String :=
                     Joined (US.To_String (Current.Directory), Written);
-                  Other : Manifest;
-                  Was_Read, Is_Valid : Boolean;
-                  Known : Natural := 0;
+                  Tree : constant String := US.To_String (Current.Tree_Root);
                begin
-                  if not Host.Is_Directory (Place) then
-                     Refuse (Current, Need, "needs " & Written & ": no"
-                       & " directory " & Place & "; a needs path is"
-                       & " relative to the directory of the"
-                       & " landin.package that writes it");
-                     goto Next_Need;
-                  end if;
-                  if Host.Same_File (Place, US.To_String (Current.Directory))
+                  --  D6397: a fetched package's local needs stay inside
+                  --  the tree fetched, which is all that was verified.
+                  if Fetched
+                    and then not Starts_With (Place & "/", Tree & "/")
                   then
-                     Refuse (Current, Need, "needs " & Written & " names "
-                       & US.To_String (Current.Name) & "'s own directory;"
-                       & " a package does not need itself");
-                     goto Next_Need;
+                     Refuse_At (Current, Current.Need_Spans (Need),
+                       "needs " & Written & ": the package fetched for "
+                       & US.To_String (Current.Fetched_From) & " needs "
+                       & Place & ", outside the tree fetched for it; a"
+                       & " fetched package needs another by its location");
+                  else
+                     exit when not Reach
+                       (Current, Current.Need_Spans (Need), Written, Place,
+                        US.To_String (Current.Fetched_From), Tree, "");
                   end if;
-                  for Index in 1 .. Natural (Result.Packages.Length) loop
-                     if Host.Same_File
-                       (Place,
-                        US.To_String (Result.Packages (Index).Directory))
-                     then
-                        Known := Index;
-                        exit;
+               end;
+            end loop;
+            for Each of Current.Remotes loop
+               declare
+                  Location : US.Unbounded_String := Each.Location;
+                  Version : US.Unbounded_String := Each.Version;
+                  Written : constant String :=
+                    US.To_String (Each.Location) & " "
+                    & US.To_String (Each.Version);
+                  Wanted : constant String :=
+                    PV.Identity (US.To_String (Each.Location));
+                  Local : US.Unbounded_String;
+                  Tree, Why : US.Unbounded_String;
+                  Code : DC.Code_Name;
+               begin
+                  --  D6396: the project's own instead lines.
+                  for Other of Root.Insteads loop
+                     if Other.Location = Each.Location then
+                        if Other.Path /= "" then
+                           Local := Other.Path;
+                        else
+                           Location := Other.By_Location;
+                           Version := Other.By_Version;
+                        end if;
                      end if;
                   end loop;
-                  if Known = 0 then
-                     if Natural (Result.Packages.Length) >= Most_Packages then
-                        Refuse (Current, Need, "a project holds at most"
-                          & Natural'Image (Most_Packages) & " packages");
-                        exit;
+                  if Local /= "" then
+                     exit when not Reach
+                       (Current, Each.Span, Written,
+                        Joined (US.To_String (Root.Directory),
+                                US.To_String (Local)),
+                        "", "", Wanted);
+                  else
+                     Remote.Find (US.To_String (Location),
+                                  US.To_String (Version), Tree, Why, Code);
+                     if Why /= "" then
+                        Refuse_At (Current, Each.Span,
+                          "needs " & Written & ": " & US.To_String (Why),
+                          Code);
+                     else
+                        exit when not Reach
+                          (Current, Each.Span, Written, US.To_String (Tree),
+                           US.To_String (Location), US.To_String (Tree),
+                           Wanted);
                      end if;
-                     Read_One (Place, Other, Was_Read, Is_Valid);
-                     if not Was_Read then
-                        Refuse (Current, Need, "needs " & Written & ": "
-                          & Place & " holds no readable "
-                          & Landin.Paths.Manifest_Name & ", which a"
-                          & " package's directory holds to name it");
-                        goto Next_Need;
-                     elsif not Is_Valid then
-                        Status := Refused;
-                        goto Next_Need;
-                     end if;
-                     for Index in 1 .. Natural (Result.Packages.Length) loop
-                        if Result.Packages (Index).Name = Other.Name then
-                           Refuse (Current, Need, "needs " & Written & ": "
-                             & Place & " is package "
-                             & US.To_String (Other.Name) & ", and so is "
-                             & US.To_String
-                                 (Result.Packages (Index).Directory)
-                             & (if Index = 1 then ", the project's own"
-                                else ", which " & Needed_By (Index)
-                                  & " needs")
-                             & "; a program holds one package of each"
-                             & " name [1470], so make every needs line of"
-                             & " it name one directory");
-                           goto Next_Need;
-                        end if;
-                     end loop;
-                     Result.Packages.Append (Other);
-                     Needed_By.Append (US.To_String (Current.Name));
-                     Known := Natural (Result.Packages.Length);
                   end if;
-                  declare
-                     Pair : constant String := US.To_String (Current.Name)
-                       & " " & US.To_String (Result.Packages (Known).Name);
-                  begin
-                     if not Result.Needs.Contains (Pair) then
-                        Result.Needs.Append (Pair);
-                     end if;
-                  end;
                end;
-               <<Next_Need>>
             end loop;
          end;
          Next := Next + 1;

@@ -521,7 +521,8 @@ The README has [the commands in brief](../README.md#refine-in-brief);
 - `refine build [DIR]` builds a project from its `landin.package` files,
   the form [`docs/commands.md`](commands.md#the-project-manifest)
   gives: `package OWNER/NAME`, `kind program|library`, `program NAME
-  MODULE`, `needs ./PATH`, `option NAME VALUE` and `profile NAME` blocks of
+  MODULE`, `needs ./PATH`, `needs HOST/OWNER/NAME VERSION`, `instead`,
+  `option NAME VALUE` and `profile NAME` blocks of
   `target`, `level`, `option`, `layout`, `entry`, `build-mode`, `debug` and
   `runner` settings, every line out of the form refused at its word with
   L0702 (D6369). The project is DIR's package and every package its
@@ -532,6 +533,21 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   `.landin/build/PROFILE/NAME`, `.exe` on Windows, and a library's modules
   are checked; `--profile=NAME` selects a profile, and options on the
   command line replace the profile's and the package's (D6373).
+- `refine fetch [DIR]` fetches the remote packages a project needs,
+  `HOST/OWNER/NAME` at a release tag or a commit and named `OWNER/NAME`
+  (D6389), with the host's Git into the user's cache (D6393, D6394),
+  choosing the highest tag of one major each package needs and refusing
+  two majors, a tag and a commit, or two locations of one name with L0703
+  (D6390). It writes `landin.lock`, one line per package with its commit
+  and its tree's SHA-256, the same bytes for the same needs (D6391,
+  D6392); `--vendor` keeps the locked trees in `vendor/`, `--check`
+  verifies the lock, the trees and `vendor/` without changing them, and
+  `--update` locks the newest release of each major. An `instead` line in
+  the project's package stands a checkout or a fork in for a remote
+  package (D6396). `refine build` and `refine test` read the lock alone,
+  offline, from `vendor/` or the cache, and verify every tree, refusing a
+  missing, out-of-date or changed one with L0707 (D6395); the Windows
+  runtime lane builds and runs a vendored project.
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when

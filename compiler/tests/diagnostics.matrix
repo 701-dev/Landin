@@ -159,3 +159,6 @@ L0702  Live     error   no-fix   true  empty-ok    0..0 0     driver            
 L0703  Live     error   no-fix   true  nonempty    0..0 0     driver                              test:landin-tests-commands_suite.adb
 L0704  Live     error   no-fix   true  nonempty    0..0 1     driver                              test:landin-tests-commands_suite.adb
 L0705  Live     error   no-fix   true  nonempty    0..0 1     driver                              test:landin-tests-commands_suite.adb
+L0706  Live     error   no-fix   true  empty-ok    0..0 0     driver                              test:landin-tests-commands_suite.adb
+L0707  Live     error   no-fix   true  empty-ok    0..0 0     driver                              test:landin-tests-commands_suite.adb
+L0708  Live     error   no-fix   true  nonempty    0..0 0     driver                              test:landin-tests-commands_suite.adb

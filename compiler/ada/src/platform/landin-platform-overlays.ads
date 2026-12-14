@@ -58,6 +58,8 @@ package Landin.Platform.Overlays is
      (Host : Overlay; Path : String) return Boolean;
 
    overriding function Working_Directory (Host : Overlay) return String;
+   overriding function Environment_Value
+     (Host : Overlay; Name : String) return String;
 
    overriding function Executable_Path (Host : Overlay) return String;
    overriding function Executable_Directory (Host : Overlay) return String;

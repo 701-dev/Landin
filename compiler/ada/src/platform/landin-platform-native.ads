@@ -45,6 +45,9 @@ package Landin.Platform.Native is
    overriding function Working_Directory
      (Host : Native_Filesystem) return String;
 
+   overriding function Environment_Value
+     (Host : Native_Filesystem; Name : String) return String;
+
    --  Through the host C adapter `landin_executable.c`.
    overriding function Executable_Path
      (Host : Native_Filesystem) return String;

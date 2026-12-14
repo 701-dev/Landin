@@ -280,35 +280,42 @@ def build(args, bundle, item):
             'trap_report': meta.get('trap_report', '')}
 
 
-#  D6373: the project refine build reads, whose program the lane runs too,
-#  once at its default options and once at its `big` profile, by the
-#  status each returns.
-PROJECT = ROOT / 'compiler/tests/projects/three'
-PROJECT_RUNS = ((None, 2), ('big', 42))
+#  D6373: the projects refine build reads, whose programs the lane runs
+#  too, each at its profiles by the status each returns: `three` once at
+#  its default options and once at its `big` profile, and `fetched`, whose
+#  remote package comes from its vendor/ alone, offline (D6395).
+PROJECTS = ROOT / 'compiler/tests/projects'
+PROJECT_RUNS = (('three', ('app', 'util', 'deep'), 'app', None, 2),
+                ('three', ('app', 'util', 'deep'), 'app', 'big', 42),
+                ('fetched', ('.',), '.', None, 21))
 
 
-def build_project(args, bundle, profile, status):
-    """refine build of the project's application for the lane's target, in
-    a copy of its own; the executable joins the bundle as a result."""
-    label = 'project-three-' + (profile or 'default')
+def build_project(args, bundle, name, packages, program, profile, status):
+    """refine build of a project's program for the lane's target, in a
+    copy of its own; the executable joins the bundle as a result."""
+    label = 'project-%s-%s' % (name, profile or 'default')
     copy = args.output / 'projects' / label
-    for package in ('app', 'util', 'deep'):
-        shutil.copytree(PROJECT / package, copy / package)
+    for package in packages:
+        shutil.copytree(PROJECTS / name / package, copy / package,
+                        dirs_exist_ok=True)
     argv = [str(args.refine), 'build', '--target=' + TARGET,
             '--toolchain=' + args.toolchain,
             *(['--profile=' + profile] if profile else [])]
-    done = subprocess.run(argv, cwd=copy / 'app', capture_output=True)
+    #  No cache to read: the vendored project builds from its vendor/.
+    environment = dict(os.environ, LANDIN_CACHE=str(copy / 'no-cache'))
+    done = subprocess.run(argv, cwd=copy / program, capture_output=True,
+                          env=environment)
     (bundle / (label + '.build.log')).write_bytes(
         ' '.join(argv).encode() + b'\n' + done.stdout + done.stderr)
     require(done.returncode == 0, '%s: refine build exited %d: %s' % (
         label, done.returncode,
         (done.stdout + done.stderr).decode(errors='replace')[:400]))
-    built = copy / 'app/.landin/build' / (profile or 'default') / 'hello.exe'
+    built = copy / program / '.landin/build' / (profile or 'default') / 'hello.exe'
     require(done.stdout.decode().endswith(
         'hello.exe\n'), label + ': refine build named no hello.exe')
     executable = bundle / (label + '.exe')
     shutil.copyfile(built, executable)
-    return {'label': label, 'case': 'project/three',
+    return {'label': label, 'case': 'project/' + name,
             'optimize': 'project', 'specialize': 'project', 'level': None,
             'executable_sha256': sha(executable),
             'run_args': [], 'run_files': [], 'stdin': '',
@@ -336,13 +343,13 @@ def prepare(args):
         return result
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         built = list(pool.map(one, work))
-    #  The project's program, in the complete lane or its first shard,
+    #  The projects' programs, in the complete lane or its first shard,
     #  under llvm-mingw's link: a filtered run names fixtures alone.
     if (KIND == 'runtime' and args.link == 'mingw' and not args.case
             and (not args.shard or args.shard[0] == 1)):
-        for profile, status in PROJECT_RUNS:
+        for run in PROJECT_RUNS:
             try:
-                result = build_project(args, bundle, profile, status)
+                result = build_project(args, bundle, *run)
                 print(TARGET + ': built ' + result['label'], flush=True)
                 built.append(result)
             except Refused as error:

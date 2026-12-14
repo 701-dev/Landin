@@ -3495,13 +3495,16 @@ without the `test_` prefix.
 `refine build` and `refine test` read the project's `landin.package` before
 they compile anything, and a line of it is not in the manifest's form (D6369).
 The message names the word and says what the line takes there. The file is
-keyword-first lines: `package OWNER/NAME` first, then `kind program` or
-`kind library`, `program NAME MODULE` for each program, `needs ./DIR` for each
-package it imports, `option NAME VALUE` and `profile NAME` blocks closed by
-`end NAME`, with `--` starting a comment. A file over 64 KiB, a line over 1024
-bytes, a control character, a path written with `\`, an absolute path, and a
-value outside its bounds are refused here too, so a manifest means the same on
-every host. Correct the line; `docs/commands.md` has the whole form.
+keyword-first lines: `package OWNER/NAME` first, then `kind program` or `kind
+library`, `program NAME MODULE` for each program, `needs ./DIR` for each
+package of this machine it imports and `needs HOST/OWNER/NAME VERSION` for
+each remote one (D6389), `instead HOST/OWNER/NAME ./DIR` or `instead
+HOST/OWNER/NAME HOST/OTHER/NAME VERSION` for what stands for a remote package
+(D6396), `option NAME VALUE` and `profile NAME` blocks closed by `end NAME`,
+with `--` starting a comment. A file over 64 KiB, a line over 1024 bytes, a
+control character, a path written with `\`, an absolute path, and a value
+outside its bounds are refused here too, so a manifest means the same on every
+host. Correct the line; `docs/commands.md` has the whole form.
 
 ### L0703
 
@@ -3509,15 +3512,20 @@ A `needs` line of a `landin.package` names a directory that is not there, or
 that holds no `landin.package`, or two directories describe packages of the
 same name (D6372). A `needs` path is relative to the directory of the manifest
 that writes it, and the package found there is named by its own `package`
-line, which is what a source imports. A program holds one package of each
-name [1470], so two directories that both say `package owner/name` are
-refused, each named with the package that needs it. Correct the path, give
-the directory its `landin.package`, or make every package need the same
-directory. A package never needs itself. It is also reported at a package's name when
-the walk that finds its modules meets its bounds, 32 directories deep or
-10,000 directories, or a directory it cannot list: a build reads no part of
-a package it cannot read whole, so move what lies beyond into a package of
-its own, or let the build list the directory.
+line, which is what a source imports. A program holds one package of each name
+[1470], so two directories that both say `package owner/name` are refused,
+each named with the package that needs it. Correct the path, give the
+directory its `landin.package`, or make every package need the same directory.
+A package never needs itself. It is also reported at a package's name when the
+walk that finds its modules meets its bounds, 32 directories deep or 10,000
+directories, or a directory it cannot list: a build reads no part of a package
+it cannot read whole, so move what lies beyond into a package of its own, or
+let the build list the directory. A remote package is one too: its location's
+last two segments are its name, so two locations of one name, two major
+versions of one location, a tag and a commit, or two commits, are refused as
+one package of two kinds (D6390), and so is a tree, or an `instead` directory,
+whose `landin.package` names another package. Make the needs lines agree, or
+put an `instead` line in the project's own `landin.package`.
 
 ### L0704
 
@@ -3540,3 +3548,47 @@ for that directory to the manifest of the package that imports it, and import
 its modules by the package name its manifest gives. A `program` line whose
 module lies in such a directory is refused the same way, at its line:
 build that program from its own package's directory.
+
+### L0706
+
+`refine build`, `refine test` and `refine fetch` read the project's
+`landin.lock` before anything else, and a line of it is not in the lock's form
+(D6391). `refine fetch` writes the file: a first line `lock 1`, then one line
+for each remote package the project reaches, `fetched HOST/OWNER/NAME VERSION
+COMMIT sha256:HEX`, the location, the version chosen, the commit it named and
+the SHA-256 of the tree that commit holds, with `--` starting a comment. A
+lock that was edited by hand or merged badly is refused rather than read in
+part, and `refine fetch --check` refuses one that holds the right lines in
+another order or form. Run `refine fetch` to write it again from the
+`landin.package` files; edit those, not the lock.
+
+### L0707
+
+A `needs` line names a remote package, and the project's `landin.lock` does
+not serve it, or the tree it pins is not there or not the one it pins (D6395).
+`refine build` and `refine test` never fetch: they read each remote package's
+tree from the project's `vendor/` when it has one, and from the user's cache
+otherwise, and verify every tree against the SHA-256 the lock holds each time.
+So a lock that holds no such package, or holds it at a version lower than the
+need, or of another major version, is out of date; a tree missing from the
+cache or `vendor/` was never fetched there; and a tree whose SHA-256 differs,
+or that holds a link, was changed after it was fetched. `refine fetch --check`
+also refuses a lock line no package needs and anything in `vendor/` the lock
+does not hold. Run `refine fetch`, or `refine fetch --vendor` for a project
+that keeps its trees in `vendor/`, which chooses again where it must and
+fetches each tree afresh.
+
+### L0708
+
+`refine fetch` could not fetch a remote package that a `needs` line names, or
+the tree it fetched holds what a fetched package may not (D6394). `refine
+fetch` runs Git: `https://HOST/OWNER/NAME` is fetched into the user's cache,
+the tag or commit the version names is found in it, and its tree is written
+there. The message gives Git's own words when Git could not run, could not
+reach the host, or found no such tag or commit. A tree holds files and
+directories alone, each name one every host's files can hold, no submodule and
+no link, within 10,000 files and 64 MiB; one whose `landin.package` names
+another package is L0703. Correct the location or the version; make Git
+reach the host, or let a mirror stand in through Git's own
+`url.BASE.insteadOf` setting; or put an `instead` line in the project's
+`landin.package` that takes the package from a local directory or a fork.

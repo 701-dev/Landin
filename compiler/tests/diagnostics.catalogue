@@ -158,6 +158,9 @@ L0699  Live     D4218: compiler.name or compiler.summary of an operand that hold
 L0700  Live     D5140: compiler.fused_multiply_add of a width the target's float unit has no fused multiply-add for at the level
 L0701  Live     D6363: a test file's routine named test_NAME that does not take one inout test.case and return nothing
 L0702  Live     D6369: a landin.package line the manifest's form does not admit
-L0703  Live     D6372: a needs line whose directory holds no package, or a package name two directories claim
+L0703  Live     D6372: a needs line that reaches no package, or a package name two directories or versions claim
 L0704  Live     D6371: an import of a package that the importing module's package does not need
 L0705  Live     D6370: an import of a directory under a package that holds a landin.package of its own
+L0706  Live     D6391: a landin.lock line the lock's form does not admit
+L0707  Live     D6395: a remote need the landin.lock does not serve, or whose tree is missing or not the one locked
+L0708  Live     D6394: a remote package refine fetch could not fetch, or whose tree a fetched package may not hold

@@ -292,6 +292,14 @@ package body Landin.Platform.Native is
          raise;
    end Separation_Shortage;
 
+   overriding function Environment_Value
+     (Host : Native_Filesystem; Name : String) return String
+   is
+      pragma Unreferenced (Host);
+   begin
+      return Ada.Environment_Variables.Value (Name, "");
+   end Environment_Value;
+
    overriding function Working_Directory
      (Host : Native_Filesystem) return String
    is

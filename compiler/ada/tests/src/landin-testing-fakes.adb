@@ -363,6 +363,30 @@ package body Landin.Testing.Fakes is
       Host.Executable := Unbounded.To_Unbounded_String (Directory);
    end Set_Executable_Directory;
 
+   procedure Set_Variable
+     (Host : in out Fake_Filesystem; Name, Value : String) is
+   begin
+      Host.Variables.Append (Name & "=" & Value);
+   end Set_Variable;
+
+   overriding function Environment_Value
+     (Host : Fake_Filesystem; Name : String) return String is
+   begin
+      for Index in reverse 1 .. Natural (Host.Variables.Length) loop
+         declare
+            Item : constant String := Host.Variables (Index);
+         begin
+            if Item'Length > Name'Length
+              and then Item (Item'First .. Item'First + Name'Length)
+                = Name & "="
+            then
+               return Item (Item'First + Name'Length + 1 .. Item'Last);
+            end if;
+         end;
+      end loop;
+      return "";
+   end Environment_Value;
+
    procedure Add_Firmware_Library (Host : in out Fake_Filesystem) is
       --  Deliberate real-host read of the checkout's library, from the
       --  test program's working directory, compiler/ada.

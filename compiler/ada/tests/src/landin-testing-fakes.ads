@@ -118,6 +118,12 @@ package Landin.Testing.Fakes is
    overriding function Working_Directory
      (Host : Fake_Filesystem) return String is ("/virtual/compile");
 
+   --  The environment a case gives: NAME=VALUE, the last given winning.
+   procedure Set_Variable
+     (Host : in out Fake_Filesystem; Name, Value : String);
+   overriding function Environment_Value
+     (Host : Fake_Filesystem; Name : String) return String;
+
    --  Nowhere until a case says where: every case that does not ask about
    --  the library is compiled with none, as before there was one.
    procedure Set_Executable_Directory
@@ -648,6 +654,7 @@ private
       Aliases : Landin.Platform.Path_List;
       Links : Landin.Platform.Path_List;
       Executable : Unbounded.Unbounded_String;
+      Variables : Landin.Platform.Path_List;
       Writes : Store_Owner;
    end record;
 

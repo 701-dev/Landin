@@ -355,7 +355,12 @@ package Landin.Diagnostics.Catalogue is
       Manifest_Invalid,
       Package_Unresolved,
       Phantom_Import,
-      Nested_Package_Import);
+      Nested_Package_Import,
+      --  D6389-D6397: a project's remote packages, its `landin.lock` and
+      --  the trees the lock pins.
+      Lock_Invalid,
+      Fetched_Unverified,
+      Fetch_Failed);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1588,8 +1593,8 @@ package Landin.Diagnostics.Catalogue is
          Source => True, Bytes => True,
          Least => 0, Most => 0, Notes => 0, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
-         Rule => +("D6372: a needs line whose directory holds no package,"
-                   & " or a package name two directories claim")),
+         Rule => +("D6372: a needs line that reaches no package, or a"
+                   & " package name two directories or versions claim")),
       Phantom_Import =>
         (Code => "L0704", Level => Error, State => Live,
          Source => True, Bytes => True,
@@ -1603,7 +1608,28 @@ package Landin.Diagnostics.Catalogue is
          Least => 0, Most => 0, Notes => 1, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
          Rule => +("D6370: an import of a directory under a package that"
-                   & " holds a landin.package of its own"))];
+                   & " holds a landin.package of its own")),
+      Lock_Invalid =>
+        (Code => "L0706", Level => Error, State => Live,
+         Source => True, Bytes => False,
+         Least => 0, Most => 0, Notes => 0, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6391: a landin.lock line the lock's form does not"
+                   & " admit")),
+      Fetched_Unverified =>
+        (Code => "L0707", Level => Error, State => Live,
+         Source => True, Bytes => False,
+         Least => 0, Most => 0, Notes => 0, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6395: a remote need the landin.lock does not serve, or"
+                   & " whose tree is missing or not the one locked")),
+      Fetch_Failed =>
+        (Code => "L0708", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 0, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6394: a remote package refine fetch could not fetch, or"
+                   & " whose tree a fetched package may not hold"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

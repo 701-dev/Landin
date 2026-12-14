@@ -8,9 +8,12 @@ with Landin.Commands;
 with Landin.Commands.Catalogue;
 with Landin.Driver;
 with Landin.Diagnostics;
+with Landin.Source;
 with Landin.Diagnostics.Catalogue;
 with Landin.Json;
 with Landin.Library_Roots;
+with Landin.Package_Locks;
+with Landin.Package_Versions;
 with Landin.Platform;
 with Landin.Splits.Bindings;
 with Landin.Splits.Site;
@@ -3678,8 +3681,42 @@ package body Landin.Tests.Commands_Suite is
       Refused (Head & "needs ..\lib" & LF, "is written with /, on every"
                & " host");
       Refused (Head & "needs github.com/owner/name" & LF,
-               "begins with ./ or ../; fetching a package by its location"
-               & " is not done");
+               "needs takes a remote package and its version: needs"
+               & " HOST/OWNER/NAME v1.2.3; a word is missing");
+      Refused (Head & "needs owner" & LF,
+               "a remote package is named with its version");
+      Refused (Head & "needs example.com/owner/name 1.2.3" & LF,
+               "1.2.3 is no version: a version is a release tag");
+      Refused (Head & "needs example.com/owner/name v1.02.3" & LF,
+               "no leading zero");
+      Refused (Head & "needs example.com/owner/name v1.2.3+meta" & LF,
+               "no build metadata");
+      Refused (Head & "needs example.com/owner/name abc1234" & LF,
+               "a commit is written whole");
+      Refused (Head & "needs Example.com/owner/name v1.0.0" & LF,
+               "is a lower-case DNS name");
+      Refused (Head & "needs localhost/owner/name v1.0.0" & LF,
+               "with a . in it");
+      Refused (Head & "needs example.com/owner/Name v1.0.0" & LF,
+               "its last two segments, owner/Name, are the package's name");
+      Refused (Head & "needs example.com/core/name v1.0.0" & LF,
+               "core is a root of refine's library");
+      Refused (Head & "needs example.com/a/b/c v1.0.0" & LF,
+               "three segments");
+      Refused (Head & "needs example.com/o/n v1.0.0" & LF
+               & "needs example.com/o/n v1.1.0" & LF,
+               "needs example.com/o/n is given twice");
+      Refused (Head & "instead example.com/o/n" & LF,
+               "instead takes a remote package and what stands for it");
+      Refused (Head & "instead example.com/o/n /abs" & LF,
+               "a needs path is relative");
+      Refused (Head & "instead example.com/o/n example.com/o/n v1.0.0" & LF,
+               "names the package itself");
+      Refused (Head & "instead example.com/o/n ../a" & LF
+               & "instead example.com/o/n ../b" & LF,
+               "instead example.com/o/n is given twice");
+      Refused (Head & "instead example.com/o/n example.org/o/m v1" & LF,
+               "v1 is no version");
       Refused (Head & "needs ../a//b" & LF, "no empty segment");
       Refused (Head & "needs ../a/" & LF, "no empty segment");
       Refused (Head & "needs ../a b" & LF, "b is one word too many");
@@ -4582,6 +4619,613 @@ package body Landin.Tests.Commands_Suite is
          & US.To_String (Result.Report));
    end Test_Regressions;
 
+   --  D6389-D6397: remote packages, landin.lock, vendor/ and the cache.
+   procedure Remote_Packages (Item : in out Landin.Testing.Context);
+   procedure Remote_Packages (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      package PL renames Landin.Package_Locks;
+      package PV renames Landin.Package_Versions;
+      Commit : constant String := [1 .. 40 => 'a'];
+      Other_Commit : constant String := [1 .. 40 => 'b'];
+      Words : constant String := "app/vendor/example.com/demo/words";
+      Words_Manifest : constant String :=
+        "package demo/words" & LF & "kind library" & LF;
+      Words_Source : constant String :=
+        "public seven: () -> (result: i32) =" & LF
+        & "    result = 7" & LF & "end seven" & LF;
+      App_Head : constant String :=
+        "package demo/app" & LF & "kind program" & LF
+        & "program hello ." & LF;
+      App_Main : constant String :=
+        "import demo/words/text" & LF
+        & "public main: () -> (code: i32) =" & LF
+        & "    code = text.seven()" & LF & "end main" & LF;
+
+      --  The SHA-256 the lock holds for the tree in Directory.
+      function Sum_Of
+        (Host : Landin.Testing.Fakes.Fake_Filesystem; Directory : String)
+         return String;
+      function Sum_Of
+        (Host : Landin.Testing.Fakes.Fake_Filesystem; Directory : String)
+         return String
+      is
+         Sum, Why : US.Unbounded_String;
+      begin
+         PL.Tree_Sum (Host, Directory, Sum, Why);
+         Landin.Testing.Check
+           (Item, US.Length (Why) = 0, "the tree in " & Directory
+            & " is summed: " & US.To_String (Why));
+         return US.To_String (Sum);
+      end Sum_Of;
+
+      --  The lock refine fetch writes for one entry.
+      function Lock_Of (Location, Version, Locked, Sum : String)
+        return String;
+      function Lock_Of (Location, Version, Locked, Sum : String)
+        return String
+      is
+         Entries : PL.Entry_Vectors.Vector;
+      begin
+         Entries.Append
+           (PL.Lock_Entry'(Location => US.To_Unbounded_String (Location),
+                           Version => US.To_Unbounded_String (Version),
+                           Commit => US.To_Unbounded_String (Locked),
+                           Sum => US.To_Unbounded_String (Sum),
+                           Span => Landin.Source.Empty_Span));
+         return PL.Render (Entries);
+      end Lock_Of;
+
+      --  An application that needs words v1.0.0, vendored with its lock.
+      procedure Add_Vendored
+        (Host : in out Landin.Testing.Fakes.Fake_Filesystem);
+      procedure Add_Vendored
+        (Host : in out Landin.Testing.Fakes.Fake_Filesystem)
+      is
+      begin
+         Add_Test_Library (Host);
+         Host.Add_Directory (".");
+         Host.Add_Directory ("app");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0" & LF);
+         Host.Add_File ("app/main.ldn", App_Main);
+         Host.Add_Directory ("app/vendor");
+         Host.Add_Directory ("app/vendor/example.com");
+         Host.Add_Directory ("app/vendor/example.com/demo");
+         Host.Add_Directory (Words);
+         Host.Add_Directory (Words & "/text");
+         Host.Add_File (Words & "/landin.package", Words_Manifest);
+         Host.Add_File (Words & "/text/text.ldn", Words_Source);
+         Host.Add_File ("app/landin.lock",
+                        Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
+                                 Sum_Of (Host, Words)));
+      end Add_Vendored;
+
+      function Run
+        (Host : in out Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : in out Landin.Testing.Fakes.Fake_Tool_Runner;
+         Arguments : Landin.Platform.Path_List;
+         Built_For : String := Linux_Host) return Landin.Driver.Outcome;
+      function Run
+        (Host : in out Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : in out Landin.Testing.Fakes.Fake_Tool_Runner;
+         Arguments : Landin.Platform.Path_List;
+         Built_For : String := Linux_Host) return Landin.Driver.Outcome
+      is
+         Meter : Landin.Platform.Unmetered;
+      begin
+         return Landin.Commands.Execute
+           (Arguments, Host, Tools, Meter, Built_For => Built_For);
+      end Run;
+
+      procedure Expect
+        (Result : Landin.Driver.Outcome; Status : Natural; Says : String;
+         What : String);
+      procedure Expect
+        (Result : Landin.Driver.Outcome; Status : Natural; Says : String;
+         What : String) is
+      begin
+         Landin.Testing.Check
+           (Item, Result.Status = Status
+              and then (Says = ""
+                        or else Contains (US.To_String (Result.Report)
+                                          & US.To_String (Result.Output),
+                                          Says)),
+            What & ": " & US.To_String (Result.Output)
+            & US.To_String (Result.Report));
+      end Expect;
+   begin
+      --  Versions, by Semantic Versioning's precedence (D6390).
+      Landin.Testing.Check
+        (Item, PV.Less ("v1.0.0-rc.1", "v1.0.0")
+           and then PV.Less ("v1.0.0-alpha", "v1.0.0-alpha.1")
+           and then PV.Less ("v1.0.0-alpha.1", "v1.0.0-alpha.beta")
+           and then PV.Less ("v1.0.0-beta.2", "v1.0.0-beta.11")
+           and then PV.Less ("v1.9.0", "v1.10.0")
+           and then not PV.Less ("v1.10.0", "v1.9.0")
+           and then not PV.Less ("v1.2.3", "v1.2.3")
+           and then PV.Compatible ("v1.2.3", "v1.9.0")
+           and then not PV.Compatible ("v1.2.3", "v2.0.0")
+           and then not PV.Compatible ("v1.2.3", Commit)
+           and then PV.Compatible (Commit, Commit)
+           and then not PV.Compatible (Commit, Other_Commit)
+           and then PV.Satisfies ("v1.3.0", "v1.2.0")
+           and then not PV.Satisfies ("v1.2.0", "v1.3.0")
+           and then PV.Higher ("v0.9.0", "v0.10.0") = "v0.10.0",
+         "tags compare by precedence, and a major or a commit is its own");
+      Landin.Testing.Check
+        (Item, PV.Is_Location ("example.com/demo/words")
+           and then PV.Identity ("example.com/demo/words") = "demo/words"
+           and then PV.Host_Of ("git.example.co.uk/a/b") = "git.example.co.uk"
+           and then not PV.Is_Location ("example.com/demo")
+           and then not PV.Is_Location ("-x.com/demo/words")
+           and then not PV.Is_Location ("example.com:22/demo/words")
+           and then not PV.Is_Location ("example.com/demo/my-words")
+           and then not PV.Is_Version ("v1.2")
+           and then not PV.Is_Version ("v1.2.3+build")
+           and then not PV.Is_Version ("v01.2.3")
+           and then not PV.Is_Version ("v1.2.3-01")
+           and then PV.Is_Version ("v1.2.3-rc.01a")
+           and then not PV.Is_Version ("AAAA" & Commit (5 .. 40)),
+         "locations and versions are read as D6389 and D6390 say");
+      --  What a fetched tree may hold (D6392).
+      Landin.Testing.Check
+        (Item, PL.Path_Problem ("src/a.ldn") = ""
+           and then PL.Path_Problem ("a/CON.txt") /= ""
+           and then PL.Path_Problem ("a/lpt1") /= ""
+           and then PL.Path_Problem ("a\b") /= ""
+           and then PL.Path_Problem ("a/b:c") /= ""
+           and then PL.Path_Problem ("trail.") /= ""
+           and then PL.Path_Problem (".GIT/config") /= ""
+           and then PL.Path_Problem ("a/../b") /= ""
+           and then PL.Path_Problem ("a//b") /= "",
+         "a fetched path holds names every host's files can hold");
+
+      --  The cache's place on each host (D6393).
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Landin.Testing.Check
+           (Item, PL.Cache_Directory (Host, Linux_Host) = "",
+            "with no HOME and no variable there is no cache");
+         Host.Set_Variable ("HOME", "/home/u");
+         Host.Set_Variable ("LOCALAPPDATA", "C:/Users/u/AppData/Local");
+         Landin.Testing.Check
+           (Item, PL.Cache_Directory (Host, Linux_Host)
+                    = "/home/u/.cache/landin"
+              and then PL.Cache_Directory (Host, "aarch64-apple-darwin23")
+                    = "/home/u/Library/Caches/landin"
+              and then PL.Cache_Directory (Host, "x86_64-w64-mingw32")
+                    = "C:/Users/u/AppData/Local/landin/cache",
+            "each host's own place for caches");
+         Host.Set_Variable ("XDG_CACHE_HOME", "relative");
+         Landin.Testing.Check
+           (Item, PL.Cache_Directory (Host, Linux_Host)
+                    = "/home/u/.cache/landin",
+            "a relative XDG_CACHE_HOME is no XDG directory");
+         Host.Set_Variable ("XDG_CACHE_HOME", "/xdg");
+         Landin.Testing.Check
+           (Item, PL.Cache_Directory (Host, Linux_Host) = "/xdg/landin",
+            "XDG_CACHE_HOME on Linux");
+         Host.Set_Variable ("LANDIN_CACHE", "/elsewhere");
+         Landin.Testing.Check
+           (Item, PL.Cache_Directory (Host, "x86_64-w64-mingw32")
+                    = "/elsewhere",
+            "LANDIN_CACHE over every host's own");
+      end;
+
+      --  A vendored project builds offline, and checks whole.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Removed : Landin.Platform.Remove_Status;
+         Fine_Lock : US.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+      begin
+         Add_Vendored (Host);
+         Host.Read_File ("app/landin.lock", Fine_Lock, Read);
+         Tools.Set_Result (0, "");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello: app/.landin/build/default/hello",
+                 "a vendored package builds from vendor/");
+         Result := Run (Host, Tools, ["fetch", "--check", "--vendor", "app"]);
+         Expect (Result, 0, "", "--check passes a vendored project");
+         declare
+            Before : constant Natural := Tools.Run_Count;
+         begin
+            Result := Run (Host, Tools, ["fetch", "app"]);
+            Expect (Result, 0, "locked example.com/demo/words v1.0.0" & LF
+                    & "vendored 1 package into app/vendor" & LF,
+                    "a vendored project fetches without the network");
+            Landin.Testing.Check
+              (Item, Tools.Run_Count = Before,
+               "a fetch the lock and vendor/ serve runs no Git");
+         end;
+
+         --  Tampering is caught each time the project is read.
+         Host.Add_File (Words & "/text/text.ldn",
+                        Words_Source & "-- changed" & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "error[" & "L0707" & "]: needs"
+                 & " example.com/demo/words v1.0.0: the tree in " & Words
+                 & " is not the one"
+                 & " landin.lock holds", "a changed tree is refused");
+         Expect (Result, 1, "--> app/landin.package:4:7",
+                 "at its needs line");
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "error[L0707]", "--check refuses it too");
+         Host.Add_File (Words & "/text/text.ldn", Words_Source);
+         Host.Add_File (Words & "/text/extra.ldn", Words_Source);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "is not the one landin.lock holds",
+                 "a file added to a tree is refused");
+         Host.Remove_File (Words & "/text/extra.ldn", Removed);
+
+         --  An out-of-date or absent lock.
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.2.0"
+                        & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "app/landin.lock holds example.com/demo/words"
+                 & " at v1.0.0, which is lower than v1.2.0; refine fetch"
+                 & " --vendor chooses again", "a lower lock is refused");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v2.0.0"
+                        & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "which cannot stand for v2.0.0",
+                 "another major is refused");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/other v1.0.0"
+                        & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "app/landin.lock holds no example.com/demo/other",
+                 "a location the lock lacks is refused");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0"
+                        & LF);
+         Host.Remove_File ("app/landin.lock", Removed);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "the project has no landin.lock",
+                 "a project with a remote need and no lock is refused");
+
+         --  The lock's form (D6391).
+         declare
+            procedure Lock_Refused (Text, Says : String);
+            procedure Lock_Refused (Text, Says : String) is
+            begin
+               Host.Add_File ("app/landin.lock", Text);
+               Expect (Run (Host, Tools, ["build", "--link=libc", "app"]), 1,
+                       Says, "a lock out of form is refused");
+            end Lock_Refused;
+            Line : constant String := "fetched example.com/demo/words v1.0.0 "
+              & Commit & " sha256:" & [1 .. 64 => 'c'];
+         begin
+            Lock_Refused ("", "error[" & "L0706"
+                          & "]: the landin.lock is empty");
+            Lock_Refused ("lock 2" & LF, "this refine reads the lock of form"
+                          & " 1");
+            Lock_Refused ("fetched x" & LF, "begins with its form's version");
+            Lock_Refused ("lock 1" & LF & "fetched example.com/demo/words"
+                          & LF, "fetched takes a remote package, its"
+                          & " version");
+            Lock_Refused ("lock 1" & LF & "fetched example.com/demo/words"
+                          & " v1.0.0 " & Commit & " md5:00" & LF,
+                          "md5:00 is no tree sum");
+            Lock_Refused ("lock 1" & LF & "fetched example.com/demo/words"
+                          & " v1.0.0 abc sha256:" & [1 .. 64 => 'c'] & LF,
+                          "abc is no commit");
+            Lock_Refused ("lock 1" & LF & Line & LF & Line & LF,
+                          "is locked twice");
+            Lock_Refused ("lock 1" & LF & Line & LF & Line & LF,
+                          "--> app/landin.lock:3:9");
+            Lock_Refused ("lock 1" & LF & "fetched example.com/demo/words "
+                          & Other_Commit & " " & Commit & " sha256:"
+                          & [1 .. 64 => 'c'] & LF,
+                          "a package needed at a commit is locked at that"
+                          & " commit");
+            Lock_Refused ("lock 1" & LF & "fetched example.com/demo/words"
+                          & " v1.0.0 " & Commit & " sha256:"
+                          & [1 .. 64 => 'c'] & " " & Character'Val (7) & LF,
+                          "no control character");
+         end;
+
+         --  --check holds the lock to what a fetch writes.
+         Host.Add_File ("app/landin.lock",
+                        US.To_String (Fine_Lock) & "-- mine" & LF);
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "error[L0706]: landin.lock holds what refine"
+                 & " fetch writes, but not in its order and form",
+                 "--check refuses a lock in another form");
+         Host.Add_File ("app/landin.lock",
+                        US.To_String (Fine_Lock)
+                        & "fetched example.com/demo/stale v1.0.0 " & Commit
+                        & " sha256:" & [1 .. 64 => 'c'] & LF);
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "landin.lock holds example.com/demo/stale, which"
+                 & " no package of the project needs",
+                 "--check refuses a stale lock line");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello",
+                 "a build passes over a lock line no package needs");
+         Host.Add_File ("app/landin.lock", US.To_String (Fine_Lock));
+         Host.Add_Directory ("app/vendor/example.com/demo/stale");
+         Host.Add_File ("app/vendor/example.com/demo/stale/x.ldn", "");
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 1, "app/vendor/example.com/demo/stale is no package"
+                 & " landin.lock holds", "--check refuses a stale vendor/");
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 0, "vendored 1 package", "fetch rewrites vendor/");
+         Landin.Testing.Check
+           (Item, not Host.Exists ("app/vendor/example.com/demo/stale"),
+            "and takes out what no lock line holds");
+         Result := Run (Host, Tools, ["fetch", "--check", "--update", "app"]);
+         Expect (Result, 2, "--check writes nothing and --update chooses"
+                 & " afresh", "--check and --update are one too many");
+
+         --  A link in vendor/ is refused, never followed.
+         Host.Add_File ("/outside.ldn", Words_Source);
+         Host.Add_Symbolic_Link (Words & "/text/evil.ldn", "/outside.ldn");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "text/evil.ldn is a link; a fetched package"
+                 & " holds files and directories alone",
+                 "a link in a vendored tree is refused");
+      end;
+
+      --  The cache serves a project without vendor/; instead lines; a
+      --  fetched package's needs stay in its tree.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Tree : constant String :=
+           "/cache/trees/example.com/demo/words/" & Commit;
+      begin
+         Add_Test_Library (Host);
+         Host.Set_Variable ("LANDIN_CACHE", "/cache");
+         Host.Add_Directory (".");
+         Host.Add_Directory ("app");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0"
+                        & LF);
+         Host.Add_File ("app/main.ldn", App_Main);
+         Host.Add_Directory (Tree);
+         Host.Add_Directory (Tree & "/text");
+         Host.Add_File (Tree & "/landin.package", Words_Manifest);
+         Host.Add_File (Tree & "/text/text.ldn", Words_Source);
+         Host.Add_File ("app/landin.lock",
+                        Lock_Of ("example.com/demo/words", "v1.1.0", Commit,
+                                 Sum_Of (Host, Tree)));
+         Tools.Set_Result (0, "");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello", "the cache serves a locked tree"
+                 & " higher than the need, of its major");
+
+         --  A fetched package names the package its location names.
+         Host.Add_File (Tree & "/landin.package",
+                        "package demo/other" & LF & "kind library" & LF);
+         Host.Add_File ("app/landin.lock",
+                        Lock_Of ("example.com/demo/words", "v1.1.0", Commit,
+                                 Sum_Of (Host, Tree)));
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "error[L0703]: needs example.com/demo/words"
+                 & " v1.0.0: " & Tree & " is package demo/other, and the"
+                 & " location names demo/words", "a tree of another name");
+
+         --  Its local needs stay inside it (D6397).
+         Host.Add_File (Tree & "/landin.package",
+                        Words_Manifest & "needs ../../../escape" & LF);
+         Host.Add_File ("app/landin.lock",
+                        Lock_Of ("example.com/demo/words", "v1.1.0", Commit,
+                                 Sum_Of (Host, Tree)));
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "outside the tree fetched for it",
+                 "a fetched package's needs path out of its tree");
+
+         --  instead: a local directory stands for it (D6396).
+         Host.Add_Directory ("words");
+         Host.Add_Directory ("words/text");
+         Host.Add_File ("words/landin.package", Words_Manifest);
+         Host.Add_File ("words/text/text.ldn", Words_Source);
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0"
+                        & LF & "instead example.com/demo/words ../words"
+                        & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello", "an instead directory needs no"
+                 & " lock line");
+         --  A needed package's own instead lines serve its own builds,
+         --  never its user's.
+         Host.Add_File ("words/landin.package",
+                        Words_Manifest & "instead example.com/demo/app"
+                        & " ../nowhere" & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello", "a needed package's instead"
+                 & " line is not the project's");
+         Host.Add_File ("words/landin.package",
+                        "package demo/wrong" & LF & "kind library" & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "words is package demo/wrong, and the location"
+                 & " names demo/words", "an instead directory of another"
+                 & " name is refused");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0"
+                        & LF & "instead example.com/demo/words"
+                        & " example.com/fork/words v1.4.0" & LF);
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 1, "app/landin.lock holds no example.com/fork/words",
+                 "a fork is served by its own lock line");
+      end;
+
+      --  Fetching: no Git, conflicts, and a fetch through scripted Git.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Greet : constant String := "app/vendor/example.com/demo/greet";
+         Entries : PL.Entry_Vectors.Vector;
+      begin
+         Add_Vendored (Host);
+         Host.Add_Directory (Greet);
+         Host.Add_File (Greet & "/landin.package",
+                        "package demo/greet" & LF & "kind library" & LF
+                        & "needs example.com/demo/words v1.1.0" & LF);
+         Entries.Append
+           (PL.Lock_Entry'(Location => US.To_Unbounded_String
+                             ("example.com/demo/greet"),
+                           Version => US.To_Unbounded_String ("v1.0.0"),
+                           Commit => US.To_Unbounded_String (Other_Commit),
+                           Sum => US.To_Unbounded_String
+                             (Sum_Of (Host, Greet)),
+                           Span => Landin.Source.Empty_Span));
+         Entries.Append
+           (PL.Lock_Entry'(Location => US.To_Unbounded_String
+                             ("example.com/demo/words"),
+                           Version => US.To_Unbounded_String ("v2.0.0"),
+                           Commit => US.To_Unbounded_String (Commit),
+                           Sum => US.To_Unbounded_String
+                             (Sum_Of (Host, Words)),
+                           Span => Landin.Source.Empty_Span));
+         Host.Add_File ("app/landin.lock", PL.Render (Entries));
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v2.0.0"
+                        & LF & "needs example.com/demo/greet v1.0.0" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "error[L0703]: needs example.com/demo/words"
+                 & " v1.1.0: example.com/demo/words is needed at v1.1.0 here"
+                 & " and at v2.0.0 by another package",
+                 "two majors of one package are refused");
+         Expect (Result, 1, "--> " & Greet & "/landin.package:3:7",
+                 "at the needs line of the package that needs the other");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.3.0"
+                        & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "error[" & "L0708" & "]: needs"
+                 & " example.com/demo/words v1.3.0: this host names no"
+                 & " cache directory",
+                 "a fetch with no cache directory");
+         Host.Set_Variable ("LANDIN_CACHE", "/cache");
+         Tools.Set_Available (False);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "error[L0708]: needs example.com/demo/words"
+                 & " v1.3.0: refine fetch runs Git to fetch it, and no git is"
+                 & " on PATH", "a fetch with no Git");
+      end;
+
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Lock : US.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+         Listing : constant String :=
+           "100644 blob 1111111111111111111111111111111111111111"
+           & Natural'Image (Words_Manifest'Length) & ASCII.HT
+           & "landin.package" & LF
+           & "100644 blob 2222222222222222222222222222222222222222"
+           & Natural'Image (Words_Source'Length) & ASCII.HT
+           & "text/text.ldn" & LF;
+         Prompt_Off : Boolean := False;
+      begin
+         Add_Test_Library (Host);
+         Host.Set_Variable ("LANDIN_CACHE", "/cache");
+         Host.Add_Directory (".");
+         Host.Add_Directory ("/cache");
+         Host.Add_Directory ("app");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.0.0"
+                        & LF);
+         Host.Add_File ("app/main.ldn", App_Main);
+         Tools.Add_Result (0, "");                  --  init --bare
+         Tools.Add_Result (1, "");                  --  rev-parse: no tag
+         Tools.Add_Result (0, "");                  --  fetch the tag
+         Tools.Add_Result (0, Commit & LF);         --  rev-parse
+         Tools.Add_Result (0, Listing);             --  ls-tree
+         Tools.Add_Result (0, Words_Manifest);      --  cat-file
+         Tools.Add_Result (0, Words_Source);        --  cat-file
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 0, "locked example.com/demo/words v1.0.0" & LF,
+                 "a fetch through Git");
+         Host.Read_File ("app/landin.lock", Lock, Read);
+         Landin.Testing.Check
+           (Item, Contains (US.To_String (Lock),
+                            "lock 1" & LF & "fetched example.com/demo/words"
+                            & " v1.0.0 " & Commit & " sha256:")
+              and then Host.Written
+                ("/cache/trees/example.com/demo/words/" & Commit
+                 & "/text/text.ldn") = Words_Source,
+            "the lock and the tree in the cache: " & US.To_String (Lock));
+         for Index in 1 .. Tools.Run_Count loop
+            Prompt_Off := Prompt_Off
+              or else Tools.Call_At (Index).Environment.Contains
+                ("GIT_TERMINAL_PROMPT=0");
+            Landin.Testing.Check
+              (Item, Tools.Call_At (Index).Isolated
+                 and then US.To_String (Tools.Call_At (Index).Program)
+                   = "git",
+               "Git runs in an environment of its own");
+         end loop;
+         Landin.Testing.Check
+           (Item, Prompt_Off and then Tools.Run_Count = 7,
+            "Git asks for no password, seven runs");
+         Tools.Set_Result (0, "");
+         Result := Run (Host, Tools, ["build", "--link=libc", "app"]);
+         Expect (Result, 0, "built hello", "what a fetch locked builds");
+         Result := Run (Host, Tools, ["fetch", "--check", "app"]);
+         Expect (Result, 0, "", "and checks");
+
+         --  A tree a fetched package may not hold.
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs example.com/demo/words v1.1.0"
+                        & LF);
+         Host.Add_Directory ("/cache/git/example.com/demo/words.git");
+         Tools.Add_Result (0, Other_Commit & LF);   --  rev-parse
+         Tools.Add_Result
+           (0, "120000 blob 3333333333333333333333333333333333333333"
+               & "      11" & ASCII.HT & "text/link.ldn" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "error[L0708]: needs example.com/demo/words"
+                 & " v1.1.0: the tree holds a link, text/link.ldn",
+                 "a link in a fetched tree is refused");
+         Tools.Add_Result (0, Other_Commit & LF);
+         Tools.Add_Result
+           (0, "160000 commit 3333333333333333333333333333333333333333"
+               & "       -" & ASCII.HT & "sub" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "the tree holds a submodule, sub",
+                 "a submodule is refused");
+         Tools.Add_Result (0, Other_Commit & LF);
+         Tools.Add_Result
+           (0, "100644 blob 3333333333333333333333333333333333333333"
+               & "       1" & ASCII.HT & "aux.txt" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "no Windows device's", "a device's name");
+         Tools.Add_Result (0, Other_Commit & LF);
+         Tools.Add_Result
+           (0, "100644 blob 3333333333333333333333333333333333333333"
+               & "       1" & ASCII.HT & "A.ldn" & LF
+               & "100644 blob 3333333333333333333333333333333333333333"
+               & "       1" & ASCII.HT & "a.ldn" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "differ only in case", "two names of one file");
+         Tools.Add_Result (0, Other_Commit & LF);
+         Tools.Add_Result
+           (0, "100644 blob 3333333333333333333333333333333333333333"
+               & "       1" & ASCII.HT & """odd\tname""" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "a name that is no printable ASCII",
+                 "a name Git quotes");
+         Tools.Add_Result (1, "");                  --  rev-parse
+         Tools.Add_Result (128, "", Error_Output =>
+                             "fatal: couldn't find remote ref");
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "Git could not fetch tag v1.1.0 from"
+                 & " https://example.com/demo/words: fatal: couldn't find"
+                 & " remote ref", "Git's own words");
+      end;
+   end Remote_Packages;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -4639,6 +5283,8 @@ package body Landin.Tests.Commands_Suite is
         (Into, "commands", "package refusals", Package_Refusals'Access);
       Landin.Testing.Register
         (Into, "commands", "mapped roots", Mapped_Roots'Access);
+      Landin.Testing.Register
+        (Into, "commands", "remote packages", Remote_Packages'Access);
       Landin.Testing.Register
         (Into, "commands", "test reads a project",
          Test_Reads_A_Project'Access);

@@ -52,6 +52,12 @@ package Landin.Platform is
    function Executable_Directory (Host : Filesystem) return String
      is abstract;
 
+   --  The value of the caller's environment variable Name, or "" when it
+   --  has none.  `refine fetch` and `refine build` find the user's cache
+   --  so (D6393); a fake says what it likes, and by default nothing.
+   function Environment_Value (Host : Filesystem; Name : String)
+     return String is abstract;
+
    --  The running compiler's executable itself, with every link resolved,
    --  or "" when the host cannot say: the path a command `refine`
    --  dispatches is told to call back (D1486).  Executable_Directory is

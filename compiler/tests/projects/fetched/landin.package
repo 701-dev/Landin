@@ -1,0 +1,6 @@
+-- A program that needs a remote package, kept in vendor/ with its lock.
+package  demo/fetched
+kind     program
+licence  MIT OR Apache-2.0
+program  hello  cmd
+needs    example.com/demo/words  v1.1.0

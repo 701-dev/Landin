@@ -19,6 +19,7 @@ from temporary_git import environment   # noqa: E402
 
 REFINE = os.environ.get('LANDIN_REFINE')
 PROJECT = Path(__file__).resolve().parents[2] / 'compiler/tests/projects/three'
+FETCHED = PROJECT.parent / 'fetched'
 
 
 def copy_project(root):
@@ -712,6 +713,153 @@ class NativeCLI(unittest.TestCase):
         self.assertIn(os.path.join('..', 'deep', 'landin.package')
                       .replace(os.sep, '/') + ':3:7', refused.stderr)
 
+    def git(self, cwd, *args):
+        subprocess.run(['git', *args], cwd=cwd, env=environment(),
+                       check=True, capture_output=True, timeout=60)
+
+    def remote_package(self, name, files, tags):
+        """A repository of demo/NAME, served at example.com/demo/NAME
+        through Git's url.insteadOf: each tag of TAGS after writing its
+        files, FILES a function of the tag."""
+        source = self.root / 'src' / name
+        source.mkdir(parents=True)
+        self.git(source, 'init', '-q', '-b', 'main')
+        for tag in tags:
+            for path, text in files(tag).items():
+                (source / path).parent.mkdir(parents=True, exist_ok=True)
+                (source / path).write_text(text)
+            self.git(source, 'add', '-A')
+            self.git(source, 'commit', '-q', '-m', tag)
+            self.git(source, 'tag', tag)
+        bare = self.root / 'repos/demo' / name
+        if bare.exists():
+            shutil.rmtree(bare)
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        self.git(self.root, 'clone', '-q', '--bare', str(source), str(bare))
+
+    def test_fetch_locks_and_vendors(self):
+        """D6389-D6397: refine fetch fetches remote needs with Git into the
+        cache, locks them, vendors them, and refine build reads them from
+        there alone, offline, verifying every tree."""
+        if not shutil.which('git'):
+            self.skipTest('no git on PATH')
+        words = 'public seven: () -> (result: i32) =\n    result = %d\nend seven\n'
+        self.remote_package('words', lambda tag: {
+            'landin.package': 'package demo/words\nkind library\n',
+            'text/text.ldn': words % {'v1.0.0': 7, 'v1.1.0': 8, 'v1.2.0': 9,
+                                      'v2.0.0': 20}[tag]},
+            ['v1.0.0', 'v1.1.0', 'v1.2.0', 'v2.0.0'])
+        self.remote_package('greet', lambda tag: {
+            'landin.package': 'package demo/greet\nkind library\n'
+                              'needs example.com/demo/words v1.1.0\n',
+            'hi/hi.ldn': 'import demo/words/text\n'
+                         'public twice: () -> (result: i32) =\n'
+                         '    result = text.seven() * 2\nend twice\n'},
+            ['v1.0.0'])
+        config = self.root / 'gitconfig'
+        config.write_text('[url "%s/"]\n\tinsteadOf = https://example.com/\n'
+                          '[protocol "file"]\n\tallow = always\n'
+                          % (self.root / 'repos').as_uri())
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=str(config),
+                   GIT_CONFIG_NOSYSTEM='1', LANDIN_CACHE=str(self.root / 'cache'))
+        app = self.root / 'app'
+        (app / 'cmd').mkdir(parents=True)
+        manifest = ('package demo/app\nkind program\nprogram hello cmd\n'
+                    'needs example.com/demo/words v1.0.0\n'
+                    'needs example.com/demo/greet v1.0.0\n')
+        (app / 'landin.package').write_text(manifest)
+        (app / 'cmd/main.ldn').write_text(
+            'import demo/words/text\nimport demo/greet/hi\n'
+            'public main: () -> (code: i32) =\n'
+            '    code = text.seven() + hi.twice()\nend main\n')
+        program = app / '.landin/build/default/hello'
+
+        def built():
+            self.run_in('app', 'build', env=env)
+            return subprocess.run([str(program)], timeout=60).returncode
+
+        # greet needs words v1.1.0, the highest any package needs.
+        fetched = self.run_in('app', 'fetch', env=env)
+        self.assertEqual(fetched.stdout,
+                         'locked example.com/demo/greet v1.0.0\n'
+                         'locked example.com/demo/words v1.1.0\n')
+        lock = (app / 'landin.lock').read_text()
+        self.assertRegex(lock, r'\nlock 1\nfetched example.com/demo/greet v1.0.0'
+                               r' [0-9a-f]{40} sha256:[0-9a-f]{64}\nfetched'
+                               r' example.com/demo/words v1.1.0 ')
+        self.assertEqual(built(), 8 + 16)
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', env=env)
+
+        # A tree changed in the cache is refused, and fetched again.
+        commit = re.search(r'demo/words v1.1.0 ([0-9a-f]{40})', lock).group(1)
+        tree = self.root / 'cache/trees/example.com/demo/words' / commit
+        (tree / 'text/text.ldn').write_text(words % 1)
+        refused = self.run_in('app', 'build', status=1, env=env)
+        self.assertIn('error[L0707]', refused.stderr)
+        self.assertIn('is not the one landin.lock holds', refused.stderr)
+        self.run_in('app', 'fetch', env=env)
+        self.assertEqual(built(), 24)
+
+        # vendor/ serves the build with no cache and no repository.
+        vendored = self.run_in('app', 'fetch', '--vendor', env=env)
+        self.assertTrue(vendored.stdout.endswith('vendored 2 packages into'
+                                                 ' vendor\n'), vendored.stdout)
+        self.assertTrue((app / 'vendor/example.com/demo/words/text/text.ldn')
+                        .is_file())
+        shutil.rmtree(self.root / 'cache')
+        (self.root / 'repos').rename(self.root / 'away')
+        self.assertEqual(built(), 24)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        self.run_in('app', 'fetch', env=env)
+        link = app / 'vendor/example.com/demo/words/text/evil.ldn'
+        link.symlink_to(self.root / 'app/cmd/main.ldn')
+        refused = self.run_in('app', 'build', status=1, env=env)
+        self.assertIn('text/evil.ldn is a link', refused.stderr)
+        link.unlink()
+        refused = self.run_in('app', 'fetch', '--update', status=1, env=env)
+        self.assertIn('error[L0708]', refused.stderr)
+        (self.root / 'away').rename(self.root / 'repos')
+
+        # --update takes the newest release of each major.
+        shutil.rmtree(app / 'vendor')
+        updated = self.run_in('app', 'fetch', '--update', env=env)
+        self.assertIn('locked example.com/demo/words v1.2.0\n', updated.stdout)
+        self.assertEqual(built(), 9 + 18)
+
+        # Two majors of one package are refused; instead settles it.
+        (app / 'landin.package').write_text(
+            manifest.replace('words v1.0.0', 'words v2.0.0'))
+        refused = self.run_in('app', 'fetch', status=1, env=env)
+        self.assertIn('error[L0703]', refused.stderr)
+        self.assertIn('is needed at v1.1.0 here and at v2.0.0', refused.stderr)
+        (app / 'landin.package').write_text(
+            manifest + 'instead example.com/demo/words ../src/words\n')
+        self.run_in('app', 'fetch', env=env)
+        self.assertNotIn('demo/words', (app / 'landin.lock').read_text())
+        self.assertEqual(built(), 20 + 40)
+
+    def test_build_reads_a_vendored_project(self):
+        """D6395: the checked-in project's remote package is read from its
+        vendor/ alone, with no cache and no repository, and verified; a changed
+        file there is refused with L0707."""
+        shutil.copytree(FETCHED, self.root / 'fetched')
+        env = dict(os.environ, LANDIN_CACHE=str(self.root / 'no-cache'))
+        built = self.run_in('fetched', 'build', env=env)
+        self.assertEqual(built.stdout,
+                         'built hello: .landin/build/default/hello\n')
+        program = self.root / 'fetched/.landin/build/default/hello'
+        self.assertEqual(subprocess.run([str(program)], timeout=60).returncode,
+                         21)
+        self.run_in('fetched', 'fetch', '--check', env=env)
+        self.assertFalse((self.root / 'no-cache').exists())
+        text = self.root / 'fetched/vendor/example.com/demo/words/text/text.ldn'
+        text.write_text(text.read_text().replace('7', '8'))
+        refused = self.run_in('fetched', 'build', status=1, env=env)
+        self.assertIn('error[L0707]', refused.stderr)
+        self.assertIn('refine fetch --vendor fetches it again', refused.stderr)
+
     def test_build_a_firmware_profile(self):
         """D6373: a profile's target and firmware settings build an image."""
         if not (shutil.which('arm-eabi-gcc') or shutil.which('arm-none-eabi-gcc')):
@@ -962,6 +1110,25 @@ class NativeWindowsLink(unittest.TestCase):
                     self.assertEqual((output / 'hello.exe').read_bytes()[:2],
                                      b'MZ')
                     self.assertFalse((output / 'hello').exists())
+
+    def test_build_reads_vendor_for_windows(self):
+        """D6395: the vendored project builds for each Windows target from
+        its vendor/ alone, as the Windows runtime lane builds it."""
+        shutil.copytree(FETCHED, self.root / 'fetched')
+        environment = {name: value for name, value in os.environ.items()
+                       if name != 'SOURCE_DATE_EPOCH'}
+        environment['LANDIN_CACHE'] = str(self.root / 'no-cache')
+        for target in self.targets():
+            with self.subTest(target=target):
+                built = subprocess.run(
+                    [self.refine, 'build', '--target=' + target],
+                    cwd=self.root / 'fetched', text=True, capture_output=True,
+                    timeout=120, env=environment)
+                self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+                self.assertEqual(built.stdout,
+                                 'built hello: .landin/build/default/hello.exe\n')
+                self.assertEqual((self.root / 'fetched/.landin/build/default'
+                                  '/hello.exe').read_bytes()[:2], b'MZ')
 
     def test_an_image_without_exe_keeps_its_name(self):
         """D2485: llvm-mingw's driver writes `out.exe` for `-o out`; refine
