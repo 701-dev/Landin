@@ -52,6 +52,7 @@ int landin_list_every_entry(const char *path, char **names, size_t *size);
 int landin_is_regular_file(const char *path);
 int landin_rename_replacing(const char *from, const char *to);
 int landin_real_path(const char *path, char *out, size_t capacity);
+int landin_link_target(const char *path, char *out, size_t capacity);
 int landin_private_directory(const char *prefix, char *path,
                              size_t capacity);
 int landin_remove_tree(const char *path);
@@ -102,6 +103,20 @@ int landin_is_regular_file(const char *path)
 {
     struct stat about;
     return lstat(path, &about) == 0 && S_ISREG(about.st_mode);
+}
+
+/* D6397: what the link path names, as it is written, its length; -1 when
+   path is no link or its target does not fit. */
+int landin_link_target(const char *path, char *out, size_t capacity)
+{
+    ssize_t length;
+    if (capacity == 0)
+        return -1;
+    length = readlink(path, out, capacity - 1);
+    if (length < 0 || (size_t) length >= capacity - 1)
+        return -1;
+    out[length] = '\0';
+    return (int) length;
 }
 
 /* D6397: path with every link and dot resolved, its length; -1 when the

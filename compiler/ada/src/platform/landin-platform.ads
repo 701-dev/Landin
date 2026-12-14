@@ -320,6 +320,11 @@ package Landin.Platform is
    function Real_Path (Host : Filesystem; Path : String) return String
      is abstract;
 
+   --  D6397: what the link Path names, as the link writes it, or "" when
+   --  Path is no link.
+   function Link_Target (Host : Filesystem; Path : String) return String
+     is abstract;
+
    --  D6391: give From the name To in one step, replacing a file To, or a
    --  directory To that is empty; a directory From moves whole.  Nothing
    --  is written through To: another hard link to the file To named keeps

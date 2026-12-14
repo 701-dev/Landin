@@ -919,7 +919,6 @@ package body Landin.Manifests is
                  US.To_String (Result.Packages.First_Element.Directory);
                Vendor : constant String := Joined (Root, "vendor");
                Private_Place : constant String := Joined (Root, ".landin");
-               Real : constant String := Host.Real_Path (Place);
                Real_Root : constant String := Host.Real_Path (Root);
 
                function Below (Path, Kept : String) return Boolean
@@ -934,18 +933,78 @@ package body Landin.Manifests is
                                  Below
                                    (Path, Joined (Real_Root, ".landin")))));
 
-               Inside : Boolean := Owned (Place);
-            begin
-               if Real /= "" and then not Inside then
-                  for Stop in reverse Real'First + 1 .. Real'Last + 1 loop
-                     if Stop > Real'Last or else Real (Stop) = '/' then
-                        if Owned (Real (Real'First .. Stop - 1)) then
-                           Inside := True;
-                           exit;
+               --  Whether Real, a path with no link in it, or a directory
+               --  above it is one of them.
+               function Real_Inside (Real : String) return Boolean is
+                 (Real /= ""
+                  and then (for some Stop in Real'First + 1 .. Real'Last + 1
+                            => (Stop > Real'Last or else Real (Stop) = '/')
+                               and then Owned
+                                 (Real (Real'First .. Stop - 1))));
+
+               --  Whether Start, followed one link at a time, passes
+               --  through a link that lies in them or ends in them: a fetch
+               --  that replaced them would take the link or the end away.
+               function Crosses (Start : String) return Boolean;
+               function Crosses (Start : String) return Boolean is
+                  Work : US.Unbounded_String := US.To_Unbounded_String (Start);
+               begin
+                  for Hop in 1 .. 40 loop
+                     declare
+                        Now : constant String := US.To_String (Work);
+                        Followed : Boolean := False;
+                     begin
+                        for Stop in Now'First + 1 .. Now'Last + 1 loop
+                           if (Stop > Now'Last or else Now (Stop) = '/')
+                             and then Host.Is_Link
+                               (Now (Now'First .. Stop - 1))
+                           then
+                              declare
+                                 Link : constant String :=
+                                   Now (Now'First .. Stop - 1);
+                                 Slash : constant Natural :=
+                                   Ada.Strings.Fixed.Index
+                                     (Link, "/", Ada.Strings.Backward);
+                                 Parent : constant String :=
+                                   (if Slash = 0 then "."
+                                    elsif Slash = Link'First then "/"
+                                    else Link (Link'First .. Slash - 1));
+                                 Real_Parent : constant String :=
+                                   Host.Real_Path (Parent);
+                                 Target : constant String :=
+                                   Host.Link_Target (Link);
+                              begin
+                                 if (if Real_Parent = "" then Owned (Link)
+                                     else Real_Inside
+                                       (Joined
+                                          (Real_Parent,
+                                           Link (Slash + 1 .. Link'Last))))
+                                 then
+                                    return True;
+                                 elsif Target = "" then
+                                    exit;
+                                 end if;
+                                 Work := US.To_Unbounded_String
+                                   ((if Target (Target'First) = '/' then ""
+                                     else Link (Link'First .. Slash))
+                                    & Target & Now (Stop .. Now'Last));
+                                 Followed := True;
+                                 exit;
+                              end;
+                           end if;
+                        end loop;
+                        if not Followed then
+                           return Real_Inside (Host.Real_Path (Now));
                         end if;
-                     end if;
+                     end;
                   end loop;
-               end if;
+                  return True;
+               end Crosses;
+
+               Inside : constant Boolean :=
+                 Owned (Place) or else Crosses (Place)
+                 or else Crosses (Joined (Place, "landin.package"));
+            begin
                if Inside then
                   Refuse_At (Current, Where, "needs " & Written & ": "
                     & Place & " is in the project's vendor/ or .landin/,"

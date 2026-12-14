@@ -1126,6 +1126,30 @@ package body Landin.Platform.Native is
       return Interfaces.C.To_Ada (Into, Trim_Nul => True);
    end Real_Path;
 
+   overriding function Link_Target
+     (Host : Native_Filesystem; Path : String) return String
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Read
+        (Path : Interfaces.C.char_array;
+         Into : out Interfaces.C.char_array;
+         Capacity : Interfaces.C.size_t) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_link_target";
+      Into : Interfaces.C.char_array (1 .. 8192);
+      Length : Interfaces.C.int;
+   begin
+      if not Nameable (Path) then
+         return "";
+      end if;
+      Length := Read (Interfaces.C.To_C (Path), Into, Into'Length);
+      if Length < 0 then
+         return "";
+      end if;
+      return Interfaces.C.To_Ada (Into, Trim_Nul => True);
+   end Link_Target;
+
    overriding procedure Rename
      (Host   : Native_Filesystem;
       From   : String;

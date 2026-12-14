@@ -918,6 +918,25 @@ class NativeCLI(unittest.TestCase):
             self.assertIn("is in the project's vendor/ or .landin/",
                           refused.stderr)
             self.assertTrue((lib / 'landin.package').is_file())
+        # Nor a manifest that is a link into vendor/, nor a path that
+        # passes through a link in vendor/ on its way out again.
+        (app / 'local').mkdir()
+        (app / 'vendor/lib.package').write_text(
+            'package demo/lib\nkind library\n')
+        (app / 'local/landin.package').symlink_to('../vendor/lib.package')
+        (app / 'other').mkdir()
+        (app / 'other/landin.package').write_text(
+            'package demo/other\nkind library\n')
+        (app / 'vendor/relay').symlink_to('../other')
+        (app / 'relayed').symlink_to('vendor/relay')
+        for alias in ('local', 'relayed'):
+            (app / 'landin.package').write_text(
+                'package demo/app\nkind library\nneeds ./%s\n' % alias)
+            refused = self.run_in('app', 'fetch', status=1, env=env)
+            self.assertIn("is in the project's vendor/ or .landin/",
+                          refused.stderr)
+        self.assertTrue((app / 'vendor/lib.package').is_file())
+        self.assertTrue((app / 'vendor/relay').is_symlink())
         (app / 'landin.package').write_text(manifest)
         marker = app / 'vendor/locked'
         marker.write_text('mine\n')
@@ -960,6 +979,35 @@ class NativeCLI(unittest.TestCase):
         updated = self.run_in('app', 'fetch', '--update', env=env)
         self.assertIn('locked example.com/demo/words v1.2.0\n', updated.stdout)
         self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+
+    def test_fetch_waits_for_another_fetch(self):
+        """D6397: a fetch holds the project's .landin/ from before it reads
+        the lock and vendor/ until it has renamed what it wrote, so a
+        --vendor and an --update queued behind one hold leave a lock and a
+        vendor/ that agree."""
+        import fcntl
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', env=env)
+        held = os.open(app / '.landin', os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            queued = [subprocess.Popen([self.refine, 'fetch', *extra],
+                                       cwd=app, env=env, text=True,
+                                       stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE)
+                      for extra in (['--vendor'], ['--update'])]
+            for each in queued:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    each.wait(timeout=1)
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+            os.close(held)
+        for each in queued:
+            out, err = each.communicate(timeout=120)
+            self.assertEqual(each.returncode, 0, out + err)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        self.assertIn('fetched example.com/demo/words v1.2.0 ',
+                      (app / 'landin.lock').read_text())
 
     def test_fetch_verifies_every_entry(self):
         """D6392: a link that leads nowhere, a FIFO and a directory that
@@ -1045,6 +1093,21 @@ class NativeCLI(unittest.TestCase):
                              'locked example.com/demo/c v1.1.0\n'
                              'locked example.com/demo/d v1.0.0\n'
                              'locked example.com/demo/y v1.0.0\n')
+        # Needs that cannot settle are refused: P v1.0.0 needs Q, Q raises
+        # P to v1.1.0, which needs no Q, which lowers P again.
+        self.remote_package('p', lambda tag: {
+            'landin.package': 'package demo/p\n' + empty
+            + {'v1.0.0': 'needs example.com/demo/q v1.0.0\n',
+               'v1.1.0': ''}[tag]}, ['v1.0.0', 'v1.1.0'])
+        self.remote_package('q', lambda tag: {
+            'landin.package': 'package demo/q\n' + empty
+            + 'needs example.com/demo/p v1.1.0\n'}, ['v1.0.0'])
+        (self.root / 'app/landin.lock').unlink()
+        (self.root / 'app/landin.package').write_text(
+            'package demo/app\nkind library\n'
+            'needs example.com/demo/p v1.0.0\n')
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('did not settle in 32 rounds', refused.stderr)
 
     def test_fetch_runs_no_hook(self):
         """D6394: a hook the user's configuration names, or a template

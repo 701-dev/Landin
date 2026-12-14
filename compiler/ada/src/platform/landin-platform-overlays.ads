@@ -206,6 +206,9 @@ package Landin.Platform.Overlays is
    overriding function Real_Path
      (Host : Overlay; Path : String) return String;
 
+   overriding function Link_Target
+     (Host : Overlay; Path : String) return String;
+
    overriding procedure Rename
      (Host   : Overlay;
       From   : String;

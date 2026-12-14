@@ -1876,6 +1876,14 @@ package body Landin.Testing.Fakes is
      (Host : Fake_Filesystem; Path : String) return String
      is (Resolved (Host, Path));
 
+   overriding function Link_Target
+     (Host : Fake_Filesystem; Path : String) return String
+   is (if Find (Host, Path) /= 0
+         and then Host.Writes.Data.Files (Find (Host, Path)).Kind = A_Link
+       then Unbounded.To_String (Host.Writes.Data.Files (Find (Host, Path))
+                                   .Content)
+       else "");
+
    --  As a host's rename: To, a file or an empty directory, is replaced;
    --  a directory From moves with everything under it.
    overriding procedure Rename

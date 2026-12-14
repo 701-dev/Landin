@@ -261,14 +261,16 @@ tree in `vendor/HOST/OWNER/NAME` and a file `vendor/locked`, a line that
 says refine fetch wrote the directory and then a copy of the lock. Commit
 `vendor/` and a build needs neither the network nor a cache (D6397). The
 new `vendor/` and lock are written in the project's `.landin/`, which one
-fetch at a time holds, and renamed into place, `vendor/` first; a fetch
+fetch at a time holds from before it reads the lock until it is done, and
+renamed into place, `vendor/` first; a fetch
 that fails puts back what it renamed, leaving both as they were, and
 nothing is written through a link. Later fetches keep such a `vendor/` up
 to date. A `vendor/` without `vendor/locked` is the project's own: no
 build reads it, no fetch changes it, and `--vendor` refuses to write over
 it. A `vendor/locked` that does not open with refine's line is refused,
-so it lets no fetch replace `vendor/`. A `needs` path into the project's
-`vendor/` or `.landin/`, through a link or not, is refused. A build reads `vendor/` when it holds
+so it lets no fetch replace `vendor/`. A `needs` path, or its `landin.package`,
+that lies in the project's `vendor/` or `.landin/` or passes through a link
+there is refused. A build reads `vendor/` when it holds
 `vendor/locked` and the cache otherwise, and verifies each tree's SHA-256
 against the lock before it reads it (D6395).
 

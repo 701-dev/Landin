@@ -1389,7 +1389,6 @@ package body Landin.Commands.Fetching is
             Removed : Landin.Platform.Remove_Status;
             Moved : Landin.Platform.Move_Status;
             Why : US.Unbounded_String;
-            Held : Integer := -1;
 
             --  Path removed, and gone; otherwise refused.
             function Cleared (Path : String) return Boolean;
@@ -1611,14 +1610,7 @@ package body Landin.Commands.Fetching is
                   Refuse ("cannot make " & Private_Place);
                   return;
                end if;
-               Host.Lock_Output (M.Joined (Private_Place, "fetching"), Held);
-               if Held < 0 then
-                  Refuse ("cannot hold " & Private_Place & ", where refine"
-                    & " fetch stages what it writes, against another fetch");
-                  return;
-               end if;
                Publish;
-               Host.Unlock_Output (Held);
                if Misused or else Failed then
                   return;
                end if;
@@ -1660,14 +1652,52 @@ package body Landin.Commands.Fetching is
          Refuse ("--check writes nothing and --update chooses afresh;"
            & " give one of them");
       else
-         Read_Lock;
-         if not Misused then
-            if Check then
-               Check_Project;
-            else
-               Fetch_Project;
+         --  D6397: a fetch holds the project's .landin/ from before it
+         --  reads the lock and vendor/ until it has renamed what it wrote,
+         --  so a fetch queued behind another reads what that one left.
+         declare
+            Private_Place : constant String := M.Joined (Directory, ".landin");
+            Made : Landin.Platform.Write_Status;
+            Held : Integer := -1;
+         begin
+            if not Check
+              and then Host.Exists (M.Joined (Directory, "landin.package"))
+              and then not Host.Is_Directory
+                (M.Joined (Directory, "landin.package"))
+            then
+               if Free_Of_Links (Host, Directory, ".landin") /= "" then
+                  Refuse (Free_Of_Links (Host, Directory, ".landin")
+                    & " is a link; refine fetch stages what it writes in"
+                    & " the project's own .landin/");
+               else
+                  Host.Make_Directory (Private_Place, Made);
+                  if Made /= Landin.Platform.Write_Ok then
+                     Refuse ("cannot make " & Private_Place);
+                  else
+                     Host.Lock_Output
+                       (M.Joined (Private_Place, "fetching"), Held);
+                     if Held < 0 then
+                        Refuse ("cannot hold " & Private_Place & ", where"
+                          & " refine fetch stages what it writes, against"
+                          & " another fetch");
+                     end if;
+                  end if;
+               end if;
             end if;
-         end if;
+            if not Misused then
+               Read_Lock;
+            end if;
+            if not Misused then
+               if Check then
+                  Check_Project;
+               else
+                  Fetch_Project;
+               end if;
+            end if;
+            if Held >= 0 then
+               Host.Unlock_Output (Held);
+            end if;
+         end;
       end if;
 
       if Landin.Diagnostics.Count (Found) > 0 then

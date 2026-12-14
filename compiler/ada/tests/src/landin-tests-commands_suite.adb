@@ -5099,6 +5099,23 @@ package body Landin.Tests.Commands_Suite is
          Landin.Testing.Check
            (Item, Host.Exists ("app/.landin/vendor.new/lib/landin.package"),
             "and the staged package stays where it is");
+         --  Nor a link in vendor/ that a path passes through on its way
+         --  out again.
+         Host.Add_Directory ("/elsewhere");
+         Host.Add_Directory ("/elsewhere/local");
+         Host.Add_File ("/elsewhere/local/landin.package",
+                        "package demo/local" & LF & "kind library" & LF);
+         Host.Add_Symbolic_Link ("app/vendor/relay", "/elsewhere/local");
+         Host.Add_Symbolic_Link ("app/relayed", "vendor/relay");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs ./relayed" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "app/relayed is in the project's vendor/ or"
+                 & " .landin/", "a path through a link in vendor/ is"
+                 & " refused");
+         Landin.Testing.Check
+           (Item, Host.Is_Link ("app/vendor/relay"),
+            "and the link stays where it is");
       end;
 
       --  A vendor/ without its marker is the project's own (D6397).

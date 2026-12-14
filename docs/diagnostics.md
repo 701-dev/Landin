@@ -3526,8 +3526,8 @@ versions of one location, a tag and a commit, or two commits, are refused as
 one package of two kinds (D6390), and so is a tree, or an `instead` directory,
 whose `landin.package` names another package. Make the needs lines agree, or
 put an `instead` line in the project's own `landin.package`. A `needs` or
-`instead` path into the project's `vendor/` or `.landin/`, followed through
-any link, is refused too: refine fetch may replace all of them, so a package
+`instead` path that lies in the project's `vendor/` or `.landin/`, or whose
+links or `landin.package` lead through or into them, is refused too: refine fetch may replace all of them, so a package
 of the project's own lies outside them.
 
 ### L0704

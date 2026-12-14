@@ -342,6 +342,9 @@ package Landin.Testing.Fakes is
    overriding function Real_Path
      (Host : Fake_Filesystem; Path : String) return String;
 
+   overriding function Link_Target
+     (Host : Fake_Filesystem; Path : String) return String;
+
    overriding procedure Rename
      (Host   : Fake_Filesystem;
       From   : String;

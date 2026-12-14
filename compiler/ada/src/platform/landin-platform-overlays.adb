@@ -605,6 +605,11 @@ package body Landin.Platform.Overlays is
      is (if Host.Held.Contains (Path) then Path
          else Host.Under.Real_Path (Path));
 
+   overriding function Link_Target
+     (Host : Overlay; Path : String) return String
+     is (if Host.Held.Contains (Path) then ""
+         else Host.Under.Link_Target (Path));
+
    overriding procedure Rename
      (Host   : Overlay;
       From   : String;
