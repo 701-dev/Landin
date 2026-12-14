@@ -500,7 +500,7 @@ fail and filter natively on a Windows 11 VM through `--runner`. Gate run
 
 ### R26.20 — Project manifest (`landin.package`) and `refine build`
 
-Status: planned
+Status: active
 Depends on: R26.10
 
 Built into `refine`, bring the core project manifest and build workflow into

@@ -683,7 +683,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R26.20 — Project manifest (`landin.package`) and `refine build` (planned).**
+**Current roadmap work: R26.20 — Project manifest (`landin.package`) and `refine build`.**
 
 ## Questions, bugs and ideas
 
