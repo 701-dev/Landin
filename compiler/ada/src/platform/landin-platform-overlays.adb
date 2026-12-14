@@ -600,6 +600,11 @@ package body Landin.Platform.Overlays is
      (Host : Overlay; Path : String) return Boolean
      is (Host.Held.Contains (Path) or else Host.Under.Is_Regular_File (Path));
 
+   overriding function Real_Path
+     (Host : Overlay; Path : String) return String
+     is (if Host.Held.Contains (Path) then Path
+         else Host.Under.Real_Path (Path));
+
    overriding procedure Rename
      (Host   : Overlay;
       From   : String;

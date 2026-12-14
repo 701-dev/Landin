@@ -203,6 +203,9 @@ package Landin.Platform.Overlays is
    overriding function Is_Regular_File
      (Host : Overlay; Path : String) return Boolean;
 
+   overriding function Real_Path
+     (Host : Overlay; Path : String) return String;
+
    overriding procedure Rename
      (Host   : Overlay;
       From   : String;

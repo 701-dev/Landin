@@ -170,6 +170,9 @@ package Landin.Platform.Native is
    overriding function Is_Regular_File
      (Host : Native_Filesystem; Path : String) return Boolean;
 
+   overriding function Real_Path
+     (Host : Native_Filesystem; Path : String) return String;
+
    overriding procedure Rename
      (Host   : Native_Filesystem;
       From   : String;

@@ -30,10 +30,20 @@ package Landin.Package_Locks is
    Vendor_Name : constant String := "vendor";
 
    --  D6397: the file in vendor/ that says refine fetch --vendor wrote
-   --  it, holding the text of the landin.lock it was written for.  A
+   --  it, holding Marker_Heading and then the text of the landin.lock it
+   --  was written for.  A
    --  vendor/ without it is the project's own: no build reads it and no
    --  fetch changes it.  Its name has no `.`, so no host's is the same.
    Marker_Name : constant String := "locked";
+
+   --  The first line of every marker, so a file of that name refine did
+   --  not write is never taken for one that lets a fetch replace vendor/.
+   Marker_Heading : constant String :=
+     "refine fetch --vendor wrote this vendor/ from this landin.lock:";
+
+   --  What the marker of a vendor/ written from Lock_Text holds.
+   function Marker_Text (Lock_Text : String) return String
+   is (Marker_Heading & Character'Val (10) & Lock_Text);
 
    --  Whether Project's vendor/ is one refine fetch --vendor wrote: a
    --  directory, or a link, holding a Marker_Name.
@@ -42,8 +52,9 @@ package Landin.Package_Locks is
       return Boolean;
 
    --  Why Project's vendor/, which Is_Vendored, cannot serve a lock, or
-   --  "": it is a link, or its marker is not a readable file, or, when
-   --  Lock_Text is not "", the marker holds another lock's text.
+   --  "": it is a link, or its marker is not a readable file opening with
+   --  Marker_Heading, or, when Lock_Text is not "", the marker was not
+   --  written from Lock_Text.
    function Vendor_Problem
      (Host : Landin.Platform.Filesystem'Class;
       Project, Lock_Text : String) return String;

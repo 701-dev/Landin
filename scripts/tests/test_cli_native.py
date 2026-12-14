@@ -899,6 +899,68 @@ class NativeCLI(unittest.TestCase):
         self.assertIn('holds no locked', refused.stderr)
         self.assertTrue((lib / 'landin.package').is_file())
 
+    def test_fetch_keeps_what_a_link_or_a_foreign_marker_leads_to(self):
+        """D6397: no link leads a package of the project's own into vendor/
+        or .landin/, and only a marker refine wrote lets a fetch replace
+        vendor/."""
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        for alias, target in (('alias', 'vendor/lib'),
+                              ('staged', '.landin/vendor.new/lib')):
+            lib = app / target
+            lib.mkdir(parents=True)
+            (lib / 'landin.package').write_text(
+                'package demo/lib\nkind library\n')
+            (app / alias).symlink_to(target)
+            (app / 'landin.package').write_text(
+                'package demo/app\nkind library\nneeds ./%s\n' % alias)
+            refused = self.run_in('app', 'fetch', status=1, env=env)
+            self.assertIn("is in the project's vendor/ or .landin/",
+                          refused.stderr)
+            self.assertTrue((lib / 'landin.package').is_file())
+        (app / 'landin.package').write_text(manifest)
+        marker = app / 'vendor/locked'
+        marker.write_text('mine\n')
+        refused = self.run_in('app', 'fetch', status=2, env=env)
+        self.assertIn('does not open with the line refine fetch --vendor'
+                      ' writes', refused.stderr)
+        self.assertTrue((app / 'vendor/lib/landin.package').is_file())
+
+    def test_fetch_puts_back_what_it_could_not_finish(self):
+        """D6391, D6397: vendor/ is renamed before landin.lock, so a vendor/
+        that cannot be moved, or a leftover that cannot be cleared, leaves
+        both as they were and the project still checks."""
+        if hasattr(os, 'geteuid') and os.geteuid() == 0:
+            self.skipTest('root moves a directory it may not write')
+        env, app, manifest = self.fetch_world()
+        self.run_in('app', 'fetch', '--vendor', env=env)
+        lock = (app / 'landin.lock').read_text()
+        vendor = app / 'vendor'
+        vendor.chmod(0o555)
+        try:
+            refused = self.run_in('app', 'fetch', '--update', status=2,
+                                  env=env)
+        finally:
+            vendor.chmod(0o755)
+        self.assertIn('cannot move', refused.stderr)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        leftover = app / '.landin/vendor.old'
+        (leftover / 'held').mkdir(parents=True)
+        (leftover / 'held/file').write_text('')
+        (leftover / 'held').chmod(0o555)
+        try:
+            refused = self.run_in('app', 'fetch', '--update', status=2,
+                                  env=env)
+        finally:
+            (leftover / 'held').chmod(0o755)
+        self.assertIn('cannot remove', refused.stderr)
+        self.assertEqual((app / 'landin.lock').read_text(), lock)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+        updated = self.run_in('app', 'fetch', '--update', env=env)
+        self.assertIn('locked example.com/demo/words v1.2.0\n', updated.stdout)
+        self.run_in('app', 'fetch', '--check', '--vendor', env=env)
+
     def test_fetch_verifies_every_entry(self):
         """D6392: a link that leads nowhere, a FIFO and a directory that
         cannot be listed in a vendored tree are refused."""
@@ -927,7 +989,8 @@ class NativeCLI(unittest.TestCase):
     def test_fetch_forgets_what_an_unchosen_version_needed(self):
         """D6390: the needs of a version a later round raised are not held
         against the project: A v1.0.0 needs X v1, but B raises A to
-        v1.1.0, which needs X v2."""
+        v1.1.0, which needs X v2; nor do they raise a version of the
+        same major."""
         if not shutil.which('git'):
             self.skipTest('no git on PATH')
         empty = 'kind library\n'
@@ -958,6 +1021,30 @@ class NativeCLI(unittest.TestCase):
                          'locked example.com/demo/a v1.1.0\n'
                          'locked example.com/demo/b v1.0.0\n'
                          'locked example.com/demo/x v2.0.0\n')
+        # Of one major too: C v1.0.0 needs Y v1.2.0, but D raises C to
+        # v1.1.0, which needs Y v1.0.0 alone, as a start at C v1.1.0 does.
+        self.remote_package('y', lambda tag: {
+            'landin.package': 'package demo/y\n' + empty, 'note': tag},
+            ['v1.0.0', 'v1.2.0'])
+        self.remote_package('c', lambda tag: {
+            'landin.package': 'package demo/c\n' + empty
+            + 'needs example.com/demo/y %s\n'
+            % {'v1.0.0': 'v1.2.0', 'v1.1.0': 'v1.0.0'}[tag]},
+            ['v1.0.0', 'v1.1.0'])
+        self.remote_package('d', lambda tag: {
+            'landin.package': 'package demo/d\n' + empty
+            + 'needs example.com/demo/c v1.1.0\n'}, ['v1.0.0'])
+        for start in ('v1.0.0', 'v1.1.0'):
+            (self.root / 'app/landin.lock').unlink()
+            (self.root / 'app/landin.package').write_text(
+                'package demo/app\nkind library\n'
+                'needs example.com/demo/c %s\n'
+                'needs example.com/demo/d v1.0.0\n' % start)
+            fetched = self.run_in('app', 'fetch', env=env)
+            self.assertEqual(fetched.stdout,
+                             'locked example.com/demo/c v1.1.0\n'
+                             'locked example.com/demo/d v1.0.0\n'
+                             'locked example.com/demo/y v1.0.0\n')
 
     def test_fetch_runs_no_hook(self):
         """D6394: a hook the user's configuration names, or a template

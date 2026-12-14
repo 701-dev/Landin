@@ -3,8 +3,8 @@
 This program needs `example.com/demo/words` at `v1.1.0`, a remote package
 (D6389). `refine fetch --vendor` fetched it from a throwaway Git
 repository, wrote `landin.lock` and copied the locked tree into
-`vendor/`, with `vendor/locked`, the copy of the lock that says refine
-fetch wrote it (D6397); that repository exists nowhere now, so a build of this
+`vendor/`, with `vendor/locked`, the line that says refine fetch wrote
+it and then a copy of the lock (D6397); that repository exists nowhere now, so a build of this
 project reads `vendor/` alone, offline, and verifies the tree's SHA-256
 against the lock's (D6395). `hello` returns 21.
 

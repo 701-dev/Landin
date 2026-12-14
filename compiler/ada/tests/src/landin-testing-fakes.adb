@@ -1870,6 +1870,12 @@ package body Landin.Testing.Fakes is
          and then Host.Writes.Data.Files (Find (Host, Path)).Kind
            in A_File | An_Unreadable_File);
 
+   --  Links followed through every component; the fake's paths carry no
+   --  dots to resolve.
+   overriding function Real_Path
+     (Host : Fake_Filesystem; Path : String) return String
+     is (Resolved (Host, Path));
+
    --  As a host's rename: To, a file or an empty directory, is replaced;
    --  a directory From moves with everything under it.
    overriding procedure Rename

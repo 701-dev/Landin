@@ -4703,8 +4703,9 @@ package body Landin.Tests.Commands_Suite is
                         Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
                                  Sum_Of (Host, Words)));
          Host.Add_File ("app/vendor/locked",
-                        Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
-                                 Sum_Of (Host, Words)));
+                        Landin.Package_Locks.Marker_Text
+                          (Lock_Of ("example.com/demo/words", "v1.0.0",
+                                    Commit, Sum_Of (Host, Words))));
       end Add_Vendored;
 
       function Run
@@ -5020,6 +5021,86 @@ package body Landin.Tests.Commands_Suite is
                  "an unlistable vendored tree is refused");
       end;
 
+      --  landin.lock is renamed after vendor/, and a lock that cannot be
+      --  renamed puts vendor/ back (D6391, D6397).
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Lock_Text : US.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+      begin
+         Add_Vendored (Host);
+         Tools.Set_Result (0, "");
+         Host.Add_File ("app/landin.lock",
+                        Lock_Of ("example.com/demo/words", "v1.0.0", Commit,
+                                 Sum_Of (Host, Words)) & "-- mine" & LF);
+         Host.Add_Directory ("app/vendor/example.com/demo/stale");
+         Host.Refuse_Rename ("app/.landin/landin.lock.new");
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 2, "cannot write app/landin.lock",
+                 "a lock that cannot be renamed is refused");
+         Expect (Result, 2, "it and vendor/ are as they were",
+                 "and says nothing changed");
+         Host.Read_File ("app/landin.lock", Lock_Text, Read);
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/vendor/example.com/demo/stale")
+              and then Host.Exists (Words & "/text/text.ldn")
+              and then Ada.Strings.Fixed.Index
+                (US.To_String (Lock_Text), "-- mine") > 0,
+            "and vendor/ and landin.lock are as they were");
+      end;
+
+      --  Only a marker refine wrote lets a fetch replace vendor/, and no
+      --  link leads a package of the project's own into vendor/ or
+      --  .landin/ (D6397).
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+         Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+         Result : Landin.Driver.Outcome;
+         Marker : US.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+      begin
+         Add_Vendored (Host);
+         Tools.Set_Result (0, "");
+         Host.Read_File ("app/vendor/locked", Marker, Read);
+         Host.Add_Directory ("app/vendor/lib");
+         Host.Add_File ("app/vendor/lib/landin.package",
+                        "package demo/lib" & LF & "kind library" & LF);
+         Host.Add_File ("app/vendor/locked", "mine" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 2, "app/vendor/locked does not open with the line"
+                 & " refine fetch --vendor writes",
+                 "a marker refine did not write is refused");
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/vendor/lib/landin.package"),
+            "and vendor/ is left as it was");
+         Host.Add_File ("app/vendor/locked", US.To_String (Marker));
+         Host.Add_Symbolic_Link ("app/alias", "vendor/lib");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs ./alias" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "app/alias is in the project's vendor/ or"
+                 & " .landin/", "a link into vendor/ is refused");
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/vendor/lib/landin.package"),
+            "and the package stays where it is");
+         Host.Add_Directory ("app/.landin");
+         Host.Add_Directory ("app/.landin/vendor.new");
+         Host.Add_Directory ("app/.landin/vendor.new/lib");
+         Host.Add_File ("app/.landin/vendor.new/lib/landin.package",
+                        "package demo/lib" & LF & "kind library" & LF);
+         Host.Add_Symbolic_Link ("app/staged", ".landin/vendor.new/lib");
+         Host.Add_File ("app/landin.package",
+                        App_Head & "needs ./staged" & LF);
+         Result := Run (Host, Tools, ["fetch", "app"]);
+         Expect (Result, 1, "app/staged is in the project's vendor/ or"
+                 & " .landin/", "a link into .landin/ is refused");
+         Landin.Testing.Check
+           (Item, Host.Exists ("app/.landin/vendor.new/lib/landin.package"),
+            "and the staged package stays where it is");
+      end;
+
       --  A vendor/ without its marker is the project's own (D6397).
       declare
          Host : Landin.Testing.Fakes.Fake_Filesystem;
@@ -5050,8 +5131,8 @@ package body Landin.Tests.Commands_Suite is
          Host.Add_File ("app/landin.package",
                         App_Head & "needs ./vendor/lib" & LF);
          Result := Run (Host, Tools, ["fetch", "app"]);
-         Expect (Result, 1, "app/vendor/lib is in the project's vendor/",
-                 "a local package in vendor/ is refused");
+         Expect (Result, 1, "app/vendor/lib is in the project's vendor/"
+                 & " or .landin/", "a local package in vendor/ is refused");
          Landin.Testing.Check
            (Item, Host.Exists ("app/vendor/lib/landin.package"),
             "and stays where it is");

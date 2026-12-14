@@ -257,15 +257,18 @@ Windows `refine` runs in WSL, a Linux program there, and uses WSL's
 `%LOCALAPPDATA%\landin\cache`.
 
 `refine fetch --vendor` also writes the project's `vendor/`: each locked
-tree in `vendor/HOST/OWNER/NAME` and a file `vendor/locked`, a copy of the
-lock, which says refine fetch wrote the directory. Commit `vendor/` and a
-build needs neither the network nor a cache (D6397). The new `vendor/` and
-lock are written in the project's `.landin/` and renamed into place, so a
-fetch that fails leaves both as they were and nothing is written through a
-link. Later fetches keep such a `vendor/` up to date. A `vendor/` without
-`vendor/locked` is the project's own: no build reads it, no fetch changes
-it, and `--vendor` refuses to write over it; a `needs` path into the
-project's `vendor/` is refused. A build reads `vendor/` when it holds
+tree in `vendor/HOST/OWNER/NAME` and a file `vendor/locked`, a line that
+says refine fetch wrote the directory and then a copy of the lock. Commit
+`vendor/` and a build needs neither the network nor a cache (D6397). The
+new `vendor/` and lock are written in the project's `.landin/`, which one
+fetch at a time holds, and renamed into place, `vendor/` first; a fetch
+that fails puts back what it renamed, leaving both as they were, and
+nothing is written through a link. Later fetches keep such a `vendor/` up
+to date. A `vendor/` without `vendor/locked` is the project's own: no
+build reads it, no fetch changes it, and `--vendor` refuses to write over
+it. A `vendor/locked` that does not open with refine's line is refused,
+so it lets no fetch replace `vendor/`. A `needs` path into the project's
+`vendor/` or `.landin/`, through a link or not, is refused. A build reads `vendor/` when it holds
 `vendor/locked` and the cache otherwise, and verifies each tree's SHA-256
 against the lock before it reads it (D6395).
 

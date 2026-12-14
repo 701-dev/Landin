@@ -605,7 +605,14 @@ template and in the server's SHA-1 or SHA-256 format, an interrupted cache
 repository made again; and a location's segments are no Windows device
 names. On a Windows 11 VM, `refine` in WSL fetched, vendored and checked a
 project, also on NTFS, with the Linux tree sum, and the vendored fixture's
-`hello.exe` returned 21 natively. New rows `SR-3924`-`SR-3926`.
+`hello.exe` returned 21 natively. After the second review: a local package
+is refused in `vendor/` or `.landin/` by its path with links resolved;
+`vendor/locked` opens with refine's own line, and any other refuses the
+fetch; one fetch at a time holds `.landin/`, renaming `vendor/` before the
+lock and putting back what it renamed when a later rename fails; and a
+round's floor sets where a package is read, not what it needs, so a
+discarded version raises nothing of its major. New rows
+`SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 

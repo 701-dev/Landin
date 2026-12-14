@@ -909,20 +909,47 @@ package body Landin.Manifests is
               & " landin.package that writes it");
             return True;
          end if;
-         --  D6397: the project's vendor/ is refine fetch's, which may
-         --  replace all of it, so no package of the project's own is there.
+         --  D6397: the project's vendor/ and .landin/ are refine fetch's,
+         --  which may replace all of them, so no package of the project's
+         --  own is there, by any name: the place with its links resolved,
+         --  and each directory above it, is neither.
          if Fetched_From = "" then
             declare
-               Vendor : constant String := Joined
-                 (US.To_String (Result.Packages.First_Element.Directory),
-                  "vendor");
+               Root : constant String :=
+                 US.To_String (Result.Packages.First_Element.Directory);
+               Vendor : constant String := Joined (Root, "vendor");
+               Private_Place : constant String := Joined (Root, ".landin");
+               Real : constant String := Host.Real_Path (Place);
+               Real_Root : constant String := Host.Real_Path (Root);
+
+               function Below (Path, Kept : String) return Boolean
+               is (Starts_With (Path & "/", Kept & "/")
+                   or else Host.Same_File (Path, Kept));
+               function Owned (Path : String) return Boolean
+               is (Below (Path, Vendor) or else Below (Path, Private_Place)
+                   or else (Real_Root /= ""
+                            and then
+                              (Below (Path, Joined (Real_Root, "vendor"))
+                               or else
+                                 Below
+                                   (Path, Joined (Real_Root, ".landin")))));
+
+               Inside : Boolean := Owned (Place);
             begin
-               if Starts_With (Place & "/", Vendor & "/")
-                 or else Host.Same_File (Place, Vendor)
-               then
+               if Real /= "" and then not Inside then
+                  for Stop in reverse Real'First + 1 .. Real'Last + 1 loop
+                     if Stop > Real'Last or else Real (Stop) = '/' then
+                        if Owned (Real (Real'First .. Stop - 1)) then
+                           Inside := True;
+                           exit;
+                        end if;
+                     end if;
+                  end loop;
+               end if;
+               if Inside then
                   Refuse_At (Current, Where, "needs " & Written & ": "
-                    & Place & " is in the project's vendor/, which holds"
-                    & " what refine fetch --vendor writes and nothing of"
+                    & Place & " is in the project's vendor/ or .landin/,"
+                    & " which hold what refine fetch writes and nothing of"
                     & " the project's own; move the package out of it");
                   return True;
                end if;

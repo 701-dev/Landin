@@ -513,7 +513,15 @@ package body Landin.Package_Locks is
       Host.Read_File (Marker, Content, Read);
       if Read /= Landin.Platform.Read_Ok then
          return Marker & " cannot be read";
-      elsif Lock_Text /= "" and then US.To_String (Content) /= Lock_Text then
+      elsif US.Length (Content) <= Marker_Heading'Length
+        or else US.Slice (Content, 1, Marker_Heading'Length + 1)
+          /= Marker_Heading & Character'Val (10)
+      then
+         return Marker & " does not open with the line refine fetch --vendor"
+           & " writes, so it is not one refine wrote";
+      elsif Lock_Text /= ""
+        and then US.To_String (Content) /= Marker_Text (Lock_Text)
+      then
          return Vendor & " was written for another " & Lock_Name & ": "
            & Marker & " holds the lock vendor/ was written from, and it is"
            & " not this one";

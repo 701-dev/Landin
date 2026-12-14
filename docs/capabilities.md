@@ -541,7 +541,9 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   (D6390). It writes `landin.lock`, one line per package with its commit
   and its tree's SHA-256, the same bytes for the same needs (D6391,
   D6392); `--vendor` keeps the locked trees in `vendor/`, marked by
-  `vendor/locked` and replaced by staging and renaming, `--check`
+  `vendor/locked`, which opens with refine's own line, and replaced by
+staging and renaming, `vendor/` before the lock, with what was renamed
+put back when a rename fails, `--check`
   verifies the lock, the trees and `vendor/` without changing them, and
   `--update` locks the newest release of each major (D6397). Git runs with
   no hook, monitor or template, in the server's SHA-1 or SHA-256 object

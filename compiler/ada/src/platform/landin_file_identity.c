@@ -51,6 +51,7 @@ int landin_list_directory(const char *path, char **names, size_t *size);
 int landin_list_every_entry(const char *path, char **names, size_t *size);
 int landin_is_regular_file(const char *path);
 int landin_rename_replacing(const char *from, const char *to);
+int landin_real_path(const char *path, char *out, size_t capacity);
 int landin_private_directory(const char *prefix, char *path,
                              size_t capacity);
 int landin_remove_tree(const char *path);
@@ -101,6 +102,24 @@ int landin_is_regular_file(const char *path)
 {
     struct stat about;
     return lstat(path, &about) == 0 && S_ISREG(about.st_mode);
+}
+
+/* D6397: path with every link and dot resolved, its length; -1 when the
+   host cannot resolve it or it does not fit. */
+int landin_real_path(const char *path, char *out, size_t capacity)
+{
+    char *real = realpath(path, NULL);
+    size_t length;
+    if (real == NULL)
+        return -1;
+    length = strlen(real);
+    if (length >= capacity || length > INT_MAX) {
+        free(real);
+        return -1;
+    }
+    memcpy(out, real, length + 1);
+    free(real);
+    return (int) length;
 }
 
 /* rename(2): To is replaced in one step, a name another hard link gives

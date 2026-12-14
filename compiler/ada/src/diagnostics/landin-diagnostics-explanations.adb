@@ -2561,9 +2561,10 @@ package body Landin.Diagnostics.Explanations is
                & "`landin.package` names another package. Make the needs l"
                & "ines agree, or put an `instead` line in the project's ow"
                & "n `landin.package`. A `needs` or `instead` path into the"
-               & " project's `vendor/` is refused too: refine fetch may re"
-               & "place all of `vendor/`, so a package of the project's ow"
-               & "n lies outside it.",
+               & " project's `vendor/` or `.landin/`, followed through any"
+               & " link, is refused too: refine fetch may replace all of t"
+               & "hem, so a package of the project's own lies outside them"
+               & ".",
             when Catalogue.Phantom_Import =>
                "A module imported a module of another package that its o"
                & "wn package does not need (D6371). Under `refine build` a"

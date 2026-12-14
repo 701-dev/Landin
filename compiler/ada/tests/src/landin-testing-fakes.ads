@@ -339,6 +339,9 @@ package Landin.Testing.Fakes is
    overriding function Is_Regular_File
      (Host : Fake_Filesystem; Path : String) return Boolean;
 
+   overriding function Real_Path
+     (Host : Fake_Filesystem; Path : String) return String;
+
    overriding procedure Rename
      (Host   : Fake_Filesystem;
       From   : String;

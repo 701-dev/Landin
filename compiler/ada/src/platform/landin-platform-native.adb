@@ -1102,6 +1102,30 @@ package body Landin.Platform.Native is
       return Nameable (Path) and then Regular (Interfaces.C.To_C (Path)) = 1;
    end Is_Regular_File;
 
+   overriding function Real_Path
+     (Host : Native_Filesystem; Path : String) return String
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Resolve
+        (Path : Interfaces.C.char_array;
+         Into : out Interfaces.C.char_array;
+         Capacity : Interfaces.C.size_t) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_real_path";
+      Into : Interfaces.C.char_array (1 .. 8192);
+      Length : Interfaces.C.int;
+   begin
+      if not Nameable (Path) then
+         return "";
+      end if;
+      Length := Resolve (Interfaces.C.To_C (Path), Into, Into'Length);
+      if Length < 0 then
+         return "";
+      end if;
+      return Interfaces.C.To_Ada (Into, Trim_Nul => True);
+   end Real_Path;
+
    overriding procedure Rename
      (Host   : Native_Filesystem;
       From   : String;

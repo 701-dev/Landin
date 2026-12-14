@@ -315,6 +315,11 @@ package Landin.Platform is
    function Is_Regular_File (Host : Filesystem; Path : String)
      return Boolean is abstract;
 
+   --  D6397: Path, which exists, with every link and dot resolved, or ""
+   --  when the host cannot say.
+   function Real_Path (Host : Filesystem; Path : String) return String
+     is abstract;
+
    --  D6391: give From the name To in one step, replacing a file To, or a
    --  directory To that is empty; a directory From moves whole.  Nothing
    --  is written through To: another hard link to the file To named keeps
