@@ -554,7 +554,7 @@ run 49337617758 passed on `b8c3e3b0b`, all 102 jobs.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 
-Status: planned
+Status: active
 Depends on: R26.20
 
 Built into `refine`, add remote Git/HTTPS `needs` (semver tags or exact
