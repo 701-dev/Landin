@@ -529,6 +529,10 @@ package body Landin.Backend.Xtensa is
          Bytes : Landin.Targets.Byte_Count;
       begin
          Place := (Kind => Part.Kind, others => <>);
+         if Part.Kind = Landin.Types.Function_Value then
+            --  C callbacks are a single code address in the lowered IR.
+            Place.Kind := Landin.Types.Usize;
+         end if;
          if Part.Kind = Landin.Types.Aggregate then
             Field_Extent
               (Of_Unit, (Kind => Landin.IR.Aggregate_Field_Shape,
@@ -536,7 +540,7 @@ package body Landin.Backend.Xtensa is
                Facts, Place.Bytes, Alignment);
          else
             Place.Bytes := Landin.Targets.Byte_Count
-              (Landin.Targets.Bytes (Size_Of (Part.Kind, Facts)));
+              (Landin.Targets.Bytes (Size_Of (Place.Kind, Facts)));
             if Place.Bytes = 8 then
                Alignment := 8;
             end if;
