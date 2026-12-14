@@ -254,7 +254,9 @@ class NativeCLI(unittest.TestCase):
                  (('compile', '--help'), ('--help', 'compile'), ('help', 'compile'))]
         self.assertEqual(helps[0], helps[1])
         self.assertEqual(helps[0], helps[2])
-        self.run_cli('build', '--help', status=2)
+        #  D6373: build is built in, and answers its help.
+        self.assertIn('usage: refine build',
+                      self.run_cli('build', '--help').stdout)
         self.run_cli('--target=linux-x86-64', '--version', status=2)
         misuse = self.run_cli('check', '--emit=asm', status=2)
         machine = self.run_cli('check', '--emit=asm', '--diagnostics=json', status=2)
