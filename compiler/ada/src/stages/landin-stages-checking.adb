@@ -1603,8 +1603,8 @@ package body Landin.Stages.Checking is
                Where => Site.Where,
                Message => Landin.Targets.Name (Facts)
                           & " has no C ABI, so it has no C signature",
-               Note => "[1580]: a C signature uses the target's C ABI;"
-                       & " a Landin routine needs no C convention",
+               Note => "[1580]: a Landin routine uses the Landin calling"
+                       & " convention and needs no target C ABI",
                Related => Fault, Because => Because, Into => Found);
             return;
          end if;
@@ -2046,9 +2046,9 @@ package body Landin.Stages.Checking is
             Note =>
               (case Fault is
                   when No_C_Records =>
-                    "[1580]: a C record uses the target's C ABI layout;"
-                    & " a byte-packed `layout(c, packed)` record needs no C"
-                    & " alignment, or the record may be a Landin struct",
+                    "[1580]: use a Landin struct or a byte-packed"
+                    & " `layout(c, packed)` record, which needs no C"
+                    & " alignment",
                   when Fine | Not_C =>
                     "[1580]: C fields are scalars, pointers, fixed C"
                     & " callbacks, nonempty fixed arrays or recursively"

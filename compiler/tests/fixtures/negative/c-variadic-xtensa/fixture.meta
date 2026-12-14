@@ -1,0 +1,9 @@
+class: negative
+summary: Xtensa refuses a variadic C import with a diagnostic naming the fixed-arity wrapper, and accepts a fixed C import beside it
+program: main.ldn
+args: --target=xtensa ../tests/fixtures/negative/c-variadic-xtensa/main.ldn
+expect: expected.txt
+status: 1
+codes: L0346
+constructs: 1580
+targets: xtensa

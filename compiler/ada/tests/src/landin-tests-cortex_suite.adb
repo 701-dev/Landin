@@ -1400,11 +1400,11 @@ package body Landin.Tests.Cortex_Suite is
          and then T.Capabilities.C_Signatures (T.RV32)
          and then T.Capabilities.C_Records (T.RV32)
          and then not T.Capabilities.C_Variadic_Calls (T.RV32)
-         and then not T.Capabilities.C_Signatures (T.Xtensa)
-         and then not T.Capabilities.C_Records (T.Xtensa),
-         "compiler.c_aapcs32 names AAPCS32, RV32 enables ilp32 without"
-         & " variadic calls, and Xtensa stays without C signatures and"
-         & " records");
+         and then T.Capabilities.C_Signatures (T.Xtensa)
+         and then T.Capabilities.C_Records (T.Xtensa)
+         and then not T.Capabilities.C_Variadic_Calls (T.Xtensa),
+         "compiler.c_aapcs32 names AAPCS32; RV32 and Xtensa also admit"
+         & " fixed C signatures and records");
       for Kind in Ty.Scalar_Name loop
          C := ABI.Classify (Unit, Part (Kind), T.Cortex_M, ABI.External_C);
          Landin.Testing.Check
