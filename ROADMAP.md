@@ -831,10 +831,11 @@ opening, `examples.md`, `docs/from-c.md` and the site's front page, ran a
 Gemini newcomer audit and a GPT accuracy audit before and after the
 rewrite: the README's first program and reading list now come before
 the install routes' detail, the six audited destinations are within two
-clicks or scrolls of the README and the front page, and over thirty stale or wrong claims were
-corrected. Of the GPT re-check's sixteen findings of lost or changed
-meaning, fifteen were repaired and one declined with its reason, and its
-last re-read found no lost meaning.
+clicks or scrolls of the README and the front page, and over thirty stale
+or wrong claims were corrected. Of the GPT re-check's sixteen findings of lost or changed
+meaning, fifteen were repaired and one declined with its reason; its
+third re-read found the pages' meaning restored and two imprecisions in
+the pass's own record, corrected after it.
 `check.py` now lets the README group its commands in several tables.
 `roadmap/inputs/docs-pass-2026-12-14.md` records the pass, `SR-3881`
 carries the findings it left open, and `SR-3870`'s activation is
