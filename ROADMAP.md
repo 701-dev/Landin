@@ -548,7 +548,8 @@ Windows runtime lane (statuses 2 and 42, passed on a Windows 11 VM), in
 NativeWindowsLink and in the Cortex-M job, which now requires an Arm GCC
 for the firmware profile; `refine test` passed and failed on that VM
 through a profile's runner. Native Darwin arm64 passed the commands and
-driver suites and the project's CLI case before the review fixes.
+driver suites and the project's CLI case before the review fixes. Gate
+run 49337617758 passed on `b8c3e3b0b`, all 102 jobs.
 `SR-3902` restated; new rows `SR-3914`-`SR-3919`.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
