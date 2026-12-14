@@ -406,7 +406,7 @@ filed.
 
 ### R25.50 — Xtensa C ABI (windowed `call8`)
 
-Status: active
+Status: complete
 Depends on: R25.40
 
 Enable `layout(c)`, `extern(c)` and `public extern(c)` on `--target=xtensa`
@@ -416,6 +416,14 @@ Exit evidence: freestanding C peers compiled with pinned Xtensa GCC and
 linked with Landin programs executing on Espressif QEMU (`xtensa-esp32` and
 `xtensa-esp32s3`), covering scalars, structs, callbacks and C archives;
 updated `docs/capabilities.md` and target contracts.
+
+Done: D6321 enables fixed-arity windowed C calls, callbacks, records and
+`platform/c` on both Xtensa levels. The archived `abi/xtensa-c-peer` returned
+42 on both QEMU chips. Each passed 120 filtered corpus checks across 57
+fixtures. The runners now resolve relative output paths before changing
+directory. Decision tables now regenerate with `check.py --generate`, and
+the specification identifies the toolchain details in the tour. Retired
+`SR-3869` and `SR-3870`. No new rows.
 
 ### R25 gate
 

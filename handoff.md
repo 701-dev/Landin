@@ -267,7 +267,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Current roadmap work: R25.50 — Xtensa C ABI (windowed `call8`).**
+**Next roadmap item: R32.10 — Multi-provider documentation review playbook and first newcomer pass (planned).**
 
 ## Versions
 
