@@ -22,6 +22,9 @@ with Landin.Platform;
 package Landin.Commands.Testing is
 
    --  The module file written for a run, and the routine it declares.
+   --  A module that holds a file of that name already keeps it: the run's
+   --  takes the first of `refine-test-harness-2.ldn`, `-3` and on that
+   --  the directory does not hold.
    Harness_Name : constant String := "refine-test-harness.ldn";
    Run_Routine  : constant String := "refine_test_run";
 
@@ -36,7 +39,9 @@ package Landin.Commands.Testing is
    --  Filters the texts `--filter` gave, of which a test's name must
    --  contain one; Runner `--runner`'s command, or "".  With List_Only the
    --  tests are named and nothing is compiled.  Verbose shows what a
-   --  passing test wrote too.
+   --  passing test wrote too.  Protected_Inputs and Protected_Identities
+   --  are the response files the request was read from, which no output
+   --  of the run may replace.
    function Execute
      (Operands  : Landin.Platform.Path_List;
       Forwarded : Landin.Platform.Path_List;
@@ -48,7 +53,11 @@ package Landin.Commands.Testing is
       Tools     : Landin.Platform.Tool_Runner'Class;
       Meter     : Landin.Platform.Resource_Meter'Class;
       Built_For : String;
-      Policy    : Landin.Diagnostics.Warning_Policy.Policy)
+      Policy    : Landin.Diagnostics.Warning_Policy.Policy;
+      Protected_Inputs : Landin.Platform.Path_List :=
+        Landin.Platform.No_Arguments;
+      Protected_Identities : Landin.Platform.Identity_List :=
+        Landin.Platform.Identity_Vectors.Empty_Vector)
       return Landin.Driver.Outcome;
 
 end Landin.Commands.Testing;

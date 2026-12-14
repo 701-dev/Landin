@@ -119,7 +119,15 @@ files a program never reads (D6368).
 
 A module's tests are `refine test MODULE`'s, built in rather than a
 `refine-test`: it compiles the module with its `*_test.ldn` files, which no
-other command reads (D6362).
+other command reads (D6362). A test is a routine of one of them named
+`test_NAME` that takes one `inout` `core/test` case and returns nothing,
+and may declare errors (D6363). A failed check is reported at the test's
+file, line and column with its message, and the test goes on (D6364). The
+status is 0 when every test passed, 1 when one did not, and 2 for misuse,
+a filter that selects no test among it (D6366). `refine test` writes
+nothing outside the private directory its program is built in, so a build
+tool takes a module's sources from `refine check --build-report` and its
+test files from the module's directory.
 
 ## An example
 

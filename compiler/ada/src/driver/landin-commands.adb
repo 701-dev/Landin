@@ -486,7 +486,7 @@ package body Landin.Commands is
          when C.Test =>
             if Result.Operands.Is_Empty and then not Result.Wants_Help then
                Refuse ("test needs a module to test: refine test DIR, or a"
-                 & " library module such as refine test core/vec");
+                 & " library module such as refine test core/fault");
             end if;
          when others => null;
       end case;
@@ -1437,7 +1437,8 @@ package body Landin.Commands is
                  (Asked.Operands, Forwarded, Asked.Filters,
                   US.To_String (Asked.Runner), Asked.List_Tests,
                   Asked.Verbosity > 0, Host, Tools, Meter, Built_For,
-                  Asked.Policy);
+                  Asked.Policy, Asked.Consumed_Response_Files,
+                  Asked.Consumed_Response_Identities);
             when C.Help => null;
          end case;
       end if;

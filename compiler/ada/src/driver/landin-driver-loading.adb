@@ -627,7 +627,10 @@ package body Landin.Driver.Loading is
 
       --  Whether a directory holds a direct regular `.ldn` child, which
       --  D150 makes a source of the module the directory is.  One that
-      --  cannot be listed holds none that can be read.
+      --  cannot be listed holds none that can be read.  A test file is
+      --  not one: it joins only the module `refine test` names (D6362),
+      --  so a directory of tests alone still hides a later root's module
+      --  (D563).
       function Holds_Source (Directory : String) return Boolean;
 
       function Holds_Source (Directory : String) return Boolean is
@@ -640,6 +643,7 @@ package body Landin.Driver.Loading is
          end if;
          for Child_Name of Entries loop
             if Is_Source_Name (Child_Name)
+              and then not Landin.Paths.Is_Test_Source_Name (Child_Name)
               and then not Host.Is_Directory
                 (Joined_Path (Directory, Child_Name))
             then

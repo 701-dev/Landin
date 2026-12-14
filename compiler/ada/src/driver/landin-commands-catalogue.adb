@@ -212,11 +212,14 @@ package body Landin.Commands.Catalogue is
                          and then Flag not in Emit | Output | Keep_Asm
                            | Dry_Run | Depfile)
             or else Flag in Warnings .. Deny,
-          --  D6365: run's, less the firmware entry, which test writes,
-          --  and the selection of its tests.
+          --  D6365, D6366: run's, less the firmware entry, which test
+          --  writes, and every option that writes a file beside the test
+          --  program, and the selection of its tests.
           when Test => (Flag in Target .. Depfile
                           and then Flag not in Emit | Output | Keep_Asm
-                            | Dry_Run | Depfile | Firmware_Entry)
+                            | Dry_Run | Depfile | Firmware_Entry
+                            | Panic_Map | Build_Report | Stage_Report
+                            | Stack_Report)
             or else Flag in Warnings .. Deny
             or else Flag in Filter | Runner | List_Tests,
           when Format => Flag in Format_Check | Format_Stdout,
@@ -658,13 +661,16 @@ package body Landin.Commands.Catalogue is
               & LF & "TMPDIR or /tmp; on this compiler's host it is run,"
               & LF & "each test's failures are reported at the file and line"
               & LF & "of the failed check, and the status is 0 when every"
-              & LF & "test passed and 1 when one failed or stopped."
-              & LF & "With --target naming a firmware target the image is"
-              & LF & "built and, with --runner, run as COMMAND IMAGE; its"
-              & LF & "first failed check stops it at that check."
+              & LF & "test passed, 1 when one failed or stopped, and 2"
+              & LF & "when no module, no test or no --filter match was"
+              & LF & "found. For another target the image is built and,"
+              & LF & "with --runner, run as COMMAND IMAGE; on firmware its"
+              & LF & "first failed check stops it, and the runner's status"
+              & LF & "is the verdict. Nothing is written outside that"
+              & LF & "directory."
               & LF & "Example: refine test geometry"
               & LF & "Example: refine test --filter=area geometry"
-              & LF & "Example: refine test core/vec" & LF);
+              & LF & "Example: refine test core/fault" & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF

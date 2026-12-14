@@ -265,15 +265,11 @@ Options:
   --optimize VALUE          Code objective: none, size (default), speed
   --specialize VALUE        Direct evidence calls: off, auto (default, if worth it), all
   --debug VALUE             Debug information: none (default), full, lines
-  --panic-map               Emit an off-target runtime check-site map
   --toolchain VALUE         Override the target's native compiler driver
   --linker VALUE            Select the native linker through that driver
   --link VALUE              Linux link: static (default) alone, or libc with C's runtime
   --firmware-layout VALUE   Firmware layout: boot (default), ram
   --linker-script VALUE     Link firmware with FILE, checked against the contract
-  --build-report VALUE      Write deterministic build evidence JSON
-  --stage-report VALUE      Write stage CPU time and peak memory JSON
-  --stack-report VALUE      Write each emitted routine's frame and deepest stack JSON
   --warnings VALUE          Base warning selection: default, all, none
   --warn VALUE              Enable a warning code or all (repeatable)
   --allow VALUE             Suppress a warning code or all (repeatable)
@@ -297,13 +293,16 @@ program in a new directory only you may enter, under
 TMPDIR or /tmp; on this compiler's host it is run,
 each test's failures are reported at the file and line
 of the failed check, and the status is 0 when every
-test passed and 1 when one failed or stopped.
-With --target naming a firmware target the image is
-built and, with --runner, run as COMMAND IMAGE; its
-first failed check stops it at that check.
+test passed, 1 when one failed or stopped, and 2
+when no module, no test or no --filter match was
+found. For another target the image is built and,
+with --runner, run as COMMAND IMAGE; on firmware its
+first failed check stops it, and the runner's status
+is the verdict. Nothing is written outside that
+directory.
 Example: refine test geometry
 Example: refine test --filter=area geometry
-Example: refine test core/vec
+Example: refine test core/fault
 
 usage: refine fmt [options] source.ldn|DIR ...
 

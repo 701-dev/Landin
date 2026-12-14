@@ -179,10 +179,34 @@ package body Landin.Commands.Testing is
          end if;
          return Result;
       end if;
+      --  A source it names has to be there, or it names no module.
+      if Directory /= Named and then not Host.Exists (Named) then
+         Result.Problem := US.To_Unbounded_String
+           ("no file " & Operand & ": name a module's directory, one of its"
+            & " files, or a library module such as core/vec");
+         return Result;
+      end if;
       if not Host.Is_Directory (Directory) then
+         --  An import path under a root the request names is the module
+         --  that path names there, as an import of it would find it.
+         if Is_Import_Path (Directory) then
+            for Root of Roots loop
+               declare
+                  Under : constant String :=
+                    Landin.Paths.Joined_Path (Trimmed (Root), Directory);
+               begin
+                  if Host.Is_Directory (Under) then
+                     Result.Directory := US.To_Unbounded_String (Under);
+                     Result.Logical := US.To_Unbounded_String (Directory);
+                     return Result;
+                  end if;
+               end;
+            end loop;
+         end if;
          Result.Problem := US.To_Unbounded_String
            ("no module at " & Operand & ": name a module's directory, one"
-            & " of its files, or a library module such as core/vec");
+            & " of its files, an import path under a --root, or a library"
+            & " module such as core/vec");
          return Result;
       end if;
       --  Under a root the request names, the module has the path it has
@@ -377,6 +401,35 @@ package body Landin.Commands.Testing is
       end loop;
       return False;
    end Selected;
+
+   --  D6365: where the run's module file goes, a name Directory does not
+   --  hold already, so the run never hides a file of the module.
+   function Free_Harness_Path
+     (Host : Landin.Platform.Filesystem'Class; Directory : String)
+      return String;
+   function Free_Harness_Path
+     (Host : Landin.Platform.Filesystem'Class; Directory : String)
+      return String
+   is
+      Stem : constant String :=
+        Harness_Name (Harness_Name'First .. Harness_Name'Last - 4);
+   begin
+      if not Host.Exists (Landin.Paths.Joined_Path (Directory, Harness_Name))
+      then
+         return Landin.Paths.Joined_Path (Directory, Harness_Name);
+      end if;
+      for Number in 2 .. Natural'Last loop
+         declare
+            Path : constant String := Landin.Paths.Joined_Path
+              (Directory, Stem & "-" & Image (Number) & ".ldn");
+         begin
+            if not Host.Exists (Path) then
+               return Path;
+            end if;
+         end;
+      end loop;
+      return Landin.Paths.Joined_Path (Directory, Harness_Name);
+   end Free_Harness_Path;
 
    --  D6365: the module's file that runs each selected test in turn.
    function Hook_Source (Tests : Test_Vectors.Vector) return String;
@@ -635,8 +688,16 @@ package body Landin.Commands.Testing is
 
       procedure Take (Line : String);
       procedure Take (Line : String) is
+         --  A record can follow what a test wrote without a line feed of
+         --  its own, so it is found where it starts on the line, and
+         --  what comes before it is the test's.
+         At_Prefix : constant Natural :=
+           Ada.Strings.Fixed.Index (Line, Report_Prefix);
       begin
-         if Starts_With (Line, Report_Prefix) then
+         if At_Prefix > Line'First then
+            Take (Line (Line'First .. At_Prefix - 1));
+            Take (Line (At_Prefix .. Line'Last));
+         elsif Starts_With (Line, Report_Prefix) then
             declare
                Said : constant String := After (Line, Report_Prefix);
                Word : constant String := Field (Said, 1);
@@ -747,7 +808,11 @@ package body Landin.Commands.Testing is
       Tools     : Landin.Platform.Tool_Runner'Class;
       Meter     : Landin.Platform.Resource_Meter'Class;
       Built_For : String;
-      Policy    : Landin.Diagnostics.Warning_Policy.Policy)
+      Policy    : Landin.Diagnostics.Warning_Policy.Policy;
+      Protected_Inputs : Landin.Platform.Path_List :=
+        Landin.Platform.No_Arguments;
+      Protected_Identities : Landin.Platform.Identity_List :=
+        Landin.Platform.Identity_Vectors.Empty_Vector)
       return Landin.Driver.Outcome
    is
       Result : Landin.Driver.Outcome;
@@ -758,6 +823,52 @@ package body Landin.Commands.Testing is
       Named_Library : US.Unbounded_String;
       Misused : Boolean := False;
       Any_Failed : Boolean := False;
+      Any_Selected : Boolean := False;
+      Nowhere : Landin.Source.Position;
+
+      --  The index Path has in Result.Named, which every diagnostic's
+      --  source is made to name, so a report of several compilations
+      --  says each file's path.
+      function Named_Index (Path : String) return Positive;
+      function Named_Index (Path : String) return Positive is
+      begin
+         for Index in 1 .. Natural (Result.Named.Length) loop
+            if Result.Named (Index) = Path then
+               return Index;
+            end if;
+         end loop;
+         Result.Named.Append (Path);
+         return Natural (Result.Named.Length);
+      end Named_Index;
+
+      --  Item, whose source is From's, with its position, into Result.
+      procedure Keep
+        (Item     : Landin.Diagnostics.Diagnostic;
+         From     : String;
+         Position : Landin.Source.Position);
+      procedure Keep
+        (Item     : Landin.Diagnostics.Diagnostic;
+         From     : String;
+         Position : Landin.Source.Position)
+      is
+         use type Landin.Source.Source_Id;
+         Old : constant Landin.Source.Source_Id :=
+           Landin.Diagnostics.Source_Of (Landin.Diagnostics.Primary (Item));
+      begin
+         if From = "" or else Old = Landin.Source.No_Source then
+            Result.Found.Append (Item);
+         else
+            declare
+               Now : constant Landin.Source.Source_Id :=
+                 Landin.Source.Source_Id (Named_Index (From));
+            begin
+               Result.Found.Append
+                 (if Now = Old then Item
+                  else Landin.Diagnostics.Retargeted (Item, Now));
+            end;
+         end if;
+         Result.Positions.Append (Position);
+      end Keep;
 
       procedure Refuse (Message : String; Code : DC.Code_Name);
       procedure Refuse (Message : String; Code : DC.Code_Name) is
@@ -782,7 +893,7 @@ package body Landin.Commands.Testing is
       end loop;
       if Operands.Is_Empty then
          Refuse ("test needs a module to test: refine test DIR, or a"
-           & " library module such as refine test core/vec",
+           & " library module such as refine test core/fault",
            DC.Unknown_Option);
          Result.Status := Landin.Driver.Status_Misuse;
          Result.Found := Found;
@@ -848,11 +959,21 @@ package body Landin.Commands.Testing is
                   Misused := True;
                   goto Next_Operand;
                end if;
+               if Clean and then Tests.Is_Empty then
+                  Refuse (Logical & " has no tests: its test files declare"
+                    & " no routine named test_NAME (D6362)",
+                    DC.Unknown_Option);
+                  Misused := True;
+                  goto Next_Operand;
+               end if;
                for Item of Tests loop
                   if Selected (US.To_String (Item.Name), Filters) then
                      Chosen.Append (Item);
                   end if;
                end loop;
+               if not Chosen.Is_Empty or else not Clean then
+                  Any_Selected := True;
+               end if;
                if List_Only then
                   for Item of Chosen loop
                      US.Append (Result.Output, Logical & ": "
@@ -861,10 +982,8 @@ package body Landin.Commands.Testing is
                   goto Next_Operand;
                end if;
                if Clean and then Chosen.Is_Empty then
-                  US.Append (Result.Output, Logical & ": no test"
-                    & (if Filters.Is_Empty then " in its test files"
-                       else " matches --filter")
-                    & LF);
+                  US.Append (Result.Output, Logical
+                    & ": no test matches --filter" & LF);
                   goto Next_Operand;
                end if;
 
@@ -891,7 +1010,7 @@ package body Landin.Commands.Testing is
                      Program : constant String := Base & "/tests";
                   begin
                      Held.Hold
-                       (Landin.Paths.Joined_Path (Directory, Harness_Name),
+                       (Free_Harness_Path (Host, Directory),
                         Hook_Source (if Clean then Chosen
                                      else Test_Vectors.Empty_Vector));
                      Held.Hold (Entry_File, Entry_Source (Logical, Firmware));
@@ -912,13 +1031,29 @@ package body Landin.Commands.Testing is
                      Request.Append (Entry_File);
                      Compiled := Landin.Driver.Execute
                        (Request, Held, Tools, Meter, Built_For,
-                        Warnings => Policy, Tests_Of => Logical);
+                        Warnings => Policy,
+                        Protected_Inputs => Protected_Inputs,
+                        Protected_Identities => Protected_Identities,
+                        Tests_Of => Logical);
                      US.Append (Result.Report, Compiled.Report);
                      for Index in 1 .. Landin.Diagnostics.Count
                                          (Compiled.Found)
                      loop
-                        Result.Found.Append
-                          (Landin.Diagnostics.Get (Compiled.Found, Index));
+                        declare
+                           Item : constant Landin.Diagnostics.Diagnostic :=
+                             Landin.Diagnostics.Get (Compiled.Found, Index);
+                           Id : constant Natural := Natural
+                             (Landin.Diagnostics.Source_Of
+                                (Landin.Diagnostics.Primary (Item)));
+                        begin
+                           Keep (Item,
+                                 (if Id in 1 .. Natural (Compiled.Named.Length)
+                                  then Compiled.Named (Id) else ""),
+                                 (if Index <= Natural
+                                    (Compiled.Positions.Length)
+                                  then Compiled.Positions (Index)
+                                  else Nowhere));
+                        end;
                      end loop;
                      if Compiled.Status /= Landin.Driver.Status_Success then
                         Any_Failed := True;
@@ -978,6 +1113,64 @@ package body Landin.Commands.Testing is
                                                Landin.Platform.Merged);
                                  end;
                               end if;
+                              if Firmware then
+                                 --  D6367: firmware writes no report line,
+                                 --  so the runner's status is the verdict
+                                 --  of the run as a whole.
+                                 declare
+                                    Clean_Exit : constant Boolean :=
+                                      Ran.Ended = Landin.Platform.Exited
+                                      and then Ran.Exit_Code = 0;
+                                    Output : constant String :=
+                                      US.To_String (Ran.Output);
+                                 begin
+                                    US.Append (Result.Output, Logical & ": "
+                                      & Image (Natural (Chosen.Length))
+                                      & " test"
+                                      & (if Natural (Chosen.Length) = 1
+                                         then "" else "s")
+                                      & " ran under " & Runner & ", which "
+                                      & (case Ran.Ended is
+                                            when Landin.Platform.Exited =>
+                                              "exited with status "
+                                              & Ada.Strings.Fixed.Trim
+                                                  (Integer'Image
+                                                     (Ran.Exit_Code),
+                                                   Ada.Strings.Left),
+                                            when Landin.Platform.Signaled =>
+                                              "a signal ended",
+                                            when Landin.Platform.Timed_Out =>
+                                              "ran past the time limit")
+                                      & (if Clean_Exit then
+                                           ": every check held"
+                                         else ": a check failed, which"
+                                           & " stops firmware at its call"
+                                           & " site, or the program"
+                                           & " stopped")
+                                      & LF);
+                                    if Output /= ""
+                                      and then (Verbose or else not Clean_Exit)
+                                    then
+                                       for Index in Output'Range loop
+                                          if Index = Output'First
+                                            or else Output (Index - 1) = LF
+                                          then
+                                             US.Append
+                                               (Result.Output, "    | ");
+                                          end if;
+                                          US.Append
+                                            (Result.Output, Output (Index));
+                                       end loop;
+                                       if Output (Output'Last) /= LF then
+                                          US.Append (Result.Output, LF);
+                                       end if;
+                                    end if;
+                                    if not Clean_Exit then
+                                       Any_Failed := True;
+                                    end if;
+                                 end;
+                                 goto Ran_Firmware;
+                              end if;
                               Report_Run
                                 (Logical, Chosen, US.To_String (Ran.Output),
                                  Names,
@@ -994,12 +1187,22 @@ package body Landin.Commands.Testing is
                                        "it ran past the time limit and was"
                                        & " stopped"),
                                  Verbose, Result.Output, Passed);
+                              if Passed and then Ran.Ended
+                                = Landin.Platform.Exited
+                                and then Ran.Exit_Code = 1
+                              then
+                                 US.Append (Result.Output, Logical
+                                   & ": the program exited with status 1,"
+                                   & " a failed test, which its report"
+                                   & " lines do not show" & LF);
+                              end if;
                               if not Passed or else Ran.Ended
                                 /= Landin.Platform.Exited
                                 or else Ran.Exit_Code /= 0
                               then
                                  Any_Failed := True;
                               end if;
+                              <<Ran_Firmware>>
                            exception
                               when Failure : Landin.External_Tool_Failed =>
                                  Refuse ("the test program could not be run: "
@@ -1022,11 +1225,45 @@ package body Landin.Commands.Testing is
          end loop;
       end;
 
+      if not Filters.Is_Empty and then not Any_Selected
+        and then not Misused and then not Any_Failed
+      then
+         Refuse ("no test matches --filter in "
+           & (if Natural (Operands.Length) = 1 then "the module"
+              else "any of the modules")
+           & "; refine test --list names them (D6366)",
+           DC.Unknown_Option);
+         Misused := True;
+      end if;
       if Landin.Diagnostics.Count (Found) > 0 then
          US.Append (Result.Report,
            Landin.Diagnostics.Text.Render (Found, Sources));
          for Index in 1 .. Landin.Diagnostics.Count (Found) loop
-            Result.Found.Append (Landin.Diagnostics.Get (Found, Index));
+            declare
+               use type Landin.Source.Source_Id;
+               Item : constant Landin.Diagnostics.Diagnostic :=
+                 Landin.Diagnostics.Get (Found, Index);
+               Label : constant Landin.Diagnostics.Label :=
+                 Landin.Diagnostics.Primary (Item);
+               Id : constant Landin.Source.Source_Id :=
+                 Landin.Diagnostics.Source_Of (Label);
+               Position : Landin.Source.Position;
+            begin
+               if Id /= Landin.Source.No_Source and then Sources.Contains (Id)
+               then
+                  if Landin.Source.Is_Valid
+                    (Sources.Get (Id), Landin.Diagnostics.Span_Of (Label))
+                  then
+                     Position := Landin.Source.Position_Of
+                       (Sources.Get (Id),
+                        Landin.Diagnostics.Span_Of (Label).First);
+                  end if;
+                  Keep (Item, Landin.Source.Name (Sources.Get (Id)),
+                        Position);
+               else
+                  Keep (Item, "", Position);
+               end if;
+            end;
          end loop;
       end if;
       Result.Status :=
