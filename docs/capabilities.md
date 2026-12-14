@@ -519,7 +519,7 @@ The README has [the commands in brief](../README.md#refine-in-brief);
   test file, holds every import to the manifests' needs, and
   `--profile=NAME` takes a profile's settings and runner (D6374).
 - `refine build [DIR]` builds a project from its `landin.package` files,
-  the form [`docs/commands.md`](commands.md#a-projects-landinpackage)
+  the form [`docs/commands.md`](commands.md#the-project-manifest)
   gives: `package OWNER/NAME`, `kind program|library`, `program NAME
   MODULE`, `needs ./PATH`, `option NAME VALUE` and `profile NAME` blocks of
   `target`, `level`, `option`, `layout`, `entry`, `build-mode`, `debug` and

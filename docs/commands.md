@@ -128,7 +128,7 @@ nothing outside the private directory its program is built in, so a build
 tool takes a module's sources from `refine check --build-report` and its
 test files from the module's directory.
 
-## A project's landin.package
+## The project manifest
 
 `refine build` and `refine test` read a package's description from
 `landin.package` in its directory (D6369). A tool of your own reads the

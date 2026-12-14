@@ -549,7 +549,7 @@ NativeWindowsLink and in the Cortex-M job, which now requires an Arm GCC
 for the firmware profile; `refine test` passed and failed on that VM
 through a profile's runner. Native Darwin arm64 passed the commands and
 driver suites and the project's CLI case before the review fixes.
-`SR-3902` restated; new rows `SR-3914`-`SR-3918`.
+`SR-3902` restated; new rows `SR-3914`-`SR-3919`.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 
