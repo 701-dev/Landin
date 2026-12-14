@@ -1946,7 +1946,7 @@ package body Landin.Stages.Checking is
                               or else Syn.Is_External (Of_Tree, Node))
                   then
                      --  D922: a C ABI with signatures and no variadic
-                     --  calls yet, AAPCS32's, refuses the tail alone, and
+                     --  calls yet refuses the tail alone, and
                      --  says what a program calls instead.
                      Bad.Report
                        (Item => Bad.Foreign_Boundary,

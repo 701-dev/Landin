@@ -67,7 +67,7 @@ def disposition(row, target='xtensa'):
 
 class Run:
     def __init__(self, output):
-        self.out = output
+        self.out = output.resolve()
         output.mkdir(parents=True, exist_ok=False)
         self.commands = []
 
