@@ -491,6 +491,101 @@ package body Landin.Backend.Xtensa is
       return Stack_Align (Bytes, 16, 16#7fff_ffff#);
    end Carrier_Bytes;
 
+   --  Windowed ILP32 (D6321). Arguments are never split. Once an
+   --  argument misses the six-word window all later arguments follow it
+   --  on the stack. Only a result over four words travels by address.
+   type C_Place is record
+      Kind : Landin.Types.Type_Kind := Landin.Types.No_Value;
+      Bytes, Stack_At : Landin.Targets.Byte_Count := 0;
+      Register : Natural := 0;
+   end record;
+   type C_Places is array (Positive range <>) of C_Place;
+   type C_Plan (Count : Natural) is record
+      Arguments : C_Places (1 .. Count);
+      Output : C_Place;
+      Registers, Hidden : Natural := 0;
+      Stack : Landin.Targets.Byte_Count := 0;
+   end record;
+
+   function Window
+     (Of_Unit : Landin.IR.Unit; Signature : Landin.IR.Signature_Id;
+      Facts : Landin.Targets.Target_Facts) return C_Plan;
+
+   function Window
+     (Of_Unit : Landin.IR.Unit; Signature : Landin.IR.Signature_Id;
+      Facts : Landin.Targets.Target_Facts) return C_Plan
+   is
+      Limit : constant := 16#7fff_ffff#;
+      Plan : C_Plan (Landin.IR.Signature_Parameter_Count (Of_Unit, Signature));
+      procedure Describe
+        (Part : Landin.IR.Signature_Part; Place : out C_Place;
+         Output : Boolean := False);
+
+      procedure Describe
+        (Part : Landin.IR.Signature_Part; Place : out C_Place;
+         Output : Boolean := False)
+      is
+         Alignment : Landin.Targets.Byte_Alignment := 4;
+         Bytes : Landin.Targets.Byte_Count;
+      begin
+         Place := (Kind => Part.Kind, others => <>);
+         if Part.Kind = Landin.Types.Aggregate then
+            Field_Extent
+              (Of_Unit, (Kind => Landin.IR.Aggregate_Field_Shape,
+                         Nominal => Part.Nominal, others => <>),
+               Facts, Place.Bytes, Alignment);
+         else
+            Place.Bytes := Landin.Targets.Byte_Count
+              (Landin.Targets.Bytes (Size_Of (Part.Kind, Facts)));
+            if Place.Bytes = 8 then
+               Alignment := 8;
+            end if;
+         end if;
+         if Output then
+            Place.Register := 1;
+            if Part.Kind = Landin.Types.Aggregate then
+               Plan.Hidden := 1;
+               if Place.Bytes > 16 then
+                  Plan.Registers := 1;
+               end if;
+            end if;
+            return;
+         end if;
+         Bytes := Stack_Align (Place.Bytes, 4, Limit);
+         if Alignment >= 8 then
+            Plan.Registers := (Plan.Registers + 1) / 2 * 2;
+         end if;
+         if Plan.Stack = 0 and then Bytes <=
+           Landin.Targets.Byte_Count (6 - Plan.Registers) * 4
+         then
+            Place.Register := Plan.Registers + 1;
+            Plan.Registers := Plan.Registers + Natural (Bytes / 4);
+         else
+            Place.Stack_At := Stack_Align (Plan.Stack, Alignment, Limit);
+            Plan.Stack := Stack_Add (Place.Stack_At, Bytes, Limit);
+         end if;
+      end Describe;
+   begin
+      if Landin.IR.Signature_Result_Count (Of_Unit, Signature) > 0 then
+         Describe (Landin.IR.Nth_Signature_Result (Of_Unit, Signature, 1),
+                   Plan.Output, True);
+      end if;
+      for Index in Plan.Arguments'Range loop
+         Describe (Landin.IR.Nth_Signature_Parameter
+                     (Of_Unit, Signature, Index), Plan.Arguments (Index));
+      end loop;
+      Plan.Stack := Stack_Align (Plan.Stack, 16, Limit);
+      return Plan;
+   end Window;
+
+   function Called_Signature
+     (Of_Unit : Landin.IR.Unit; Item : Landin.IR.Item_Id;
+      Value : Landin.IR.Value_Id) return Landin.IR.Signature_Id
+     is (if Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Indirect_Call
+         then Landin.IR.Call_Signature (Of_Unit, Item, Value)
+         else Landin.IR.Signature_Of
+           (Of_Unit, Landin.IR.Callee_Of (Of_Unit, Item, Value)));
+
    --  D1110: the outgoing area of a routine's frame, the largest any of
    --  its calls takes.  It is the frame's lowest bytes, so a callee finds
    --  its stack words at its CFA and SP stays where the prologue left it:
@@ -523,15 +618,23 @@ package body Landin.Backend.Xtensa is
                     (if Op = Landin.IR.Indirect_Call then 1 else 0);
                   Count : constant Natural :=
                     Landin.IR.Operand_Count (Of_Unit, Item, Value) - Offset;
+                  Signature : constant Landin.IR.Signature_Id :=
+                    Called_Signature (Of_Unit, Item, Value);
                begin
-                  Area := Landin.Targets.Byte_Count'Max
-                    (Area, Carrier_Bytes (Carriers
-                       ([for Operand in 1 .. Count =>
-                           Size_Of
-                             (Landin.IR.Result_Of
-                                (Of_Unit, Item, Landin.IR.Nth_Operand
-                                   (Of_Unit, Item, Value, Operand + Offset)),
-                              Facts) = Landin.Targets.Byte_8])));
+                  if Landin.IR.Signature_Uses_C_ABI (Of_Unit, Signature) then
+                     Area := Landin.Targets.Byte_Count'Max
+                       (Area, Window (Of_Unit, Signature, Facts).Stack);
+                  else
+                     Area := Landin.Targets.Byte_Count'Max
+                       (Area, Carrier_Bytes (Carriers
+                          ([for Operand in 1 .. Count =>
+                              Size_Of
+                                (Landin.IR.Result_Of
+                                   (Of_Unit, Item, Landin.IR.Nth_Operand
+                                      (Of_Unit, Item, Value,
+                                       Operand + Offset)),
+                                 Facts) = Landin.Targets.Byte_8])));
+                  end if;
                end;
             end if;
          end;
@@ -560,12 +663,7 @@ package body Landin.Backend.Xtensa is
       then
          return False;
       end if;
-      if Landin.IR.Signature_Of (Of_Unit, Item) /= Landin.IR.No_Signature
-        and then Landin.IR.Signature_Uses_C_ABI
-          (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item))
-      then
-         return False;
-      elsif Landin.Targets.Byte_Count
+      if Landin.Targets.Byte_Count
         (Landin.IR.Parameter_Count (Of_Unit, Item)) > (Limit - 16) / 8
       then
          return False;
@@ -579,12 +677,11 @@ package body Landin.Backend.Xtensa is
             if Op in Landin.IR.Call | Landin.IR.Indirect_Call then
                declare
                   Signature : constant Landin.IR.Signature_Id :=
-                    (if Op = Landin.IR.Indirect_Call
-                     then Landin.IR.Call_Signature (Of_Unit, Item, Value)
-                     else Landin.IR.Signature_Of
-                       (Of_Unit, Landin.IR.Callee_Of (Of_Unit, Item, Value)));
+                    Called_Signature (Of_Unit, Item, Value);
                begin
-                  if Landin.IR.Signature_Uses_C_ABI (Of_Unit, Signature) then
+                  if Landin.IR.Signature_Uses_C_ABI (Of_Unit, Signature)
+                    and then Window (Of_Unit, Signature, Facts).Stack > Limit
+                  then
                      return False;
                   elsif Landin.Targets.Byte_Count
                     (Landin.IR.Operand_Count (Of_Unit, Item, Value))
@@ -2682,25 +2779,162 @@ package body Landin.Backend.Xtensa is
            is (Landin.Backend.Path_Offset
                  (Of_Unit, Shape, Path, Facts, Path_Layouts));
 
-         --  C carriers are independent of the language's bit-pattern calls.
-         --  Each chunk retains its actual byte offset, floating class and
-         --  register or stack placement from the LP64D transport plan.
+         --  A record may have byte alignment and a partial last word.
+         --  Touch precisely its bytes through x29, including padding.
+         procedure Record_Registers (Place : C_Place; Incoming : Boolean);
+
+         procedure Record_Registers (Place : C_Place; Incoming : Boolean) is
+         begin
+            for Index in 1 .. Natural (Place.Bytes) loop
+               declare
+                  Word : constant String := Argument_Register
+                    (Place.Register + (Index - 1) / 4);
+                  Shift : constant String := Image (((Index - 1) mod 4) * 8);
+                  Address : constant String := Image (Index - 1) & "(x29)";
+               begin
+                  if Incoming then
+                     Emit ("srli x7, " & Word & ", " & Shift);
+                     Emit ("sb x7, " & Address);
+                  elsif Index mod 4 = 1 then
+                     Emit ("lbu " & Word & ", " & Address);
+                  else
+                     Emit ("lbu x7, " & Address);
+                     Emit ("slli x7, x7, " & Shift);
+                     Emit ("or " & Word & ", " & Word & ", x7");
+                  end if;
+               end;
+            end loop;
+         end Record_Registers;
+
          procedure C_Entry;
-         procedure C_Call (Value : Landin.IR.Value_Id);
-         procedure C_Result (Value : Landin.IR.Value_Id);
+
          procedure C_Entry is
+            ABI : constant C_Plan := Window
+              (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item), Facts);
          begin
-            raise Compiler_Defect with "Xtensa public C transport is disabled";
+            if ABI.Hidden = 1 then
+               if ABI.Output.Bytes > 16 then
+                  Emit ("mv x5, x10");
+               else
+                  Frame_Address (Slot_Offset
+                    (Layout, Landin.IR.Result_Slot (Of_Unit, Item)), "x5");
+               end if;
+               Store_Slot (Landin.IR.Nth_Parameter (Of_Unit, Item, 1));
+            end if;
+            for Index in ABI.Arguments'Range loop
+               declare
+                  Place : C_Place renames ABI.Arguments (Index);
+                  Slot : constant Landin.IR.Slot_Id :=
+                    Landin.IR.Nth_Parameter
+                      (Of_Unit, Item, Index + ABI.Hidden);
+               begin
+                  if Place.Register = 0 then
+                     Emit ("mv x6, x8");
+                     Add_Offset ("x6", Place.Stack_At);
+                     if Place.Kind = Landin.Types.Aggregate then
+                        Frame_Address (Slot_Offset (Layout, Slot), "x5");
+                        Copy_Bytes (Place.Bytes);
+                     else
+                        Memory
+                          (False, Size_Of (Place.Kind, Facts), "x5", "x6");
+                        Store_Slot (Slot);
+                     end if;
+                  elsif Place.Kind = Landin.Types.Aggregate then
+                     Frame_Address (Slot_Offset (Layout, Slot), "x29");
+                     Record_Registers (Place, True);
+                  else
+                     Store_Slot (Slot, Argument_Register (Place.Register));
+                  end if;
+               end;
+            end loop;
          end C_Entry;
+
+         procedure C_Call (Value : Landin.IR.Value_Id);
+
          procedure C_Call (Value : Landin.IR.Value_Id) is
-            pragma Unreferenced (Value);
+            ABI : constant C_Plan := Window
+              (Of_Unit, Called_Signature (Of_Unit, Item, Value), Facts);
+            Indirect : constant Boolean :=
+              Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Indirect_Call;
+            function Operand (Index : Positive) return Landin.IR.Value_Id
+              is (Landin.IR.Nth_Operand
+                    (Of_Unit, Item, Value, Index + Boolean'Pos (Indirect)));
          begin
-            raise Compiler_Defect with "Xtensa public C transport is disabled";
+            if ABI.Output.Bytes > 16 then
+               Load_Value (Operand (1), "x10");
+            end if;
+            for Index in ABI.Arguments'Range loop
+               declare
+                  Place : C_Place renames ABI.Arguments (Index);
+                  Arg : constant Landin.IR.Value_Id :=
+                    Operand (Index + ABI.Hidden);
+               begin
+                  if Place.Kind = Landin.Types.Aggregate then
+                     if Place.Register = 0 then
+                        Load_Value (Arg, "x6");
+                        Emit ("mv x5, sp");
+                        Add_Offset ("x5", Place.Stack_At);
+                        Copy_Bytes (Place.Bytes);
+                     else
+                        Load_Value (Arg, "x29");
+                        Record_Registers (Place, False);
+                     end if;
+                  elsif Place.Register = 0 then
+                     Load_Value (Arg);
+                     Extend ("x5", Place.Kind);
+                     Emit ("mv x6, sp");
+                     Add_Offset ("x6", Place.Stack_At);
+                     Emit ("sw x5, 0(x6)");
+                     if Place.Bytes = 8 then
+                        Emit ("sw x27, 4(x6)");
+                     end if;
+                  else
+                     Load_Value (Arg, Argument_Register (Place.Register));
+                     Extend (Argument_Register (Place.Register), Place.Kind);
+                  end if;
+               end;
+            end loop;
+            if Indirect then
+               Load_Value
+                 (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1), "x30");
+               Emit ("jalr ra, 0(x30), " & Image (ABI.Registers));
+            else
+               Emit ("call " & Symbol (Landin.IR.Callee_Of
+                 (Of_Unit, Item, Value)) & ", " & Image (ABI.Registers));
+            end if;
+            if ABI.Output.Bytes in 1 .. 16 then
+               if ABI.Hidden = 1 then
+                  Load_Value (Operand (1), "x29");
+                  Record_Registers (ABI.Output, True);
+               else
+                  Store_Value (Value, "x10");
+               end if;
+            end if;
          end C_Call;
+
+         procedure C_Result (Value : Landin.IR.Value_Id);
+
          procedure C_Result (Value : Landin.IR.Value_Id) is
-            pragma Unreferenced (Value);
+            Place : constant C_Place := Window
+              (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item), Facts).Output;
          begin
-            raise Compiler_Defect with "Xtensa public C transport is disabled";
+            if Place.Kind = Landin.Types.Aggregate then
+               if Place.Bytes > 16 then
+                  Load_Slot (Landin.IR.Nth_Parameter (Of_Unit, Item, 1));
+                  Emit ("mv x10, x5");
+                  Frame_Address (Slot_Offset
+                    (Layout, Landin.IR.Result_Slot (Of_Unit, Item)), "x6");
+                  Copy_Bytes (Place.Bytes);
+               else
+                  Frame_Address (Slot_Offset
+                    (Layout, Landin.IR.Result_Slot (Of_Unit, Item)), "x29");
+                  Record_Registers (Place, False);
+               end if;
+            elsif Place.Bytes > 0 then
+               Load_Value (Landin.IR.Nth_Operand
+                 (Of_Unit, Item, Value, 1), "x10");
+               Extend ("x10", Place.Kind);
+            end if;
          end C_Result;
 
          --  Numeric integer operands use their own address register;
@@ -4874,10 +5108,6 @@ package body Landin.Backend.Xtensa is
                   begin
                      if Landin.IR.Signature_Uses_C_ABI (Of_Unit, Signature)
                      then
-                        if Pairs then
-                           raise Compiler_Defect with
-                             "RV32 checks no C signature (D660)";
-                        end if;
                         C_Call (Value);
                         return;
                      end if;
@@ -5310,9 +5540,6 @@ package body Landin.Backend.Xtensa is
             end;
          end if;
          if Is_C_Item (Item) then
-            if Pairs then
-               raise Compiler_Defect with "RV32 checks no C signature (D660)";
-            end if;
             C_Entry;
          else
             declare

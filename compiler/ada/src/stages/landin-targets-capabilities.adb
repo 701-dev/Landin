@@ -137,27 +137,15 @@ package body Landin.Targets.Capabilities is
          when No_Backend => False);
 
 
-   --  D920: AAPCS32's signatures and records go through
-   --  Backend.Arm32_ABI at either variant.  D6320: RV32's ilp32 goes
-   --  through Backend.RiscV_ABI at XLEN 32 (D677).  Xtensa's windowed
-   --  ABI is described and stays disabled.
+   --  Every described C ABI supports fixed signatures and C records.
    function C_Signatures (Facts : Target_Facts) return Boolean is
-     (case C_ABI_Of (Facts) is
-         when SysV_AMD64_LP64 | Darwin_AAPCS64_LP64 | AAPCS64_LP64
-            | RiscV_LP64D | Arm_AAPCS32_Soft | RiscV_ILP32
-            | Win64_LLP64 | Windows_AAPCS64_LLP64 => True,
-         when No_C_ABI | Xtensa_Windowed_ILP32 => False);
+     (C_ABI_Of (Facts) /= No_C_ABI);
 
    function C_Records (Facts : Target_Facts) return Boolean is
-     (case C_ABI_Of (Facts) is
-         when SysV_AMD64_LP64 | Darwin_AAPCS64_LP64 | AAPCS64_LP64
-            | RiscV_LP64D | Arm_AAPCS32_Soft | RiscV_ILP32
-            | Win64_LLP64 | Windows_AAPCS64_LLP64 => True,
-         when No_C_ABI | Xtensa_Windowed_ILP32 => False);
+     (C_Signatures (Facts));
 
-   --  D922: AAPCS32's and RV32 ilp32's planners place a variadic call,
-   --  but no firmware program has needed one, so none is enabled until
-   --  one does.
+   --  D922: firmware C ABIs enable fixed signatures.  A program calls a
+   --  fixed-arity C wrapper for a variadic function.
    function C_Variadic_Calls (Facts : Target_Facts) return Boolean is
      (case C_ABI_Of (Facts) is
          when SysV_AMD64_LP64 | Darwin_AAPCS64_LP64 | AAPCS64_LP64
