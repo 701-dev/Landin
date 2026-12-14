@@ -277,9 +277,8 @@ services and `platform/*` for modules with a declared target scope. Target
 availability follows the import namespace even when a project root supplies
 the source. These namespace names are not lexical keywords.
 `landin/compiler`, `landin/assembler`, and `landin/linker` are reserved
-toolchain modules. Package acquisition and arrangement of package roots belong
-to a separate companion tool rather than the compiler, and a program may
-contain only one version of a package name.
+toolchain modules. A program may contain only one version of a package name;
+central registries and publishing stay outside the compiler.
 
 Implementation proceeds without waiting for every unresolved foundation.
 `ROADMAP.md` assigns each question to the first vertical slice that needs it.
@@ -295,12 +294,13 @@ it, and the second to half a megabyte. A completed item gets a short `Done:` par
 the commit and in `spec.md`'s register of decisions. For current compiler
 capabilities, see [what refine does today](docs/capabilities.md).
 
-The current roadmap covers the project's own process, `refine` split into
-commands, a breaking simplification of the language, a review of the
-standard library, Windows, the library additions a newcomer expects and
-that library divided by subject, with measured optimization beside them. A build tool, package acquisition,
-self-hosting and separate compilation, a browser target and dates and times
-stay outside it, with the successor families in `ROADMAP.md` owning each. Do
+The current roadmap covers the three-tier gate and cross-provider reviews,
+a standalone spec, target C ABI closure, built-in `refine` project tooling
+(`test`, `build`, `fetch`/`landin.lock`/`vendor/`, `init`/`add`/`tree`,
+`doc`), everyday libraries (dates/TZ, wire, logging, serdes, crypto) and
+`wasm32`, with measured optimization, crypto validation and doc passes.
+Separate compilation, self-hosting, central registries and publishing stay
+outside it, owned by `ROADMAP.md`'s successor families. Do
 not change any version or release designation without explicit user
 approval, and do not assume SemVer. Cite a roadmap item or register record
 in `ROADMAP.md` and the files under `roadmap/` and nowhere else: `check.py`

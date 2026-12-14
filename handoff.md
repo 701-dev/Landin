@@ -256,12 +256,15 @@ library by subject (`core/*`, `numeric/*`, `strings/*`), added Windows and
 expanded the library with numerical methods, Unicode, encodings, locales and
 regular expressions. The current roadmap trims the gate with cross-provider
 reviews, makes `spec.md` standalone and readable, closes the RV32/Xtensa C
-ABI gaps, brings `refine test` and `refine build` into mainline, adds dates
+ABI gaps, brings `refine test`, `refine build`, package management
+(`refine fetch`, `landin.lock`, `vendor/`), project commands and `refine doc`
+into mainline, adds dates
 and time zones, wire/web primitives, structured logging, serdes with XML,
 pure-Landin cryptography with constant-time verification and a native
 WebAssembly (`wasm32`) backend; compiler/library optimization, crypto
 validation and multi-provider documentation passes run continuously beside
-all of it. Separate compilation, self-hosting, package acquisition and every
+all of it. Separate compilation, self-hosting, central package registries
+and publishing, and every
 release or version decision stay outside it, owned by the successor families
 `ROADMAP.md` names. The register is one file a row under `roadmap/register/`,
 and roadmap identities are cited in `ROADMAP.md` and the files under
