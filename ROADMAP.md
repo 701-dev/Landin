@@ -618,7 +618,7 @@ on `5b4dfbed6`, all 76 jobs. New rows `SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 
-Status: planned
+Status: active
 Depends on: R26.30
 
 Built into `refine`, add the everyday project commands: `refine init`

@@ -685,7 +685,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`) (planned).**
+**Current roadmap work: R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`).**
 
 ## Questions, bugs and ideas
 
