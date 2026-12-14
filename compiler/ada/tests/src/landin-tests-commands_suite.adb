@@ -1927,12 +1927,13 @@ package body Landin.Tests.Commands_Suite is
       --  it, is the test's text as written, and the failure after it
       --  still fails the test.
       declare
-         procedure Malformed (Marker : String);
-         procedure Malformed (Marker : String) is
+         procedure Malformed (Marker : String; Feed : Boolean := False);
+         procedure Malformed (Marker : String; Feed : Boolean := False) is
          begin
             Tools.Add_Result (0, "");
             Tools.Add_Result
               (1, "@landin-test run 0" & LF & "hello " & Marker
+                  & (if Feed then [1 => LF] else "")
                   & "@landin-test fail 0 0 0 bad value" & LF
                   & "@landin-test done 0" & LF & "@landin-test end" & LF);
             Result := Landin.Commands.Execute
@@ -1957,6 +1958,18 @@ package body Landin.Tests.Commands_Suite is
          Malformed ("@landin-test fail a 2 3 m");
          Malformed ("@landin-test end of it");
          Malformed ("@landin-test endless");
+         --  Numbers past what a run holds, past u64 among them, and an
+         --  index that is not the running test's, are the test's text,
+         --  on a line of their own or not, and never raise.
+         for Feed in Boolean loop
+            Malformed ("@landin-test run 18446744073709551616", Feed);
+            Malformed ("@landin-test done 18446744073709551616", Feed);
+            Malformed
+              ("@landin-test fail 18446744073709551616 1 1 m", Feed);
+            Malformed ("@landin-test fail 1 99999999999 1 m", Feed);
+            Malformed ("@landin-test run 1", Feed);
+            Malformed ("@landin-test done 1", Feed);
+         end loop;
       end;
 
       --  D6366: a filter nothing matches is misuse, status 2.

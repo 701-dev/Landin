@@ -684,16 +684,19 @@ package body Landin.Commands.Testing is
          return "";
       end Rest;
 
-      function Number (Text : String) return Natural;
-      function Number (Text : String) return Natural is
+      --  Text as a decimal number of at most nine digits, or -1: no
+      --  index, file, line or column of a record is that large, and the
+      --  bound keeps the arithmetic far from Integer's end.
+      function Number (Text : String) return Integer;
+      function Number (Text : String) return Integer is
          Value : Natural := 0;
       begin
-         if Text = "" then
-            return 0;
+         if Text'Length not in 1 .. 9 then
+            return -1;
          end if;
          for Letter of Text loop
             if Letter not in '0' .. '9' then
-               return 0;
+               return -1;
             end if;
             Value := Value * 10 + Character'Pos (Letter) - Character'Pos ('0');
          end loop;
@@ -704,12 +707,12 @@ package body Landin.Commands.Testing is
 
       function Is_Digits (Text : String) return Boolean;
       function Is_Digits (Text : String) return Boolean is
-        (Text'Length > 0
-         and then (for all Letter of Text => Letter in '0' .. '9'));
+        (Number (Text) >= 0);
 
       --  Whether Said, what follows the prefix to the line's end, is a
-      --  whole record as core/test writes it: `run N`, `done N`, `end`,
-      --  or `fail FILE LINE COLUMN MESSAGE`.
+      --  whole record as core/test writes it and as this run can hold it:
+      --  `run N` for a test of the run, `done N` for the test running,
+      --  `end`, or `fail FILE LINE COLUMN MESSAGE`, each number in bounds.
       function Is_Record (Said : String) return Boolean;
       function Is_Record (Said : String) return Boolean is
          Spaces : constant Natural :=
@@ -718,9 +721,11 @@ package body Landin.Commands.Testing is
          if Said = "end" then
             return True;
          elsif Starts_With (Said, "run ") then
-            return Is_Digits (After (Said, "run "));
+            return Number (After (Said, "run "))
+              in 0 .. Natural (Records.Length) - 1;
          elsif Starts_With (Said, "done ") then
-            return Is_Digits (After (Said, "done "));
+            return Current /= 0
+              and then Number (After (Said, "done ")) = Current - 1;
          elsif Starts_With (Said, "fail ") then
             return Spaces >= 4
               and then Is_Digits (Field (Said, 2))
@@ -795,15 +800,13 @@ package body Landin.Commands.Testing is
             Word : constant String := Field (Said, 1);
          begin
             if Word = "run" then
+               --  Is_Record held it to a test of the run.
                Current := Number (Field (Said, 2)) + 1;
-               if Current in Records.First_Index .. Records.Last_Index then
-                  Records (Current).Verdict := Stopped;
-               else
-                  Current := 0;
-               end if;
+               Records (Current).Verdict := Stopped;
             elsif Word = "fail" and then Current /= 0 then
                declare
                   File : constant Natural := Number (Field (Said, 2));
+                  --  Is_Record held each field to nine digits.
                   Message : constant String := Rest (Said, 4);
                begin
                   US.Append (Records (Current).Failures, "    "
