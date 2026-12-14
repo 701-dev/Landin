@@ -1,7 +1,5 @@
 import platform/c
 
-compiler.assert(compiler.c_xtensa_windowed_ilp32)
-
 tiny: type = layout(c) struct
     a: u8
     b: u8

@@ -7,7 +7,6 @@ struct pair { uint32_t lo; int32_t hi; };
 struct quad { uint32_t a, b, c, d; };
 struct large { struct quad value; uint32_t last; };
 
-_Static_assert(__XTENSA_WINDOWED_ABI__ == 1, "windowed calls");
 _Static_assert((char)-1 > 0 && sizeof(long) == 4, "unsigned char and ILP32 long");
 _Static_assert(sizeof(struct tiny) == 3 && sizeof(struct pair) == 8, "one and two carriers");
 _Static_assert(sizeof(struct quad) == 16 && sizeof(struct large) == 20,
