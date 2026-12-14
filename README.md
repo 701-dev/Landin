@@ -57,8 +57,9 @@ curl -fsSL https://www.701.dev/install.sh | sh
 ```
 
 It unpacks the newest release into `~/.landin` and prints the line that
-puts `~/.landin/bin` on your `PATH`, which you add to your shell's startup
-file. There are six ways to get `refine`,
+puts `~/.landin/bin` on your `PATH`: run that line in your shell, and add
+it to your shell's startup file for the shells you open later. There are
+six ways to get `refine`,
 each described under [Install routes in detail](#install-routes-in-detail):
 
 | route | where `refine` runs |
@@ -74,8 +75,8 @@ No route runs `refine` on Windows or on an Intel Mac. Programs for
 Windows are built with `refine` on Linux; see [Targets](#targets).
 
 Linking, and so `refine run`, needs the system's GCC on Linux, Xcode's
-command-line tools on macOS, and the base system's `cc` with binutils'
-`as` on FreeBSD; see
+command-line tools on macOS, and the base system's `cc` on FreeBSD, with
+binutils' `as` on FreeBSD x86-64; see
 [the linker on Linux and macOS](#the-linker-on-linux-and-macos).
 
 ### Checking the install
@@ -781,7 +782,8 @@ docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" -e HOME=/tmp \
 check and tedious to re-check by hand, and every defect it missed once
 belongs in it.
 
-Every push runs [the gate](AGENTS.md#the-mechanical-gate). An ordinary
+Changes are pushed in batches, and every push runs
+[the gate](AGENTS.md#the-mechanical-gate). An ordinary
 push runs its lean form, with the target lanes the change reaches. The
 full matrix, which tests every target in separate jobs, runs on the
 nightly schedule, on a full dispatch, on a `Gate: complete` push, at phase

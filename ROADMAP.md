@@ -802,7 +802,7 @@ navigate — without losing factual or normative accuracy.
 
 ### R32.10 — Multi-provider documentation review playbook and first newcomer pass
 
-Status: active
+Status: complete
 Depends on: R25.20
 
 Establish a repeatable multi-provider review and rewrite procedure (extending
@@ -823,6 +823,22 @@ Exit evidence: updated `landin-docs-rewrite` playbook; recorded multi-provider
 review findings; improved newcomer entry points with shorter navigation paths
 and broken-up walls of text; `python3 check.py`, `docs/site/` build and link
 checks clean; cross-provider accuracy review confirming zero lost meaning.
+
+Done: `landin-docs-rewrite` holds the two-provider pass and its rubric
+(path length, walls of text, slop, order, gaps, terms, accuracy), and
+`docs/process.md` names it. The first pass, over `README.md`, the tour's
+opening, `examples.md`, `docs/from-c.md` and the site's front page, ran a
+Gemini newcomer audit and a GPT accuracy audit before and after the
+rewrite: the README's first program and reading list now come before
+the install routes' detail, the six audited destinations are within two
+clicks or scrolls of the README and the front page, and over thirty stale or wrong claims were
+corrected. Of the GPT re-check's sixteen findings of lost or changed
+meaning, fifteen were repaired and one declined with its reason, and its
+last re-read found no lost meaning.
+`check.py` now lets the README group its commands in several tables.
+`roadmap/inputs/docs-pass-2026-12-14.md` records the pass, `SR-3881`
+carries the findings it left open, and `SR-3870`'s activation is
+restated.
 
 ### Repeatable documentation and prose passes
 
