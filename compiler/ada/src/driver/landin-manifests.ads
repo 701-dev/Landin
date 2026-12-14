@@ -73,12 +73,16 @@ package Landin.Manifests is
       Path      : US.Unbounded_String;
       Source    : Landin.Source.Source_Id := Landin.Source.No_Source;
       Name      : US.Unbounded_String;
+      --  Where the `package` line names it.
+      Name_Span : Landin.Source.Span := Landin.Source.Empty_Span;
       Is_Library : Boolean := False;
       Licence   : US.Unbounded_String;
       Programs  : Program_Vectors.Vector;
       --  Each `needs` line's path as written, and the span it is at.
       Needs     : Landin.Platform.Path_List;
       Need_Spans : Span_Vectors.Vector;
+      --  Each `program` line's MODULE word, in the order of Programs.
+      Program_Spans : Span_Vectors.Vector;
       --  `--option=NAME=VALUE`, one for each top-level `option` line.
       Options   : Landin.Platform.Path_List;
       Profiles  : Profile_Vectors.Vector;
@@ -119,6 +123,16 @@ package Landin.Manifests is
       Status    : out Load_Status;
       Problem   : out US.Unbounded_String);
 
+   --  D6370: each program of the root package whose MODULE lies in a
+   --  directory, its own or one between it and the package's, holding a
+   --  `landin.package` of its own, which is another package's: an L0705
+   --  in Found at its program line.  Valid says whether there was none.
+   procedure Check_Programs
+     (Host       : Landin.Platform.Filesystem'Class;
+      Of_Project : Project;
+      Found      : in out Landin.Diagnostics.Diagnostic_List;
+      Valid      : out Boolean);
+
    --  The project's packages as mapped roots, `--root=NAME=DIR`, in the
    --  order of Packages.
    function Roots (Of_Project : Project) return Landin.Platform.Path_List;
@@ -146,6 +160,11 @@ package Landin.Manifests is
      (Of_Project : Project;
       Chosen     : Profile;
       Given      : Landin.Platform.Path_List) return Landin.Platform.Path_List;
+
+   --  D6372: Child joined to Directory with `.` segments left out and
+   --  each `..` taking away the segment before it, as a needs path is
+   --  read.
+   function Joined (Directory, Child : String) return String;
 
    --  Whether Name may name a program's executable: letters, digits, `.`,
    --  `_` and `-`, beginning with a letter or digit, not ending with `.`,

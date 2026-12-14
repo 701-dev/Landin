@@ -1,0 +1,12 @@
+-- The application: a program that needs a library in a sibling directory.
+package  demo/app
+kind     program
+licence  MIT OR Apache-2.0
+program  hello  cmd/hello
+needs    ../util
+option   loud false
+
+profile  big
+   option  loud true
+   build-mode  release
+end big

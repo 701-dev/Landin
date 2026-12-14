@@ -1,0 +1,5 @@
+import demo/deep/inner
+
+public twice: (value: i32) -> (result: i32) =
+    result = value * 2 + inner.seven() - 7
+end twice

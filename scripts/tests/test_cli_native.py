@@ -18,6 +18,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from temporary_git import environment   # noqa: E402
 
 REFINE = os.environ.get('LANDIN_REFINE')
+PROJECT = Path(__file__).resolve().parents[2] / 'compiler/tests/projects/three'
+
+
+def copy_project(root):
+    """The checked-in project, copied, since a build writes into it."""
+    for package in ('app', 'util', 'deep', 'blink'):
+        shutil.copytree(PROJECT / package, Path(root) / package)
 SOURCE = 'public main: () -> (code: i32) = code = 0 end main\n'
 
 
@@ -640,75 +647,10 @@ class NativeCLI(unittest.TestCase):
             self.assertFalse(Path(str(tool) + '.ran').exists(), search)
 
     def write_project(self):
-        """Three packages in sibling directories: an application that needs
-        a library, which needs a third, and a firmware program that needs
-        the library too."""
-        files = {
-            'app/landin.package':
-                '-- The application.\n'
-                'package  demo/app\n'
-                'kind     program\n'
-                'program  hello  cmd/hello\n'
-                'needs    ../util\n'
-                'option   loud false\n'
-                'profile  big\n'
-                '   option  loud true\n'
-                '   build-mode  release\n'
-                'end big\n',
-            'app/cmd/hello/main.ldn':
-                'import demo/app/greet\n'
-                'public main: () -> (code: i32) =\n'
-                '    code = greet.code()\n'
-                'end main\n',
-            'app/greet/greet.ldn':
-                'import demo/util/text\n'
-                'option loud: bool = false\n'
-                'fixed if loud then\n'
-                'public code: () -> (result: i32) =\n'
-                '    result = text.twice(21)\n'
-                'end code\n'
-                'else\n'
-                'public code: () -> (result: i32) =\n'
-                '    result = text.twice(1)\n'
-                'end code\n'
-                'end if\n',
-            'util/landin.package':
-                'package demo/util\r\nkind library\r\nneeds ../deep\r\n',
-            'util/text/text.ldn':
-                'import demo/deep/inner\n'
-                'public twice: (value: i32) -> (result: i32) =\n'
-                '    result = value * 2 + inner.seven() - 7\n'
-                'end twice\n',
-            'util/text/text_test.ldn':
-                'import core/test\n'
-                'test_twice: (inout each: test.case) -> none =\n'
-                '    test.equal_i64(each, i64(twice(4)), 8)\n'
-                'end test_twice\n',
-            'deep/landin.package': 'package demo/deep\nkind library\n',
-            'deep/inner/inner.ldn':
-                'public seven: () -> (result: i32) =\n'
-                '    result = 7\n'
-                'end seven\n',
-            'blink/landin.package':
-                'package demo/blink\n'
-                'kind program\n'
-                'program blink fw\n'
-                'needs ../util\n'
-                'profile firmware\n'
-                '   target cortex-m0\n'
-                '   entry start\n'
-                '   layout ram\n'
-                'end firmware\n',
-            'blink/fw/main.ldn':
-                'import demo/util/text\n'
-                'start: () -> none =\n'
-                '    _ = text.twice(2)\n'
-                'end start\n',
-        }
-        for name, text in files.items():
-            path = self.root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(text.encode())
+        """compiler/tests/projects/three copied here: an application that
+        needs a library, which needs a third, and a firmware program that
+        needs the library too."""
+        copy_project(self.root)
 
     def run_in(self, directory, *args, status=0, env=None):
         result = subprocess.run([self.refine, *args], cwd=self.root / directory,
@@ -756,6 +698,10 @@ class NativeCLI(unittest.TestCase):
         self.assertIn('error[L0704]', refused.stderr)
         self.assertIn('add a needs line for demo/deep to demo/app', refused.stderr)
         (self.root / 'app/greet/extra.ldn').unlink()
+        # -v says what was asked; -vv also traces every tool run.
+        traced = self.run_in('app', 'build', '-vv')
+        self.assertIn('refine build: host=', traced.stderr)
+        self.assertIn('run [', traced.stderr)
         # A manifest out of its form is refused at its word.
         (self.root / 'deep/landin.package').write_text(
             'package demo/deep\nkind library\nneeds ..\\up\n')
@@ -767,6 +713,9 @@ class NativeCLI(unittest.TestCase):
     def test_build_a_firmware_profile(self):
         """D6373: a profile's target and firmware settings build an image."""
         if not (shutil.which('arm-eabi-gcc') or shutil.which('arm-none-eabi-gcc')):
+            # The gate's Cortex-M job requires it: there it is no skip.
+            self.assertFalse(os.environ.get('LANDIN_FIRMWARE_REQUIRED'),
+                             'no Arm embedded GCC on PATH to link cortex-m0')
             self.skipTest('no Arm embedded GCC on PATH to link cortex-m0')
         self.write_project()
         built = self.run_in('blink', 'build', '--profile=firmware')
@@ -986,6 +935,31 @@ class NativeWindowsLink(unittest.TestCase):
     def leftovers(self):
         return sorted(path.name for path in self.root.iterdir()
                       if path.name.startswith('.refine-'))
+
+    def test_build_names_windows_programs_exe(self):
+        """D6373: refine build for a Windows target links each program of
+        the project as NAME.exe under .landin/build/PROFILE, with the
+        project's options and profile; the Windows runtime lane runs it."""
+        copy_project(self.root)
+        environment = {name: value for name, value in os.environ.items()
+                       if name != 'SOURCE_DATE_EPOCH'}
+        for target in self.targets():
+            for profile in ((), ('--profile=big',)):
+                with self.subTest(target=target, profile=profile):
+                    built = subprocess.run(
+                        [self.refine, 'build', '--target=' + target, *profile],
+                        cwd=self.root / 'app', text=True, capture_output=True,
+                        timeout=120, env=environment)
+                    self.assertEqual(built.returncode, 0,
+                                     built.stdout + built.stderr)
+                    name = profile[0].split('=')[1] if profile else 'default'
+                    self.assertEqual(
+                        built.stdout,
+                        'built hello: .landin/build/%s/hello.exe\n' % name)
+                    output = self.root / 'app/.landin/build' / name
+                    self.assertEqual((output / 'hello.exe').read_bytes()[:2],
+                                     b'MZ')
+                    self.assertFalse((output / 'hello').exists())
 
     def test_an_image_without_exe_keeps_its_name(self):
         """D2485: llvm-mingw's driver writes `out.exe` for `-o out`; refine

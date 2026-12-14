@@ -1,0 +1,13 @@
+import demo/util/text
+
+option loud: bool = false
+
+fixed if loud then
+public code: () -> (result: i32) =
+    result = text.twice(21)
+end code
+else
+public code: () -> (result: i32) =
+    result = text.twice(1)
+end code
+end if

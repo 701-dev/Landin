@@ -1,0 +1,5 @@
+import demo/util/text
+
+start: () -> none =
+    _ = text.twice(2)
+end start

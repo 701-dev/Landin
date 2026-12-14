@@ -1434,11 +1434,42 @@ package body Landin.Commands is
                   Asked.Consumed_Response_Identities,
                   Profile => US.To_String (Asked.Profile));
             when C.Build =>
-               Result := Building.Execute
-                 (Asked.Operands, Forwarded, US.To_String (Asked.Profile),
-                  Host, Tools, Meter, Built_For, Asked.Policy,
-                  Asked.Consumed_Response_Files,
-                  Asked.Consumed_Response_Identities);
+               --  As compile's: -vv traces every tool run, and -v says
+               --  what was asked and adds each compilation's trace.
+               if Asked.Verbosity >= 2 then
+                  declare
+                     Wrapped : Tracing.Runner
+                       (Tools'Access, Transcript'Access);
+                  begin
+                     Result := Building.Execute
+                       (Asked.Operands, Forwarded,
+                        US.To_String (Asked.Profile), Host, Wrapped, Meter,
+                        Built_For, Asked.Policy,
+                        Asked.Consumed_Response_Files,
+                        Asked.Consumed_Response_Identities);
+                  end;
+               else
+                  Result := Building.Execute
+                    (Asked.Operands, Forwarded, US.To_String (Asked.Profile),
+                     Host, Tools, Meter, Built_For, Asked.Policy,
+                     Asked.Consumed_Response_Files,
+                     Asked.Consumed_Response_Identities);
+               end if;
+               if Asked.Verbosity > 0 then
+                  US.Append (Transcript, "refine build: host=" & Built_For
+                    & "; project="
+                    & (if Asked.Operands.Is_Empty then "."
+                       else Asked.Operands.First_Element)
+                    & "; profile="
+                    & (if US.Length (Asked.Profile) = 0 then "default"
+                       else US.To_String (Asked.Profile))
+                    & LF);
+                  for Text of Asked.Forwarded loop
+                     US.Append (Transcript, "  " & J.Quoted (Text) & LF);
+                  end loop;
+               end if;
+               Normalize_Transcript;
+               Result.Trace := Transcript & Result.Trace;
             when C.Help => null;
          end case;
       end if;

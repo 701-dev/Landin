@@ -2543,7 +2543,11 @@ package body Landin.Diagnostics.Explanations is
                & "re refused, each named with the package that needs it. C"
                & "orrect the path, give the directory its `landin.package`"
                & ", or make every package need the same directory. A packa"
-               & "ge never needs itself.",
+               & "ge never needs itself. It is also reported at a package'"
+               & "s name when the walk that finds its modules meets its bo"
+               & "unds, 32 directories deep or 10,000 directories: a build"
+               & " reads no part of a package it cannot read whole, so mov"
+               & "e what lies beyond into a package of its own.",
             when Catalogue.Phantom_Import =>
                "A module imported a module of another package that its o"
                & "wn package does not need (D6371). Under `refine build` a"
@@ -2564,7 +2568,10 @@ package body Landin.Diagnostics.Explanations is
                & ", so its modules are not reached by the outer package's "
                & "name. Add a `needs` line for that directory to the manif"
                & "est of the package that imports it, and import its modul"
-               & "es by the package name its manifest gives.");
+               & "es by the package name its manifest gives. A `program` l"
+               & "ine whose module lies in such a directory is refused the"
+               & " same way, at its line: build that program from its own "
+               & "package's directory.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is

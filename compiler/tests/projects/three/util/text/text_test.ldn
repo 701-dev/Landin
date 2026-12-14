@@ -1,0 +1,5 @@
+import core/test
+
+test_twice: (inout each: test.case) -> none =
+    test.equal_i64(each, i64(twice(4)), 8)
+end test_twice

@@ -6,7 +6,11 @@ Windows. It selects every runtime fixture whose `targets:` names its
 at the four ordinary profiles, the two specialization profiles where the
 fixture asks for them, and at the baseline and `x86-64-v3`, or `armv8-a`
 and `armv8.1-a`, where its `levels:` names the higher level, and holds each
-program's exit status, output and trap line to its fixture.
+program's exit status, output and trap line to its fixture. The complete
+lane, or its first shard, also builds `compiler/tests/projects/three` with
+`refine build --target=TARGET`, once by default and once at its `big`
+profile, and holds `hello.exe` to the statuses 2 and 42 (D6373); a lane
+filtered by `--case` or using Microsoft's link builds fixtures alone.
 
 The gate splits the lane in two jobs. `windows-emit` runs on Ubuntu with the
 checked release compiler and `--prepare-only`, linking with Clang 19, LLD

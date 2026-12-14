@@ -3513,7 +3513,10 @@ line, which is what a source imports. A program holds one package of each
 name [1470], so two directories that both say `package owner/name` are
 refused, each named with the package that needs it. Correct the path, give
 the directory its `landin.package`, or make every package need the same
-directory. A package never needs itself.
+directory. A package never needs itself. It is also reported at a package's name when
+the walk that finds its modules meets its bounds, 32 directories deep or
+10,000 directories: a build reads no part of a package it cannot read
+whole, so move what lies beyond into a package of its own.
 
 ### L0704
 
@@ -3533,4 +3536,6 @@ An import reached, under a package's directory, a directory that holds a
 named by its own `package` line, and never a module of the package around it,
 so its modules are not reached by the outer package's name. Add a `needs` line
 for that directory to the manifest of the package that imports it, and import
-its modules by the package name its manifest gives.
+its modules by the package name its manifest gives. A `program` line whose
+module lies in such a directory is refused the same way, at its line:
+build that program from its own package's directory.

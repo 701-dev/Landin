@@ -162,8 +162,9 @@ end firmware
 | `profile NAME` ... `end NAME` | settings `refine build --profile=NAME` takes: `target`, `level`, `option NAME VALUE`, `layout` (`boot` or `ram`), `entry`, `build-mode`, `debug` and `runner` |
 
 A file is at most 64 KiB, a line 1,024 bytes, a word 255 and a statement
-16 words; outside comments it is ASCII. A line out of the form is refused
-with L0702 at its word.
+16 words; outside comments it is ASCII. A `needs` path names no hidden
+directory, one beginning with `.`. A line out of the form is refused with
+L0702 at its word.
 
 The project is the package of the directory named, or of the working
 directory, and every package its `needs` lines reach, each read once
@@ -177,8 +178,11 @@ one around it.
 `refine build` writes each program to `.landin/build/PROFILE/NAME` under
 the package's directory, PROFILE `default` when none is named, and prints
 `built NAME: PATH`; a library's modules are checked and printed as
-`checked MODULE` (D6373). Options come from the package, then the
-profile, then the command line, each replacing the one before. A
+`checked MODULE` (D6373); a program whose compilation failed is not
+printed. No program replaces a manifest or a source of the project.
+Options come from the package, then the profile, then the command line,
+each replacing the one before; a repeatable option such as `-L` is passed
+on as often as it is given. A
 `--root` on the command line is searched before the project's roots, so a
 local checkout stands in for the package a manifest needs. In a project's
 directory `refine test` with no operand tests every module of the package

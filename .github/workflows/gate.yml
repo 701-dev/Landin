@@ -1355,6 +1355,17 @@ jobs:
             --refine "$PWD/compiler/ada/build/linux-amd64/release/bin/refine" \
             --mode=both --records=report --output "$RUNNER_TEMP/board-images"
 
+      #  D6373: a project's firmware profile built by refine build, with
+      #  the Arm GCC this job has, which compiler-checks does not.
+      - name: refine build builds a project's firmware profile
+        if: matrix.part == 'programs'
+        run: >-
+          PATH="$RUNNER_TEMP/cortex-m/gcc-arm-eabi/bin:$PATH"
+          LANDIN_FIRMWARE_REQUIRED=1
+          LANDIN_REFINE="$PWD/compiler/ada/build/linux-amd64/release/bin/refine"
+          python3 -m unittest -v
+          scripts.tests.test_cli_native.NativeCLI.test_build_a_firmware_profile
+
       - name: Keep offline board build evidence
         if: always() && matrix.part == 'programs'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

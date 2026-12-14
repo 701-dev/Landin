@@ -3595,6 +3595,7 @@ package body Landin.Tests.Commands_Suite is
       Head : constant String :=
         "package demo/bad" & LF & "kind program" & LF
         & "program bad ." & LF;
+      Bounded_Options : US.Unbounded_String;
 
       --  Text as bad/landin.package is refused, the report holding Says.
       procedure Refused (Text : String; Says : String;
@@ -3774,11 +3775,36 @@ package body Landin.Tests.Commands_Suite is
                   "a landin.package holds at most 128 options");
       end;
 
+      --  A profile's other settings do not count against its options,
+      --  before them or after.
+      declare
+         Options : US.Unbounded_String;
+      begin
+         for Index in 1 .. 128 loop
+            US.Append (Options, "option o"
+              & Ada.Strings.Fixed.Trim (Index'Image, Ada.Strings.Left)
+              & " 1" & LF);
+         end loop;
+         Refused (Head & "profile p" & LF & "target linux-x86-64" & LF
+                  & US.To_String (Options) & "option o129 1" & LF
+                  & "end p" & LF,
+                  "a landin.package holds at most 128 options");
+         Bounded_Options := Options;
+      end;
+
       --  A position is the line's and the word's.
       Refused (Head & LF & "   option size x" & LF,
                "--> bad/landin.package:5:16");
 
       --  What the form admits.
+      Taken (Head & "profile p" & LF & "target linux-x86-64" & LF
+             & "build-mode release" & LF & US.To_String (Bounded_Options)
+             & "end p" & LF,
+             "128 options after other settings are taken");
+      Taken (Head & "profile p" & LF & US.To_String (Bounded_Options)
+             & "target linux-x86-64" & LF & "build-mode release" & LF
+             & "end p" & LF,
+             "128 options before other settings are taken");
       Taken (Head & "-- a comment" & LF & ASCII.HT & "licence  MIT OR"
              & " Apache-2.0  -- trailing" & LF,
              "comments, tabs and a licence are taken");
@@ -4225,6 +4251,271 @@ package body Landin.Tests.Commands_Suite is
       end;
    end Test_Reads_A_Project;
 
+   --  What a review of refine build found, each pinned: a build never replaces
+   --  a file the project reads, a program starts in its own package, a
+   --  walk that meets its bounds refuses, only a program that was built is
+   --  said to be, -v and -vv trace, repeatable options repeat, and a
+   --  profile's settings do not count against its options.
+   procedure Build_Regressions (Item : in out Landin.Testing.Context);
+   procedure Build_Regressions (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+
+      function Build (Arguments : Landin.Platform.Path_List)
+        return Landin.Driver.Outcome;
+      function Build (Arguments : Landin.Platform.Path_List)
+        return Landin.Driver.Outcome is
+      begin
+         return Landin.Commands.Execute
+           (Arguments, Host, Tools, Meter, Built_For => Linux_Host);
+      end Build;
+   begin
+      Tools.Set_Result (0, "");
+      Host.Add_Directory ("top");
+      Host.Add_File ("top/main.ldn", Source);
+
+      --  Only a program that was built is said to be.
+      Host.Add_File
+        ("top/landin.package",
+         "package demo/top" & LF & "kind program" & LF
+         & "program x nowhere" & LF & "program ok ." & LF
+         & "program y absent" & LF);
+      Result := Build (["build", "--link=libc", "top"]);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then US.To_String (Result.Output)
+             = "built ok: top/.landin/build/default/ok" & LF,
+         "a program that failed is not said to be built: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  -v names the request; -vv traces each tool run as compile's do.
+      Host.Add_File
+        ("top/landin.package",
+         "package demo/top" & LF & "kind program" & LF
+         & "program ok ." & LF);
+      Result := Build (["build", "--link=libc", "-vv", "top"]);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then Contains (US.To_String (Result.Trace),
+                              "refine build: host=")
+           and then Contains (US.To_String (Result.Trace), "run ["),
+         "-vv traces the build and each tool it runs: "
+         & US.To_String (Result.Trace));
+      Result := Build (["build", "--link=libc", "-v", "top"]);
+      Landin.Testing.Check
+        (Item, Contains (US.To_String (Result.Trace),
+                         "refine build: host=")
+           and then not Contains (US.To_String (Result.Trace), "run ["),
+         "-v says what was asked: " & US.To_String (Result.Trace));
+
+      --  A repeatable option reaches the compiler each time it is given,
+      --  so a library directory that is not there is refused as compile
+      --  refuses it.
+      declare
+         Compiled : constant Landin.Driver.Outcome := Build
+           (["compile", "--link=libc", "-L", "missing", "-L", ".",
+             "top/main.ldn", "-o", "top/out"]);
+      begin
+         Result := Build
+           (["build", "--link=libc", "-L", "missing", "-L", ".", "top"]);
+         Landin.Testing.Check
+           (Item, Compiled.Status /= 0
+              and then Result.Status = Compiled.Status,
+            "build passes each -L on, as compile takes them: "
+            & US.To_String (Compiled.Report) & " / "
+            & US.To_String (Result.Report));
+      end;
+
+      --  D6370: a program's entry in a nested package is refused.
+      Host.Add_Directory ("top/child");
+      Host.Add_File ("top/child/main.ldn", Source);
+      Host.Add_File ("top/child/landin.package",
+                     "package demo/child" & LF & "kind library" & LF);
+      Host.Add_File
+        ("top/landin.package",
+         "package demo/top" & LF & "kind program" & LF
+         & "program x child" & LF);
+      Result := Build (["build", "--link=libc", "top"]);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "error[" & "L0705" & "]: program x starts in"
+                              & " child, which is in top/child, a package"
+                              & " of its own")
+           and then Contains (US.To_String (Result.Report),
+                              "--> top/landin.package:3:11")
+           and then US.Length (Result.Output) = 0,
+         "a program in a nested package is L0705 at its line: "
+         & US.To_String (Result.Report));
+
+      --  D6373: no program replaces a file the project reads, here a
+      --  needed package's manifest reached through a link into the
+      --  build's own directory.
+      Host.Add_Directory ("top/.landin");
+      Host.Add_Directory ("top/.landin/build");
+      Host.Add_Directory ("top/.landin/build/default");
+      Host.Add_File ("top/.landin/build/default/landin.package",
+                     "package demo/dep" & LF & "kind library" & LF);
+      Host.Add_Symbolic_Link ("dep", "top/.landin/build/default");
+      Host.Add_File
+        ("top/landin.package",
+         "package demo/top" & LF & "kind program" & LF
+         & "program landin.package ." & LF & "needs ../dep" & LF);
+      Result := Build (["build", "--link=libc", "top"]);
+      declare
+         Kept : US.Unbounded_String;
+         Read : Landin.Platform.Read_Status;
+      begin
+         Host.Read_File ("top/.landin/build/default/landin.package", Kept,
+                         Read);
+         Landin.Testing.Check
+           (Item, Result.Status /= 0
+              and then US.To_String (Kept)
+                = "package demo/dep" & LF & "kind library" & LF
+              and then US.Length (Result.Output) = 0,
+            "a needed manifest is never replaced by a program: "
+            & US.To_String (Result.Report));
+      end;
+      --  And a needs path into a hidden directory, `.landin` among them,
+      --  is no package's.
+      Host.Add_File
+        ("top/landin.package",
+         "package demo/top" & LF & "kind program" & LF
+         & "program ok ." & LF & "needs ./.landin/build/default" & LF);
+      Result := Build (["build", "--link=libc", "top"]);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (US.To_String (Result.Report),
+                              "a needs path names no hidden directory, as"
+                              & " .landin is"),
+         "a needs path into .landin is refused: "
+         & US.To_String (Result.Report));
+
+      --  A library's walk that meets its bounds refuses rather than
+      --  check a part of the package.
+      declare
+         Deep : US.Unbounded_String := US.To_Unbounded_String ("lib");
+      begin
+         Host.Add_Directory ("lib");
+         Host.Add_File ("lib/landin.package",
+                        "package demo/lib" & LF & "kind library" & LF);
+         Host.Add_File ("lib/lib.ldn", Source);
+         for Level in 1 .. 33 loop
+            US.Append (Deep, "/d");
+            Host.Add_Directory (US.To_String (Deep));
+         end loop;
+         Host.Add_File (US.To_String (Deep) & "/d.ldn", "broken (");
+         Result := Build (["build", "--link=libc", "lib"]);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (US.To_String (Result.Report),
+                                 "error[L0703]: the package in lib has a"
+                                 & " module directory more than 32 levels"
+                                 & " deep")
+              and then US.Length (Result.Output) = 0,
+            "a module deeper than the walk's bound is refused: "
+            & US.To_String (Result.Report));
+      end;
+   end Build_Regressions;
+
+   --  D6374: a test of a package's module is held to its needs however
+   --  the module is spelt, and a module of the project is its own even
+   --  when its path is a library's.
+   procedure Test_Regressions (Item : in out Landin.Testing.Context);
+   procedure Test_Regressions (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+      Far_Test : constant String :=
+        "import core/test" & LF & "import demo/far/away" & LF
+        & "test_far: (inout each: test.case) -> none =" & LF
+        & "    _ = away.one()" & LF
+        & "    test.returned(each)" & LF
+        & "end test_far" & LF;
+      Shapes : constant String :=
+        "area: () -> (result: u32) =" & LF
+        & "    result = 2" & LF & "end area" & LF;
+   begin
+      Add_Test_Library (Host);
+      Host.Add_Directory (".");
+      Host.Add_File
+        ("landin.package",
+         "package demo/lib" & LF & "kind library" & LF & "needs ./dep"
+         & LF);
+      Host.Add_Directory ("dep");
+      Host.Add_File ("dep/landin.package",
+                     "package demo/dep" & LF & "kind library" & LF
+                     & "needs ../far" & LF);
+      Host.Add_Directory ("far");
+      Host.Add_Directory ("far/away");
+      Host.Add_File ("far/landin.package",
+                     "package demo/far" & LF & "kind library" & LF);
+      Host.Add_File ("far/away/away.ldn",
+                     "public one: () -> (result: u32) =" & LF
+                     & "    result = 1" & LF & "end one" & LF);
+      Host.Add_Directory ("lib");
+      Host.Add_Directory ("lib/shapes");
+      Host.Add_File ("lib/shapes/shapes.ldn", Shapes);
+      Host.Add_File ("lib/shapes/far_test.ldn", Far_Test);
+      --  The same module at its absolute path, which names the working
+      --  directory the host says "." is.
+      Host.Add_Directory ("/virtual/compile");
+      Host.Add_Alias ("/virtual/compile", ".");
+      Host.Add_Directory ("/virtual/compile/lib");
+      Host.Add_Directory ("/virtual/compile/lib/shapes");
+      Host.Add_File ("/virtual/compile/lib/shapes/shapes.ldn", Shapes);
+      Host.Add_File ("/virtual/compile/lib/shapes/far_test.ldn", Far_Test);
+      for Operand of Landin.Platform.Path_List'
+        ["lib/shapes", "lib/../lib/shapes", "/virtual/compile/lib/shapes"]
+      loop
+         Result := Landin.Commands.Execute
+           (["test", "--link=libc", Operand], Host, Tools, Meter,
+            Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (US.To_String (Result.Report),
+                                 "error[L0704]: `demo/far/away` is a module"
+                                 & " of the package demo/far, which"
+                                 & " demo/lib does not need"),
+            "test " & Operand & " is held to demo/lib's needs: "
+            & US.To_String (Result.Report));
+      end loop;
+
+      --  A module of the project at core/test is the project's, not the
+      --  library's core/test.
+      Host.Add_File
+        ("lib/shapes/far_test.ldn",
+         "import core/test" & LF
+         & "test_area: (inout each: test.case) -> none =" & LF
+         & "    _ = area()" & LF
+         & "    test.returned(each)" & LF
+         & "end test_area" & LF);
+      Host.Add_Directory ("core");
+      Host.Add_Directory ("core/test");
+      Host.Add_File ("core/test/mine.ldn", Shapes);
+      Host.Add_File
+        ("core/test/mine_test.ldn",
+         "import core/test" & LF
+         & "test_mine: (inout each: test.case) -> none =" & LF
+         & "    _ = area()" & LF
+         & "    test.returned(each)" & LF
+         & "end test_mine" & LF);
+      Result := Landin.Commands.Execute
+        (["test", "--list"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then US.To_String (Result.Output)
+             = "demo/lib/core/test: test_mine" & LF
+               & "demo/lib/lib/shapes: test_area" & LF,
+         "a discovered core/test is the project's module: "
+         & US.To_String (Result.Output) & US.To_String (Result.Report));
+   end Test_Regressions;
+
    procedure Register (Into : in out Landin.Testing.Registry) is
    begin
       Landin.Testing.Register
@@ -4285,6 +4576,10 @@ package body Landin.Tests.Commands_Suite is
       Landin.Testing.Register
         (Into, "commands", "test reads a project",
          Test_Reads_A_Project'Access);
+      Landin.Testing.Register
+        (Into, "commands", "build regressions", Build_Regressions'Access);
+      Landin.Testing.Register
+        (Into, "commands", "test regressions", Test_Regressions'Access);
       Landin.Testing.Register
         (Into, "commands", "run reports a signal",
          Run_Reports_A_Signal'Access);

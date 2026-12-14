@@ -88,6 +88,14 @@ package body Landin.Manifests is
          if Position > Path'Last or else Path (Position) = '/' then
             if Position = Segment_First then
                return "a needs path has no empty segment, // or a final /";
+            elsif Path (Segment_First) = '.'
+              and then Path (Segment_First .. Position - 1) not in "." | ".."
+            then
+               --  `.landin`, where builds are written, and the like.
+               return "a needs path names no hidden directory, as "
+                 & Path (Segment_First .. Position - 1) & " is: one whose"
+                 & " name begins with . holds a tool's files, a build's"
+                 & " among them, and no package";
             end if;
             Segment_First := Position + 1;
          elsif Path (Position) not in
@@ -230,6 +238,9 @@ package body Landin.Manifests is
       --  there already.
       procedure Take_Option (Into : in out Landin.Platform.Path_List);
       procedure Take_Option (Into : in out Landin.Platform.Path_List) is
+         --  A profile's other settings are no options, so they do not
+         --  count against the bound, wherever they stand.
+         Counted : Natural := 0;
       begin
          if not Arity (3, "a name and a value: option NAME VALUE") then
             return;
@@ -246,9 +257,11 @@ package body Landin.Manifests is
             if Starts_With (Earlier, "--option=" & Spelled (2) & "=") then
                Refuse (2, "option " & Spelled (2) & " is given twice");
                return;
+            elsif Starts_With (Earlier, "--option=") then
+               Counted := Counted + 1;
             end if;
          end loop;
-         if Natural (Into.Length) >= Most_Options then
+         if Counted >= Most_Options then
             Refuse (1, "a landin.package holds at most"
               & Natural'Image (Most_Options)
               & " options");
@@ -387,6 +400,9 @@ package body Landin.Manifests is
                         (Spelled (2)));
                else
                   Result.Name := US.To_Unbounded_String (Spelled (2));
+                  Result.Name_Span :=
+                    (First => Offset (Words (2).First),
+                     Last => Offset (Words (2).Last + 1));
                end if;
             end if;
             Seen_Package := True;
@@ -449,6 +465,9 @@ package body Landin.Manifests is
                   Result.Programs.Append
                     (Program'(Name => US.To_Unbounded_String (Spelled (2)),
                       Module => US.To_Unbounded_String (Spelled (3))));
+                  Result.Program_Spans.Append
+                    (Landin.Source.Span'(First => Offset (Words (3).First),
+                      Last => Offset (Words (3).Last + 1)));
                end if;
             end if;
          elsif Keyword = "needs" then
@@ -658,7 +677,6 @@ package body Landin.Manifests is
    --  `..` taking away the segment before it, as Windows and Go's
    --  filepath.Clean read a path: needs ../b from app is b, on every
    --  host, whatever links app's parent holds (D6372).
-   function Joined (Directory, Child : String) return String;
    function Joined (Directory, Child : String) return String is
       Whole : constant String :=
         (if Directory = "." then Child
@@ -897,6 +915,74 @@ package body Landin.Manifests is
       end loop;
    end Load;
 
+   procedure Check_Programs
+     (Host       : Landin.Platform.Filesystem'Class;
+      Of_Project : Project;
+      Found      : in out Landin.Diagnostics.Diagnostic_List;
+      Valid      : out Boolean)
+   is
+   begin
+      Valid := True;
+      if Of_Project.Packages.Is_Empty then
+         return;
+      end if;
+      declare
+         Root : constant Manifest := Of_Project.Packages.First_Element;
+         Base : constant String := US.To_String (Root.Directory);
+      begin
+         for Index in 1 .. Natural (Root.Programs.Length) loop
+            declare
+               Module : constant String :=
+                 US.To_String (Root.Programs (Index).Module);
+            begin
+               --  Each directory from the package's down to the module's.
+               for Position in Module'First .. Module'Last + 1 loop
+                  if Module /= "." and then
+                    (Position > Module'Last or else Module (Position) = '/')
+                  then
+                     declare
+                        Below : constant String :=
+                          Module (Module'First .. Position - 1);
+                        Holder : constant String := Joined (Base, Below);
+                     begin
+                        if Host.Exists
+                          (Joined (Holder, Landin.Paths.Manifest_Name))
+                        then
+                           declare
+                              Made : Landin.Diagnostics.Diagnostic :=
+                                Landin.Diagnostics.Make
+                                  (Code    => DC.Code
+                                     (DC.Nested_Package_Import),
+                                   Level   => Landin.Diagnostics.Error,
+                                   Source  => Root.Source,
+                                   Where   => Root.Program_Spans (Index),
+                                   Message => "program "
+                                     & US.To_String
+                                         (Root.Programs (Index).Name)
+                                     & " starts in " & Module & ", which"
+                                     & " is in " & Holder & ", a package"
+                                     & " of its own: " & Holder
+                                     & " holds a landin.package");
+                           begin
+                              Landin.Diagnostics.Add_Note
+                                (Made, "D6370: a directory that holds a"
+                                 & " landin.package is another package,"
+                                 & " never a module of the one around it;"
+                                 & " build that package from its own"
+                                 & " directory");
+                              Landin.Diagnostics.Append (Found, Made);
+                              Valid := False;
+                           end;
+                           exit;
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end;
+         end loop;
+      end;
+   end Check_Programs;
+
    function Roots (Of_Project : Project) return Landin.Platform.Path_List is
       Result : Landin.Platform.Path_List;
    begin
@@ -1011,13 +1097,36 @@ package body Landin.Manifests is
       for Text of Chosen.Settings loop
          Put (Text);
       end loop;
-      --  The command line's roots are the caller's: they come before the
-      --  project's, and more than one may be given.
-      for Text of Given loop
-         if not Starts_With (Text, "--root=") then
-            Put (Text);
-         end if;
-      end loop;
+      --  The command line's options are passed on as written, each one
+      --  replacing the setting of its option the manifests gave; one
+      --  given twice, or a repeatable one, `-L` and `--warn` among them,
+      --  reaches the compiler as often as it was given.  The command
+      --  line's roots are the caller's: they come before the project's.
+      declare
+         From_Manifests : constant Natural := Natural (Result.Length);
+         Replaced : array (1 .. From_Manifests) of Boolean :=
+           [others => False];
+         Taken : Boolean;
+      begin
+         for Text of Given loop
+            if not Starts_With (Text, "--root=") then
+               Taken := False;
+               for Index in 1 .. From_Manifests loop
+                  if not Replaced (Index)
+                    and then Option_Key (Result (Index)) = Option_Key (Text)
+                  then
+                     Result.Replace_Element (Index, Text);
+                     Replaced (Index) := True;
+                     Taken := True;
+                     exit;
+                  end if;
+               end loop;
+               if not Taken then
+                  Result.Append (Text);
+               end if;
+            end if;
+         end loop;
+      end;
       return Result;
    end Options;
 

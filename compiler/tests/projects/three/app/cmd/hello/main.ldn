@@ -1,0 +1,5 @@
+import demo/app/greet
+
+public main: () -> (code: i32) =
+    code = greet.code()
+end main

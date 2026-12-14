@@ -532,11 +532,21 @@ package < profile < command line (D6373, superseding D1603); `refine test`
 in a project's directory reads it (D6374). The commands suite pins the
 form, refusals, mapped roots and phantom imports on every host; the native
 CLI cases build a three-package project with options, a profile and a
-Cortex-M0 firmware profile. Windows x86-64 programs built on Linux return
-their option-chosen statuses on a Windows 11 VM, and `refine test` passes
-and fails there through a profile's runner. Native Darwin arm64 passes the
-commands and driver suites and the project's CLI case. `SR-3902` restated;
-new rows `SR-3914`-`SR-3918`.
+Cortex-M0 firmware profile. After the cross-provider review, a build never
+writes over a package's own sources or manifest, a needs path names no
+hidden directory, a program line inside a nested package is L0705, a walk
+past its bounds is L0703 rather than a silent partial read, only a program
+that compiled prints `built`, `-v` and `-vv` trace the build, repeatable
+options such as `-L` reach the compiler each time, and the option bound
+counts options alone; test operands resolve by identity and lexically, so
+an absolute or `..` operand meets L0704 too ("build regressions", "test
+regressions"). The fixture `compiler/tests/projects/three` runs in the
+Windows runtime lane (statuses 2 and 42, passed on a Windows 11 VM), in
+NativeWindowsLink and in the Cortex-M job, which now requires an Arm GCC
+for the firmware profile; `refine test` passed and failed on that VM
+through a profile's runner. Native Darwin arm64 passed the commands and
+driver suites and the project's CLI case before the review fixes.
+`SR-3902` restated; new rows `SR-3914`-`SR-3918`.
 
 ### R26.30 — Package fetching, locking, and vendoring (`refine fetch`)
 

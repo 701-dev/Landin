@@ -152,7 +152,18 @@ package body Landin.Commands.Testing is
       Host    : Landin.Platform.Filesystem'Class) return Module_Under_Test
    is
       Result : Module_Under_Test;
-      Named : constant String := Trimmed (Operand);
+      --  A relative operand read as a needs path is (D6372): `lib/../lib`
+      --  is `lib`, on every host.
+      Named : constant String :=
+        (if Trimmed (Operand)'Length > 0
+           and then Trimmed (Operand) (Trimmed (Operand)'First) = '/'
+         then Trimmed (Operand)
+         else Landin.Manifests.Joined (".", Trimmed (Operand)));
+      --  Written from `.`, `./core/test`, the operand is a directory here
+      --  and never the library's module of that path (D6374).
+      Local : constant Boolean :=
+        Operand'Length > 2
+        and then Operand (Operand'First .. Operand'First + 1) = "./";
       --  A source names its module's directory.
       Directory : constant String :=
         (if Landin.Paths.Is_Source_Name (Named)
@@ -162,7 +173,7 @@ package body Landin.Commands.Testing is
       --  A library module by its import path: the library's namespaces
       --  come from the library alone [1480], so `core/vec` is the
       --  library's whatever this directory holds.
-      if Landin.Library.Is_Library_Import (Directory)
+      if not Local and then Landin.Library.Is_Library_Import (Directory)
         and then Is_Import_Path (Directory)
       then
          if Library = "" then
@@ -269,6 +280,57 @@ package body Landin.Commands.Testing is
             end if;
          end;
       end loop;
+      --  D6374: a directory of a package however it is spelt, an
+      --  absolute path or one through `..`, is that package's: the
+      --  directory and each above it, read as a needs path is, are
+      --  compared with each mapped root's by the host's identity, so a
+      --  test of it is held to the package's needs.
+      declare
+         Whole : constant String :=
+           Landin.Manifests.Joined
+             ((if Directory'Length > 0 and then Directory (Directory'First)
+                    = '/'
+               then "/" else "."),
+              Directory);
+      begin
+         for Root of Roots loop
+            declare
+               Name : constant String :=
+                 Landin.Package_Names.Root_Package (Root);
+               Base : constant String :=
+                 Trimmed (Landin.Package_Names.Root_Directory (Root));
+               Candidate : US.Unbounded_String :=
+                 US.To_Unbounded_String (Whole);
+               Below : US.Unbounded_String;
+            begin
+               for Step in 1 .. 64 loop
+                  exit when Name = "" or else Base = "";
+                  if Host.Is_Directory (US.To_String (Candidate))
+                    and then Host.Same_File (US.To_String (Candidate), Base)
+                  then
+                     if US.Length (Below) = 0
+                       or else Is_Import_Path (US.To_String (Below))
+                     then
+                        Result.Directory := US.To_Unbounded_String
+                          (Whole);
+                        Result.Logical := US.To_Unbounded_String
+                          (Name & (if US.Length (Below) = 0 then ""
+                                   else "/" & US.To_String (Below)));
+                        return Result;
+                     end if;
+                     exit;
+                  end if;
+                  exit when US.To_String (Candidate) in "/" | ".";
+                  Below := US.To_Unbounded_String
+                    (Last_Name (US.To_String (Candidate))
+                     & (if US.Length (Below) = 0 then ""
+                        else "/" & US.To_String (Below)));
+                  Candidate := US.To_Unbounded_String
+                    (Parent_Of (US.To_String (Candidate)));
+               end loop;
+            end;
+         end loop;
+      end;
       --  Otherwise its directory's parent is the root, and its own name
       --  its path.  `.` and `..` have no name of their own, so they are
       --  named from the working directory.
@@ -1565,7 +1627,30 @@ package body Landin.Commands.Testing is
          --  The entry is the run's own, which belongs to no package.
          Rules.Entry_Package := US.Null_Unbounded_String;
          if Modules.Is_Empty then
-            Landin.Commands.Building.Find_Modules (Host, ".", True, Modules);
+            declare
+               Found_Modules : Landin.Platform.Path_List;
+               Complete : Boolean;
+               Why : US.Unbounded_String;
+            begin
+               Landin.Commands.Building.Find_Modules
+                 (Host, ".", True, Found_Modules, Complete, Why);
+               if not Complete then
+                  Found.Append
+                    (Landin.Diagnostics.Make
+                       (Code => DC.Code (DC.Package_Unresolved),
+                        Level => Landin.Diagnostics.Error,
+                        Source => Project.Packages.First_Element.Source,
+                        Where => Project.Packages.First_Element.Name_Span,
+                        Message => US.To_String (Why)));
+                  return Refused (Landin.Driver.Status_Reported);
+               end if;
+               --  Each by its directory, `./core/test` and not the
+               --  library's `core/test` (D6374).
+               for Module of Found_Modules loop
+                  Modules.Append
+                    (if Module = "." then "." else "./" & Module);
+               end loop;
+            end;
             if Modules.Is_Empty then
                Refuse ("test needs a module to test, and no directory of "
                  & US.To_String (Project.Packages.First_Element.Name)

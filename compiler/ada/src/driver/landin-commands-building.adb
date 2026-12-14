@@ -1,5 +1,4 @@
 with Ada.Strings.Fixed;
-with Ada.Strings.Unbounded;
 
 with Landin.Commands.Catalogue;
 with Landin.Diagnostics;
@@ -52,9 +51,24 @@ package body Landin.Commands.Building is
      (Host      : Landin.Platform.Filesystem'Class;
       Directory : String;
       Tests     : Boolean;
-      Modules   : out Landin.Platform.Path_List)
+      Modules   : out Landin.Platform.Path_List;
+      Complete  : out Boolean;
+      Problem   : out US.Unbounded_String)
    is
       Visited : Natural := 0;
+
+      procedure Stop (Why : String);
+      procedure Stop (Why : String) is
+      begin
+         if Complete then
+            Complete := False;
+            Problem := US.To_Unbounded_String
+              ("the package in " & Directory & " " & Why & ", and a build"
+               & " reads no part of a package it cannot read whole; move"
+               & " what lies beyond into a package of its own, which"
+               & " this one needs");
+         end if;
+      end Stop;
 
       procedure Visit (Below : String; Depth : Natural);
       procedure Visit (Below : String; Depth : Natural) is
@@ -63,8 +77,13 @@ package body Landin.Commands.Building is
          Status : Landin.Platform.List_Status;
          Holds : Boolean := False;
       begin
+         if not Complete then
+            return;
+         end if;
          Visited := Visited + 1;
          if Visited > Most_Directories then
+            Stop ("holds more than" & Most_Directories'Image
+                  & " directories");
             return;
          end if;
          Host.List_Directory (Path, Entries, Status);
@@ -87,14 +106,17 @@ package body Landin.Commands.Building is
          if Holds then
             Modules.Append (Below);
          end if;
-         if Depth >= Most_Depth then
-            return;
-         end if;
          for Name of Entries loop
             if Landin.Package_Names.Is_Import_Path (Name)
               and then Ada.Strings.Fixed.Index (Name, "/") = 0
               and then Host.Is_Directory (Under (Path, Name))
             then
+               if Depth >= Most_Depth then
+                  Stop ("has a module directory more than"
+                        & Most_Depth'Image & " levels deep, "
+                        & Under (Path, Name));
+                  return;
+               end if;
                Visit ((if Below = "." then Name
                        else Below & "/" & Name), Depth + 1);
             end if;
@@ -102,8 +124,48 @@ package body Landin.Commands.Building is
       end Visit;
    begin
       Modules := Landin.Platform.No_Arguments;
+      Complete := True;
+      Problem := US.Null_Unbounded_String;
       Visit (".", 0);
    end Find_Modules;
+
+   procedure Package_Inputs
+     (Host      : Landin.Platform.Filesystem'Class;
+      Directory : String;
+      Inputs    : in out Landin.Platform.Path_List;
+      Complete  : out Boolean;
+      Problem   : out US.Unbounded_String)
+   is
+      Modules : Landin.Platform.Path_List;
+      Tested : Landin.Platform.Path_List;
+      Entries : Landin.Platform.Path_List;
+      Status : Landin.Platform.List_Status;
+   begin
+      Inputs.Append (Under (Directory, Landin.Paths.Manifest_Name));
+      Find_Modules (Host, Directory, False, Modules, Complete, Problem);
+      if not Complete then
+         return;
+      end if;
+      Find_Modules (Host, Directory, True, Tested, Complete, Problem);
+      if not Complete then
+         return;
+      end if;
+      for Module of Tested loop
+         if not Modules.Contains (Module) then
+            Modules.Append (Module);
+         end if;
+      end loop;
+      for Module of Modules loop
+         Host.List_Directory (Under (Directory, Module), Entries, Status);
+         if Status = Landin.Platform.List_Ok then
+            for Name of Entries loop
+               if Landin.Paths.Is_Source_Name (Name) then
+                  Inputs.Append (Under (Under (Directory, Module), Name));
+               end if;
+            end loop;
+         end if;
+      end loop;
+   end Package_Inputs;
 
    function Execute
      (Operands  : Landin.Platform.Path_List;
@@ -179,10 +241,13 @@ package body Landin.Commands.Building is
                Where => Landin.Source.Empty_Span, Message => Message));
       end Refuse;
 
-      --  A compilation's outcome into Result.
+      --  A compilation's outcome into Result; Succeeded says whether
+      --  that one compilation succeeded, whatever came before it.
+      Succeeded : Boolean := False;
       procedure Take (Compiled : Landin.Driver.Outcome);
       procedure Take (Compiled : Landin.Driver.Outcome) is
       begin
+         Succeeded := Compiled.Status = Landin.Driver.Status_Success;
          US.Append (Result.Report, Compiled.Report);
          --  `-v`'s tool traces, each compilation's in turn.
          US.Append (Result.Trace, Compiled.Trace);
@@ -251,6 +316,22 @@ package body Landin.Commands.Building is
          Named_Target : US.Unbounded_String;
          Rules : constant Landin.Driver.Package_Rules := M.Rules (Project);
          Roots : Landin.Platform.Path_List;
+         Inputs : Landin.Platform.Path_List := Protected_Inputs;
+         Complete : Boolean;
+
+         --  L0703 at the root package's name, for a package whose
+         --  modules a build cannot read whole.
+         procedure Refuse_At_Root (Message : String);
+         procedure Refuse_At_Root (Message : String) is
+         begin
+            Found.Append
+              (Landin.Diagnostics.Make
+                 (Code => DC.Code (DC.Package_Unresolved),
+                  Level => Landin.Diagnostics.Error,
+                  Source => Root.Source,
+                  Where => Root.Name_Span, Message => Message));
+            Any_Failed := True;
+         end Refuse_At_Root;
       begin
          if not Profile_Found then
             Refuse ("no profile " & Profile & " in "
@@ -259,6 +340,30 @@ package body Landin.Commands.Building is
             Misused := True;
             goto Report;
          end if;
+         --  D6370: a program starts in its own package.
+         if not Root.Is_Library then
+            declare
+               Valid : Boolean;
+            begin
+               M.Check_Programs (Host, Project, Found, Valid);
+               if not Valid then
+                  Any_Failed := True;
+                  goto Report;
+               end if;
+            end;
+         end if;
+         --  D6373: no output replaces a file the project reads: every
+         --  package's manifest and sources join the response files
+         --  the request was read from.
+         for Each of Project.Packages loop
+            Package_Inputs
+              (Host, US.To_String (Each.Directory), Inputs, Complete,
+               Problem);
+            if not Complete then
+               Refuse_At_Root (US.To_String (Problem));
+               goto Report;
+            end if;
+         end loop;
          for Text of Forwarded loop
             if Starts_With (Text, "--root=") then
                Roots.Append (Text);
@@ -279,8 +384,12 @@ package body Landin.Commands.Building is
             declare
                Modules : Landin.Platform.Path_List;
             begin
-               Find_Modules (Host, Directory, False, Modules);
-               if Modules.Is_Empty then
+               Find_Modules (Host, Directory, False, Modules, Complete,
+                             Problem);
+               if not Complete then
+                  Refuse_At_Root (US.To_String (Problem));
+                  goto Report;
+               elsif Modules.Is_Empty then
                   Refuse (US.To_String (Root.Name) & " has no module to"
                     & " check: no directory of " & Directory & " holds a"
                     & " .ldn source", DC.Unknown_Option);
@@ -290,7 +399,6 @@ package body Landin.Commands.Building is
                for Module of Modules loop
                   declare
                      Request : Landin.Platform.Path_List := Roots;
-                     Before : constant Boolean := Any_Failed;
                   begin
                      for Text of Options loop
                         declare
@@ -314,10 +422,10 @@ package body Landin.Commands.Building is
                      Take (Landin.Driver.Execute
                        (Request, Host, Tools, Meter, Built_For,
                         Warnings => Policy,
-                        Protected_Inputs => Protected_Inputs,
+                        Protected_Inputs => Inputs,
                         Protected_Identities => Protected_Identities,
                         Packages => Rules));
-                     if not Any_Failed or else Before then
+                     if Succeeded then
                         US.Append (Result.Output, "checked "
                           & US.To_String (Root.Name)
                           & (if Module = "." then "" else "/" & Module)
@@ -370,7 +478,6 @@ package body Landin.Commands.Building is
                for Each of Root.Programs loop
                   declare
                      Request : Landin.Platform.Path_List := Roots;
-                     Before : constant Boolean := Any_Failed;
                      Output : constant String :=
                        Landin.Paths.Joined_Path
                          (Output_Directory, US.To_String (Each.Name))
@@ -386,10 +493,10 @@ package body Landin.Commands.Building is
                      Take (Landin.Driver.Execute
                        (Request, Host, Tools, Meter, Built_For,
                         Warnings => Policy,
-                        Protected_Inputs => Protected_Inputs,
+                        Protected_Inputs => Inputs,
                         Protected_Identities => Protected_Identities,
                         Packages => Rules));
-                     if not Any_Failed or else Before then
+                     if Succeeded then
                         US.Append (Result.Output, "built "
                           & US.To_String (Each.Name) & ": " & Output & LF);
                      end if;

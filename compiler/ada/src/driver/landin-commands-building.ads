@@ -15,6 +15,8 @@
 --  Every host effect goes through Host and Tools, so the whole command
 --  runs against a fake filesystem and a fake tool runner.
 
+with Ada.Strings.Unbounded;
+
 with Landin.Diagnostics.Warning_Policy;
 with Landin.Driver;
 with Landin.Platform;
@@ -47,10 +49,26 @@ package Landin.Commands.Building is
    --  the directory itself as `.`, leaving out a directory that holds a
    --  `landin.package` of its own, which is another package (D6370).
    --  `refine test` with no operand tests the ones that hold test files.
+   --  Complete is false when the walk met its bounds, 32 directories
+   --  deep or 10,000 directories, and stopped: Problem then says which,
+   --  and a caller refuses rather than act on a part of the package.
    procedure Find_Modules
      (Host      : Landin.Platform.Filesystem'Class;
       Directory : String;
       Tests     : Boolean;
-      Modules   : out Landin.Platform.Path_List);
+      Modules   : out Landin.Platform.Path_List;
+      Complete  : out Boolean;
+      Problem   : out Ada.Strings.Unbounded.Unbounded_String);
+
+   --  Every file a build of the package in Directory reads: its
+   --  `landin.package` and each `.ldn` source, test files included, of
+   --  each of its modules, as paths under Directory.  A build protects
+   --  them all, so no program it writes replaces one (D6373).
+   procedure Package_Inputs
+     (Host      : Landin.Platform.Filesystem'Class;
+      Directory : String;
+      Inputs    : in out Landin.Platform.Path_List;
+      Complete  : out Boolean;
+      Problem   : out Ada.Strings.Unbounded.Unbounded_String);
 
 end Landin.Commands.Building;

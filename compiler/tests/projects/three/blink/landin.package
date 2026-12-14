@@ -1,0 +1,11 @@
+-- A firmware program that needs the same library.
+package demo/blink
+kind program
+program blink fw
+needs ../util
+
+profile firmware
+   target cortex-m0
+   entry start
+   layout ram
+end firmware
