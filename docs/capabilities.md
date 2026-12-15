@@ -1231,8 +1231,8 @@ module, and no `core` module is in an import cycle or reaches half of
   change, and the moments a local time a zone shows twice or never names,
   as Python's `fold` does; the program reads the file, and nothing is
   read from the system (D6428-D6430). The `date-*-oracle` fixtures check
-  every day of years 1 to 9999 against Python's `datetime`, 400 texts
-  against its `fromisoformat` and twenty zones from 1800 to 2100 against
+  every day of years 1 to 9999 against Python's `datetime`, 402 texts
+  against its `fromisoformat` and twenty-two zones from 1800 to 2100 against
   its `zoneinfo`; `runtime/library-shared-date` runs on Cortex-M0.
   Locale-formatted dates, calendars other than the Gregorian, and leap
   seconds are not covered.

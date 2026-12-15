@@ -79,3 +79,7 @@ after -10 the change -1
 1970-01-01T02:00:00 unique: earlier 1970-01-01T02:00:00+01:00 ONE +01:00, later 1970-01-01T02:00:00+01:00 ONE +01:00
 1970-01-01T00:30:00 skipped: earlier 1970-01-01T01:30:00+01:00 ONE +01:00, later 1969-12-31T23:30:00Z UTC +00:00
 1969-12-31T23:59:00 unique: earlier 1969-12-31T23:59:00Z UTC +00:00, later 1969-12-31T23:59:00Z UTC +00:00
+leap-day change 2024-02-29T00:00:00Z STD +00:00
+leap-day change 2024-03-01T01:00:00+01:00 DST +01:00 daylight
+leap-day change 2028-02-29T00:00:00Z STD +00:00
+change at the last second: found, UTC +00:00 then ONE +01:00, and none after

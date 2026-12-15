@@ -799,12 +799,19 @@ public next_change: (place: zone, after: i64) -> (found: bool, at: i64) =
     mut current: period = period_at(place, after)
     found = false
     at = most
-    --  Every transition of the file may keep what the one before it kept;
-    --  past them a rule's periods alternate between standard and daylight
-    --  saving time, so two more steps find a change if there is one.
-    for step in usize(0)..<place.transitions + 3 do
+    --  Every transition of the file may keep what the one before it kept,
+    --  and so may a rule's boundary, where its two changes fall together
+    --  in some years and not others.  A rule has at most two boundaries a
+    --  year and repeats every 400 years, so 802 of its boundaries without
+    --  a change show it has none.
+    for step in usize(0)..<place.transitions + 806 do
         _ = step
-        return when current.finish == most
+        if current.finish == most then
+            --  The end of time, unless the file's last transition is there.
+            last: usize = place.transitions
+            return when last == 0 or current.start == most
+              or transition_time(place, last - 1) <> most
+        end if
         following: period = period_at(place, current.finish)
         if following.keeps.offset <> current.keeps.offset
           or following.keeps.daylight_saving <> current.keeps.daylight_saving
@@ -813,6 +820,7 @@ public next_change: (place: zone, after: i64) -> (found: bool, at: i64) =
             at = current.finish
             return
         end if
+        return when current.finish == most
         current = following
     end for
 end next_change

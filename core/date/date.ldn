@@ -1269,6 +1269,12 @@ public parse_period: (source: []u8) -> (result: period) ! invalid_text =
         end if
     end while
     fail invalid_text when parts == 0
+    --  The time, its fraction included, within the seconds' bound either
+    --  way.
+    second_most: i64 = second_limit * 1000000000
+    fail invalid_text when seconds > second_most or seconds < 0 - second_most
+      or (seconds == second_most and nanoseconds > 0)
+      or (seconds == 0 - second_most and nanoseconds < 0)
     if nanoseconds < 0 then
         seconds = seconds - 1
         nanoseconds = nanoseconds + second_nanoseconds

@@ -267,6 +267,12 @@ cases: (host: blocking.host) -> none ! ... =
     try period(host, out, "PT9223372036000000001S", start)
     try period(host, out, "PT-9223372036000000001S", start)
     try period(host, out, "PT-9223372036000000002S", start)
+    try period(host, out, "PT-9223372036000000000S", start)
+    try period(host, out, "PT-9223372036000000000.5S", start)
+    try period(host, out, "PT-9223372036000000001.5S", start)
+    try period(host, out, "PT9223372036000000000.5S", start)
+    try period(host, out, "PT9223372035999999999.5S", start)
+    try period(host, out, "PT1H-9223372036000000000.5S", start)
     try period(host, out, "PT9999999999999999999S", start)
     try period(host, out, "PT10000000000000000000S", start)
     --  The first and last moments core/date holds, through the wall clock
