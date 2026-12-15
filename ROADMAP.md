@@ -829,6 +829,18 @@ Dates/time zones, wire/web primitives and structured logging all have
 conformance fixtures, firmware probes, guide sections and green full-matrix
 evidence.
 
+Claimed after `R27.30` on `9fb283f72f13`: all three `R27` items (`R27.10`,
+`R27.20`, `R27.30`) are complete with their conformance fixtures, firmware
+probes, guide sections and exit evidence, `python3 scripts/records.py check
+--fail-stale` passed (`compiler/tests/records/math-f32-exhaustive.json` fresh
+across 30 routines on `linux-x86-64`, `linux-arm64` and `linux-rv64`,
+unchanged since `e6cbc601a08f`), and full Tier 3 + boards `scope=full` gate
+run `49636961805` passed (113 succeeded, 8 skipped, 0 failed; attempt 2
+reran `darwin-release-clean` after a 30-minute runner timeout; rebuilt board
+bundles bit-identical to `48938007617`, plus `measure-time-*` and cross-host
+`determinism`, following the AArch64 register-symbol quoting fix on
+`9fb283f72f13` for the `v4`/`v7` failure caught by run `49589740341`).
+
 ## R28 — Serialization, deserialization and XML
 
 Formalizes the immediate/retained serialization architecture: zero-cost
