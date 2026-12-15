@@ -566,6 +566,23 @@ put back when a rename fails, `--check`
   unless the file changed meanwhile (D6399). `refine tree` prints the needs a project's packages reach, as
   written and as locked, each package's once, marking cycles (D6400).
   [Starting a project](starting.md) is the newcomer's guide to them.
+- `refine doc [options] [DIR]` checks every module of the project's
+  package and of the packages its `needs` reach, from the lock and
+  offline as `refine build` reads them, and writes static HTML into
+  `.landin/doc/`: an index of the packages, a page for each package and
+  one for each module at its import path, one stylesheet, no JavaScript,
+  the same bytes on every host; each run writes the pages afresh, and a
+  refused run leaves the previous ones (D6401). A module's page shows
+  each `public` declaration as written, a routine without its body, with
+  its `---` doc comment read as a small part of Markdown and its file and
+  line (D6402); `fixed if` follows the root package's options, the
+  `--profile=NAME` profile and the command line's `--option=NAME=VALUE`,
+  and a needed package keeps its own option defaults (D6401). A doc
+  reference, ``[`name`]``, ``[`module.name`]`` or
+  ``[`owner/name/module`]``, resolves as the declaration's file resolves
+  the name and becomes a link, a library declaration's being checked and
+  shown without one; a reference that names nothing or a declaration
+  that is not public is L0709, and nothing is written (D6403).
 - Every request names its command. A source given without one, `refine
   program.ldn`, is refused, and the refusal writes the request out after
   the command that takes it: `refine check program.ldn`, or `compile` when

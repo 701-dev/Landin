@@ -338,6 +338,102 @@ asks, `(instead ...)` that the project's `instead` line stood in, `(shown
 above)` that the package's needs were printed already, and `(cycle)` that
 a package needs one it was reached through.
 
+## Documenting a project
+
+`refine doc [options] [DIR]` writes a project's documentation as static
+HTML into `DIR/.landin/doc/` (D6401). DIR, or the working directory,
+holds the project's `landin.package`. The command reads the project as
+`refine build` does, from `landin.lock` and offline: it never fetches, so
+run `refine fetch` first for remote packages. It checks every module of
+the project's own package and of every package its `needs` lines reach,
+local or fetched, as `refine build` checks a library's modules, and then
+writes the pages and says how many:
+
+```text
+documented 4 packages and 5 modules in 10 pages: .landin/doc/index.html
+```
+
+`index.html` lists the packages. Each package has a page at its name,
+`.landin/doc/me/hello/index.html`, and each module a page at its import
+path, `.landin/doc/me/hello/greeting/index.html`. The one stylesheet is
+`style.css`. The pages hold no JavaScript and fetch nothing from the
+network, they take light or dark colours from the reader's system
+setting, and the same project gives the same bytes on every host. Each
+run writes a fresh set of pages, so a module that was removed has no
+page left. While it writes them it holds the project's `.landin/` as
+`refine fetch` and `refine add` do, so it waits for one of them that is
+writing there.
+
+A package's page gives its kind, its licence, where it was fetched from
+when it is a remote package, the packages it needs, each a link, and its
+modules (D6402). The declarations of the module in the package's own top
+directory are on the package's page.
+
+A module's page lists each `public` declaration, a routine, type,
+concept, atom or binding, in the order of the file names and then of the
+source. A declaration that is not `public` is not shown. The page begins
+with an index: each name with the first paragraph of its doc comment. A
+section for each declaration follows, with the declaration as written,
+its `---` doc comment, and the file and line it is in. A routine is
+shown as its header without its body, a binding as its first line, and a
+type or concept whole.
+
+A `fixed if` declaration is documented as the options choose it. The
+root package's options and the settings of the `--profile=NAME` profile
+apply, as in `refine build`, and an option given on the command line
+replaces them. `refine doc` accepts `refine build`'s options, among them
+`--target`, `--option=NAME=VALUE`, `--profile` and the warning options.
+A needed package's modules take every option but `--option`, which names
+the root package's build options, so they are documented with their own
+option defaults (D6401).
+
+The text of a doc comment is read as a small part of Markdown (D6402):
+
+| written | shown as |
+| --- | --- |
+| lines separated by an empty `---` line | paragraphs |
+| lines beginning `- ` or `* ` | the items of a list |
+| lines between two ```` ``` ```` lines | code |
+| text in backticks | code |
+
+Anything else is plain text, and HTML in a comment is shown as text.
+
+A doc reference is a name in backticks inside square brackets (D6403).
+It becomes a link to the section or page that documents what it names.
+There are three forms:
+
+| form | names |
+| --- | --- |
+| ``[`name`]`` | what the declaration's own file means by `name` in code: a declaration of its module, one an import selects, or a module the file imports |
+| ``[`module.name`]`` | a public declaration of the module the file imports as `module` |
+| ``[`owner/name/module`]`` | a module, by its import path |
+
+```landin
+import demo/greet/hi
+import me/util/greeting as util
+
+--- [`hi.twice`] and [`util.shout`], summed.
+public extra: () -> (result: i32) =
+    result = hi.twice() + util.shout(1)
+end extra
+```
+
+A reference to a declaration of the library, `core/...` or `hosted/...`,
+is checked and shown as code without a link. A name in backticks without
+the brackets is shown as code and never checked.
+
+A reference that names nothing, that names a declaration that is not
+public, or that is in none of the three forms is error L0709, which
+points at the reference in the source:
+
+```text
+error[L0709]: the doc reference [`whisper`] in loudness's doc comment names nothing: me/util/greeting declares no whisper, and its file imports nothing as whisper
+  --> ../util/greeting/shout.ldn:1:9
+```
+
+Then nothing is written, and the pages of the previous run stay as they
+were (D6401).
+
 ## An example
 
 A complete `refine-hello`. Save it as `refine-hello` in a directory on
