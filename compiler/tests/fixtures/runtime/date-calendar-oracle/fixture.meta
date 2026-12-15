@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/date's calendar agrees with Python's datetime over every day of years 1 to 9999, months added, ISO week dates and weeks, and the leap years of every year it holds, compared by digests scripts/date_oracle.py computed, and reads every 9,973rd day of its whole range back; firmware checks the years 1900 to 2100
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 0290, 0360, 0540

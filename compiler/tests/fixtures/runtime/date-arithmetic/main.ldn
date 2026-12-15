@@ -1,0 +1,254 @@
+--  core/date's arithmetic and the text it writes: months and years added
+--  with the day of the month kept or made the month's last, days added
+--  across years, spans added to date-times and wall-clock readings, the
+--  conversions between a date-time and the wall clock at an offset, a
+--  moment written as ISO 8601 and as RFC 3339 at each number of places,
+--  and periods read, written and added, each with what it refuses.
+import core/date
+import core/io
+import core/mem
+import core/text
+import core/time
+import hosted/blocking
+
+--  The date `year`-`month`-`day`, which the cases know to be valid.
+day_of: (year: i32, month: u8, day: u8) -> (result: date.date) =
+    result = date.of(year, month, day) else begin compiler.unreachable() end
+end day_of
+
+at_of: (year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8,
+        nanosecond: u32) -> (result: date.date_time) =
+    result = (date: day_of(year, month, day),
+              time: date.time_of(hour, minute, second, nanosecond) else begin
+                  compiler.unreachable()
+              end)
+end at_of
+
+line: (host: blocking.host, out: text.builder) -> none ! ... =
+    try io.write(host, io.out(host), text.used(out))
+    try io.write(host, io.out(host), "\n")
+end line
+
+months: (host: blocking.host, inout out: text.builder, day: date.date,
+         count: i64) -> none ! ... =
+    text.clear(out)
+    try date.append_date(out, day)
+    try text.append(out, " + ")
+    try text.append_i64(out, count)
+    try text.append(out, " months = ")
+    moved := date.add_months(day, count) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+        try line(host, out)
+        return
+    end
+    try date.append_date(out, moved)
+    try line(host, out)
+end months
+
+days: (host: blocking.host, inout out: text.builder, day: date.date,
+       count: i64) -> none ! ... =
+    text.clear(out)
+    try date.append_date(out, day)
+    try text.append(out, " + ")
+    try text.append_i64(out, count)
+    try text.append(out, " days = ")
+    moved := date.add_days(day, count) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+        try line(host, out)
+        return
+    end
+    try date.append_date(out, moved)
+    try text.append(out, ", weekday ")
+    try text.append_u32(out, u32(date.weekday(moved)))
+    try text.append(out, ", day ")
+    try text.append_u32(out, u32(date.day_of_year(moved)))
+    week: date.week_date = date.iso_week(moved)
+    try text.append(out, ", week ")
+    try text.append_i32(out, week.year)
+    try text.append(out, "-W")
+    try text.append_u32(out, u32(week.week))
+    try line(host, out)
+end days
+
+period: (host: blocking.host, inout out: text.builder, source: []u8,
+         start: date.date_time) -> none ! ... =
+    text.clear(out)
+    try text.append(out, source)
+    try text.append(out, " -> ")
+    found := date.parse_period(source) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+        try line(host, out)
+        return
+    end
+    try date.append_period(out, found)
+    try text.append(out, ", from ")
+    try date.append_date_time(out, start)
+    try text.append(out, " to ")
+    moved := date.add_period(start, found) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+        try line(host, out)
+        return
+    end
+    try date.append_date_time(out, moved)
+    try line(host, out)
+end period
+
+rfc3339: (host: blocking.host, inout out: text.builder, at: date.moment,
+          places: u8) -> none ! ... =
+    text.clear(out)
+    try text.append(out, "rfc3339 at ")
+    try text.append_u32(out, u32(places))
+    try text.append(out, ": ")
+    date.append_rfc3339(out, at, places) else (problem)
+        fail problem when problem == mem.out_of_memory
+        try text.append(out, []u8(compiler.name(problem)))
+    end
+    try line(host, out)
+end rfc3339
+
+cases: (host: blocking.host) -> none ! ... =
+    mut storage: [256]u8 = zeroed
+    mut out := text.over(storage)
+    try months(host, out, day_of(2024, 1, 31), 1)
+    try months(host, out, day_of(2023, 1, 31), 1)
+    try months(host, out, day_of(2024, 3, 31), -1)
+    try months(host, out, day_of(2024, 2, 29), 12)
+    try months(host, out, day_of(2024, 2, 29), 48)
+    try months(host, out, day_of(2024, 5, 15), -29)
+    try months(host, out, day_of(0, 1, 1), -1)
+    try months(host, out, day_of(999999, 12, 1), 1)
+    try months(host, out, day_of(-999999, 1, 31), 0)
+    text.clear(out)
+    try text.append(out, "2024-02-29 + 1 year = ")
+    try date.append_date(out, try date.add_years(day_of(2024, 2, 29), 1))
+    try line(host, out)
+    try days(host, out, day_of(2024, 12, 31), 1)
+    try days(host, out, day_of(2021, 1, 3), 0)
+    try days(host, out, day_of(1970, 1, 1), -1)
+    try days(host, out, day_of(1582, 10, 4), 1)
+    try days(host, out, day_of(2000, 2, 28), 366)
+    try days(host, out, day_of(-1, 12, 31), 1)
+    try days(host, out, day_of(999999, 12, 31), 1)
+    try days(host, out, day_of(1, 1, 1), 0 - 365961662)
+    text.clear(out)
+    try text.append(out, "days between 1970-01-01 and 2024-02-29: ")
+    try text.append_i64(out, date.days_between(day_of(1970, 1, 1),
+                                               day_of(2024, 2, 29)))
+    try line(host, out)
+    --  Spans on a date-time and on the wall clock.
+    noon: date.date_time = at_of(2024, 12, 31, 12, 0, 0, 0)
+    text.clear(out)
+    try date.append_date_time(out, noon)
+    try text.append(out, " + 36h0.5s = ")
+    try date.append_date_time(out, try date.add_duration(
+        noon, time.nanoseconds(36 * 3600 * 1000000000 + 500000000)))
+    try text.append(out, ", - 12h0.25s = ")
+    try date.append_date_time(out, try date.subtract_duration(
+        noon, time.nanoseconds(12 * 3600 * 1000000000 + 250000000)))
+    try line(host, out)
+    day_start: date.date_time = (date: noon.date, time: date.midnight)
+    text.clear(out)
+    try text.append(out, "midnight of that day: ")
+    try date.append_date_time(out, day_start)
+    try text.append(out, ", seconds from it to noon: ")
+    try text.append_i64(out, date.local_seconds(noon) - date.local_seconds(day_start))
+    try line(host, out)
+    epoch: time.wall_time = (seconds: 0, nanoseconds: 250000000)
+    before: time.wall_time = date.wall_before(epoch, time.milliseconds(500))
+    after: time.wall_time = date.wall_after(before, time.seconds(2))
+    text.clear(out)
+    try text.append(out, "wall 0.25 - 0.5s = ")
+    try text.append_i64(out, before.seconds)
+    try text.append(out, "s ")
+    try text.append_u32(out, before.nanoseconds)
+    try text.append(out, "ns, + 2s = ")
+    try text.append_i64(out, after.seconds)
+    try text.append(out, "s ")
+    try text.append_u32(out, after.nanoseconds)
+    try text.append(out, "ns, elapsed ")
+    try text.append_u64(out, u64(date.wall_elapsed(before, after)))
+    try text.append(out, "ns")
+    try line(host, out)
+    --  The wall clock seen at offsets.
+    reading: time.wall_time = (seconds: 1709215509, nanoseconds: 120000000)
+    utc: date.moment = try date.moment_of(reading, 0)
+    india: date.moment = try date.moment_of(reading, 19800)
+    lima: date.moment = try date.moment_of(reading, -18000)
+    old: date.moment = try date.moment_of(reading, -1521)
+    moments: [4]date.moment = [utc, india, lima, old]
+    for each in moments do
+        text.clear(out)
+        try date.append_moment(out, each)
+        back: time.wall_time = date.wall_of(each)
+        try text.append(out, " back to ")
+        try text.append_i64(out, back.seconds)
+        try line(host, out)
+    end for
+    text.clear(out)
+    try text.append(out, "offset of a day: ")
+    _ = date.moment_of(reading, 86400) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+    end
+    try line(host, out)
+    text.clear(out)
+    try text.append(out, "a reading past the last year: ")
+    far: time.wall_time = (seconds: 9223372036854775807, nanoseconds: 0)
+    _ = date.moment_of(far, 0) else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+    end
+    try line(host, out)
+    --  RFC 3339 at each number of places, and what it refuses.
+    for places in u8(0)..9 do
+        try rfc3339(host, out, india, places)
+    end for
+    try rfc3339(host, out, old, 3)
+    ancient: date.moment = (local: at_of(-44, 3, 15, 12, 0, 0, 0), offset: 0)
+    try rfc3339(host, out, ancient, 0)
+    text.clear(out)
+    try date.append_moment(out, ancient)
+    try text.append(out, " ")
+    try date.append_offset(out, 0)
+    try text.append(out, " ")
+    try date.append_time(out, date.time_of(1, 2, 3, 4000) else begin
+        compiler.unreachable()
+    end)
+    try line(host, out)
+    --  Periods read, written and added.
+    start: date.date_time = at_of(2024, 1, 31, 10, 30, 0, 0)
+    try period(host, out, "P1Y2M10DT2H30M", start)
+    try period(host, out, "P1M", start)
+    try period(host, out, "P1M-3D", start)
+    try period(host, out, "-P1M3D", start)
+    try period(host, out, "P2W", start)
+    try period(host, out, "P1Y2M3W4D", start)
+    try period(host, out, "PT36H", start)
+    try period(host, out, "PT-1.5S", start)
+    try period(host, out, "PT0.000000001S", start)
+    try period(host, out, "PT1,25S", start)
+    try period(host, out, "-PT1M-30.5S", start)
+    try period(host, out, "P0D", start)
+    try period(host, out, "PT0S", start)
+    try period(host, out, "p1d", start)
+    try period(host, out, "P", start)
+    try period(host, out, "PT", start)
+    try period(host, out, "P1DT", start)
+    try period(host, out, "P1D1M", start)
+    try period(host, out, "P1.5D", start)
+    try period(host, out, "PT1H2H", start)
+    try period(host, out, "P1Y ", start)
+    try period(host, out, "P178956971Y", start)
+    try period(host, out, "P2147483647D", start)
+    try period(host, out, "P2147483648D", start)
+    try period(host, out, "PT9223372036S", start)
+    try period(host, out, "P1000000Y", start)
+end cases
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    cases(host) else (problem)
+        io.write(host, io.err(host), []u8(compiler.name(problem))) else none
+        return
+    end
+    code = 0
+end main

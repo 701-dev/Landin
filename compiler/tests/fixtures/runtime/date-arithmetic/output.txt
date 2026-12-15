@@ -1,0 +1,67 @@
+2024-01-31 + 1 months = 2024-02-29
+2023-01-31 + 1 months = 2023-02-28
+2024-03-31 + -1 months = 2024-02-29
+2024-02-29 + 12 months = 2025-02-28
+2024-02-29 + 48 months = 2028-02-29
+2024-05-15 + -29 months = 2021-12-15
+0000-01-01 + -1 months = -000001-12-01
++999999-12-01 + 1 months = date.invalid_date
+-999999-01-31 + 0 months = -999999-01-31
+2024-02-29 + 1 year = 2025-02-28
+2024-12-31 + 1 days = 2025-01-01, weekday 3, day 1, week 2025-W1
+2021-01-03 + 0 days = 2021-01-03, weekday 7, day 3, week 2020-W53
+1970-01-01 + -1 days = 1969-12-31, weekday 3, day 365, week 1970-W1
+1582-10-04 + 1 days = 1582-10-05, weekday 2, day 278, week 1582-W40
+2000-02-28 + 366 days = 2001-02-28, weekday 3, day 59, week 2001-W9
+-000001-12-31 + 1 days = 0000-01-01, weekday 6, day 1, week -1-W52
++999999-12-31 + 1 days = date.invalid_date
+0001-01-01 + -365961662 days = date.invalid_date
+days between 1970-01-01 and 2024-02-29: 19782
+2024-12-31T12:00:00 + 36h0.5s = 2025-01-02T00:00:00.500, - 12h0.25s = 2024-12-30T23:59:59.750
+midnight of that day: 2024-12-31T00:00:00, seconds from it to noon: 43200
+wall 0.25 - 0.5s = -1s 750000000ns, + 2s = 1s 750000000ns, elapsed 2000000000ns
+2024-02-29T14:05:09.120Z back to 1709215509
+2024-02-29T19:35:09.120+05:30 back to 1709215509
+2024-02-29T09:05:09.120-05:00 back to 1709215509
+2024-02-29T13:39:48.120-00:25:21 back to 1709215509
+offset of a day: date.invalid_offset
+a reading past the last year: date.invalid_date
+rfc3339 at 0: 2024-02-29T19:35:09+05:30
+rfc3339 at 1: 2024-02-29T19:35:09.1+05:30
+rfc3339 at 2: 2024-02-29T19:35:09.12+05:30
+rfc3339 at 3: 2024-02-29T19:35:09.120+05:30
+rfc3339 at 4: 2024-02-29T19:35:09.1200+05:30
+rfc3339 at 5: 2024-02-29T19:35:09.12000+05:30
+rfc3339 at 6: 2024-02-29T19:35:09.120000+05:30
+rfc3339 at 7: 2024-02-29T19:35:09.1200000+05:30
+rfc3339 at 8: 2024-02-29T19:35:09.12000000+05:30
+rfc3339 at 9: 2024-02-29T19:35:09.120000000+05:30
+rfc3339 at 3: date.invalid_offset
+rfc3339 at 0: date.invalid_date
+-000044-03-15T12:00:00Z +00:00 01:02:03.000004
+P1Y2M10DT2H30M -> P1Y2M10DT2H30M, from 2024-01-31T10:30:00 to 2025-04-10T13:00:00
+P1M -> P1M, from 2024-01-31T10:30:00 to 2024-02-29T10:30:00
+P1M-3D -> P1M-3D, from 2024-01-31T10:30:00 to 2024-02-26T10:30:00
+-P1M3D -> P-1M-3D, from 2024-01-31T10:30:00 to 2023-12-28T10:30:00
+P2W -> P14D, from 2024-01-31T10:30:00 to 2024-02-14T10:30:00
+P1Y2M3W4D -> P1Y2M25D, from 2024-01-31T10:30:00 to 2025-04-25T10:30:00
+PT36H -> PT36H, from 2024-01-31T10:30:00 to 2024-02-01T22:30:00
+PT-1.5S -> PT-1.500S, from 2024-01-31T10:30:00 to 2024-01-31T10:29:58.500
+PT0.000000001S -> PT0.000000001S, from 2024-01-31T10:30:00 to 2024-01-31T10:30:00.000000001
+PT1,25S -> PT1.250S, from 2024-01-31T10:30:00 to 2024-01-31T10:30:01.250
+-PT1M-30.5S -> PT-29.500S, from 2024-01-31T10:30:00 to 2024-01-31T10:29:30.500
+P0D -> PT0S, from 2024-01-31T10:30:00 to 2024-01-31T10:30:00
+PT0S -> PT0S, from 2024-01-31T10:30:00 to 2024-01-31T10:30:00
+p1d -> date.invalid_text
+P -> date.invalid_text
+PT -> date.invalid_text
+P1DT -> date.invalid_text
+P1D1M -> date.invalid_text
+P1.5D -> date.invalid_text
+PT1H2H -> date.invalid_text
+P1Y  -> date.invalid_text
+P178956971Y -> date.invalid_text
+P2147483647D -> P2147483647D, from 2024-01-31T10:30:00 to date.invalid_date
+P2147483648D -> date.invalid_text
+PT9223372036S -> PT2562047H47M16S, from 2024-01-31T10:30:00 to 2316-05-12T10:17:16
+P1000000Y -> P1000000Y, from 2024-01-31T10:30:00 to date.invalid_date

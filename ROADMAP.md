@@ -709,7 +709,7 @@ for serdes, crypto and HTTP.
 
 ### R27.10 — Dates, calendars and time zones
 
-Status: active
+Status: complete
 Depends on: R26.10
 
 Build civil dates, times, calendars, ISO-8601 / RFC 3339 parsing and
@@ -721,6 +721,34 @@ Exit evidence: leap-year, calendar-edge, round-trip and IANA TZ transition
 fixtures checked against Python `zoneinfo` / reference test vectors; firmware
 probe compiling the freestanding civil-date slice within Cortex-M limits;
 guide and reference sections updated.
+
+Done: `core/date` holds the proleptic Gregorian calendar of years -999,999
+to 999,999 by Howard Hinnant's day numbers, ISO weeks and days of the year,
+times of day to the nanosecond, date-times, moments with their offset,
+months added by clamping to the month's last day and ISO 8601 periods
+applied months, then days, then time (D6424, D6425); it reads and writes
+ISO 8601's extended and basic forms, expanded years, week and ordinal
+dates included, refusing text, then the date, the time and the offset in
+that order (D6426), and RFC 3339's one form strictly, with a fraction of
+0 to 9 places (D6427). It is freestanding and allocates nothing. Its
+submodule `core/date/tz` reads TZif versions 1 to 4 from bytes the caller
+loaded, checking every count, order, offset, name and footer, and a POSIX
+TZ rule from text (D6428, D6430); it says what a zone shows at an instant,
+resolves a local time shown once, twice or never as PEP 495 does, chosen
+earlier or later by the caller (D6429), and lists a zone's changes. The
+generator `scripts/date_oracle.py` writes `date-calendar-oracle`, every day
+of years 1 to 9999 against Python's `datetime`; `date-text-oracle`, 400
+texts against `fromisoformat` with each difference named by its rule; and
+`date-zone-oracle`, eleven IANA 2026c zones, a version-1 file and nine
+POSIX rules against `zoneinfo` around every change from 1800 to 2100,
+with 16 TZif files refused. Firmware runs both oracles' smaller variants
+and `library-shared-date`, the probe of the freestanding slice, in 17 KB
+of Cortex-M0 flash at the size and speed profiles and 33 KB, a profile
+limit, unoptimized; the hand-written `date-arithmetic` and `date-zones`
+show the guide's cases.
+`docs/library.md` has both modules' sections. Python's `zoneinfo` reads a
+zero-based `n` day one day early and `J59` in a leap year as February 29
+(D6430). SR-2594 was met again and SR-2746 kept.
 
 ### R27.20 — Wire and web primitives (`base64`, `hex`, `uuid`, `url`)
 

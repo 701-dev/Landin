@@ -1,0 +1,1340 @@
+--  Dates: the civil calendar's dates, times of day and date-times, their
+--  arithmetic, ISO 8601 and RFC 3339 text, and calendar periods, over
+--  core/time's wall clock.  Everything here is arithmetic on integers, the
+--  same on every target, with no table, no allocation and no time zone:
+--  core/date/tz turns a wall-clock reading into a place's time.
+--
+--  The calendar is the proleptic Gregorian one ISO 8601 counts, carried
+--  back before 1582, with a year zero and negative years before it.  Day
+--  numbers count days from 1970-01-01, as core/time's wall clock counts
+--  seconds from its midnight, and the conversions are Howard Hinnant's
+--  `days_from_civil` and `civil_from_days`, exact over every year this
+--  module holds.
+
+import core/cmp
+import core/mem
+import core/text
+import core/time
+
+--- no such date
+---
+--- A date's month is not 1 to 12, its day is not in its month, a week or a
+--- day of the year is not in its year, or its year is outside
+--- `date.first_year` to `date.last_year`, where arithmetic on a date or a
+--- wall-clock reading would also take it.
+public invalid_date: atom
+--- no such time of day
+---
+--- A time of day's hour is not 0 to 23, its minute or second not 0 to 59,
+--- or its nanosecond not 0 to 999,999,999.  A leap second, 60, is not a
+--- second here, as core/time's wall clock counts none.
+public invalid_time: atom
+--- no such offset from UTC
+---
+--- An offset from UTC is a day or more either way, or, written as RFC 3339
+--- writes one, is not a whole number of minutes.
+public invalid_offset: atom
+--- text is not a date or time
+---
+--- The text is not one of the forms of ISO 8601 or RFC 3339 the call
+--- reads: a field has too few or too many digits, a separator is missing
+--- or wrong, or something follows the end.  A date or time well written
+--- but out of its range is `invalid_date` or `invalid_time` instead.
+public invalid_text: atom
+
+--- The first year a date may have: 999,999 years before year zero.
+public first_year: i32 = -999999
+--- The last year a date may have.
+public last_year: i32 = 999999
+
+--- A day of the civil calendar: its year, its month from 1 for January to
+--- 12, and its day of the month from 1.  Make one with `date.of`, which
+--- checks it, or read one from text; a date made field by field and not
+--- checked is refused by every call that reads it, as `invalid_date`, or
+--- traps where the call cannot fail.  Dates compare with `date.compare`,
+--- and are `cmp.equatable`, `cmp.hashable` and `cmp.ordered` in calendar
+--- order.
+public date: type = struct
+    year: i32
+    month: u8
+    day: u8
+end date
+
+--- A time of day: hour from 0 to 23, minute and second from 0 to 59, and
+--- the nanoseconds after the second, from 0 to 999,999,999.  Make one with
+--- `date.time_of`.  Times of day are `cmp.equatable`, `cmp.hashable` and
+--- `cmp.ordered`, earliest first.
+public time_of_day: type = struct
+    hour: u8
+    minute: u8
+    second: u8
+    nanosecond: u32
+end time_of_day
+
+--- A date and a time of day with no place: what a calendar and a clock on
+--- a wall show, which names a moment only once its offset from UTC, or its
+--- time zone, is known.  Date-times are `cmp.equatable`, `cmp.hashable`
+--- and `cmp.ordered`, earliest first.
+public date_time: type = struct
+    date: date
+    time: time_of_day
+end date_time
+
+--- A date-time and its offset from UTC in seconds, east of Greenwich
+--- positive: the moment `2024-03-10T09:30:00-05:00` names, which
+--- `date.wall_of` turns into core/time's wall-clock reading.  The offset
+--- is less than a day either way.
+public moment: type = struct
+    local: date_time
+    offset: i32
+end moment
+
+--- A date's ISO 8601 week: the week-numbering year, which differs from the
+--- calendar year in a few days around New Year, the week from 1 to 52 or
+--- 53, and the day of the week from 1 for Monday to 7 for Sunday.  Week 1
+--- is the week with the year's first Thursday in it.
+public week_date: type = struct
+    year: i32
+    week: u8
+    weekday: u8
+end week_date
+
+--- A span of the calendar, as ISO 8601's durations write one,
+--- `P1Y2M10DT2H30M`: whole months, whole days, and a time of seconds and
+--- the nanoseconds after them, from 0 to 999,999,999, so that half a
+--- second less is `seconds` -1 and `nanoseconds` 500,000,000.  A year is
+--- twelve months and a week seven days.  The parts are kept apart because
+--- they are not fixed spans: a month is 28 to 31 days and, in a place
+--- whose clocks change, a day is not always 24 hours.  `date.add_period`
+--- adds one to a date-time; each part may be negative.
+public period: type = struct
+    months: i32
+    days: i32
+    seconds: i64
+    nanoseconds: u32
+end period
+
+--  Days from 0000-03-01 to 1970-01-01, and in a 400-year era.
+epoch_shift: i64 = 719468
+era_days: i64 = 146097
+day_seconds: i64 = 86400
+second_nanoseconds: i64 = 1000000000
+--  One day either way, which an offset stays inside.
+offset_limit: i32 = 86400
+
+--  Division and remainder rounding down, which the calendar wants below
+--  zero; `/` and `%` round toward zero.
+floor_divide: (left: i64, right: i64) -> (quotient: i64) =
+    quotient = left / right
+    if left % right <> 0 and (left < 0) <> (right < 0) then
+        quotient = quotient - 1
+    end if
+end floor_divide
+
+floor_remainder: (left: i64, right: i64) -> (remainder: i64) =
+    remainder = left - floor_divide(left, right) * right
+end floor_remainder
+
+--- Whether `year` is a leap year: a multiple of 4 and not of 100, or a
+--- multiple of 400, as the Gregorian calendar counts, year zero included.
+public is_leap_year: (year: i32) -> (yes: bool) =
+    wide: i64 = i64(year)
+    yes = floor_remainder(wide, 4) == 0
+          and (floor_remainder(wide, 100) <> 0
+               or floor_remainder(wide, 400) == 0)
+end is_leap_year
+
+--- How many days `month`, from 1 to 12, has in `year`: 28 to 31.  It traps
+--- for another month.
+public days_in_month: (year: i32, month: u8) -> (count: u8) =
+    count = 31
+    if month == 2 then
+        count = if is_leap_year(year) then 29 else 28 end if
+    else
+        if month == 4 or month == 6 or month == 9 or month == 11 then
+            count = 30
+        end if
+    end if
+    if month < 1 or month > 12 then compiler.unreachable() end if
+end days_in_month
+
+--- How many days `year` has: 366 in a leap year and 365 in any other.
+public days_in_year: (year: i32) -> (count: u16) =
+    count = if is_leap_year(year) then 366 else 365 end if
+end days_in_year
+
+--- Whether the date's year, month and day name a day `date.of` would make.
+public is_valid: (day: date) -> (yes: bool) =
+    yes = day.year >= first_year and day.year <= last_year
+          and day.month >= 1 and day.month <= 12 and day.day >= 1
+    if yes then
+        yes = day.day <= days_in_month(day.year, day.month)
+    end if
+end is_valid
+
+--- The date `year`-`month`-`day`, checked: `invalid_date` when the month
+--- is not 1 to 12, the day is not in it, or the year is outside
+--- `first_year` to `last_year`.
+public of: (year: i32, month: u8, day: u8) -> (result: date) ! invalid_date =
+    result = (year: year, month: month, day: day)
+    fail invalid_date when not is_valid(result)
+end of
+
+--  The day number of a date whose fields are in range.
+days_from_civil: (year: i32, month: u8, day: u8) -> (days: i64) =
+    mut shifted: i64 = i64(year)
+    if month <= 2 then shifted = shifted - 1 end if
+    era: i64 = floor_divide(shifted, 400)
+    year_of_era: i64 = shifted - era * 400
+    march_month: i64 = if month > 2 then i64(month) - 3 else i64(month) + 9
+                       end if
+    day_of_year: i64 = (153 * march_month + 2) / 5 + i64(day) - 1
+    day_of_era: i64 = year_of_era * 365 + year_of_era / 4 - year_of_era / 100
+                      + day_of_year
+    days = era * era_days + day_of_era - epoch_shift
+end days_from_civil
+
+--- The day's number: days from 1970-01-01, negative before it, so that
+--- the number of days between two dates is the difference of theirs.  It
+--- traps for a date `date.is_valid` refuses.
+public day_number: (day: date) -> (days: i64) =
+    if not is_valid(day) then compiler.unreachable() end if
+    days = days_from_civil(day.year, day.month, day.day)
+end day_number
+
+--  The day number of first_year's first day and last_year's last.
+first_day: i64 = -365961662
+last_day: i64 = 364522971
+
+--- The date whose day number is `days`: `invalid_date` when it falls
+--- outside `first_year` to `last_year`.
+public from_day_number: (days: i64) -> (result: date) ! invalid_date =
+    fail invalid_date when days < first_day or days > last_day
+    shifted: i64 = days + epoch_shift
+    era: i64 = floor_divide(shifted, era_days)
+    day_of_era: i64 = shifted - era * era_days
+    year_of_era: i64 = (day_of_era - day_of_era / 1460 + day_of_era / 36524
+                        - day_of_era / 146096) / 365
+    day_of_year: i64 = day_of_era
+                       - (365 * year_of_era + year_of_era / 4
+                          - year_of_era / 100)
+    march_month: i64 = (5 * day_of_year + 2) / 153
+    day: i64 = day_of_year - (153 * march_month + 2) / 5 + 1
+    month: i64 = if march_month < 10 then march_month + 3
+                 else march_month - 9 end if
+    mut year: i64 = year_of_era + era * 400
+    if month <= 2 then year = year + 1 end if
+    result = (year: i32(year), month: u8(month), day: u8(day))
+end from_day_number
+
+--- The day of the week, ISO 8601's number for it: 1 for Monday to 7 for
+--- Sunday.
+public weekday: (day: date) -> (number: u8) =
+    number = u8(floor_remainder(day_number(day) + 3, 7) + 1)
+end weekday
+
+--- The day of the year: 1 for January 1st to 365, or 366 in a leap year.
+public day_of_year: (day: date) -> (number: u16) =
+    number = u16(day_number(day) - days_from_civil(day.year, 1, 1) + 1)
+end day_of_year
+
+--- The date `count` days after `day`, or before it when `count` is
+--- negative: `invalid_date` past `first_year` or `last_year`.
+public add_days: (day: date, count: i64) -> (result: date) ! invalid_date =
+    fail invalid_date when count > last_day - first_day
+      or count < first_day - last_day
+    result = try from_day_number(day_number(day) + count)
+end add_days
+
+--- The date `count` months after `day`, or before it when `count` is
+--- negative, its day of the month kept, or made the month's last when the
+--- month is shorter: a month after January 31st is February's last day.
+--- `invalid_date` past `first_year` or `last_year`.
+public add_months: (day: date, count: i64) -> (result: date)
+                   ! invalid_date =
+    if not is_valid(day) then compiler.unreachable() end if
+    span: i64 = i64(last_year - first_year + 1) * 12
+    fail invalid_date when count > span or count < 0 - span
+    months: i64 = i64(day.year) * 12 + i64(day.month) - 1 + count
+    year: i64 = floor_divide(months, 12)
+    fail invalid_date when year < i64(first_year) or year > i64(last_year)
+    month: u8 = u8(floor_remainder(months, 12) + 1)
+    last: u8 = days_in_month(i32(year), month)
+    result = (year: i32(year), month: month,
+              day: if day.day > last then last else day.day end if)
+end add_months
+
+--- The date `count` years after `day`, or before it when `count` is
+--- negative, as `add_months` adds twelve months a year: February 29th
+--- becomes the 28th in a year with none.
+public add_years: (day: date, count: i64) -> (result: date) ! invalid_date =
+    span: i64 = i64(last_year - first_year + 1)
+    fail invalid_date when count > span or count < 0 - span
+    result = try add_months(day, count * 12)
+end add_years
+
+--- The days from `earlier` to `later`: negative when `later` is the
+--- earlier of the two.
+public days_between: (earlier: date, later: date) -> (count: i64) =
+    count = day_number(later) - day_number(earlier)
+end days_between
+
+--- -1 when `left` is the earlier date, 0 when the two are the same day and
+--- 1 when `left` is the later.
+public compare: (left: date, right: date) -> (order: i32) =
+    order = 0
+    if left.year <> right.year then
+        order = if left.year < right.year then -1 else 1 end if
+    else
+        if left.month <> right.month then
+            order = if left.month < right.month then -1 else 1 end if
+        else
+            if left.day <> right.day then
+                order = if left.day < right.day then -1 else 1 end if
+            end if
+        end if
+    end if
+end compare
+
+--  Days from the day numbered `days` back to the Monday of its week.
+monday_of: (days: i64) -> (monday: i64) =
+    monday = days - floor_remainder(days + 3, 7)
+end monday_of
+
+--  The day number of the Monday of week 1 of the ISO year `year`.
+first_monday: (year: i32) -> (days: i64) =
+    days = monday_of(days_from_civil(year, 1, 4))
+end first_monday
+
+--- How many ISO 8601 weeks the week-numbering year `year` has: 53 when it
+--- begins on a Thursday, or on a Wednesday in a leap year, and 52
+--- otherwise.
+public weeks_in_year: (year: i32) -> (count: u8) =
+    first: u8 = u8(floor_remainder(days_from_civil(year, 1, 1) + 3, 7) + 1)
+    count = 52
+    if first == 4 or (first == 3 and is_leap_year(year)) then
+        count = 53
+    end if
+end weeks_in_year
+
+--- The date's ISO 8601 week: its week-numbering year, week and weekday,
+--- the year of the week's Thursday.
+public iso_week: (day: date) -> (result: week_date) =
+    days: i64 = day_number(day)
+    number: u8 = u8(floor_remainder(days + 3, 7) + 1)
+    thursday: date = from_day_number(days + 4 - i64(number)) else begin
+        compiler.unreachable()
+    end
+    year_start: i64 = days_from_civil(thursday.year, 1, 1)
+    result = (year: thursday.year,
+              week: u8((days + 4 - i64(number) - year_start) / 7 + 1),
+              weekday: number)
+end iso_week
+
+--- The date of the ISO 8601 week date `year`-W`week`-`weekday`: weekday 1
+--- is Monday and 7 Sunday.  `invalid_date` when the week is not 1 to the
+--- year's `weeks_in_year`, the weekday is not 1 to 7, or the date is past
+--- `first_year` or `last_year`.
+public from_iso_week: (year: i32, week: u8, weekday: u8) -> (result: date)
+                      ! invalid_date =
+    fail invalid_date when year < first_year or year > last_year
+    fail invalid_date when week < 1 or week > weeks_in_year(year)
+      or weekday < 1 or weekday > 7
+    result = try from_day_number(first_monday(year) + (i64(week) - 1) * 7
+                                 + i64(weekday) - 1)
+end from_iso_week
+
+--- The `number`th day of `year`, counting January 1st as 1: `invalid_date`
+--- when the year has no such day or is outside `first_year` to
+--- `last_year`.
+public from_day_of_year: (year: i32, number: u16) -> (result: date)
+                         ! invalid_date =
+    fail invalid_date when year < first_year or year > last_year
+    fail invalid_date when number < 1 or number > days_in_year(year)
+    result = try from_day_number(days_from_civil(year, 1, 1) + i64(number)
+                                 - 1)
+end from_day_of_year
+
+--- The time of day `hour`:`minute`:`second` and `nanosecond` after it,
+--- checked: `invalid_time` when a field is past its range.
+public time_of: (hour: u8, minute: u8, second: u8, nanosecond: u32)
+                -> (result: time_of_day) ! invalid_time =
+    fail invalid_time when hour > 23 or minute > 59 or second > 59
+      or nanosecond > 999999999
+    result = (hour: hour, minute: minute, second: second,
+              nanosecond: nanosecond)
+end time_of
+
+--- Midnight, the time of day 00:00:00.
+public midnight: time_of_day = (hour: 0, minute: 0, second: 0, nanosecond: 0)
+
+--- The whole seconds since midnight at `at`: 0 to 86,399.
+public seconds_of_day: (at: time_of_day) -> (count: u32) =
+    if at.hour > 23 or at.minute > 59 or at.second > 59
+      or at.nanosecond > 999999999 then
+        compiler.unreachable()
+    end if
+    count = u32(at.hour) * 3600 + u32(at.minute) * 60 + u32(at.second)
+end seconds_of_day
+
+--  The time of day `seconds` after midnight and `nanoseconds` after that.
+time_from_seconds: (seconds: i64, nanoseconds: u32) -> (result: time_of_day) =
+    result = (hour: u8(seconds / 3600), minute: u8(seconds / 60 % 60),
+              second: u8(seconds % 60), nanosecond: nanoseconds)
+end time_from_seconds
+
+--- -1 when `left` is the earlier time of day, 0 when they are the same and
+--- 1 when `left` is the later.
+public compare_times: (left: time_of_day, right: time_of_day)
+                      -> (order: i32) =
+    first: u32 = seconds_of_day(left)
+    second: u32 = seconds_of_day(right)
+    order = 0
+    if first <> second then
+        order = if first < second then -1 else 1 end if
+    else
+        if left.nanosecond <> right.nanosecond then
+            order = if left.nanosecond < right.nanosecond then -1 else 1
+                    end if
+        end if
+    end if
+end compare_times
+
+--- -1 when `left` is the earlier date-time, 0 when they are the same and 1
+--- when `left` is the later.
+public compare_date_times: (left: date_time, right: date_time)
+                           -> (order: i32) =
+    order = compare(left.date, right.date)
+    if order == 0 then
+        order = compare_times(left.time, right.time)
+    end if
+end compare_date_times
+
+--- The date-time's seconds since 1970-01-01T00:00:00 on its own calendar
+--- and clock, as though it were UTC; the nanoseconds stay in its time.
+public local_seconds: (at: date_time) -> (seconds: i64) =
+    seconds = day_number(at.date) * day_seconds + i64(seconds_of_day(at.time))
+end local_seconds
+
+--  The date-time `seconds` after 1970-01-01T00:00:00 and `nanoseconds`
+--  after that.
+from_local_seconds: (seconds: i64, nanoseconds: u32) -> (result: date_time)
+                    ! invalid_date =
+    days: i64 = floor_divide(seconds, day_seconds)
+    day: date = try from_day_number(days)
+    result = (date: day,
+              time: time_from_seconds(seconds - days * day_seconds,
+                                      nanoseconds))
+end from_local_seconds
+
+--- The date-time a wall clock `offset` seconds east of UTC shows at the
+--- wall-clock reading `at`: `date_time_of(at, 0)` is UTC's.  It fails
+--- `invalid_offset` for an offset of a day or more, and `invalid_date`
+--- past `first_year` or `last_year`.
+public date_time_of: (at: time.wall_time, offset: i32) -> (result: date_time)
+                     ! invalid_date | invalid_offset =
+    fail invalid_offset when offset >= offset_limit
+      or offset <= 0 - offset_limit
+    if at.nanoseconds > 999999999 then compiler.unreachable() end if
+    limit: i64 = (last_day + 2) * day_seconds
+    fail invalid_date when at.seconds > limit or at.seconds < 0 - limit
+    result = try from_local_seconds(at.seconds + i64(offset), at.nanoseconds)
+end date_time_of
+
+--- The moment at the wall-clock reading `at`, seen `offset` seconds east
+--- of UTC; it fails as `date_time_of` does.
+public moment_of: (at: time.wall_time, offset: i32) -> (result: moment)
+                  ! invalid_date | invalid_offset =
+    result = (local: try date_time_of(at, offset), offset: offset)
+end moment_of
+
+--- The wall-clock reading at which a clock `offset` seconds east of UTC
+--- shows `local`: `wall_time_of(local, 0)` reads `local` as UTC.  It traps
+--- for an offset of a day or more.
+public wall_time_of: (local: date_time, offset: i32) -> (at: time.wall_time) =
+    if offset >= offset_limit or offset <= 0 - offset_limit then
+        compiler.unreachable()
+    end if
+    at = (seconds: local_seconds(local) - i64(offset),
+          nanoseconds: local.time.nanosecond)
+end wall_time_of
+
+--- The wall-clock reading of the moment `at`.
+public wall_of: (at: moment) -> (result: time.wall_time) =
+    result = wall_time_of(at.local, at.offset)
+end wall_of
+
+--  A count of nanoseconds as whole seconds and the rest.
+split_span: (span: time.duration) -> (seconds: i64, nanoseconds: u32) =
+    count: u64 = u64(span)
+    seconds = i64(count / 1000000000)
+    nanoseconds = u32(count % 1000000000)
+end split_span
+
+--- The wall-clock reading `span` after `at`.
+public wall_after: (at: time.wall_time, span: time.duration)
+                   -> (result: time.wall_time) =
+    (seconds: whole, nanoseconds: part) := split_span(span)
+    mut nanoseconds: u32 = at.nanoseconds + part
+    mut seconds: i64 = at.seconds + whole
+    if nanoseconds > 999999999 then
+        nanoseconds = nanoseconds - 1000000000
+        seconds = seconds + 1
+    end if
+    result = (seconds: seconds, nanoseconds: nanoseconds)
+end wall_after
+
+--- The wall-clock reading `span` before `at`.
+public wall_before: (at: time.wall_time, span: time.duration)
+                    -> (result: time.wall_time) =
+    (seconds: whole, nanoseconds: part) := split_span(span)
+    mut seconds: i64 = at.seconds - whole
+    mut nanoseconds: u32 = at.nanoseconds
+    if nanoseconds < part then
+        nanoseconds = nanoseconds + 1000000000
+        seconds = seconds - 1
+    end if
+    result = (seconds: seconds, nanoseconds: nanoseconds - part)
+end wall_before
+
+--- The span from `earlier` to `later`, two wall-clock readings.  It traps
+--- when `later` is the earlier of the two, or the span is past 584 years,
+--- as core/time's `elapsed` does.
+public wall_elapsed: (earlier: time.wall_time, later: time.wall_time)
+                     -> (span: time.duration) =
+    mut seconds: i64 = later.seconds - earlier.seconds
+    mut nanoseconds: i64 = i64(later.nanoseconds) - i64(earlier.nanoseconds)
+    if nanoseconds < 0 then
+        nanoseconds = nanoseconds + second_nanoseconds
+        seconds = seconds - 1
+    end if
+    span = time.nanoseconds(u64(seconds) * 1000000000 + u64(nanoseconds))
+end wall_elapsed
+
+--  The date-time `seconds` and `nanoseconds` after `at`, either negative.
+shifted: (at: date_time, seconds: i64, nanoseconds: i64) -> (result: date_time)
+         ! invalid_date =
+    limit: i64 = (last_day - first_day + 2) * day_seconds
+    fail invalid_date when seconds > limit or seconds < 0 - limit
+    mut total: i64 = local_seconds(at) + seconds
+    mut part: i64 = i64(at.time.nanosecond) + nanoseconds
+    total = total + floor_divide(part, second_nanoseconds)
+    part = floor_remainder(part, second_nanoseconds)
+    result = try from_local_seconds(total, u32(part))
+end shifted
+
+--- The date-time `span` after `at` on its own calendar and clock, as
+--- though no clock changed between: `invalid_date` past `last_year`.  Add
+--- a span to a moment in a place through core/date/tz, where its clocks
+--- change.
+public add_duration: (at: date_time, span: time.duration) -> (result: date_time)
+                     ! invalid_date =
+    (seconds: whole, nanoseconds: part) := split_span(span)
+    result = try shifted(at, whole, i64(part))
+end add_duration
+
+--- The date-time `span` before `at`, as `add_duration` counts:
+--- `invalid_date` before `first_year`.
+public subtract_duration: (at: date_time, span: time.duration)
+                          -> (result: date_time) ! invalid_date =
+    (seconds: whole, nanoseconds: part) := split_span(span)
+    result = try shifted(at, 0 - whole, 0 - i64(part))
+end subtract_duration
+
+--- `period` added to `at`: its months first, by `add_months`, so that the
+--- day of the month is kept or made the month's last, then its days, then
+--- its seconds and nanoseconds on the clock.  `invalid_date` past
+--- `first_year` or `last_year`.
+public add_period: (at: date_time, span: period) -> (result: date_time)
+                   ! invalid_date =
+    if span.nanoseconds > 999999999 then compiler.unreachable() end if
+    moved: date = try add_months(at.date, i64(span.months))
+    day: date = try add_days(moved, i64(span.days))
+    result = try shifted((date: day, time: at.time), span.seconds,
+                         i64(span.nanoseconds))
+end add_period
+
+--  Dates, times of day and date-times are equal, hash and order as their
+--  fields do in calendar order; the hash is the day number's and the
+--  second's with core/cmp's word hash (D1031).
+equal_date: (left: date, right: date) -> (yes: bool) =
+    yes = compare(left, right) == 0
+end equal_date
+hash_date: (value: date, seed: cmp.hash_seed) -> (result: u64) =
+    result = cmp.hash_word(u64(day_number(value) + 0 - first_day), seed)
+end hash_date
+less_date: (left: date, right: date) -> (yes: bool) =
+    yes = compare(left, right) < 0
+end less_date
+equal_time: (left: time_of_day, right: time_of_day) -> (yes: bool) =
+    yes = compare_times(left, right) == 0
+end equal_time
+hash_time: (value: time_of_day, seed: cmp.hash_seed) -> (result: u64) =
+    result = cmp.hash_word(u64(seconds_of_day(value)) * 1000000000
+                           + u64(value.nanosecond), seed)
+end hash_time
+less_time: (left: time_of_day, right: time_of_day) -> (yes: bool) =
+    yes = compare_times(left, right) < 0
+end less_time
+equal_date_time: (left: date_time, right: date_time) -> (yes: bool) =
+    yes = compare_date_times(left, right) == 0
+end equal_date_time
+hash_date_time: (value: date_time, seed: cmp.hash_seed) -> (result: u64) =
+    result = cmp.hash_word(hash_date(value.date, seed)
+                           ^ hash_time(value.time, seed), seed)
+end hash_date_time
+less_date_time: (left: date_time, right: date_time) -> (yes: bool) =
+    yes = compare_date_times(left, right) < 0
+end less_date_time
+date is cmp.equatable (equal: equal_date)
+date is cmp.hashable (hash: hash_date)
+date is cmp.ordered (less: less_date)
+time_of_day is cmp.equatable (equal: equal_time)
+time_of_day is cmp.hashable (hash: hash_time)
+time_of_day is cmp.ordered (less: less_time)
+date_time is cmp.equatable (equal: equal_date_time)
+date_time is cmp.hashable (hash: hash_date_time)
+date_time is cmp.ordered (less: less_date_time)
+
+--  Text a few fields long, written into a record before it is appended in
+--  one call, so that a builder that cannot take it keeps none of it.
+line: type = struct
+    bytes: [96]u8
+    used: usize
+end line
+
+put_byte: (inout into: line, value: u8) -> none =
+    into.bytes[into.used] = value
+    into.used = into.used + 1
+end put_byte
+
+--  VALUE in exactly COUNT decimal digits, the high ones first.
+put_digits: (inout into: line, value: u64, count: usize) -> none =
+    mut rest: u64 = value
+    mut index: usize = count
+    while index > 0 do
+        dec index
+        into.bytes[into.used + index] = u8('0') + u8(rest % 10)
+        rest = rest / 10
+    end while
+    into.used = into.used + count
+end put_digits
+
+put_date: (inout into: line, day: date) -> none =
+    if not is_valid(day) then compiler.unreachable() end if
+    if day.year >= 0 and day.year <= 9999 then
+        put_digits(into, u64(day.year), 4)
+    else
+        if day.year < 0 then
+            put_byte(into, u8('-'))
+            put_digits(into, u64(0 - i64(day.year)), 6)
+        else
+            put_byte(into, u8('+'))
+            put_digits(into, u64(day.year), 6)
+        end if
+    end if
+    put_byte(into, u8('-'))
+    put_digits(into, u64(day.month), 2)
+    put_byte(into, u8('-'))
+    put_digits(into, u64(day.day), 2)
+end put_date
+
+--  The fraction of a second after a `.`: PLACES digits, the rest dropped.
+put_fraction: (inout into: line, nanoseconds: u32, places: usize) -> none =
+    return when places == 0
+    put_byte(into, u8('.'))
+    mut value: u64 = u64(nanoseconds)
+    mut dropped: usize = 9 - places
+    while dropped > 0 do
+        value = value / 10
+        dec dropped
+    end while
+    put_digits(into, value, places)
+end put_fraction
+
+--  The fewest of 0, 3, 6 or 9 places that write NANOSECONDS exactly.
+fraction_places: (nanoseconds: u32) -> (places: usize) =
+    places = 9
+    if nanoseconds % 1000 == 0 then places = 6 end if
+    if nanoseconds % 1000000 == 0 then places = 3 end if
+    if nanoseconds == 0 then places = 0 end if
+end fraction_places
+
+put_time: (inout into: line, at: time_of_day, places: usize) -> none =
+    _ = seconds_of_day(at)
+    put_digits(into, u64(at.hour), 2)
+    put_byte(into, u8(':'))
+    put_digits(into, u64(at.minute), 2)
+    put_byte(into, u8(':'))
+    put_digits(into, u64(at.second), 2)
+    put_fraction(into, at.nanosecond, places)
+end put_time
+
+put_offset: (inout into: line, offset: i32) -> none =
+    if offset >= offset_limit or offset <= 0 - offset_limit then
+        compiler.unreachable()
+    end if
+    put_byte(into, if offset < 0 then u8('-') else u8('+') end if)
+    size: u64 = if offset < 0 then u64(0 - i64(offset)) else u64(offset)
+                end if
+    put_digits(into, size / 3600, 2)
+    put_byte(into, u8(':'))
+    put_digits(into, size / 60 % 60, 2)
+    if size % 60 <> 0 then
+        put_byte(into, u8(':'))
+        put_digits(into, size % 60, 2)
+    end if
+end put_offset
+
+--- Append `day` as ISO 8601's extended form writes it, `2024-02-29`; a
+--- year outside 0 to 9999 takes a sign and six digits, `-000044-03-15`,
+--- as ISO 8601's expanded years and JavaScript write one.  It traps for a
+--- date `date.is_valid` refuses.
+public append_date: (inout into: text.builder, day: date)
+                    -> none ! mem.out_of_memory =
+    mut written: line = zeroed
+    put_date(written, day)
+    try text.append(into, written.bytes[0..<written.used])
+end append_date
+
+--- Append `at` as `14:05:09`, with a fraction of a second after a `.` when
+--- it has one, in the fewest of three, six or nine digits that write it
+--- exactly: `14:05:09.250`.
+public append_time: (inout into: text.builder, at: time_of_day)
+                    -> none ! mem.out_of_memory =
+    mut written: line = zeroed
+    put_time(written, at, fraction_places(at.nanosecond))
+    try text.append(into, written.bytes[0..<written.used])
+end append_time
+
+--- Append `at` as its date, a `T` and its time, as `append_date` and
+--- `append_time` write them: `2024-02-29T14:05:09`.
+public append_date_time: (inout into: text.builder, at: date_time)
+                         -> none ! mem.out_of_memory =
+    mut written: line = zeroed
+    put_date(written, at.date)
+    put_byte(written, u8('T'))
+    put_time(written, at.time, fraction_places(at.time.nanosecond))
+    try text.append(into, written.bytes[0..<written.used])
+end append_date_time
+
+--- Append an offset from UTC as `+05:30` or `-08:00`, and `+00:00` for
+--- none; an offset with seconds adds them, `-00:25:21`.  It traps for an
+--- offset of a day or more.
+public append_offset: (inout into: text.builder, offset: i32)
+                      -> none ! mem.out_of_memory =
+    mut written: line = zeroed
+    put_offset(written, offset)
+    try text.append(into, written.bytes[0..<written.used])
+end append_offset
+
+--- Append `at` as its date-time and its offset, `Z` for UTC's:
+--- `2024-02-29T14:05:09+01:00` or `2024-02-29T13:05:09Z`.
+public append_moment: (inout into: text.builder, at: moment)
+                      -> none ! mem.out_of_memory =
+    mut written: line = zeroed
+    put_date(written, at.local.date)
+    put_byte(written, u8('T'))
+    put_time(written, at.local.time, fraction_places(at.local.time.nanosecond))
+    if at.offset == 0 then
+        put_byte(written, u8('Z'))
+    else
+        put_offset(written, at.offset)
+    end if
+    try text.append(into, written.bytes[0..<written.used])
+end append_moment
+
+--- Append `at` as RFC 3339 writes a timestamp, with exactly `places`
+--- digits of the second's fraction, from 0 to 9, the rest dropped:
+--- `2024-02-29T13:05:09.25Z` at two places.  RFC 3339 has four-digit
+--- years and offsets in whole minutes, so a year outside 0 to 9999 fails
+--- `invalid_date` and an offset with seconds `invalid_offset`; more than
+--- nine places traps.
+public append_rfc3339: (inout into: text.builder, at: moment, places: u8)
+                       -> none
+                       ! mem.out_of_memory | invalid_date | invalid_offset =
+    if places > 9 then compiler.unreachable() end if
+    fail invalid_date when at.local.date.year < 0
+      or at.local.date.year > 9999
+    fail invalid_offset when at.offset % 60 <> 0
+    mut written: line = zeroed
+    put_date(written, at.local.date)
+    put_byte(written, u8('T'))
+    put_time(written, at.local.time, usize(places))
+    if at.offset == 0 then
+        put_byte(written, u8('Z'))
+    else
+        put_offset(written, at.offset)
+    end if
+    try text.append(into, written.bytes[0..<written.used])
+end append_rfc3339
+
+--  Reading.  Each scan starts at AT and gives the position after what it
+--  read; a call that reads a whole text then asks that nothing follows.
+
+is_digit: (byte: u8) -> (yes: bool) =
+    yes = byte >= u8('0') and byte <= u8('9')
+end is_digit
+
+--  How many digits follow AT.
+digit_run: (source: []u8, at: usize) -> (count: usize) =
+    count = 0
+    while at + count < lenof source and is_digit(source[at + count]) do
+        inc count
+    end while
+end digit_run
+
+--  Exactly COUNT digits at AT.
+digits: (source: []u8, at: usize, count: usize) -> (value: i64)
+        ! invalid_text =
+    fail invalid_text when at + count > lenof source
+    value = 0
+    for index in at..<at + count do
+        fail invalid_text when not is_digit(source[index])
+        value = value * 10 + i64(source[index] - u8('0'))
+    end for
+end digits
+
+--  Whether the byte at AT is VALUE.
+byte_at: (source: []u8, at: usize, value: u8) -> (yes: bool) =
+    yes = at < lenof source and source[at] == value
+end byte_at
+
+--  A year: four digits, or a sign and six.
+scan_year: (source: []u8, at: usize) -> (year: i32, next: usize)
+           ! invalid_text =
+    if byte_at(source, at, u8('+')) or byte_at(source, at, u8('-')) then
+        value: i64 = try digits(source, at + 1, 6)
+        year = i32(if source[at] == u8('-') then 0 - value else value end if)
+        fail invalid_text when source[at] == u8('-') and value == 0
+        next = at + 7
+        return
+    end if
+    year = i32(try digits(source, at, 4))
+    next = at + 4
+end scan_year
+
+--  A date as its text writes it, not yet checked against the calendar:
+--  its year and, by its form, a month and day, a day of the year, or a
+--  week and weekday.
+calendar_form: u8 = 0
+ordinal_form: u8 = 1
+week_form: u8 = 2
+written_date: type = struct
+    year: i32
+    form: u8
+    first: i64
+    second: i64
+end written_date
+
+--  A time of day and an offset as their text writes them.
+written_time: type = struct
+    hour: i64
+    minute: i64
+    second: i64
+    nanosecond: u32
+end written_time
+
+--  A week date's week and its weekday after the `W`, Monday when the
+--  weekday is left out.
+scan_week: (source: []u8, at: usize, extended: bool, year: i32)
+           -> (day: written_date, next: usize) ! invalid_text =
+    week: i64 = try digits(source, at, 2)
+    next = at + 2
+    mut weekday: i64 = 1
+    if extended and byte_at(source, next, u8('-')) then
+        weekday = try digits(source, next + 1, 1)
+        next = next + 2
+    else
+        if not extended and next < lenof source and is_digit(source[next]) then
+            weekday = try digits(source, next, 1)
+            next = next + 1
+        end if
+    end if
+    fail invalid_text when next < lenof source and is_digit(source[next])
+    day = (year: year, form: week_form, first: week, second: weekday)
+end scan_week
+
+--  A date in any of ISO 8601's complete forms: calendar, ordinal or week,
+--  basic or extended.
+scan_date: (source: []u8, at: usize) -> (day: written_date, next: usize)
+           ! invalid_text =
+    (year: year, next: after) := try scan_year(source, at)
+    extended: bool = byte_at(source, after, u8('-'))
+    start: usize = if extended then after + 1 else after end if
+    if byte_at(source, start, u8('W')) then
+        (day: week_day, next: week_next) := try scan_week(source, start + 1,
+                                                          extended, year)
+        day = week_day
+        next = week_next
+        return
+    end if
+    run: usize = digit_run(source, start)
+    if extended and run == 2 then
+        fail invalid_text when not byte_at(source, start + 2, u8('-'))
+        fail invalid_text when digit_run(source, start + 3) <> 2
+        day = (year: year, form: calendar_form,
+               first: try digits(source, start, 2),
+               second: try digits(source, start + 3, 2))
+        next = start + 5
+        return
+    end if
+    if not extended and run == 4 then
+        day = (year: year, form: calendar_form,
+               first: try digits(source, start, 2),
+               second: try digits(source, start + 2, 2))
+        next = start + 4
+        return
+    end if
+    fail invalid_text when run <> 3
+    day = (year: year, form: ordinal_form, first: try digits(source, start, 3),
+           second: 0)
+    next = start + 3
+end scan_date
+
+--  The date WRITTEN names, checked against the calendar.
+checked_date: (written: written_date) -> (day: date) ! invalid_date =
+    if written.form == calendar_form then
+        fail invalid_date when written.first < 1 or written.first > 12
+          or written.second < 1 or written.second > 31
+        day = try of(written.year, u8(written.first), u8(written.second))
+    else
+        if written.form == ordinal_form then
+            fail invalid_date when written.first < 1 or written.first > 366
+            day = try from_day_of_year(written.year, u16(written.first))
+        else
+            fail invalid_date when written.first < 1 or written.first > 53
+              or written.second < 1 or written.second > 7
+            day = try from_iso_week(written.year, u8(written.first),
+                                    u8(written.second))
+        end if
+    end if
+end checked_date
+
+--  A fraction of a second after its `.` or `,`: one digit or more, those
+--  past nine dropped.
+scan_fraction: (source: []u8, at: usize) -> (nanoseconds: u32, next: usize)
+               ! invalid_text =
+    run: usize = digit_run(source, at)
+    fail invalid_text when run == 0
+    mut value: u32 = 0
+    for index in usize(0)..<9 do
+        value = value * 10
+        if index < run then
+            value = value + u32(source[at + index] - u8('0'))
+        end if
+    end for
+    nanoseconds = value
+    next = at + run
+end scan_fraction
+
+--  A time of day: hours, hours and minutes, or all three with a fraction
+--  of a second, basic or extended.
+scan_time: (source: []u8, at: usize)
+           -> (result: written_time, next: usize) ! invalid_text =
+    result = (hour: try digits(source, at, 2), minute: 0, second: 0,
+              nanosecond: 0)
+    next = at + 2
+    extended: bool = byte_at(source, next, u8(':'))
+    if extended or (next < lenof source and is_digit(source[next])) then
+        if extended then next = next + 1 end if
+        result.minute = try digits(source, next, 2)
+        next = next + 2
+        more: bool = if extended then byte_at(source, next, u8(':'))
+                     else next < lenof source and is_digit(source[next])
+                     end if
+        if more then
+            if extended then next = next + 1 end if
+            result.second = try digits(source, next, 2)
+            next = next + 2
+            if byte_at(source, next, u8('.')) or byte_at(source, next, u8(','))
+            then
+                (nanoseconds: part, next: after) := try scan_fraction(source,
+                                                                      next + 1)
+                result.nanosecond = part
+                next = after
+            end if
+        end if
+    end if
+    fail invalid_text when next < lenof source and is_digit(source[next])
+end scan_time
+
+--  The time of day WRITTEN names, checked.
+checked_time: (written: written_time) -> (result: time_of_day)
+              ! invalid_time =
+    fail invalid_time when written.hour > 23 or written.minute > 59
+      or written.second > 59
+    result = (hour: u8(written.hour), minute: u8(written.minute),
+              second: u8(written.second), nanosecond: written.nanosecond)
+end checked_time
+
+--  An offset: `Z`, or a sign and hours, with minutes and seconds after
+--  them, basic or extended, its fields not yet checked.  RFC asks for RFC
+--  3339's `Z` or `+hh:mm`.
+scan_offset: (source: []u8, at: usize, rfc: bool)
+             -> (offset: written_time, negative: bool, next: usize)
+             ! invalid_text =
+    fail invalid_text when at >= lenof source
+    offset = (hour: 0, minute: 0, second: 0, nanosecond: 0)
+    negative = false
+    if source[at] == u8('Z') or source[at] == u8('z') then
+        next = at + 1
+        return
+    end if
+    fail invalid_text when source[at] <> u8('+') and source[at] <> u8('-')
+    negative = source[at] == u8('-')
+    offset.hour = try digits(source, at + 1, 2)
+    next = at + 3
+    extended: bool = byte_at(source, next, u8(':'))
+    fail invalid_text when rfc and not extended
+    if extended or (next < lenof source and is_digit(source[next])) then
+        if extended then next = next + 1 end if
+        offset.minute = try digits(source, next, 2)
+        next = next + 2
+        more: bool = if extended then byte_at(source, next, u8(':'))
+                     else next < lenof source and is_digit(source[next])
+                     end if
+        if more and not rfc then
+            if extended then next = next + 1 end if
+            offset.second = try digits(source, next, 2)
+            next = next + 2
+        end if
+    end if
+    fail invalid_text when next < lenof source and is_digit(source[next])
+end scan_offset
+
+--  The offset WRITTEN names in seconds, checked.
+checked_offset: (written: written_time, negative: bool) -> (offset: i32)
+                ! invalid_offset =
+    fail invalid_offset when written.hour > 23 or written.minute > 59
+      or written.second > 59
+    size: i64 = written.hour * 3600 + written.minute * 60 + written.second
+    offset = i32(if negative then 0 - size else size end if)
+end checked_offset
+
+--  Whether the byte at AT separates a date from its time.
+is_separator: (source: []u8, at: usize) -> (yes: bool) =
+    yes = byte_at(source, at, u8('T')) or byte_at(source, at, u8('t'))
+          or byte_at(source, at, u8(' '))
+end is_separator
+
+--  A date and, after a separator, a time, or the date alone; TIMED says
+--  which.
+scan_date_time: (source: []u8)
+                -> (day: written_date, at: written_time, timed: bool,
+                    next: usize) ! invalid_text =
+    (day: written, next: after) := try scan_date(source, 0)
+    day = written
+    at = (hour: 0, minute: 0, second: 0, nanosecond: 0)
+    timed = false
+    next = after
+    return when after == lenof source
+    fail invalid_text when not is_separator(source, after)
+    (result: clock, next: last) := try scan_time(source, after + 1)
+    at = clock
+    timed = true
+    next = last
+end scan_date_time
+
+--- Read a date in one of ISO 8601's complete forms: `2024-02-29` or
+--- `20240229`, the ordinal `2024-060` or `2024060`, or the week date
+--- `2024-W09-4`, `2024W094`, or `2024-W09` for its Monday.  A year
+--- outside 0 to 9999 takes a sign and six digits, `+012024-02-29`.
+--- `invalid_text` for anything else, and `invalid_date` for a date well
+--- written but not in the calendar, `2023-02-29`.
+public parse_date: (source: []u8) -> (result: date)
+                   ! invalid_text | invalid_date =
+    (day: written, next: next) := try scan_date(source, 0)
+    fail invalid_text when next <> lenof source
+    result = try checked_date(written)
+end parse_date
+
+--- Read a time of day as ISO 8601 writes one: `14`, `14:05`, `14:05:09`,
+--- or `14:05:09.25` with a fraction of the second after a `.` or `,`, and
+--- each without its colons, `140509.25`.  A fraction may have any number
+--- of digits and those past nine are dropped.  `invalid_time` for 24:00,
+--- a leap second or another time past its range.
+public parse_time: (source: []u8) -> (result: time_of_day)
+                   ! invalid_text | invalid_time =
+    (result: written, next: next) := try scan_time(source, 0)
+    fail invalid_text when next <> lenof source
+    result = try checked_time(written)
+end parse_time
+
+--- Read a date-time with no offset: a date as `parse_date` reads it, a
+--- `T`, a `t` or a space, and a time as `parse_time` reads it, or the date
+--- alone for its midnight.  Text with an offset is `invalid_text`: read it
+--- with `parse_moment`.  The text is read whole before its fields are
+--- checked, so `invalid_text` comes before `invalid_date` and that before
+--- `invalid_time`.
+public parse_date_time: (source: []u8) -> (result: date_time)
+                        ! invalid_text | invalid_date | invalid_time =
+    (day: day, at: at, timed: timed, next: next) := try scan_date_time(source)
+    _ = timed
+    fail invalid_text when next <> lenof source
+    result = (date: try checked_date(day), time: try checked_time(at))
+end parse_date_time
+
+--- Read a date-time and its offset: a date-time as `parse_date_time` reads
+--- one, its time required, then `Z` or `z` for UTC or an offset, `+05:30`,
+--- `+0530` or `+05`, which may add seconds, `-00:25:21`.  An offset of
+--- `-00:00`, which RFC 3339 writes when the local offset is not known, is
+--- read as UTC's.  A bad offset is `invalid_offset`, after the date's and
+--- the time's refusals.
+public parse_moment: (source: []u8) -> (result: moment)
+                     ! invalid_text | invalid_date | invalid_time
+                     | invalid_offset =
+    (day: day, at: at, timed: timed, next: after) := try scan_date_time(source)
+    fail invalid_text when not timed
+    (offset: offset, negative: negative, next: next) :=
+        try scan_offset(source, after, false)
+    fail invalid_text when next <> lenof source
+    result = (local: (date: try checked_date(day), time: try checked_time(at)),
+              offset: try checked_offset(offset, negative))
+end parse_moment
+
+--- Read an RFC 3339 timestamp, and nothing looser: `2024-02-29T13:05:09Z`,
+--- with a four-digit year, every field's two digits and their separators,
+--- `T` or `t` or, as the RFC's note allows, a space between the date and
+--- the time, a fraction of the second after a `.` only, and `Z`, `z` or an
+--- offset `+hh:mm`.  It refuses in the order `parse_moment` does.
+public parse_rfc3339: (source: []u8) -> (result: moment)
+                      ! invalid_text | invalid_date | invalid_time
+                      | invalid_offset =
+    fail invalid_text when lenof source < 20
+    fail invalid_text when source[4] <> u8('-') or source[7] <> u8('-')
+      or not is_separator(source, 10) or source[13] <> u8(':')
+      or source[16] <> u8(':')
+    day: written_date = (year: i32(try digits(source, 0, 4)),
+                         form: calendar_form,
+                         first: try digits(source, 5, 2),
+                         second: try digits(source, 8, 2))
+    mut at: written_time = (hour: try digits(source, 11, 2),
+                            minute: try digits(source, 14, 2),
+                            second: try digits(source, 17, 2), nanosecond: 0)
+    mut next: usize = 19
+    if byte_at(source, next, u8('.')) then
+        (nanoseconds: part, next: after) := try scan_fraction(source, next + 1)
+        at.nanosecond = part
+        next = after
+    end if
+    (offset: offset, negative: negative, next: last) :=
+        try scan_offset(source, next, true)
+    fail invalid_text when last <> lenof source
+    result = (local: (date: try checked_date(day), time: try checked_time(at)),
+              offset: try checked_offset(offset, negative))
+end parse_rfc3339
+
+--  Periods.  A part of a period's text is a number with its own sign, as
+--  Java's Period and Duration write one, and a designator.
+
+--  A signed decimal number at AT, with a fraction after a `.` or `,` when
+--  FRACTION allows one: its whole part, its fraction in nanoseconds and
+--  whether it was negative.
+scan_number: (source: []u8, at: usize, fraction: bool)
+             -> (whole: i64, part: u32, negative: bool, next: usize)
+             ! invalid_text =
+    next = at
+    negative = false
+    if byte_at(source, next, u8('-')) or byte_at(source, next, u8('+')) then
+        negative = source[next] == u8('-')
+        next = next + 1
+    end if
+    run: usize = digit_run(source, next)
+    fail invalid_text when run == 0 or run > 18
+    whole = try digits(source, next, run)
+    next = next + run
+    part = 0
+    if fraction and (byte_at(source, next, u8('.'))
+                     or byte_at(source, next, u8(','))) then
+        (nanoseconds: nanoseconds, next: after) := try scan_fraction(source,
+                                                                     next + 1)
+        part = nanoseconds
+        next = after
+    end if
+end scan_number
+
+--  WHOLE times SCALE added to TOTAL, inside LIMIT either way.
+accumulate: (total: i64, whole: i64, scale: i64, negative: bool, limit: i64)
+            -> (result: i64) ! invalid_text =
+    fail invalid_text when whole > limit / scale
+    signed: i64 = if negative then 0 - whole * scale else whole * scale end if
+    fail invalid_text when (signed > 0 and total > limit - signed)
+      or (signed < 0 and total < 0 - limit - signed)
+    result = total + signed
+end accumulate
+
+--- Read a period as ISO 8601 writes a duration: `P`, then any of years,
+--- months, weeks and days, `1Y2M3W4D`, then a `T` and any of hours,
+--- minutes and seconds, `T5H6M7.5S`, in that order, at least one part in
+--- all and one after a `T`.  Only the seconds may have a fraction, after a
+--- `.` or `,`, its digits past nine dropped.  A part may take a sign,
+--- `P1M-3D`, and a sign before the `P` changes every part's, `-P1D`.
+--- `invalid_text` for anything else, or a period whose months or days
+--- pass an `i32`, or whose seconds pass 292 billion years.
+public parse_period: (source: []u8) -> (result: period) ! invalid_text =
+    mut at: usize = 0
+    mut flipped: bool = false
+    if byte_at(source, 0, u8('-')) or byte_at(source, 0, u8('+')) then
+        flipped = source[0] == u8('-')
+        at = 1
+    end if
+    fail invalid_text when not byte_at(source, at, u8('P'))
+    at = at + 1
+    month_limit: i64 = 2147483647
+    second_limit: i64 = 9223372036
+    mut months: i64 = 0
+    mut days: i64 = 0
+    mut seconds: i64 = 0
+    mut nanoseconds: i64 = 0
+    mut parts: usize = 0
+    mut timed: bool = false
+    mut stage: usize = 0
+    while at < lenof source do
+        if source[at] == u8('T') then
+            fail invalid_text when timed
+            timed = true
+            stage = 4
+            at = at + 1
+            fail invalid_text when at == lenof source
+        else
+            (whole: whole, part: part, negative: sign, next: after) :=
+                try scan_number(source, at, timed)
+            fail invalid_text when after >= lenof source
+            negative: bool = sign <> flipped
+            designator: u8 = source[after]
+            fail invalid_text when part <> 0 and designator <> u8('S')
+            mut order: usize = 0
+            if not timed then
+                if designator == u8('Y') then
+                    order = 1
+                    months = try accumulate(months, whole, 12, negative,
+                                            month_limit)
+                else
+                    if designator == u8('M') then
+                        order = 2
+                        months = try accumulate(months, whole, 1, negative,
+                                                month_limit)
+                    else
+                        if designator == u8('W') then
+                            order = 3
+                            days = try accumulate(days, whole, 7, negative,
+                                                  month_limit)
+                        else
+                            fail invalid_text when designator <> u8('D')
+                            order = 4
+                            days = try accumulate(days, whole, 1, negative,
+                                                  month_limit)
+                        end if
+                    end if
+                end if
+            else
+                if designator == u8('H') then
+                    order = 5
+                    seconds = try accumulate(seconds, whole, 3600, negative,
+                                             second_limit * 1000000000)
+                else
+                    if designator == u8('M') then
+                        order = 6
+                        seconds = try accumulate(seconds, whole, 60, negative,
+                                                 second_limit * 1000000000)
+                    else
+                        fail invalid_text when designator <> u8('S')
+                        order = 7
+                        seconds = try accumulate(seconds, whole, 1, negative,
+                                                 second_limit * 1000000000)
+                        nanoseconds = if negative then 0 - i64(part)
+                                      else i64(part) end if
+                    end if
+                end if
+            end if
+            fail invalid_text when order <= stage
+            stage = order
+            inc parts
+            at = after + 1
+        end if
+    end while
+    fail invalid_text when parts == 0
+    if nanoseconds < 0 then
+        seconds = seconds - 1
+        nanoseconds = nanoseconds + second_nanoseconds
+    end if
+    result = (months: i32(months), days: i32(days), seconds: seconds,
+              nanoseconds: u32(nanoseconds))
+end parse_period
+
+--  A signed count and its designator.
+put_part: (inout into: line, value: i64, designator: u8) -> none =
+    if value < 0 then put_byte(into, u8('-')) end if
+    size: u64 = if value < 0 then u64(0 - (value + 1)) + 1 else u64(value)
+                end if
+    mut count: usize = 1
+    mut rest: u64 = size / 10
+    while rest > 0 do
+        inc count
+        rest = rest / 10
+    end while
+    put_digits(into, size, count)
+    put_byte(into, designator)
+end put_part
+
+--- Append `span` as ISO 8601 writes a duration, its parts signed as
+--- `parse_period` reads them: the months as years and months, the days,
+--- then the time as hours, minutes and seconds with the fewest of 0, 3, 6
+--- or 9 places of fraction, `P1Y2M10DT2H30M` or `PT-1M-30.5S`, a part of
+--- zero left out and `PT0S` for the empty period.
+public append_period: (inout into: text.builder, span: period)
+                      -> none ! mem.out_of_memory =
+    if span.nanoseconds > 999999999 then compiler.unreachable() end if
+    mut written: line = zeroed
+    put_byte(written, u8('P'))
+    if span.months / 12 <> 0 then
+        put_part(written, i64(span.months / 12), u8('Y'))
+    end if
+    if span.months % 12 <> 0 then
+        put_part(written, i64(span.months % 12), u8('M'))
+    end if
+    if span.days <> 0 then put_part(written, i64(span.days), u8('D')) end if
+    --  The time's size and sign, so that every part has the sign.
+    negative: bool = span.seconds < 0
+    mut whole: u64 = 0
+    mut part: u32 = span.nanoseconds
+    if not negative then
+        whole = u64(span.seconds)
+    else
+        whole = u64(0 - (span.seconds + 1))
+        part = 1000000000 - span.nanoseconds
+        if part == 1000000000 then
+            part = 0
+            whole = whole + 1
+        end if
+    end if
+    if whole <> 0 or part <> 0 then
+        put_byte(written, u8('T'))
+        sign: i64 = if negative then -1 else 1 end if
+        if whole / 3600 <> 0 then
+            put_part(written, sign * i64(whole / 3600), u8('H'))
+        end if
+        if whole / 60 % 60 <> 0 then
+            put_part(written, sign * i64(whole / 60 % 60), u8('M'))
+        end if
+        if whole % 60 <> 0 or part <> 0 then
+            if negative then put_byte(written, u8('-')) end if
+            mut count: usize = 1
+            mut rest: u64 = whole % 60 / 10
+            while rest > 0 do
+                inc count
+                rest = rest / 10
+            end while
+            put_digits(written, whole % 60, count)
+            put_fraction(written, part, fraction_places(part))
+            put_byte(written, u8('S'))
+        end if
+    end if
+    if written.used == 1 then
+        put_byte(written, u8('T'))
+        put_byte(written, u8('0'))
+        put_byte(written, u8('S'))
+    end if
+    try text.append(into, written.bytes[0..<written.used])
+end append_period

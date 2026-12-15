@@ -1,0 +1,140 @@
+--  Written by scripts/date_oracle.py; edit that and run it again.
+--
+--  core/date's calendar against Python's datetime: every day of years 1
+--  to 9999 read from its day number, its fields, weekday, day of the year
+--  and ISO week folded into 64-bit FNV-1a digests, months added to every
+--  13th day, ISO week dates read back and the weeks of each year, and
+--  whether each year core/date holds is a leap year, against digests the
+--  script computed.  Every 9,973rd day of the whole range is read back
+--  through its day number as well, and the range's ends are checked.
+--  Firmware walks the years 1900 to 2100, the leap years to 9999 either
+--  side and every 99,991st day, against digests of its own.  The program
+--  exits 42 when all agree, 10 plus a digest's number for the first that
+--  does not, and 30 or more when a day does not read back.
+import core/date
+
+fixed if compiler.os == freestanding then
+    first_day: i64 = -25567
+    last_day: i64 = 47846
+    first_year: i32 = 1900
+    last_year: i32 = 2100
+    leap_bound: i32 = 9999
+    stride: i64 = 99991
+    expected: [8]u64 = [
+        0x38586eec9dc17386,
+        0xdad4e2b33937e346,
+        0xd1db6df215be316a,
+        0x61775faf7abd0331,
+        0x1a7e8f0815e05ccb,
+        0x634a6b1d794b3af3,
+        0xf93f9dee031a70e5,
+        0x9038e181f7146306
+    ]
+else
+    first_day: i64 = -719162
+    last_day: i64 = 2932896
+    first_year: i32 = 1
+    last_year: i32 = 9999
+    leap_bound: i32 = 999999
+    stride: i64 = 9973
+    expected: [8]u64 = [
+        0x48116d16bfc2cee7,
+        0x4308e11514093f08,
+        0x2ec327a1bbccef7e,
+        0x45dd63a6b5c12e14,
+        0x3d47b969ebeb6c18,
+        0x2b93047e51c48228,
+        0x0336d03c8cc63650,
+        0x58df5a34089dc0c6
+    ]
+end if
+
+fold: (inout hash: u64, value: u64) -> none =
+    hash = (hash ^ value) *% 0x100000001b3
+end fold
+
+--  A signed number as the 64-bit word of its two's complement.
+signed: (value: i64) -> (word: u64) =
+    word = if value < 0 then 0 -% u64(0 - (value + 1)) -% 1 else u64(value)
+           end if
+end signed
+
+--  A date as one number, YYYYMMDD, which may be negative.
+packed: (day: date.date) -> (value: u64) =
+    value = signed(i64(day.year) * 10000 + i64(day.month) * 100
+                   + i64(day.day))
+end packed
+
+month_steps: [7]i64 = [1, -1, 12, -12, 13, -25, 1199]
+weekdays: [3]u8 = [1, 4, 7]
+
+public main: () -> (code: i32) =
+    mut hashes: [8]u64 = zeroed
+    for index in usize(0)..<8 do
+        hashes[index] = 0xcbf29ce484222325
+    end for
+    code = 30
+    for number in first_day..last_day do
+        day := date.from_day_number(number) else begin return end
+        return when date.day_number(day) <> number
+        fold(hashes[0], packed(day))
+        fold(hashes[1], u64(date.weekday(day)))
+        fold(hashes[2], u64(date.day_of_year(day)))
+        week: date.week_date = date.iso_week(day)
+        fold(hashes[3], u64(week.year) * 100 + u64(week.week))
+        if number % 13 == 0 then
+            for count in month_steps do
+                moved := date.add_months(day, count) else begin return end
+                fold(hashes[4], packed(moved))
+            end for
+        end if
+    end for
+    for year in first_year..<last_year do
+        fold(hashes[5], u64(date.weeks_in_year(year)))
+        for week in u8(1)..53 do
+            for weekday in weekdays do
+                found := date.from_iso_week(year, week, weekday) else begin
+                    fold(hashes[6], 0x7fffffff)
+                    continue
+                end
+                value: u64 = signed(date.day_number(found))
+                fold(hashes[6], value)
+            end for
+        end for
+    end for
+    for year in 0 - leap_bound..leap_bound do
+        fold(hashes[7], if date.is_leap_year(year) then 1 else 0 end if)
+    end for
+    for index in usize(0)..<8 do
+        code = 10 + i32(index)
+        return when hashes[index] <> expected[index]
+    end for
+    code = 31
+    mut previous: date.date = date.from_day_number(-365961662) else begin
+        return
+    end
+    return when previous.year <> date.first_year or previous.month <> 1
+      or previous.day <> 1
+    last := date.from_day_number(364522971) else begin return end
+    return when last.year <> date.last_year or last.month <> 12
+      or last.day <> 31
+    code = 32
+    _ = date.from_day_number(-365961662 - 1) else begin
+        code = 33
+    end
+    return when code <> 33
+    _ = date.from_day_number(364522971 + 1) else begin
+        code = 34
+    end
+    return when code <> 34
+    code = 35
+    mut number: i64 = -365961662
+    while number <= 364522971 do
+        day := date.from_day_number(number) else begin return end
+        return when not date.is_valid(day) or date.day_number(day) <> number
+        return when date.compare(previous, day) > 0
+        previous = day
+        number = number + stride
+    end while
+    code = 42
+end main

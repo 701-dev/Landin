@@ -1,0 +1,818 @@
+--  Time zones: the offset from UTC a place's clocks keep at each moment,
+--  read from the IANA time zone database's compiled files, TZif (RFC
+--  8536), or from a POSIX TZ rule alone.  Nothing is read from the system
+--  here and nothing is kept between calls: the caller reads a zone's file
+--  into its own storage, or names a rule, and passes the zone it gets to
+--  each call, so the same calls serve a hosted program reading
+--  /usr/share/zoneinfo and a firmware image holding one rule.
+--
+--  A zone loaded from a file keeps a view of the file's bytes and reads
+--  them on each call, so loading copies nothing and allocates nothing; the
+--  zone lives as long as those bytes.  Leap seconds a file lists are not
+--  counted, as core/time's wall clock counts none.
+
+import core/date
+import core/time
+
+--- not a time zone
+---
+--- The bytes are not a TZif file RFC 8536 describes, versions 1 to 4: the
+--- header's magic or counts are wrong, the file is shorter than they say,
+--- a transition is out of order or names no type, a name has no end or
+--- passes fifteen bytes, or the TZ rule at its end cannot be read; or the
+--- text given as a rule is not a POSIX TZ rule this module reads.
+public invalid_zone: atom
+
+--- The most bytes a zone's name for its time has, such as `CEST` or
+--- `+0530`: the database's names have at most six.
+public name_room: usize = 15
+
+--  A POSIX rule's date and time of a change: the day as `Jn`, `n` or
+--  `Mm.w.d` writes it, and the local time of day in seconds, which may be
+--  negative or past a day.
+julian_day: u8 = 0
+zero_based_day: u8 = 1
+month_week_day: u8 = 2
+change: type = struct
+    form: u8
+    month: u8
+    week: u8
+    day: u16
+    seconds: i32
+end change
+
+--  A POSIX TZ rule: standard time's offset east of UTC and its name, and,
+--  when the zone keeps daylight saving time, its offset, name and the two
+--  changes, into daylight saving time and out of it.
+rule: type = struct
+    standard: i32
+    standard_name: [16]u8
+    daylight_saving: bool
+    daylight: i32
+    daylight_name: [16]u8
+    starts: change
+    ends: change
+end rule
+
+--- A place's time zone: its changes of offset as a TZif file lists them,
+--- and the rule its clocks keep after the last of them, or a rule alone.
+--- `tz.load` reads one from a file's bytes and lives as long as they do;
+--- `tz.posix` makes one from a POSIX TZ rule, `tz.fixed_offset` one that never
+--- changes, and `tz.utc` UTC itself.
+public zone: type = struct
+    data: []u8
+    transitions: usize
+    types: usize
+    names: usize
+    wide: bool
+    times_at: usize
+    indexes_at: usize
+    types_at: usize
+    names_at: usize
+    has_rule: bool
+    keeps: rule
+end zone
+
+--- What a zone's clocks keep at a moment: the offset from UTC in seconds,
+--- east positive, whether it is daylight saving time, and the name the
+--- zone gives that time, `CEST`, as its bytes and zeros after them, so
+--- that the name is `name[0..<tz.name_length(info)]`.
+public info: type = struct
+    offset: i32
+    daylight_saving: bool
+    name: [16]u8
+end info
+
+--- A local date-time a zone's clocks show once.
+public unique: atom
+--- A local date-time a zone's clocks show twice, as when they go back.
+public repeated: atom
+--- A local date-time a zone's clocks never show, as when they go forward.
+public skipped: atom
+--- How often a zone's clocks show a local date-time: `unique`, `repeated`
+--- or `skipped`.
+public showing: type = unique | repeated | skipped
+
+--- For a local date-time shown twice or never, the offset that the zone
+--- kept before the change: the first of two showings, and for one never
+--- shown, the moment as far after the change as the time is into the gap.
+--- Python's `fold=0`.
+public earlier: atom
+--- For a local date-time shown twice or never, the offset that the zone
+--- keeps after the change: the second of two showings, and for one never
+--- shown, the moment as far before the change.  Python's `fold=1`.
+public later: atom
+--- Which offset a date-time shown twice or never takes: `earlier` or
+--- `later`.
+public choice: type = earlier | later
+
+--- How a zone shows a local date-time: `unique`, `repeated` or `skipped`,
+--- and the offsets `earlier` and `later` choose, the same for a unique
+--- one.
+public resolution: type = struct
+    shown: showing
+    earlier_offset: i32
+    later_offset: i32
+end resolution
+
+--  The bounds of time: no transition lies past them.
+least: i64 = -9223372036854775807 - 1
+most: i64 = 9223372036854775807
+day_seconds: i64 = 86400
+
+--- How many bytes a time's name has: `at.name[0..<tz.name_length(at)]`.
+public name_length: (at: info) -> (length: usize) =
+    length = 0
+    while length < 16 and at.name[length] <> 0 do
+        inc length
+    end while
+end name_length
+
+--  NAME's bytes and zeros after them.
+name_of: (name: []u8) -> (result: [16]u8) =
+    result = zeroed
+    for byte, index in name do
+        result[index] = byte
+    end for
+end name_of
+
+--  A zone of a rule alone, with no file.
+rule_zone: (keeps: rule) -> (result: zone) =
+    nothing: []u8 = []
+    result = (data: nothing, transitions: 0, types: 0, names: 0, wide: true,
+              times_at: 0, indexes_at: 0, types_at: 0, names_at: 0,
+              has_rule: true, keeps: keeps)
+end rule_zone
+
+--- UTC: offset zero, named `UTC`, with no change.
+public utc: () -> (result: zone) =
+    mut keeps: rule = zeroed
+    keeps.standard_name = name_of("UTC")
+    result = rule_zone(keeps)
+end utc
+
+--- A zone whose clocks keep `offset` seconds east of UTC at every moment,
+--- under `name`, which may be empty: `invalid_zone` for an offset of a day
+--- or more either way, or a name past `name_room` bytes.
+public fixed_offset: (offset: i32, name: []u8) -> (result: zone) ! invalid_zone =
+    fail invalid_zone when offset >= 86400 or offset <= -86400
+      or lenof name > name_room
+    mut keeps: rule = zeroed
+    keeps.standard = offset
+    keeps.standard_name = name_of(name)
+    result = rule_zone(keeps)
+end fixed_offset
+
+--  Reading big-endian words of the file.
+word32: (data: []u8, at: usize) -> (value: u32) =
+    value = (u32(data[at]) << 24) | (u32(data[at + 1]) << 16)
+            | (u32(data[at + 2]) << 8) | u32(data[at + 3])
+end word32
+
+signed32: (data: []u8, at: usize) -> (value: i64) =
+    raw: u32 = word32(data, at)
+    value = if raw >= 0x80000000 then i64(raw) - 0x100000000 else i64(raw)
+            end if
+end signed32
+
+signed64: (data: []u8, at: usize) -> (value: i64) =
+    high: u64 = u64(word32(data, at))
+    low: u64 = u64(word32(data, at + 4))
+    raw: u64 = (high << 32) | low
+    value = if raw >= 0x8000000000000000 then
+                0 - i64(0xffffffffffffffff - raw) - 1
+            else
+                i64(raw)
+            end if
+end signed64
+
+--  The time of transition INDEX.
+transition_time: (place: zone, index: usize) -> (at: i64) =
+    at = if place.wide then signed64(place.data, place.times_at + index * 8)
+         else signed32(place.data, place.times_at + index * 4) end if
+end transition_time
+
+--  The type transition INDEX changes to.
+transition_type: (place: zone, index: usize) -> (kind: usize) =
+    kind = usize(place.data[place.indexes_at + index])
+end transition_type
+
+--  What type KIND keeps.
+type_info: (place: zone, kind: usize) -> (result: info) =
+    at: usize = place.types_at + kind * 6
+    result = zeroed
+    result.offset = i32(signed32(place.data, at))
+    result.daylight_saving = place.data[at + 4] <> 0
+    mut index: usize = place.names_at + usize(place.data[at + 5])
+    mut length: usize = 0
+    while place.data[index] <> 0 do
+        result.name[length] = place.data[index]
+        inc length
+        inc index
+    end while
+end type_info
+
+--  A header's six counts, after its 20 bytes of magic, version and
+--  padding: utc and standard indicators, leap seconds, transitions, types
+--  and name bytes.
+header: type = struct
+    utc_indicators: usize
+    standard_indicators: usize
+    leaps: usize
+    transitions: usize
+    types: usize
+    names: usize
+end header
+
+read_header: (data: []u8, at: usize) -> (result: header) ! invalid_zone =
+    fail invalid_zone when lenof data < 44 or at > lenof data - 44
+    fail invalid_zone when data[at] <> u8('T') or data[at + 1] <> u8('Z')
+      or data[at + 2] <> u8('i') or data[at + 3] <> u8('f')
+    mut counts: [6]usize = zeroed
+    for index in usize(0)..<6 do
+        count: u32 = word32(data, at + 20 + index * 4)
+        fail invalid_zone when u64(count) > u64(lenof data)
+        counts[index] = usize(count)
+    end for
+    result = (utc_indicators: counts[0], standard_indicators: counts[1],
+              leaps: counts[2], transitions: counts[3], types: counts[4],
+              names: counts[5])
+    fail invalid_zone when result.types == 0 or result.types > 256
+      or result.names == 0
+      or (result.utc_indicators <> 0
+          and result.utc_indicators <> result.types)
+      or (result.standard_indicators <> 0
+          and result.standard_indicators <> result.types)
+end read_header
+
+--  The bytes of the body a header describes, with times SIZE bytes wide,
+--  or the whole file's length plus one when it is longer than the file.
+body_size: (counts: header, size: usize, room: usize) -> (bytes: usize) =
+    bytes = counts.transitions * (size + 1) + counts.types * 6 + counts.names
+    bytes = bytes + counts.leaps * (size + 4) + counts.standard_indicators
+            + counts.utc_indicators
+    if bytes > room then bytes = room + 1 end if
+end body_size
+
+--  Check the body of IN: transitions in order, each naming a type, each
+--  type's offset and flag in range and its name ending inside the names.
+check_body: (place: zone) -> none ! invalid_zone =
+    for index in usize(0)..<place.transitions do
+        fail invalid_zone when transition_type(place, index) >= place.types
+        if index > 0 then
+            fail invalid_zone
+                when transition_time(place, index) <= transition_time(place, index - 1)
+        end if
+    end for
+    for kind in usize(0)..<place.types do
+        at: usize = place.types_at + kind * 6
+        offset: i64 = signed32(place.data, at)
+        fail invalid_zone when offset <= -86400 or offset >= 86400
+        fail invalid_zone when place.data[at + 4] > 1
+        start: usize = usize(place.data[at + 5])
+        fail invalid_zone when start >= place.names
+        mut length: usize = 0
+        while start + length < place.names
+          and place.data[place.names_at + start + length] <> 0 do
+            inc length
+        end while
+        fail invalid_zone when start + length == place.names
+          or length > name_room
+    end for
+end check_body
+
+--- Read a zone from the bytes of a TZif file, as the IANA database's
+--- `zic` writes one and `/usr/share/zoneinfo` holds them on most hosted
+--- systems: version 1's 32-bit times, or the 64-bit times and the TZ rule
+--- of versions 2 to 4.  Nothing is copied: the zone reads `data` on every
+--- call and lives as long as it does.  `invalid_zone` when the bytes are
+--- not such a file.
+public load: (data: []u8) -> (result: zone from data) ! invalid_zone =
+    first: header = try read_header(data, 0)
+    version: u8 = data[4]
+    fail invalid_zone when version <> 0 and version <> u8('2')
+      and version <> u8('3') and version <> u8('4')
+    room: usize = lenof data - 44
+    first_size: usize = body_size(first, 4, room)
+    fail invalid_zone when first_size > room
+    mut counts: header = first
+    mut start: usize = 44
+    mut size: usize = 4
+    if version <> 0 then
+        start = 44 + first_size
+        counts = try read_header(data, start)
+        start = start + 44
+        size = 8
+        fail invalid_zone when body_size(counts, 8, lenof data - start)
+          > lenof data - start
+    end if
+    result = (data: data, transitions: counts.transitions,
+              types: counts.types, names: counts.names, wide: size == 8,
+              times_at: start, indexes_at: start + counts.transitions * size,
+              types_at: start + counts.transitions * (size + 1),
+              names_at: start + counts.transitions * (size + 1)
+                        + counts.types * 6,
+              has_rule: false, keeps: zeroed)
+    try check_body(result)
+    if version <> 0 then
+        footer: usize = start + body_size(counts, 8, lenof data - start)
+        fail invalid_zone when footer >= lenof data
+          or data[footer] <> u8('\n')
+        mut ending: usize = footer + 1
+        while ending < lenof data and data[ending] <> u8('\n') do
+            inc ending
+        end while
+        fail invalid_zone when ending == lenof data
+        if ending > footer + 1 then
+            result.keeps = try parse_rule(data[footer + 1..<ending])
+            result.has_rule = true
+        end if
+    end if
+end load
+
+--- A zone that keeps the POSIX TZ rule `text` at every moment, as the TZ
+--- variable writes one: `CET-1CEST,M3.5.0,M10.5.0/3`, standard time's
+--- name and its offset west of UTC, then daylight saving time's name, its
+--- offset if not an hour ahead, and when it starts and ends.  A name is
+--- three letters or more, or inside `<` and `>` any of letters, digits,
+--- `+` and `-`, `<+0530>-5:30`; a change's day is `Jn`, 1 to 365 with
+--- February 29th never counted, `n`, 0 to 365 counting it, or `Mm.w.d`,
+--- the `d`th weekday, Sunday 0, of week `w` of month `m`, week 5 its
+--- last, at `/hh[:mm[:ss]]`, 02:00 when left out, which RFC 8536 lets be
+--- negative or as late as 167 hours.  `invalid_zone` for anything else,
+--- daylight saving time without its changes among it.
+public posix: (text: []u8) -> (result: zone) ! invalid_zone =
+    result = rule_zone(try parse_rule(text))
+end posix
+
+--  Reading a rule.
+
+is_letter: (byte: u8) -> (yes: bool) =
+    yes = (byte >= u8('a') and byte <= u8('z'))
+          or (byte >= u8('A') and byte <= u8('Z'))
+end is_letter
+
+is_digit: (byte: u8) -> (yes: bool) =
+    yes = byte >= u8('0') and byte <= u8('9')
+end is_digit
+
+--  A name at AT: letters, or `<`, letters, digits, `+` and `-`, and `>`.
+scan_name: (text: []u8, at: usize, inout name: [16]u8) -> (next: usize)
+           ! invalid_zone =
+    name = zeroed
+    mut index: usize = at
+    mut length: usize = 0
+    if index < lenof text and text[index] == u8('<') then
+        inc index
+        while index < lenof text and text[index] <> u8('>') do
+            byte: u8 = text[index]
+            fail invalid_zone when not is_letter(byte) and not is_digit(byte)
+              and byte <> u8('+') and byte <> u8('-')
+            fail invalid_zone when length == name_room
+            name[length] = byte
+            inc length
+            inc index
+        end while
+        fail invalid_zone when index == lenof text
+        inc index
+    else
+        while index < lenof text and is_letter(text[index]) do
+            fail invalid_zone when length == name_room
+            name[length] = text[index]
+            inc length
+            inc index
+        end while
+    end if
+    fail invalid_zone when length < 3
+    next = index
+end scan_name
+
+--  Decimal digits at AT, one to LONGEST of them.
+scan_count: (text: []u8, at: usize, longest: usize)
+            -> (value: i64, next: usize) ! invalid_zone =
+    value = 0
+    next = at
+    while next < lenof text and is_digit(text[next]) do
+        fail invalid_zone when next - at == longest
+        value = value * 10 + i64(text[next] - u8('0'))
+        inc next
+    end while
+    fail invalid_zone when next == at
+end scan_count
+
+--  `[+-]hh[:mm[:ss]]` at AT in seconds, its hours at most MOST.
+scan_clock: (text: []u8, at: usize, most: i64)
+            -> (seconds: i64, next: usize) ! invalid_zone =
+    mut index: usize = at
+    mut negative: bool = false
+    if index < lenof text and (text[index] == u8('+')
+                               or text[index] == u8('-')) then
+        negative = text[index] == u8('-')
+        inc index
+    end if
+    (value: hours, next: after_hours) := try scan_count(text, index, 3)
+    fail invalid_zone when hours > most
+    mut total: i64 = hours * 3600
+    index = after_hours
+    if index < lenof text and text[index] == u8(':') then
+        (value: minutes, next: after_minutes) := try scan_count(text,
+                                                                index + 1, 2)
+        fail invalid_zone when minutes > 59 or after_minutes - index <> 3
+        total = total + minutes * 60
+        index = after_minutes
+        if index < lenof text and text[index] == u8(':') then
+            (value: seconds_part, next: after_seconds) :=
+                try scan_count(text, index + 1, 2)
+            fail invalid_zone when seconds_part > 59
+              or after_seconds - index <> 3
+            total = total + seconds_part
+            index = after_seconds
+        end if
+    end if
+    seconds = if negative then 0 - total else total end if
+    next = index
+end scan_clock
+
+--  A change at AT: its day and its time after a `/`.
+scan_change: (text: []u8, at: usize) -> (result: change, next: usize)
+             ! invalid_zone =
+    result = (form: zero_based_day, month: 0, week: 0, day: 0, seconds: 7200)
+    fail invalid_zone when at >= lenof text
+    mut index: usize = at
+    if text[index] == u8('J') then
+        (value: day, next: after) := try scan_count(text, index + 1, 3)
+        fail invalid_zone when day < 1 or day > 365
+        result.form = julian_day
+        result.day = u16(day)
+        index = after
+    else
+        if text[index] == u8('M') then
+            (value: month, next: after_month) := try scan_count(text,
+                                                                index + 1, 2)
+            fail invalid_zone when month < 1 or month > 12
+              or after_month >= lenof text or text[after_month] <> u8('.')
+            (value: week, next: after_week) := try scan_count(text,
+                                                              after_month + 1,
+                                                              1)
+            fail invalid_zone when week < 1 or week > 5
+              or after_week >= lenof text or text[after_week] <> u8('.')
+            (value: day, next: after_day) := try scan_count(text,
+                                                            after_week + 1, 1)
+            fail invalid_zone when day > 6
+            result.form = month_week_day
+            result.month = u8(month)
+            result.week = u8(week)
+            result.day = u16(day)
+            index = after_day
+        else
+            (value: day, next: after) := try scan_count(text, index, 3)
+            fail invalid_zone when day > 365
+            result.day = u16(day)
+            index = after
+        end if
+    end if
+    if index < lenof text and text[index] == u8('/') then
+        (seconds: seconds, next: after_time) := try scan_clock(text,
+                                                               index + 1, 167)
+        result.seconds = i32(seconds)
+        index = after_time
+    end if
+    next = index
+end scan_change
+
+--  A whole POSIX TZ rule.
+parse_rule: (text: []u8) -> (result: rule) ! invalid_zone =
+    result = zeroed
+    after_name: usize = try scan_name(text, 0, result.standard_name)
+    (seconds: west, next: after_offset) := try scan_clock(text, after_name, 24)
+    fail invalid_zone when west >= 86400 or west <= -86400
+    result.standard = i32(0 - west)
+    mut index: usize = after_offset
+    return when index == lenof text
+    after_daylight: usize = try scan_name(text, index, result.daylight_name)
+    result.daylight_saving = true
+    result.daylight = result.standard + 3600
+    index = after_daylight
+    if index < lenof text and text[index] <> u8(',') then
+        (seconds: daylight_west, next: after_daylight_offset) :=
+            try scan_clock(text, index, 24)
+        fail invalid_zone when daylight_west >= 86400 or daylight_west <= -86400
+        result.daylight = i32(0 - daylight_west)
+        index = after_daylight_offset
+    end if
+    fail invalid_zone when index == lenof text or text[index] <> u8(',')
+    (result: starts, next: after_starts) := try scan_change(text, index + 1)
+    fail invalid_zone when after_starts == lenof text
+      or text[after_starts] <> u8(',')
+    (result: ends, next: after_ends) := try scan_change(text, after_starts + 1)
+    fail invalid_zone when after_ends <> lenof text
+      or result.daylight >= 86400 or result.daylight <= -86400
+    result.starts = starts
+    result.ends = ends
+end parse_rule
+
+--  When a rule's changes fall.
+
+--  The local seconds since 1970 at which CHANGE falls in YEAR, on the
+--  clock the zone keeps before it.
+change_in: (at: change, year: i32) -> (seconds: i64) =
+    january: date.date = date.of(year, 1, 1) else begin
+        compiler.unreachable()
+    end
+    mut days: i64 = date.day_number(january)
+    if at.form == julian_day then
+        mut number: i64 = i64(at.day) - 1
+        if date.is_leap_year(year) and at.day >= 60 then
+            number = number + 1
+        end if
+        days = days + number
+    else
+        if at.form == zero_based_day then
+            days = days + i64(at.day)
+        else
+            first: date.date = date.of(year, at.month, 1) else begin
+                compiler.unreachable()
+            end
+            first_day: i64 = date.day_number(first)
+            --  date.weekday counts Monday 1 to Sunday 7; a rule counts
+            --  Sunday 0 to Saturday 6.
+            weekday: i64 = i64(date.weekday(first)) % 7
+            mut day: i64 = (i64(at.day) - weekday + 7) % 7
+                           + (i64(at.week) - 1) * 7
+            last: i64 = i64(date.days_in_month(year, at.month))
+            while day >= last do
+                day = day - 7
+            end while
+            days = first_day + day
+        end if
+    end if
+    seconds = days * day_seconds + i64(at.seconds)
+end change_in
+
+--  A rule's period at UTC second AT: its start and end, which may be the
+--  bounds of time, and what it keeps.
+span: type = struct
+    start: i64
+    finish: i64
+    daylight_saving: bool
+end span
+
+--  The year a rule's standard time shows at AT, kept inside the years
+--  core/date holds with one to spare each way.
+rule_year: (keeps: rule, at: i64) -> (year: i32) =
+    bound: i64 = (364522971 - 400) * day_seconds
+    mut local: i64 = at
+    if local > bound then local = bound end if
+    if local < 0 - bound then local = 0 - bound end if
+    local = local + i64(keeps.standard)
+    days: i64 = if local >= 0 then local / day_seconds
+                else (local + 1) / day_seconds - 1 end if
+    found: date.date = date.from_day_number(days) else begin
+        compiler.unreachable()
+    end
+    year = found.year
+end rule_year
+
+rule_span: (keeps: rule, at: i64) -> (result: span) =
+    result = (start: least, finish: most, daylight_saving: false)
+    return when not keeps.daylight_saving
+    year: i32 = rule_year(keeps, at)
+    --  Each year's two changes in UTC, three years about AT's, in order;
+    --  where an end and a start fall together the end comes first, so
+    --  that a zone on daylight saving time all year never leaves it.
+    mut times: [6]i64 = zeroed
+    mut starts: [6]bool = zeroed
+    for index in usize(0)..<3 do
+        each: i32 = year - 1 + i32(index)
+        times[2 * index] = change_in(keeps.starts, each) - i64(keeps.standard)
+        starts[2 * index] = true
+        times[2 * index + 1] = change_in(keeps.ends, each)
+                               - i64(keeps.daylight)
+    end for
+    for index in usize(1)..<6 do
+        mut place: usize = index
+        while place > 0 and (times[place - 1] > times[place]
+                             or (times[place - 1] == times[place]
+                                 and starts[place - 1] and not starts[place]))
+        do
+            moved_time: i64 = times[place]
+            moved_start: bool = starts[place]
+            times[place] = times[place - 1]
+            starts[place] = starts[place - 1]
+            times[place - 1] = moved_time
+            starts[place - 1] = moved_start
+            dec place
+        end while
+    end for
+    mut found: usize = 6
+    for index in usize(0)..<6 do
+        if times[index] <= at then found = index end if
+    end for
+    if found == 6 then
+        result = (start: least, finish: times[0],
+                  daylight_saving: not starts[0])
+        return
+    end if
+    result = (start: times[found],
+              finish: if found < 5 then times[found + 1] else most end if,
+              daylight_saving: starts[found])
+end rule_span
+
+rule_info: (keeps: rule, daylight_saving: bool) -> (result: info) =
+    result = (offset: if daylight_saving then keeps.daylight
+                      else keeps.standard end if,
+              daylight_saving: daylight_saving,
+              name: if daylight_saving then keeps.daylight_name
+                    else keeps.standard_name end if)
+end rule_info
+
+--  A zone's period at UTC second AT: when it starts and ends, and what it
+--  keeps.
+period: type = struct
+    start: i64
+    finish: i64
+    keeps: info
+end period
+
+period_at: (place: zone, at: i64) -> (result: period) =
+    count: usize = place.transitions
+    --  How many transitions fall at or before AT.
+    mut low: usize = 0
+    mut high: usize = count
+    while low < high do
+        middle: usize = low + (high - low) / 2
+        if transition_time(place, middle) <= at then
+            low = middle + 1
+        else
+            high = middle
+        end if
+    end while
+    if count > 0 and low < count then
+        result = (start: if low == 0 then least
+                         else transition_time(place, low - 1) end if,
+                  finish: transition_time(place, low),
+                  keeps: type_info(place, if low == 0 then 0
+                                          else transition_type(place, low - 1)
+                                          end if))
+        return
+    end if
+    if not place.has_rule then
+        result = (start: if count == 0 then least
+                         else transition_time(place, count - 1) end if,
+                  finish: most,
+                  keeps: type_info(place, if count == 0 then 0
+                                          else transition_type(place, count - 1)
+                                          end if))
+        return
+    end if
+    found: span = rule_span(place.keeps, at)
+    mut start: i64 = found.start
+    if count > 0 and start < transition_time(place, count - 1) then
+        start = transition_time(place, count - 1)
+    end if
+    result = (start: start, finish: found.finish,
+              keeps: rule_info(place.keeps, found.daylight_saving))
+end period_at
+
+--- What `place`'s clocks keep at the wall-clock reading `at`: the offset,
+--- whether it is daylight saving time, and its name.  Before a file's
+--- first transition the zone keeps its first type, as RFC 8536 says, and
+--- after its last the file's TZ rule, or its last type when it has none.
+public info_at: (place: zone, at: time.wall_time) -> (result: info) =
+    found: period = period_at(place, at.seconds)
+    result = found.keeps
+end info_at
+
+--- The moment `at` as `place`'s clocks show it: the local date-time and the
+--- offset.  `date.invalid_date` past `date.first_year` or
+--- `date.last_year`.
+public local_at: (place: zone, at: time.wall_time) -> (result: date.moment)
+                 ! date.invalid_date =
+    keeps: info = info_at(place, at)
+    offset: i32 = keeps.offset
+    result = date.moment_of(at, offset) else (problem)
+        fail date.invalid_date when problem == date.invalid_date
+        compiler.unreachable()
+    end
+end local_at
+
+--- How `place`'s clocks show the local date-time `local`: once, twice when
+--- they go back over it, or never when they go forward past it, and the
+--- offsets `earlier` and `later` give it.  Python's zoneinfo agrees: its
+--- `fold=0` is `earlier` and `fold=1` `later`.
+public resolve: (place: zone, local: date.date_time) -> (result: resolution) =
+    seconds: i64 = date.local_seconds(local)
+    --  Every offset a zone keeps is less than a day either way, so the
+    --  moments that could show LOCAL lie within a day of it.
+    reach: i64 = day_seconds
+    mut current: period = period_at(place, seconds - reach)
+    mut previous: period = current
+    mut shows: usize = 0
+    mut first: i32 = 0
+    mut second: i32 = 0
+    mut gap_before: i32 = 0
+    mut gap_after: i32 = 0
+    mut gap: bool = false
+    mut steps: usize = 0
+    loop do
+        offset: i64 = i64(current.keeps.offset)
+        candidate: i64 = seconds - offset
+        if candidate >= current.start and candidate < current.finish then
+            if shows == 0 then first = current.keeps.offset end if
+            second = current.keeps.offset
+            inc shows
+        end if
+        if steps > 0 and not gap
+          and seconds - i64(previous.keeps.offset) >= current.start
+          and seconds - offset < current.start then
+            gap = true
+            gap_before = previous.keeps.offset
+            gap_after = current.keeps.offset
+        end if
+        break when current.finish == most or current.finish > seconds + reach
+          or steps == 64
+        previous = current
+        current = period_at(place, current.finish)
+        inc steps
+    end loop
+    if shows == 0 then
+        if not gap then compiler.unreachable() end if
+        result = (shown: skipped, earlier_offset: gap_before,
+                  later_offset: gap_after)
+        return
+    end if
+    result = (shown: if shows == 1 then unique else repeated end if,
+              earlier_offset: first, later_offset: second)
+end resolve
+
+--- The wall-clock reading at which `place`'s clocks show `local`, the
+--- offset `prefer` picks when they show it twice or never: `earlier` for
+--- the offset kept before the change, `later` for the one after.
+public wall_of: (place: zone, local: date.date_time, prefer: choice)
+                -> (at: time.wall_time) =
+    found: resolution = resolve(place, local)
+    offset: i32 = if prefer == earlier then found.earlier_offset
+                  else found.later_offset end if
+    at = (seconds: date.local_seconds(local) - i64(offset),
+          nanoseconds: local.time.nanosecond)
+end wall_of
+
+--  Whether two times have the same name.
+same_name: (left: info, right: info) -> (same: bool) =
+    same = true
+    for index in usize(0)..<16 do
+        if left.name[index] <> right.name[index] then same = false end if
+    end for
+end same_name
+
+--- The next change of offset, daylight saving or name in `place` after the
+--- wall-clock second `after`, and whether there is one.
+public next_change: (place: zone, after: i64) -> (found: bool, at: i64) =
+    mut current: period = period_at(place, after)
+    found = false
+    at = most
+    for step in usize(0)..<8 do
+        _ = step
+        return when current.finish == most
+        following: period = period_at(place, current.finish)
+        if following.keeps.offset <> current.keeps.offset
+          or following.keeps.daylight_saving <> current.keeps.daylight_saving
+          or not same_name(following.keeps, current.keeps) then
+            found = true
+            at = current.finish
+            return
+        end if
+        current = following
+    end for
+end next_change
+
+--- Whether `name` can be a zone's name in the IANA database, such as
+--- `Europe/Berlin`: parts of letters, digits, `.`, `_`, `+` and `-`
+--- between single `/`, none of them `.` or `..` and none starting with
+--- `-`, 255 bytes at most.  A program that reads a zone's file by the name
+--- a person gave asks this first, so that the name cannot lead out of the
+--- database's directory.
+public is_zone_name: (name: []u8) -> (yes: bool) =
+    yes = lenof name > 0 and lenof name <= 255
+    mut start: usize = 0
+    mut index: usize = 0
+    while yes and index <= lenof name do
+        if index == lenof name or name[index] == u8('/') then
+            part: []u8 = name[start..<index]
+            yes = lenof part > 0 and part[0] <> u8('-')
+            if lenof part == 1 and part[0] == u8('.') then yes = false end if
+            if lenof part == 2 and part[0] == u8('.') and part[1] == u8('.')
+            then
+                yes = false
+            end if
+            start = index + 1
+        else
+            byte: u8 = name[index]
+            if not is_letter(byte) and not is_digit(byte) and byte <> u8('.')
+              and byte <> u8('_') and byte <> u8('+') and byte <> u8('-') then
+                yes = false
+            end if
+        end if
+        inc index
+    end while
+end is_zone_name
