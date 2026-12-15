@@ -2652,13 +2652,15 @@ package body Landin.Diagnostics.Explanations is
                & "orts as `module`; and ``[`owner/name/module`]`` names a "
                & "module by its import path. The page links each to the pa"
                & "ge and section that show it, so what it names must be pu"
-               & "blic, or a module these pages or the library hold. A nee"
-               & "ded package's pages show it as its own check sees it, wi"
-               & "th its own options, so a reference into it must name a d"
-               & "eclaration those options declare. A name in backticks wi"
-               & "thout the brackets is shown as code and is not checked. "
-               & "Correct the name, import the module it is in, make the d"
-               & "eclaration public, or take away the brackets.");
+               & "blic, or a module these pages or the library hold. A mod"
+               & "ule's page shows it as its own package's check sees it, "
+               & "with that package's options and roots, so a reference mu"
+               & "st name a declaration that page shows, which a needed pa"
+               & "ckage's own options or an extra `--root` can leave out. "
+               & "A name in backticks without the brackets is shown as cod"
+               & "e and is not checked. Correct the name, import the modul"
+               & "e it is in, make the declaration public, or take away th"
+               & "e brackets.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is

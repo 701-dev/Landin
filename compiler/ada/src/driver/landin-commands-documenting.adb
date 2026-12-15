@@ -1,3 +1,4 @@
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
@@ -33,6 +34,7 @@ package body Landin.Commands.Documenting is
    package Syn renames Landin.Syntax;
 
    use type Landin.Modules.Module_Id;
+   use type Landin.Platform.File_Identity;
    use type Landin.Platform.Move_Status;
    use type Landin.Platform.Remove_Status;
    use type Landin.Platform.Write_Status;
@@ -115,7 +117,11 @@ package body Landin.Commands.Documenting is
       Resolve    : not null access function (Name : String) return Reference;
       On_Broken  : not null access procedure
         (Line : Positive; First, Last : Positive; Problem : String);
-      References : Boolean := True) return String
+      References : Boolean := True;
+      On_Linked  : access procedure
+        (Line : Positive; First, Last : Positive; Found : Reference) :=
+        null)
+      return String
    is
       Result : US.Unbounded_String;
       --  The block being written: none, a paragraph, a list or a fence.
@@ -156,6 +162,10 @@ package body Landin.Commands.Documenting is
                      begin
                         case Found.State is
                            when Linked =>
+                              if On_Linked /= null then
+                                 On_Linked (Line_Number, Column (Index),
+                                            Column (Close + 1), Found);
+                              end if;
                               US.Append (Out_Text, "<a href="""
                                 & Escaped (-Found.Target) & """><code>"
                                 & Escaped (Name) & "</code></a>");
@@ -309,7 +319,26 @@ package body Landin.Commands.Documenting is
 
    package Page_Vectors is new Ada.Containers.Vectors (Positive, Page);
 
-   package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+   --  D6403: a link to a declaration's section, kept until every page is
+   --  collected: where the reference is, for the report, and the page and
+   --  section it needs.
+   type Section_Link is record
+      File    : US.Unbounded_String;
+      First   : Landin.Source.Byte_Offset := 0;
+      Last    : Landin.Source.Byte_Offset := 0;
+      Name    : US.Unbounded_String;
+      Holder  : US.Unbounded_String;
+      Page    : US.Unbounded_String;
+      Section : US.Unbounded_String;
+   end record;
+
+   package Link_Vectors is new Ada.Containers.Vectors (Positive, Section_Link);
+
+   package Text_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, String);
+
+   package Source_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (String, Landin.Source.Source_Id, "<", Landin.Source."=");
 
    --  The kind a page names a declaration's sort by.
    function Kind_Of (Sort : Res.Declaration_Sort) return String
@@ -572,6 +601,8 @@ package body Landin.Commands.Documenting is
       Status : M.Load_Status;
       Problem : US.Unbounded_String;
       Modules : Module_Vectors.Vector;
+      Section_Links : Link_Vectors.Vector;
+      Link_Texts : Text_Maps.Map;
       --  Every module's import path, which a doc reference may link to.
       Documented : Landin.Platform.Path_List;
       Pages : Page_Vectors.Vector;
@@ -610,24 +641,7 @@ package body Landin.Commands.Documenting is
          Complete : Boolean;
          Package_Modules : array (1 .. Natural (Project.Packages.Length))
            of Landin.Platform.Path_List;
-         Order : Index_Vectors.Vector;
 
-         --  The index of the package whose module is at Path, or 0.
-         function Package_Of (Path : String) return Natural;
-         function Package_Of (Path : String) return Natural is
-         begin
-            for Index in Package_Modules'Range loop
-               for Module of Package_Modules (Index) loop
-                  if Path
-                    = (if Module = "." then -Project.Packages (Index).Name
-                       else -Project.Packages (Index).Name & "/" & Module)
-                  then
-                     return Index;
-                  end if;
-               end loop;
-            end loop;
-            return 0;
-         end Package_Of;
 
          procedure Refuse_At_Root (Message : String);
          procedure Refuse_At_Root (Message : String) is
@@ -778,11 +792,6 @@ package body Landin.Commands.Documenting is
 
             Home : Landin.Source.Source_Id := Landin.Source.No_Source;
 
-            --  Whether the module at Path is one of the package being
-            --  checked, whose sections this check itself gives.
-            function Documented_Here (Path : String) return Boolean
-              is (Path = -Current.Path
-                  or else Package_Of (Path) = Current.Owner);
 
             function Resolve (Name : String) return Reference;
             function Resolve (Name : String) return Reference is
@@ -817,37 +826,9 @@ package body Landin.Commands.Documenting is
                         & " public declaration, or write `" & Name
                         & "` without the brackets");
                   end if;
-                  --  A module of another package is checked against its
-                  --  page; one of another package not yet checked, which
-                  --  only a cycle of needs back to the root package
-                  --  leaves, is linked as its page, which every module
-                  --  documented has, rather than as a section.
-                  if not Documented_Here (Path)
-                    and then not (for some Collected of Modules =>
-                                    -Collected.Path = Path)
-                  then
-                     return (State => Linked,
-                             Target => +Link (Here, Path, ""),
-                             others => <>);
-                  end if;
-                  for Collected of Modules loop
-                     if -Collected.Path = Path
-                       and then Collected.Owner /= Current.Owner
-                       and then not (for some Shown of Collected.Items =>
-                                       -Shown.Name = Name_Of (D))
-                     then
-                        return Broken_With
-                          ("names " & Name_Of (D) & " in " & Path
-                           & ", which " & Path & "'s page does not show:"
-                           & " a needed package is documented with its own"
-                           & " options, under which it declares no "
-                           & Name_Of (D) & "; refer to a declaration that"
-                           & " page shows, or write `" & Name
-                           & "` without the brackets");
-                     end if;
-                  end loop;
                   return (State => Linked,
                           Target => +Link (Here, Path, "item-" & Name_Of (D)),
+                          Page => +Path, Section => +Name_Of (D),
                           others => <>);
                end Declared;
             begin
@@ -971,6 +952,37 @@ package body Landin.Commands.Documenting is
                Landin.Stages.Report (Context, Report);
             end Report_Broken;
 
+            procedure Note_Linked
+              (Line : Positive; First, Last : Positive; Found : Reference);
+            procedure Note_Linked
+              (Line : Positive; First, Last : Positive; Found : Reference)
+            is
+               Start : constant Landin.Source.Byte_Offset :=
+                 Starts_Of_Current (Line);
+               Snapshot : constant Landin.Source.Snapshot_Reference :=
+                 Landin.Stages.Source (Context, Home);
+               Text : constant String :=
+                 Landin.Source.Text (Snapshot.Element.all);
+               File : constant String :=
+                 Landin.Source.Name (Snapshot.Element.all);
+            begin
+               if US.Length (Found.Section) = 0 then
+                  return;
+               end if;
+               if not Link_Texts.Contains (File) then
+                  Link_Texts.Insert (File, Text);
+               end if;
+               Section_Links.Append
+                 (Section_Link'(File => +File,
+                   First => Start + Landin.Source.Byte_Offset (First - 1),
+                   Last => Start + Landin.Source.Byte_Offset (Last),
+                   Name => +Text (Text'First + Natural (Start) + First + 1
+                                  .. Text'First + Natural (Start) + Last - 3),
+                   Holder => Current_Name,
+                   Page => Found.Page,
+                   Section => Found.Section));
+            end Note_Linked;
+
             function No_Reference (Name : String) return Reference;
             function No_Reference (Name : String) return Reference is
                pragma Unreferenced (Name);
@@ -1041,7 +1053,8 @@ package body Landin.Commands.Documenting is
                     (Text, Shown_Extent (Id, Text),
                      Res.Sort_Of (Meanings.all, Id));
                   Entry_Item.Doc := +Rendered
-                    (Doc, Resolve'Access, Report_Broken'Access);
+                    (Doc, Resolve'Access, Report_Broken'Access,
+                     On_Linked => Note_Linked'Access);
                   Entry_Item.Summary := +Rendered
                     (Landin.Stages.Naming.First_Paragraph (Doc),
                      No_Reference'Access, Ignore'Access,
@@ -1266,32 +1279,7 @@ package body Landin.Commands.Documenting is
             end;
          end loop;
 
-         --  D6403: a package is checked after every package it needs,
-         --  so a reference into a needed package is checked against the
-         --  page that package's own check gave.
-         declare
-            Placed : array (1 .. Natural (Project.Packages.Length))
-              of Boolean := [others => False];
-            procedure Place (Index : Positive);
-            procedure Place (Index : Positive) is
-            begin
-               Placed (Index) := True;
-               for Need of Project.Edges loop
-                  if Need.From = Index and then not Placed (Need.To) then
-                     Place (Need.To);
-                  end if;
-               end loop;
-               Order.Append (Index);
-            end Place;
-         begin
-            for Index in Placed'Range loop
-               if not Placed (Index) then
-                  Place (Index);
-               end if;
-            end loop;
-         end;
-
-         for Index of Order loop
+         for Index in 1 .. Natural (Project.Packages.Length) loop
             declare
                Each : constant M.Manifest := Project.Packages (Index);
                Rules : Landin.Driver.Package_Rules := M.Rules (Project);
@@ -1340,6 +1328,56 @@ package body Landin.Commands.Documenting is
                end loop;
             end;
          end loop;
+
+         --  D6403: every link to a section finds it on the page it names,
+         --  as the module's own package's check gave the page.
+         declare
+            Added : Source_Maps.Map;
+         begin
+            for Each of Section_Links loop
+               if not (for some Collected of Modules =>
+                         Collected.Path = Each.Page
+                         and then (for some Shown of Collected.Items =>
+                                     Shown.Name = Each.Section))
+               then
+                  declare
+                     File : constant String := -Each.File;
+                     Id : Landin.Source.Source_Id;
+                     Report : Landin.Diagnostics.Diagnostic;
+                  begin
+                     if not Added.Contains (File) then
+                        Id := Sources.Add (File, Link_Texts (File));
+                        Added.Insert (File, Id);
+                     else
+                        Id := Added (File);
+                     end if;
+                     Report := Landin.Diagnostics.Make
+                       (Code => DC.Code (DC.Doc_Reference_Broken),
+                        Level => Landin.Diagnostics.Error,
+                        Source => Id,
+                        Where => (Each.First, Each.Last),
+                        Message => "the doc reference [`" & (-Each.Name)
+                          & "`] in " & (-Each.Holder) & "'s doc comment"
+                          & " names " & (-Each.Section) & " in "
+                          & (-Each.Page) & ", which " & (-Each.Page)
+                          & "'s page does not show: that page shows the"
+                          & " module its own package's check reads, with"
+                          & " that package's options and roots, and it"
+                          & " declares no public " & (-Each.Section)
+                          & "; refer to a declaration that page shows, or"
+                          & " write `" & (-Each.Name)
+                          & "` without the brackets");
+                     Landin.Diagnostics.Add_Note
+                       (Report, "a doc reference [`NAME`] names what NAME"
+                        & " names in the declaration's file; `NAME`"
+                        & " without the brackets is shown as code and not"
+                        & " checked");
+                     Found.Append (Report);
+                     Any_Failed := True;
+                  end;
+               end if;
+            end loop;
+         end;
          if Any_Failed then
             goto Report;
          end if;
@@ -1372,9 +1410,55 @@ package body Landin.Commands.Documenting is
             --  whole, and never a file the command line was read from.
             function Input_Under (Tree : String) return String;
             function Input_Under (Tree : String) return String is
+
+               --  A file under Directory that is a consumed response
+               --  file, by its identity, however the command line named
+               --  it: through a link, or relative to another directory.
+               function Same_Under (Directory : String) return String;
+               function Same_Under (Directory : String) return String is
+                  Entries : Landin.Platform.Path_List;
+                  Listed : Landin.Platform.List_Status;
+               begin
+                  Host.List_Every_Entry (Directory, Entries, Listed);
+                  for Name of Entries loop
+                     declare
+                        Path : constant String :=
+                          Landin.Paths.Joined_Path (Directory, Name);
+                     begin
+                        if Host.Is_Link (Path) then
+                           null;
+                        elsif Host.Is_Directory (Path) then
+                           if Same_Under (Path) /= "" then
+                              return Same_Under (Path);
+                           end if;
+                        else
+                           declare
+                              Identity : constant
+                                Landin.Platform.File_Identity :=
+                                  Host.Identity_Of (Path);
+                           begin
+                              if Identity.Valid
+                                and then (for some Consumed of
+                                            Protected_Identities =>
+                                            Consumed.Valid
+                                            and then Consumed = Identity)
+                              then
+                                 return Path;
+                              end if;
+                           end;
+                        end if;
+                     end;
+                  end loop;
+                  return "";
+               end Same_Under;
             begin
                if not Host.Exists (Tree) then
                   return "";
+               elsif not Protected_Identities.Is_Empty
+                 and then not Host.Is_Link (Tree)
+                 and then Same_Under (Tree) /= ""
+               then
+                  return Same_Under (Tree);
                end if;
                for Input of Protected_Inputs loop
                   declare

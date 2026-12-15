@@ -59,13 +59,18 @@ package Landin.Commands.Documenting is
       State   : Reference_State := Broken;
       Target  : Ada.Strings.Unbounded.Unbounded_String;
       Problem : Ada.Strings.Unbounded.Unbounded_String;
+      --  For a link to a declaration's section: the module page and the
+      --  declaration's name, which the pages must hold (D6403).
+      Page    : Ada.Strings.Unbounded.Unbounded_String;
+      Section : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    --  D6402: Doc, a doc comment's text with its lines joined by LF, as
    --  HTML: paragraphs, `- ` lists and ``` fences, with `code` spans, and
    --  each doc reference [`NAME`] given to Resolve.  A broken one is shown
    --  as code and given to On_Broken with its line of Doc and the first and
-   --  last column of its brackets, counted from 1.  With References
+   --  last column of its brackets, counted from 1, and a linked one is
+   --  given to On_Linked, when there is one, the same way.  With References
    --  false a reference is shown as code and nothing is resolved, as for
    --  a summary.
    function Rendered
@@ -73,6 +78,10 @@ package Landin.Commands.Documenting is
       Resolve    : not null access function (Name : String) return Reference;
       On_Broken  : not null access procedure
         (Line : Positive; First, Last : Positive; Problem : String);
-      References : Boolean := True) return String;
+      References : Boolean := True;
+      On_Linked  : access procedure
+        (Line : Positive; First, Last : Positive; Found : Reference) :=
+        null)
+      return String;
 
 end Landin.Commands.Documenting;

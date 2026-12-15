@@ -424,10 +424,11 @@ the brackets is shown as code and never checked.
 
 A reference that names nothing, that names a declaration that is not
 public, or that is in none of the three forms is error L0709, which
-points at the reference in the source. So is a reference into a needed
-package that names a declaration its own pages do not show: a needed
-package is documented with its own options, so a `fixed if` branch the
-root package's options choose there has no section to link to.
+points at the reference in the source. So is a reference to a declaration
+the page it links to does not show: a module's page is made from its own
+package's check, with that package's options and roots, so a `fixed if`
+branch the root package's options choose in a needed package, or a file an
+extra `--root` answers an import with, has no section to link to.
 
 ```text
 error[L0709]: the doc reference [`whisper`] in loudness's doc comment names nothing: me/util/greeting declares no whisper, and its file imports nothing as whisper

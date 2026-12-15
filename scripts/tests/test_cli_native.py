@@ -1471,6 +1471,31 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
                           if p.is_file()}, before)
 
+        # A response file in .landin/doc is kept however the command line
+        # reaches it: through a link, by an absolute path to that link, or
+        # relative to .landin/doc itself.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'public loudness: type = u8\n')
+        (hello / 'greeting/extra.ldn').write_text('public extra: type = u8\n')
+        with open(hello / 'landin.package') as manifest:
+            text = manifest.read()
+        (hello / 'landin.package').write_text(
+            text.replace('option loud true\n', ''))
+        self.run_in('hello', 'doc', env=env)
+        options = doc / 'options'
+        options.write_text('--warnings=none\n')
+        (hello / 'via').symlink_to('.landin/doc/options')
+        for request in ('@via', '@' + str(hello / 'via')):
+            refused = self.run_in('hello', 'doc', request, status=1, env=env)
+            self.assertIn('a response file this command was read from',
+                          refused.stderr)
+            self.assertEqual(options.read_text(), '--warnings=none\n')
+        refused = self.run_in('hello/.landin/doc', 'doc', '../..', '@options',
+                              status=1, env=env)
+        self.assertIn('a response file this command was read from',
+                      refused.stderr)
+        self.assertEqual(options.read_text(), '--warnings=none\n')
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

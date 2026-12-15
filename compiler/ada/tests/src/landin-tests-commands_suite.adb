@@ -5860,6 +5860,47 @@ package body Landin.Tests.Commands_Suite is
             & Said);
       end;
 
+      --  An import of the package's own module that an extra root
+      --  answers from elsewhere names a declaration the module's page,
+      --  made from the package's own file, does not show.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Host.Add_Directory ("minimal");
+         Host.Add_Directory ("minimal/a");
+         Host.Add_Directory ("minimal/b");
+         Host.Add_Directory ("shadow");
+         Host.Add_Directory ("shadow/demo");
+         Host.Add_Directory ("shadow/demo/minimal");
+         Host.Add_Directory ("shadow/demo/minimal/b");
+         Host.Add_File
+           ("minimal/landin.package",
+            "package demo/minimal" & LF & "kind library" & LF);
+         Host.Add_File ("minimal/b/b.ldn", "public local: type = i32" & LF);
+         Host.Add_File
+           ("shadow/demo/minimal/b/b.ldn",
+            "public outsider: type = i32" & LF);
+         Host.Add_File
+           ("minimal/a/a.ldn",
+            "import demo/minimal/b as g" & LF
+            & "--- [`g.outsider`]" & LF
+            & "public example: type = i32" & LF);
+         Result := Landin.Commands.Execute
+           (["doc", "--root=shadow", "minimal"], Host, Tools, Meter,
+            Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "error[" & "L0709" & "]: the doc"
+                                 & " reference [`g.outsider`] in example's"
+                                 & " doc comment names outsider in"
+                                 & " demo/minimal/b, which demo/minimal/b's"
+                                 & " page does not show")
+              and then Contains (Said, "minimal/a/a.ldn:2:5")
+              and then not Host.Exists ("minimal/.landin/doc"),
+            "a link must find its section on the page, whatever root"
+            & " answered the import: " & Said);
+      end;
+
       --  A selected import is refused (L0696, [1440]), so a doc
       --  reference never names what one would bind, as the documents
       --  once said it could.
