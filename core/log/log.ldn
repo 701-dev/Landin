@@ -4,6 +4,7 @@
 
 import core/io
 import core/mem
+import core/text
 import core/time
 
 --- Finest diagnostic detail, usually disabled in normal runs.
@@ -138,6 +139,12 @@ public parse_threshold: (bytes: []u8) -> (result: threshold) ! invalid_level =
     end if
 end parse_threshold
 
+float_formatter: type = (inout into: text.builder, value: f64)
+                        -> none ! mem.out_of_memory
+
+time_formatter: type = (inout into: text.builder, at: time.wall_time)
+                       -> none ! mem.out_of_memory
+
 --- One structured key-value field attached to a log record. Both `key` and
 --- any text payload borrow their backing bytes for the duration of the call.
 public field: type = struct
@@ -148,7 +155,7 @@ public field: type = struct
         uint_value: (value: u64) |
         hex_value: (value: u64) |
         bool_value: (value: bool) |
-        float_value: (value: f64)
+        float_value: (value: f64, write: float_formatter)
     end value
 end field
 
@@ -185,7 +192,7 @@ end flag
 
 --- Build a 64-bit floating-point field.
 public float: (key: []u8, value: f64) -> (result: field from key) =
-    result = (key: key, value: float_value(value: value))
+    result = (key: key, value: float_value(value: value, write: write_f64))
 end float
 
 --- One structured log record passed to a sink. The message and fields slices
@@ -197,13 +204,14 @@ public record: type = struct
     fields: []field
     has_time: bool
     at: time.wall_time
+    write_time: time_formatter
 end record
 
 --- Construct a log record without a timestamp.
 public record_of: (kind: level, message: []u8, fields: []field)
                   -> (result: record from message, fields) =
     result = (kind: kind, message: message, fields: fields, has_time: false,
-              at: (seconds: 0, nanoseconds: 0))
+              at: (seconds: 0, nanoseconds: 0), write_time: no_timestamp)
 end record_of
 
 --- Construct a log record carrying a wall-clock timestamp `at`.
@@ -211,7 +219,7 @@ public timed_record: (kind: level, at: time.wall_time, message: []u8,
                       fields: []field)
                      -> (result: record from message, fields) =
     result = (kind: kind, message: message, fields: fields, has_time: true,
-              at: at)
+              at: at, write_time: append_timestamp)
 end timed_record
 
 --- Structured log sink capability. Producers accept either a generic
@@ -408,7 +416,8 @@ scoped_emit: (target: type is handler, self: ptr mut scoped(target),
     end while
     merged: record = (kind: entry.kind, message: entry.message,
                       fields: combined.items[0..<count],
-                      has_time: entry.has_time, at: entry.at)
+                      has_time: entry.has_time, at: entry.at,
+                      write_time: entry.write_time)
     try target.emit(self.val.inner, merged)
 end scoped_emit
 

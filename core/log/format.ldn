@@ -19,6 +19,23 @@ hex_digit: (nibble: u8) -> (byte: u8) =
            else u8('a') + (nibble - 10) end if
 end hex_digit
 
+no_timestamp: (inout into: text.builder, at: time.wall_time)
+              -> none ! mem.out_of_memory =
+    _ = into
+    _ = at
+end no_timestamp
+
+no_float: (inout into: text.builder, value: f64)
+          -> none ! mem.out_of_memory =
+    _ = into
+    _ = value
+end no_float
+
+write_f64: (inout into: text.builder, value: f64)
+           -> none ! mem.out_of_memory =
+    try text.append_f64(into, value)
+end write_f64
+
 append_timestamp: (inout into: text.builder, at: time.wall_time)
                   -> none ! mem.out_of_memory =
     stamped := date.moment_of(at, 0) else (problem)
@@ -103,17 +120,18 @@ append_kv_value: (inout into: text.builder, item: field)
         end
         bool_value(value):
             try text.append(into, if value then "true" else "false" end if)
-        float_value(value): try text.append_f64(into, value)
+        float_value(value, write): try write(into, value)
     end match
 end append_kv_value
 
-append_json_float: (inout into: text.builder, value: f64)
+append_json_float: (inout into: text.builder, value: f64,
+                    write: float_formatter)
                    -> none ! mem.out_of_memory =
     --  RFC 8259 forbids NaN and Infinity as bare JSON numbers; format into a
     --  small stack buffer and quote non-finite spellings.
     mut buf: [40]u8 = zeroed
     mut tmp := text.over(buf)
-    text.append_f64(tmp, value) else (problem)
+    write(tmp, value) else (problem)
         _ = problem
         compiler.unreachable()
     end
@@ -144,7 +162,7 @@ append_json_value: (inout into: text.builder, item: field)
         end
         bool_value(value):
             try text.append(into, if value then "true" else "false" end if)
-        float_value(value): try append_json_float(into, value)
+        float_value(value, write): try append_json_float(into, value, write)
     end match
 end append_json_value
 
@@ -153,7 +171,8 @@ public format_key_value: (inout into: text.builder, entry: record)
                          -> none ! mem.out_of_memory =
     if entry.has_time then
         try text.append(into, "time=")
-        try append_timestamp(into, entry.at)
+        writer: time_formatter = entry.write_time
+        try writer(into, entry.at)
         try text.append_byte(into, u8(' '))
     end if
     try text.append(into, "level=")
@@ -177,7 +196,8 @@ public format_json_line: (inout into: text.builder, entry: record)
     try text.append_byte(into, u8('{'))
     if entry.has_time then
         try text.append(into, "\"time\":\"")
-        try append_timestamp(into, entry.at)
+        writer: time_formatter = entry.write_time
+        try writer(into, entry.at)
         try text.append(into, "\",")
     end if
     try text.append(into, "\"level\":\"")

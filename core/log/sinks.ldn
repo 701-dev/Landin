@@ -164,6 +164,7 @@ stored_field: type = struct
     uint_val: u64
     bool_val: bool
     float_val: f64
+    float_write: float_formatter
 end stored_field
 
 stored_record_value: type = struct
@@ -275,7 +276,9 @@ unpack_field: (item: ptr stored_field) -> (result: field from item) =
         stored_kind_bool:
             result = (key: key, value: bool_value(value: item.val.bool_val))
         stored_kind_float:
-            result = (key: key, value: float_value(value: item.val.float_val))
+            result = (key: key,
+                      value: float_value(value: item.val.float_val,
+                                         write: item.val.float_write))
     end match
 end unpack_field
 
@@ -317,7 +320,7 @@ end copy_capped
 pack_field: (source: field) -> (dest: stored_field) =
     dest = (key_bytes: zeroed, key_length: 0, value_kind: stored_kind_int,
             text_bytes: zeroed, text_length: 0, int_val: 0, uint_val: 0,
-            bool_val: false, float_val: 0.0)
+            bool_val: false, float_val: 0.0, float_write: no_float)
     dest.key_length = copy_capped(dest.key_bytes, source.key)
     match source.value
         text_value(value): begin
@@ -340,9 +343,10 @@ pack_field: (source: field) -> (dest: stored_field) =
             dest.value_kind = stored_kind_bool
             dest.bool_val = value
         end
-        float_value(value): begin
+        float_value(value, write): begin
             dest.value_kind = stored_kind_float
             dest.float_val = value
+            dest.float_write = write
         end
     end match
 end pack_field
