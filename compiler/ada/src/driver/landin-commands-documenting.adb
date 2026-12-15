@@ -35,6 +35,7 @@ package body Landin.Commands.Documenting is
 
    use type Landin.Modules.Module_Id;
    use type Landin.Platform.File_Identity;
+   use type Landin.Platform.Link_Status;
    use type Landin.Platform.List_Status;
    use type Landin.Platform.Move_Status;
    use type Landin.Platform.Remove_Status;
@@ -1437,8 +1438,16 @@ package body Landin.Commands.Documenting is
                      declare
                         Path : constant String :=
                           Landin.Paths.Joined_Path (Directory, Name);
+                        Link : Landin.Platform.Link_Status;
+                        Target : US.Unbounded_String;
                      begin
-                        if Host.Is_Link (Path) then
+                        --  An entry whose kind cannot be told, as in a
+                        --  directory that may be listed but not searched,
+                        --  fails closed as an unlisted directory does.
+                        Host.Inspect_Link (Path, Link, Target);
+                        if Link = Landin.Platform.Uninspectable then
+                           Unlisted := +Path;
+                        elsif Link = Landin.Platform.A_Link then
                            null;
                         elsif Host.Is_Directory (Path) then
                            Walk (Path);
@@ -1539,7 +1548,8 @@ package body Landin.Commands.Documenting is
                           & " keep the response file outside .landin");
                         return;
                      elsif US.Length (Unlisted) > 0 then
-                        Cannot ("cannot list " & (-Unlisted) & ", and"
+                        Cannot ("cannot list or inspect " & (-Unlisted)
+                          & ", and"
                           & " refine doc replaces " & Path & " whole, which"
                           & " it could neither remove nor search for a"
                           & " response file this command was read from;"

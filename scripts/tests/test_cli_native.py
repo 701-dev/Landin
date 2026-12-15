@@ -1527,7 +1527,8 @@ class NativeCLI(unittest.TestCase):
                                       env=env)
             finally:
                 blind.chmod(0o700)
-            self.assertIn('cannot list .landin/doc/blind', refused.stderr)
+            self.assertIn('cannot list or inspect .landin/doc/blind',
+                          refused.stderr)
             self.assertEqual((blind / 'opts').read_text(),
                              '--warnings=none\n')
             self.assertEqual({p: p.read_bytes()
@@ -1552,7 +1553,8 @@ class NativeCLI(unittest.TestCase):
                 refused = self.run_in('hello', 'doc', status=1, env=env)
             finally:
                 blind.chmod(0o700)
-            self.assertIn('cannot list .landin/doc/blind', refused.stderr)
+            self.assertIn('cannot list or inspect .landin/doc/blind',
+                          refused.stderr)
             self.assertEqual(state(), before_plain)
 
             # And with the earlier pages left at doc-old and an unlistable
@@ -1566,7 +1568,27 @@ class NativeCLI(unittest.TestCase):
                 refused = self.run_in('hello', 'doc', status=1, env=env)
             finally:
                 (landin / 'doc-next/blind').chmod(0o700)
-            self.assertIn('cannot list .landin/doc-next/blind',
+            self.assertIn('cannot list or inspect .landin/doc-next/blind',
+                          refused.stderr)
+            self.assertEqual(state(), before_plain)
+
+            # A directory that may be listed but not searched names its
+            # entries without saying what they are: one is refused too.
+            (landin / 'doc-next').rename(landin / 'doc')
+            shutil.rmtree(landin / 'doc-old')
+            shutil.rmtree(landin / 'doc/blind')
+            parent = landin / 'doc/parent'
+            (parent / 'blind').mkdir(parents=True)
+            (parent / 'blind/x').write_text('keep\n')
+            before_plain = state()
+            (parent / 'blind').chmod(0o300)
+            parent.chmod(0o400)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                parent.chmod(0o700)
+                (parent / 'blind').chmod(0o700)
+            self.assertIn('cannot list or inspect .landin/doc/parent/blind',
                           refused.stderr)
             self.assertEqual(state(), before_plain)
 
