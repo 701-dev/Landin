@@ -1236,6 +1236,22 @@ module, and no `core` module is in an import cycle or reaches half of
   its `zoneinfo`; `runtime/library-shared-date` runs on Cortex-M0.
   Locale-formatted dates, calendars other than the Gregorian, and leap
   seconds are not covered.
+- **Structured logging.** `core/log` provides operational structured
+  logging with zero ambient global state over its own `log.handler`
+  concept (`enabled`, `emit`), separate from `core/diag.log`'s
+  source-positioned diagnostics (D6484). It defines five ordered levels
+  (`trace`, `debug`, `info`, `warn`, `error`) plus `off` thresholds and
+  ASCII case-insensitive parsing; typed key-value fields (`str`,
+  `utf8_str`, `int`, `uint`, `hex`, `flag`, `float`); optional
+  `time.wall_time` stamps formatted as UTC RFC 3339 via `core/date`
+  (`emit_now` queries `time.wall_clock` only when enabled); `key_value`
+  (logfmt) and `json_lines` (RFC 8259) formatters; caller-supplied
+  `stream_sink`, zero-allocation `buffer_sink` with overflow rollback,
+  fixed-capacity structured `memory_sink` and `discard` sinks; and
+  zero-allocation `filtered`, `scoped`, `tee` and `erased` adapters.
+  `runtime/library-shared-log` exercises zero-allocation firmware
+  logging on Cortex-M0 and `runtime/log-structured` exercises hosted
+  sinks, formats and adapters.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of limbs beneath them, which allocates nothing.

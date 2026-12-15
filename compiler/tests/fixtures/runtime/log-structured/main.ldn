@@ -105,6 +105,20 @@ run: (host: blocking.host) -> none ! ... =
       and log.buffer_dropped(addr bsink) == 1 then
         try io.write(host, io.out(host), log.buffer_bytes(addr bsink))
     end if
+    log.buffer_reset(addr bsink)
+    log.set_buffer_threshold(addr bsink, log.error)
+    try log.emit(addr bsink, log.warn, "muted", [])
+    try log.emit_record(addr bsink,
+                        log.record_of(log.error, "after reset", []))
+    if log.buffer_written(addr bsink) == 1
+      and log.buffer_dropped(addr bsink) == 0 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr bsink))
+    end if
+
+    --  4b. Stream threshold change and emit_at.
+    log.set_stream_threshold(addr kv_stream, log.error)
+    try log.emit_at(addr kv_stream, log.warn, clock_state.at, "muted", [])
+    try log.emit_at(addr kv_stream, log.error, clock_state.at, "stamped", [])
 
     --  5. Memory (fake/test) sink + scoped + filtered + tee + erased + discard.
     mut msink := log.memory_new(capacity: 2, minimum: log.debug)
@@ -118,6 +132,10 @@ run: (host: blocking.host) -> none ! ... =
     try log.emit(addr dyn_sink, log.debug, "dropped by filter", [])
     try log.emit(addr dyn_sink, log.info, "req", [log.int("status", 200)])
     log.set_threshold(addr filtered, log.warn)
+    if log.threshold_of(addr filtered) == log.warn
+      and log.scoped_field_limit == 32 then
+        try write_line(host, "threshold_and_limit=ok")
+    end if
     try log.emit(addr dyn_sink, log.info, "now dropped", [])
     try log.emit(addr dyn_sink, log.warn, "slow", [log.uint("ms", 900)])
     try log.emit(addr dyn_sink, log.error, "overflow", [])
@@ -131,7 +149,7 @@ run: (host: blocking.host) -> none ! ... =
 
     rec0 := try log.memory_at(addr msink, 0)
     f_svc := try log.record_find_field(rec0, "svc")
-    f_status := try log.record_find_field(rec0, "status")
+    f_status := try log.record_field(rec0, 1)
     mut svc_ok := false
     match f_svc.value
         log.text_value(v): svc_ok = text.equal_bytes(v, "api")
@@ -148,8 +166,26 @@ run: (host: blocking.host) -> none ! ... =
     _ = log.record_find_field(rec0, "absent") else (problem)
         missing_ok = problem == mem.not_found
     end
-    if svc_ok and status_ok and missing_ok then
+    if svc_ok and status_ok and missing_ok
+      and log.record_level(rec0) == log.info
+      and text.equal_bytes(log.record_message(rec0), "req")
+      and log.record_field_count(rec0) == 2
+      and not log.record_has_time(rec0)
+      and log.message_capacity == 128 and log.field_capacity == 8
+      and log.key_capacity == 32 and log.value_capacity == 64 then
         try write_line(host, "memory_inspect=ok")
+    end if
+
+    log.memory_reset(addr msink)
+    log.set_memory_threshold(addr msink, log.error)
+    try log.emit_at(addr msink, log.warn, clock_state.at, "muted", [])
+    try log.emit_at(addr msink, log.error, clock_state.at, "kept", [])
+    rec_t := try log.memory_at(addr msink, 0)
+    rec_at := log.record_time(rec_t)
+    if log.memory_length(addr msink) == 1
+      and log.record_has_time(rec_t)
+      and rec_at.seconds == 1709211909 then
+        try write_line(host, "memory_reset_time=ok")
     end if
 
     mut null_sink := log.discard_sink()

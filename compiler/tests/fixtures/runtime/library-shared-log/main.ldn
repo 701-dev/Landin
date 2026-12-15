@@ -1,6 +1,5 @@
 import core/io
 import core/log
-import core/mem
 import core/text
 
 --  A custom zero-allocation sink that counts records at or above `minimum`
@@ -25,6 +24,11 @@ end counter_emit
 
 counter_sink is log.handler (enabled: counter_enabled, emit: counter_emit)
 
+--  Zero-allocation freestanding probe: exercises level filtering, structured
+--  fields, `buffer_sink`, `scoped` prefix fields and a custom `handler`
+--  within 32 KiB of flash unoptimized on Cortex-M0 and RV32 (`memory_sink`,
+--  `stream_sink` and `json_lines` are covered in `log-structured` and
+--  `core/log/log_test.ldn`).
 exercise: () -> (ok: bool) =
     ok = false
 
@@ -36,35 +40,15 @@ exercise: () -> (ok: bool) =
     end
     return when log.buffer_written(addr bsink) <> 0
     log.emit(addr bsink, log.info, "boot",
-             [log.hex("reg", 0x1a), log.flag("ok", true)]) else begin
-                 return
-             end
+             [log.hex("reg", 0x1a), log.flag("ok", true),
+              log.int("c", 85)]) else begin
+                  return
+              end
     return when log.buffer_written(addr bsink) <> 1
     return when not text.equal_bytes(log.buffer_bytes(addr bsink),
-                                     "level=info msg=\"boot\" reg=0x1a ok=true\n")
+                                     "level=info msg=\"boot\" reg=0x1a ok=true c=85\n")
 
-    --  2. Bounded structured memory sink (zero heap allocation).
-    mut msink := log.memory_new(capacity: 2, minimum: log.warn)
-    log.emit(addr msink, log.info, "quiet", []) else begin return end
-    return when log.memory_length(addr msink) <> 0
-    log.emit(addr msink, log.warn, "temp high",
-             [log.int("c", 85), log.str("sensor", "adc0")]) else begin
-                 return
-             end
-    return when log.memory_length(addr msink) <> 1
-    rec := log.memory_at(addr msink, 0) else begin return end
-    return when log.record_level(rec) <> log.warn
-    return when not text.equal_bytes(log.record_message(rec), "temp high")
-    found := log.record_find_field(rec, "c") else begin return end
-    mut matched_c := false
-    match found.value
-        log.int_value(v): matched_c = v == 85
-        log.text_value, log.uint_value, log.hex_value, log.bool_value,
-            log.float_value: matched_c = false
-    end match
-    return when not matched_c
-
-    --  3. Custom sink with scoped prefix fields.
+    --  2. Custom sink with scoped prefix fields.
     mut custom: counter_sink = (minimum: log.info, count: 0, last_fields: 0)
     prefix: [1]log.field = [log.str("sub", "spi")]
     mut scoped := log.scope_over(addr custom, prefix)

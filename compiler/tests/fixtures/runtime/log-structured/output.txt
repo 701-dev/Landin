@@ -7,6 +7,10 @@ clock_skipped=ok
 {"time":"2024-02-29T13:05:09.250Z","level":"error","msg":"bad \"req\"\t!","path":"/a\\b","code":500,"retry":true,"ptr":"0x10","ratio":"NaN"}
 clock_called=ok
 level=info msg="fit" k=1
+level=error msg="after reset"
+time=2024-02-29T13:05:09.250Z level=error msg="stamped"
+threshold_and_limit=ok
 adapters=ok
 memory_inspect=ok
+memory_reset_time=ok
 discard=ok
