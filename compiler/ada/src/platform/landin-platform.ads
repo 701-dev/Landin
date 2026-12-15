@@ -260,6 +260,38 @@ package Landin.Platform is
    procedure Unlock_Output
      (Host : Filesystem; Handle : Integer) is abstract;
 
+   --  D6398: make one file where no entry is, not even a dangling link,
+   --  with Content: Write_Ok when this call made it; Not_Writable, with
+   --  Already_There True, when an entry was there, which is left as it
+   --  was; Not_Writable otherwise, with the host's Reason.  Nothing
+   --  already there is opened or written through.
+   procedure Create_New_File
+     (Host          : Filesystem;
+      Path          : String;
+      Content       : String;
+      Status        : out Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Ada.Strings.Unbounded.Unbounded_String)
+     is abstract;
+
+   --  D6398: make one directory, whose parent exists, where no entry is:
+   --  Write_Ok only when this call made it, so a caller knows the
+   --  directory is its own; Not_Writable when anything was there, a
+   --  directory included, or it could not be made.
+   procedure Make_New_Directory
+     (Host   : Filesystem;
+      Path   : String;
+      Status : out Write_Status) is abstract;
+
+   --  D6398: remove a directory only while it is empty, in one step, so
+   --  that an entry arriving meanwhile is never removed with it: Removed,
+   --  Already_Absent, or Not_Removable when it holds anything, is no
+   --  directory, or cannot be removed.  A link is never followed.
+   procedure Remove_Empty_Directory
+     (Host   : Filesystem;
+      Path   : String;
+      Status : out Remove_Status) is abstract;
+
    --  D558: make one directory, whose parent exists.  A directory already
    --  there is Write_Ok; anything else already there, or a directory that
    --  could not be made, is Not_Writable.

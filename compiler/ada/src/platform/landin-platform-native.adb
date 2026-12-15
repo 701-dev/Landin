@@ -852,6 +852,82 @@ package body Landin.Platform.Native is
                  else Not_Movable);
    end Move_File;
 
+   overriding procedure Create_New_File
+     (Host          : Native_Filesystem;
+      Path          : String;
+      Content       : String;
+      Status        : out Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Unbounded.Unbounded_String)
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Create
+        (Path    : Interfaces.C.char_array;
+         Content : Interfaces.C.char_array;
+         Size    : Interfaces.C.size_t) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_create_new_file";
+      Result : Interfaces.C.int;
+   begin
+      Already_There := False;
+      Reason := Unbounded.Null_Unbounded_String;
+      if not Nameable (Path) then
+         Status := Not_Writable;
+         Reason := Unbounded.To_Unbounded_String (Unnameable);
+         return;
+      end if;
+      Result := Create (Interfaces.C.To_C (Path),
+                        Interfaces.C.To_C (Content), Content'Length);
+      if Result = 1 then
+         Status := Write_Ok;
+      else
+         Status := Not_Writable;
+         Already_There := Result = 0;
+         Reason := Unbounded.To_Unbounded_String
+           (if Result = 0 then "something is there already"
+            else GNAT.OS_Lib.Errno_Message);
+      end if;
+   end Create_New_File;
+
+   overriding procedure Make_New_Directory
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Write_Status)
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Make (Path : Interfaces.C.char_array) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_make_new_directory";
+   begin
+      Status := (if Nameable (Path)
+                   and then Make (Interfaces.C.To_C (Path)) = 1
+                 then Write_Ok else Not_Writable);
+   end Make_New_Directory;
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Remove_Status)
+   is
+      pragma Unreferenced (Host);
+      use type Interfaces.C.int;
+      function Remove (Path : Interfaces.C.char_array) return Interfaces.C.int
+        with Import, Convention => C,
+             External_Name => "landin_remove_empty_directory";
+      Result : Interfaces.C.int;
+   begin
+      if not Nameable (Path) then
+         Status := Not_Removable;
+         return;
+      end if;
+      Result := Remove (Interfaces.C.To_C (Path));
+      Status := (if Result = 1 then Removed
+                 elsif Result = 0 then Already_Absent
+                 else Not_Removable);
+   end Remove_Empty_Directory;
+
    overriding procedure Make_Directory
      (Host   : Native_Filesystem;
       Path   : String;

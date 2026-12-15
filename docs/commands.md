@@ -301,8 +301,8 @@ directories they go in or the project's `.landin/` is taken, by a file or
 a link, it names them all and writes nothing. The files are staged in
 `.landin/init/` and moved into place by a hard link, which replaces
 nothing, so a filesystem without hard links, as FAT is, is refused; a
-failure takes back the files and empty directories it made, and nothing
-else. A name either of whose segments is a reserved word is refused, as
+failure takes back the files it made and, while they are empty, the
+directories, and nothing else. A name either of whose segments is a reserved word is refused, as
 is a program NAME over 64 bytes.
 
 `refine add ../DIR` and `refine add HOST/OWNER/NAME [VERSION]` add a

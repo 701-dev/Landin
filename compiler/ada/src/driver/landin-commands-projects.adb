@@ -24,7 +24,6 @@ package body Landin.Commands.Projects is
    package PV renames Landin.Package_Versions;
 
    use type Landin.Manifests.Load_Status;
-   use type Landin.Platform.List_Status;
    use type Landin.Platform.Move_Status;
    use type Landin.Platform.Read_Status;
    use type Landin.Platform.Write_Status;
@@ -156,23 +155,6 @@ package body Landin.Commands.Projects is
             Source => Landin.Source.No_Source,
             Where => Landin.Source.Empty_Span, Message => Message));
    end Refuse_In;
-
-   --  Path, when it is there, removed: a directory whole, never through a
-   --  link, anything else as a file.  False when it is still there.
-   function Cleared
-     (Host : Landin.Platform.Filesystem'Class; Path : String) return Boolean;
-   function Cleared
-     (Host : Landin.Platform.Filesystem'Class; Path : String) return Boolean
-   is
-      Removed : Landin.Platform.Remove_Status;
-   begin
-      if Host.Is_Directory (Path) and then not Host.Is_Link (Path) then
-         Host.Remove_Tree (Path, Removed);
-      elsif Host.Exists (Path) or else Host.Is_Link (Path) then
-         Host.Remove_File (Path, Removed);
-      end if;
-      return not (Host.Exists (Path) or else Host.Is_Link (Path));
-   end Cleared;
 
    ------------------------------------------------------------------
    --  refine init
@@ -384,20 +366,17 @@ package body Landin.Commands.Projects is
          return Result;
       end if;
 
-      --  Each file staged in .landin/init/, then moved into place without
-      --  replacing anything, while init holds .landin/ as a fetch does.  A
-      --  failure takes back only what init made: the files it moved, while
-      --  they still say what it wrote, and the directories it made, when
-      --  nothing else has arrived in them.
+      --  Each file staged in a .landin/init/ init made itself, created
+      --  where nothing was, then moved into place without replacing
+      --  anything, while init holds .landin/ as a fetch does.  A failure
+      --  takes back only what init made: the files it moved, while they
+      --  still say what it wrote, and the directories it made, each
+      --  removed only while it is empty, in one step.
       declare
-         Made_Directory : constant Boolean :=
-           not Host.Exists (Directory) and then not Host.Is_Link (Directory);
+         Made_Directory : Boolean := False;
          Made_Private : Boolean := False;
          Private_Place : constant String := Under (Private_Name);
          Stage : constant String := M.Joined (Private_Place, "init");
-         Hold_Path : constant String :=
-           M.Joined (Private_Place, Fetching.Hold_Name);
-         Made_Hold : Boolean := False;
          Made_Stage : Boolean := False;
          Hold : Integer := -1;
          Made_Below : Landin.Platform.Path_List;
@@ -405,6 +384,7 @@ package body Landin.Commands.Projects is
          Write : Landin.Platform.Write_Status;
          Moved : Landin.Platform.Move_Status;
          Removed : Landin.Platform.Remove_Status;
+         There : Boolean;
          Why : US.Unbounded_String;
          Failed_At : US.Unbounded_String;
 
@@ -412,40 +392,37 @@ package body Landin.Commands.Projects is
            is (M.Joined (Stage, Ada.Strings.Fixed.Trim
                            (Natural'Image (Index), Ada.Strings.Both)));
 
-         --  Path removed when it is a directory with nothing in it.
-         procedure Remove_If_Empty (Path : String);
-         procedure Remove_If_Empty (Path : String) is
-            Entries : Landin.Platform.Path_List;
-            Listed : Landin.Platform.List_Status;
+         --  Path made a directory: True when this call made it, False when
+         --  a directory, not a link, was already there; Failed_At set
+         --  otherwise.
+         function Made (Path : String) return Boolean;
+         function Made (Path : String) return Boolean is
          begin
-            if Host.Is_Directory (Path) and then not Host.Is_Link (Path) then
-               Host.List_Every_Entry (Path, Entries, Listed);
-               if Listed = Landin.Platform.List_Ok and then Entries.Is_Empty
-               then
-                  Host.Remove_Tree (Path, Removed);
-               end if;
+            Host.Make_New_Directory (Path, Write);
+            if Write = Landin.Platform.Write_Ok then
+               return True;
+            elsif Host.Is_Directory (Path) and then not Host.Is_Link (Path)
+            then
+               return False;
             end if;
-         end Remove_If_Empty;
+            Failed_At := US.To_Unbounded_String ("cannot make " & Path);
+            return False;
+         end Made;
 
-         --  The hold given up, and the directories init made for staging
-         --  removed when they are empty.  A fetch that waited on the hold
-         --  then holds a file no longer named, and finds init's files, or
-         --  none, when it looks.
+         --  The directories init made for staging removed while empty,
+         --  .landin/ before the hold on it is given up.
          procedure Release;
          procedure Release is
          begin
             if Made_Stage then
-               Remove_If_Empty (Stage);
+               Host.Remove_Empty_Directory (Stage, Removed);
+            end if;
+            if Made_Private then
+               Host.Remove_Empty_Directory (Private_Place, Removed);
             end if;
             if Hold >= 0 then
                Host.Unlock_Output (Hold);
                Hold := -1;
-            end if;
-            if Made_Hold and then Made_Private then
-               Host.Remove_File (Hold_Path, Removed);
-            end if;
-            if Made_Private then
-               Remove_If_Empty (Private_Place);
             end if;
          end Release;
 
@@ -467,63 +444,56 @@ package body Landin.Commands.Projects is
                Host.Remove_File (Each, Removed);
             end loop;
             for Index in reverse 1 .. Natural (Made_Below.Length) loop
-               Remove_If_Empty (Made_Below (Index));
+               Host.Remove_Empty_Directory (Made_Below (Index), Removed);
             end loop;
             Release;
             if Made_Directory then
-               Remove_If_Empty (Directory);
+               Host.Remove_Empty_Directory (Directory, Removed);
             end if;
          end Take_Back;
       begin
-         if Made_Directory then
-            Host.Make_Directory (Directory, Write);
-            if Write /= Landin.Platform.Write_Ok
-              or else not Host.Is_Directory (Directory)
-            then
+         if not Host.Is_Directory (Directory) then
+            Made_Directory := Made (Directory);
+            if Failed_At /= US.Null_Unbounded_String then
                Refuse ("cannot make " & Directory & "; refine init makes the"
                  & " package's directory when its parent is there");
                Finish (Result, Found, Sources, Misused, False);
                return Result;
             end if;
          end if;
-         Made_Private := not Host.Exists (Private_Place);
-         Host.Make_Directory (Private_Place, Write);
-         if Write /= Landin.Platform.Write_Ok
-           or else Host.Is_Link (Private_Place)
-         then
-            Failed_At := US.To_Unbounded_String
-              ("cannot make " & Private_Place);
-         else
-            Made_Hold := not Host.Exists (Hold_Path)
-              and then not Host.Is_Link (Hold_Path);
-            Host.Lock_Output (Hold_Path, Hold);
+         Made_Private := Made (Private_Place);
+         if Failed_At = US.Null_Unbounded_String then
+            Host.Lock_Output
+              (M.Joined (Private_Place, Fetching.Hold_Name), Hold);
             if Hold < 0 then
                Failed_At := US.To_Unbounded_String
                  ("cannot hold " & Private_Place & ", where refine init"
                   & " stages what it writes, against a fetch");
-            elsif Host.Exists (Stage) or else Host.Is_Link (Stage) then
-               Failed_At := US.To_Unbounded_String
-                 (Stage & ", which an earlier refine init left, is in the"
-                  & " way; refine init removes nothing it did not make:"
-                  & " look at it, remove it and run refine init again");
             else
-               Host.Make_Directory (Stage, Write);
-               if Write /= Landin.Platform.Write_Ok
-                 or else Host.Is_Link (Stage)
-               then
-                  Failed_At := US.To_Unbounded_String ("cannot make " & Stage);
-               else
+               Host.Make_New_Directory (Stage, Write);
+               if Write = Landin.Platform.Write_Ok then
                   Made_Stage := True;
+               elsif Host.Exists (Stage) or else Host.Is_Link (Stage) then
+                  Failed_At := US.To_Unbounded_String
+                    (Stage & ", which an earlier refine init left, is in"
+                     & " the way; refine init removes nothing it did not"
+                     & " make: look at it, remove it and run refine init"
+                     & " again");
+               else
+                  Failed_At := US.To_Unbounded_String ("cannot make " & Stage);
                end if;
             end if;
          end if;
          if Failed_At = US.Null_Unbounded_String then
             for Index in 1 .. Natural (Files.Length) loop
-               Host.Write_File (Staged (Index), Texts (Index), Write, Why);
+               Host.Create_New_File
+                 (Staged (Index), Texts (Index), Write, There, Why);
                if Write /= Landin.Platform.Write_Ok then
                   Failed_At := US.To_Unbounded_String
                     ("cannot write " & Files (Index) & " into " & Stage
-                     & ": " & US.To_String (Why));
+                     & ": " & US.To_String (Why)
+                     & (if There then ", which init did not put there"
+                        else ""));
                   exit;
                end if;
                Staged_Files.Append (Staged (Index));
@@ -531,25 +501,10 @@ package body Landin.Commands.Projects is
          end if;
          if Failed_At = US.Null_Unbounded_String then
             for Below of Directories loop
-               if not Host.Exists (Under (Below))
-                 and then not Host.Is_Link (Under (Below))
-               then
-                  Host.Make_Directory (Under (Below), Write);
-                  if Write /= Landin.Platform.Write_Ok
-                    or else Host.Is_Link (Under (Below))
-                  then
-                     Failed_At := US.To_Unbounded_String
-                       ("cannot make " & Under (Below));
-                     exit;
-                  end if;
+               if Made (Under (Below)) then
                   Made_Below.Append (Under (Below));
-               elsif Host.Is_Link (Under (Below))
-                 or else not Host.Is_Directory (Under (Below))
-               then
-                  Failed_At := US.To_Unbounded_String
-                    (Under (Below) & " changed while refine init wrote");
-                  exit;
                end if;
+               exit when Failed_At /= US.Null_Unbounded_String;
             end loop;
          end if;
          if Failed_At = US.Null_Unbounded_String then
@@ -884,6 +839,200 @@ package body Landin.Commands.Projects is
          Refuse_In (Found, Message);
          Misused := True;
       end Refuse;
+
+      --  All add decides and writes, under the hold on .landin/.
+      procedure Held;
+      procedure Held is
+         New_Text, Said : US.Unbounded_String;
+         Changed : Boolean;
+         Parsed : M.Manifest;
+         Valid : Boolean;
+         Staged : Boolean := False;
+         Write : Landin.Platform.Write_Status;
+         Moved : Landin.Platform.Move_Status;
+         Removed : Landin.Platform.Remove_Status;
+         Read : Landin.Platform.Read_Status;
+         There : Boolean;
+         Why : US.Unbounded_String;
+      begin
+         --  The manifest as it is now that add holds .landin/.
+         if Host.Is_Link (Manifest_Path)
+           or else not Host.Is_Regular_File (Manifest_Path)
+         then
+            Refuse (Manifest_Path & " changed while refine add waited to"
+              & " hold " & Private_Place & ", and is no file of its own"
+              & " now; nothing was added");
+         else
+            Host.Read_File (Manifest_Path, Old_Text, Read);
+            if Read /= Landin.Platform.Read_Ok then
+               Refuse (Manifest_Path & " cannot be read");
+            else
+               M.Parse (US.To_String (Old_Text), Manifest_Path, Sources,
+                        Found, Parsed, Valid);
+               if not Valid then
+                  Refuse_In (Found, "refine add changes a landin.package"
+                    & " that is in form; " & Manifest_Path & " is"
+                    & " unchanged");
+                  Failed := True;
+               end if;
+            end if;
+         end if;
+         if Misused or else Failed then
+            Finish (Result, Found, Sources, Misused, Failed);
+            return;
+         end if;
+
+         --  D6399: a remote package named alone is needed at its newest
+         --  release.
+         if Remote and then Given = "" then
+            declare
+               Problem : US.Unbounded_String;
+            begin
+               Fetching.Newest_Release (Need, Tools, Version, Problem);
+               if Problem /= US.Null_Unbounded_String then
+                  Refuse_In (Found, US.To_String (Problem));
+                  Finish (Result, Found, Sources, Misused, True);
+                  return;
+               end if;
+            end;
+         end if;
+
+         Edit_Needs (US.To_String (Old_Text), Need, US.To_String (Version),
+                     New_Text, Changed, Said);
+         if not Changed then
+            US.Append (Result.Output, Manifest_Path & " "
+              & US.To_String (Said) & "; nothing changed" & LF);
+            Finish (Result, Found, Sources, Misused, Failed);
+            return;
+         end if;
+         M.Parse (US.To_String (New_Text), Manifest_Path, Sources, Found,
+                  Parsed, Valid);
+         if not Valid then
+            Refuse_In (Found, "the needs line refine add would write is out"
+              & " of form, as above; " & Manifest_Path & " is unchanged");
+            Finish (Result, Found, Sources, Misused, True);
+            return;
+         end if;
+
+         declare
+            Now : US.Unbounded_String;
+         begin
+            --  The text before an earlier add that could not be put back
+            --  is the user's, and add removes it never; nor anything but
+            --  a file, or a link, its own staging left at the new text's
+            --  name.
+            if Host.Exists (Staged_Old) or else Host.Is_Link (Staged_Old) then
+               Refuse (Staged_Old & " holds " & Manifest_Path & "'s text from"
+                 & " before an earlier refine add, which did not put it back;"
+                 & " compare the two, keep what you want, remove "
+                 & Staged_Old & " and add again");
+            elsif Host.Is_Directory (Staged_New)
+              and then not Host.Is_Link (Staged_New)
+            then
+               Refuse (Staged_New & " is a directory, where refine add stages"
+                 & " the new text; refine add removes nothing it did not"
+                 & " make: look at it, remove it and add again");
+            else
+               if Host.Exists (Staged_New) or else Host.Is_Link (Staged_New)
+               then
+                  Host.Remove_File (Staged_New, Removed);
+               end if;
+               --  Both texts are staged, each in a file add makes where
+               --  nothing is, before anything is renamed, so putting the
+               --  old one back is one rename.
+               Host.Create_New_File (Staged_New, US.To_String (New_Text),
+                                     Write, There, Why);
+               if Write = Landin.Platform.Write_Ok then
+                  Staged := True;
+                  Host.Create_New_File (Staged_Old, US.To_String (Old_Text),
+                                        Write, There, Why);
+                  if Write /= Landin.Platform.Write_Ok then
+                     Host.Remove_File (Staged_New, Removed);
+                     Staged := False;
+                  end if;
+               end if;
+               if Write /= Landin.Platform.Write_Ok then
+                  Refuse ("cannot stage " & Manifest_Path & "'s new text in "
+                    & Private_Place & ": " & US.To_String (Why) & "; it is"
+                    & " unchanged");
+               else
+                  Host.Read_File (Manifest_Path, Now, Read);
+                  if Host.Is_Link (Manifest_Path)
+                    or else Read /= Landin.Platform.Read_Ok
+                    or else Now /= Old_Text
+                  then
+                     Refuse (Manifest_Path & " changed while refine add read"
+                       & " it; it is as that change left it, and nothing"
+                       & " was added: add again");
+                  else
+                     Host.Rename (Staged_New, Manifest_Path, Moved, Why);
+                     if Moved /= Landin.Platform.Moved then
+                        Refuse ("cannot rename " & Staged_New & " to "
+                          & Manifest_Path & ": " & US.To_String (Why)
+                          & "; it is unchanged");
+                     end if;
+                  end if;
+               end if;
+            end if;
+         end;
+         if Misused then
+            if Staged then
+               Host.Remove_File (Staged_New, Removed);
+               Host.Remove_File (Staged_Old, Removed);
+            end if;
+            Finish (Result, Found, Sources, Misused, Failed);
+            return;
+         end if;
+
+         US.Append (Result.Output, US.To_String (Said) & " to "
+           & Manifest_Path & LF);
+         declare
+            Fetched : constant Landin.Driver.Outcome :=
+              Fetching.Execute
+                (Landin.Platform.Arguments (Directory), Vendor => False,
+                 Check => False, Update => False, Verbose => Verbose,
+                 Host => Host, Tools => Tools, Built_For => Built_For,
+                 Held => True);
+            Output : constant US.Unbounded_String := Result.Output;
+         begin
+            Result := Fetched;
+            if Fetched.Status = Landin.Driver.Status_Success then
+               Result.Output := Output & Fetched.Output;
+               Host.Remove_File (Staged_Old, Removed);
+            else
+               --  Put back only over the text add wrote: an edit made
+               --  while the fetch ran stays, and so does the text before.
+               declare
+                  Now : US.Unbounded_String;
+               begin
+                  Host.Read_File (Manifest_Path, Now, Read);
+                  if Host.Is_Link (Manifest_Path)
+                    or else Read /= Landin.Platform.Read_Ok
+                    or else Now /= New_Text
+                  then
+                     Moved := Landin.Platform.Not_Movable;
+                     Why := US.To_Unbounded_String
+                       ("it changed while the fetch ran, and that change"
+                        & " is kept");
+                  else
+                     Host.Rename (Staged_Old, Manifest_Path, Moved, Why);
+                  end if;
+               end;
+               Result.Output := Fetched.Output
+                 & (if Moved = Landin.Platform.Moved
+                    then "refine add put " & Manifest_Path & " back as it"
+                      & " was, since the fetch failed" & LF
+                    else "refine add did not put " & Manifest_Path
+                      & " back as it was, since the fetch failed ("
+                      & US.To_String (Why) & "): its text before refine"
+                      & " add is in " & Staged_Old & ", which the next"
+                      & " refine add asks you to remove" & LF);
+               if Result.Status = Landin.Driver.Status_Success then
+                  Result.Status := Landin.Driver.Status_Reported;
+               end if;
+            end if;
+         end;
+      end Held;
    begin
       --  What to add.
       if (for some Letter of String'(Need & Given)
@@ -964,62 +1113,25 @@ package body Landin.Commands.Projects is
          return Result;
       end if;
 
-      --  D6399: a remote package named alone is needed at its newest
-      --  release.
-      if Remote and then Given = "" then
-         declare
-            Problem : US.Unbounded_String;
-         begin
-            Fetching.Newest_Release (Need, Tools, Version, Problem);
-            if Problem /= US.Null_Unbounded_String then
-               Refuse_In (Found, US.To_String (Problem));
-               Failed := True;
-               Finish (Result, Found, Sources, Misused, Failed);
-               return Result;
-            end if;
-         end;
+      --  D6397, D6399: one fetch at a time holds .landin/, and add holds it
+      --  before it decides anything, reading the manifest again under the
+      --  hold, until its fetch is done: an add that waited sees what the
+      --  one before it left, put back or not.
+      if Fetching.Free_Of_Links (Host, Directory, Private_Name) /= "" then
+         Refuse (Fetching.Free_Of_Links (Host, Directory, Private_Name)
+           & " is a link; refine add stages what it writes in the"
+           & " project's own " & Private_Name & "/");
+         Finish (Result, Found, Sources, Misused, Failed);
+         return Result;
       end if;
-
       declare
-         New_Text, Said : US.Unbounded_String;
-         Changed : Boolean;
-         Parsed : M.Manifest;
-         Valid : Boolean;
          Hold : Integer := -1;
-         Staged : Boolean := False;
          Write : Landin.Platform.Write_Status;
-         Moved : Landin.Platform.Move_Status;
-         Removed : Landin.Platform.Remove_Status;
-         Why : US.Unbounded_String;
       begin
-         Edit_Needs (US.To_String (Old_Text), Need, US.To_String (Version),
-                     New_Text, Changed, Said);
-         if not Changed then
-            US.Append (Result.Output, Manifest_Path & " "
-              & US.To_String (Said) & "; nothing changed" & LF);
-            Finish (Result, Found, Sources, Misused, Failed);
-            return Result;
-         end if;
-         M.Parse (US.To_String (New_Text), Manifest_Path, Sources, Found,
-                  Parsed, Valid);
-         if not Valid then
-            Refuse_In (Found, "the needs line refine add would write is out"
-              & " of form, as above; " & Manifest_Path & " is unchanged");
-            Finish (Result, Found, Sources, Misused, True);
-            return Result;
-         end if;
-
-         --  D6397, D6399: one fetch at a time holds .landin/, and add holds
-         --  it from before it stages until the fetch is done.
-         if Fetching.Free_Of_Links (Host, Directory, Private_Name) /= "" then
-            Refuse (Fetching.Free_Of_Links (Host, Directory, Private_Name)
-              & " is a link; refine add stages what it writes in the"
-              & " project's own " & Private_Name & "/");
-            Finish (Result, Found, Sources, Misused, Failed);
-            return Result;
-         end if;
          Host.Make_Directory (Private_Place, Write);
-         if Write /= Landin.Platform.Write_Ok then
+         if Write /= Landin.Platform.Write_Ok
+           or else Host.Is_Link (Private_Place)
+         then
             Refuse ("cannot make " & Private_Place);
             Finish (Result, Found, Sources, Misused, Failed);
             return Result;
@@ -1032,115 +1144,7 @@ package body Landin.Commands.Projects is
             Finish (Result, Found, Sources, Misused, Failed);
             return Result;
          end if;
-
-         declare
-            Now : US.Unbounded_String;
-            Read : Landin.Platform.Read_Status;
-         begin
-            --  The text before an earlier add that could not be put back
-            --  is the user's, and add removes it never.
-            if Host.Exists (Staged_Old) or else Host.Is_Link (Staged_Old) then
-               Refuse (Staged_Old & " holds " & Manifest_Path & "'s text from"
-                 & " before an earlier refine add, which did not put it back;"
-                 & " compare the two, keep what you want, remove "
-                 & Staged_Old & " and add again");
-            elsif not Cleared (Host, Staged_New) then
-               Refuse ("cannot remove " & Staged_New & ", which an earlier"
-                 & " refine add left; remove it and add again");
-            else
-               --  Both texts are staged before anything is renamed, so
-               --  putting the old one back is one rename.
-               Staged := True;
-               Host.Write_File (Staged_New, US.To_String (New_Text), Write,
-                                Why);
-               if Write = Landin.Platform.Write_Ok then
-                  Host.Write_File (Staged_Old, US.To_String (Old_Text),
-                                   Write, Why);
-               end if;
-               if Write /= Landin.Platform.Write_Ok then
-                  Refuse ("cannot stage " & Manifest_Path & "'s new text in "
-                    & Private_Place & ": " & US.To_String (Why) & "; it is"
-                    & " unchanged");
-               else
-                  Host.Read_File (Manifest_Path, Now, Read);
-                  if Host.Is_Link (Manifest_Path)
-                    or else Read /= Landin.Platform.Read_Ok
-                    or else Now /= Old_Text
-                  then
-                     Refuse (Manifest_Path & " changed while refine add read"
-                       & " it; it is as that change left it, and nothing"
-                       & " was added: add again");
-                  else
-                     Host.Rename (Staged_New, Manifest_Path, Moved, Why);
-                     if Moved /= Landin.Platform.Moved then
-                        Refuse ("cannot rename " & Staged_New & " to "
-                          & Manifest_Path & ": " & US.To_String (Why)
-                          & "; it is unchanged");
-                     end if;
-                  end if;
-               end if;
-            end if;
-         end;
-         if Misused then
-            if Staged then
-               Host.Remove_File (Staged_New, Removed);
-               Host.Remove_File (Staged_Old, Removed);
-            end if;
-            Host.Unlock_Output (Hold);
-            Finish (Result, Found, Sources, Misused, Failed);
-            return Result;
-         end if;
-
-         US.Append (Result.Output, US.To_String (Said) & " to "
-           & Manifest_Path & LF);
-         declare
-            Fetched : constant Landin.Driver.Outcome :=
-              Fetching.Execute
-                (Landin.Platform.Arguments (Directory), Vendor => False,
-                 Check => False, Update => False, Verbose => Verbose,
-                 Host => Host, Tools => Tools, Built_For => Built_For,
-                 Held => True);
-            Output : constant US.Unbounded_String := Result.Output;
-         begin
-            Result := Fetched;
-            if Fetched.Status = Landin.Driver.Status_Success then
-               Result.Output := Output & Fetched.Output;
-               Host.Remove_File (Staged_Old, Removed);
-            else
-               --  Put back only over the text add wrote: an edit made
-               --  while the fetch ran stays, and so does the text before.
-               declare
-                  Now : US.Unbounded_String;
-                  Read : Landin.Platform.Read_Status;
-                  Edited : Boolean;
-               begin
-                  Host.Read_File (Manifest_Path, Now, Read);
-                  Edited := Host.Is_Link (Manifest_Path)
-                    or else Read /= Landin.Platform.Read_Ok
-                    or else Now /= New_Text;
-                  if Edited then
-                     Moved := Landin.Platform.Not_Movable;
-                     Why := US.To_Unbounded_String
-                       ("it changed while the fetch ran, and that change"
-                        & " is kept");
-                  else
-                     Host.Rename (Staged_Old, Manifest_Path, Moved, Why);
-                  end if;
-               end;
-               Result.Output := Fetched.Output
-                 & (if Moved = Landin.Platform.Moved
-                    then "refine add put " & Manifest_Path & " back as it"
-                      & " was, since the fetch failed" & LF
-                    else "refine add did not put " & Manifest_Path
-                      & " back as it was, since the fetch failed ("
-                      & US.To_String (Why) & "): its text before refine"
-                      & " add is in " & Staged_Old & ", which the next"
-                      & " refine add asks you to remove" & LF);
-               if Result.Status = Landin.Driver.Status_Success then
-                  Result.Status := Landin.Driver.Status_Reported;
-               end if;
-            end if;
-         end;
+         Held;
          Host.Unlock_Output (Hold);
       end;
       return Result;

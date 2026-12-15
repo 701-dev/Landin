@@ -1432,6 +1432,78 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(old.read_text(), manifest)
         self.assertEqual((app / 'landin.package').read_text(), text)
 
+    def test_add_waits_for_an_add_before_it(self):
+        """D6399: an add that waits on another's hold decides from what
+        that add left: when its fetch failed and the manifest was put back,
+        the second add adds the need itself rather than saying it is there.
+        Staging writes through no hard link and removes no directory."""
+        env, app, _ = self.fetch_world()
+        manifest = app / 'landin.package'
+        manifest.write_text('package demo/app\nkind library\n')
+        real = shutil.which('git', path=env.get('PATH'))
+        tools = self.root / 'paused-git'
+        tools.mkdir()
+        (tools / 'git').write_text(
+            # refine passes Git a settled environment, so the first add's
+            # calls are told by their parent: the first call blocks until
+            # the test says go, and every call of that add fails.
+            '#!/bin/sh\n'
+            'if mkdir "%(t)s/first" 2>/dev/null; then\n'
+            '  echo "$PPID" > "%(t)s/paused"\n'
+            '  touch "%(t)s/started"\n'
+            '  while [ ! -e "%(t)s/go" ]; do sleep 0.1; done\n'
+            '  exit 1\n'
+            'fi\n'
+            'if [ "$PPID" = "$(cat "%(t)s/paused")" ]; then exit 1; fi\n'
+            'exec "%(git)s" "$@"\n' % {'t': tools, 'git': real})
+        (tools / 'git').chmod(0o755)
+        path = str(tools) + os.pathsep + env['PATH']
+        args = [self.refine, 'add', 'example.com/demo/words', 'v1.0.0']
+        first = subprocess.Popen(
+            args, cwd=app, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=dict(env, PATH=path))
+        deadline = time.monotonic() + 60
+        while not (tools / 'started').exists():
+            self.assertLess(time.monotonic(), deadline, 'git never started')
+            if first.poll() is not None:
+                self.fail('the first add ended: %s' % (first.communicate(),))
+            time.sleep(0.05)
+        second = subprocess.Popen(
+            args, cwd=app, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, env=dict(env, PATH=path))
+        time.sleep(1)
+        waited = second.poll() is None
+        (tools / 'go').touch()
+        if not waited:
+            self.fail('the second add did not wait: %s'
+                      % (second.communicate(),))
+        out, err = first.communicate(timeout=120)
+        self.assertEqual(first.returncode, 1, out + err)
+        self.assertIn('put landin.package back as it was', out)
+        out, err = second.communicate(timeout=120)
+        self.assertEqual(second.returncode, 0, out + err)
+        self.assertIn('added needs example.com/demo/words v1.0.0', out)
+        self.assertEqual(manifest.read_text(),
+                         'package demo/app\nkind library\n'
+                         'needs example.com/demo/words v1.0.0\n')
+        # A hard link left at the staged name is not written through.
+        sentinel = self.root / 'sentinel'
+        sentinel.write_text('mine\n')
+        os.link(sentinel, app / '.landin/landin.package.new')
+        self.run_in('app', 'add', 'example.com/demo/words', 'v1.1.0', env=env)
+        self.assertEqual(sentinel.read_text(), 'mine\n')
+        self.assertIn('needs example.com/demo/words v1.1.0',
+                      manifest.read_text())
+        # A directory there is refused, and nothing in it removed.
+        staged = app / '.landin/landin.package.new'
+        staged.mkdir()
+        (staged / 'mine').write_text('mine\n')
+        refused = self.run_in('app', 'add', 'example.com/demo/greet',
+                              'v1.0.0', status=2, env=env)
+        self.assertIn('landin.package.new is a directory', refused.stderr)
+        self.assertEqual((staged / 'mine').read_text(), 'mine\n')
+
     def test_project_commands_refuse_what_they_would_misread(self):
         """D6398, D6399: names and operands refine init and refine add
         would write wrongly are refused before anything is written, and a

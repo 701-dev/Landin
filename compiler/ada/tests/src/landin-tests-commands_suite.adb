@@ -5718,6 +5718,34 @@ package body Landin.Tests.Commands_Suite is
               and then not Host.Exists ("busy/cmd")
               and then not Host.Exists ("busy/.landin"),
             "only what init made is taken back");
+         --  A file that arrives in a directory init made, or in the
+         --  .landin/ it made, while it takes back, stays, and so does the
+         --  directory it is in.
+         Host.Fail_Move (At_Move => 2);
+         Host.Arrive_On_Failed_Move ("racing/greeting/mine", "theirs");
+         Host.Arrive_On_Failed_Move ("racing/.landin/mine", "theirs");
+         Result := Run (Host, Tools, ["init", "me/racing", "racing"]);
+         Expect (Result, 2, "refine init took back what it wrote",
+                 "init takes back what it wrote while files arrive");
+         Landin.Testing.Check
+           (Item, Read (Host, "racing/greeting/mine") = "theirs"
+              and then Read (Host, "racing/.landin/mine") = "theirs"
+              and then not Host.Exists ("racing/landin.package")
+              and then not Host.Exists ("racing/greeting/greeting.ldn")
+              and then not Host.Exists ("racing/cmd"),
+            "a file that arrived is never removed with init's directory");
+         --  A file that is already at a staged name when init makes its
+         --  staging, as a hard link there would be, is neither written
+         --  through nor published.
+         Host.Arrive_On_New_Directory
+           ("linked/.landin/init", "linked/.landin/init/1", "mine");
+         Result := Run (Host, Tools, ["init", "me/linked", "linked"]);
+         Expect (Result, 2, "which init did not put there",
+                 "init writes no staged file it did not make");
+         Landin.Testing.Check
+           (Item, Read (Host, "linked/.landin/init/1") = "mine"
+              and then not Host.Exists ("linked/landin.package"),
+            "and leaves that file as it was");
          --  With no move that cannot replace, init refuses, and replaces
          --  nothing.
          Host.Fail_Move (At_Move => 1);
@@ -5822,6 +5850,16 @@ package body Landin.Tests.Commands_Suite is
               = "package demo/bare" & LF & "kind library" & CR & LF
                 & "needs ../lib" & LF,
             "and adds its line after it");
+         --  A directory at the staged text's name is no leftover of add's.
+         Host.Add_Directory ("bare/.landin/landin.package.new");
+         Host.Add_File ("bare/.landin/landin.package.new/mine", "mine" & LF);
+         Expect (Run (Host, Tools, ["add", "--project=bare", "../util"]), 2,
+                 "landin.package.new is a directory",
+                 "add refuses a directory where it stages");
+         Landin.Testing.Check
+           (Item, Read (Host, "bare/.landin/landin.package.new/mine")
+              = "mine" & LF,
+            "and removes nothing in it");
          --  The text from before an add that was not put back is removed
          --  never; the next add asks for it to be.
          Host.Add_File ("bare/.landin/landin.package.old", "-- before" & LF);

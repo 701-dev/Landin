@@ -225,6 +225,35 @@ package Landin.Testing.Fakes is
    --  a replacement that fails part way, then puts back what it moved.
    procedure Fail_Move (Host : in out Fake_Filesystem; At_Move : Positive);
 
+   --  When the move Fail_Move names fails, a file Path holding Content
+   --  arrives, as another process's would: what a rollback must leave.
+   procedure Arrive_On_Failed_Move
+     (Host : in out Fake_Filesystem; Path : String; Content : String);
+
+   --  When Make_New_Directory makes Directory, a file Path holding
+   --  Content arrives in it at once, as a hard link another process made
+   --  there would.
+   procedure Arrive_On_New_Directory
+     (Host : in out Fake_Filesystem; Directory, Path, Content : String);
+
+   overriding procedure Create_New_File
+     (Host          : Fake_Filesystem;
+      Path          : String;
+      Content       : String;
+      Status        : out Landin.Platform.Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Ada.Strings.Unbounded.Unbounded_String);
+
+   overriding procedure Make_New_Directory
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Write_Status);
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Remove_Status);
+
    overriding procedure Open_Publication
      (Host : Fake_Filesystem; Path : String; Delete_Only : Boolean;
       Root : String;
@@ -675,6 +704,8 @@ private
       --  Fail_Move's: the moves still to come before the failing one.
       Moves_Before_Failure : Natural := 0;
       Fails_Move : Boolean := False;
+      Arrivals : Landin.Platform.Path_List;
+      Directory_Arrivals : Landin.Platform.Path_List;
    end record;
 
    type Store_Access is access Store;

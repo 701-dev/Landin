@@ -279,6 +279,55 @@ void landin_unlock_output_directory(int fd)
         close(fd);
 }
 
+/* A file made where no entry is, not even a dangling link, and written
+   whole: nothing already there is opened, followed or truncated.  Return 1
+   when made, 0 when an entry was there, -1 otherwise with errno set.  A
+   write that fails removes the file it made. */
+int landin_create_new_file(const char *path, const char *content, size_t size)
+{
+    size_t done = 0;
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  0666);
+    if (fd < 0)
+        return errno == EEXIST ? 0 : -1;
+    while (done < size) {
+        ssize_t wrote = write(fd, content + done, size - done);
+        if (wrote < 0) {
+            int error = errno;
+            if (error == EINTR) continue;
+            close(fd); unlink(path); errno = error;
+            return -1;
+        }
+        done += (size_t)wrote;
+    }
+    if (close(fd) != 0) {
+        int error = errno;
+        unlink(path); errno = error;
+        return -1;
+    }
+    return 1;
+}
+
+/* A directory made where no entry is: 1 when made, 0 when an entry was
+   there, -1 otherwise with errno set. */
+int landin_make_new_directory(const char *path)
+{
+    if (mkdir(path, 0777) == 0)
+        return 1;
+    return errno == EEXIST ? 0 : -1;
+}
+
+/* rmdir: the directory removed only while it is empty, in one step, so an
+   entry that arrives is never removed with it.  1 when removed, 0 when
+   nothing was there, -1 otherwise (not empty, not a directory) with errno
+   set. */
+int landin_remove_empty_directory(const char *path)
+{
+    if (rmdir(path) == 0)
+        return 1;
+    return errno == ENOENT ? 0 : -1;
+}
+
 /* link creates the destination only if no entry is present, including a
    dangling symlink. Both names are beside one another, so no cross-device
    move is needed. Return 1 on success, 0 for missing source, -1 otherwise. */

@@ -438,6 +438,52 @@ package body Landin.Platform.Overlays is
       Status := Not_Writable;
    end Make_Private_Directory;
 
+   overriding procedure Create_New_File
+     (Host          : Overlay;
+      Path          : String;
+      Content       : String;
+      Status        : out Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+   begin
+      if Host.Writes_Through then
+         Host.Under.Create_New_File
+           (Path, Content, Status, Already_There, Reason);
+         return;
+      end if;
+      Status := Not_Writable;
+      Already_There := False;
+      Reason := Ada.Strings.Unbounded.To_Unbounded_String
+        ("the overlay writes nothing");
+   end Create_New_File;
+
+   overriding procedure Make_New_Directory
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Write_Status)
+   is
+   begin
+      if Host.Writes_Through then
+         Host.Under.Make_New_Directory (Path, Status);
+         return;
+      end if;
+      Status := Not_Writable;
+   end Make_New_Directory;
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Remove_Status)
+   is
+   begin
+      if Host.Writes_Through then
+         Host.Under.Remove_Empty_Directory (Path, Status);
+         return;
+      end if;
+      Status := Not_Removable;
+   end Remove_Empty_Directory;
+
    overriding procedure Remove_Tree
      (Host   : Overlay;
       Path   : String;

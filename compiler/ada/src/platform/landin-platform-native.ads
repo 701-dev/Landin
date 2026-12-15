@@ -147,6 +147,24 @@ package Landin.Platform.Native is
       Path   : out Ada.Strings.Unbounded.Unbounded_String;
       Status : out Write_Status);
 
+   overriding procedure Create_New_File
+     (Host          : Native_Filesystem;
+      Path          : String;
+      Content       : String;
+      Status        : out Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Ada.Strings.Unbounded.Unbounded_String);
+
+   overriding procedure Make_New_Directory
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Write_Status);
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Native_Filesystem;
+      Path   : String;
+      Status : out Remove_Status);
+
    overriding procedure Remove_Tree
      (Host   : Native_Filesystem;
       Path   : String;
