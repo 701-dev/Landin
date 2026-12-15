@@ -76,7 +76,10 @@ small_text: (r: ptr mut small_reader) -> (value: []u8 from r) ! data.refused =
     b := try small_look(r)
     fail data.refused when b & 0xe0 <> 0xa0
     count := usize(b & 0x1f)
-    fail data.refused when count >= lenof r.val.source - r.val.at
+    if count >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
     value = r.val.source[r.val.at + 1..<r.val.at + 1 + count]
     r.val.at += count + 1
 end small_text
@@ -88,7 +91,10 @@ small_unsigned: (r: ptr mut small_reader) -> (value: u64) ! data.refused =
         inc r.val.at
     elsif b == 0xcc or b == 0xcd then
         width: usize = usize(b - 0xcb)
-        fail data.refused when width >= lenof r.val.source - r.val.at
+        if width >= lenof r.val.source - r.val.at then
+            r.val.at = lenof r.val.source
+            fail data.refused
+        end if
         value = 0
         for i in 1..width do
             value = (value << 8) | u64(r.val.source[r.val.at + i])
@@ -363,10 +369,12 @@ retained: (bytes: []u8) -> (ok: bool) =
         return
     end
     return when data.kind_of(addr t, second) <> data.nothing
+    mut absent := false
     _ = data.member(addr t, top, "absent") else (problem)
-        return when problem <> data.missing
+        absent = problem == data.missing
         0
     end
+    return when not absent
     mut walker := data.read_at(addr t, top)
     mut v: settings = (name: "", rate: 0, offset: 0, enabled: false)
     read_settings(addr walker, v) else begin
@@ -391,17 +399,19 @@ streams: (bytes: []u8) -> (ok: bool) =
         return
     end
     return when not same(space[0..<out.len], bytes)
-    --  Cut inside the "name" member's text: refused at the cut.
+    --  Cut inside the "name" member's key: refused at the end of the input.
     mut cut: small_reader = (source: bytes[0..<31], at: 0)
     mut few: [8]data.node = zeroed
     mut store: [48]u8 = zeroed
     mut t := data.over(few, store)
+    mut refused := false
     _ = data.read(addr cut, addr t) else (problem)
-        return when problem <> data.refused
+        refused = problem == data.refused
         0
     end
+    return when not refused
     at := small_position(addr cut)
-    return when at.offset <> 29
+    return when at.offset <> 31
     ok = true
 end streams
 

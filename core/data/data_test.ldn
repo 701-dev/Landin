@@ -157,6 +157,31 @@ test_cursor_reads_and_skips: (inout each: test.case) -> none ! refused | full | 
     test.equal_bytes(each, try text_of(addr u, try member(addr u, 0, "b")), "bee")
 end test_cursor_reads_and_skips
 
+test_unfinished_record: (inout each: test.case) -> none ! refused | full =
+    mut nodes: [4]node = zeroed
+    mut store: [8]u8 = zeroed
+    mut t := over(nodes, store)
+    --  A read that failed part way leaves its record open.
+    try tree.begin_record(addr t, unknown)
+    try tree.key(addr t, "a")
+    try tree.unsigned(addr t, 1)
+    mut seen := false
+    _ = member(addr t, 0, "b") else (problem)
+        seen = problem == missing
+        0
+    end
+    test.check(each, seen, "an open record's absent member is missing")
+    found := member(addr t, 0, "a") else 9
+    test.equal_u64(each, u64(found), 1)
+    seen = false
+    _ = item(addr t, 0, 1) else (problem)
+        seen = problem == missing
+        0
+    end
+    test.check(each, seen, "past an open record's members is missing")
+    test.equal_u64(each, u64(after(addr t, 0)), 2)
+end test_unfinished_record
+
 test_named: (inout each: test.case) -> none =
     test.check(each, named("port", "port"), "the same key")
     test.check(each, not named("port", "ports"), "a longer key")

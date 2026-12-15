@@ -3,9 +3,9 @@
 --
 --  A format supplies `reader` and `writer` with its own public functions,
 --  named directly in its conformance, so code written against the concepts
---  compiles to the calls it would make if it named the format: nothing is
---  dispatched through a table unless the program asks for `any reader` or
---  `any writer`. Immediate mode is such code over a format's own reader and
+--  compiles, under `--specialize=auto` or `all`, to the calls it would make
+--  if it named the format: no entry is called through a table unless the
+--  program asks for `any reader` or `any writer`, or `--specialize=off`. Immediate mode is such code over a format's own reader and
 --  writer, with no node storage; retained mode reads into a `tree` in
 --  storage the caller gives, which is itself a writer, and reads back out
 --  of it through a `cursor`, which is a reader.
@@ -69,7 +69,11 @@ end position
 
 --- How a format reads. Inside a record, `key` precedes each member's value;
 --- `more` says whether another member or item follows, and the matching end
---- leaves the record or list, skipping whatever of it was not read.
+--- leaves the record or list, skipping whatever of it was not read. The
+--- bytes `key`, `text` and `bytes` give are valid until the reader's next
+--- call, unless its format says they are its input's, as a format that
+--- lends its input does; a caller that keeps them longer copies them or
+--- reads into a `tree`.
 public reader: type = concept (r: type)
     peek: (self: ptr mut r) -> (what: kind) ! refused
     begin_record: (self: ptr mut r) -> (opened: frame) ! refused

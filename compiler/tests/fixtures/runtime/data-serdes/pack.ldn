@@ -18,9 +18,12 @@ pack_look: (r: ptr mut pack_reader) -> (b: u8) ! data.refused =
 end pack_look
 
 --  The `count` bytes after the reader's byte, big-endian, and the reader
---  past them.
+--  past them; refused at the end of the input when they are cut short.
 pack_big: (r: ptr mut pack_reader, count: usize) -> (value: u64) ! data.refused =
-    fail data.refused when count >= lenof r.val.source - r.val.at
+    if count >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
     value = 0
     for i in 1..count do
         value = (value << 8) | u64(r.val.source[r.val.at + i])
@@ -37,7 +40,11 @@ pack_peek: (r: ptr mut pack_reader) -> (what: data.kind) ! data.refused =
     elsif b >= 0xd0 and b <= 0xd3 then
         --  A signed form may hold a non-negative value.
         mut copy := r.val
-        value := try pack_integer(addr copy)
+        value := pack_integer(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
         if value < 0 then
             what = data.integer
         else
@@ -109,7 +116,10 @@ pack_end_list: (r: ptr mut pack_reader, opened: data.frame) -> none ! data.refus
 end pack_end_list
 
 pack_sized: (r: ptr mut pack_reader, count: usize) -> (value: []u8 from r) ! data.refused =
-    fail data.refused when count > lenof r.val.source - r.val.at
+    if count > lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
     value = r.val.source[r.val.at..<r.val.at + count]
     r.val.at += count
 end pack_sized
@@ -144,7 +154,11 @@ pack_unsigned: (r: ptr mut pack_reader) -> (value: u64) ! data.refused =
         value = try pack_big(r, usize(1) << usize(b - 0xcc))
     elsif b >= 0xd0 and b <= 0xd3 then
         mut copy := r.val
-        signed := try pack_integer(addr copy)
+        signed := pack_integer(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
         fail data.refused when signed < 0
         r.val = copy
         value = u64(signed)
@@ -171,7 +185,11 @@ pack_integer: (r: ptr mut pack_reader) -> (value: i64) ! data.refused =
         end if
     else
         mut copy := r.val
-        whole := try pack_unsigned(addr copy)
+        whole := pack_unsigned(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
         fail data.refused when whole > 0x7fffffffffffffff
         r.val = copy
         value = i64(whole)

@@ -248,6 +248,15 @@ kind_of_byte: (what: u8) -> (result: kind) =
     end if
 end kind_of_byte
 
+--  The node after the value at `at`. A record or list a failed read left
+--  open has no end yet: it ends where the tree does.
+bound: (self: ptr tree, at: usize) -> (next: usize) =
+    next = self.val.nodes[at].after
+    if next <= at or next > self.val.used then
+        next = self.val.used
+    end if
+end bound
+
 --- The kind of the value at node `at`, which must be below `nodes_used`.
 public kind_of: (self: ptr tree, at: usize) -> (what: kind) =
     what = kind_of_byte(self.val.nodes[at].what)
@@ -277,19 +286,19 @@ end first
 --- member or item of the record or list around it, or that record's or
 --- list's own `after` when it was the last.
 public after: (self: ptr tree, at: usize) -> (next: usize) =
-    next = self.val.nodes[at].after
+    next = bound(self, at)
 end after
 
 --- The member of the record at `at` whose key is `name`, wherever it was
 --- written; the first when there are several.
 public member: (self: ptr tree, at: usize, name: []u8) -> (found: usize) ! missing =
     fail missing when self.val.nodes[at].what <> kind_record
-    limit := self.val.nodes[at].after
+    limit := bound(self, at)
     found = at + 1
     while found < limit do
         n := self.val.nodes[found]
         return when named(self.val.store[n.key_at..<n.key_at + n.key_length], name)
-        found = n.after
+        found = bound(self, found)
     end while
     fail missing
 end member
@@ -300,10 +309,12 @@ public item: (self: ptr tree, at: usize, index: usize) -> (found: usize) ! missi
     what := self.val.nodes[at].what
     fail missing when what <> kind_record and what <> kind_list
     fail missing when index >= self.val.nodes[at].count
+    limit := bound(self, at)
     found = at + 1
     for i in 0..<index do
-        found = self.val.nodes[found].after
+        found = bound(self, found)
     end for
+    fail missing when found >= limit
 end item
 
 --- The text or bytes value at `at`.
@@ -359,7 +370,7 @@ public cursor: type = cursor_value
 
 --- A cursor over the value at node `at`.
 public read_at: (source: ptr tree, at: usize) -> (result: cursor from source) =
-    result = (source: source, at: at, limit: source.val.nodes[at].after)
+    result = (source: source, at: at, limit: bound(source, at))
 end read_at
 
 current: (self: ptr mut cursor) -> (n: node_value) ! refused =
@@ -375,7 +386,7 @@ end cursor_peek
 open_at: (self: ptr mut cursor, what: u8) -> (opened: frame) ! refused =
     n := try current(self)
     fail refused when n.what <> what
-    opened = (count: n.count, note: n.after)
+    opened = (count: n.count, note: bound(self.val.source, self.val.at))
     inc self.val.at
 end open_at
 
@@ -404,7 +415,7 @@ end cursor_key
 take: (self: ptr mut cursor, what: u8) -> (n: node_value) ! refused =
     n = try current(self)
     fail refused when n.what <> what
-    self.val.at = n.after
+    self.val.at = bound(self.val.source, self.val.at)
 end take
 
 cursor_text: (self: ptr mut cursor) -> (value: []u8 from self) ! refused =
@@ -422,7 +433,7 @@ end cursor_bytes
 cursor_integer: (self: ptr mut cursor) -> (value: i64) ! refused =
     n := try current(self)
     value = try integer_of(self.val.source, self.val.at)
-    self.val.at = n.after
+    self.val.at = bound(self.val.source, self.val.at)
 end cursor_integer
 
 cursor_unsigned: (self: ptr mut cursor) -> (value: u64) ! refused =
@@ -446,7 +457,7 @@ end cursor_nothing
 
 cursor_skip: (self: ptr mut cursor) -> none ! refused =
     n := try current(self)
-    self.val.at = n.after
+    self.val.at = bound(self.val.source, self.val.at)
 end cursor_skip
 
 cursor_position: (self: ptr cursor) -> (at: position) =

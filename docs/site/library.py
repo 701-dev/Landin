@@ -356,7 +356,8 @@ def unresolved_names(modules, files):
         for item in items:
             for found in QUALIFIED.finditer(item.documentation):
                 qualifier, name = found[1], found[2]
-                if re.search(r'(?<![\w.])%s\s*:' % re.escape(qualifier), item.signature):
+                bindings = item.signature.split(':', 1)[-1]
+                if re.search(r'(?<![\w.])%s\s*:' % re.escape(qualifier), bindings):
                     continue
                 target = aliases.get(module, {}).get(qualifier)
                 if target is None and module.split('/')[-1] == qualifier:

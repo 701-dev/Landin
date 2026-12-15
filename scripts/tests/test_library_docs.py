@@ -345,6 +345,12 @@ public real: atom
         self.assertEqual(library.unresolved_names(
             {'core/time': time, 'core/io': self.items('core/io', source)},
             {'core/io/io.ldn': source}), [])
+        #  The declaration's own name binds nothing.
+        source = '--- Calls `time.span`.\npublic time: () -> none =\nend time\n'
+        (fault,) = library.unresolved_names(
+            {'core/time': time, 'core/io': self.items('core/io', source)},
+            {'core/io/io.ldn': source})
+        self.assertIn('core/time declares no public span', fault)
         #  The declaration lives elsewhere: refused, naming where and what.
         (fault,) = faults('Waits an `io.duration`.')
         self.assertIn('core/io/io.ldn:2: the comment of io.sleep writes `io.duration`, and'

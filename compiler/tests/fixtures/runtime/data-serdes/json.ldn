@@ -228,6 +228,8 @@ json_skip: (r: ptr mut json_reader) -> none ! data.refused =
         _ = try json_boolean(r)
     elsif what == data.nothing then
         try json_nothing(r)
+    elsif what == data.unsigned then
+        _ = try json_unsigned(r)
     else
         _ = try json_integer(r)
     end if

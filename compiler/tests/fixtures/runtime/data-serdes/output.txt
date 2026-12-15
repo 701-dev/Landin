@@ -40,4 +40,7 @@ positions
   a float: refused at line 1, column 3, byte 2
   text for a number: refused at line 2, column 14, byte 28
   a port too large: refused at line 1, column 30, byte 29
-  truncated pack: refused at line 0, column 0, byte 6
+  a member without its value: refused at line 0, column 0, byte 6
+  cut text: refused at line 0, column 0, byte 3
+  a cut number: refused at line 0, column 0, byte 3
+  a cut signed number: refused at line 0, column 0, byte 3

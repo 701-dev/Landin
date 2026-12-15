@@ -304,9 +304,12 @@ same: (left: []u8, right: []u8) -> (yes: bool) =
 end same
 
 checksum: (items: []endpoint) -> (sum: u64) =
-    sum = 0
+    sum = u64(lenof items)
     for item in items do
-        sum = sum *% 31 +% u64(item.port) +% u64(lenof item.name) * 7 +% u64(item.weight + 1000000)
+        sum = sum *% 31 +% u64(item.port) +% u64(item.weight + 1000000)
+        for b in item.name do
+            sum = sum *% 131 +% u64(b)
+        end for
         if item.secure then
             sum = sum +% 3
         end if
@@ -532,6 +535,17 @@ refuse_config: (host: blocking.host, what: []u8, input: []u8) -> none =
     end
 end refuse_config
 
+refuse_pack: (host: blocking.host, what: []u8, input: []u8) -> none =
+    mut nodes: [32]data.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source := pack_over(input)
+    _ = data.read(addr source, addr t) else begin
+        say_position(host, what, pack_position(addr source))
+        0
+    end
+end refuse_pack
+
 positions: (host: blocking.host) -> none =
     say(host, "positions")
     refuse(host, "  a stray letter", "{\"title\": \"x\",\n \"retries\": 3x}")
@@ -543,15 +557,10 @@ positions: (host: blocking.host) -> none =
     refuse(host, "  a float", "[1.5]")
     refuse_config(host, "  text for a number", "{\"title\": \"x\",\n  \"retries\": \"three\"}")
     refuse_config(host, "  a port too large", "{\"endpoints\": [{\"port\": 70000}]}")
-    truncated: [6]u8 = [0x82, 0xa1, u8('a'), 0x01, 0xa1, u8('b')]
-    mut nodes: [32]data.node = zeroed
-    mut store: [256]u8 = zeroed
-    mut t := data.over(nodes, store)
-    mut source := pack_over(truncated)
-    _ = data.read(addr source, addr t) else begin
-        say_position(host, "  truncated pack", pack_position(addr source))
-        0
-    end
+    refuse_pack(host, "  a member without its value", [0x82, 0xa1, u8('a'), 0x01, 0xa1, u8('b')])
+    refuse_pack(host, "  cut text", [0x91, 0xa3, u8('a')])
+    refuse_pack(host, "  a cut number", [0x91, 0xcd, 0x01])
+    refuse_pack(host, "  a cut signed number", [0x91, 0xd1, 0xff])
 end positions
 
 -- ----------------------------------------------------------- benchmark
@@ -564,6 +573,17 @@ report: (host: blocking.host, what: []u8, began: time.instant) -> none =
     io.write_format(host, io.out(host), "{} {} ms\n", [any(addr what), any(addr took)])
         else none
 end report
+
+--  Each read's values, names included, against what was written, then
+--  the storage blanked for the next.
+bench_verify: (host: blocking.host, got: usize, into: []mut endpoint, items: []endpoint)
+              -> none =
+    verdict(host, got == lenof items and checksum(into[0..<got]) == checksum(items),
+            "  values agree", "  values differ")
+    for i in 0..<lenof into do
+        into[i] = blank
+    end for
+end bench_verify
 
 benchmark: (host: blocking.host) -> none ! mem.out_of_memory | data.refused | data.full =
     memory := heap.new()
@@ -587,6 +607,7 @@ benchmark: (host: blocking.host) -> none ! mem.out_of_memory | data.refused | da
     mut jr := json_over(bytes)
     mut into: [bench_count]endpoint = [of blank]
     mut length: usize = 0
+    mut got: usize = 0
     mut began := time.now(host)
     for round in 0..<bench_rounds do
         mut w := pack_writing(bytes)
@@ -604,15 +625,17 @@ benchmark: (host: blocking.host) -> none ! mem.out_of_memory | data.refused | da
     began = time.now(host)
     for round in 0..<bench_rounds do
         pr = pack_over(bytes[0..<length])
-        _ = try read_endpoints_pack(addr pr, into)
+        got = try read_endpoints_pack(addr pr, into)
     end for
     report(host, "pack read,  naming the format", began)
+    bench_verify(host, got, into, items)
     began = time.now(host)
     for round in 0..<bench_rounds do
         pr = pack_over(bytes[0..<length])
-        _ = try read_endpoints(addr pr, into)
+        got = try read_endpoints(addr pr, into)
     end for
     report(host, "pack read,  generic          ", began)
+    bench_verify(host, got, into, items)
     began = time.now(host)
     for round in 0..<bench_rounds do
         mut w := json_writing(bytes)
@@ -630,17 +653,17 @@ benchmark: (host: blocking.host) -> none ! mem.out_of_memory | data.refused | da
     began = time.now(host)
     for round in 0..<bench_rounds do
         jr = json_over(bytes[0..<length])
-        _ = try read_endpoints_json(addr jr, into)
+        got = try read_endpoints_json(addr jr, into)
     end for
     report(host, "JSON read,  naming the format", began)
+    bench_verify(host, got, into, items)
     began = time.now(host)
     for round in 0..<bench_rounds do
         jr = json_over(bytes[0..<length])
-        _ = try read_endpoints(addr jr, into)
+        got = try read_endpoints(addr jr, into)
     end for
     report(host, "JSON read,  generic          ", began)
-    verdict(host, checksum(into) == checksum(items),
-            "values agree", "values differ")
+    bench_verify(host, got, into, items)
 end benchmark
 
 public main: () -> (code: i32) =

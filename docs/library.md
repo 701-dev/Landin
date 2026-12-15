@@ -3261,8 +3261,9 @@ written once over it for any format, and a tree of values in storage the
 caller gives (D6505). A format conforms to `data.reader` and
 `data.writer` with its own functions, so a function written against the
 concepts compiles, for each format, to the calls it would make if it
-named the format: nothing goes through a table unless the program asks
-for `any data.reader`.
+named the format: under `--specialize=auto`, the default, or `all`,
+nothing goes through a table unless the program asks for
+`any data.reader`.
 
 Reading a record names the keys it wants and skips the rest, in whatever
 order they come:
@@ -3293,8 +3294,11 @@ read_settings: (r: type is data.reader, escaping into v source: ptr mut r,
 end read_settings
 ```
 
-Text a reader gives is lent from the reader, so the reader is declared
-before the value that keeps it. Writing gives each record's or list's
+The bytes `key`, `text` and `bytes` give are valid until the reader's
+next call unless the format lends its input, as the small MessagePack this
+example reads does; to keep text from any other reader, copy it or read
+into a tree. Text a reader gives is lent from the reader, so the reader is
+declared before the value that keeps it. Writing gives each record's or list's
 count first, `w.begin_record(target, 4)`, then `w.key(target, "rate")` and
 the value before each member, and `w.end_record(target)`.
 
@@ -3308,8 +3312,8 @@ the value before each member, and `w.end_record(target)`.
 | `skip` | passes one value and everything inside it |
 | `position` | where a reader is: `offset` in bytes, and `line` and `column` from 1 for a format with lines, 0 for one without (D6507) |
 
-A reader fails `data.refused` and stays at the byte it refused, where
-`position` points; a writer fails `data.refused` for a value its format
+A reader fails `data.refused` and stays at the byte it refused, or at the
+end of an input cut short, where `position` points; a writer fails `data.refused` for a value its format
 cannot carry and `data.full` when its output has no room.
 
 Retained mode (D6506) reads into a `data.tree` over a slice of
