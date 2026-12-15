@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/data consumer reads one record through a generic data.reader into a data.tree in static storage in retained mode, finds members in any order, reads it back through the tree's cursor with the same generic function, writes it whole into a second tree, and refuses a cut input at its byte
+summary: Small shared core/data consumer reads one record through a generic data.reader into a data.tree in static storage in retained mode, finds members in any order, reads it back through the tree's cursor with the same generic function, and refuses a cut input at its byte
 program: main.ldn
 root: ../../../../..
 status: 42
