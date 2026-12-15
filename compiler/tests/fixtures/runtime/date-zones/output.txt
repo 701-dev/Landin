@@ -83,3 +83,9 @@ leap-day change 2024-02-29T00:00:00Z STD +00:00
 leap-day change 2024-03-01T01:00:00+01:00 DST +01:00 daylight
 leap-day change 2028-02-29T00:00:00Z STD +00:00
 change at the last second: found, UTC +00:00 then ONE +01:00, and none after
+spilled change 2025-12-30T01:00:00+01:00 DST +01:00 daylight
+spilled change 2025-12-31T00:00:00Z STD +00:00
+spilled change 2026-12-30T01:00:00+01:00 DST +01:00 daylight
+spilled change 2026-12-31T00:00:00Z STD +00:00
+rule change at the last second: found, STD +00:00 then DST +01:00 daylight
+rule change at the last second: found, STD +00:00 then DST +01:00 daylight

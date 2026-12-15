@@ -24,6 +24,10 @@ unchanging: []u8 = "TZif\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00
 --  second an i64 holds.
 at_the_end: []u8 = "TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x08\x7f\xff\xff\xff\xff\xff\xff\xff\x01\x00\x00\x00\x00\x00\x00\x00\x00\x0e\x10\x00\x04UTC\x00ONE\x00\x0a\x0a"
 
+--  A file of no transitions whose footer's rule starts daylight saving
+--  time at the last second an i64 holds.
+last_rule_file: []u8 = "TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x0aSTD0DST,338/15:30:07,350/0\x0a"
+
 rules: [11]utf8 = ["UTC0", "EST5EDT,M3.2.0,M11.1.0", "<+0530>-5:30",
                    "CET-1CEST,M3.5.0,M10.5.0/3", "EST5EDT,0/0,J365/25",
                    "<-03>3<-02>,M3.5.0/-2,M10.5.0/-1",
@@ -327,6 +331,41 @@ edge_cases: (host: blocking.host, inout out: text.builder) -> none ! ... =
     try text.append(out, if found_past then ", and one after" else
                              ", and none after" end if)
     try line(host, out)
+    --  Both of a year's changes before its New Year, 48 and 23 hours
+    --  before midnight on January 1st.
+    spill := try tz.posix("STD0DST,0/-48,0/-23")
+    eve: time.wall_time = utc_of(2024, 12, 31, 0)
+    after = eve.seconds
+    for step in usize(0)..<4 do
+        _ = step
+        (found: found_spill, at: spill_change) := tz.next_change(spill, after)
+        text.clear(out)
+        try text.append(out, "spilled change ")
+        if found_spill then
+            try append_local(out, spill, (seconds: spill_change,
+                                          nanoseconds: 0))
+        end if
+        try line(host, out)
+        after = spill_change
+    end for
+    --  A rule whose daylight saving time starts at the last second, read
+    --  from its text and from a file's footer.
+    from_text := try tz.posix("STD0DST,338/15:30:07,350/0")
+    from_file := try tz.load(last_rule_file)
+    places: [2]tz.zone = [from_text, from_file]
+    for each in places do
+        (found: found_rule, at: rule_change) := tz.next_change(each, last - 1)
+        text.clear(out)
+        try text.append(out, "rule change at the last second: ")
+        try text.append(out, if found_rule and rule_change == last then "found"
+                             else "missed" end if)
+        try text.append(out, ", ")
+        try append_info(out, tz.info_at(each, (seconds: last - 1,
+                                               nanoseconds: 0)))
+        try text.append(out, " then ")
+        try append_info(out, tz.info_at(each, (seconds: last, nanoseconds: 0)))
+        try line(host, out)
+    end for
 end edge_cases
 
 cases: (host: blocking.host) -> none ! ... =
