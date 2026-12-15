@@ -782,7 +782,8 @@ passing on hosted and Cortex-M/RV32 targets; `refine test` suites and docs.
 Done: `strings/base64`, `strings/hex`, `strings/uuid` and `strings/url`
 ship with module tests and five shared fixtures. The RFC 3986 resolution
 table runs separately so even unoptimized RV32 images fit. The library
-inventory check now recognizes digits in names such as `base64`.
+inventory check now recognizes digits in names such as `base64`. Tier 2 gate
+run 49572741639 passed.
 
 ### R27.30 — Structured logging
 
@@ -819,7 +820,8 @@ images (`firmware_limits.py`) and `freestanding.py --all-profiles`;
 edge cases and error paths; `refine test core/log` passes 4/4 tests. Updated
 `docs/library.md`, `core/README.md` and `docs/capabilities.md`. Filed SR-3989
 for `_ = f() else (problem) ... end` trapping `bad_conversion` at `none/off`
-on an atom-set return when `else` omits a fallback.
+on an atom-set return when `else` omits a fallback. Tier 2 gate run
+49572741639 passed.
 
 ### R27 gate
 
