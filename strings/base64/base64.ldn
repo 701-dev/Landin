@@ -16,6 +16,8 @@ public unpadded: atom
 --- Whether the final group includes padding.
 public padding: type = padded | unpadded
 
+--- invalid base64 encoding
+---
 --- The input has a character outside the selected alphabet, an invalid
 --- final group or padding, or nonzero unused bits in the last character.
 public malformed: atom

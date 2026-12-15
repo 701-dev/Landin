@@ -2,6 +2,8 @@
 import core/mem
 import core/net
 
+--- invalid URI reference or percent escape
+---
 --- A malformed reference, percent escape or non-absolute base.
 public invalid_url: atom
 

@@ -9,6 +9,8 @@ public upper: atom
 --- The case of the letters written by the encoder.
 public casing: type = lower | upper
 
+--- invalid hexadecimal encoding
+---
 --- The input contains a non-hexadecimal byte or an odd number of digits.
 public malformed: atom
 

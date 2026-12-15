@@ -1394,6 +1394,8 @@ number of bytes written. Three bytes become four characters. A final one
 or two bytes become two or three characters, padded to four if requested.
 A short output slice or malformed input leaves the destination untouched.
 
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-base64/main.ldn)
+
 ## strings/hex
 
 `hex.encode(bytes, out, hex.lower)` writes two lowercase hexadecimal
@@ -1401,6 +1403,8 @@ digits per byte. Use `hex.upper` for RFC 4648 Base16. `hex.decode(digits,
 out)` accepts either case, even mixed, and requires complete pairs without
 a prefix or separators. As with Base64, supply separate slices and read
 only the returned count of bytes. An error leaves the output untouched.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-hex/main.ldn)
 
 ## strings/uuid
 
@@ -1416,6 +1420,8 @@ any draw.
 case. It accepts all versions, including the special Nil and Max values.
 `uuid.format(id)` returns 36 lowercase ASCII bytes. For a binary field,
 `id.bytes` holds the sixteen bytes in network order.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-uuid/main.ldn)
 
 ## strings/url
 
@@ -1439,6 +1445,8 @@ space. Supply UTF-8 bytes for text. `url.decode(bytes, out)` decodes
 once, preserves literal plus and may return arbitrary bytes. Use separate
 input and output slices for all four writers. Keep only the returned byte
 count on success and discard any partial output on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-url/main.ldn)
 
 ## strings/encoding
 

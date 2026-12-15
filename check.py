@@ -13343,7 +13343,7 @@ def check_core_module_places(full_run):
     guide = os.path.join(ROOT, "docs/library.md")
     sections = set()
     if os.path.exists(guide):
-        sections = set(re.findall(r"^## ([a-z]+/[a-z_/]+)$", read_file(
+        sections = set(re.findall(r"^## ([a-z]+/[a-z_][a-z0-9_/]*)$", read_file(
             guide, encoding="utf-8"), re.M))
     for top, available in library_roots.rows():
         if available != "Everywhere":
@@ -13355,7 +13355,7 @@ def check_core_module_places(full_run):
         found = re.search(r"tuple\('%s/'\+name for name in\s*"
                           r"\(([^)]*)\)" % top, probe_text)
         if found:
-            listed = set(re.findall(r"'([a-z_]+)'", found.group(1)))
+            listed = set(re.findall(r"'([a-z_][a-z0-9_]*)'", found.group(1)))
         for name in sorted(os.listdir(base)):
             directory = os.path.join(base, name)
             if not os.path.isdir(directory) or not any(
