@@ -84,8 +84,11 @@ error[L0002]: unknown command: messy.ldn; name the command first: refine check m
   whose name begins with `-` can follow it. For `refine run`, what follows
   `--` is the program's own arguments instead.
 - `@FILE` reads more words from a response file. The file's words are split
-  at blanks and line ends, single and double quotes and backslash escapes
-  work as in a shell, and nothing is expanded:
+  at blanks and line ends; single and double quotes group words, a backslash
+  escapes the next character except inside single quotes, a `#` that begins
+  a word starts a comment to the end of the line, and nothing is expanded.
+  A response file may name another, eight levels deep at most; all of them
+  together may hold 1 MiB and expand to 8,192 words:
 
   ```sh
   printf -- '--warnings=all\nmain.ldn\n' > check.rsp
@@ -94,7 +97,10 @@ error[L0002]: unknown command: messy.ldn; name the command first: refine check m
 
 ### Shared options
 
-Every command takes these, except `refine lsp`, which takes only `--help`:
+Every built-in command takes these, except `refine lsp`, which takes only
+`--help`. `-q` and `-v` together are refused. A contributed or shipped
+command such as `refine dap` takes its options after its name and answers
+them itself; `refine dap` takes only `-h` or `--help`.
 
 | option | effect |
 | --- | --- |
@@ -104,7 +110,9 @@ Every command takes these, except `refine lsp`, which takes only `--help`:
 | `--color auto\|always\|never` | colour in human diagnostics; `auto`, the default, colours only when standard error is a terminal, `NO_COLOR` is unset and `TERM` is not `dumb` |
 | `--diagnostics human\|short\|json` | the form of the diagnostics written to standard error; see [Diagnostics](#diagnostics) |
 
-`refine --version` is the same as `refine version`.
+`refine --version` is the same as `refine version`. `refine --identify`
+is an older spelling kept for compatibility; it points to `refine version`
+and `refine targets`.
 
 ## A first program
 
@@ -239,7 +247,7 @@ refine compile --debug=full main.ldn -o prog
 | `asm` | the assembly the backend emits | `a.s` |
 | `ir` | the IR the backend receives | `a.ir` |
 | `ir-annotated` | the same IR, headed by the target and settings, with each routine's module and each generic instance's template, for comparing two builds | `a.ir` |
-| `linker-script` | a firmware target's derived linker script alone | |
+| `linker-script` | a firmware target's derived linker script alone | `a.ld` |
 
 A `.s` operand on a hosted target is linked as a compiled program is, with
 the same `--target`, `--level` and `--link`.
@@ -334,8 +342,9 @@ is shown in the report and never applied.
 | `--check` | write nothing; exit 1 if a fix would be applied |
 | `--code CODE` | apply only the exact fixes of diagnostics with this code; repeatable. The report is still the whole check's. A code that is unknown, retired or never carries a fix is refused |
 
-`fix` also takes `check`'s options. It writes each changed file in place as
-`fmt` does.
+`fix` also takes `check`'s options except the two reports,
+`--build-report` and `--stage-report`. It writes each changed file in
+place as `fmt` does.
 
 ### refine fmt
 
@@ -520,11 +529,11 @@ not be `core`, `hosted`, `platform`, `strings`, `numeric` or `landin`, the
 library's roots. The program's name, the second segment, is at most 64
 bytes.
 
-`init` never overwrites. If any file it would write, or the directory it
-would go in, is already there, it names them all, writes nothing and exits
-2. The files are written into `.landin/init/` first and moved into place
-with hard links, so a filesystem without hard links, such as FAT, is
-refused.
+`init` never overwrites. If any file it would write, a directory it would
+put one in, or the package's `.landin/`, is taken by a file or a link, it
+names them all, writes nothing and exits 2. The files are written into
+`.landin/init/` first and moved into place with hard links, so a
+filesystem without hard links, such as FAT, is refused.
 
 What it writes is a complete package. The manifest:
 
@@ -754,6 +763,11 @@ Tests run, and are listed, in the order they are written.
 | `--profile NAME` | apply the manifest's profile NAME, its `runner` included |
 | `-v` | also show what a passing test wrote |
 
+A profile that sets `entry` is for building a firmware program: `test`
+refuses it, and `doc` fails with L0502 on each module that is not the
+entry's. Give `test` and `doc` a profile without `entry`, or `--target`
+alone.
+
 ```text
 $ refine test --list
 me/hello/geometry: test_area
@@ -862,9 +876,15 @@ fetched example.com/demo/words v1.2.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e s
 
 Each `fetched` line holds a location, the version chosen, the commit it
 named when fetched, and the SHA-256 of the package's tree. The lines are
-in byte order, so the same needs always write the same file. A project
-that needs no remote package has no lock. Edit the manifests and run
+in byte order, so the same records always write the same bytes. A lock
+holds at most 256 records and 128 KiB. A project that needs no remote
+package has no lock. Edit the manifests and run
 `refine fetch`; never edit the lock.
+
+A fetched tree holds only files and directories: one with a link, a
+submodule or anything else, a name Windows or macOS cannot hold apart, or
+more than 10,000 files or 64 MiB is refused, so every locked tree checks
+out on every host.
 
 Every build checks each tree against its SHA-256 before reading it. A
 missing, changed or out-of-date tree is L0707, a lock out of form L0706,
@@ -971,6 +991,9 @@ reader's light or dark setting, and are the same bytes on every host.
 
 Documentation comes from doc comments: lines beginning `---` directly above
 a `public` declaration. A declaration that is not `public` is not shown.
+Here is the start of `geometry/geometry.ldn` from
+[refine test](#refine-test), with a reference added to `area`'s comment;
+`perimeter` stays below it, or the reference fails:
 
 ```landin
 --- A rectangle's sides, in whole units.
@@ -1049,7 +1072,9 @@ not checked.
 `refine doc` takes `refine build`'s options. `fixed if` declarations are
 documented as the root package's options, the `--profile` and the command
 line choose them; a needed package's modules are documented with their own
-option defaults. It never fetches: run `refine fetch` first.
+option defaults. A profile that sets `entry` fails, as under
+[refine test](#refine-test); use one without it. It never fetches: run
+`refine fetch` first.
 
 ## Diagnostics
 
@@ -1432,7 +1457,7 @@ compiles takes them, as the last column shows.
 | `--root OWNER/NAME=DIR` | map a package to its directory; repeatable | the same |
 | `--library DIR` | where `core`, `hosted`, `platform`, `numeric` and `strings` are; default the library installed beside `refine` | check, compile, run, test, build, doc, fix, explain, version |
 | `-L DIR` | search DIR for the libraries `linker.library` names; repeatable | check, compile, run, test, build, doc, fix |
-| `--option NAME=VALUE` | set a build option the program declares | check, compile, run, test, build, doc, fix |
+| `--option NAME=VALUE` | set a build option the program declares; repeatable | check, compile, run, test, build, doc, fix |
 | `--build-mode debug\|release` | the value of `compiler.build_mode`, which source can read; default `debug`. It changes code only where source reads it, and is not optimization | check, compile, run, test, build, doc, fix |
 | `--optimize none\|size\|speed` | what code selection, inlining and register allocation aim for; default `size` | check, compile, run, test, build, doc, fix |
 | `--specialize off\|auto\|all` | turn a generic instance's evidence call into a direct call where the table is known; `auto`, the default, does so where it is worth it, `all` wherever it can | check, compile, run, test, build, doc, fix |
@@ -1466,10 +1491,22 @@ are `sources`, every file the program was read from with its SHA-256, and
 | `TERM` | every command | `dumb` turns off colour under `--color=auto` |
 | `LANDIN_CACHE` | `fetch`, `add`, `build`, `test`, `doc`, `tree` | the cache of fetched packages |
 | `XDG_CACHE_HOME`, `HOME` | the same | without `LANDIN_CACHE`, the cache is `$XDG_CACHE_HOME/landin` or `~/.cache/landin` on Linux and FreeBSD, and `~/Library/Caches/landin` on macOS |
+| `LOCALAPPDATA` | the same | without `LANDIN_CACHE`, a `refine` built for Windows keeps its cache in `%LOCALAPPDATA%\landin\cache` |
 | `LANDIN_REFINE` | contributed commands | set by `refine` to its own absolute path when it runs a `refine-NAME` |
 
 On Windows, `refine` runs in WSL as a Linux program and uses WSL's
 `~/.cache/landin`.
+
+`fetch` and `add` run Git with only these of your variables: `HOME`,
+`PATH`, `USER`, `LOGNAME`, `TMPDIR`, `TEMP`, `TMP`, `SYSTEMROOT`,
+`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_CONFIG_HOME`,
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
+`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+`NIX_SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_ASKPASS`, `DEVELOPER_DIR` and
+the proxy variables `http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`
+in either case. They add `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C` and settings
+that turn off hooks, submodules, background maintenance and the `ext::`
+transport.
 
 ## Files
 
