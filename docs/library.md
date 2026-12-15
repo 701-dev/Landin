@@ -68,6 +68,7 @@ several of the tasks together.
 | Show a moment in a place's time | `tz.load(bytes)` over the zone's file read into storage, or `tz.posix(rule)`, then `tz.local_at(place, at)` | [core/date/tz](../core/date/tz) |
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
+| Read or write a record in any format | one function over `r: type is data.reader` or `w: type is data.writer`, called with the format's reader or writer, or with a `data.tree`'s | [core/data](../core/data) |
 | Write a structured log record | `mut logger := log.stream_over(any(addr host), io.err(host), log.info, log.key_value)`, then `try log.emit(addr logger, log.info, "started", [log.int("port", 8080)])` | [core/log](../core/log) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
@@ -310,6 +311,9 @@ The library covers:
   the IANA database's files or POSIX rules, `core/date/tz`;
 - structured logging with levels, typed key-value fields, `key_value`
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
+- the reader and writer every serialization format provides, code
+  written once over them for any format, and a tree of values in the
+  caller's storage, `core/data`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -3249,6 +3253,81 @@ floats (`NaN`, `inf`, `-inf`) as quoted strings.
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-log/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/log-structured/main.ldn).
+
+## core/data
+
+The shape every serialization format's reader and writer has, code
+written once over it for any format, and a tree of values in storage the
+caller gives (D6505). A format conforms to `data.reader` and
+`data.writer` with its own functions, so a function written against the
+concepts compiles, for each format, to the calls it would make if it
+named the format: nothing goes through a table unless the program asks
+for `any data.reader`.
+
+Reading a record names the keys it wants and skips the rest, in whatever
+order they come:
+
+```landin
+read_point: (r: type is data.reader, escaping into v source: ptr mut r,
+             inout v: point) -> none ! data.refused =
+    mut opened := try r.begin_record(source)
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        name := try r.key(source)
+        if data.named(name, "x") then
+            v.x = try r.integer(source)
+        elsif data.named(name, "label") then
+            v.label = try r.text(source)
+        else
+            try r.skip(source)
+        end if
+    end loop
+    try r.end_record(source, opened)
+end read_point
+```
+
+Text a reader gives is lent from the reader, so the reader is declared
+before the value that keeps it. Writing gives each record's or list's
+count first, `w.begin_record(target, 2)`, then `w.key(target, "x")` and
+the value before each member, and `w.end_record(target)`.
+
+| Concept entry | Reads or writes |
+|---|---|
+| `peek` | the kind of the next value: `data.record`, `list`, `text`, `bytes`, `integer` (negative), `unsigned` (non-negative), `float`, `boolean` or `nothing` |
+| `begin_record`, `begin_list` | a reader's return a `data.frame`, whose `count` is the members or items that follow, or `data.unknown`; a writer's take that count |
+| `more`, `end_record`, `end_list` | whether another member or item follows; leaving, past whatever was not read |
+| `key` | a member's key, before its value |
+| `text`, `bytes`, `integer`, `unsigned`, `float`, `boolean`, `nothing` | one value; a non-negative integer reads as `integer` too while it fits an `i64` |
+| `skip` | passes one value and everything inside it |
+| `position` | where a reader is: `offset` in bytes, and `line` and `column` from 1 for a format with lines, 0 for one without (D6507) |
+
+A reader fails `data.refused` and stays at the byte it refused, where
+`position` points; a writer fails `data.refused` for a value its format
+cannot carry and `data.full` when its output has no room.
+
+Retained mode (D6506) reads into a `data.tree` over a slice of
+`data.node` and a slice of bytes the caller gives, `data.over(nodes,
+store)`, and allocates nothing; storage for nodes may be `zeroed`.
+
+| Call | What it does |
+|---|---|
+| `data.read(source, addr tree)` | reads the next value of any reader into the tree and returns its node |
+| `data.write(addr tree, at, target)` | writes the value at node `at` to any writer |
+| `data.copy(source, target)` | copies one value from any reader to any writer with no tree; a writer that must know a count refuses a reader's `unknown`, which goes through a tree instead |
+| `data.member(addr tree, at, "key")`, `data.item(addr tree, at, i)` | the member with a key, wherever it was written, or the item at a place; `data.missing` when there is none |
+| `data.kind_of`, `count_of`, `key_of`, `text_of`, `integer_of`, `unsigned_of`, `float_of`, `boolean_of` | a node's kind, count, key and value |
+| `data.first(addr tree, at)`, `data.after(addr tree, at)` | a record's or list's first member or item, and the node after a value |
+| `data.read_at(addr tree, at)` | a `data.cursor`, a `data.reader` over one value, so code that reads a format reads the tree |
+| `data.nodes_used`, `data.bytes_used`, `data.clear` | the storage the tree holds, and emptying it |
+
+A tree is itself a `data.writer`, so the code that writes a format writes
+into one. It copies each key and text, so it outlives the reader that
+filled it, and it fails `data.full` when its nodes or bytes run out.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-data/main.ldn)
+and [hosted example](../compiler/tests/fixtures/runtime/data-serdes/main.ldn),
+whose JSON and MessagePack readers and writers show a format's side.
 
 ## core/tree
 
