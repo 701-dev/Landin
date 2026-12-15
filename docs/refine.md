@@ -77,9 +77,11 @@ error[L0002]: unknown command: messy.ldn; name the command first: refine check m
 - An option that takes one value may be given once. A repeatable option,
   such as `--root`, `-L`, `--warn` or `--filter`, keeps the order it was
   written in.
-- The shared options below work before or after the command. Every other
-  option follows the command; one written before it is refused, naming the
-  command it belongs to.
+- The shared options below work before or after a built-in command. Every
+  other option follows the command; one written before it is refused,
+  naming the command it belongs to. A shipped or contributed command, such
+  as `refine dap`, takes every option after its name: `refine --help dap`
+  is refused and names `refine dap --help` instead.
 - `--` ends the options. Everything after it is an operand, so a source
   whose name begins with `-` can follow it. For `refine run`, what follows
   `--` is the program's own arguments instead.
@@ -105,7 +107,7 @@ them itself; `refine dap` takes only `-h` or `--help`.
 | option | effect |
 | --- | --- |
 | `-h`, `--help` | print the command's help and exit |
-| `-v`, `--verbose` | describe the request and name every source read, in the order read; give it twice to also print each command `refine` runs, such as the assembler and linker |
+| `-v`, `--verbose` | describe the request and name every source read, in the order read; give it twice, or write `-vv`, to also print each command `refine` runs, such as the assembler and linker |
 | `-q`, `--quiet` | print no progress; warnings and errors are still printed |
 | `--color auto\|always\|never` | colour in human diagnostics; `auto`, the default, colours only when standard error is a terminal, `NO_COLOR` is unset and `TERM` is not `dumb` |
 | `--diagnostics human\|short\|json` | the form of the diagnostics written to standard error; see [Diagnostics](#diagnostics) |
@@ -1415,9 +1417,11 @@ refine help [COMMAND|reference]
 ```
 
 `refine help` lists the commands, the external ones under their own
-heading. `refine help COMMAND`, `refine COMMAND --help` and `refine --help
-COMMAND` print one command's help; for an external command, that is the
-command's own help. `refine help reference` prints the help of every
+heading. `refine help COMMAND` and `refine COMMAND --help` print one
+command's help; for an external command, that is the command's own help.
+For a built-in command `refine --help COMMAND` does the same; for an
+external one it is refused, since an option before its name is
+`refine`'s own. `refine help reference` prints the help of every
 built-in command in one text.
 
 ## Contributed commands
@@ -1537,7 +1541,7 @@ transport.
 | 2 | misuse: an unknown command or option, a value out of form, `refine init` into taken names, or `refine test` with nothing to run |
 | 70 | an internal compiler defect; the report says so |
 | 71 | the host failed: memory ran out, or standard output could not be written |
-| 72 | an external tool could not be run |
+| 72 | an external tool failed in a way no command reported; `refine` prints `refine: an external tool could not be run`. A tool a command looks for and reports, such as a missing C compiler driver, is status 1 |
 | 128 + N | cancelled by signal N; `refine` prints `refine: cancelled by signal N` |
 
 `refine run` exits with its program's status instead, or with 128 plus the
