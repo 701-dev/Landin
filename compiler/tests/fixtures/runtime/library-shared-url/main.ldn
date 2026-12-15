@@ -42,94 +42,18 @@ writing: () -> (ok: bool) ! ... =
     ok = text.equal_bytes(out[0..<d], "http://x/a")
 end writing
 
+inputs: [42][]u8 = ["g:h", "g", "./g", "g/", "/g", "//g", "?y", "g?y", "#s", "g#s", "g?y#s", ";x", "g;x", "g;x?y#s", "", ".", "./", "..", "../", "../g", "../..", "../../", "../../g", "../../../g", "../../../../g", "/./g", "/../g", "g.", ".g", "g..", "..g", "./../g", "./g/.", "g/./h", "g/../h", "g;x=1/./y", "g;x=1/../y", "g?y/./x", "g?y/../x", "g#s/./x", "g#s/../x", "http:g"]
+
+expected_results: [42][]u8 = ["g:h", "http://a/b/c/g", "http://a/b/c/g", "http://a/b/c/g/", "http://a/g", "http://g", "http://a/b/c/d;p?y", "http://a/b/c/g?y", "http://a/b/c/d;p?q#s", "http://a/b/c/g#s", "http://a/b/c/g?y#s", "http://a/b/c/;x", "http://a/b/c/g;x", "http://a/b/c/g;x?y#s", "http://a/b/c/d;p?q", "http://a/b/c/", "http://a/b/c/", "http://a/b/", "http://a/b/", "http://a/b/g", "http://a/", "http://a/", "http://a/g", "http://a/g", "http://a/g", "http://a/g", "http://a/g", "http://a/b/c/g.", "http://a/b/c/.g", "http://a/b/c/g..", "http://a/b/c/..g", "http://a/b/g", "http://a/b/c/g/", "http://a/b/c/g/h", "http://a/b/c/h", "http://a/b/c/g;x=1/y", "http://a/b/c/y", "http://a/b/c/g?y/./x", "http://a/b/c/g?y/../x", "http://a/b/c/g#s/./x", "http://a/b/c/g#s/../x", "http:g"]
+
 public main: () -> (code: i32) =
     code = 1
     return when not (parts() else false)
     code = 2
     return when not (writing() else false)
-    code = 60
-    return when not resolves("g:h", "g:h")
-    code = 61
-    return when not resolves("g", "http://a/b/c/g")
-    code = 62
-    return when not resolves("./g", "http://a/b/c/g")
-    code = 63
-    return when not resolves("g/", "http://a/b/c/g/")
-    code = 64
-    return when not resolves("/g", "http://a/g")
-    code = 65
-    return when not resolves("//g", "http://g")
-    code = 66
-    return when not resolves("?y", "http://a/b/c/d;p?y")
-    code = 67
-    return when not resolves("g?y", "http://a/b/c/g?y")
-    code = 68
-    return when not resolves("#s", "http://a/b/c/d;p?q#s")
-    code = 69
-    return when not resolves("g#s", "http://a/b/c/g#s")
-    code = 70
-    return when not resolves("g?y#s", "http://a/b/c/g?y#s")
-    code = 71
-    return when not resolves(";x", "http://a/b/c/;x")
-    code = 72
-    return when not resolves("g;x", "http://a/b/c/g;x")
-    code = 73
-    return when not resolves("g;x?y#s", "http://a/b/c/g;x?y#s")
-    code = 74
-    return when not resolves("", "http://a/b/c/d;p?q")
-    code = 75
-    return when not resolves(".", "http://a/b/c/")
-    code = 76
-    return when not resolves("./", "http://a/b/c/")
-    code = 77
-    return when not resolves("..", "http://a/b/")
-    code = 78
-    return when not resolves("../", "http://a/b/")
-    code = 79
-    return when not resolves("../g", "http://a/b/g")
-    code = 80
-    return when not resolves("../..", "http://a/")
-    code = 81
-    return when not resolves("../../", "http://a/")
-    code = 82
-    return when not resolves("../../g", "http://a/g")
-    code = 83
-    return when not resolves("../../../g", "http://a/g")
-    code = 84
-    return when not resolves("../../../../g", "http://a/g")
-    code = 85
-    return when not resolves("/./g", "http://a/g")
-    code = 86
-    return when not resolves("/../g", "http://a/g")
-    code = 87
-    return when not resolves("g.", "http://a/b/c/g.")
-    code = 88
-    return when not resolves(".g", "http://a/b/c/.g")
-    code = 89
-    return when not resolves("g..", "http://a/b/c/g..")
-    code = 90
-    return when not resolves("..g", "http://a/b/c/..g")
-    code = 91
-    return when not resolves("./../g", "http://a/b/g")
-    code = 92
-    return when not resolves("./g/.", "http://a/b/c/g/")
-    code = 93
-    return when not resolves("g/./h", "http://a/b/c/g/h")
-    code = 94
-    return when not resolves("g/../h", "http://a/b/c/h")
-    code = 95
-    return when not resolves("g;x=1/./y", "http://a/b/c/g;x=1/y")
-    code = 96
-    return when not resolves("g;x=1/../y", "http://a/b/c/y")
-    code = 97
-    return when not resolves("g?y/./x", "http://a/b/c/g?y/./x")
-    code = 98
-    return when not resolves("g?y/../x", "http://a/b/c/g?y/../x")
-    code = 99
-    return when not resolves("g#s/./x", "http://a/b/c/g#s/./x")
-    code = 100
-    return when not resolves("g#s/../x", "http://a/b/c/g#s/../x")
-    code = 101
-    return when not resolves("http:g", "http:g")
+    for i in usize(0)..<42 do
+        code = i32(i) + 60
+        return when not resolves(inputs[i], expected_results[i])
+    end for
     code = 42
 end main
