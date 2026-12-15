@@ -1,0 +1,104 @@
+--  core/log's unit tests, which `refine test core/log` runs.
+
+import core/io
+import core/mem
+import core/test
+import core/text
+import core/time
+
+test_levels_and_parsing: (inout each: test.case) -> none ! invalid_level =
+    test.check(each, allows(info, info), "info allows info")
+    test.check(each, allows(info, error), "info allows error")
+    test.check(each, not allows(info, debug), "info rejects debug")
+    test.check(each, not allows(off, error), "off rejects error")
+    test.check(each, text.equal_bytes(level_name(warn), "warn"), "warn name")
+    test.check(each, text.equal_bytes(level_tag(trace), "TRACE"), "trace tag")
+    test.check(each, try parse_level("DeBuG") == debug, "parse debug")
+    test.check(each, try parse_level("warning") == warn, "parse warning")
+    test.check(each, try parse_threshold("NONE") == off, "parse none")
+    mut refused := false
+    _ = parse_level("bogus") else (problem)
+        refused = problem == invalid_level
+        info
+    end
+    test.check(each, refused, "bogus level refused")
+end test_levels_and_parsing
+
+test_buffer_and_json_formatting: (inout each: test.case) -> none
+                                 ! io.io_failed =
+    mut storage: [256]u8 = zeroed
+    mut sink_val := buffer_over(storage, info, json_lines)
+    try emit(addr sink_val, debug, "ignored", [])
+    try emit_at(addr sink_val, warn,
+                (seconds: 1709211909, nanoseconds: 250000000),
+                "hi\n\"there\"",
+                [str("k", "v"), int("n", -7), flag("ok", true)])
+    test.equal_u64(each, u64(buffer_written(addr sink_val)), 1)
+    test.equal_u64(each, u64(buffer_dropped(addr sink_val)), 0)
+    expected: []u8 = "{\"time\":\"2024-02-29T13:05:09.250Z\",\"level\":\"warn\",\"msg\":\"hi\\n\\\"there\\\"\",\"k\":\"v\",\"n\":-7,\"ok\":true}\n"
+    test.check(each, text.equal_bytes(buffer_bytes(addr sink_val), expected),
+               "json_lines output matches")
+end test_buffer_and_json_formatting
+
+test_memory_sink_and_adapters: (inout each: test.case) -> none
+                               ! io.io_failed | mem.out_of_bounds
+                               | mem.not_found =
+    mut store := memory_new(capacity: 1, minimum: trace)
+    mut gate := filter_over(addr store, warn)
+    prefix: [1]field = [str("comp", "net")]
+    mut sc := scope_over(addr gate, prefix)
+    try emit(addr sc, info, "skipped", [])
+    try emit(addr sc, warn, "retry", [uint("attempt", 2)])
+    try emit(addr sc, error, "dropped", [])
+    test.equal_u64(each, u64(memory_length(addr store)), 1)
+    test.equal_u64(each, u64(memory_dropped(addr store)), 1)
+    rec := try memory_at(addr store, 0)
+    test.check(each, record_level(rec) == warn, "stored level is warn")
+    test.check(each, text.equal_bytes(record_message(rec), "retry"),
+               "stored message matches")
+    test.equal_u64(each, u64(record_field_count(rec)), 2)
+    f := try record_find_field(rec, "comp")
+    mut ok := false
+    match f.value
+        text_value(v): ok = text.equal_bytes(v, "net")
+        int_value, uint_value, hex_value, bool_value, float_value: ok = false
+    end match
+    test.check(each, ok, "scoped prefix field retained")
+end test_memory_sink_and_adapters
+
+test_dropped_counters_saturate: (inout each: test.case) -> none
+                                ! io.io_failed | mem.out_of_bounds =
+    --  Buffer sink: seed dropped near usize max, drop twice, verify
+    --  saturation, retention of earlier bytes and clean reset.
+    mut buf: [28]u8 = zeroed
+    mut bsink := buffer_over(buf, trace, key_value)
+    try emit(addr bsink, info, "ok", [])
+    bsink.dropped = max_usize - 1
+    try emit(addr bsink, info, "too long to fit in remaining space", [])
+    try emit(addr bsink, info, "still too long to fit here", [])
+    test.equal_u64(each, u64(buffer_dropped(addr bsink)), u64(max_usize))
+    test.equal_u64(each, u64(buffer_written(addr bsink)), 1)
+    test.check(each,
+               text.equal_bytes(buffer_bytes(addr bsink),
+                                "level=info msg=\"ok\"\n"),
+               "retained buffer bytes intact after saturated drops")
+    buffer_reset(addr bsink)
+    test.equal_u64(each, u64(buffer_dropped(addr bsink)), 0)
+    test.equal_u64(each, u64(buffer_written(addr bsink)), 0)
+
+    --  Memory sink: seed dropped near usize max, drop twice, verify
+    --  saturation, retention of stored record and clean reset.
+    mut msink := memory_new(capacity: 1, minimum: trace)
+    try emit(addr msink, warn, "kept", [])
+    msink.dropped = max_usize - 1
+    try emit(addr msink, warn, "drop1", [])
+    try emit(addr msink, warn, "drop2", [])
+    test.equal_u64(each, u64(memory_dropped(addr msink)), u64(max_usize))
+    test.equal_u64(each, u64(memory_length(addr msink)), 1)
+    kept := try memory_at(addr msink, 0)
+    test.check(each, text.equal_bytes(record_message(kept), "kept"),
+               "retained memory record intact after saturated drops")
+    memory_reset(addr msink)
+    test.equal_u64(each, u64(memory_dropped(addr msink)), 0)
+    test.equal_u64(each, u64(memory_length(addr msink)), 0)
+end test_dropped_counters_saturate

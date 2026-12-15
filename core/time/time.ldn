@@ -28,7 +28,8 @@ public instant: type = instant_value
 --- A reading of the wall clock: UTC seconds since 1970-01-01T00:00:00,
 --- negative before it, and the nanoseconds after them, from 0 to
 --- 999,999,999.  Leap seconds are not counted, as POSIX counts none.
---- Calendars, time zones and formatting a date are not this library's.
+--- core/date reads one as a date and a time, and core/date/tz as a
+--- place's clocks show it.
 public wall_time: type = struct
     seconds: i64
     nanoseconds: u32

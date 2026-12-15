@@ -1417,6 +1417,16 @@ GUIDES = [
          nav="what the language server answers",
          blurb="`refine lsp`: where a file belongs, what each request is "
                "answered with, and how far it reads past a syntax error."),
+    dict(key="starting", src="docs/starting.md", out="starting.html",
+         nav="starting a project",
+         blurb="From an installed `refine` to a package that builds, runs "
+               "and passes its test, needs a package beside it and one "
+               "fetched with Git, and has its documentation written."),
+    dict(key="refine", src="docs/refine.md", out="refine.html",
+         nav="the refine manual",
+         blurb="Every `refine` command: what it is for, how to use it, each "
+               "option, the files it reads and writes, with the tests, "
+               "manifests and doc comments you write for it."),
     dict(key="commands", src="docs/commands.md", out="commands.html",
          nav="writing a command for refine",
          blurb="What a contributed `refine-NAME` answers: its description, "
@@ -2417,7 +2427,8 @@ def render_guide(text, links, targets, hl, captions=False, lead_paras=1,
 #  renderer runs.
 NAV_GROUPS = [
     ("the language", ["tour", "spec", "spec-targets", "examples",
-                      "from-c", "library", "editors"]),
+                      "from-c", "starting", "refine", "library",
+                      "editors"]),
     ("the project", ["readme", "capabilities", "target-matrix", "roadmap",
                      "handoff", "documents"]),
     ("the compiler", ["compiler", "ir", "diagnostics", "format", "server",

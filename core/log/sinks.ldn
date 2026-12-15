@@ -1,0 +1,405 @@
+--  Caller-supplied sinks: stream (`io.writer`), fixed byte buffer, and
+--  fixed-capacity structured memory sink for tests and firmware.
+
+import core/io
+import core/mem
+import core/text
+import core/time
+
+max_usize: usize = 0 -% 1
+
+inc_saturating: (inout counter: usize) -> none =
+    if counter < max_usize then
+        inc counter
+    end if
+end inc_saturating
+
+--  Stream sink: formats each record into a 512-byte stack buffer and writes
+--  it in one call through `io.writer`.
+
+--- Maximum formatted line length (in bytes, including the trailing `\n`) that
+--- `stream_sink` formats on the stack before writing. Longer records fail
+--- with `io.io_failed` without calling `host.write`.
+public stream_line_capacity: usize = 512
+
+stream_sink_value: type = struct
+    host: any io.writer
+    where_to: io.file
+    minimum: threshold
+    style: format_kind
+end stream_sink_value
+
+--- Sink that formats each accepted record into a `stream_line_capacity`
+--- (512-byte) stack buffer (including the trailing `\n`) and writes it in one
+--- call to an erased `io.writer` and `io.file`. Records exceeding 512 bytes
+--- fail with `io.io_failed` without calling `host.write`.
+public stream_sink: type = stream_sink_value
+
+--- Create a `stream_sink` writing to `where_to` through `host` in `style`
+--- for records at or above `minimum`. Keep `host` and its state alive while
+--- logging.
+public stream_over: (host: any io.writer, where_to: io.file,
+                     minimum: threshold, style: format_kind)
+                    -> (result: stream_sink from host) =
+    result = (host: host, where_to: where_to, minimum: minimum, style: style)
+end stream_over
+
+--- Change the minimum threshold of a `stream_sink`.
+public set_stream_threshold: (self: ptr mut stream_sink, minimum: threshold)
+                             -> none =
+    self.val.minimum = minimum
+end set_stream_threshold
+
+stream_enabled: (self: ptr stream_sink, kind: level) -> (yes: bool) =
+    yes = allows(self.val.minimum, kind)
+end stream_enabled
+
+stream_emit: (self: ptr mut stream_sink, entry: record)
+             -> none ! io.io_failed =
+    if not allows(self.val.minimum, entry.kind) then
+        return
+    end if
+    mut stack_buf: [512]u8 = zeroed
+    mut line := text.over(stack_buf)
+    format_record(line, self.val.style, entry) else (problem)
+        _ = problem
+        fail io.io_failed
+    end
+    try self.val.host.write(self.val.where_to, text.used(line))
+end stream_emit
+
+stream_sink_value is handler (enabled: stream_enabled, emit: stream_emit)
+
+--  Buffer sink: formats records into caller-owned bytes with zero allocation.
+--  A record that does not fit rolls back so no partial line is left behind.
+
+buffer_sink_value: type = struct
+    storage: []mut u8
+    used: usize
+    written: usize
+    dropped: usize
+    minimum: threshold
+    style: format_kind
+end buffer_sink_value
+
+--- Zero-allocation sink that formats accepted records into a caller-supplied
+--- byte slice. A record that exceeds the remaining capacity is dropped whole
+--- without leaving a partial line, and counted in `buffer_dropped`.
+public buffer_sink: type = buffer_sink_value
+
+--- Create a `buffer_sink` writing into `storage` in `style` for records at
+--- or above `minimum`.
+public buffer_over: (storage: []mut u8, minimum: threshold, style: format_kind)
+                    -> (result: buffer_sink from storage) =
+    result = (storage: storage, used: 0, written: 0, dropped: 0,
+              minimum: minimum, style: style)
+end buffer_over
+
+--- Change the minimum threshold of a `buffer_sink`.
+public set_buffer_threshold: (self: ptr mut buffer_sink, minimum: threshold)
+                             -> none =
+    self.val.minimum = minimum
+end set_buffer_threshold
+
+--- Lend the formatted bytes written into `self` so far.
+public buffer_bytes: (self: ptr buffer_sink) -> (bytes: []u8 from self) =
+    bytes = self.val.storage[0..<self.val.used]
+end buffer_bytes
+
+--- Return the number of records written into `self`, saturating at the
+--- target's maximum `usize`.
+public buffer_written: (self: ptr buffer_sink) -> (count: usize) =
+    count = self.val.written
+end buffer_written
+
+--- Return the number of records dropped because `self`'s buffer was full,
+--- saturating at the target's maximum `usize` so sustained dropping never
+--- traps.
+public buffer_dropped: (self: ptr buffer_sink) -> (count: usize) =
+    count = self.val.dropped
+end buffer_dropped
+
+--- Reset `self` to empty, zeroing its used length and counts.
+public buffer_reset: (self: ptr mut buffer_sink) -> none =
+    self.val.used = 0
+    self.val.written = 0
+    self.val.dropped = 0
+end buffer_reset
+
+buffer_enabled: (self: ptr buffer_sink, kind: level) -> (yes: bool) =
+    yes = allows(self.val.minimum, kind)
+end buffer_enabled
+
+buffer_emit: (self: ptr mut buffer_sink, entry: record)
+             -> none ! io.io_failed =
+    if not allows(self.val.minimum, entry.kind) then
+        return
+    end if
+    remaining: []mut u8 = self.val.storage[self.val.used..<lenof self.val.storage]
+    mut line := text.over(remaining)
+    format_record(line, self.val.style, entry) else (problem)
+        _ = problem
+        inc_saturating(self.val.dropped)
+        return
+    end
+    self.val.used += text.length(line)
+    inc_saturating(self.val.written)
+end buffer_emit
+
+buffer_sink_value is handler (enabled: buffer_enabled, emit: buffer_emit)
+
+--  Memory (fake/test) sink: retains structured records in fixed caller
+--  storage without heap allocation so tests and firmware can inspect levels,
+--  messages and typed fields directly.
+
+--- Maximum message bytes retained in one `stored_record`. Longer messages are
+--- truncated to this length when stored.
+public message_capacity: usize = 128
+--- Maximum structured fields retained in one `stored_record`.
+public field_capacity: usize = 8
+--- Maximum key bytes retained in one stored field.
+public key_capacity: usize = 32
+--- Maximum text-value bytes retained in one stored field.
+public value_capacity: usize = 64
+
+stored_kind_text: atom
+stored_kind_int: atom
+stored_kind_uint: atom
+stored_kind_hex: atom
+stored_kind_bool: atom
+stored_kind_float: atom
+stored_value_kind: type = stored_kind_text | stored_kind_int
+    | stored_kind_uint | stored_kind_hex
+    | stored_kind_bool | stored_kind_float
+
+stored_field: type = struct
+    key_bytes: [32]u8
+    key_length: usize
+    value_kind: stored_value_kind
+    text_bytes: [64]u8
+    text_length: usize
+    int_val: i64
+    uint_val: u64
+    bool_val: bool
+    float_val: f64
+    float_write: float_formatter
+end stored_field
+
+stored_record_value: type = struct
+    kind: level
+    has_time: bool
+    at: time.wall_time
+    message_bytes: [128]u8
+    message_length: usize
+    fields: [8]stored_field
+    field_count: usize
+end stored_record_value
+
+--- Retained structured record inside a `memory_sink`. Access its parts with
+--- `record_level`, `record_message`, `record_field`, and `record_find_field`.
+public stored_record: type = stored_record_value
+
+memory_sink_value: type (fixed capacity: usize) = struct
+    entries: [capacity]stored_record
+    stored: usize
+    dropped: usize
+    minimum: threshold
+end memory_sink_value
+
+--- Fixed-capacity structured sink that retains up to `capacity` records
+--- without heap allocation. Useful as a fake sink in unit tests and as a
+--- bounded in-memory log on firmware.
+public memory_sink: type (fixed capacity: usize) = memory_sink_value(capacity)
+
+--- Create an empty `memory_sink` with threshold `minimum`.
+public memory_new: (fixed capacity: usize, minimum: threshold)
+                   -> (result: memory_sink(capacity)) =
+    result = (entries: uninit, stored: 0, dropped: 0, minimum: minimum)
+end memory_new
+
+--- Change the minimum threshold of a `memory_sink`.
+public set_memory_threshold: (fixed capacity: usize,
+                              self: ptr mut memory_sink(capacity),
+                              minimum: threshold) -> none =
+    self.val.minimum = minimum
+end set_memory_threshold
+
+--- Return the number of records retained in `self`.
+public memory_length: (fixed capacity: usize, self: ptr memory_sink(capacity))
+                      -> (count: usize) =
+    count = self.val.stored
+end memory_length
+
+--- Return the number of records dropped because `self` was full, saturating
+--- at the target's maximum `usize` so sustained dropping never traps.
+public memory_dropped: (fixed capacity: usize, self: ptr memory_sink(capacity))
+                       -> (count: usize) =
+    count = self.val.dropped
+end memory_dropped
+
+--- Clear all retained records and zero the dropped count.
+public memory_reset: (fixed capacity: usize,
+                      self: ptr mut memory_sink(capacity)) -> none =
+    self.val.stored = 0
+    self.val.dropped = 0
+end memory_reset
+
+--- Borrow a pointer to the retained record at `index`, or fail
+--- `mem.out_of_bounds`.
+public memory_at: (fixed capacity: usize, self: ptr memory_sink(capacity),
+                   index: usize)
+                  -> (result: ptr stored_record from self)
+                  ! mem.out_of_bounds =
+    fail mem.out_of_bounds when index >= self.val.stored
+    result = addr self.val.entries[index]
+end memory_at
+
+--- Return the log level of a retained record.
+public record_level: (entry: ptr stored_record) -> (kind: level) =
+    kind = entry.val.kind
+end record_level
+
+--- Return whether a retained record carries a timestamp.
+public record_has_time: (entry: ptr stored_record) -> (yes: bool) =
+    yes = entry.val.has_time
+end record_has_time
+
+--- Return the wall-clock timestamp of a retained record (valid when
+--- `record_has_time` is true).
+public record_time: (entry: ptr stored_record) -> (at: time.wall_time) =
+    at = entry.val.at
+end record_time
+
+--- Lend the retained message bytes of `entry`.
+public record_message: (entry: ptr stored_record) -> (bytes: []u8 from entry) =
+    bytes = entry.val.message_bytes[0..<entry.val.message_length]
+end record_message
+
+--- Return the number of structured fields retained in `entry`.
+public record_field_count: (entry: ptr stored_record) -> (count: usize) =
+    count = entry.val.field_count
+end record_field_count
+
+unpack_field: (item: ptr stored_field) -> (result: field from item) =
+    key: []u8 = item.val.key_bytes[0..<item.val.key_length]
+    match item.val.value_kind
+        stored_kind_text:
+            result = (key: key,
+                      value: text_value(value: item.val.text_bytes[0..<item.val.text_length]))
+        stored_kind_int:
+            result = (key: key, value: int_value(value: item.val.int_val))
+        stored_kind_uint:
+            result = (key: key, value: uint_value(value: item.val.uint_val))
+        stored_kind_hex:
+            result = (key: key, value: hex_value(value: item.val.uint_val))
+        stored_kind_bool:
+            result = (key: key, value: bool_value(value: item.val.bool_val))
+        stored_kind_float:
+            result = (key: key,
+                      value: float_value(value: item.val.float_val,
+                                         write: item.val.float_write))
+    end match
+end unpack_field
+
+--- Read the structured field at `index`, borrowing its key and any text value
+--- from `entry`. Reports `mem.out_of_bounds` when `index` is out of range.
+public record_field: (entry: ptr stored_record, index: usize)
+                     -> (result: field from entry) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when index >= entry.val.field_count
+    result = unpack_field(addr entry.val.fields[index])
+end record_field
+
+--- Find the first retained field in `entry` whose key equals `key`, or report
+--- `mem.not_found`.
+public record_find_field: (entry: ptr stored_record, key: []u8)
+                          -> (result: field from entry) ! mem.not_found =
+    mut index: usize = 0
+    while index < entry.val.field_count do
+        item: ptr stored_field = addr entry.val.fields[index]
+        if text.equal_bytes(item.val.key_bytes[0..<item.val.key_length],
+                            key) then
+            result = unpack_field(item)
+            return
+        end if
+        inc index
+    end while
+    fail mem.not_found
+end record_find_field
+
+copy_capped: (dest: []mut u8, source: []u8) -> (count: usize) =
+    count = if lenof source < lenof dest then lenof source
+            else lenof dest end if
+    mut index: usize = 0
+    while index < count do
+        dest[index] = source[index]
+        inc index
+    end while
+end copy_capped
+
+pack_field: (source: field) -> (dest: stored_field) =
+    dest = (key_bytes: zeroed, key_length: 0, value_kind: stored_kind_int,
+            text_bytes: zeroed, text_length: 0, int_val: 0, uint_val: 0,
+            bool_val: false, float_val: 0.0, float_write: no_float)
+    dest.key_length = copy_capped(dest.key_bytes, source.key)
+    match source.value
+        text_value(value): begin
+            dest.value_kind = stored_kind_text
+            dest.text_length = copy_capped(dest.text_bytes, value)
+        end
+        int_value(value): begin
+            dest.value_kind = stored_kind_int
+            dest.int_val = value
+        end
+        uint_value(value): begin
+            dest.value_kind = stored_kind_uint
+            dest.uint_val = value
+        end
+        hex_value(value): begin
+            dest.value_kind = stored_kind_hex
+            dest.uint_val = value
+        end
+        bool_value(value): begin
+            dest.value_kind = stored_kind_bool
+            dest.bool_val = value
+        end
+        float_value(value, write): begin
+            dest.value_kind = stored_kind_float
+            dest.float_val = value
+            dest.float_write = write
+        end
+    end match
+end pack_field
+
+memory_enabled: (fixed capacity: usize, self: ptr memory_sink(capacity),
+                 kind: level) -> (yes: bool) =
+    yes = allows(self.val.minimum, kind)
+end memory_enabled
+
+memory_emit: (fixed capacity: usize, self: ptr mut memory_sink(capacity),
+              entry: record) -> none ! io.io_failed =
+    if not allows(self.val.minimum, entry.kind) then
+        return
+    end if
+    if self.val.stored >= capacity then
+        inc_saturating(self.val.dropped)
+        return
+    end if
+    mut saved: stored_record = (kind: entry.kind, has_time: entry.has_time,
+                                at: entry.at, message_bytes: zeroed,
+                                message_length: 0, fields: uninit,
+                                field_count: 0)
+    saved.message_length = copy_capped(saved.message_bytes, entry.message)
+    count: usize = if lenof entry.fields < 8 then lenof entry.fields
+                   else 8 end if
+    mut index: usize = 0
+    while index < count do
+        saved.fields[index] = pack_field(entry.fields[index])
+        inc index
+    end while
+    saved.field_count = count
+    self.val.entries[self.val.stored] = saved
+    inc self.val.stored
+end memory_emit
+
+(fixed capacity: usize) memory_sink_value(capacity) is handler
+    (enabled: memory_enabled, emit: memory_emit)

@@ -5,7 +5,8 @@ This page is the whole contract between `refine` and a contributed
 from the dispatcher and held to it by `scripts/tests/test_cli_native.py`,
 which runs this page's example. It decides nothing: `spec.md`'s decisions
 D1384, D1385, D1387, D1484-D1488 and D6369-D6374 do, and `refine explain
-D1384` prints one.
+D1384` prints one. [The refine manual](refine.md) shows how to use the
+built-in commands this page describes.
 
 ## Finding the command
 

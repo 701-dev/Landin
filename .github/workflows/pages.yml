@@ -59,6 +59,8 @@ on:
       - 'docs/format.md'
       - 'docs/server.md'
       - 'docs/commands.md'
+      - 'docs/starting.md'
+      - 'docs/refine.md'
       - 'docs/ir.md'
       - 'docs/targets.md'
       - 'compiler/ada/TOOLCHAIN.md'

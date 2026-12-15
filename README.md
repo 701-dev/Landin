@@ -156,6 +156,7 @@ the compiler crashing.
 | [`examples.md`](examples.md) | complete programs to copy, compile and run |
 | [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
 | [Starting a project](docs/starting.md) | a package of your own with `refine init`, the packages it needs with `refine add`, `refine tree`, and its documentation with `refine doc` |
+| [The refine manual](docs/refine.md) | every `refine` command: what it is for, how to use it, its options, the files it reads and writes and its exit statuses |
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
 
@@ -205,8 +206,9 @@ Editors, firmware, C and extensions:
 | `refine NAME ...` | run `refine-NAME`, a command shipped beside `refine` or found on `PATH`; `refine help` lists them |
 
 `refine help reference` prints the complete interface of the built-in
-commands, and [the command line](docs/capabilities.md#the-command-line)
-describes it. `svd`, `bindings`, `site` and `dap` are split commands,
+commands, [the refine manual](docs/refine.md) explains each command with
+examples, and [the command line](docs/capabilities.md#the-command-line)
+lists what it supports. `svd`, `bindings`, `site` and `dap` are split commands,
 executables of their own that `refine` runs from `libexec/landin`, and
 print their own help: `refine help svd` or `refine svd --help`.
 
@@ -285,7 +287,7 @@ What the library's namespaces hold:
 
 | namespace | what it holds |
 | --- | --- |
-| `core` | allocators, containers, text, I/O, time, networking, serial line settings, random numbers, atomic cells, bit operations and byte order; the elementary mathematical functions; integers and rationals of any size; command-line arguments parsed against a table with their help; and floats written and read as text, with a template's placeholders taking Rust's format specification. Each provider has a fake for testing. |
+| `core` | allocators, containers, text, I/O, time, dates with their ISO 8601 and RFC 3339 text and time zones from the IANA database or POSIX rules, networking, serial line settings, random numbers, atomic cells, bit operations and byte order; the elementary mathematical functions; integers and rationals of any size; command-line arguments parsed against a table with their help; and floats written and read as text, with a template's placeholders taking Rust's format specification. Each provider has a fake for testing. |
 | `strings` | as available as `core`: Base64, hex, UUIDs, URLs, Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
 | `numeric` | as available as `core`: the special functions; complex numbers; Q15 and Q31 fixed point; Fourier transforms, convolution and correlation; dense linear algebra's vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra; statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; digital filters with their windows, FIR and IIR filtering and the design of both; sparse matrices and their iterative solvers; small vectors, rotations and transforms |
 | `hosted` | providers over POSIX on Linux, macOS and FreeBSD and over Windows' own interface (`platform/windows`) on Windows, among them threads started as a group a function joins. `hosted/app` runs a command's work with explicit I/O and heap handles and reports a failure in words. |
@@ -690,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R27.10 — Dates, calendars and time zones (planned).**
+**Next roadmap item: R28.10 — Serdes core (`data.reader` / `data.writer`, immediate and retained) (planned).**
 
 ## Questions, bugs and ideas
 

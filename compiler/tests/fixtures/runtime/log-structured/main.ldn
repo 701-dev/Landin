@@ -1,0 +1,330 @@
+import core/io
+import core/log
+import core/mem
+import core/text
+import core/time
+import hosted/blocking
+
+--  Fake wall clock that counts how many times `wall_now` was queried.
+fake_clock_state: type = struct
+    at: time.wall_time
+    calls: usize
+end fake_clock_state
+
+fake_clock: type = struct
+    state: ptr mut fake_clock_state
+end fake_clock
+
+fake_wall_now: (self: fake_clock) -> (at: time.wall_time) =
+    inc self.state.val.calls
+    at = self.state.val.at
+end fake_wall_now
+
+fake_clock is time.wall_clock (wall_now: fake_wall_now)
+
+--  Custom sink that counts records per level.
+level_counter: type = struct
+    counts: [5]usize
+end level_counter
+
+counter_enabled: (self: ptr level_counter, kind: log.level) -> (yes: bool) =
+    _ = self
+    _ = kind
+    yes = true
+end counter_enabled
+
+counter_emit: (self: ptr mut level_counter, entry: log.record)
+              -> none ! io.io_failed =
+    inc self.val.counts[usize(log.level_rank(entry.kind))]
+end counter_emit
+
+level_counter is log.handler (enabled: counter_enabled, emit: counter_emit)
+
+write_line: (host: blocking.host, line: []u8) -> none ! io.io_failed =
+    try io.write(host, io.out(host), line)
+    try io.write(host, io.out(host), "\n")
+end write_line
+
+run: (host: blocking.host) -> none ! ... =
+    --  1. Levels, ranks, names, tags and parsing.
+    try write_line(host, log.level_name(log.trace))
+    try write_line(host, log.level_tag(log.warn))
+    p1 := try log.parse_level("WARNING")
+    p2 := try log.parse_threshold("off")
+    if p1 == log.warn and p2 == log.off and not log.allows(p2, log.error) then
+        try write_line(host, "parse=ok")
+    end if
+    mut bad_level := false
+    _ = log.parse_level("verbose") else (problem)
+        bad_level = problem == log.invalid_level
+        log.info
+    end
+    if bad_level then
+        try write_line(host, "bad_level=ok")
+    end if
+
+    --  2. Stream sink in key_value (logfmt) directly to hosted stdout.
+    out_writer: any io.writer = any(addr host)
+    mut kv_stream := log.stream_over(out_writer, io.out(host), log.info,
+                                     log.key_value)
+    try log.emit(addr kv_stream, log.debug, "filtered out", [])
+    name_utf8 := try text.from_bytes("alice smith")
+    try log.emit(addr kv_stream, log.info, "user login",
+                 [log.utf8_str("user", name_utf8), log.int("id", -42),
+                  log.uint("tries", 3), log.hex("flags", 0xdead),
+                  log.flag("admin", false), log.float("ms", 1.5),
+                  log.str("empty", ""), log.str("note", "a=b\"c\nd")])
+
+    --  3. Stream sink in json_lines with RFC 3339 timestamp via wall_clock.
+    mut clock_state: fake_clock_state = (
+        at: (seconds: 1709211909, nanoseconds: 250000000), calls: 0)
+    clock: fake_clock = (state: addr clock_state)
+    mut json_stream := log.stream_over(out_writer, io.out(host), log.warn,
+                                       log.json_lines)
+    --  Disabled level must not query wall_now.
+    try log.emit_now(addr json_stream, clock, log.info, "skipped", [])
+    if clock_state.calls == 0 then
+        try write_line(host, "clock_skipped=ok")
+    end if
+    nan_val: f64 = 0.0 / 0.0
+    try log.emit_now(addr json_stream, clock, log.error, "bad \"req\"\t!",
+                     [log.str("path", "/a\\b"), log.int("code", 500),
+                      log.flag("retry", true), log.hex("ptr", 0x10),
+                      log.float("ratio", nan_val)])
+    if clock_state.calls == 1 then
+        try write_line(host, "clock_called=ok")
+    end if
+
+    --  4. Buffer sink with overflow rollback (no partial line left).
+    mut small_buf: [48]u8 = zeroed
+    mut bsink := log.buffer_over(small_buf, log.trace, log.key_value)
+    try log.emit(addr bsink, log.info, "fit", [log.int("k", 1)])
+    try log.emit(addr bsink, log.info, "this message is far too long to fit",
+                 [])
+    if log.buffer_written(addr bsink) == 1
+      and log.buffer_dropped(addr bsink) == 1 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr bsink))
+    end if
+    log.buffer_reset(addr bsink)
+    log.set_buffer_threshold(addr bsink, log.error)
+    try log.emit(addr bsink, log.warn, "muted", [])
+    try log.emit_record(addr bsink,
+                        log.record_of(log.error, "after reset", []))
+    if log.buffer_written(addr bsink) == 1
+      and log.buffer_dropped(addr bsink) == 0 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr bsink))
+    end if
+
+    --  4b. Stream threshold change and emit_at.
+    log.set_stream_threshold(addr kv_stream, log.error)
+    try log.emit_at(addr kv_stream, log.warn, clock_state.at, "muted", [])
+    try log.emit_at(addr kv_stream, log.error, clock_state.at, "stamped", [])
+
+    --  5. Memory (fake/test) sink + scoped + filtered + tee + erased + discard.
+    mut msink := log.memory_new(capacity: 2, minimum: log.debug)
+    mut custom: level_counter = (counts: zeroed)
+    mut tee_sink := log.tee_over(addr msink, addr custom)
+    mut filtered := log.filter_over(addr tee_sink, log.info)
+    prefix: [1]log.field = [log.str("svc", "api")]
+    mut scoped := log.scope_over(addr filtered, prefix)
+    mut dyn_sink := log.erased_over(any(addr scoped))
+
+    try log.emit(addr dyn_sink, log.debug, "dropped by filter", [])
+    try log.emit(addr dyn_sink, log.info, "req", [log.int("status", 200)])
+    log.set_threshold(addr filtered, log.warn)
+    if log.threshold_of(addr filtered) == log.warn
+      and log.scoped_field_limit == 32 then
+        try write_line(host, "threshold_and_limit=ok")
+    end if
+    try log.emit(addr dyn_sink, log.info, "now dropped", [])
+    try log.emit(addr dyn_sink, log.warn, "slow", [log.uint("ms", 900)])
+    try log.emit(addr dyn_sink, log.error, "overflow", [])
+
+    if log.memory_length(addr msink) == 2
+      and log.memory_dropped(addr msink) == 1
+      and custom.counts[2] == 1 and custom.counts[3] == 1
+      and custom.counts[4] == 1 then
+        try write_line(host, "adapters=ok")
+    end if
+
+    rec0 := try log.memory_at(addr msink, 0)
+    f_svc := try log.record_find_field(rec0, "svc")
+    f_status := try log.record_field(rec0, 1)
+    mut svc_ok := false
+    match f_svc.value
+        log.text_value(v): svc_ok = text.equal_bytes(v, "api")
+        log.int_value, log.uint_value, log.hex_value, log.bool_value,
+            log.float_value: svc_ok = false
+    end match
+    mut status_ok := false
+    match f_status.value
+        log.int_value(v): status_ok = v == 200
+        log.text_value, log.uint_value, log.hex_value, log.bool_value,
+            log.float_value: status_ok = false
+    end match
+    mut missing_ok := false
+    _ = log.record_find_field(rec0, "absent") else (problem)
+        missing_ok = problem == mem.not_found
+    end
+    if svc_ok and status_ok and missing_ok
+      and log.record_level(rec0) == log.info
+      and text.equal_bytes(log.record_message(rec0), "req")
+      and log.record_field_count(rec0) == 2
+      and not log.record_has_time(rec0)
+      and log.message_capacity == 128 and log.field_capacity == 8
+      and log.key_capacity == 32 and log.value_capacity == 64 then
+        try write_line(host, "memory_inspect=ok")
+    end if
+
+    log.memory_reset(addr msink)
+    log.set_memory_threshold(addr msink, log.error)
+    try log.emit_at(addr msink, log.warn, clock_state.at, "muted", [])
+    try log.emit_at(addr msink, log.error, clock_state.at, "kept", [])
+    rec_t := try log.memory_at(addr msink, 0)
+    rec_at := log.record_time(rec_t)
+    if log.memory_length(addr msink) == 1
+      and log.record_has_time(rec_t)
+      and rec_at.seconds == 1709211909 then
+        try write_line(host, "memory_reset_time=ok")
+    end if
+
+    mut null_sink := log.discard_sink()
+    if not log.is_enabled(addr null_sink, log.error) then
+        try log.emit(addr null_sink, log.error, "never", [])
+        try write_line(host, "discard=ok")
+    end if
+
+    --  6. UTF-8 validation/replacement in JSON, valid multibyte Unicode,
+    --     64-byte memory cap truncation, and buffer rollback on invalid UTF-8.
+    bad_msg: [3]u8 = [u8('x'), 0xff, u8('y')]
+    bad_key: [2]u8 = [u8('k'), 0xff]
+    bad_val: [2]u8 = [0xff, u8('z')]
+    mut utf8_buf: [512]u8 = zeroed
+    mut utf8_b := text.over(utf8_buf)
+    try log.format_json_line(
+        utf8_b,
+        log.record_of(log.info, bad_msg,
+                      [log.str(bad_key, bad_val),
+                       log.str("uni", "café 日本語 😀")]))
+    try io.write(host, io.out(host), text.used(utf8_b))
+
+    --  63 'a' bytes + 2-byte 'é' (0xc3 0xa9) truncated at 64-byte value cap.
+    mut raw65: [65]u8 = zeroed
+    mut i65: usize = 0
+    while i65 < 63 do
+        raw65[i65] = u8('a')
+        inc i65
+    end while
+    raw65[63] = 0xc3
+    raw65[64] = 0xa9
+    valid65 := try text.from_bytes(raw65)
+    mut cap_mem := log.memory_new(capacity: 1, minimum: log.trace)
+    try log.emit(addr cap_mem, log.info, "cap",
+                 [log.utf8_str("s", valid65)])
+    cap_rec := try log.memory_at(addr cap_mem, 0)
+    cap_f := try log.record_field(cap_rec, 0)
+    mut cap_buf: [256]u8 = zeroed
+    mut cap_b := text.over(cap_buf)
+    try log.format_record(cap_b, log.json_lines,
+                          log.record_of(log.info, "cap", [cap_f]))
+    try io.write(host, io.out(host), text.used(cap_b))
+
+    --  Buffer rollback on overflow with malformed UTF-8 (expands 1 -> 6 bytes).
+    mut rb_buf: [40]u8 = zeroed
+    mut rb_sink := log.buffer_over(rb_buf, log.trace, log.json_lines)
+    try log.emit(addr rb_sink, log.info, "ok", [])
+    try log.emit(addr rb_sink, log.info, bad_msg, [])
+    if log.buffer_written(addr rb_sink) == 1
+      and log.buffer_dropped(addr rb_sink) == 1 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr rb_sink))
+    end if
+
+    --  7. Timestamp edge cases: year 10000, extreme i64, pre-epoch fraction.
+    mut ts_buf: [512]u8 = zeroed
+    mut ts_b := text.over(ts_buf)
+    try log.format_key_value(
+        ts_b,
+        log.timed_record(log.info, (seconds: 253402300800, nanoseconds: 0),
+                         "y10k", []))
+    try log.format_key_value(
+        ts_b,
+        log.timed_record(log.info,
+                         (seconds: 9223372036854775807, nanoseconds: 0),
+                         "maxs", []))
+    try log.format_json_line(
+        ts_b,
+        log.timed_record(log.info, (seconds: -1, nanoseconds: 500000000),
+                         "pre", []))
+    try io.write(host, io.out(host), text.used(ts_b))
+
+    --  8. Numeric and escape edge cases: +inf, -inf, -0.0, min i64, NUL byte.
+    pos_inf: f64 = 1.0 / 0.0
+    neg_inf: f64 = -1.0 / 0.0
+    neg_zero: f64 = -0.0
+    min_i64: i64 = -9223372036854775807 - 1
+    nul_str: [3]u8 = [u8('a'), 0, u8('b')]
+    mut edge_buf: [256]u8 = zeroed
+    mut edge_b := text.over(edge_buf)
+    try log.format_json_line(
+        edge_b,
+        log.record_of(log.warn, nul_str,
+                      [log.float("pi", pos_inf), log.float("ni", neg_inf),
+                       log.float("nz", neg_zero), log.int("min", min_i64)]))
+    try io.write(host, io.out(host), text.used(edge_b))
+
+    --  9. Stream 512-byte exact fit, 513-byte overflow, and tee fail-fast.
+    mut mem_state: io.memory_space = zeroed
+    mem_files: []mut io.memory_file = []
+    mem_args: [][]u8 = []
+    mut mem_out: [1024]u8 = zeroed
+    mut mem_err: [64]u8 = zeroed
+    fake_world := io.memory_over(mem_state, mem_files, mem_args, "", mem_out,
+                                 mem_err)
+    fake_writer: any io.writer = any(addr fake_world)
+    mut fake_stream := log.stream_over(fake_writer, io.out(fake_world),
+                                       log.trace, log.key_value)
+    --  `level=info msg=""\n` is 18 bytes, so 494 message bytes = exact 512.
+    mut msg494: [494]u8 = zeroed
+    mut j: usize = 0
+    while j < 494 do
+        msg494[j] = u8('m')
+        inc j
+    end while
+    try log.emit(addr fake_stream, log.info, msg494, [])
+    mut msg495: [495]u8 = zeroed
+    j = 0
+    while j < 495 do
+        msg495[j] = u8('m')
+        inc j
+    end while
+    mut over_failed := false
+    log.emit(addr fake_stream, log.info, msg495, []) else (problem)
+        over_failed = problem == io.io_failed
+    end
+    if log.stream_line_capacity == 512 and mem_state.writes == 1
+      and mem_state.output_used == 512 and over_failed then
+        try write_line(host, "stream_512=ok")
+    end if
+
+    --  Writer failure on tee's first handler fails fast before calling second.
+    mem_state.fail_write_at = 2
+    mut second_counter: level_counter = (counts: zeroed)
+    mut fail_tee := log.tee_over(addr fake_stream, addr second_counter)
+    mut tee_failed := false
+    log.emit(addr fail_tee, log.error, "boom", []) else (problem)
+        tee_failed = problem == io.io_failed
+    end
+    if tee_failed and second_counter.counts[4] == 0 then
+        try write_line(host, "tee_fail_fast=ok")
+    end if
+end run
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    run(host) else (problem)
+        _ = problem
+        code = 1
+        return
+    end
+    code = 0
+end main

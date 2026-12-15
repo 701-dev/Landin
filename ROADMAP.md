@@ -724,7 +724,7 @@ for serdes, crypto and HTTP.
 
 ### R27.10 — Dates, calendars and time zones
 
-Status: planned
+Status: complete
 Depends on: R26.10
 
 Build civil dates, times, calendars, ISO-8601 / RFC 3339 parsing and
@@ -736,6 +736,33 @@ Exit evidence: leap-year, calendar-edge, round-trip and IANA TZ transition
 fixtures checked against Python `zoneinfo` / reference test vectors; firmware
 probe compiling the freestanding civil-date slice within Cortex-M limits;
 guide and reference sections updated.
+
+Done: `core/date` holds the proleptic Gregorian calendar of years -999,999
+to 999,999 by Howard Hinnant's day numbers, ISO weeks and days of the year,
+times of day to the nanosecond, date-times, moments with their offset,
+months added by clamping to the month's last day and ISO 8601 periods
+applied months, then days, then time (D6424, D6425); it reads ISO 8601's
+extended and basic forms, expanded years, week and ordinal dates
+included, refusing text, then the date, the time and the offset in that
+order, and writes the extended calendar form (D6426), and RFC 3339's one form strictly, with a fraction of
+0 to 9 places (D6427). It is freestanding and allocates nothing. Its
+submodule `core/date/tz` reads TZif versions 1 to 4 from bytes the caller
+loaded, checking every count, order, offset, name and footer, and a POSIX
+TZ rule from text (D6428, D6430); it says what a zone shows at an instant,
+resolves a local time shown once, twice or never as PEP 495 does, chosen
+earlier or later by the caller (D6429), and lists a zone's changes. The
+generator `scripts/date_oracle.py` writes `date-calendar-oracle`, every day
+of years 1 to 9999 against Python's `datetime`; `date-text-oracle`, 402
+texts against `fromisoformat` with each difference named by its rule; and
+`date-zone-oracle`, eleven IANA 2026c zones, a version-1 file, a file
+whose one change follows 65 that change nothing, and nine POSIX rules against `zoneinfo` around every change from 1800 to 2100,
+with 18 TZif files refused. Firmware runs both oracles' smaller variants
+and `library-shared-date`, the probe of the freestanding slice, in under
+31 KB of Cortex-M0 flash at every profile; the hand-written `date-arithmetic` and `date-zones`
+show the guide's cases.
+`docs/library.md` has both modules' sections. Python's `zoneinfo` reads a
+zero-based `n` day one day early and `J59` in a leap year as February 29
+(D6430). SR-2594 was met again and SR-2746 kept. Tier 2 gate run 49536733661 passed.
 
 ### R27.20 — Wire and web primitives (`base64`, `hex`, `uuid`, `url`)
 
@@ -759,7 +786,7 @@ inventory check now recognizes digits in names such as `base64`.
 
 ### R27.30 — Structured logging
 
-Status: planned
+Status: complete
 Depends on: R27.10
 
 Add structured logging built over `core/diag` (Q-912), or record the decision
@@ -770,6 +797,29 @@ ambient global state, usable on both hosted and firmware targets.
 Exit evidence: hosted and freestanding fixtures exercising level filtering,
 structured fields, custom sinks and zero-allocation firmware logging; guide
 and reference sections updated.
+
+Done: Added `core/log` (`core/log/log.ldn`, `format.ldn`, `sinks.ldn` and
+`log_test.ldn`) over its own `log.handler` concept (`enabled`, `emit`) rather
+than `core/diag.log`, recorded in D6484 (answering Q-912) with `core/diag`
+kept for source-positioned diagnostics. Provides five ordered levels (`trace`
+to `error`) plus `off` thresholds and ASCII case-insensitive parsing; typed
+key-value fields (`str`, `utf8_str`, `int`, `uint`, `hex`, `flag`, `float`);
+optional `time.wall_time` stamps formatted via `core/date` as UTC RFC 3339
+truncated to milliseconds for years 0000-9999, expanded ISO 8601 outside
+0000-9999 within `core/date`'s range, and decimal Unix seconds beyond it
+(`emit_now` queries `time.wall_clock` only when enabled); `key_value` and
+`json_lines` formatters with lazy float/timestamp linking and `\ufffd`
+replacement of malformed or truncated UTF-8; caller-supplied `stream_sink`
+(512-byte stack line cap), zero-allocation `buffer_sink` with rollback and
+saturating counters, bounded `memory_sink` with saturating drop counter and
+`discard`; and `filtered`, `scoped`, fail-fast `tee` and `erased` adapters
+with zero ambient state. `runtime/library-shared-log` passes all 28 firmware
+images (`firmware_limits.py`) and `freestanding.py --all-profiles`;
+`runtime/log-structured` covers every public export including formatters,
+edge cases and error paths; `refine test core/log` passes 4/4 tests. Updated
+`docs/library.md`, `core/README.md` and `docs/capabilities.md`. Filed SR-3989
+for `_ = f() else (problem) ... end` trapping `bad_conversion` at `none/off`
+on an atom-set return when `else` omits a fallback.
 
 ### R27 gate
 

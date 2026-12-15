@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: core/log exercises levels, parsing, key_value and json_lines formatting, timestamps, stream, buffer, memory, filtered, scoped, tee, erased, discard and custom sinks with zero ambient state
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0290, 0570, 0960, 1410, 1420

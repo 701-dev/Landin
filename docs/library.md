@@ -64,8 +64,11 @@ several of the tasks together.
 | Read a whole file or standard input into memory | `io.read_all(host, file, whole)` appends it to a builder, made with `text.growing(any(addr memory))` or `text.over(buffer)`. Call it after `io.open_read(host, path)` and before `io.close(host, file)`, or pass `io.input(host)` as the file. `text.used(whole)` lends the bytes. The two kinds of builder are compared after this table | [core/io](../core/io), [core/text](../core/text) |
 | Work on input as text | `input := try text.from_bytes(bytes)` checks once that the bytes are UTF-8, and `text.lines`, `text.split`, `text.equal`, `text.append_replaced` and the rest take `input` | [core/text](../core/text) |
 | Compare bytes that need not be text | `text.equal_bytes(left, right)`; `cmp.compare(left, right)` orders them | [core/text](../core/text) |
+| Write the time now as RFC 3339 | `date.moment_of(time.wall_now(host), 0)`, then `date.append_rfc3339(into, now, 3)` into a `text.builder` | [core/date](../core/date) |
+| Show a moment in a place's time | `tz.load(bytes)` over the zone's file read into storage, or `tz.posix(rule)`, then `tz.local_at(place, at)` | [core/date/tz](../core/date/tz) |
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
+| Write a structured log record | `mut logger := log.stream_over(any(addr host), io.err(host), log.info, log.key_value)`, then `try log.emit(addr logger, log.info, "started", [log.int("port", 8080)])` | [core/log](../core/log) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
@@ -302,6 +305,11 @@ The library covers:
   the environment;
 - running programs, clocks, sleeping, the system's entropy and a
   deterministic generator;
+- dates, times and date-times on the civil calendar, their ISO 8601 and
+  RFC 3339 text and calendar periods, `core/date`, and time zones from
+  the IANA database's files or POSIX rules, `core/date/tz`;
+- structured logging with levels, typed key-value fields, `key_value`
+  and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -368,7 +376,6 @@ library's systems:
 
 | Need | Planned | Route until then |
 |---|---|---|
-| Calendars, time zones and formatting a date | The next roadmap's library takes dates up. | `time.wall_now` gives the wall clock's seconds since 1970. Turning them into a date is the program's work. |
 | Changing the working directory | Not offered. The working directory is the whole process's, and beside threads a change would move every relative path at once. | Use a path built from `io.current_directory`, or a call relative to a directory open as `at` in `platform/posix`; `chdir` by its number through `linux.system_call` on Linux, or declared `extern(c)` on Darwin and FreeBSD, where a program must. |
 | Extended attributes, access control lists, file flags | not yet planned | On Linux, pass the call's number from `platform/linux/numbers` to `linux.system_call`. On Darwin and FreeBSD, declare the C function as `extern(c)`. |
 | Accounts kept outside /etc/passwd and /etc/group on Linux, those of a directory service or of the Name Service Switch (NSS) | `--link=libc` | A static Linux program reads the two files itself. In a program linked with `--link=libc`, `platform/posix` asks the C library, which asks NSS. |
@@ -2672,7 +2679,7 @@ A reading is an `instant` and a span is a `duration`. Each is a distinct
   trapping past 584 years, and `in_milliseconds` rounds one down.
 
 There is no floating point, and the arithmetic is the same on every
-target. Calendars, time zones and formatting a date are not here.
+target. Calendars, time zones and formatting a date are `core/date`'s.
 
 ### The fake clock
 
@@ -2690,6 +2697,203 @@ by `clock_over_beside`, beside a fake network.
 It runs on Cortex-M0.
 
 [Executable example](../compiler/tests/fixtures/runtime/clock-manual/main.ldn)
+
+## core/date
+
+Dates, times of day and date-times on the civil calendar, their
+arithmetic, and their text as ISO 8601 and RFC 3339 write it. It is
+integer arithmetic over `core/time`'s wall clock, the same on every
+target, with no table, no allocation and no time zone; `core/date/tz`
+adds the zones.
+
+| Call | What it does |
+|---|---|
+| `date.of(2024, 2, 29)` | Make a checked `date`; `date.time_of(h, m, s, ns)` makes a `time_of_day`. |
+| `date.moment_of(time.wall_now(host), offset)` | The wall clock's reading as a date-time at an offset from UTC, a `moment`; `date.wall_of(moment)` turns it back. |
+| `date.weekday(day)`, `date.day_of_year(day)`, `date.iso_week(day)` | ISO's weekday, Monday 1 to Sunday 7, the day of the year, and the ISO week. |
+| `date.add_days(day, n)`, `date.add_months(day, n)`, `date.add_years(day, n)` | Move a date; a month after January 31st is February's last day. |
+| `date.day_number(day)`, `date.days_between(a, b)` | Count days from 1970-01-01, and between two dates. |
+| `date.parse_rfc3339(bytes)`, `date.append_rfc3339(into, moment, places)` | Read and write an RFC 3339 timestamp. |
+| `date.parse_date`, `parse_time`, `parse_date_time`, `parse_moment` | Read ISO 8601's forms; `append_date`, `append_time`, `append_date_time` and `append_moment` write them. |
+| `date.parse_period(bytes)`, `date.add_period(at, span)` | Read an ISO 8601 duration, `P1Y2M10DT2H30M`, as a `period`, and add it. |
+
+### The calendar and its types
+
+The calendar is ISO 8601's proleptic Gregorian one: carried back before
+1582, with a year zero and negative years. A date's year runs from
+`date.first_year`, -999,999, to `date.last_year`, 999,999.
+
+| Type | Holds |
+|---|---|
+| `date` | `year`, `month` 1 to 12, `day` |
+| `time_of_day` | `hour`, `minute`, `second`, `nanosecond`; no leap second |
+| `date_time` | a `date` and a `time` with no place |
+| `moment` | a `local` date-time and its `offset` from UTC in seconds, east positive |
+| `week_date` | an ISO week's `year`, `week` and `weekday` |
+| `period` | `months`, `days`, and a time of `seconds` and `nanoseconds` |
+
+- `date.of` and `date.time_of` check their fields and fail `invalid_date`
+  and `invalid_time`. A call that cannot fail traps on a date
+  `date.is_valid` refuses.
+- A result past the first or last year fails `invalid_date`.
+- Dates, times of day and date-times compare with `date.compare`,
+  `compare_times` and `compare_date_times`. They are `cmp.equatable`,
+  `cmp.hashable` and `cmp.ordered` in calendar order, so they sort and
+  key a map.
+- `add_duration` and `subtract_duration` add a `time.duration` to a
+  date-time on its own clock. `wall_after`, `wall_before` and
+  `wall_elapsed` do the same on wall-clock readings.
+
+### Periods
+
+A `period` keeps months, days and an exact time apart, because a month is
+28 to 31 days and, where clocks change, a day is not always 24 hours.
+
+- `add_period` adds the months first, by `add_months`, then the days, then
+  the time on the clock.
+- `parse_period` reads `P`, years, months, weeks and days, then `T` and
+  hours, minutes and seconds. Only the seconds take a fraction. Each part
+  may take a sign, `P1M-3D`, and a sign before the `P` changes every
+  part's. The months and the days are each an `i32`'s range, and the
+  seconds about 292 billion years either way.
+- `append_period` writes the same form, `PT0S` for the empty period.
+
+### Text
+
+| Call | Reads |
+|---|---|
+| `parse_date` | `2024-02-29`, `20240229`, `2024-060`, `2024-W09-4`, `2024-W09`, and a year outside 0 to 9999 as a sign and six digits, `+012024-02-29` |
+| `parse_time` | `14`, `14:05`, `14:05:09`, `14:05:09.25` or `14:05:09,25`, and each without colons |
+| `parse_date_time` | a date, `T`, `t` or a space, and a time, or the date alone; no offset |
+| `parse_moment` | a date-time and `Z`, `+05:30`, `+0530`, `+05` or `-00:25:21` |
+| `parse_rfc3339` | RFC 3339 alone: four-digit years, every field's two digits, `.` before a fraction, `Z` or `+hh:mm` |
+
+- The text is read whole before its fields are checked: a form not read
+  is `invalid_text`, then a date not in the calendar `invalid_date`, then
+  a time past its range `invalid_time`, then an offset `invalid_offset`.
+- 24:00 and a leap second are `invalid_time`. A fraction keeps nine
+  digits and drops the rest. `-00:00` is read as UTC.
+- `append_time` writes a fraction in the fewest of three, six or nine
+  digits that write it exactly. `append_moment` writes `Z` for UTC.
+- `append_rfc3339` writes exactly the places it is asked, 0 to 9, the
+  rest dropped. A year outside 0 to 9999 is `invalid_date`, and an offset
+  with seconds `invalid_offset`, since RFC 3339 has neither.
+
+Where Python's `fromisoformat` reads a text differently, as it does with
+any character between the date and the time, digits of a time not in
+pairs, 24:00 and an offset of 60 minutes, `scripts/date_oracle.py` names
+the rule core/date keeps, and stops on any other difference.
+
+### Conformance and size
+
+- Every day of years 1 to 9999 agrees with Python's `datetime`: its
+  fields, weekday, day of the year and ISO week, months added, ISO week
+  dates, and the weeks of each year. So do the leap years of every year
+  core/date holds: `runtime/date-calendar-oracle`. Firmware checks every
+  day of 1900 to 2100 and the leap years to 9999 either side.
+- 402 texts are read as Python reads them, or as the rules above say:
+  `runtime/date-text-oracle`.
+- `runtime/library-shared-date` makes a date and reads, moves and writes
+  an RFC 3339 timestamp on Cortex-M0, in under 31 KB of flash at every
+  profile, unoptimized included.
+
+[Executable example](../compiler/tests/fixtures/runtime/date-arithmetic/main.ldn)
+
+## core/date/tz
+
+Time zones: the offset from UTC a place's clocks keep at each moment, from
+the IANA time zone database's compiled files, TZif, or from a POSIX TZ
+rule. Nothing is read from the system. The program reads a zone's file
+into its own storage, or names a rule, and passes the zone to each call.
+
+| Call | What it does |
+|---|---|
+| `tz.load(bytes)` | A zone from a TZif file's bytes, which it reads in place and lives as long as. |
+| `tz.posix("CET-1CEST,M3.5.0,M10.5.0/3")` | A zone of a rule alone, which a firmware image can hold. |
+| `tz.fixed_offset(seconds, name)`, `tz.utc()` | A zone that never changes. |
+| `tz.local_at(place, at)` | A wall-clock reading as the zone's clocks show it, a `date.moment`. |
+| `tz.info_at(place, at)` | The offset, whether it is daylight saving time, and the name, `CEST`. |
+| `tz.wall_of(place, local, tz.earlier)` | The wall-clock reading of a local date-time. |
+| `tz.resolve(place, local)` | Whether the zone shows a local date-time once, twice or never. |
+| `tz.next_change(place, after)` | The next change of offset, daylight saving time or name. |
+| `tz.is_zone_name(name)` | Whether a name may be read from the database's directory. |
+
+### Reading a zone
+
+`tz.load` reads RFC 8536's versions 1 to 4, whole or slim, as `zic`
+writes them. It checks every count against the file's length and refuses
+anything else with `invalid_zone`.
+
+- It copies nothing and allocates nothing. The zone reads the bytes on
+  each call, so keep them while the zone is used.
+- Most hosted systems keep the database in `/usr/share/zoneinfo`; NixOS
+  keeps it where `TZDIR` says. The program chooses where to look.
+- Check a name a person gave with `tz.is_zone_name` before reading it. It
+  refuses `..`, a leading `/` and anything else that could lead out of
+  the directory.
+- A name for a time is at most `tz.name_room`, 15 bytes. An offset is
+  less than a day either way. Leap seconds are not counted.
+
+```landin
+    name: []u8 = "Asia/Kolkata"
+    if not tz.is_zone_name(name) then compiler.unreachable() end if
+    mut room: [96]u8 = zeroed
+    mut path := text.over(room)
+    try text.append(path, "zoneinfo/")
+    try text.append(path, name)
+    file := try io.open_read(volume, text.os_string_over(text.used(path)))
+    mut storage: [512]u8 = zeroed
+    mut bytes := text.over(storage)
+    io.read_all(volume, file, bytes) else (problem)
+        io.close(volume, file) else none
+        fail problem
+    end
+    try io.close(volume, file)
+    place := try tz.load(text.used(bytes))
+```
+
+### Times shown twice or never
+
+When clocks go back, a local time is shown twice; when they go forward,
+some are never shown. `tz.resolve` says which, `unique`, `repeated` or
+`skipped`, and `tz.wall_of` takes a choice:
+
+| Choice | Takes the offset | 01:30 shown twice | 02:30 never shown, New York |
+|---|---|---|---|
+| `tz.earlier` | kept before the change | the first showing | 03:30 EDT |
+| `tz.later` | kept after the change | the second showing | 01:30 EST |
+
+This is Python's `fold`: `fold=0` is `earlier` and `fold=1` is `later`.
+
+A daily meeting at nine in the morning is one calendar day later each
+time: add a day with `date.add_days` to the local date, then take
+`tz.wall_of`. Across a change that is 23 or 25 hours.
+
+### POSIX rules
+
+A rule is standard time's name and its offset west of UTC, then daylight
+saving time's name, its offset if not an hour ahead, and when it starts
+and ends: `Jn`, `n` or `Mm.w.d`, at `/time`, 02:00 when left out.
+`<+0530>-5:30` quotes a name of digits. Daylight saving time without its
+changes is `invalid_zone`.
+
+### Conformance and size
+
+- Eleven zones of the IANA database 2026c, one whole and ten slim, one
+  read as a version-1 file, one change behind 65 transitions that change
+  nothing, and nine rules alone agree with Python's
+  `zoneinfo` from 1800 to 2100. Each zone's every change, what it keeps
+  at and between them, and how it shows the local times about them agree:
+  `runtime/date-zone-oracle`. Firmware checks four of them from 1970 to
+  2040 in about 29 KB of flash at the size and speed profiles.
+- Eighteen files with one fault each are refused.
+- `runtime/date-zones` checks a rule in the first and last years core/date
+  holds, where Python cannot.
+- Python reads a zero-based `n` day a day early, and `J59` in a leap year
+  as February 29th. Those forms are checked against POSIX by hand in
+  `runtime/date-zones`.
+
+[Executable example](../compiler/tests/fixtures/runtime/date-zones/main.ldn)
 
 ## core/net
 
@@ -3008,6 +3212,43 @@ checked for both.
 | streaming | `diag.stream` | Holds a copy of an erased writer and a file. Writes each note as `W:` or `E:`, the decimal byte offset, `:` and the message, and propagates I/O failure. |
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-diag/main.ldn)
+
+## core/log
+
+Structured operational logging with zero ambient global state (D6484).
+Unlike `core/diag`, which collects source-positioned parser and checker
+notes, `core/log` emits typed key-value records through any caller-supplied
+`log.handler` (statically via `target: type is log.handler` or dynamically
+via `any log.handler` and `log.erased_over`).
+
+Levels are the ordered atom set `trace | debug | info | warn | error`,
+with `threshold` adding `off` to silence a sink. `parse_level` and
+`parse_threshold` read level names ASCII case-insensitively.
+
+Structured fields (`log.field`) borrow their key bytes and hold a typed
+payload built with `log.str`, `log.utf8_str`, `log.int`, `log.uint`,
+`log.hex`, `log.flag` and `log.float`. `log.emit_now` queries a
+`time.wall_clock` only when the sink is enabled at the record's level.
+Timestamps format as UTC RFC 3339 truncated to milliseconds for years
+0000–9999, as ISO 8601 expanded-year moments outside 0000–9999 within
+`core/date`'s range, and as decimal Unix seconds beyond it. Both
+`key_value` and `json_lines` preserve valid UTF-8 and replace malformed
+or truncated UTF-8 bytes with `\ufffd`; `json_lines` emits non-finite
+floats (`NaN`, `inf`, `-inf`) as quoted strings.
+
+| Sink or adapter | Made by | Behaviour |
+|---|---|---|
+| stream | `log.stream_over` | Formats each accepted record in `key_value` (logfmt) or `json_lines` (RFC 8259) into a `stream_line_capacity` (512-byte, including `\n`) stack buffer and writes it in one call to an `any io.writer` and `io.file`; longer records fail with `io.io_failed` without calling `write`. |
+| buffer | `log.buffer_over` | Formats into a caller-supplied `[]mut u8` with zero allocation; rolls back and counts records that do not fit in `buffer_dropped` (both `buffer_written` and `buffer_dropped` saturate at `usize` maximum). |
+| memory | `log.memory_new` | Retains up to a fixed `capacity` of structured records without allocating (truncating messages at 128 bytes, keys at 32, text values at 64, and keeping at most 8 fields per record; `memory_dropped` saturates at `usize` maximum), inspectable by level, message and field key in tests or firmware. |
+| discard | `log.discard_sink` | Rejects every level and performs no work. |
+| filtered | `log.filter_over` | Gates an inner handler by a mutable minimum `threshold`. |
+| scoped | `log.scope_over` | Prepends caller-owned prefix fields to every forwarded record on the stack (up to `scoped_field_limit`, 32 fields). |
+| tee | `log.tee_over` | Forwards each record to `first` then `second`, checking each handler's `enabled`; fails fast without calling `second` if `first` returns `io.io_failed`. |
+| erased | `log.erased_over` | Adapts an `any log.handler` so generic helpers and adapters compose over dynamic sinks. |
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-log/main.ldn)
+and [hosted example](../compiler/tests/fixtures/runtime/log-structured/main.ldn).
 
 ## core/tree
 

@@ -215,9 +215,11 @@ class FirstProgram(unittest.TestCase):
 
 
 class CommandReference(unittest.TestCase):
-    """README.md and docs/capabilities.md name every command and option."""
+    """README.md, docs/capabilities.md and docs/refine.md name every
+    command and option."""
 
-    INPUTS = ["README.md", "docs/capabilities.md", checker.COMMAND_REFERENCE]
+    INPUTS = ["README.md", "docs/capabilities.md", "docs/refine.md",
+              checker.COMMAND_REFERENCE]
 
     def test_the_real_documents_name_the_recorded_reference(self):
         self.assertEqual(checked(checker.check_command_reference,
@@ -231,9 +233,12 @@ class CommandReference(unittest.TestCase):
                                    path.read_text(), count=1, flags=re.M))
         said = checked(checker.check_command_reference, more,
                        copied=self.INPUTS)
-        self.assertEqual(len(said), 2, said)
+        self.assertEqual(len(said), 3, said)
         self.assertIn("no row for `refine zap`", said[0])
         self.assertIn("never writes `refine zap`", said[1])
+        self.assertIn("where its kind of command is described", said[1])
+        self.assertIn("never writes `refine zap`", said[2])
+        self.assertIn("in the command's section", said[2])
 
     def test_an_option_the_documents_do_not_name_is_reported(self):
         def more(root):
@@ -243,8 +248,22 @@ class CommandReference(unittest.TestCase):
                                    path.read_text(), count=1, flags=re.M))
         said = checked(checker.check_command_reference, more,
                        copied=self.INPUTS)
-        self.assertEqual(len(said), 1, said)
+        self.assertEqual(len(said), 2, said)
         self.assertIn("names no option --zap-all", said[0])
+        self.assertIn("where its kind of command is described", said[0])
+        self.assertIn("names no option --zap-all", said[1])
+        self.assertIn("in the command's section", said[1])
+
+    def test_a_span_of_three_backticks_leaves_the_others_paired(self):
+        #  docs/refine.md writes ```` ``` ```` in a table; a span of one
+        #  backtick after it must still be read as one.
+        def more(root):
+            path = root / "docs/refine.md"
+            path.write_text("A fence is ```` ``` ````.\n\n"
+                            + path.read_text(encoding="utf-8"),
+                            encoding="utf-8")
+        self.assertEqual(checked(checker.check_command_reference, more,
+                                 copied=self.INPUTS), [])
 
     def test_a_record_that_lists_nothing_is_reported(self):
         def empty(root):

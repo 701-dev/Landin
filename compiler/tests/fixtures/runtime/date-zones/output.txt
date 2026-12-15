@@ -1,0 +1,91 @@
+posix [UTC0] 2024-01-15T12:00:00Z UTC +00:00; 2024-07-15T12:00:00Z UTC +00:00
+posix [EST5EDT,M3.2.0,M11.1.0] 2024-01-15T07:00:00-05:00 EST -05:00; 2024-07-15T08:00:00-04:00 EDT -04:00 daylight
+posix [<+0530>-5:30] 2024-01-15T17:30:00+05:30 +0530 +05:30; 2024-07-15T17:30:00+05:30 +0530 +05:30
+posix [CET-1CEST,M3.5.0,M10.5.0/3] 2024-01-15T13:00:00+01:00 CET +01:00; 2024-07-15T14:00:00+02:00 CEST +02:00 daylight
+posix [EST5EDT,0/0,J365/25] 2024-01-15T08:00:00-04:00 EDT -04:00 daylight; 2024-07-15T08:00:00-04:00 EDT -04:00 daylight
+posix [<-03>3<-02>,M3.5.0/-2,M10.5.0/-1] 2024-01-15T09:00:00-03:00 -03 -03:00; 2024-07-15T10:00:00-02:00 -02 -02:00 daylight
+posix [NZST-12NZDT,M9.5.0,M4.1.0/3] 2024-01-16T01:00:00+13:00 NZDT +13:00 daylight; 2024-07-16T00:00:00+12:00 NZST +12:00
+posix [IST-1GMT0,M10.5.0,M3.5.0/1] 2024-01-15T12:00:00Z GMT +00:00 daylight; 2024-07-15T13:00:00+01:00 IST +01:00
+posix [<+0330>-3:30<+0430>,J79/24,J263/24] 2024-01-15T15:30:00+03:30 +0330 +03:30; 2024-07-15T16:30:00+04:30 +0430 +04:30 daylight
+posix [ABC3DEF,59/2,300/2] 2024-01-15T09:00:00-03:00 ABC -03:00; 2024-07-15T10:00:00-02:00 DEF -02:00 daylight
+posix [XYZ-23:59:59] 2024-01-16T11:59:59+23:59:59 XYZ +23:59:59; 2024-07-16T11:59:59+23:59:59 XYZ +23:59:59
+posix [] tz.invalid_zone
+posix [EST] tz.invalid_zone
+posix [ES5] tz.invalid_zone
+posix [EST5EDT] tz.invalid_zone
+posix [EST5,M3.2.0,M11.1.0] tz.invalid_zone
+posix [EST5EDT,M3.2.0] tz.invalid_zone
+posix [EST5EDT,M13.2.0,M11.1.0] tz.invalid_zone
+posix [EST5EDT,M3.6.0,M11.1.0] tz.invalid_zone
+posix [EST5EDT,M3.2.7,M11.1.0] tz.invalid_zone
+posix [EST5EDT,J0,J365] tz.invalid_zone
+posix [EST5EDT,366,0] tz.invalid_zone
+posix [EST5EDT,M3.2.0/168,M11.1.0] tz.invalid_zone
+posix [<+05] tz.invalid_zone
+posix [<+0530>-5:60] tz.invalid_zone
+posix [EST5EDT,M3.2.0,M11.1.0,] tz.invalid_zone
+posix [EST24] tz.invalid_zone
+posix [EST5EDT-24] tz.invalid_zone
+posix [EST5EDT,M3.2.0/2:3,M11.1.0] tz.invalid_zone
+posix [<+05+>-5 ] tz.invalid_zone
+posix [ABCDEFGHIJKLMNOP5] tz.invalid_zone
+fixed_offset: 2024-01-15T08:30:00-03:30 NST -03:30; utc: 2024-01-15T12:00:00Z UTC +00:00; a day: tz.invalid_zone
+n days 2023-02-28T09:00:00-03:00 ABC -03:00; J days 2023-02-28T10:00:00-02:00 DEF -02:00 daylight
+n days 2023-03-01T10:00:00-02:00 DEF -02:00 daylight; J days 2023-03-01T10:00:00-02:00 DEF -02:00 daylight
+n days 2024-02-28T09:00:00-03:00 ABC -03:00; J days 2024-02-28T10:00:00-02:00 DEF -02:00 daylight
+n days 2024-02-29T10:00:00-02:00 DEF -02:00 daylight; J days 2024-02-29T10:00:00-02:00 DEF -02:00 daylight
+n days 2024-10-26T10:00:00-02:00 DEF -02:00 daylight; J days 2024-10-26T10:00:00-02:00 DEF -02:00 daylight
+n days 2024-10-27T09:00:00-03:00 ABC -03:00; J days 2024-10-27T09:00:00-03:00 ABC -03:00
+2024-03-10T02:30:00 skipped: earlier 2024-03-10T03:30:00-04:00 EDT -04:00 daylight, later 2024-03-10T01:30:00-05:00 EST -05:00
+2024-11-03T01:30:00 repeated: earlier 2024-11-03T01:30:00-04:00 EDT -04:00 daylight, later 2024-11-03T01:30:00-05:00 EST -05:00
+2024-07-01T12:00:00 unique: earlier 2024-07-01T12:00:00-04:00 EDT -04:00 daylight, later 2024-07-01T12:00:00-04:00 EDT -04:00 daylight
+2024-04-07T01:45:00 repeated: earlier 2024-04-07T01:45:00+11:00 +11 +11:00 daylight, later 2024-04-07T01:45:00+10:30 +1030 +10:30
+2024-10-06T02:15:00 skipped: earlier 2024-10-06T02:45:00+11:00 +11 +11:00 daylight, later 2024-10-06T01:45:00+10:30 +1030 +10:30
+meeting 2024-03-08T09:00:00-05:00 is 2024-03-08T14:00:00Z
+meeting 2024-03-09T09:00:00-05:00 is 2024-03-09T14:00:00Z
+meeting 2024-03-10T09:00:00-04:00 is 2024-03-10T13:00:00Z
+meeting 2024-03-11T09:00:00-04:00 is 2024-03-11T13:00:00Z
+change 2024-03-10T03:00:00-04:00 EDT -04:00 daylight
+change 2024-11-03T01:00:00-05:00 EST -05:00
+change 2025-03-09T03:00:00-04:00 EDT -04:00 daylight
+change 2025-11-02T01:00:00-05:00 EST -05:00
+change 2026-03-08T03:00:00-04:00 EDT -04:00 daylight
+a zone that never changes: none
+name [Europe/Berlin] may be read
+name [America/Argentina/Buenos_Aires] may be read
+name [Etc/GMT+5] may be read
+name [../etc/passwd] refused
+name [/etc/passwd] refused
+name [Europe//Berlin] refused
+name [Europe/] refused
+name [-Europe] refused
+name [Europe/Ber lin] refused
+name [.] refused
+Asia/Kolkata 1850-06-01T05:53:28+05:53:28 LMT +05:53:28
+Asia/Kolkata 1900-06-01T05:21:10+05:21:10 MMT +05:21:10
+Asia/Kolkata 1942-06-01T05:30:00+05:30 IST +05:30
+Asia/Kolkata 1945-06-01T06:30:00+06:30 +0630 +06:30 daylight
+Asia/Kolkata 2024-06-01T05:30:00+05:30 IST +05:30
+-999999-01-15T12:00:00 unique: earlier -999999-01-15T12:00:00-05:00 EST -05:00, later -999999-01-15T12:00:00-05:00 EST -05:00
+-999999-07-01T12:00:00 unique: earlier -999999-07-01T12:00:00-04:00 EDT -04:00 daylight, later -999999-07-01T12:00:00-04:00 EDT -04:00 daylight
+-999999-03-11T02:30:00 skipped: earlier -999999-03-11T03:30:00-04:00 EDT -04:00 daylight, later -999999-03-11T01:30:00-05:00 EST -05:00
+-999999-11-04T01:30:00 repeated: earlier -999999-11-04T01:30:00-04:00 EDT -04:00 daylight, later -999999-11-04T01:30:00-05:00 EST -05:00
++999999-07-01T12:00:00 unique: earlier +999999-07-01T12:00:00-04:00 EDT -04:00 daylight, later +999999-07-01T12:00:00-04:00 EDT -04:00 daylight
++999999-03-14T02:30:00 skipped: earlier +999999-03-14T03:30:00-04:00 EDT -04:00 daylight, later +999999-03-14T01:30:00-05:00 EST -05:00
++999999-11-07T01:30:00 repeated: earlier +999999-11-07T01:30:00-04:00 EDT -04:00 daylight, later +999999-11-07T01:30:00-05:00 EST -05:00
+at second -9223372036854775808 EST -05:00, a change
+at second 9223372036854775807 EST -05:00, no change
+after -10 the change -1
+1970-01-01T02:00:00 unique: earlier 1970-01-01T02:00:00+01:00 ONE +01:00, later 1970-01-01T02:00:00+01:00 ONE +01:00
+1970-01-01T00:30:00 skipped: earlier 1970-01-01T01:30:00+01:00 ONE +01:00, later 1969-12-31T23:30:00Z UTC +00:00
+1969-12-31T23:59:00 unique: earlier 1969-12-31T23:59:00Z UTC +00:00, later 1969-12-31T23:59:00Z UTC +00:00
+leap-day change 2024-02-29T00:00:00Z STD +00:00
+leap-day change 2024-03-01T01:00:00+01:00 DST +01:00 daylight
+leap-day change 2028-02-29T00:00:00Z STD +00:00
+change at the last second: found, UTC +00:00 then ONE +01:00, and none after
+spilled change 2025-12-30T01:00:00+01:00 DST +01:00 daylight
+spilled change 2025-12-31T00:00:00Z STD +00:00
+spilled change 2026-12-30T01:00:00+01:00 DST +01:00 daylight
+spilled change 2026-12-31T00:00:00Z STD +00:00
+rule change at the last second: found, STD +00:00 then DST +01:00 daylight
+rule change at the last second: found, STD +00:00 then DST +01:00 daylight
