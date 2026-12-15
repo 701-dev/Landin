@@ -356,10 +356,10 @@ def unresolved_names(modules, files):
         for item in items:
             for found in QUALIFIED.finditer(item.documentation):
                 qualifier, name = found[1], found[2]
-                #  Only a routine's parameters bind a name; a type's or a
-                #  concept's fields and entries do not.
-                bindings = ('' if item.kind in ('type', 'concept')
-                            else item.signature.split(':', 1)[-1])
+                #  Only a routine's parameters bind a name; a type's fields,
+                #  a concept's entries and a value's initializer do not.
+                bindings = (item.signature.split(':', 1)[-1]
+                            if item.kind == 'function' else '')
                 if bindings and re.search(r'(?<![\w.])%s\s*:' % re.escape(qualifier), bindings):
                     continue
                 target = aliases.get(module, {}).get(qualifier)

@@ -358,6 +358,12 @@ public real: atom
             {'core/time': time, 'core/io': self.items('core/io', source)},
             {'core/io/io.ldn': source})
         self.assertIn('core/time declares no public span', fault)
+        #  Nor does a value's initializer.
+        source = ('--- Starts at `time.span`.\npublic origin: clock = (time: 0)\n')
+        (fault,) = library.unresolved_names(
+            {'core/time': time, 'core/io': self.items('core/io', source)},
+            {'core/io/io.ldn': source})
+        self.assertIn('core/time declares no public span', fault)
         #  The declaration lives elsewhere: refused, naming where and what.
         (fault,) = faults('Waits an `io.duration`.')
         self.assertIn('core/io/io.ldn:2: the comment of io.sleep writes `io.duration`, and'
