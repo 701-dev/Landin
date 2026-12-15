@@ -178,6 +178,24 @@ package Landin.Platform.Overlays is
       Path   : out Ada.Strings.Unbounded.Unbounded_String;
       Status : out Write_Status);
 
+   overriding procedure Create_New_File
+     (Host          : Overlay;
+      Path          : String;
+      Content       : String;
+      Status        : out Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Ada.Strings.Unbounded.Unbounded_String);
+
+   overriding procedure Make_New_Directory
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Write_Status);
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Overlay;
+      Path   : String;
+      Status : out Remove_Status);
+
    overriding procedure Remove_Tree
      (Host   : Overlay;
       Path   : String;

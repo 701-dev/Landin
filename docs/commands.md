@@ -286,6 +286,58 @@ and runs no hook (D6394). A refusal says what to run: a missing,
 out-of-date or changed tree is L0707, a lock out of its form L0706, and a
 fetch that failed L0708 with Git's own words.
 
+## Starting and changing a project
+
+Three built-in commands write and read the manifests for you; [Starting
+a project](starting.md) walks through them.
+
+`refine init OWNER/NAME [DIR]` starts a package in DIR, or the working
+directory, making DIR when its parent is there (D6398). It writes
+`landin.package`, a module `greeting/` with a test in
+`greeting_test.ldn`, and for a program, the default, a program NAME whose
+entry module is `cmd/NAME`; `--kind=library` writes no program. It
+writes only names that are not there: when one of its files, the
+directories they go in or the project's `.landin/` is taken, by a file or
+a link, it names them all and writes nothing. The files are staged in
+`.landin/init/` and moved into place by a hard link, which replaces
+nothing, so a filesystem without hard links, as FAT is, is refused; a
+failure takes back the files it made and, while they are empty, the
+directories, and nothing else. A name either of whose segments is a reserved word is refused, as
+is a program NAME over 64 bytes.
+
+`refine add ../DIR` and `refine add HOST/OWNER/NAME [VERSION]` add a
+`needs` line to the `landin.package` of the working directory, or of
+`--project=DIR`, and fetch as `refine fetch` does, so `landin.lock` and a
+`vendor/` it wrote hold the new package (D6399). A path is relative to
+the package's directory; a remote package named without a version is
+needed at its newest release. A remote package already needed takes the
+version given in place of its own. Every other byte of the file is kept,
+comments, layout and line endings included: the line goes after the last
+`needs` line, spaced as it is, or after the last statement before the
+first profile. The new text is staged in `.landin/` and renamed over the
+file, so nothing is written through a link, and a link is refused; when
+the fetch fails, the old text is renamed back, and the manifest, the lock
+and `vendor/` are as they were. A manifest edited while the fetch ran
+keeps the edit, and its text from before stays in
+`.landin/landin.package.old` until you remove it.
+
+`refine tree [DIR]` reads the project as `refine build` does, from its
+lock and offline, and prints its package, then under each package the
+packages its `needs` lines reach, each with the line as written (D6400):
+
+```text
+demo/app  .
+|-- demo/util  ../util
+|-- demo/greet  example.com/demo/greet v1.0.0
+|   `-- demo/words  example.com/demo/words v1.1.0
+`-- demo/words  example.com/demo/words v1.0.0 (locked v1.1.0) (shown above)
+```
+
+`(locked VERSION)` says the lock chose a higher version than the line
+asks, `(instead ...)` that the project's `instead` line stood in, `(shown
+above)` that the package's needs were printed already, and `(cycle)` that
+a package needs one it was reached through.
+
 ## An example
 
 A complete `refine-hello`. Save it as `refine-hello` in a directory on

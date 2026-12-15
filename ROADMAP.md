@@ -618,7 +618,7 @@ on `5b4dfbed6`, all 76 jobs. New rows `SR-3924`-`SR-3926`.
 
 ### R26.40 — Everyday project commands (`refine init`, `refine add`, `refine tree`)
 
-Status: planned
+Status: complete
 Depends on: R26.30
 
 Built into `refine`, add the everyday project commands: `refine init`
@@ -631,6 +631,29 @@ Exit evidence: `refine init`, `refine add` and `refine tree` documented and
 tested end-to-end (including round-tripping an initialized project through
 `refine add`, `refine tree`, `refine build` and `refine test`); newcomer
 "Starting a project" guide added and passing `python3 check.py`.
+
+Done: `refine init [--kind=program|library] OWNER/NAME [DIR]` writes a
+package's `landin.package`, a module `greeting/` with a test and, for a
+program, `cmd/NAME`, staged in `.landin/` and moved into place without
+replacing anything; it writes nothing when a name it would write is
+taken, a dangling link included, and takes back what it made when a move
+fails (D6398). `refine add ../DIR` or `HOST/OWNER/NAME [VERSION]`, the
+newest release when none is given, edits one `needs` line of the working
+directory's or `--project=DIR`'s `landin.package`, keeping every other
+byte, comments, layout, line endings and profiles; it stages the new and
+old texts in `.landin/`, renames the new over the file, refusing a link
+and leaving another hard link its bytes, fetches as `refine fetch` does
+while holding `.landin/`, and renames the old text back when the fetch
+fails (D6399). `refine tree [DIR]` reads the project as `refine build`
+does and prints each package's needs beneath it as written, with
+`(locked VERSION)`, `(instead ...)`, `(shown above)` and `(cycle)`
+(D6400). `docs/starting.md` is the newcomer's "Starting a project"
+guide, linked from README.md and tour.md. The commands suite's `project
+commands` case pins the edit, refusals, rollback and tree on fakes; the
+native CLI cases start a program and a library, add a local and two
+remote packages with real Git, draw the tree, refuse a failed fetch with
+the manifest and lock unchanged, and build, run and test the result.
+New row `SR-3936`; `SR-3926` restated, `SR-3905` met again.
 
 ### R26.50 — Project documentation generator (`refine doc`)
 

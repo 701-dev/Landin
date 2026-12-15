@@ -18,6 +18,8 @@
 --  Every host effect goes through Host and Tools, so the whole command
 --  runs against a fake filesystem and a fake tool runner.
 
+with Ada.Strings.Unbounded;
+
 with Landin.Driver;
 with Landin.Platform;
 
@@ -34,6 +36,26 @@ package Landin.Commands.Fetching is
       Verbose   : Boolean;
       Host      : Landin.Platform.Filesystem'Class;
       Tools     : Landin.Platform.Tool_Runner'Class;
-      Built_For : String) return Landin.Driver.Outcome;
+      Built_For : String;
+      Held      : Boolean := False) return Landin.Driver.Outcome;
+   --  Held says the caller, `refine add`, already holds the project's
+   --  `.landin/` against another fetch (D6397, D6399), and has made it.
+
+   --  D6399: the newest release, not a pre-release, among the tags Git
+   --  lists for Location, or "" with Problem saying why there is none.
+   procedure Newest_Release
+     (Location  : String;
+      Tools     : Landin.Platform.Tool_Runner'Class;
+      Version   : out Ada.Strings.Unbounded.Unbounded_String;
+      Problem   : out Ada.Strings.Unbounded.Unbounded_String);
+
+   --  The first part of Below, a path under Project, that is a link, or
+   --  "" when none is.
+   function Free_Of_Links
+     (Host : Landin.Platform.Filesystem'Class; Project, Below : String)
+      return String;
+
+   --  The file in the project's `.landin/` a fetch holds.
+   Hold_Name : constant String := "fetching";
 
 end Landin.Commands.Fetching;

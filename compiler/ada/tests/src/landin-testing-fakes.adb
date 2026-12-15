@@ -1602,6 +1602,108 @@ package body Landin.Testing.Fakes is
       Status := Landin.Platform.Write_Ok;
    end Make_Private_Directory;
 
+   procedure Arrive_On_Failed_Move
+     (Host : in out Fake_Filesystem; Path : String; Content : String) is
+   begin
+      Host.Writes.Data.Arrivals.Append (Path);
+      Host.Writes.Data.Arrivals.Append (Content);
+   end Arrive_On_Failed_Move;
+
+   procedure Arrive_On_New_Directory
+     (Host : in out Fake_Filesystem; Directory, Path, Content : String) is
+   begin
+      Host.Writes.Data.Directory_Arrivals.Append (Directory);
+      Host.Writes.Data.Directory_Arrivals.Append (Path);
+      Host.Writes.Data.Directory_Arrivals.Append (Content);
+   end Arrive_On_New_Directory;
+
+   overriding procedure Create_New_File
+     (Host          : Fake_Filesystem;
+      Path          : String;
+      Content       : String;
+      Status        : out Landin.Platform.Write_Status;
+      Already_There : out Boolean;
+      Reason        : out Unbounded.Unbounded_String) is
+   begin
+      Already_There := Host.Exists (Path) or else Host.Is_Link (Path);
+      if Already_There then
+         Status := Landin.Platform.Not_Writable;
+         Reason := Unbounded.To_Unbounded_String
+           ("something is there already");
+      else
+         Host.Write_File (Path, Content, Status, Reason);
+      end if;
+   end Create_New_File;
+
+   overriding procedure Make_New_Directory
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Write_Status) is
+   begin
+      if Host.Exists (Path) or else Host.Is_Link (Path) then
+         Status := Landin.Platform.Not_Writable;
+      else
+         Host.Make_Directory (Path, Status);
+         declare
+            Arrivals : Landin.Platform.Path_List renames
+              Host.Writes.Data.Directory_Arrivals;
+            Index : Positive := 1;
+         begin
+            while Index + 2 <= Natural (Arrivals.Length) loop
+               if Arrivals (Index) = Path then
+                  Host.Writes.Data.Files.Append
+                    (File_Entry'(Path => Unbounded.To_Unbounded_String
+                                   (Arrivals (Index + 1)),
+                                 Content => Unbounded.To_Unbounded_String
+                                   (Arrivals (Index + 2)),
+                                 Kind => A_File,
+                                 Identity => Host.Writes.Data.Next_Identity));
+                  Host.Writes.Data.Next_Identity :=
+                    Host.Writes.Data.Next_Identity + 1;
+                  Arrivals.Delete (Index, 3);
+               else
+                  Index := Index + 3;
+               end if;
+            end loop;
+         end;
+      end if;
+   end Make_New_Directory;
+
+   overriding procedure Remove_Empty_Directory
+     (Host   : Fake_Filesystem;
+      Path   : String;
+      Status : out Landin.Platform.Remove_Status)
+   is
+      Under : constant String := Directory_Path (Path) & "/";
+   begin
+      if Host.Writes.Data.Refuses_Removal then
+         Status := Landin.Platform.Not_Removable;
+         return;
+      elsif Host.Is_Link (Path)
+        or else (Host.Exists (Path) and then not Host.Is_Directory (Path))
+      then
+         Status := Landin.Platform.Not_Removable;
+         return;
+      elsif not Host.Is_Directory (Path) then
+         Status := Landin.Platform.Already_Absent;
+         return;
+      end if;
+      for Each of Host.Writes.Data.Files loop
+         declare
+            Stored : constant String := Unbounded.To_String (Each.Path);
+         begin
+            if Stored'Length > Under'Length
+              and then Stored (Stored'First .. Stored'First + Under'Length - 1)
+                = Under
+            then
+               Status := Landin.Platform.Not_Removable;
+               return;
+            end if;
+         end;
+      end loop;
+      Host.Remove_Tree (Path, Status);
+   end Remove_Empty_Directory;
+
    overriding procedure Remove_Tree
      (Host   : Fake_Filesystem;
       Path   : String;
@@ -1650,6 +1752,24 @@ package body Landin.Testing.Fakes is
          if Host.Writes.Data.Moves_Before_Failure = 0 then
             Host.Writes.Data.Fails_Move := False;
             Status := Landin.Platform.Not_Movable;
+            while Natural (Host.Writes.Data.Arrivals.Length) >= 2 loop
+               declare
+                  Arrived : constant String :=
+                    Host.Writes.Data.Arrivals.First_Element;
+                  Says : constant String := Host.Writes.Data.Arrivals (2);
+               begin
+                  Host.Writes.Data.Arrivals.Delete_First (2);
+                  Host.Writes.Data.Files.Append
+                    (File_Entry'(Path => Unbounded.To_Unbounded_String
+                                   (Arrived),
+                                 Content => Unbounded.To_Unbounded_String
+                                   (Says),
+                                 Kind => A_File,
+                                 Identity => Host.Writes.Data.Next_Identity));
+                  Host.Writes.Data.Next_Identity :=
+                    Host.Writes.Data.Next_Identity + 1;
+               end;
+            end loop;
             return;
          end if;
          Host.Writes.Data.Moves_Before_Failure :=

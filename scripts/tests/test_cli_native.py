@@ -1268,6 +1268,317 @@ class NativeCLI(unittest.TestCase):
             self.assertIn(' %s sha256:' % commit,
                           (self.root / 'app/landin.lock').read_text())
 
+    def test_init_add_tree_build_and_test(self):
+        """D6398-D6400: a package refine init starts goes through refine
+        add, refine tree, refine build and refine test, keeping every byte
+        of landin.package that add does not change."""
+        env, _, _ = self.fetch_world()
+        started = self.run_in('.', 'init', 'me/hello', 'hello')
+        self.assertEqual(started.stdout,
+                         'started program package me/hello in hello:\n'
+                         '  landin.package\n'
+                         '  greeting/greeting.ldn\n'
+                         '  greeting/greeting_test.ldn\n'
+                         '  cmd/hello/main.ldn\n'
+                         'cd hello, then refine build makes'
+                         ' .landin/build/default/hello and refine test runs'
+                         " greeting's test\n")
+        self.run_in('.', 'init', '--kind=library', 'me/util', 'util')
+        hello = self.root / 'hello'
+        header = (hello / 'landin.package').read_text()
+        # A second init writes nothing over the first.
+        (hello / 'greeting/greeting.ldn').write_text('-- mine\n')
+        refused = self.run_in('.', 'init', 'me/other', 'hello', status=2)
+        self.assertIn('refine init writes only what is not there',
+                      refused.stderr)
+        self.assertEqual((hello / 'greeting/greeting.ldn').read_text(),
+                         '-- mine\n')
+        self.assertEqual((hello / 'landin.package').read_text(), header)
+        (hello / 'greeting/greeting.ldn').unlink()
+        self.run_in('.', 'init', 'me/hello', 'again')
+        (self.root / 'again/greeting/greeting.ldn').rename(
+            hello / 'greeting/greeting.ldn')
+
+        added = self.run_in('hello', 'add', '../util', env=env)
+        self.assertEqual(added.stdout, 'added needs ../util to landin.package\n'
+                         'the project needs no remote package\n')
+        # A remote package named alone is needed at its newest release.
+        added = self.run_in('hello', 'add', 'example.com/demo/greet', env=env)
+        self.assertEqual(added.stdout,
+                         'added needs example.com/demo/greet v1.0.0 to'
+                         ' landin.package\n'
+                         'locked example.com/demo/greet v1.0.0\n'
+                         'locked example.com/demo/words v1.1.0\n')
+        self.run_in('hello', 'add', 'example.com/demo/words', 'v1.0.0',
+                    env=env)
+        text = (hello / 'landin.package').read_text()
+        self.assertEqual(text, header + 'needs    ../util\n'
+                         'needs    example.com/demo/greet v1.0.0\n'
+                         'needs    example.com/demo/words v1.0.0\n')
+        lock = (hello / 'landin.lock').read_text()
+        again = self.run_in('hello', 'add', 'example.com/demo/words', 'v1.0.0',
+                            env=env)
+        self.assertIn('already needs example.com/demo/words v1.0.0',
+                      again.stdout)
+
+        tree = self.run_in('hello', 'tree', env=env)
+        self.assertEqual(tree.stdout,
+                         'me/hello  .\n'
+                         '|-- me/util  ../util\n'
+                         '|-- demo/greet  example.com/demo/greet v1.0.0\n'
+                         '|   `-- demo/words  example.com/demo/words v1.1.0\n'
+                         '`-- demo/words  example.com/demo/words v1.0.0'
+                         ' (locked v1.1.0) (shown above)\n')
+
+        # A fetch that fails leaves landin.package and the lock as they were.
+        refused = self.run_in('hello', 'add', 'example.com/demo/words',
+                              'v1.9.0', status=1, env=env)
+        self.assertIn('error[L0708]', refused.stderr)
+        self.assertIn('put landin.package back as it was', refused.stdout)
+        self.assertEqual((hello / 'landin.package').read_text(), text)
+        self.assertEqual((hello / 'landin.lock').read_text(), lock)
+        self.assertEqual(sorted(p.name for p in (hello / '.landin').iterdir()),
+                         [])
+
+        # The program reads its module, needs the rest, and its test runs.
+        (hello / 'greeting/extra.ldn').write_text(
+            'import demo/greet/hi\nimport me/util/greeting\n'
+            'public extra: () -> (result: i32) =\n'
+            '    said := greeting.line()\n'
+            '    result = hi.twice() + i32(said.len)\n'
+            'end extra\n')
+        self.assertEqual(self.run_in('hello', 'build', env=env).stdout,
+                         'built hello: .landin/build/default/hello\n')
+        ran = subprocess.run([str(hello / '.landin/build/default/hello')],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stdout),
+                         (0, 'hello from me/hello\n'))
+        self.assertEqual(self.run_in('hello', 'test', env=env).stdout,
+                         'me/hello/greeting: test_line: ok\n'
+                         'me/hello/greeting: 1 passed\n')
+        self.assertEqual(self.run_in('util', 'build').stdout,
+                         'checked me/util/greeting\n')
+        self.assertEqual(self.run_in('util', 'test').stdout,
+                         'me/util/greeting: test_line: ok\n'
+                         'me/util/greeting: 1 passed\n')
+
+    def test_add_writes_nothing_through_a_link_or_another_name(self):
+        """D6399: refine add renames a staged landin.package over the
+        package's own, so another hard link keeps its bytes, and refuses a
+        manifest or a .landin/ that is a link; refine init writes nothing
+        where a name it would write is taken, a dangling link included."""
+        self.run_in('.', 'init', '--kind=library', 'me/util', 'util')
+        self.run_in('.', 'init', 'me/hello', 'hello')
+        hello = self.root / 'hello'
+        before = (hello / 'landin.package').read_text()
+        other = self.root / 'other.package'
+        os.link(hello / 'landin.package', other)
+        self.run_in('hello', 'add', '../util')
+        self.assertEqual(other.read_text(), before)
+        self.assertIn('needs    ../util\n',
+                      (hello / 'landin.package').read_text())
+        # A manifest that is a link is not written through.
+        (self.root / 'linked').mkdir()
+        (self.root / 'linked/landin.package').symlink_to(other)
+        refused = self.run_in('linked', 'add', '../util', status=2)
+        self.assertIn('is a link', refused.stderr)
+        self.assertEqual(other.read_text(), before)
+        # Nor a .landin/ that is a link.
+        shutil.rmtree(hello / '.landin', ignore_errors=True)
+        (self.root / 'elsewhere').mkdir()
+        (hello / '.landin').symlink_to(self.root / 'elsewhere')
+        refused = self.run_in('hello', 'add', './cmd', status=2)
+        self.assertIn('.landin is a link', refused.stderr)
+        self.assertEqual(list((self.root / 'elsewhere').iterdir()), [])
+        # init, where one of its names is a dangling link, writes nothing.
+        (self.root / 'fresh/greeting').mkdir(parents=True)
+        (self.root / 'fresh/greeting/greeting_test.ldn').symlink_to(
+            self.root / 'nowhere')
+        refused = self.run_in('.', 'init', 'me/fresh', 'fresh', status=2)
+        self.assertIn('greeting/greeting_test.ldn (a link)', refused.stderr)
+        self.assertFalse((self.root / 'fresh/landin.package').exists())
+        self.assertFalse((self.root / 'nowhere').exists())
+        self.assertEqual(sorted(p.name for p in (self.root / 'fresh').iterdir()),
+                         ['greeting'])
+        # It makes a package's directory only where its parent is.
+        refused = self.run_in('.', 'init', 'me/deep', 'no/such', status=2)
+        self.assertIn('cannot make no/such', refused.stderr)
+        self.assertFalse((self.root / 'no').exists())
+
+    def test_add_keeps_an_edit_made_while_it_fetched(self):
+        """D6399: a fetch that fails puts landin.package back only over the
+        text refine add wrote; an edit made meanwhile stays, the text from
+        before is kept in .landin/, and the next add asks for it."""
+        env, app, manifest = self.fetch_world()
+        tools = self.root / 'paused-git'
+        tools.mkdir()
+        (tools / 'git').write_text(
+            '#!/bin/sh\n[ -e "%s" ] || printf -- "-- mine\\n" >> "%s"\n'
+            'touch "%s"\nexit 1\n'
+            % (tools / 'edited', app / 'landin.package', tools / 'edited'))
+        (tools / 'git').chmod(0o755)
+        paused = dict(env, PATH=str(tools) + os.pathsep + env['PATH'])
+        refused = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                              status=1, env=paused)
+        self.assertIn('did not put landin.package back as it was',
+                      refused.stdout)
+        text = (app / 'landin.package').read_text()
+        self.assertTrue(text.endswith('needs example.com/demo/other v1.0.0\n'
+                                      '-- mine\n'), text)
+        old = app / '.landin/landin.package.old'
+        self.assertEqual(old.read_text(), manifest)
+        again = self.run_in('app', 'add', '../lib', status=2, env=env)
+        self.assertIn('.landin/landin.package.old holds', again.stderr)
+        # The same add again decides nothing either, though its need is
+        # written there now.
+        again = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                            status=2, env=env)
+        self.assertIn('.landin/landin.package.old holds', again.stderr)
+        self.assertEqual(old.read_text(), manifest)
+        self.assertEqual((app / 'landin.package').read_text(), text)
+
+    def test_add_puts_back_only_the_text_it_staged(self):
+        """D6399: a staged text from before that changed while the fetch
+        ran, here into a dangling link, is not put in place: the manifest
+        stays a file, holding what add wrote, and add says so."""
+        env, app, manifest = self.fetch_world()
+        tools = self.root / 'swapping-git'
+        tools.mkdir()
+        old = app / '.landin/landin.package.old'
+        (tools / 'git').write_text(
+            '#!/bin/sh\nrm -f "%s"\nln -s missing "%s"\nexit 1\n'
+            % (old, old))
+        (tools / 'git').chmod(0o755)
+        swapping = dict(env, PATH=str(tools) + os.pathsep + env['PATH'])
+        refused = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                              status=1, env=swapping)
+        self.assertIn('did not put landin.package back as it was',
+                      refused.stdout)
+        self.assertIn('no longer holds its text before refine add',
+                      refused.stdout)
+        target = app / 'landin.package'
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(target.read_text(), manifest
+                         + 'needs example.com/demo/other v1.0.0\n')
+        self.assertTrue(old.is_symlink())
+
+    def test_add_waits_for_an_add_before_it(self):
+        """D6399: an add that waits on another's hold decides from what
+        that add left: when its fetch failed and the manifest was put back,
+        the second add adds the need itself rather than saying it is there.
+        Staging writes through no hard link and removes no directory."""
+        env, app, _ = self.fetch_world()
+        manifest = app / 'landin.package'
+        manifest.write_text('package demo/app\nkind library\n')
+        real = shutil.which('git', path=env.get('PATH'))
+        tools = self.root / 'paused-git'
+        tools.mkdir()
+        (tools / 'git').write_text(
+            # refine passes Git a settled environment, so the first add's
+            # calls are told by their parent: the first call blocks until
+            # the test says go, and every call of that add fails.
+            '#!/bin/sh\n'
+            'if mkdir "%(t)s/first" 2>/dev/null; then\n'
+            '  echo "$PPID" > "%(t)s/paused"\n'
+            '  touch "%(t)s/started"\n'
+            '  while [ ! -e "%(t)s/go" ]; do sleep 0.1; done\n'
+            '  exit 1\n'
+            'fi\n'
+            'if [ "$PPID" = "$(cat "%(t)s/paused")" ]; then exit 1; fi\n'
+            'exec "%(git)s" "$@"\n' % {'t': tools, 'git': real})
+        (tools / 'git').chmod(0o755)
+        path = str(tools) + os.pathsep + env['PATH']
+        args = [self.refine, 'add', 'example.com/demo/words', 'v1.0.0']
+        first = subprocess.Popen(
+            args, cwd=app, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=dict(env, PATH=path))
+        deadline = time.monotonic() + 60
+        while not (tools / 'started').exists():
+            self.assertLess(time.monotonic(), deadline, 'git never started')
+            if first.poll() is not None:
+                self.fail('the first add ended: %s' % (first.communicate(),))
+            time.sleep(0.05)
+        second = subprocess.Popen(
+            args, cwd=app, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, env=dict(env, PATH=path))
+        time.sleep(1)
+        waited = second.poll() is None
+        (tools / 'go').touch()
+        if not waited:
+            self.fail('the second add did not wait: %s'
+                      % (second.communicate(),))
+        out, err = first.communicate(timeout=120)
+        self.assertEqual(first.returncode, 1, out + err)
+        self.assertIn('put landin.package back as it was', out)
+        out, err = second.communicate(timeout=120)
+        self.assertEqual(second.returncode, 0, out + err)
+        self.assertIn('added needs example.com/demo/words v1.0.0', out)
+        self.assertEqual(manifest.read_text(),
+                         'package demo/app\nkind library\n'
+                         'needs example.com/demo/words v1.0.0\n')
+        # A hard link left at the staged name is not written through.
+        sentinel = self.root / 'sentinel'
+        sentinel.write_text('mine\n')
+        os.link(sentinel, app / '.landin/landin.package.new')
+        self.run_in('app', 'add', 'example.com/demo/words', 'v1.1.0', env=env)
+        self.assertEqual(sentinel.read_text(), 'mine\n')
+        self.assertIn('needs example.com/demo/words v1.1.0',
+                      manifest.read_text())
+        # A directory there is refused, and nothing in it removed.
+        staged = app / '.landin/landin.package.new'
+        staged.mkdir()
+        (staged / 'mine').write_text('mine\n')
+        refused = self.run_in('app', 'add', 'example.com/demo/greet',
+                              'v1.0.0', status=2, env=env)
+        self.assertIn('landin.package.new is a directory', refused.stderr)
+        self.assertEqual((staged / 'mine').read_text(), 'mine\n')
+
+    def test_project_commands_refuse_what_they_would_misread(self):
+        """D6398, D6399: names and operands refine init and refine add
+        would write wrongly are refused before anything is written, and a
+        manifest refine tree reads, refine add edits."""
+        # A path through a link and back: the host would reach real/new.
+        (self.root / 'real/sub').mkdir(parents=True)
+        (self.root / 'real/new').mkdir()
+        (self.root / 'new').mkdir()
+        (self.root / 'link').symlink_to(self.root / 'real/sub')
+        refused = self.run_in('.', 'init', 'me/new', 'link/../new', status=2)
+        self.assertIn('goes back with .. past a directory it names',
+                      refused.stderr)
+        self.assertEqual(list((self.root / 'new').iterdir()), [])
+        self.assertEqual(list((self.root / 'real/new').iterdir()), [])
+        # Names the starter could not be built or read with.
+        for name, says in (('me/if', 'if is a reserved word'),
+                           ('a' * 1100 + '/x', 'at most 255 bytes'),
+                           ('me/' + 'b' * 65, 'at most 64 bytes')):
+            refused = self.run_in('.', 'init', name, 'refused', status=2)
+            self.assertIn(says, refused.stderr)
+            self.assertFalse((self.root / 'refused').exists())
+        self.run_in('.', 'init', '--kind=library', 'me/lib', 'lib')
+        self.run_in('.', 'init', '--kind=library', 'me/other', 'other')
+        app = self.root / 'app'
+        app.mkdir()
+        manifest = app / 'landin.package'
+        # One operand is one word of the line it writes.
+        manifest.write_text('package me/app\nkind library\n')
+        refused = self.run_in('app', 'add', '../lib\nneeds ../other', status=2)
+        self.assertIn('no space or control character', refused.stderr)
+        self.assertEqual(manifest.read_text(), 'package me/app\nkind library\n')
+        # A last line ended by a CR alone, which refine tree reads.
+        manifest.write_bytes(b'package me/app\nkind library\r')
+        self.run_in('app', 'tree')
+        self.run_in('app', 'add', '../lib')
+        self.assertEqual(manifest.read_bytes(),
+                         b'package me/app\nkind library\r\nneeds ../lib\n')
+        self.run_in('app', 'tree')
+        # Many short lines.
+        comments = '-- test\n' * 8000
+        manifest.write_text('package me/app\nkind library\n' + comments)
+        self.run_in('app', 'add', '../lib')
+        self.assertEqual(manifest.read_text(), 'package me/app\nkind library\n'
+                         'needs ../lib\n' + comments)
+
     def test_build_reads_a_vendored_project(self):
         """D6395: the checked-in project's remote package is read from its
         vendor/ alone, with no cache and no repository, and verified; a changed

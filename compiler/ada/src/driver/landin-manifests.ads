@@ -136,12 +136,29 @@ package Landin.Manifests is
       Result  : out Manifest;
       Valid   : out Boolean);
 
+   --  One needs line as it was followed: the package that writes it
+   --  and the package it reached, by their indexes in Packages, the line
+   --  as written, `../util` or `HOST/OWNER/NAME VERSION`, and, for a
+   --  remote need the root package's `instead` line replaced, what stood
+   --  in, `../dir` or `HOST/OWNER/NAME VERSION` (D6396).
+   type Edge is record
+      From, To   : Positive := 1;
+      Written    : US.Unbounded_String;
+      Location   : US.Unbounded_String;
+      Stood_In   : US.Unbounded_String;
+   end record;
+
+   package Edge_Vectors is new Ada.Containers.Indefinite_Vectors
+     (Positive, Edge);
+
    type Project is record
       --  The first is the package of the directory named; the rest in the
       --  order their `needs` lines were reached, each once.
       Packages : Manifest_Vectors.Vector;
       --  `NAME NEEDED` for each package and one its `needs` lines name.
       Needs    : Landin.Platform.Path_List;
+      --  D6400: every needs line followed, in the order it was.
+      Edges    : Edge_Vectors.Vector;
    end record;
 
    --  Where a project's remote packages come from (D6395): Find gives the

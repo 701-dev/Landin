@@ -2974,7 +2974,9 @@ test` reads it too. A module may import its own package, the library and
 the packages its manifest needs, and nothing else: importing a package that
 only some other package needs is refused, since it would stop resolving the
 day that package dropped its need. `docs/commands.md` has the whole form,
-profiles for targets and firmware among it.
+profiles for targets and firmware among it. `refine init me/hello` writes
+a first one with a program and a test, and `refine add ../util` adds a
+`needs` line; [Starting a project](docs/starting.md) walks through both.
 
 ### [1480] Where modules come from: the roots
 

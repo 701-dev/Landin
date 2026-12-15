@@ -3,7 +3,6 @@ with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Strings.Fixed;
 with Ada.Strings.Hash;
 with Ada.Strings.Maps;
-with Ada.Strings.Unbounded;
 
 with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
@@ -653,11 +652,6 @@ package body Landin.Commands.Fetching is
       end loop;
    end Extract;
 
-   --  Whether no part of Below, a path under the project, is a link.
-   function Free_Of_Links
-     (Host : Landin.Platform.Filesystem'Class; Project, Below : String)
-      return String;
-   --  The first part that is a link, or "".
    function Free_Of_Links
      (Host : Landin.Platform.Filesystem'Class; Project, Below : String)
       return String is
@@ -1108,7 +1102,8 @@ package body Landin.Commands.Fetching is
       Verbose   : Boolean;
       Host      : Landin.Platform.Filesystem'Class;
       Tools     : Landin.Platform.Tool_Runner'Class;
-      Built_For : String) return Landin.Driver.Outcome
+      Built_For : String;
+      Held      : Boolean := False) return Landin.Driver.Outcome
    is
       Result : Landin.Driver.Outcome;
       Sources : Landin.Source.Sets.Source_Set;
@@ -1658,9 +1653,9 @@ package body Landin.Commands.Fetching is
          declare
             Private_Place : constant String := M.Joined (Directory, ".landin");
             Made : Landin.Platform.Write_Status;
-            Held : Integer := -1;
+            Hold : Integer := -1;
          begin
-            if not Check
+            if not Check and then not Held
               and then Host.Exists (M.Joined (Directory, "landin.package"))
               and then not Host.Is_Directory
                 (M.Joined (Directory, "landin.package"))
@@ -1675,8 +1670,8 @@ package body Landin.Commands.Fetching is
                      Refuse ("cannot make " & Private_Place);
                   else
                      Host.Lock_Output
-                       (M.Joined (Private_Place, "fetching"), Held);
-                     if Held < 0 then
+                       (M.Joined (Private_Place, Hold_Name), Hold);
+                     if Hold < 0 then
                         Refuse ("cannot hold " & Private_Place & ", where"
                           & " refine fetch stages what it writes, against"
                           & " another fetch");
@@ -1694,8 +1689,8 @@ package body Landin.Commands.Fetching is
                   Fetch_Project;
                end if;
             end if;
-            if Held >= 0 then
-               Host.Unlock_Output (Held);
+            if Hold >= 0 then
+               Host.Unlock_Output (Hold);
             end if;
          end;
       end if;
@@ -1741,5 +1736,79 @@ package body Landin.Commands.Fetching is
          else Landin.Driver.Status_Success);
       return Result;
    end Execute;
+
+   procedure Newest_Release
+     (Location  : String;
+      Tools     : Landin.Platform.Tool_Runner'Class;
+      Version   : out US.Unbounded_String;
+      Problem   : out US.Unbounded_String)
+   is
+      Listed : Landin.Platform.Tool_Result;
+      First : Positive := 1;
+   begin
+      Version := US.Null_Unbounded_String;
+      Problem := US.Null_Unbounded_String;
+      if not Tools.Available (Git) then
+         Problem := US.To_Unbounded_String
+           ("refine add asks Git for the newest release, and no git is on"
+            & " PATH; install Git, or name the version: refine add "
+            & Location & " v1.2.3");
+         return;
+      end if;
+      begin
+         Tools.Run_In_Environment
+           (Git, Args ("ls-remote", "--tags", "--refs",
+                       PV.Fetch_URL (Location)),
+            Git_Environment, Listed, Landin.Platform.Output_Only);
+      exception
+         when Failure : External_Tool_Failed =>
+            Problem := US.To_Unbounded_String
+              ("Git could not be run: "
+               & Landin.Platform.Tool_Failure_Reason (Tools, Failure));
+            return;
+      end;
+      if Listed.Ended /= Landin.Platform.Exited
+        or else Listed.Exit_Code /= 0
+      then
+         Problem := US.To_Unbounded_String
+           ("Git could not list the tags of " & PV.Fetch_URL (Location)
+            & ": " & Said (US.To_String (Listed.Error_Output)));
+         return;
+      end if;
+      while First <= US.Length (Listed.Output) loop
+         declare
+            Last : Natural := US.Index (Listed.Output, [1 => LF], First);
+         begin
+            if Last = 0 then
+               Last := US.Length (Listed.Output) + 1;
+            end if;
+            declare
+               Line : constant String :=
+                 US.Slice (Listed.Output, First, Last - 1);
+               Mark : constant Natural :=
+                 Ada.Strings.Fixed.Index (Line, "refs/tags/");
+               Tag : constant String :=
+                 (if Mark = 0 then "" else Trimmed
+                    (Line (Mark + 10 .. Line'Last)));
+            begin
+               if Tag /= "" and then PV.Is_Version (Tag)
+                 and then not PV.Is_Commit (Tag)
+                 and then Ada.Strings.Fixed.Index (Tag, "-") = 0
+                 and then (Version = US.Null_Unbounded_String
+                           or else PV.Less (US.To_String (Version), Tag))
+               then
+                  Version := US.To_Unbounded_String (Tag);
+               end if;
+            end;
+            First := Last + 1;
+         end;
+      end loop;
+      if Version = US.Null_Unbounded_String then
+         Problem := US.To_Unbounded_String
+           (PV.Fetch_URL (Location) & " has no release tag,"
+            & " vMAJOR.MINOR.PATCH; name the version or the commit to"
+            & " need: refine add " & Location & " VERSION");
+      end if;
+   end Newest_Release;
 
 end Landin.Commands.Fetching;
