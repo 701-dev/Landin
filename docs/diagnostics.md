@@ -3602,12 +3602,14 @@ reach the host, or let a mirror stand in through Git's own
 
 A doc comment that `refine doc` shows holds a doc reference that names nothing
 it can link to (D6403). A doc reference is a name in backticks inside square
-brackets: ``[`name`]`` names a declaration the declaration's file can see, its
-own module's or one an import selects, or a module that file imports;
+brackets: ``[`name`]`` names a declaration of the declaration's own module, or
+a module that file imports;
 ``[`module.name`]`` names a public declaration of the module the file imports
 as `module`; and ``[`owner/name/module`]`` names a module by its import path.
 The page links each to the page and section that show it, so what it names must
-be public, or a module these pages or the library hold. A name in backticks
+be public, or a module these pages or the library hold. A needed package's
+pages show it as its own check sees it, with its own options, so a reference
+into it must name a declaration those options declare. A name in backticks
 without the brackets is shown as code and is not checked. Correct the name,
 import the module it is in, make the declaration public, or take away the
 brackets.

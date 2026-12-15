@@ -404,7 +404,7 @@ There are three forms:
 
 | form | names |
 | --- | --- |
-| ``[`name`]`` | what the declaration's own file means by `name` in code: a declaration of its module, one an import selects, or a module the file imports |
+| ``[`name`]`` | what the declaration's own file means by `name` in code: a declaration of its module, or a module the file imports |
 | ``[`module.name`]`` | a public declaration of the module the file imports as `module` |
 | ``[`owner/name/module`]`` | a module, by its import path |
 
@@ -424,7 +424,10 @@ the brackets is shown as code and never checked.
 
 A reference that names nothing, that names a declaration that is not
 public, or that is in none of the three forms is error L0709, which
-points at the reference in the source:
+points at the reference in the source. So is a reference into a needed
+package that names a declaration its own pages do not show: a needed
+package is documented with its own options, so a `fixed if` branch the
+root package's options choose there has no section to link to.
 
 ```text
 error[L0709]: the doc reference [`whisper`] in loudness's doc comment names nothing: me/util/greeting declares no whisper, and its file imports nothing as whisper

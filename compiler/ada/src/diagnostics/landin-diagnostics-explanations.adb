@@ -2646,17 +2646,19 @@ package body Landin.Diagnostics.Explanations is
                "A doc comment that `refine doc` shows holds a doc refere"
                & "nce that names nothing it can link to (D6403). A doc ref"
                & "erence is a name in backticks inside square brackets: ``"
-               & "[`name`]`` names a declaration the declaration's file ca"
-               & "n see, its own module's or one an import selects, or a m"
-               & "odule that file imports; ``[`module.name`]`` names a pub"
-               & "lic declaration of the module the file imports as `modul"
-               & "e`; and ``[`owner/name/module`]`` names a module by its "
-               & "import path. The page links each to the page and section"
-               & " that show it, so what it names must be public, or a mod"
-               & "ule these pages or the library hold. A name in backticks"
-               & " without the brackets is shown as code and is not checke"
-               & "d. Correct the name, import the module it is in, make th"
-               & "e declaration public, or take away the brackets.");
+               & "[`name`]`` names a declaration of the declaration's own "
+               & "module, or a module that file imports; ``[`module.name`]"
+               & "`` names a public declaration of the module the file imp"
+               & "orts as `module`; and ``[`owner/name/module`]`` names a "
+               & "module by its import path. The page links each to the pa"
+               & "ge and section that show it, so what it names must be pu"
+               & "blic, or a module these pages or the library hold. A nee"
+               & "ded package's pages show it as its own check sees it, wi"
+               & "th its own options, so a reference into it must name a d"
+               & "eclaration those options declare. A name in backticks wi"
+               & "thout the brackets is shown as code and is not checked. "
+               & "Correct the name, import the module it is in, make the d"
+               & "eclaration public, or take away the brackets.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is

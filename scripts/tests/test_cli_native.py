@@ -1446,6 +1446,31 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
                           if p.is_file()}, before)
 
+        # The root package's option chooses a branch of a needed package
+        # that its own pages, documented with its own options, do not
+        # show: a reference to it would be a link to no section.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'option loud: bool = false\n'
+            'fixed if loud then\n'
+            '    public shout: type = u8\n'
+            'else\n'
+            '    public quiet: type = u8\n'
+            'end if\n')
+        with open(hello / 'landin.package', 'a') as manifest:
+            manifest.write('option loud true\n')
+        (hello / 'greeting/extra.ldn').write_text(
+            'import me/util/greeting as util\n'
+            '--- Louder than [`util.shout`].\n'
+            'public extra: type = u8\n')
+        refused = self.run_in('hello', 'doc', status=1, env=env)
+        self.assertIn('error[L0709]: the doc reference [`util.shout`] in'
+                      " extra's doc comment names shout in me/util/greeting,"
+                      " which me/util/greeting's page does not show",
+                      refused.stderr)
+        self.assertIn('--> greeting/extra.ldn:2:17', refused.stderr)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

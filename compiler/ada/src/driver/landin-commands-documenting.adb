@@ -20,6 +20,8 @@ with Landin.Stages;
 with Landin.Stages.Naming;
 with Landin.Syntax;
 with Landin.Syntax.Forest;
+with Landin.Tokens;
+with Landin.Tokens.Spacing;
 
 package body Landin.Commands.Documenting is
 
@@ -37,6 +39,7 @@ package body Landin.Commands.Documenting is
    use type Landin.Source.Byte_Offset;
    use type Res.Declaration_Id;
    use type Res.Declaration_Sort;
+   use type Syn.Node_Kind;
    use type US.Unbounded_String;
 
    LF : constant Character := ASCII.LF;
@@ -306,6 +309,8 @@ package body Landin.Commands.Documenting is
 
    package Page_Vectors is new Ada.Containers.Vectors (Positive, Page);
 
+   package Index_Vectors is new Ada.Containers.Vectors (Positive, Positive);
+
    --  The kind a page names a declaration's sort by.
    function Kind_Of (Sort : Res.Declaration_Sort) return String
      is (case Sort is
@@ -315,10 +320,32 @@ package body Landin.Commands.Documenting is
             when Res.Module_Atom => "atom",
             when others => "binding");
 
-   --  D6402: the declaration as its source writes it: a routine's header
-   --  without the `=` that opens its body, a binding's first line, and
-   --  any other declaration whole, the `public` it begins with left out
-   --  and its first line's indentation taken from every line.
+   --  Where the text after a leading `public` and the blanks after it
+   --  begins in Line, or 0 when Line does not begin with the word.
+   function Without_Public (Line : String) return Natural;
+   function Without_Public (Line : String) return Natural is
+      Word : constant String := "public";
+      At_Text : Positive;
+   begin
+      if Line'Length <= Word'Length
+        or else Line (Line'First .. Line'First + Word'Length - 1) /= Word
+        or else Line (Line'First + Word'Length) not in ' ' | ASCII.HT
+      then
+         return 0;
+      end if;
+      At_Text := Line'First + Word'Length;
+      while At_Text <= Line'Last and then Line (At_Text) in ' ' | ASCII.HT
+      loop
+         At_Text := At_Text + 1;
+      end loop;
+      return At_Text;
+   end Without_Public;
+
+   --  D6402: the declaration as its source writes it, from Extent: the
+   --  caller cuts a routine's extent at the `=` that opens its body, so
+   --  the header is what remains; a binding shows its first line, and
+   --  any other declaration is whole, the `public` it begins with left
+   --  out and its first line's indentation taken from every line.
    function Written
      (Text   : String;
       Extent : Landin.Source.Span;
@@ -360,23 +387,14 @@ package body Landin.Commands.Documenting is
             declare
                Line : constant String := Text (Lead .. Stop);
                Kept : constant String :=
-                 (if Line_Start = First and then Starts_With (Line, "public ")
-                  then Line (Line'First + 7 .. Line'Last) else Line);
-               Body_Opens : constant Boolean :=
-                 Sort = Res.Module_Function
-                 and then Kept'Length >= 1
-                 and then Kept (Kept'Last) = '='
-                 and then Stop < Last;
+                 (if Line_Start = First and then Without_Public (Line) /= 0
+                  then Line (Without_Public (Line) .. Line'Last) else Line);
             begin
                if US.Length (Result) > 0 then
                   US.Append (Result, LF);
                end if;
-               if Body_Opens then
-                  US.Append (Result, Ada.Strings.Fixed.Trim
-                    (Kept (Kept'First .. Kept'Last - 1), Ada.Strings.Right));
-                  exit;
-               end if;
-               US.Append (Result, Kept);
+               US.Append (Result, Ada.Strings.Fixed.Trim
+                 (Kept, Ada.Strings.Right));
             end;
             exit when Sort = Res.Module_Binding or else Stop + 1 > Last;
             Line_Start := Stop + 2;
@@ -592,6 +610,24 @@ package body Landin.Commands.Documenting is
          Complete : Boolean;
          Package_Modules : array (1 .. Natural (Project.Packages.Length))
            of Landin.Platform.Path_List;
+         Order : Index_Vectors.Vector;
+
+         --  The index of the package whose module is at Path, or 0.
+         function Package_Of (Path : String) return Natural;
+         function Package_Of (Path : String) return Natural is
+         begin
+            for Index in Package_Modules'Range loop
+               for Module of Package_Modules (Index) loop
+                  if Path
+                    = (if Module = "." then -Project.Packages (Index).Name
+                       else -Project.Packages (Index).Name & "/" & Module)
+                  then
+                     return Index;
+                  end if;
+               end loop;
+            end loop;
+            return 0;
+         end Package_Of;
 
          procedure Refuse_At_Root (Message : String);
          procedure Refuse_At_Root (Message : String) is
@@ -654,6 +690,69 @@ package body Landin.Commands.Documenting is
                         Res.Source_Of (Meanings.all, Id)).all,
                      Res.Node_Of (Meanings.all, Id)));
 
+            --  D6402: the part of a declaration a page shows.  A routine
+            --  with a body ends before the `=` that opens it: the pieces
+            --  of space and comment the stream kept around that token are
+            --  passed over, so a comment or blanks after `=`, or a line
+            --  break before it, never let the body in.
+            function Shown_Extent
+              (Id : Res.Declaration_Id; Text : String)
+              return Landin.Source.Span;
+            function Shown_Extent
+              (Id : Res.Declaration_Id; Text : String)
+              return Landin.Source.Span
+            is
+               Source : constant Landin.Source.Source_Id :=
+                 Res.Source_Of (Meanings.all, Id);
+               Tree : constant not null access constant Syn.Tree :=
+                 Landin.Syntax.Forest.Tree_Of
+                   (Landin.Stages.Trees (Context).all, Source);
+               Node : constant Syn.Node_Id := Res.Node_Of (Meanings.all, Id);
+               Whole : constant Landin.Source.Span :=
+                 Syn.Where (Tree.all, Node);
+               Cut : Landin.Source.Byte_Offset;
+
+               --  Moves Cut back over the pieces of space that end there.
+               procedure Back_Over_Space;
+               procedure Back_Over_Space is
+                  Pieces : constant Landin.Tokens.Space_Range :=
+                    Landin.Tokens.Spacing.Within
+                      (Landin.Stages.Spacing (Context).all, Source,
+                       (First => Whole.First, Last => Cut));
+               begin
+                  for Index in reverse Pieces.First .. Pieces.Last loop
+                     declare
+                        Piece : constant Landin.Source.Span :=
+                          Landin.Tokens.Where
+                            (Landin.Tokens.Spacing.Nth_Space
+                               (Landin.Stages.Spacing (Context).all, Source,
+                                Index));
+                     begin
+                        exit when Piece.Last /= Cut;
+                        Cut := Piece.First;
+                     end;
+                  end loop;
+               end Back_Over_Space;
+            begin
+               if Syn.Kind (Tree.all, Node) /= Syn.Function_Declaration
+                 or else Syn.Is_External (Tree.all, Node)
+               then
+                  return Whole;
+               end if;
+               Cut := Syn.Where (Tree.all, Syn.Body_Of (Tree.all, Node)).First;
+               if Cut <= Whole.First or else Cut > Whole.Last then
+                  return Whole;
+               end if;
+               Back_Over_Space;
+               if Cut > Whole.First
+                 and then Text (Text'First + Natural (Cut) - 1) = '='
+               then
+                  Cut := Cut - 1;
+                  Back_Over_Space;
+               end if;
+               return (First => Whole.First, Last => Cut);
+            end Shown_Extent;
+
             function Before (Left, Right : Res.Declaration_Id) return Boolean
               is (File_Of (Left) < File_Of (Right)
                   or else (File_Of (Left) = File_Of (Right)
@@ -678,6 +777,12 @@ package body Landin.Commands.Documenting is
                   else (State => Shown, others => <>));
 
             Home : Landin.Source.Source_Id := Landin.Source.No_Source;
+
+            --  Whether the module at Path is one of the package being
+            --  checked, whose sections this check itself gives.
+            function Documented_Here (Path : String) return Boolean
+              is (Path = -Current.Path
+                  or else Package_Of (Path) = Current.Owner);
 
             function Resolve (Name : String) return Reference;
             function Resolve (Name : String) return Reference is
@@ -712,6 +817,35 @@ package body Landin.Commands.Documenting is
                         & " public declaration, or write `" & Name
                         & "` without the brackets");
                   end if;
+                  --  A module of another package is checked against its
+                  --  page; one of another package not yet checked, which
+                  --  only a cycle of needs back to the root package
+                  --  leaves, is linked as its page, which every module
+                  --  documented has, rather than as a section.
+                  if not Documented_Here (Path)
+                    and then not (for some Collected of Modules =>
+                                    -Collected.Path = Path)
+                  then
+                     return (State => Linked,
+                             Target => +Link (Here, Path, ""),
+                             others => <>);
+                  end if;
+                  for Collected of Modules loop
+                     if -Collected.Path = Path
+                       and then Collected.Owner /= Current.Owner
+                       and then not (for some Shown of Collected.Items =>
+                                       -Shown.Name = Name_Of (D))
+                     then
+                        return Broken_With
+                          ("names " & Name_Of (D) & " in " & Path
+                           & ", which " & Path & "'s page does not show:"
+                           & " a needed package is documented with its own"
+                           & " options, under which it declares no "
+                           & Name_Of (D) & "; refer to a declaration that"
+                           & " page shows, or write `" & Name
+                           & "` without the brackets");
+                     end if;
+                  end loop;
                   return (State => Linked,
                           Target => +Link (Here, Path, "item-" & Name_Of (D)),
                           others => <>);
@@ -904,7 +1038,8 @@ package body Landin.Commands.Documenting is
                     (Landin.Source.Position_Of
                        (Snapshot.Element.all, Extent.First).Line);
                   Entry_Item.Declaration := +Written
-                    (Text, Extent, Res.Sort_Of (Meanings.all, Id));
+                    (Text, Shown_Extent (Id, Text),
+                     Res.Sort_Of (Meanings.all, Id));
                   Entry_Item.Doc := +Rendered
                     (Doc, Resolve'Access, Report_Broken'Access);
                   Entry_Item.Summary := +Rendered
@@ -1131,7 +1266,32 @@ package body Landin.Commands.Documenting is
             end;
          end loop;
 
-         for Index in 1 .. Natural (Project.Packages.Length) loop
+         --  D6403: a package is checked after every package it needs,
+         --  so a reference into a needed package is checked against the
+         --  page that package's own check gave.
+         declare
+            Placed : array (1 .. Natural (Project.Packages.Length))
+              of Boolean := [others => False];
+            procedure Place (Index : Positive);
+            procedure Place (Index : Positive) is
+            begin
+               Placed (Index) := True;
+               for Need of Project.Edges loop
+                  if Need.From = Index and then not Placed (Need.To) then
+                     Place (Need.To);
+                  end if;
+               end loop;
+               Order.Append (Index);
+            end Place;
+         begin
+            for Index in Placed'Range loop
+               if not Placed (Index) then
+                  Place (Index);
+               end if;
+            end loop;
+         end;
+
+         for Index of Order loop
             declare
                Each : constant M.Manifest := Project.Packages (Index);
                Rules : Landin.Driver.Package_Rules := M.Rules (Project);
@@ -1207,10 +1367,43 @@ package body Landin.Commands.Documenting is
                Any_Failed := True;
             end Cannot;
 
+            --  A consumed response input under the directory Tree, or ""
+            --  for none: refine doc removes and replaces its own trees
+            --  whole, and never a file the command line was read from.
+            function Input_Under (Tree : String) return String;
+            function Input_Under (Tree : String) return String is
+            begin
+               if not Host.Exists (Tree) then
+                  return "";
+               end if;
+               for Input of Protected_Inputs loop
+                  declare
+                     Last : Natural := Input'Last;
+                  begin
+                     loop
+                        Last := Ada.Strings.Fixed.Index
+                          (Input (Input'First .. Last), "/",
+                           Ada.Strings.Backward);
+                        exit when Last <= Input'First;
+                        Last := Last - 1;
+                        if Host.Paths_Overlap
+                          (Input (Input'First .. Last), Tree)
+                        then
+                           return Input;
+                        end if;
+                     end loop;
+                  end;
+               end loop;
+               return "";
+            end Input_Under;
+
             --  Under the hold: the pages written into Next and given
             --  Target's name.
             procedure Publish;
             procedure Publish is
+               Had_Earlier : Boolean;
+               Back : Landin.Platform.Move_Status;
+               Back_Reason : US.Unbounded_String;
             begin
                for Path of Landin.Platform.Path_List'[Target, Next, Old] loop
                   if Host.Is_Link (Path)
@@ -1223,6 +1416,27 @@ package body Landin.Commands.Documenting is
                      return;
                   end if;
                end loop;
+               for Path of Landin.Platform.Path_List'[Target, Next, Old] loop
+                  if Input_Under (Path) /= "" then
+                     Cannot (Path & " holds " & Input_Under (Path)
+                       & ", a response file this command was read from, and"
+                       & " refine doc replaces that directory whole; keep"
+                       & " the response file outside .landin");
+                     return;
+                  end if;
+               end loop;
+               --  D6401: the earlier pages an interrupted swap left aside
+               --  are put back before anything is removed.
+               if Host.Exists (Old) and then not Host.Exists (Target) then
+                  Host.Rename (Old, Target, Moved, Reason);
+                  if Moved /= Landin.Platform.Moved then
+                     Cannot ("the earlier pages are in " & Old & ", where an"
+                       & " interrupted refine doc left them, and cannot be"
+                       & " put back at " & Target & ": " & (-Reason)
+                       & "; rename " & Old & " to " & Target);
+                     return;
+                  end if;
+               end if;
                --  What an interrupted run left is refine doc's own.
                for Path of Landin.Platform.Path_List'[Next, Old] loop
                   Host.Remove_Tree (Path, Removed);
@@ -1278,7 +1492,8 @@ package body Landin.Commands.Documenting is
                      Count := Count + 1;
                   end;
                end loop;
-               if Host.Exists (Target) then
+               Had_Earlier := Host.Exists (Target);
+               if Had_Earlier then
                   Host.Rename (Target, Old, Moved, Reason);
                   if Moved /= Landin.Platform.Moved then
                      Cannot ("cannot move the earlier " & Target & " aside: "
@@ -1288,10 +1503,24 @@ package body Landin.Commands.Documenting is
                end if;
                Host.Rename (Next, Target, Moved, Reason);
                if Moved /= Landin.Platform.Moved then
-                  Cannot ("cannot rename " & Next & " to " & Target & ": "
-                    & (-Reason));
+                  if not Had_Earlier then
+                     Cannot ("cannot rename " & Next & " to " & Target
+                       & ": " & (-Reason));
+                     return;
+                  end if;
                   --  The earlier pages back where they were.
-                  Host.Rename (Old, Target, Moved, Reason);
+                  Host.Rename (Old, Target, Back, Back_Reason);
+                  if Back = Landin.Platform.Moved then
+                     Cannot ("cannot rename " & Next & " to " & Target
+                       & ": " & (-Reason) & "; the earlier pages are back"
+                       & " at " & Target);
+                  else
+                     Cannot ("cannot rename " & Next & " to " & Target
+                       & ": " & (-Reason) & "; nor put the earlier pages"
+                       & " back: " & (-Back_Reason) & "; they are kept in "
+                       & Old & ", and the next refine doc puts them back"
+                       & " first");
+                  end if;
                   return;
                end if;
                Host.Remove_Tree (Old, Removed);
