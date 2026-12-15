@@ -196,9 +196,9 @@ run: (host: blocking.host) -> none ! ... =
 
     --  6. UTF-8 validation/replacement in JSON, valid multibyte Unicode,
     --     64-byte memory cap truncation, and buffer rollback on invalid UTF-8.
-    mut bad_msg: [3]u8 = [u8('x'), 0xff, u8('y')]
-    mut bad_key: [2]u8 = [u8('k'), 0xff]
-    mut bad_val: [2]u8 = [0xff, u8('z')]
+    bad_msg: [3]u8 = [u8('x'), 0xff, u8('y')]
+    bad_key: [2]u8 = [u8('k'), 0xff]
+    bad_val: [2]u8 = [0xff, u8('z')]
     mut utf8_buf: [512]u8 = zeroed
     mut utf8_b := text.over(utf8_buf)
     try log.format_json_line(
@@ -262,7 +262,7 @@ run: (host: blocking.host) -> none ! ... =
     neg_inf: f64 = -1.0 / 0.0
     neg_zero: f64 = -0.0
     min_i64: i64 = -9223372036854775807 - 1
-    mut nul_str: [3]u8 = [u8('a'), 0, u8('b')]
+    nul_str: [3]u8 = [u8('a'), 0, u8('b')]
     mut edge_buf: [256]u8 = zeroed
     mut edge_b := text.over(edge_buf)
     try log.format_json_line(
@@ -274,8 +274,8 @@ run: (host: blocking.host) -> none ! ... =
 
     --  9. Stream 512-byte exact fit, 513-byte overflow, and tee fail-fast.
     mut mem_state: io.memory_space = zeroed
-    mut mem_files: [0]io.memory_file = []
-    mem_args: [0][]u8 = []
+    mem_files: []mut io.memory_file = []
+    mem_args: [][]u8 = []
     mut mem_out: [1024]u8 = zeroed
     mut mem_err: [64]u8 = zeroed
     fake_world := io.memory_over(mem_state, mem_files, mem_args, "", mem_out,
