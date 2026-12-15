@@ -1496,6 +1496,45 @@ class NativeCLI(unittest.TestCase):
                       refused.stderr)
         self.assertEqual(options.read_text(), '--warnings=none\n')
 
+        # One deep in nested directories is found by one walk of them,
+        # not one that doubles at every level.
+        (hello / 'via').unlink()
+        options.unlink()
+        deep = doc.joinpath(*(['a'] * 40))
+        deep.mkdir(parents=True)
+        (deep / 'opts').write_text('--warnings=none\n')
+        (hello / 'via').symlink_to(deep / 'opts')
+        started = time.monotonic()
+        refused = self.run_in('hello', 'doc', '@via', status=1, env=env)
+        self.assertLess(time.monotonic() - started, 60)
+        self.assertIn('a response file this command was read from',
+                      refused.stderr)
+        self.assertTrue((deep / 'opts').is_file())
+        shutil.rmtree(doc / 'a')
+        (hello / 'via').unlink()
+
+        # A directory it cannot list might hold one, so nothing is
+        # replaced: the earlier pages and the file stay where they are.
+        if os.geteuid() != 0:
+            blind = doc / 'blind'
+            blind.mkdir()
+            (blind / 'opts').write_text('--warnings=none\n')
+            (hello / 'via').symlink_to(blind / 'opts')
+            pages = {p: p.read_bytes() for p in doc.rglob('*.html')}
+            blind.chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', '@via', status=1,
+                                      env=env)
+            finally:
+                blind.chmod(0o700)
+            self.assertIn('cannot list .landin/doc/blind', refused.stderr)
+            self.assertEqual((blind / 'opts').read_text(),
+                             '--warnings=none\n')
+            self.assertEqual({p: p.read_bytes()
+                              for p in doc.rglob('*.html')}, pages)
+            self.assertEqual(sorted(p.name for p in
+                                    (hello / '.landin').iterdir()), ['doc'])
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

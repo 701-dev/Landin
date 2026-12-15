@@ -35,6 +35,7 @@ package body Landin.Commands.Documenting is
 
    use type Landin.Modules.Module_Id;
    use type Landin.Platform.File_Identity;
+   use type Landin.Platform.List_Status;
    use type Landin.Platform.Move_Status;
    use type Landin.Platform.Remove_Status;
    use type Landin.Platform.Write_Status;
@@ -1408,18 +1409,30 @@ package body Landin.Commands.Documenting is
             --  A consumed response input under the directory Tree, or ""
             --  for none: refine doc removes and replaces its own trees
             --  whole, and never a file the command line was read from.
-            function Input_Under (Tree : String) return String;
-            function Input_Under (Tree : String) return String is
-
-               --  A file under Directory that is a consumed response
-               --  file, by its identity, however the command line named
-               --  it: through a link, or relative to another directory.
-               function Same_Under (Directory : String) return String;
-               function Same_Under (Directory : String) return String is
+            --  Unlisted names a directory under Tree that could not be
+            --  listed, so that no answer is proven and the caller refuses.
+            procedure Input_Under
+              (Tree : String; Input : out US.Unbounded_String;
+               Unlisted : out US.Unbounded_String);
+            procedure Input_Under
+              (Tree : String; Input : out US.Unbounded_String;
+               Unlisted : out US.Unbounded_String)
+            is
+               --  Walks Directory once, each directory in it once, for a
+               --  file that is a consumed response file by its identity,
+               --  however the command line named it: through a link, or
+               --  relative to another directory.  Stops at the first one
+               --  found or the first directory that cannot be listed.
+               procedure Walk (Directory : String);
+               procedure Walk (Directory : String) is
                   Entries : Landin.Platform.Path_List;
                   Listed : Landin.Platform.List_Status;
                begin
                   Host.List_Every_Entry (Directory, Entries, Listed);
+                  if Listed /= Landin.Platform.List_Ok then
+                     Unlisted := +Directory;
+                     return;
+                  end if;
                   for Name of Entries loop
                      declare
                         Path : constant String :=
@@ -1428,9 +1441,7 @@ package body Landin.Commands.Documenting is
                         if Host.Is_Link (Path) then
                            null;
                         elsif Host.Is_Directory (Path) then
-                           if Same_Under (Path) /= "" then
-                              return Same_Under (Path);
-                           end if;
+                           Walk (Path);
                         else
                            declare
                               Identity : constant
@@ -1443,43 +1454,57 @@ package body Landin.Commands.Documenting is
                                             Consumed.Valid
                                             and then Consumed = Identity)
                               then
-                                 return Path;
+                                 Input := +Path;
                               end if;
                            end;
                         end if;
                      end;
+                     exit when US.Length (Input) > 0
+                       or else US.Length (Unlisted) > 0;
                   end loop;
-                  return "";
-               end Same_Under;
+               end Walk;
             begin
+               Input := US.Null_Unbounded_String;
+               Unlisted := US.Null_Unbounded_String;
                if not Host.Exists (Tree) then
-                  return "";
-               elsif not Protected_Identities.Is_Empty
-                 and then not Host.Is_Link (Tree)
-                 and then Same_Under (Tree) /= ""
-               then
-                  return Same_Under (Tree);
+                  return;
                end if;
-               for Input of Protected_Inputs loop
+               if not Protected_Identities.Is_Empty
+                 and then not Host.Is_Link (Tree)
+               then
+                  Walk (Tree);
+                  if US.Length (Input) > 0 or else US.Length (Unlisted) > 0
+                  then
+                     return;
+                  end if;
+               end if;
+               for Named of Protected_Inputs loop
                   declare
-                     Last : Natural := Input'Last;
+                     Last : Natural := Named'Last;
                   begin
                      loop
                         Last := Ada.Strings.Fixed.Index
-                          (Input (Input'First .. Last), "/",
+                          (Named (Named'First .. Last), "/",
                            Ada.Strings.Backward);
-                        exit when Last <= Input'First;
+                        exit when Last <= Named'First;
                         Last := Last - 1;
                         if Host.Paths_Overlap
-                          (Input (Input'First .. Last), Tree)
+                          (Named (Named'First .. Last), Tree)
                         then
-                           return Input;
+                           Input := +Named;
+                           return;
                         end if;
                      end loop;
                   end;
                end loop;
-               return "";
             end Input_Under;
+
+            --  The host's reason a removal failed, or words that say it
+            --  gave none.
+            function Removal_Reason return String
+              is (if Host.Removal_Failure_Reason = ""
+                  then "the host gave no reason"
+                  else Host.Removal_Failure_Reason);
 
             --  Under the hold: the pages written into Next and given
             --  Target's name.
@@ -1501,13 +1526,26 @@ package body Landin.Commands.Documenting is
                   end if;
                end loop;
                for Path of Landin.Platform.Path_List'[Target, Next, Old] loop
-                  if Input_Under (Path) /= "" then
-                     Cannot (Path & " holds " & Input_Under (Path)
-                       & ", a response file this command was read from, and"
-                       & " refine doc replaces that directory whole; keep"
-                       & " the response file outside .landin");
-                     return;
-                  end if;
+                  declare
+                     Input, Unlisted : US.Unbounded_String;
+                  begin
+                     Input_Under (Path, Input, Unlisted);
+                     if US.Length (Input) > 0 then
+                        Cannot (Path & " holds " & (-Input)
+                          & ", a response file this command was read from,"
+                          & " and refine doc replaces that directory whole;"
+                          & " keep the response file outside .landin");
+                        return;
+                     elsif US.Length (Unlisted) > 0 then
+                        Cannot ("cannot list " & (-Unlisted) & ", so"
+                          & " refine doc cannot tell whether " & Path
+                          & " holds a response file this command was read"
+                          & " from, and it replaces that directory whole;"
+                          & " make " & (-Unlisted) & " readable or remove"
+                          & " it");
+                        return;
+                     end if;
+                  end;
                end loop;
                --  D6401: the earlier pages an interrupted swap left aside
                --  are put back before anything is removed.
@@ -1526,7 +1564,7 @@ package body Landin.Commands.Documenting is
                   Host.Remove_Tree (Path, Removed);
                   if Removed = Landin.Platform.Not_Removable then
                      Cannot ("cannot remove " & Path & ", which an earlier"
-                       & " refine doc left: " & Host.Removal_Failure_Reason);
+                       & " refine doc left: " & Removal_Reason);
                      return;
                   end if;
                end loop;
@@ -1611,7 +1649,7 @@ package body Landin.Commands.Documenting is
                if Removed = Landin.Platform.Not_Removable then
                   Cannot ("the pages are written, but the earlier ones in "
                     & Old & " cannot be removed: "
-                    & Host.Removal_Failure_Reason);
+                    & Removal_Reason);
                   return;
                end if;
                US.Append (Result.Output, "documented "
