@@ -6,6 +6,7 @@ with GNAT.SHA256;
 with Landin.Build_Identity;
 with Landin.Commands;
 with Landin.Commands.Catalogue;
+with Landin.Commands.Documenting;
 with Landin.Commands.Projects;
 with Landin.Driver;
 with Landin.Diagnostics;
@@ -842,6 +843,8 @@ package body Landin.Tests.Commands_Suite is
       Misuse (["compile", "--output"]);
       Misuse (["build", "--emit=asm"]);
       Misuse (["build", "one", "two"]);
+      Misuse (["doc", "one", "two"]);
+      Misuse (["doc", "--emit=asm"]);
       Misuse (["compile", "--depfile="]);
       Landin.Testing.Check_Equal
         (Item, Host.Write_Count, 0, "misuse writes nothing");
@@ -1511,20 +1514,20 @@ package body Landin.Tests.Commands_Suite is
    begin
       Host.Raise_On_Read;
       Refused (["--root=lib", "compile", "a.ldn"],
-               "--root=lib is an option of check, compile, run, test, build"
-               & " and fix, and follows its command: refine compile"
+               "--root=lib is an option of check, compile, run, test, build,"
+               & " doc and fix, and follows its command: refine compile"
                & " --root=lib ...");
       Refused (["--library", "/opt/lib", "compile", "a.ldn"],
                "--library=/opt/lib is an option of check, compile, run,"
-               & " test, build, fix, explain and version, and follows its"
-               & " command:"
+               & " test, build, doc, fix, explain and version, and follows"
+               & " its command:"
                & " refine compile --library=/opt/lib ...");
       Refused (["--emit=asm", "check", "a.ldn"],
                "--emit=asm is an option of compile, not of check, and"
                & " follows its command: refine compile --emit=asm ...");
       Refused (["--target=linux-x86-64", "--version"],
                "--target=linux-x86-64 is an option of check, compile,"
-               & " run, test, build and fix, not of version");
+               & " run, test, build, doc and fix, not of version");
       --  D1463: with no command, the request is named again after the
       --  command of the option `check` does not take.
       Refused (["-o", "x.s", "main.ldn"],
@@ -1534,8 +1537,8 @@ package body Landin.Tests.Commands_Suite is
                "name the command first: refine compile --library=/opt/lib"
                & " --depfile=d main.ldn");
       Refused (["--root=lib"],
-               "--root=lib is an option of check, compile, run, test, build"
-               & " and fix, and follows its command: refine check"
+               "--root=lib is an option of check, compile, run, test, build,"
+               & " doc and fix, and follows its command: refine check"
                & " --root=lib ...");
       Landin.Testing.Check_Equal
         (Item, Host.Write_Count, 0, "misuse writes nothing");
@@ -5471,6 +5474,458 @@ package body Landin.Tests.Commands_Suite is
       end;
    end Remote_Packages;
 
+   --  D6401-D6403: refine doc on a fake filesystem: the pages of a
+   --  project and the packages it needs, its links, a broken doc reference
+   --  and what an earlier run left, and how a doc comment is rendered.
+   procedure Project_Documentation (Item : in out Landin.Testing.Context);
+   procedure Project_Documentation (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+      Removed : Landin.Platform.Remove_Status;
+
+      function Read (Path : String) return String;
+      function Read (Path : String) return String is
+         Content : US.Unbounded_String;
+         Status : Landin.Platform.Read_Status;
+      begin
+         Host.Read_File (Path, Content, Status);
+         return US.To_String (Content);
+      end Read;
+
+      function Occurrences (Text, Needle : String) return Natural
+        is (Ada.Strings.Fixed.Count (Text, Needle));
+
+      function Said return String
+        is (US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      Text_Page : constant String :=
+        "app/.landin/doc/demo/util/text/index.html";
+      Inner : constant String :=
+        "public seven: () -> (result: i32) =" & LF
+        & "    result = 7" & LF & "end seven" & LF;
+
+      --  How Rendered shows a doc comment, with `x` linked, `y` a
+      --  declaration no page shows and anything else broken.
+      Broken_At : US.Unbounded_String;
+      function Resolve (Name : String)
+        return Landin.Commands.Documenting.Reference
+        is (if Name = "x"
+            then (State => Landin.Commands.Documenting.Linked,
+                  Target => US.To_Unbounded_String ("#item-x"),
+                  others => <>)
+            elsif Name = "y"
+            then (State => Landin.Commands.Documenting.Shown, others => <>)
+            else (State => Landin.Commands.Documenting.Broken,
+                  Problem => US.To_Unbounded_String ("names nothing"),
+                  others => <>));
+      procedure Note (Line : Positive; First, Last : Positive;
+                      Problem : String);
+      procedure Note (Line : Positive; First, Last : Positive;
+                      Problem : String) is
+      begin
+         US.Append (Broken_At, Line'Image & First'Image & Last'Image & " "
+                    & Problem & ";");
+      end Note;
+      function Shown (Doc : String) return String
+        is (Landin.Commands.Documenting.Rendered
+              (Doc, Resolve'Access, Note'Access));
+      Rendering : constant String :=
+        Shown ("One [`x`], [`y`] & `a<b`." & LF & "Two." & LF & LF
+               & "- [`z`] here" & LF & "  more" & LF & "- [`x`]" & LF
+               & "```" & LF & "  [`x`] < 1" & LF & "```" & LF
+               & "Odd ` stays." & LF & "And [`open too.");
+   begin
+      Landin.Testing.Check
+        (Item, Rendering
+           = "<p>One <a href=""#item-x""><code>x</code></a>,"
+             & " <code>y</code> &amp; <code>a&lt;b</code>." & LF & "Two.</p>"
+             & LF & "<ul>" & LF & "<li><code>z</code> here" & LF & "  more"
+             & "</li>" & LF & "<li><a href=""#item-x""><code>x</code></a>"
+             & "</li>" & LF & "</ul>" & LF & "<pre><code>  [`x`] &lt; 1" & LF
+             & "</code></pre>" & LF & "<p>Odd ` stays." & LF
+             & "And [`open too.</p>" & LF
+           and then US.To_String (Broken_At) = " 4 3 7 names nothing;",
+         "a doc comment's paragraphs, list, fence, code and references: "
+         & Rendering & US.To_String (Broken_At));
+
+      Add_Project (Host);
+      Host.Add_File
+        ("deep/inner/inner.ldn",
+         "--- Seven: [`seven`], always." & LF & Inner);
+      Host.Add_File
+        ("util/text/text.ldn",
+         "import demo/deep/inner" & LF
+         & "--- Twice `value`, less what [`inner.seven`] takes back." & LF
+         & "---" & LF
+         & "--- - see [`demo/deep/inner`]" & LF
+         & "public twice: (value: i32) -> (result: i32) =" & LF
+         & "    result = value * 2 + inner.seven() - 7" & LF
+         & "end twice" & LF
+         & "hidden: () -> (result: i32) =" & LF
+         & "    result = 0" & LF
+         & "end hidden" & LF);
+      Result := Landin.Commands.Execute
+        (["doc", "app/"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then US.To_String (Result.Output)
+             = "documented 3 packages and 4 modules in 8 pages:"
+               & " app/.landin/doc/index.html" & LF,
+         "doc writes a page for the project, each package and module: "
+         & Said);
+      Landin.Testing.Check
+        (Item, Host.Exists ("app/.landin/doc/style.css")
+           and then Host.Exists ("app/.landin/doc/demo/app/index.html")
+           and then Host.Exists ("app/.landin/doc/demo/app/greet/index.html")
+           and then Host.Exists ("app/.landin/doc/demo/deep/inner/index.html")
+           and then not Host.Exists ("app/.landin/doc-next")
+           and then not Host.Exists ("app/.landin/doc-old"),
+         "the pages are in .landin/doc and nothing else is left");
+      Landin.Testing.Check
+        (Item, Contains (Read (Text_Page),
+                         "<p>Twice <code>value</code>, less what <a href="""
+                         & "../../../demo/deep/inner/index.html#item-seven"""
+                         & "><code>inner.seven</code></a> takes back.</p>")
+           and then Contains (Read (Text_Page),
+                              "<li>see <a href=""../../../demo/deep/inner/"
+                              & "index.html""><code>demo/deep/inner</code>"
+                              & "</a></li>")
+           and then Contains (Read (Text_Page),
+                              "<pre><code>twice: (value: i32) -&gt;"
+                              & " (result: i32)</code></pre>")
+           and then Contains (Read (Text_Page),
+                              "<link rel=""stylesheet"" href=""../../../"
+                              & "style.css"">")
+           and then not Contains (Read (Text_Page), "hidden")
+           and then not Contains (Read (Text_Page), "<script"),
+         "a module's page links its references: " & Read (Text_Page));
+      Landin.Testing.Check
+        (Item, Occurrences
+           (Read ("app/.landin/doc/demo/app/greet/index.html"),
+            "<section") = 1
+           and then Contains
+             (Read ("app/.landin/doc/demo/app/greet/index.html"),
+              "greet/greet.ldn:8</p>")
+           and then Contains
+             (Read ("app/.landin/doc/demo/deep/inner/index.html"),
+              "Seven: <a href=""#item-seven""><code>seven</code></a>"),
+         "the fixed if branch the options choose is shown");
+      --  A profile chooses the other.
+      Result := Landin.Commands.Execute
+        (["doc", "--profile=big", "app"], Host, Tools, Meter,
+         Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then Contains
+             (Read ("app/.landin/doc/demo/app/greet/index.html"),
+              "greet/greet.ldn:4</p>"),
+         "a profile's options choose what is documented: " & Said);
+
+      --  A broken reference writes nothing, and says where it is.
+      Host.Add_File
+        ("deep/inner/inner.ldn", "--- Seven, not [`eight`]." & LF & Inner);
+      Result := Landin.Commands.Execute
+        (["doc", "app"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (Said,
+                              "error[" & "L0709" & "]: the doc reference"
+                              & " [`eight`] in"
+                              & " seven's doc comment names nothing:")
+           and then Contains (Said, "--> deep/inner/inner.ldn:1:16")
+           and then Contains
+             (Read ("app/.landin/doc/demo/deep/inner/index.html"),
+              "Seven: <a href"),
+         "a broken doc reference is L0709 and the pages stay: " & Said);
+      Host.Add_File
+        ("deep/inner/inner.ldn", "--- Seven, not [`hidden`]." & LF & Inner
+         & "hidden: () -> (result: i32) =" & LF & "    result = 0" & LF
+         & "end hidden" & LF);
+      Result := Landin.Commands.Execute
+        (["doc", "app"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (Said, "names hidden, which is not public"),
+         "a reference to a declaration no page shows is broken: " & Said);
+
+      --  A module gone since the last run has no page left.
+      Host.Add_File ("deep/inner/inner.ldn", Inner);
+      Host.Add_Directory ("util/extra");
+      Host.Add_File ("util/extra/extra.ldn", Inner);
+      Result := Landin.Commands.Execute
+        (["doc", "app"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then Host.Exists ("app/.landin/doc/demo/util/extra/index.html"),
+         "a new module has its page: " & Said);
+      Host.Remove_File ("util/extra/extra.ldn", Removed);
+      Result := Landin.Commands.Execute
+        (["doc", "app"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 0
+           and then not Host.Exists
+             ("app/.landin/doc/demo/util/extra/index.html"),
+         "a module removed has no page left: " & Said);
+
+      --  What is not refine doc's own at its names is refused.
+      Host.Add_File ("util/.landin/doc", "mine");
+      Result := Landin.Commands.Execute
+        (["doc", "util"], Host, Tools, Meter, Built_For => Linux_Host);
+      Landin.Testing.Check
+        (Item, Result.Status = 1
+           and then Contains (Said, "util/.landin/doc is a link or a file")
+           and then Read ("util/.landin/doc") = "mine",
+         "a file at .landin/doc is refused and kept: " & Said);
+   end Project_Documentation;
+
+   --  D6401-D6403: what a review found refine doc getting wrong: a
+   --  routine's body shown, a link into a needed package's page that
+   --  leads nowhere, a response file removed with the pages and earlier
+   --  pages lost when a swap could not be undone.
+   procedure Documentation_Repairs (Item : in out Landin.Testing.Context);
+   procedure Documentation_Repairs (Item : in out Landin.Testing.Context) is
+      LF : constant Character := ASCII.LF;
+      HT : constant Character := ASCII.HT;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Meter : Landin.Platform.Unmetered;
+      Result : Landin.Driver.Outcome;
+
+      function Read
+        (Host : Landin.Testing.Fakes.Fake_Filesystem; Path : String)
+         return String;
+      function Read
+        (Host : Landin.Testing.Fakes.Fake_Filesystem; Path : String)
+         return String
+      is
+         Content : US.Unbounded_String;
+         Status : Landin.Platform.Read_Status;
+      begin
+         Host.Read_File (Path, Content, Status);
+         return US.To_String (Content);
+      end Read;
+
+      function Said return String
+        is (US.To_String (Result.Output) & US.To_String (Result.Report));
+
+      --  A library package me/one with one module, me/one/hdr.
+      procedure Add_One (Host : in out Landin.Testing.Fakes.Fake_Filesystem);
+      procedure Add_One (Host : in out Landin.Testing.Fakes.Fake_Filesystem)
+      is
+      begin
+         Host.Add_Directory ("one");
+         Host.Add_Directory ("one/hdr");
+         Host.Add_File
+           ("one/landin.package", "package me/one" & LF & "kind library" & LF);
+         Host.Add_File
+           ("one/hdr/hdr.ldn",
+            "--- A." & LF
+            & "public" & HT & "a: () -> (result: i32) = -- hello  " & LF
+            & "    result = 1" & LF & "end a" & LF
+            & "--- B." & LF
+            & "public b: () -> (result: i32) =  " & HT & LF
+            & "    result = 2" & LF & "end b" & LF
+            & "--- C." & LF
+            & "public c: ()" & LF & "    -> (result: i32) -- why" & LF
+            & "    = result = 3" & LF & "end c" & LF);
+      end Add_One;
+
+      Page : constant String := "one/.landin/doc/me/one/hdr/index.html";
+   begin
+      --  A routine's header ends at the `=` token, whatever follows it.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Add_One (Host);
+         Result := Landin.Commands.Execute
+           (["doc", "one"], Host, Tools, Meter, Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 0
+              and then Contains (Read (Host, Page),
+                                 "<pre><code>a: () -&gt; (result: i32)"
+                                 & "</code></pre>")
+              and then Contains (Read (Host, Page),
+                                 "<pre><code>b: () -&gt; (result: i32)"
+                                 & "</code></pre>")
+              and then Contains (Read (Host, Page),
+                                 "<pre><code>c: ()" & LF
+                                 & "    -&gt; (result: i32)"
+                                 & "</code></pre>")
+              and then not Contains (Read (Host, Page), "result =")
+              and then not Contains (Read (Host, Page), "hello")
+              and then not Contains (Read (Host, Page), "public"),
+            "a routine's page shows its header and none of its body: "
+            & Said & Read (Host, Page));
+
+         --  A response file under .landin/doc is refused and kept.
+         Host.Add_File ("one/.landin/doc/options", "--warnings=none" & LF);
+         Result := Landin.Commands.Execute
+           (["doc", "@one/.landin/doc/options", "one"], Host, Tools, Meter,
+            Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "one/.landin/doc holds"
+                                 & " one/.landin/doc/options, a response"
+                                 & " file this command was read from")
+              and then Read (Host, "one/.landin/doc/options")
+                = "--warnings=none" & LF
+              and then Host.Exists (Page),
+            "a response file in .landin/doc is refused and kept: " & Said);
+      end;
+
+      --  A swap that cannot be undone says where the earlier pages are,
+      --  and they stay there.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Add_One (Host);
+         Result := Landin.Commands.Execute
+           (["doc", "one"], Host, Tools, Meter, Built_For => Linux_Host);
+         Host.Refuse_Rename ("one/.landin/doc-next");
+         Host.Refuse_Rename ("one/.landin/doc-old");
+         Result := Landin.Commands.Execute
+           (["doc", "one"], Host, Tools, Meter, Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "nor put the earlier pages back")
+              and then Contains (Said, "they are kept in"
+                                 & " one/.landin/doc-old")
+              and then Host.Exists ("one/.landin/doc-old/me/one/hdr/"
+                                    & "index.html"),
+            "a failed swap and rollback say where the pages are: " & Said);
+      end;
+
+      --  Earlier pages left at doc-old are put back before anything is
+      --  removed.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Add_One (Host);
+         Host.Add_Directory ("one/.landin");
+         Host.Add_Directory ("one/.landin/doc-old");
+         Host.Add_File ("one/.landin/doc-old/mark", "earlier");
+         Host.Refuse_Rename ("one/.landin/doc-next");
+         Result := Landin.Commands.Execute
+           (["doc", "one"], Host, Tools, Meter, Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "the earlier pages are back at"
+                                 & " one/.landin/doc")
+              and then Read (Host, "one/.landin/doc/mark") = "earlier",
+            "pages left at doc-old are put back first: " & Said);
+      end;
+
+      --  The root package's option chooses a needed package's branch its
+      --  own pages do not show; a reference to it is broken.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Host.Add_Directory ("main");
+         Host.Add_Directory ("main/m");
+         Host.Add_Directory ("dep");
+         Host.Add_Directory ("dep/d");
+         Host.Add_File
+           ("main/landin.package",
+            "package demo/main" & LF & "kind library" & LF
+            & "needs ../dep" & LF & "option loud true" & LF);
+         Host.Add_File
+           ("dep/landin.package", "package demo/dep" & LF & "kind library"
+            & LF);
+         Host.Add_File
+           ("dep/d/d.ldn",
+            "option loud: bool = false" & LF
+            & "fixed if loud then" & LF
+            & "    public yes: type = i32" & LF
+            & "else" & LF
+            & "    public no: type = i32" & LF
+            & "end if" & LF);
+         Host.Add_File
+           ("main/m/m.ldn",
+            "import demo/dep/d as other" & LF
+            & "--- See [`other.yes`]." & LF
+            & "public x: type = i32" & LF);
+         Result := Landin.Commands.Execute
+           (["doc", "main"], Host, Tools, Meter, Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "error[" & "L0709" & "]: the doc"
+                                 & " reference [`other.yes`] in x's doc"
+                                 & " comment names yes in demo/dep/d, which"
+                                 & " demo/dep/d's page does not show")
+              and then Contains (Said, "main/m/m.ldn:2:9")
+              and then not Host.Exists ("main/.landin/doc"),
+            "a link into a needed package's page must find its section: "
+            & Said);
+      end;
+
+      --  An import of the package's own module that an extra root
+      --  answers from elsewhere names a declaration the module's page,
+      --  made from the package's own file, does not show.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Host.Add_Directory ("minimal");
+         Host.Add_Directory ("minimal/a");
+         Host.Add_Directory ("minimal/b");
+         Host.Add_Directory ("shadow");
+         Host.Add_Directory ("shadow/demo");
+         Host.Add_Directory ("shadow/demo/minimal");
+         Host.Add_Directory ("shadow/demo/minimal/b");
+         Host.Add_File
+           ("minimal/landin.package",
+            "package demo/minimal" & LF & "kind library" & LF);
+         Host.Add_File ("minimal/b/b.ldn", "public local: type = i32" & LF);
+         Host.Add_File
+           ("shadow/demo/minimal/b/b.ldn",
+            "public outsider: type = i32" & LF);
+         Host.Add_File
+           ("minimal/a/a.ldn",
+            "import demo/minimal/b as g" & LF
+            & "--- [`g.outsider`]" & LF
+            & "public example: type = i32" & LF);
+         Result := Landin.Commands.Execute
+           (["doc", "--root=shadow", "minimal"], Host, Tools, Meter,
+            Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "error[" & "L0709" & "]: the doc"
+                                 & " reference [`g.outsider`] in example's"
+                                 & " doc comment names outsider in"
+                                 & " demo/minimal/b, which demo/minimal/b's"
+                                 & " page does not show")
+              and then Contains (Said, "minimal/a/a.ldn:2:5")
+              and then not Host.Exists ("minimal/.landin/doc"),
+            "a link must find its section on the page, whatever root"
+            & " answered the import: " & Said);
+      end;
+
+      --  A selected import is refused (L0696, [1440]), so a doc
+      --  reference never names what one would bind, as the documents
+      --  once said it could.
+      declare
+         Host : Landin.Testing.Fakes.Fake_Filesystem;
+      begin
+         Add_One (Host);
+         Host.Add_Directory ("one/use");
+         Host.Add_File
+           ("one/use/use.ldn",
+            "import me/one/hdr (a)" & LF
+            & "--- Calls [`a`]." & LF
+            & "public z: type = i32" & LF);
+         Result := Landin.Commands.Execute
+           (["doc", "one"], Host, Tools, Meter, Built_For => Linux_Host);
+         Landin.Testing.Check
+           (Item, Result.Status = 1
+              and then Contains (Said, "error[" & "L0696" & "]")
+              and then not Contains (Said, "L0709")
+              and then not Host.Exists ("one/.landin/doc"),
+            "a selected import is refused before any doc reference is"
+            & " read: " & Said);
+      end;
+   end Documentation_Repairs;
+
    --  D6398-D6400: refine init, refine add and refine tree on a fake
    --  filesystem, and the edit refine add makes.
    procedure Project_Commands (Item : in out Landin.Testing.Context);
@@ -5999,6 +6454,12 @@ package body Landin.Tests.Commands_Suite is
         (Into, "commands", "test regressions", Test_Regressions'Access);
       Landin.Testing.Register
         (Into, "commands", "project commands", Project_Commands'Access);
+      Landin.Testing.Register
+        (Into, "commands", "project documentation",
+         Project_Documentation'Access);
+      Landin.Testing.Register
+        (Into, "commands", "documentation repairs",
+         Documentation_Repairs'Access);
       Landin.Testing.Register
         (Into, "commands", "run reports a signal",
          Run_Reports_A_Signal'Access);

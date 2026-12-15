@@ -250,6 +250,46 @@ in brackets mean:
 | `(cycle)` | the package needs one it was reached through |
 | `(instead ...)` | an `instead` line of the manifest stands in for the package |
 
+## Document it
+
+`refine doc` writes the project's documentation as HTML pages. It takes
+the text from doc comments: the lines beginning `---` above a `public`
+declaration. Give `greeting/greeting.ldn`'s routine one:
+
+```landin
+--- The line the program prints.
+---
+--- The line that programs share is in [`me/util/greeting`].
+public line: () -> (result: []u8) =
+    result = "hello from me/hello"
+end line
+```
+
+An empty `---` line separates paragraphs, and the first paragraph is the
+summary that the module's index shows. A name in backticks inside square
+brackets is a doc reference. It becomes a link to what it names: a
+declaration, written as the file's code would name it, or a module by
+its import path, as here.
+
+Run it in the package's directory:
+
+```sh
+refine doc
+```
+
+The line it prints counts the packages, modules and pages and ends with
+the page to open, `.landin/doc/index.html`. That page lists the
+project's package and every package it needs. Each package has a page,
+and each module a page that shows its `public` declarations as written,
+with their doc comments. The pages need no server and no network.
+
+`refine doc` checks the modules as `refine build` does, and it checks
+every doc reference. A reference that names nothing, or a declaration
+that is not `public`, is error L0709. The report points at the reference
+in the source, nothing is written, and the pages of the last run stay as
+they were. A name in backticks without the brackets is shown as code and
+is not checked.
+
 ## What to commit
 
 - Commit `landin.package`, your sources and `landin.lock`.
@@ -273,5 +313,6 @@ There is no `refine remove`. To drop a need, delete its line from
 | [The project manifest](commands.md#the-project-manifest) | what each `landin.package` statement means |
 | [Remote packages](commands.md#remote-packages) | remote packages and the lock |
 | [Starting and changing a project](commands.md#starting-and-changing-a-project) | `refine init`, `refine add` and `refine tree` in reference form |
+| [Documenting a project](commands.md#documenting-a-project) | `refine doc`, its pages and doc references in reference form |
 | [The tour](../tour.md) | the language |
 | [Examples](../examples.md) | complete programs |

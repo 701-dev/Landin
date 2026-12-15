@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R26.50 — Project documentation generator (`refine doc`) (planned).**
+**Next roadmap item: R27.10 — Dates, calendars and time zones (planned).**
 
 ## Versions
 

@@ -10,6 +10,7 @@ Commands:
   init        Start a package: its landin.package, a program, a module, a test
   add         Add a package to landin.package's needs and update the lock
   tree        Show the packages a project needs, and what each needs
+  doc         Write a project's documentation as HTML into .landin/doc
   fmt         Format source files, or a directory's, in the one Landin layout
   fix         Apply the exact fixes a check reports to a program's sources
   explain     Explain diagnostic codes, and the rules and decisions notes cite
@@ -480,6 +481,59 @@ line as written and the version landin.lock chose; a
 package shown before is marked and not repeated. It
 reads the project as refine build does, offline.
 Example: refine tree
+
+usage: refine doc [options] [DIR]
+
+Write a project's documentation as HTML into .landin/doc
+
+Options:
+  -h, --help                Print this command's help and exit
+  -v, --verbose             Describe the request and name the sources read; repeat to trace tool commands
+  -q, --quiet               Suppress progress, retaining warnings and errors
+  --color VALUE             Diagnostic color: auto (default), always, never
+  --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json
+  --target VALUE            Select a target; default is this compiler's host
+  --level VALUE             CPU feature level whose instructions refine may select; default x86-64-v3 on x86-64 (AVX2, 32-byte vectors, fused multiply-add), x86-64-v1 for any x86-64 processor, and the baseline elsewhere
+  --root VALUE              Append an ordered module import root (repeatable)
+  --library VALUE           Where core, hosted, platform, numeric and strings are; default beside refine
+  -L DIR                    Search DIR for linker.library's libraries (repeatable)
+  --option VALUE            Override a declared NAME=VALUE build option
+  --build-mode VALUE        compiler.build_mode: debug (default), release; not optimization
+  --optimize VALUE          Code objective: none, size (default), speed
+  --specialize VALUE        Direct evidence calls: off, auto (default, if worth it), all
+  --debug VALUE             Debug information: none (default), full, lines
+  --panic-map               Emit an off-target runtime check-site map
+  --toolchain VALUE         Override the target's native compiler driver
+  --linker VALUE            Select the native linker through that driver
+  --link VALUE              Linux link: static (default) alone, or libc with C's runtime
+  --firmware-entry VALUE    Select the firmware entry routine
+  --firmware-layout VALUE   Firmware layout: boot (default), ram
+  --linker-script VALUE     Link firmware with FILE, checked against the contract
+  --warnings VALUE          Base warning selection: default, all, none
+  --warn VALUE              Enable a warning code or all (repeatable)
+  --allow VALUE             Suppress a warning code or all (repeatable)
+  --deny VALUE              Enable and promote a warning to an error (repeatable)
+  --profile VALUE           Build with the landin.package's profile NAME
+
+Shared options work before or after the command. Values may use
+a space or '='. Use '--' before literal operands; @FILE reads
+a response file. Single-valued options may be given once.
+Of the shared options, lsp takes only --help.
+
+DIR, or the working directory, holds the project's
+landin.package. Reads the project as refine build
+does, offline, checks every module of its packages
+and of each package they need, and writes static
+HTML into DIR/.landin/doc: index.html, a page for
+each package and each module, listing its public
+declarations with their --- doc comments. A doc
+comment's [`name`], [`module.name`] or
+[`owner/name/module`] links to what it names and
+must name a public declaration or a module (L0709);
+`name` alone is code and not checked. Nothing is
+written when a check fails.
+Example: refine doc
+Example: refine doc --profile=board app
 
 usage: refine fmt [options] source.ldn|DIR ...
 

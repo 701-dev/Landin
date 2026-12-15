@@ -22,6 +22,19 @@ package Landin.Stages.Naming is
       Spaces : Landin.Tokens.Spacing.Table;
       Source : Landin.Source.Source_Id) return String;
 
+   --  D6403: where each line of Doc_Comment's answer is written: the
+   --  offset in Text of its first byte, after the `---` and the blank
+   --  Doc_Comment leaves out, top to bottom, so a reader of the text can
+   --  point at a part of it.  Empty when there is no doc comment.
+   type Offset_List is array (Positive range <>)
+     of Landin.Source.Byte_Offset;
+
+   function Doc_Line_Starts
+     (Text   : String;
+      Offset : Landin.Source.Byte_Offset;
+      Spaces : Landin.Tokens.Spacing.Table;
+      Source : Landin.Source.Source_Id) return Offset_List;
+
    --  D4218: a doc comment's first paragraph, the lines before its first
    --  empty one, each run of blanks and line breaks made one space and
    --  none at either end, so rewrapping the comment changes nothing.

@@ -164,3 +164,4 @@ L0705  Live     D6370: an import of a directory under a package that holds a lan
 L0706  Live     D6391: a landin.lock line the lock's form does not admit
 L0707  Live     D6395: a remote need the landin.lock does not serve, or whose tree is missing or not the one locked
 L0708  Live     D6394: a remote package refine fetch could not fetch, or whose tree a fetched package may not hold
+L0709  Live     D6403: a doc reference in a doc comment refine doc shows that names no public declaration or module

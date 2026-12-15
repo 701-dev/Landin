@@ -658,7 +658,7 @@ New row `SR-3936`; `SR-3926` restated, `SR-3905` met again.
 
 ### R26.50 — Project documentation generator (`refine doc`)
 
-Status: planned
+Status: complete
 Depends on: R26.20
 
 Built into `refine`, add a compiler-backed static HTML package documentation
@@ -670,6 +670,29 @@ Exit evidence: `refine doc` documented and tested end-to-end on a
 multi-package project, emitting static HTML under `.landin/doc/` for the
 package and its dependencies with verified intra-doc links and clear
 diagnostics on broken doc references.
+
+Done: `refine doc [DIR]` reads the project as `refine build` does, from
+its lock and offline, checks every module of its package and of each
+package its needs reach through the driver, which now offers a visit of
+an accepted compilation before emission, and writes static HTML into
+`.landin/doc/`: an index, a page per package at its name and per module
+at its import path, one stylesheet, no script, nothing fetched and the
+same bytes on every host, made in `.landin/doc-next/` and renamed into
+place whole, so a failed check writes nothing and a removed module leaves
+no page (D6401). A page shows each public declaration as written, with
+its doc comment in a small part of Markdown, its file and line, and
+`fixed if` as the options and profile choose (D6402). A doc reference,
+``[`name`]``, ``[`module.name`]`` or ``[`owner/name/module`]``, is
+resolved through the resolution table as the declaration's file resolves
+the name: linked when a page shows it, code for the library, and the new
+L0709 at its brackets otherwise (D6403); `Landin.Stages.Naming` says
+where each doc comment line is written. The commands suite's `project
+documentation` case pins the pages, links, profile, refusals and fresh
+runs on fakes; the native CLI case documents a project with a local and
+two fetched packages, follows every link and anchor, compares a second
+run's bytes and refuses a broken reference with the pages unchanged.
+`docs/starting.md` and `docs/commands.md` describe it. `SR-3905` met
+again.
 
 ### R26 gate
 

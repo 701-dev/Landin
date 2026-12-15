@@ -1362,6 +1362,236 @@ class NativeCLI(unittest.TestCase):
                          'me/util/greeting: test_line: ok\n'
                          'me/util/greeting: 1 passed\n')
 
+    def test_doc_documents_a_project_and_its_needs(self):
+        """D6401-D6403: refine doc checks every module of a project and of
+        the local and fetched packages it needs, writes static pages for
+        each into .landin/doc whose every link and anchor is there, gives
+        the same bytes again, and refuses a broken doc reference with
+        L0709, writing nothing."""
+        env, _, _ = self.fetch_world()
+        self.run_in('.', 'init', 'me/hello', 'hello')
+        self.run_in('.', 'init', '--kind=library', 'me/util', 'util')
+        hello = self.root / 'hello'
+        self.run_in('hello', 'add', '../util', env=env)
+        self.run_in('hello', 'add', 'example.com/demo/greet', env=env)
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'import core/text\n'
+            '--- How loud [`shout`] is, which [`text.parse_bool`] does not say.\n'
+            'public loudness: type = u8\n'
+            '\n'
+            '--- Twice the word count, from [`demo/greet/hi`]-free code.\n'
+            '---\n'
+            '--- - kept in [`loudness`]\n'
+            '--- - see [`me/util/greeting`] and `plain` < 3\n'
+            'public shout: (count: i32) -> (result: i32) =\n'
+            '    result = count * 2\n'
+            'end shout\n')
+        (hello / 'greeting/extra.ldn').write_text(
+            'import demo/greet/hi\nimport me/util/greeting as util\n'
+            '--- [`hi.twice`] and [`util.shout`], summed.\n'
+            'public extra: () -> (result: i32) =\n'
+            '    result = hi.twice() + util.shout(1)\n'
+            'end extra\n')
+        made = self.run_in('hello', 'doc', env=env)
+        self.assertEqual(made.stdout,
+                         'documented 4 packages and 5 modules in 10 pages:'
+                         ' .landin/doc/index.html\n')
+        doc = hello / '.landin/doc'
+        pages = sorted(str(p.relative_to(doc)) for p in doc.rglob('*')
+                       if p.is_file())
+        self.assertEqual(pages, [
+            'demo/greet/hi/index.html', 'demo/greet/index.html',
+            'demo/words/index.html', 'demo/words/text/index.html',
+            'index.html', 'me/hello/cmd/hello/index.html',
+            'me/hello/greeting/index.html', 'me/hello/index.html',
+            'me/util/greeting/index.html', 'me/util/index.html',
+            'style.css'])
+        # Every link leads to a page there, and every anchor to an id on it.
+        for page in doc.rglob('*.html'):
+            text = page.read_text()
+            self.assertNotIn('<script', text)
+            for href in re.findall(r'href="([^"]+)"', text):
+                path, _, anchor = href.partition('#')
+                target = (page.parent / path).resolve() if path else page
+                self.assertTrue(target.is_file(), (page, href))
+                if anchor:
+                    self.assertIn('id="%s"' % anchor, target.read_text(),
+                                  (page, href))
+        greeting = (doc / 'me/hello/greeting/index.html').read_text()
+        self.assertIn('<a href="../../../demo/greet/hi/index.html#item-twice">'
+                      '<code>hi.twice</code></a>', greeting)
+        self.assertIn('<a href="../../../me/util/greeting/index.html'
+                      '#item-shout"><code>util.shout</code></a>', greeting)
+        shout = (doc / 'me/util/greeting/index.html').read_text()
+        # A library declaration is code, not a link; `plain` is not checked.
+        self.assertIn('which <code>text.parse_bool</code> does not say', shout)
+        self.assertIn('<code>plain</code> &lt; 3', shout)
+        self.assertIn('<pre><code>shout: (count: i32) -&gt; (result: i32)'
+                      '</code></pre>', shout)
+        before = {p: p.read_bytes() for p in doc.rglob('*') if p.is_file()}
+        self.run_in('hello', 'doc', env=env)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+        self.assertEqual(sorted(p.name for p in (hello / '.landin').iterdir()),
+                         ['doc'])
+
+        # A broken reference writes nothing and says where it is.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            '--- See [`whisper`].\n'
+            'public loudness: type = u8\n')
+        refused = self.run_in('hello', 'doc', status=1, env=env)
+        self.assertIn('error[L0709]: the doc reference [`whisper`] in'
+                      " loudness's doc comment names nothing:", refused.stderr)
+        self.assertIn('--> ../util/greeting/shout.ldn:1:9', refused.stderr)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+
+        # The root package's option chooses a branch of a needed package
+        # that its own pages, documented with its own options, do not
+        # show: a reference to it would be a link to no section.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'option loud: bool = false\n'
+            'fixed if loud then\n'
+            '    public shout: type = u8\n'
+            'else\n'
+            '    public quiet: type = u8\n'
+            'end if\n')
+        with open(hello / 'landin.package', 'a') as manifest:
+            manifest.write('option loud true\n')
+        (hello / 'greeting/extra.ldn').write_text(
+            'import me/util/greeting as util\n'
+            '--- Louder than [`util.shout`].\n'
+            'public extra: type = u8\n')
+        refused = self.run_in('hello', 'doc', status=1, env=env)
+        self.assertIn('error[L0709]: the doc reference [`util.shout`] in'
+                      " extra's doc comment names shout in me/util/greeting,"
+                      " which me/util/greeting's page does not show",
+                      refused.stderr)
+        self.assertIn('--> greeting/extra.ldn:2:17', refused.stderr)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+
+        # A response file in .landin/doc is kept however the command line
+        # reaches it: through a link, by an absolute path to that link, or
+        # relative to .landin/doc itself.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'public loudness: type = u8\n')
+        (hello / 'greeting/extra.ldn').write_text('public extra: type = u8\n')
+        with open(hello / 'landin.package') as manifest:
+            text = manifest.read()
+        (hello / 'landin.package').write_text(
+            text.replace('option loud true\n', ''))
+        self.run_in('hello', 'doc', env=env)
+        options = doc / 'options'
+        options.write_text('--warnings=none\n')
+        (hello / 'via').symlink_to('.landin/doc/options')
+        for request in ('@via', '@' + str(hello / 'via')):
+            refused = self.run_in('hello', 'doc', request, status=1, env=env)
+            self.assertIn('a response file this command was read from',
+                          refused.stderr)
+            self.assertEqual(options.read_text(), '--warnings=none\n')
+        refused = self.run_in('hello/.landin/doc', 'doc', '../..', '@options',
+                              status=1, env=env)
+        self.assertIn('a response file this command was read from',
+                      refused.stderr)
+        self.assertEqual(options.read_text(), '--warnings=none\n')
+
+        # One deep in nested directories is found by one walk of them,
+        # not one that doubles at every level.
+        (hello / 'via').unlink()
+        options.unlink()
+        deep = doc.joinpath(*(['a'] * 40))
+        deep.mkdir(parents=True)
+        (deep / 'opts').write_text('--warnings=none\n')
+        (hello / 'via').symlink_to(deep / 'opts')
+        started = time.monotonic()
+        refused = self.run_in('hello', 'doc', '@via', status=1, env=env)
+        self.assertLess(time.monotonic() - started, 60)
+        self.assertIn('a response file this command was read from',
+                      refused.stderr)
+        self.assertTrue((deep / 'opts').is_file())
+        shutil.rmtree(doc / 'a')
+        (hello / 'via').unlink()
+
+        # A directory it cannot list might hold one, so nothing is
+        # replaced: the earlier pages and the file stay where they are.
+        if os.geteuid() != 0:
+            blind = doc / 'blind'
+            blind.mkdir()
+            (blind / 'opts').write_text('--warnings=none\n')
+            (hello / 'via').symlink_to(blind / 'opts')
+            pages = {p: p.read_bytes() for p in doc.rglob('*.html')}
+            blind.chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', '@via', status=1,
+                                      env=env)
+            finally:
+                blind.chmod(0o700)
+            self.assertIn('cannot list or inspect .landin/doc/blind',
+                          refused.stderr)
+            self.assertEqual((blind / 'opts').read_text(),
+                             '--warnings=none\n')
+            self.assertEqual({p: p.read_bytes()
+                              for p in doc.rglob('*.html')}, pages)
+            self.assertEqual(sorted(p.name for p in
+                                    (hello / '.landin').iterdir()), ['doc'])
+
+            # So is a plain doc, which has no response file to look for:
+            # names, inodes and bytes stay as they were.
+            (hello / 'via').unlink()
+            landin = hello / '.landin'
+
+            def state():
+                return {str(p.relative_to(landin)):
+                        (p.stat().st_ino, p.read_bytes() if p.is_file()
+                         else None)
+                        for p in landin.rglob('*')}
+
+            before_plain = state()
+            blind.chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                blind.chmod(0o700)
+            self.assertIn('cannot list or inspect .landin/doc/blind',
+                          refused.stderr)
+            self.assertEqual(state(), before_plain)
+
+            # And with the earlier pages left at doc-old and an unlistable
+            # directory at doc-next, nothing is put back first.
+            doc.rename(landin / 'doc-old')
+            (landin / 'doc-next/blind').mkdir(parents=True)
+            (landin / 'doc-next/blind/x').write_text('x')
+            before_plain = state()
+            (landin / 'doc-next/blind').chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                (landin / 'doc-next/blind').chmod(0o700)
+            self.assertIn('cannot list or inspect .landin/doc-next/blind',
+                          refused.stderr)
+            self.assertEqual(state(), before_plain)
+
+            # A directory that may be listed but not searched names its
+            # entries without saying what they are: one is refused too.
+            (landin / 'doc-next').rename(landin / 'doc')
+            shutil.rmtree(landin / 'doc-old')
+            shutil.rmtree(landin / 'doc/blind')
+            parent = landin / 'doc/parent'
+            (parent / 'blind').mkdir(parents=True)
+            (parent / 'blind/x').write_text('keep\n')
+            before_plain = state()
+            (parent / 'blind').chmod(0o300)
+            parent.chmod(0o400)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                parent.chmod(0o700)
+                (parent / 'blind').chmod(0o700)
+            self.assertIn('cannot list or inspect .landin/doc/parent/blind',
+                          refused.stderr)
+            self.assertEqual(state(), before_plain)
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

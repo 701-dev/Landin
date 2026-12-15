@@ -3597,3 +3597,20 @@ another package is L0703. Correct the location or the version; make Git
 reach the host, or let a mirror stand in through Git's own
 `url.BASE.insteadOf` setting; or put an `instead` line in the project's
 `landin.package` that takes the package from a local directory or a fork.
+
+### L0709
+
+A doc comment that `refine doc` shows holds a doc reference that names nothing
+it can link to (D6403). A doc reference is a name in backticks inside square
+brackets: ``[`name`]`` names a declaration of the declaration's own module, or
+a module that file imports;
+``[`module.name`]`` names a public declaration of the module the file imports
+as `module`; and ``[`owner/name/module`]`` names a module by its import path.
+The page links each to the page and section that show it, so what it names must
+be public, or a module these pages or the library hold. A module's page shows
+it as its own package's check sees it, with that package's options and roots,
+so a reference must name a declaration that page shows, which a needed
+package's own options or an extra `--root` can leave out. A name in backticks
+without the brackets is shown as code and is not checked. Correct the name,
+import the module it is in, make the declaration public, or take away the
+brackets.

@@ -3,6 +3,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Landin.Commands.Building;
 with Landin.Commands.Catalogue;
+with Landin.Commands.Documenting;
 with Landin.Commands.External;
 with Landin.Commands.Fetching;
 with Landin.Commands.Projects;
@@ -532,6 +533,11 @@ package body Landin.Commands is
          when C.Tree =>
             if Natural (Result.Operands.Length) > 1 then
                Refuse ("tree takes one project directory, which holds its"
+                 & " landin.package, or none for the working directory");
+            end if;
+         when C.Doc =>
+            if Natural (Result.Operands.Length) > 1 then
+               Refuse ("doc takes one project directory, which holds its"
                  & " landin.package, or none for the working directory");
             end if;
          when others => null;
@@ -1532,6 +1538,12 @@ package body Landin.Commands is
                   Asked.Verbosity > 0, Host, Tools, Built_For);
             when C.Tree =>
                Result := Projects.Tree (Asked.Operands, Host, Built_For);
+            when C.Doc =>
+               Result := Landin.Commands.Documenting.Execute
+                 (Asked.Operands, Forwarded, US.To_String (Asked.Profile),
+                  Host, Tools, Meter, Built_For, Asked.Policy,
+                  Asked.Consumed_Response_Files,
+                  Asked.Consumed_Response_Identities);
             when C.Help => null;
          end case;
       end if;

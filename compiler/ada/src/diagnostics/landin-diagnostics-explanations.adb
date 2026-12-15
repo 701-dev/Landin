@@ -2641,7 +2641,26 @@ package body Landin.Diagnostics.Explanations is
                & "Git reach the host, or let a mirror stand in through Git"
                & "'s own `url.BASE.insteadOf` setting; or put an `instead`"
                & " line in the project's `landin.package` that takes the p"
-               & "ackage from a local directory or a fork.");
+               & "ackage from a local directory or a fork.",
+            when Catalogue.Doc_Reference_Broken =>
+               "A doc comment that `refine doc` shows holds a doc refere"
+               & "nce that names nothing it can link to (D6403). A doc ref"
+               & "erence is a name in backticks inside square brackets: ``"
+               & "[`name`]`` names a declaration of the declaration's own "
+               & "module, or a module that file imports; ``[`module.name`]"
+               & "`` names a public declaration of the module the file imp"
+               & "orts as `module`; and ``[`owner/name/module`]`` names a "
+               & "module by its import path. The page links each to the pa"
+               & "ge and section that show it, so what it names must be pu"
+               & "blic, or a module these pages or the library hold. A mod"
+               & "ule's page shows it as its own package's check sees it, "
+               & "with that package's options and roots, so a reference mu"
+               & "st name a declaration that page shows, which a needed pa"
+               & "ckage's own options or an extra `--root` can leave out. "
+               & "A name in backticks without the brackets is shown as cod"
+               & "e and is not checked. Correct the name, import the modul"
+               & "e it is in, make the declaration public, or take away th"
+               & "e brackets.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3869,6 +3888,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Fetched_Unverified =>
                "",
             when Catalogue.Fetch_Failed =>
+               "",
+            when Catalogue.Doc_Reference_Broken =>
                "");
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4763,6 +4784,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Fetched_Unverified =>
                "",
             when Catalogue.Fetch_Failed =>
+               "",
+            when Catalogue.Doc_Reference_Broken =>
                "");
 
 end Landin.Diagnostics.Explanations;
