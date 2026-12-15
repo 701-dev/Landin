@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/log consumer exercises zero-allocation firmware logging with level filtering, structured fields, buffer and memory sinks, scoped fields and a custom sink
+summary: Small shared core/log consumer exercises zero-allocation firmware logging with level filtering, structured fields, buffer sink, scoped fields and a custom sink
 program: main.ldn
 root: ../../../../..
 status: 42

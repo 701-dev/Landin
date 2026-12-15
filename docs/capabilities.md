@@ -1243,15 +1243,20 @@ module, and no `core` module is in an import cycle or reaches half of
   (`trace`, `debug`, `info`, `warn`, `error`) plus `off` thresholds and
   ASCII case-insensitive parsing; typed key-value fields (`str`,
   `utf8_str`, `int`, `uint`, `hex`, `flag`, `float`); optional
-  `time.wall_time` stamps formatted as UTC RFC 3339 via `core/date`
-  (`emit_now` queries `time.wall_clock` only when enabled); `key_value`
-  (logfmt) and `json_lines` (RFC 8259) formatters; caller-supplied
-  `stream_sink`, zero-allocation `buffer_sink` with overflow rollback,
-  fixed-capacity structured `memory_sink` and `discard` sinks; and
-  zero-allocation `filtered`, `scoped`, `tee` and `erased` adapters.
-  `runtime/library-shared-log` exercises zero-allocation firmware
-  logging on Cortex-M0 and `runtime/log-structured` exercises hosted
-  sinks, formats and adapters.
+  `time.wall_time` stamps formatted via `core/date` as UTC RFC 3339
+  truncated to milliseconds for years 0000–9999, ISO 8601 expanded-year
+  moments outside 0000–9999 within `core/date`'s range, and decimal Unix
+  seconds beyond it (`emit_now` queries `time.wall_clock` only when
+  enabled); `key_value` (logfmt) and `json_lines` (RFC 8259) formatters
+  that preserve valid UTF-8 and replace malformed or truncated UTF-8
+  bytes with `\ufffd`; caller-supplied `stream_sink` (512-byte stack line
+  cap, failing `io.io_failed` on overflow), zero-allocation `buffer_sink`
+  with overflow rollback and saturating counters, fixed-capacity
+  structured `memory_sink` with documented truncation caps and saturating
+  drop counter, and `discard`; and zero-allocation `filtered`, `scoped`,
+  fail-fast `tee` and `erased` adapters. `runtime/library-shared-log`
+  exercises zero-allocation firmware logging on Cortex-M0 and
+  `runtime/log-structured` exercises hosted sinks, formats and adapters.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of limbs beneath them, which allocates nothing.

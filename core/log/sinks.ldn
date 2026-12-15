@@ -6,8 +6,21 @@ import core/mem
 import core/text
 import core/time
 
---  Stream sink: formats each record into a stack buffer and writes it in one
---  call through `io.writer`.
+max_usize: usize = 0 -% 1
+
+inc_saturating: (inout counter: usize) -> none =
+    if counter < max_usize then
+        inc counter
+    end if
+end inc_saturating
+
+--  Stream sink: formats each record into a 512-byte stack buffer and writes
+--  it in one call through `io.writer`.
+
+--- Maximum formatted line length (in bytes, including the trailing `\n`) that
+--- `stream_sink` formats on the stack before writing. Longer records fail
+--- with `io.io_failed` without calling `host.write`.
+public stream_line_capacity: usize = 512
 
 stream_sink_value: type = struct
     host: any io.writer
@@ -16,8 +29,10 @@ stream_sink_value: type = struct
     style: format_kind
 end stream_sink_value
 
---- Sink that formats each accepted record and writes it to an erased
---- `io.writer` and `io.file` (such as `io.err(host)` or an in-memory file).
+--- Sink that formats each accepted record into a `stream_line_capacity`
+--- (512-byte) stack buffer (including the trailing `\n`) and writes it in one
+--- call to an erased `io.writer` and `io.file`. Records exceeding 512 bytes
+--- fail with `io.io_failed` without calling `host.write`.
 public stream_sink: type = stream_sink_value
 
 --- Create a `stream_sink` writing to `where_to` through `host` in `style`
@@ -91,12 +106,15 @@ public buffer_bytes: (self: ptr buffer_sink) -> (bytes: []u8 from self) =
     bytes = self.val.storage[0..<self.val.used]
 end buffer_bytes
 
---- Return the number of records written into `self`.
+--- Return the number of records written into `self`, saturating at the
+--- target's maximum `usize`.
 public buffer_written: (self: ptr buffer_sink) -> (count: usize) =
     count = self.val.written
 end buffer_written
 
---- Return the number of records dropped because `self`'s buffer was full.
+--- Return the number of records dropped because `self`'s buffer was full,
+--- saturating at the target's maximum `usize` so sustained dropping never
+--- traps.
 public buffer_dropped: (self: ptr buffer_sink) -> (count: usize) =
     count = self.val.dropped
 end buffer_dropped
@@ -121,11 +139,11 @@ buffer_emit: (self: ptr mut buffer_sink, entry: record)
     mut line := text.over(remaining)
     format_record(line, self.val.style, entry) else (problem)
         _ = problem
-        inc self.val.dropped
+        inc_saturating(self.val.dropped)
         return
     end
     self.val.used += text.length(line)
-    inc self.val.written
+    inc_saturating(self.val.written)
 end buffer_emit
 
 buffer_sink_value is handler (enabled: buffer_enabled, emit: buffer_emit)
@@ -212,7 +230,8 @@ public memory_length: (fixed capacity: usize, self: ptr memory_sink(capacity))
     count = self.val.stored
 end memory_length
 
---- Return the number of records dropped because `self` was full.
+--- Return the number of records dropped because `self` was full, saturating
+--- at the target's maximum `usize` so sustained dropping never traps.
 public memory_dropped: (fixed capacity: usize, self: ptr memory_sink(capacity))
                        -> (count: usize) =
     count = self.val.dropped
@@ -362,7 +381,7 @@ memory_emit: (fixed capacity: usize, self: ptr mut memory_sink(capacity),
         return
     end if
     if self.val.stored >= capacity then
-        inc self.val.dropped
+        inc_saturating(self.val.dropped)
         return
     end if
     mut saved: stored_record = (kind: entry.kind, has_time: entry.has_time,

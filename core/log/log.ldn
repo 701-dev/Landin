@@ -429,8 +429,9 @@ tee_value: type (left: type, right: type) = struct
     second: ptr mut right
 end tee_value
 
---- Sink adapter that forwards each record to two sinks, respecting each
---- sink's own `enabled` check.
+--- Sink adapter that forwards each record to `first` then `second`,
+--- respecting each handler's own `enabled` check. If `first` fails with
+--- `io.io_failed`, `tee` fails fast and does not call `second`.
 public tee: type (left: type, right: type) = tee_value(left, right)
 
 --- Combine `first` and `second` into one `tee` sink.

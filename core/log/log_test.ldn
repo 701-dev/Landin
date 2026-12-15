@@ -65,3 +65,40 @@ test_memory_sink_and_adapters: (inout each: test.case) -> none
     end match
     test.check(each, ok, "scoped prefix field retained")
 end test_memory_sink_and_adapters
+
+test_dropped_counters_saturate: (inout each: test.case) -> none
+                                ! io.io_failed | mem.out_of_bounds =
+    --  Buffer sink: seed dropped near usize max, drop twice, verify
+    --  saturation, retention of earlier bytes and clean reset.
+    mut buf: [28]u8 = zeroed
+    mut bsink := buffer_over(buf, trace, key_value)
+    try emit(addr bsink, info, "ok", [])
+    bsink.dropped = max_usize - 1
+    try emit(addr bsink, info, "too long to fit in remaining space", [])
+    try emit(addr bsink, info, "still too long to fit here", [])
+    test.equal_u64(each, u64(buffer_dropped(addr bsink)), u64(max_usize))
+    test.equal_u64(each, u64(buffer_written(addr bsink)), 1)
+    test.check(each,
+               text.equal_bytes(buffer_bytes(addr bsink),
+                                "level=info msg=\"ok\"\n"),
+               "retained buffer bytes intact after saturated drops")
+    buffer_reset(addr bsink)
+    test.equal_u64(each, u64(buffer_dropped(addr bsink)), 0)
+    test.equal_u64(each, u64(buffer_written(addr bsink)), 0)
+
+    --  Memory sink: seed dropped near usize max, drop twice, verify
+    --  saturation, retention of stored record and clean reset.
+    mut msink := memory_new(capacity: 1, minimum: trace)
+    try emit(addr msink, warn, "kept", [])
+    msink.dropped = max_usize - 1
+    try emit(addr msink, warn, "drop1", [])
+    try emit(addr msink, warn, "drop2", [])
+    test.equal_u64(each, u64(memory_dropped(addr msink)), u64(max_usize))
+    test.equal_u64(each, u64(memory_length(addr msink)), 1)
+    kept := try memory_at(addr msink, 0)
+    test.check(each, text.equal_bytes(record_message(kept), "kept"),
+               "retained memory record intact after saturated drops")
+    memory_reset(addr msink)
+    test.equal_u64(each, u64(memory_dropped(addr msink)), 0)
+    test.equal_u64(each, u64(memory_length(addr msink)), 0)
+end test_dropped_counters_saturate

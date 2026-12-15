@@ -14,3 +14,12 @@ adapters=ok
 memory_inspect=ok
 memory_reset_time=ok
 discard=ok
+{"level":"info","msg":"x\ufffdy","k\ufffd":"\ufffdz","uni":"café 日本語 😀"}
+{"level":"info","msg":"cap","s":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ufffd"}
+{"level":"info","msg":"ok"}
+time=+010000-01-01T00:00:00Z level=info msg="y10k"
+time=9223372036854775807 level=info msg="maxs"
+{"time":"1969-12-31T23:59:59.500Z","level":"info","msg":"pre"}
+{"level":"warn","msg":"a\u0000b","pi":"inf","ni":"-inf","nz":-0.0,"min":-9223372036854775808}
+stream_512=ok
+tee_fail_fast=ok

@@ -799,21 +799,22 @@ than `core/diag.log`, recorded in D6484 (answering Q-912) with `core/diag`
 kept for source-positioned diagnostics. Provides five ordered levels (`trace`
 to `error`) plus `off` thresholds and ASCII case-insensitive parsing; typed
 key-value fields (`str`, `utf8_str`, `int`, `uint`, `hex`, `flag`, `float`);
-optional `time.wall_time` stamps formatted as UTC RFC 3339 via `core/date`
-(`emit_now` queries `time.wall_clock` only when enabled); `key_value` (logfmt)
-and `json_lines` (RFC 8259) formatters with lazy float and timestamp
-formatting so firmware images that log neither link neither; caller-supplied
-`stream_sink`, zero-allocation `buffer_sink` with overflow rollback,
-fixed-capacity structured `memory_sink` and `discard`; and zero-allocation
-`filtered`, `scoped`, `tee` and `erased` adapters with zero ambient global
-state. `runtime/library-shared-log` passes all 28 firmware images across
-Cortex-M0, M33, M7, RV32 (`esp32c3`, `sifive-e`) and Xtensa (`esp32`,
-`esp32s3`) at every profile with no corpus limit; `runtime/log-structured`
-covers every public export and oracle output on hosted; `refine test core/log`
-passes 3/3 tests. Updated `docs/library.md`, `core/README.md` and
-`docs/capabilities.md`. Filed SR-3989 for `_ = f() else (problem) ... end`
-trapping `bad_conversion` at `none/off` on an atom-set return when the `else`
-block omits a fallback value.
+optional `time.wall_time` stamps formatted via `core/date` as UTC RFC 3339
+truncated to milliseconds for years 0000-9999, expanded ISO 8601 outside
+0000-9999 within `core/date`'s range, and decimal Unix seconds beyond it
+(`emit_now` queries `time.wall_clock` only when enabled); `key_value` and
+`json_lines` formatters with lazy float/timestamp linking and `\ufffd`
+replacement of malformed or truncated UTF-8; caller-supplied `stream_sink`
+(512-byte stack line cap), zero-allocation `buffer_sink` with rollback and
+saturating counters, bounded `memory_sink` with saturating drop counter and
+`discard`; and `filtered`, `scoped`, fail-fast `tee` and `erased` adapters
+with zero ambient state. `runtime/library-shared-log` passes all 28 firmware
+images (`firmware_limits.py`) and `freestanding.py --all-profiles`;
+`runtime/log-structured` covers every public export including formatters,
+edge cases and error paths; `refine test core/log` passes 4/4 tests. Updated
+`docs/library.md`, `core/README.md` and `docs/capabilities.md`. Filed SR-3989
+for `_ = f() else (problem) ... end` trapping `bad_conversion` at `none/off`
+on an atom-set return when `else` omits a fallback.
 
 ### R27 gate
 

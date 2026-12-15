@@ -193,6 +193,130 @@ run: (host: blocking.host) -> none ! ... =
         try log.emit(addr null_sink, log.error, "never", [])
         try write_line(host, "discard=ok")
     end if
+
+    --  6. UTF-8 validation/replacement in JSON, valid multibyte Unicode,
+    --     64-byte memory cap truncation, and buffer rollback on invalid UTF-8.
+    mut bad_msg: [3]u8 = [u8('x'), 0xff, u8('y')]
+    mut bad_key: [2]u8 = [u8('k'), 0xff]
+    mut bad_val: [2]u8 = [0xff, u8('z')]
+    mut utf8_buf: [512]u8 = zeroed
+    mut utf8_b := text.over(utf8_buf)
+    try log.format_json_line(
+        utf8_b,
+        log.record_of(log.info, bad_msg,
+                      [log.str(bad_key, bad_val),
+                       log.str("uni", "café 日本語 😀")]))
+    try io.write(host, io.out(host), text.used(utf8_b))
+
+    --  63 'a' bytes + 2-byte 'é' (0xc3 0xa9) truncated at 64-byte value cap.
+    mut raw65: [65]u8 = zeroed
+    mut i65: usize = 0
+    while i65 < 63 do
+        raw65[i65] = u8('a')
+        inc i65
+    end while
+    raw65[63] = 0xc3
+    raw65[64] = 0xa9
+    valid65 := try text.from_bytes(raw65)
+    mut cap_mem := log.memory_new(capacity: 1, minimum: log.trace)
+    try log.emit(addr cap_mem, log.info, "cap",
+                 [log.utf8_str("s", valid65)])
+    cap_rec := try log.memory_at(addr cap_mem, 0)
+    cap_f := try log.record_field(cap_rec, 0)
+    mut cap_buf: [256]u8 = zeroed
+    mut cap_b := text.over(cap_buf)
+    try log.format_record(cap_b, log.json_lines,
+                          log.record_of(log.info, "cap", [cap_f]))
+    try io.write(host, io.out(host), text.used(cap_b))
+
+    --  Buffer rollback on overflow with malformed UTF-8 (expands 1 -> 6 bytes).
+    mut rb_buf: [40]u8 = zeroed
+    mut rb_sink := log.buffer_over(rb_buf, log.trace, log.json_lines)
+    try log.emit(addr rb_sink, log.info, "ok", [])
+    try log.emit(addr rb_sink, log.info, bad_msg, [])
+    if log.buffer_written(addr rb_sink) == 1
+      and log.buffer_dropped(addr rb_sink) == 1 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr rb_sink))
+    end if
+
+    --  7. Timestamp edge cases: year 10000, extreme i64, pre-epoch fraction.
+    mut ts_buf: [512]u8 = zeroed
+    mut ts_b := text.over(ts_buf)
+    try log.format_key_value(
+        ts_b,
+        log.timed_record(log.info, (seconds: 253402300800, nanoseconds: 0),
+                         "y10k", []))
+    try log.format_key_value(
+        ts_b,
+        log.timed_record(log.info,
+                         (seconds: 9223372036854775807, nanoseconds: 0),
+                         "maxs", []))
+    try log.format_json_line(
+        ts_b,
+        log.timed_record(log.info, (seconds: -1, nanoseconds: 500000000),
+                         "pre", []))
+    try io.write(host, io.out(host), text.used(ts_b))
+
+    --  8. Numeric and escape edge cases: +inf, -inf, -0.0, min i64, NUL byte.
+    pos_inf: f64 = 1.0 / 0.0
+    neg_inf: f64 = -1.0 / 0.0
+    neg_zero: f64 = -0.0
+    min_i64: i64 = -9223372036854775807 - 1
+    mut nul_str: [3]u8 = [u8('a'), 0, u8('b')]
+    mut edge_buf: [256]u8 = zeroed
+    mut edge_b := text.over(edge_buf)
+    try log.format_json_line(
+        edge_b,
+        log.record_of(log.warn, nul_str,
+                      [log.float("pi", pos_inf), log.float("ni", neg_inf),
+                       log.float("nz", neg_zero), log.int("min", min_i64)]))
+    try io.write(host, io.out(host), text.used(edge_b))
+
+    --  9. Stream 512-byte exact fit, 513-byte overflow, and tee fail-fast.
+    mut mem_state: io.memory_space = zeroed
+    mut mem_files: [0]io.memory_file = []
+    mem_args: [0][]u8 = []
+    mut mem_out: [1024]u8 = zeroed
+    mut mem_err: [64]u8 = zeroed
+    fake_world := io.memory_over(mem_state, mem_files, mem_args, "", mem_out,
+                                 mem_err)
+    fake_writer: any io.writer = any(addr fake_world)
+    mut fake_stream := log.stream_over(fake_writer, io.out(fake_world),
+                                       log.trace, log.key_value)
+    --  `level=info msg=""\n` is 18 bytes, so 494 message bytes = exact 512.
+    mut msg494: [494]u8 = zeroed
+    mut j: usize = 0
+    while j < 494 do
+        msg494[j] = u8('m')
+        inc j
+    end while
+    try log.emit(addr fake_stream, log.info, msg494, [])
+    mut msg495: [495]u8 = zeroed
+    j = 0
+    while j < 495 do
+        msg495[j] = u8('m')
+        inc j
+    end while
+    mut over_failed := false
+    log.emit(addr fake_stream, log.info, msg495, []) else (problem)
+        over_failed = problem == io.io_failed
+    end
+    if log.stream_line_capacity == 512 and mem_state.writes == 1
+      and mem_state.output_used == 512 and over_failed then
+        try write_line(host, "stream_512=ok")
+    end if
+
+    --  Writer failure on tee's first handler fails fast before calling second.
+    mem_state.fail_write_at = 2
+    mut second_counter: level_counter = (counts: zeroed)
+    mut fail_tee := log.tee_over(addr fake_stream, addr second_counter)
+    mut tee_failed := false
+    log.emit(addr fail_tee, log.error, "boom", []) else (problem)
+        tee_failed = problem == io.io_failed
+    end
+    if tee_failed and second_counter.counts[4] == 0 then
+        try write_line(host, "tee_fail_fast=ok")
+    end if
 end run
 
 public main: () -> (code: i32) =
