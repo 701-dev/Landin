@@ -870,9 +870,9 @@ the same as the functions naming each format, converts format to format
 streamed and through a tree, and prints each refusal's line, column and
 byte; `runtime/library-shared-data` runs both modes and a refusal on
 Cortex-M0. Its benchmark (`--option=bench=true`, x86-64, `speed`) wrote
-both formats and read JSON within 3% of the direct calls and read
-MessagePack 8-17% slower (4% at `size`) with no evidence call left
-indirect, filed as SR-4021; SR-4020 files the reader-first declaration
+and read MessagePack within 1% of the direct calls and wrote and read
+JSON 5-7% slower (at `size`, MessagePack read 6% slower and the rest
+within 3%) with no evidence call left indirect, filed as SR-4021; SR-4020 files the reader-first declaration
 order that lent text forces. The docs checker no longer takes a
 parameter's `data.rows` for `core/data`'s.
 
