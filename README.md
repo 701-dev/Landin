@@ -156,6 +156,7 @@ the compiler crashing.
 | [`examples.md`](examples.md) | complete programs to copy, compile and run |
 | [Landin for C programmers](docs/from-c.md) | the Landin form of each C habit you bring |
 | [Starting a project](docs/starting.md) | a package of your own with `refine init`, the packages it needs with `refine add`, `refine tree`, and its documentation with `refine doc` |
+| [The refine manual](docs/refine.md) | every `refine` command: what it is for, how to use it, its options, the files it reads and writes and its exit statuses |
 | [The library reference](docs/library.md) | every public module of `core`, `strings`, `numeric`, `hosted` and `platform`, with examples |
 | [Editor support](highlight/README.md) | highlighting for many editors, JetBrains IDEs among them, and packages that start the language server in Neovim, Helix, Emacs, Zed, VS Code, Vim, Sublime Text and Kate |
 
@@ -205,8 +206,9 @@ Editors, firmware, C and extensions:
 | `refine NAME ...` | run `refine-NAME`, a command shipped beside `refine` or found on `PATH`; `refine help` lists them |
 
 `refine help reference` prints the complete interface of the built-in
-commands, and [the command line](docs/capabilities.md#the-command-line)
-describes it. `svd`, `bindings`, `site` and `dap` are split commands,
+commands, [the refine manual](docs/refine.md) explains each command with
+examples, and [the command line](docs/capabilities.md#the-command-line)
+lists what it supports. `svd`, `bindings`, `site` and `dap` are split commands,
 executables of their own that `refine` runs from `libexec/landin`, and
 print their own help: `refine help svd` or `refine svd --help`.
 

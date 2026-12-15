@@ -184,6 +184,7 @@ LIVE_DOCS = FILES + ["AGENTS.md", "README.md", "handoff.md", "examples.md",
                      "docs/from-c.md",
                      "docs/starting.md",
                      "docs/commands.md",
+                     "docs/refine.md",
                      "docs/environments.md",
                      "docs/diagnostics.md",
                      "docs/format.md",
@@ -10588,7 +10589,8 @@ def check_command_reference(full_run):
     prints, and the commands suite holds the record to the catalogue.  Here
     the documents are held to the record: each command is a row
     of README.md's command table and is written `refine NAME` in
-    docs/capabilities.md, and each option is named in a code span there.  The check runs on every edit of a
+    docs/capabilities.md and docs/refine.md, and each option is named in
+    a code span in both.  The check runs on every edit of a
     document, which the compiler's suites do not.
     """
     if not full_run:
@@ -10596,8 +10598,9 @@ def check_command_reference(full_run):
 
     readme = os.path.join(ROOT, "README.md")
     inventory = os.path.join(ROOT, "docs/capabilities.md")
+    manual = os.path.join(ROOT, "docs/refine.md")
     record = os.path.join(ROOT, COMMAND_REFERENCE)
-    missing = absent([readme, inventory, record])
+    missing = absent([readme, inventory, manual, record])
     if missing:
         return missing
 
@@ -10651,26 +10654,35 @@ def check_command_reference(full_run):
                             " which %s lists; add one" % (command,
                                                         COMMAND_REFERENCE)))
 
-    text = read_file(inventory, encoding="utf-8")
-    spans = re.findall(r"`([^`]*)`", text.replace("\n", " "))
-    named = set()
-    words = set()
-    for span in spans:
-        named.update(re.findall(r"\brefine ([a-z]+)", span))
-        words.update(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", span))
-    for command in commands:
-        if command not in named:
-            out.append(("docs/capabilities.md", 1,
-                        "never writes `refine %s`, which %s lists; say"
-                        " what it does where its kind of command is"
-                        " described"
-                        % (command, COMMAND_REFERENCE)))
-    for option in options:
-        if option not in words:
-            out.append(("docs/capabilities.md", 1,
-                        "names no option %s in code, which %s lists; name"
-                        " it where its command is described"
-                        % (option, COMMAND_REFERENCE)))
+    #  The inventory and the manual each name every command and option:
+    #  the inventory says what refine supports, and the manual how to use
+    #  it, so a command or option added to one is added to both.
+    for document, where in (
+            (inventory, "where its kind of command is described"),
+            (manual, "in the command's section")):
+        relative = os.path.relpath(document, ROOT).replace(os.sep, "/")
+        text = read_file(document, encoding="utf-8")
+        #  A span opens and closes with runs of backticks of one length,
+        #  so a span such as ```` ``` ```` does not pair the rest wrongly.
+        spans = [found.group(2) for found in re.finditer(
+            r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", text.replace("\n", " "))]
+        named = set()
+        words = set()
+        for span in spans:
+            named.update(re.findall(r"\brefine ([a-z]+)", span))
+            words.update(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", span))
+        for command in commands:
+            if command not in named:
+                out.append((relative, 1,
+                            "never writes `refine %s`, which %s lists; say"
+                            " what it does %s"
+                            % (command, COMMAND_REFERENCE, where)))
+        for option in options:
+            if option not in words:
+                out.append((relative, 1,
+                            "names no option %s in code, which %s lists;"
+                            " name it %s"
+                            % (option, COMMAND_REFERENCE, where)))
     return out
 
 

@@ -255,7 +255,7 @@ The compiler checks whole programs and may use private caches. Its verified targ
 the project. Keep it current when the representation, verification boundary
 or optimization pipeline changes. It is derived from implementation and
 tests, never an authority for semantics, implementation decisions or work.
-Eight more are derived the same way:
+Nine more are derived the same way:
 
 | document | what it holds |
 |---|---|
@@ -267,8 +267,9 @@ Eight more are derived the same way:
 | `docs/benchmarks.md` | what five of them cost against other languages |
 | `docs/from-c.md` | the Landin form of each C habit, its examples a fixture the test program compiles |
 | `docs/commands.md` | what a contributed `refine-NAME` answers, its example run by the native CLI tests |
+| `docs/refine.md` | how to use each `refine` command, held to its reference by `check.py` |
 
-All nine are derived; none decides anything.
+All ten are derived; none decides anything.
 
 Compiler stages are Ada packages behind tested seams so a future self-hosting roadmap may replace them incrementally. The current roadmap neither schedules self-hosting nor freezes a serialized cross-language stage protocol.
 
@@ -289,8 +290,8 @@ hosted targets, the microcontrollers people buy, the library split,
 concurrency and the start of measured optimization.
 
 What each item contributed is not re-narrated here, and the current roadmap
-does not narrate either: the first one grew to thirteen thousand lines doing
-it, and the second to half a megabyte. A completed item gets a short `Done:` paragraph, and the reasoning goes in
+does not narrate either: the first grew to 13,000 lines doing it,
+the second to half a megabyte. A completed item gets a short `Done:` paragraph, and the reasoning goes in
 the commit and in `spec.md`'s register of decisions. For current compiler
 capabilities, see [what refine does today](docs/capabilities.md).
 

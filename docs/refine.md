@@ -1,0 +1,1513 @@
+# The refine manual
+
+`refine` is Landin's compiler and its project tool. One executable checks,
+compiles, runs, tests, formats and documents Landin programs, keeps a
+project's packages, and serves editors and debuggers. This manual covers
+each of its commands: what it is for, how to use it, every option it takes,
+and the files it reads and writes. It ends with reference sections on
+shared options, environment variables, files and exit statuses.
+
+`refine help reference` prints the interface of every built-in command,
+exactly as the `refine` you have installed takes it, and `refine COMMAND
+--help` prints one command's part. This manual says the same things with
+the reasons and the examples. Other pages go deeper on one subject; this
+one links to them where they start:
+
+| page | for |
+| --- | --- |
+| [Starting a project](starting.md) | a walk from an empty directory to a package that builds, tests and needs two others |
+| [Writing a command for refine](commands.md) | the full contract of a contributed `refine-NAME`, and the reference text of `landin.package`, `landin.lock` and `vendor/` |
+| [What each diagnostic means](diagnostics.md) | every diagnostic code, the text `refine explain` prints |
+| [How `refine fmt` lays out a source](format.md) | each rule of the one layout |
+| [What the language server answers](server.md) | `refine lsp`, request by request |
+| [Target contracts](targets.md) | link modes, debugging, firmware images and boards |
+| [What refine does today](capabilities.md) | the inventory of everything `refine` supports |
+
+## Commands at a glance
+
+| command | what it does |
+| --- | --- |
+| [`refine check`](#refine-check) | check a whole program and write nothing |
+| [`refine compile`](#refine-compile) | compile a whole program to an executable, assembly or IR |
+| [`refine run`](#refine-run) | compile a program to a temporary executable, run it and remove it |
+| [`refine fix`](#refine-fix) | apply the exact fixes a check reports |
+| [`refine fmt`](#refine-fmt) | rewrite sources in the one Landin layout |
+| [`refine test`](#refine-test) | compile a module with its `*_test.ldn` files and run its tests |
+| [`refine init`](#refine-init) | start a package |
+| [`refine build`](#refine-build) | build a project's programs as its `landin.package` says |
+| [`refine add`](#refine-add) | add a needed package and update the lock |
+| [`refine fetch`](#refine-fetch) | fetch, lock and vendor the remote packages a project needs |
+| [`refine tree`](#refine-tree) | show the packages a project needs |
+| [`refine doc`](#refine-doc) | write a project's documentation as HTML |
+| [`refine explain`](#refine-explain) | explain a diagnostic code, a numbered paragraph or a decision |
+| [`refine lsp`](#refine-lsp) | serve the Language Server Protocol to an editor |
+| [`refine dap`](#refine-dap) | serve the Debug Adapter Protocol to an editor |
+| [`refine site`](#refine-site) | turn a panic site or a caller's coordinates into a source line |
+| [`refine svd`](#refine-svd) | generate a device's register modules from its SVD file |
+| [`refine bindings`](#refine-bindings) | generate Landin bindings and C adapters for C headers |
+| [`refine version`](#refine-version) | identify this compiler, its library and its shipped commands |
+| [`refine targets`](#refine-targets) | list the targets and their CPU feature levels |
+| [`refine completion`](#refine-completion) | print shell completion definitions |
+| [`refine help`](#refine-help) | show a command's help or the whole reference |
+| [`refine NAME`](#contributed-commands) | run a contributed `refine-NAME` found on `PATH` |
+
+`dap`, `site`, `svd` and `bindings` are split commands: executables of
+their own, `refine-dap` and so on, that are installed beside `refine` in
+`libexec/landin` and that `refine` runs for you. They read their own
+options, so an option for one of them goes after its name.
+
+## Invoking refine
+
+```text
+refine COMMAND [options] [operands]
+```
+
+Every request names its command. A source given without one is
+refused, and the refusal shows the request written properly:
+
+```text
+$ refine messy.ldn
+error[L0002]: unknown command: messy.ldn; name the command first: refine check messy.ldn
+```
+
+### How options are written
+
+- An option's value follows a space or `=`: `--target linux-arm64` and
+  `--target=linux-arm64` are the same.
+- An option that takes one value may be given once. A repeatable option,
+  such as `--root`, `-L`, `--warn` or `--filter`, keeps the order it was
+  written in.
+- The shared options below work before or after the command. Every other
+  option follows the command; one written before it is refused, naming the
+  command it belongs to.
+- `--` ends the options. Everything after it is an operand, so a source
+  whose name begins with `-` can follow it. For `refine run`, what follows
+  `--` is the program's own arguments instead.
+- `@FILE` reads more words from a response file. The file's words are split
+  at blanks and line ends, single and double quotes and backslash escapes
+  work as in a shell, and nothing is expanded:
+
+  ```sh
+  printf -- '--warnings=all\nmain.ldn\n' > check.rsp
+  refine check @check.rsp
+  ```
+
+### Shared options
+
+Every command takes these, except `refine lsp`, which takes only `--help`:
+
+| option | effect |
+| --- | --- |
+| `-h`, `--help` | print the command's help and exit |
+| `-v`, `--verbose` | describe the request and name every source read, in the order read; give it twice to also print each command `refine` runs, such as the assembler and linker |
+| `-q`, `--quiet` | print no progress; warnings and errors are still printed |
+| `--color auto\|always\|never` | colour in human diagnostics; `auto`, the default, colours only when standard error is a terminal, `NO_COLOR` is unset and `TERM` is not `dumb` |
+| `--diagnostics human\|short\|json` | the form of the diagnostics written to standard error; see [Diagnostics](#diagnostics) |
+
+`refine --version` is the same as `refine version`.
+
+## A first program
+
+A single file is a whole program when it imports nothing but the library:
+
+```landin
+import core/io
+import hosted/blocking
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    n := 2
+    io.write_format(host, io.out(host), "{}\n", [any(addr n)]) else none
+    code = 0
+end main
+```
+
+Save it as `main.ldn` and:
+
+```sh
+refine check main.ldn          # say what is wrong, write nothing
+refine run main.ldn            # compile, run, clean up
+refine compile main.ldn -o two # keep an executable
+./two
+```
+
+Linking a hosted executable, and so `refine run`, uses the system's C
+compiler driver as the linker: GCC on Linux, Xcode's command-line tools on
+macOS and the base system's `cc` on FreeBSD. The README's
+[linker section](../README.md#the-linker-on-linux-and-macos) says which
+names it looks for. `refine check` needs none of it.
+
+Once a program has more than one module, or needs another package, make it
+a project: see [Projects and packages](#projects-and-packages).
+
+## Checking, compiling and running
+
+`check`, `compile`, `run` and `fix` read the same kind of input: one whole
+program, given as source files or as an entry module's directory, and they
+share most options. The [option reference](#options-for-compiling) lists
+those options once, with the commands that take each.
+
+### Which sources form the program
+
+The operands of these commands are the program's entry module: one or more
+`.ldn` files, which together form that module. Every module they import is
+found under an import root:
+
+- The library's modules, `core/...`, `hosted/...`, `platform/...`,
+  `numeric/...` and `strings/...`, are found in the library installed with
+  `refine`, `lib/landin` beside its `bin/`. `--library=DIR` names another.
+- `--root=DIR` adds a directory under which an import path is a directory:
+  `import geo/shapes` reads `DIR/geo/shapes/`. Roots are searched in the
+  order given.
+- `--root=OWNER/NAME=DIR` maps a package to its directory, so `import
+  OWNER/NAME/inner` reads `DIR/inner/`. A root written so serves that
+  package's imports and nothing else. This is how `refine build` hands a
+  project's packages to the compiler.
+
+With a `--root`, the operand may be the entry module's directory rather
+than its files:
+
+```sh
+refine check --root=me/hello=. --root=me/util=../util cmd/hello
+```
+
+A module is a directory, and all the `.ldn` files directly in it are one
+module. A file named `*_test.ldn` belongs to the module's tests and only
+[`refine test`](#refine-test) reads it.
+
+### refine check
+
+```text
+refine check [options] source.ldn ...
+```
+
+Checks the program as a compilation would, through the front end, lowering
+and IR verification, and writes nothing. It prints nothing when the program
+is accepted without a warning, and exits 0. A rejected program exits 1, with every diagnostic
+on standard error.
+
+A check reads the body of every routine the program can reach and of every
+routine of its entry module. A library module checked on its own, a
+directory with no `main`, has every routine body checked.
+
+Had the first program declared `mut n := 2`, the check would accept it with
+a warning:
+
+```text
+$ refine check main.ldn
+warning[L0326]: `n` is declared `mut` and nothing writes it
+  --> main.ldn:6:5
+  |
+6 |     mut n := 2
+  |     ^^^
+  = note: D251: the language permits this declaration; without `mut` it means the same
+  = help: declare `n` without `mut`
+```
+
+A warning does not change the status unless it is denied; see
+[Warnings](#warnings). `check` takes the options that decide which program
+is compiled, `--target`, `--level`, `--link`, `--firmware-entry` and
+`--option` among them, so a check for a target is the check that target's
+build would make. `--build-report=PATH` writes the build report without
+building; its `sources` list is every file the program was compiled from.
+
+### refine compile
+
+```text
+refine compile [options] source.ldn ...
+refine compile [options] program.s -o program
+```
+
+Compiles and links an executable, by default `a.out` in the working
+directory; `-o PATH` (`--output`) names it. The assembly is the link's
+input and is removed afterwards; `--keep-asm` keeps it beside the
+executable as `OUT.s`.
+
+```sh
+refine compile main.ldn -o prog
+refine compile --emit=asm main.ldn -o prog.s
+refine compile prog.s -o prog
+refine compile --target=linux-arm64 main.ldn -o prog-arm64
+refine compile --debug=full main.ldn -o prog
+```
+
+`--emit` chooses what is written:
+
+| `--emit` | writes | default output |
+| --- | --- | --- |
+| `exe` (default) | a linked executable or firmware image | `a.out` |
+| `asm` | the assembly the backend emits | `a.s` |
+| `ir` | the IR the backend receives | `a.ir` |
+| `ir-annotated` | the same IR, headed by the target and settings, with each routine's module and each generic instance's template, for comparing two builds | `a.ir` |
+| `linker-script` | a firmware target's derived linker script alone | |
+
+A `.s` operand on a hosted target is linked as a compiled program is, with
+the same `--target`, `--level` and `--link`.
+
+Options only `compile` takes:
+
+| option | effect |
+| --- | --- |
+| `--emit KIND` | the artifact, as above |
+| `-o`, `--output PATH` | where to write it; an existing directory there is refused before anything is compiled |
+| `--keep-asm` | keep an executable's assembly as `OUT.s` |
+| `--dry-run` | check and plan, then print each file it would write and each command it would run; write and run nothing |
+| `--depfile PATH` | after a successful build, write Make-format dependencies of the artifact: every source read and every directory searched for a module |
+
+`--dry-run` shows how an executable is linked:
+
+```text
+$ refine compile --dry-run main.ldn -o prog
+write "prog.s"
+write "prog"
+run ["x86_64-pc-linux-gnu-gcc","-nostdlib","-static","-no-pie",...]
+remove "prog.s"
+```
+
+A build replaces its outputs only once every one of them has been written
+and checked. A failed or cancelled build leaves the previous outputs in
+place, or names where it kept them.
+
+A program that links a C library names it in source with
+`linker.library("NAME")`; `-L DIR` says where to look, before the
+directories the source names with `linker.directory`. On Linux this needs
+`--link=libc`:
+
+```sh
+refine compile --link=libc -L vendor/lib program.ldn -o program
+```
+
+### refine run
+
+```text
+refine run [options] source.ldn ... [-- ARGUMENT ...]
+```
+
+Compiles the program into a new directory only you can enter, under
+`TMPDIR` or `/tmp`, runs it, and removes the directory when it ends. What
+compiling printed comes first, then the program's own output.
+
+```sh
+refine run main.ldn
+refine run main.ldn -- input.txt --verbose
+```
+
+- Arguments after `--` are the program's, exactly as written, so
+  `--verbose` above reaches the program and not `refine`.
+- The program runs in the working directory on this terminal, and `refine
+  run` exits with its status, or with 128 plus the number of the signal
+  that ended it.
+- Ctrl-C and Ctrl-\ reach the program through the terminal, and `refine`
+  stays to clean up. A supervisor that signals `refine` alone, rather than
+  its process group, should send SIGTERM or SIGHUP, which `refine`
+  forwards; SIGINT and SIGQUIT sent to `refine` alone are ignored.
+- `run` builds for this compiler's own host only. Build for another target
+  with `refine compile --target=NAME`.
+
+`run` takes `compile`'s options except those that say what is written:
+`--emit`, `-o`, `--keep-asm`, `--dry-run` and `--depfile`.
+
+### refine fix
+
+```text
+refine fix [options] source.ldn ...
+```
+
+Checks the program as `check` does and applies every exact fix its report
+carries, then checks again until no exact fix is left. Each fix applied is
+listed on standard output; the diagnostics left are reported as usual.
+
+```text
+$ refine fix main.ldn
+main.ldn:6:5: L0326: declare `n` without `mut`
+```
+
+After it, line 6 reads `n := 2`.
+
+An exact fix is one with only one possible meaning: an unread `mut`, a
+closing `end` that names the wrong routine, the rewrite of a form the
+language removed. A likely fix, such as the nearest name to a misspelling,
+is shown in the report and never applied.
+
+| option | effect |
+| --- | --- |
+| `--check` | write nothing; exit 1 if a fix would be applied |
+| `--code CODE` | apply only the exact fixes of diagnostics with this code; repeatable. The report is still the whole check's. A code that is unknown, retired or never carries a fix is refused |
+
+`fix` also takes `check`'s options. It writes each changed file in place as
+`fmt` does.
+
+### refine fmt
+
+```text
+refine fmt [options] source.ldn|DIR ...
+```
+
+Rewrites each named source, or every `.ldn` file under a named directory
+except those in directories whose names begin with `.`, in Landin's one
+layout. It changes space and line ends, never a token or a comment, and
+there are no settings. [How `refine fmt` lays out a source](format.md)
+shows every rule.
+
+```sh
+refine fmt main.ldn        # rewrite in place
+refine fmt .               # every source below here
+refine fmt --check .       # report, write nothing
+refine fmt --stdout main.ldn
+```
+
+| option | effect |
+| --- | --- |
+| `--check` | write nothing; report each line not in the layout, show it as the layout writes it, and exit 1 if any |
+| `--stdout` | print the one named source in the layout and leave its file alone |
+
+```text
+$ refine fmt --check messy.ldn
+error[L0008]: this line is not in the layout
+  --> messy.ldn:7:41
+  |
+7 |     io.write_format(host, io.out(host),   "{}\n", [any(addr n)]) else none
+  |                                         ^^
+  = note: the layout writes it `    io.write_format(host, io.out(host), "{}\n", [any(addr n)]) else none`, which differs from column 41
+```
+
+`fmt` reads only the files it is given, never standard input. An editor
+formats an unsaved buffer through [`refine lsp`](#refine-lsp). A file that
+does not parse is refused with the report a compilation would give, and is
+left as it was.
+
+## Projects and packages
+
+A package is a directory with a `landin.package` file. It has a name of
+two lower-case segments, `owner/name`, and every directory below it that
+holds `.ldn` files is one of its modules, imported as the package's name
+followed by the directory: `greeting/` of `me/hello` is
+`me/hello/greeting`. A directory with a `landin.package` of its own is
+another package, not a module of the one around it.
+
+A project is the package in the directory you name, or the working
+directory, together with every package its `needs` lines reach. `refine
+build`, `test`, `doc` and `tree` read the project; `refine init`, `add` and
+`fetch` write its files.
+
+A project's layout, as `refine init me/hello` starts it and the other
+commands add to it:
+
+```text
+hello/
+  landin.package            the manifest: what the package is and needs
+  greeting/
+    greeting.ldn            the module me/hello/greeting
+    greeting_test.ldn       its tests, read only by refine test
+  cmd/hello/
+    main.ldn                the program hello: its main
+  landin.lock               written by refine fetch when a remote package is needed
+  vendor/                   written by refine fetch --vendor
+  .landin/                  builds, documentation and staging; never commit it
+```
+
+Commit `landin.package`, your sources, `landin.lock` and, if you use it,
+`vendor/`. Do not commit `.landin/`.
+
+### landin.package
+
+The manifest is data, not code: one statement a line, each begun by its
+keyword, with `--` beginning a comment. This one describes a program that
+needs a library beside it and one fetched with Git, and has a profile for
+another target:
+
+```text
+-- An application that needs a library in a sibling checkout.
+package  me/hello
+kind     program
+licence  MIT OR Apache-2.0
+program  hello  cmd/hello
+needs    ../util
+needs    example.com/demo/words  v1.2.0
+option   loud false
+
+profile  arm64
+   target  linux-arm64
+   runner  qemu-aarch64
+end arm64
+```
+
+| statement | what it says |
+| --- | --- |
+| `package OWNER/NAME` | first and once: the package's name, which begins its modules' import paths |
+| `kind program` or `kind library` | once: whether `refine build` links programs or only checks modules |
+| `licence TERMS...` | at most once, kept as written |
+| `program NAME MODULE` | in a program package: an executable's name and its entry module's directory, `.` for the package's own directory |
+| `needs PATH` | a local package this one imports from, by a relative path beginning `./` or `../`, written with `/` on every host |
+| `needs HOST/OWNER/NAME VERSION` | a remote package, fetched by [`refine fetch`](#refine-fetch); VERSION is a release tag `vMAJOR.MINOR.PATCH`, with an optional `-PRERELEASE`, or a commit of 40 or 64 lower-case hexadecimal digits |
+| `instead HOST/OWNER/NAME PATH` | in the project's own package only: a local checkout stands in for a remote package wherever it is needed |
+| `instead HOST/OWNER/NAME HOST/OWNER/NAME VERSION` | the same, with another location, such as a fork |
+| `option NAME VALUE` | a build option for every build: `true`, `false` or a decimal integer |
+| `profile NAME` ... `end NAME` | settings that `--profile=NAME` applies |
+
+Inside a profile, each line is one setting:
+
+| setting | same as |
+| --- | --- |
+| `target NAME` | `--target=NAME` |
+| `level LEVEL` | `--level=LEVEL` |
+| `option NAME VALUE` | `--option=NAME=VALUE` |
+| `layout boot` or `layout ram` | `--firmware-layout` |
+| `entry NAME` | `--firmware-entry=NAME` |
+| `build-mode debug` or `build-mode release` | `--build-mode` |
+| `debug none`, `debug full` or `debug lines` | `--debug` |
+| `runner COMMAND WORDS...` | `refine test --runner="COMMAND WORDS..."` |
+
+Settings are applied in order: the package's `option` lines, then the
+profile's settings, then the command line, each replacing the one before.
+
+An `option` names a build option that the program declares in its source
+with `option NAME: TYPE = DEFAULT`; the manifest only sets its value:
+
+```landin
+--- Whether the greeting is shouted.
+option loud: bool = false
+
+fixed if loud then
+    words: []u8 = "HELLO FROM ME/HELLO"
+else
+    words: []u8 = "hello from me/hello"
+end if
+```
+
+A build option that no compiled module declares is refused as unknown. The
+package's `option` lines, and those of the profile in use, reach every
+module that `refine test` and `refine doc` compile, so set an option in the
+manifest only if every module that is tested or documented reaches its
+declaration; otherwise pass it to `refine build` as `--option=NAME=VALUE`.
+
+A file is at most 64 KiB, a line 1,024 bytes, a word 255 bytes and a
+statement 16 words; outside comments it is ASCII. A line out of form is
+refused with L0702 at the word that is wrong. The reference form of the
+manifest is in [Writing a command for refine](commands.md#the-project-manifest).
+
+A module may import its own package, the library and the packages its
+package `needs`. Importing any other package is a phantom import, refused
+with L0704: add a `needs` line for it.
+
+### refine init
+
+```text
+refine init [--kind=program|library] OWNER/NAME [DIR]
+```
+
+Starts a package named OWNER/NAME in DIR, or in the working directory. DIR
+is made when its parent exists.
+
+```text
+$ mkdir hello && cd hello && refine init me/hello
+started program package me/hello in the working directory:
+  landin.package
+  greeting/greeting.ldn
+  greeting/greeting_test.ldn
+  cmd/hello/main.ldn
+refine build makes .landin/build/default/hello and refine test runs greeting's test
+```
+
+| option | effect |
+| --- | --- |
+| `--kind program` | the default: a module with a test, and a program NAME whose entry module is `cmd/NAME` |
+| `--kind library` | a module with a test and no program |
+
+Each segment of the name is a lower-case letter followed by lower-case
+letters, digits or `_`, and is not a reserved word. The first segment may
+not be `core`, `hosted`, `platform`, `strings`, `numeric` or `landin`, the
+library's roots. The program's name, the second segment, is at most 64
+bytes.
+
+`init` never overwrites. If any file it would write, or the directory it
+would go in, is already there, it names them all, writes nothing and exits
+2. The files are written into `.landin/init/` first and moved into place
+with hard links, so a filesystem without hard links, such as FAT, is
+refused.
+
+What it writes is a complete package. The manifest:
+
+```text
+-- The package me/hello. docs/commands.md says what each statement
+-- means: refine build builds it, refine test runs its tests, and
+-- refine add adds a package it needs.
+package  me/hello
+kind     program
+program  hello  cmd/hello
+```
+
+The module `greeting/greeting.ldn`:
+
+```landin
+--  What the package says, in a module of its own so that a test
+--  can check it.
+public line: () -> (result: []u8) =
+    result = "hello from me/hello"
+end line
+```
+
+Its test, `greeting/greeting_test.ldn`, as described under
+[Writing tests](#writing-tests):
+
+```landin
+--  refine test runs each test_ routine of this file, which no other
+--  command reads.
+import core/test
+
+test_line: (inout each: test.case) -> none =
+    test.equal_bytes(each, line(), "hello from me/hello")
+end test_line
+```
+
+And the program, `cmd/hello/main.ldn`:
+
+```landin
+--  The program refine build makes: it prints the greeting and returns 0.
+import core/io
+import hosted/blocking
+import me/hello/greeting
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    line := greeting.line()
+    io.write_format(host, io.out(host), "{}\n", [any(addr line)]) else none
+    code = 0
+end main
+```
+
+### refine build
+
+```text
+refine build [options] [DIR]
+```
+
+Reads the project in DIR, or the working directory, and builds it. A
+program package's programs are compiled and linked; a library package's
+modules are checked.
+
+```text
+$ refine build
+built hello: .landin/build/default/hello
+$ .landin/build/default/hello
+hello from me/hello
+```
+
+Each program goes to `DIR/.landin/build/PROFILE/NAME`, PROFILE being
+`default` without `--profile`; a Windows target adds `.exe`. A library's
+modules are reported as `checked OWNER/NAME/MODULE`. A program that failed
+to compile is not printed.
+
+| option | effect |
+| --- | --- |
+| `--profile NAME` | apply the manifest's profile NAME, and build into `.landin/build/NAME/` |
+
+```sh
+refine build --profile=arm64          # .landin/build/arm64/hello
+refine build --option=loud=true       # replaces the manifest's value
+refine build --root=me/util=../util-fork
+```
+
+Every package of the project is given to the compiler as
+`--root=OWNER/NAME=DIR`. A `--root` on the command line is searched before
+those, so a local checkout can stand in for a package the manifest needs.
+`build` takes the compiling options listed under
+[Options for compiling](#options-for-compiling), except the report options
+and `-o`. It reads remote packages from `landin.lock` and never fetches;
+see [refine fetch](#refine-fetch).
+
+### refine test
+
+```text
+refine test [options] [MODULE ...]
+```
+
+Compiles a module together with its `*_test.ldn` files into one program,
+runs it, and reports each test. MODULE is a module's directory, one of its
+files, or a library module's import path such as `core/fault`. In a
+project's directory, `refine test` with no MODULE tests every module of the
+package that has a test file.
+
+#### Writing tests
+
+A module's tests live beside its sources, in files whose names end in
+`_test.ldn`. No other command reads these files, so a test can use the
+module's private declarations and nothing it needs reaches a program.
+
+A test is a routine named `test_NAME` that takes one `inout` case of
+`core/test` and returns nothing. Here is a module, `geometry/geometry.ldn`:
+
+```landin
+--- A rectangle's sides, in whole units.
+public rect: type = struct
+    width: u64
+    height: u64
+end rect
+
+--- The area of `r`.
+public area: (r: rect) -> (result: u64) =
+    result = r.width * r.height
+end area
+
+--- The length of `r`'s border.
+public perimeter: (r: rect) -> (result: u64) =
+    result = 2 * (r.width + r.height)
+end perimeter
+```
+
+Its tests, `geometry/geometry_test.ldn`:
+
+```landin
+import core/test
+
+test_area: (inout each: test.case) -> none =
+    test.equal_u64(each, area(rect(width: 3, height: 4)), 12)
+end test_area
+
+test_perimeter: (inout each: test.case) -> none =
+    p := perimeter(rect(width: 3, height: 4))
+    test.equal_u64(each, p, 14)
+    test.check(each, p % 2 == 0, "a perimeter of whole sides is even")
+end test_perimeter
+```
+
+A failed check is reported at the line that made it, and the test goes on,
+so one run shows every check that did not hold. `core/test` gives these
+checks:
+
+| call | fails the test unless |
+| --- | --- |
+| `test.check(each, holds, message)` | `holds` is true; the report is `message` |
+| `test.equal_u64(each, got, wanted)` | the two `u64` are equal; the report says both |
+| `test.equal_i64(each, got, wanted)` | the two `i64` are equal |
+| `test.equal_bytes(each, got, wanted)` | the two `[]u8` hold the same bytes; the report quotes both |
+| `test.failure(each, message)` | always fails, with `message` |
+
+`test.failed(each)` says whether a check of this test has failed already,
+so a test can stop before a step that needs the earlier ones. A test may
+also declare errors; one it returns counts as a failure.
+
+#### Running tests
+
+```text
+$ refine test geometry
+me/hello/geometry: test_area: ok
+me/hello/geometry: test_perimeter: ok
+me/hello/geometry: 2 passed
+```
+
+Had `test_perimeter` expected 15, the run would report the check at its
+line and exit 1:
+
+```text
+$ refine test geometry
+me/hello/geometry: test_area: ok
+me/hello/geometry: test_perimeter: FAILED
+    geometry/geometry_test.ldn:9:5: expected 15, got 14
+me/hello/geometry: 1 passed, 1 failed
+```
+
+Each test is reported once:
+
+| verdict | meaning |
+| --- | --- |
+| `ok` | every check held |
+| `FAILED` | a check failed; each failed check follows, at its file, line and column |
+| `STOPPED` | the program stopped in this test, at a trap or a signal; what the program wrote follows |
+| `not run` | an earlier test stopped the program |
+
+Two more tests added to the file show the last two. `test_corner` indexes
+past the end of an array, which traps, so `test_square` after it never
+runs:
+
+```landin
+test_corner: (inout each: test.case) -> none =
+    sides: [2]u64 = [3, 4]
+    mut at: usize = 1
+    at += 1
+    test.equal_u64(each, sides[at], 4)
+end test_corner
+
+test_square: (inout each: test.case) -> none =
+    test.equal_u64(each, area(rect(width: 2, height: 2)), 4)
+end test_square
+```
+
+```text
+$ refine test geometry
+me/hello/geometry: test_area: ok
+me/hello/geometry: test_perimeter: ok
+me/hello/geometry: test_corner: STOPPED
+    the program stopped in this test: a signal ended it
+    | me/hello/geometry/geometry_test.ldn:17:26: trap: out_of_range
+me/hello/geometry: test_square: not run
+me/hello/geometry: 2 passed, 1 stopped, 1 not run
+```
+
+Tests run, and are listed, in the order they are written.
+
+| option | effect |
+| --- | --- |
+| `--filter TEXT` | run only the tests whose names contain TEXT; repeatable, a test matching any one runs |
+| `--list` | print the name of each test that would run; run nothing |
+| `--runner COMMAND` | run a test program built for another target as `COMMAND IMAGE` |
+| `--profile NAME` | apply the manifest's profile NAME, its `runner` included |
+| `-v` | also show what a passing test wrote |
+
+```text
+$ refine test --list
+me/hello/geometry: test_area
+me/hello/geometry: test_perimeter
+me/hello/geometry: test_corner
+me/hello/geometry: test_square
+me/hello/greeting: test_line
+$ refine test --filter=area geometry
+me/hello/geometry: test_area: ok
+me/hello/geometry: 1 passed
+```
+
+The status is 0 when every test passed, 1 when one failed or stopped, and 2
+when there was nothing to run: no module, no test, or no test that a
+`--filter` matches.
+
+The test program is built in a new directory only you can enter, under
+`TMPDIR` or `/tmp`, and removed afterwards. `refine test` writes nothing
+else. It takes `run`'s options except `--firmware-entry`, which it supplies
+itself, and the options that write reports or maps.
+
+In a project's directory, `refine test` reads the manifest as `refine
+build` does: each import is held to the `needs` lines, the package's
+`option` lines apply, and `--profile` takes a profile's settings.
+
+#### Tests for another target
+
+For a target this host cannot run, `refine test --target=NAME` builds the
+test program, says how many tests it built, and exits 0 without running
+them:
+
+```text
+$ refine test --target=linux-arm64 geometry
+me/hello/geometry: built 4 tests for linux-arm64, not run: this compiler runs programs for linux-x86-64; --runner=COMMAND runs the image as COMMAND IMAGE
+```
+
+`--runner=COMMAND` runs it. COMMAND is split at spaces and the image is
+added as its last argument, so an emulator, a board tool or a script of
+your own can be the runner:
+
+```sh
+refine test --target=linux-arm64 --runner=qemu-aarch64 geometry
+refine test --profile=arm64       # the profile's runner qemu-aarch64
+```
+
+A hosted test program run so reports each test as a native run does.
+
+A firmware test program has nowhere to write. It reports no test by name,
+and its first failed check stops it at that check, as `panic.require` does.
+The runner's exit status is the verdict on the whole run: 0 means every
+check held, and anything else fails the run with status 1 and shows what
+the runner wrote. Turning a stopped image into a nonzero status is the
+runner's job: an emulator script, for example, that exits 1 when the image
+traps.
+
+### refine fetch
+
+```text
+refine fetch [options] [DIR]
+```
+
+Fetches the remote packages the project in DIR, or the working directory,
+needs, and those packages' own needs in turn, and records each in
+`landin.lock`. Each `needs HOST/OWNER/NAME VERSION` is fetched with Git
+from `https://HOST/OWNER/NAME` into your cache. `refine build`, `test`,
+`doc` and `tree` read remote packages only as the lock names them, and
+never reach the network.
+
+| option | effect |
+| --- | --- |
+| `--vendor` | also keep each locked tree in the project's `vendor/`, so the project builds offline |
+| `--update` | lock the newest release, not a pre-release, of each major version needed |
+| `--check` | write nothing and reach no network; exit 1 if the lock or a tree is not what a fetch would leave |
+
+`--check` and `--update` are not given together.
+
+```sh
+refine fetch
+refine fetch --vendor
+refine fetch --check      # in CI: is the lock up to date?
+```
+
+Which version is locked: of the release tags of one major version that the
+project's packages need, the highest, and a version already in the lock
+while it still serves every need. Two major versions of one package, a tag
+and a commit, two commits, or two locations of one `owner/name` are
+refused with L0703, because a program holds one version of each package.
+An `instead` line in the project's own manifest settles such a conflict.
+
+A HOST is a lower-case DNS name with a `.` in it. The fetched package's
+`landin.package` must declare the name `OWNER/NAME`. A mirror, or a
+repository on disk, stands in for a location through Git's own
+`url.BASE.insteadOf` setting. Git runs with a fixed environment that keeps
+your Git configuration, credentials and proxies, and it never prompts and
+runs no hook.
+
+#### landin.lock
+
+```text
+-- Written by refine fetch from the landin.package files: what each
+-- remote package was locked at, and its tree's SHA-256.
+-- Edit the landin.package files and run refine fetch, not this.
+lock 1
+fetched example.com/demo/words v1.2.0 69fa4ee0fef8155913b00462da0a4ca3fa65c99e sha256:a3d589c4647a9741ee4abae84ec065be4ab3d69fdc7585ab8bf8cf3f62de00f9
+```
+
+Each `fetched` line holds a location, the version chosen, the commit it
+named when fetched, and the SHA-256 of the package's tree. The lines are
+in byte order, so the same needs always write the same file. A project
+that needs no remote package has no lock. Edit the manifests and run
+`refine fetch`; never edit the lock.
+
+Every build checks each tree against its SHA-256 before reading it. A
+missing, changed or out-of-date tree is L0707, a lock out of form L0706,
+and a fetch that failed L0708 with Git's own words.
+
+#### vendor/
+
+`refine fetch --vendor` writes each locked tree to
+`vendor/HOST/OWNER/NAME/` and a file `vendor/locked` that says `refine
+fetch` wrote the directory and holds a copy of the lock:
+
+```text
+vendor/
+  locked
+  example.com/
+    demo/
+      words/
+        landin.package
+        text/...
+```
+
+A build reads `vendor/` when it holds `vendor/locked`, and your cache
+otherwise. Later fetches keep that `vendor/` up to date. A `vendor/`
+without `vendor/locked` is your own directory: no build reads it, no fetch
+changes it, and `--vendor` refuses to write over it.
+
+A fetch writes the new lock and `vendor/` in `.landin/` first and renames
+them into place; one that fails leaves both as they were.
+
+### refine add
+
+```text
+refine add [--project=DIR] ../DIR
+refine add [--project=DIR] HOST/OWNER/NAME [VERSION]
+```
+
+Adds a `needs` line to the manifest and then fetches as `refine fetch`
+does, so the lock, and a `vendor/` that `refine fetch` wrote, hold the new
+package.
+
+```text
+$ refine add ../util
+added needs ../util to landin.package
+the project needs no remote package
+$ refine add example.com/demo/words v1.2.0
+added needs example.com/demo/words v1.2.0 to landin.package
+locked example.com/demo/words v1.2.0
+```
+
+| option | effect |
+| --- | --- |
+| `--project DIR` | change the package in DIR rather than the working directory's |
+
+- A local package is named by its directory, beginning `./` or `../`,
+  relative to the package being changed.
+- A remote package is named `HOST/OWNER/NAME`. Without VERSION it is needed
+  at its newest release tag. One already needed takes the version given,
+  so `refine add` is also how you change a version.
+- Every other byte of the manifest is kept, comments and layout included.
+  The new line goes after the last `needs` line, spaced like it.
+- When the fetch fails, the manifest is put back as it was, and the lock
+  and `vendor/` are unchanged. If you edited the manifest while the fetch
+  ran, your edit is kept and the earlier text is left in
+  `.landin/landin.package.old`.
+
+There is no `refine remove`: delete the `needs` line and run `refine fetch`.
+
+### refine tree
+
+```text
+refine tree [DIR]
+```
+
+Prints the project's package, and under each package the packages its
+`needs` lines reach, each with its line as written. It reads the project as
+`refine build` does, from the lock and offline.
+
+```text
+$ refine tree
+me/hello  .
+|-- me/util  ../util
+|-- demo/greet  example.com/demo/greet v1.0.0
+|   `-- demo/words  example.com/demo/words v1.1.0
+`-- demo/words  example.com/demo/words v1.0.0 (locked v1.1.0) (shown above)
+```
+
+| note | meaning |
+| --- | --- |
+| `(locked VERSION)` | the lock holds a higher version of the same major than this line asks for |
+| `(instead ...)` | an `instead` line of the project's manifest stands in for this package |
+| `(shown above)` | the package's own needs were printed already |
+| `(cycle)` | the package needs one it was reached through |
+
+### refine doc
+
+```text
+refine doc [options] [DIR]
+```
+
+Checks every module of the project's package and of every package it
+needs, and writes their documentation as static HTML into
+`DIR/.landin/doc/`. The pages hold no JavaScript, fetch nothing, follow the
+reader's light or dark setting, and are the same bytes on every host.
+
+Documentation comes from doc comments: lines beginning `---` directly above
+a `public` declaration. A declaration that is not `public` is not shown.
+
+```landin
+--- A rectangle's sides, in whole units.
+public rect: type = struct
+    width: u64
+    height: u64
+end rect
+
+--- The area of `r`.
+---
+--- See also [`perimeter`].
+public area: (r: rect) -> (result: u64) =
+    result = r.width * r.height
+end area
+```
+
+```text
+$ refine doc
+documented 1 package and 3 modules in 5 pages: .landin/doc/index.html
+```
+
+```text
+.landin/doc/
+  index.html                       the packages
+  style.css
+  me/hello/index.html              the package me/hello
+  me/hello/geometry/index.html     the module me/hello/geometry
+  me/hello/greeting/index.html
+  me/hello/cmd/hello/index.html
+```
+
+A package's page gives its kind, its licence, where it was fetched from,
+the packages it needs and its modules. A module's page opens with an index
+of its public names, each with the first paragraph of its doc comment, and
+then a section for each declaration: the declaration as written, a routine
+without its body, its doc comment, and its file and line. This is the
+section `area` above gets, the reference to `perimeter` a link to that
+routine's section:
+
+```html
+<section id="item-area">
+<h2><code>area</code><span class="kind">routine</span></h2>
+<pre><code>area: (r: rect) -&gt; (result: u64)</code></pre>
+<p>The area of <code>r</code>.</p>
+<p>See also <a href="#item-perimeter"><code>perimeter</code></a>.</p>
+<p class="where">geometry/geometry.ldn:10</p>
+</section>
+```
+
+The text of a doc comment is read as a small part of Markdown:
+
+| written | shown as |
+| --- | --- |
+| an empty `---` line | a paragraph break |
+| lines beginning `- ` or `* ` | a list |
+| lines between two ```` ``` ```` lines | a code block |
+| text in backticks | code |
+
+Anything else is plain text; HTML in a comment is shown as text.
+
+A doc reference, a name in backticks inside square brackets, becomes a
+link:
+
+| form | names |
+| --- | --- |
+| ``[`name`]`` | what the declaration's file means by `name`: a declaration of its module, or a module it imports |
+| ``[`module.name`]`` | a public declaration of the module the file imports as `module` |
+| ``[`owner/name/module`]`` | a module, by its import path |
+
+A reference into the library is checked and shown as code without a link.
+A reference that names nothing, or a declaration that is not public, is
+error L0709 at the reference, and nothing is written; the pages of the
+previous run stay. A name in backticks without the brackets is code and is
+not checked.
+
+`refine doc` takes `refine build`'s options. `fixed if` declarations are
+documented as the root package's options, the `--profile` and the command
+line choose them; a needed package's modules are documented with their own
+option defaults. It never fetches: run `refine fetch` first.
+
+## Diagnostics
+
+Every command writes its diagnostics to standard error, and only what the
+command itself prints goes to standard output. Each diagnostic has a code,
+such as `L0326`, that [`refine explain`](#refine-explain) explains.
+
+`--diagnostics` chooses the form:
+
+```text
+$ refine check --diagnostics=short main.ldn
+main.ldn:6:5: warning[L0326]: `n` is declared `mut` and nothing writes it
+$ refine check --diagnostics=json nosuch.ldn
+{"schema":1,"kind":"diagnostic","code":"L0003","severity":"error","message":"source not found: nosuch.ldn; ...","line":1,"byte_column":1,"labels":[...],"notes":[],"fixes":[]}
+```
+
+`human`, the default, shows the source line with a caret, notes and the
+suggested fix. `short` is one line a diagnostic. `json` is one JSON object
+a line, with a `schema` version, labels, notes and fixes; lines and byte
+columns count from 1. Read it from standard error, as `2>report.jsonl`
+does. [What each diagnostic means](diagnostics.md#migrating-diagnostic-consumers)
+describes the schema's versions.
+
+### Warnings
+
+A warning is about source the language allows. It does not change the exit
+status or the code generated, unless it is denied. The options apply in
+order: `--warnings` sets the base, then each `--warn`, `--allow` and
+`--deny` in the order written, the last that matches a code winning.
+
+| option | effect |
+| --- | --- |
+| `--warnings default\|all\|none` | the base selection |
+| `--warn CODE\|all` | enable a warning; repeatable |
+| `--allow CODE\|all` | suppress a warning; repeatable |
+| `--deny CODE\|all` | enable a warning and make it an error; repeatable |
+
+```sh
+refine check --deny=all --allow=L0326 main.ldn
+```
+
+A denied warning fails the command with status 1 before anything is
+written. Only codes that exist today are accepted.
+
+### refine explain
+
+```text
+refine explain [--full] [CODE|[NNNN]|DNNN ...]
+```
+
+Prints what a diagnostic code means and what to change, from text the
+compiler carries. With no operand it lists every code.
+
+```text
+$ refine explain L0326
+L0326  warning  D251: a local declared `mut` that nothing writes
+
+A warning about legal source: a local binding is declared `mut` and nothing
+writes it, ...
+```
+
+It also answers the citations diagnostics carry. A numbered paragraph of
+the tour or the specification, `[1760]`, or a decision, `D275`, is named
+with its title, its document and its page on the site:
+
+```text
+$ refine explain '[1760]'
+[1760]  Identifiers are lower case, and no identifier is a keyword
+  spec.md
+  https://www.701.dev/spec.html#1760
+```
+
+| option | effect |
+| --- | --- |
+| `--full` | add a paragraph's text or a decision's chosen rule |
+| `--library DIR` | read `citations.txt` from the library in DIR |
+
+Citations are read from `citations.txt`, installed with the library.
+Quote `[NNNN]` in a shell, which may otherwise read the brackets as a
+pattern. A code
+with a prefix other than `L` is passed to the contributed command that
+claims that prefix; see [Contributed commands](#contributed-commands).
+
+## Targets, levels and firmware
+
+`refine` builds for the host it runs on unless `--target` names another
+target. `refine targets` lists them:
+
+```text
+$ refine targets
+linux-x86-64: x86-64-v1, x86-64-v2, x86-64-v3, x86-64-v4; debug: full
+linux-arm64: armv8-a, armv8.1-a; debug: full
+darwin-arm64: armv8-a, armv8.1-a; debug: full
+...
+cortex-m0: armv6-m, armv7-m, armv7e-m, armv8-m.main; debug: lines
+  cores by level: armv6-m: cortex-m0, cortex-m0plus; armv7-m: cortex-m3; armv7e-m: cortex-m4, cortex-m7; armv8-m.main: cortex-m33
+rv32: rv32imc, rv32imac; debug: lines
+...
+```
+
+Each line is a target, its CPU feature levels and the `--debug` modes it
+accepts; a firmware target also names the cores each level covers.
+`--json` gives the same as JSON. [Target contracts](targets.md) describes
+each target in depth.
+
+| option | effect |
+| --- | --- |
+| `--target NAME` | the target to build for; default the compiler's host |
+| `--level LEVEL` | the CPU feature level whose instructions the code may use; default `x86-64-v3` on x86-64 (AVX2, fused multiply-add) and the baseline elsewhere. `x86-64-v1` runs on any x86-64 processor |
+| `--link static\|libc` | on Linux: `static`, the default, links the program alone; `libc` links C's runtime, which a program needs to link a C library |
+| `--toolchain DRIVER` | the C compiler driver that assembles and links, in place of the target's default |
+| `--linker NAME` | the linker the driver should use |
+
+On x86-64 the default level assumes AVX2. A static Linux executable or a
+Windows image built so, run on a processor without it, stops before `main`,
+writes one line naming the missing feature, and exits 127. Build with
+`--level=x86-64-v1` for older processors.
+
+A firmware target, `cortex-m0`, `rv32` or `xtensa`, builds an image with no
+operating system under it. Its entry is an ordinary routine that takes and
+returns nothing, named on the command line:
+
+```sh
+refine compile --target=cortex-m0 --firmware-entry=start main.ldn -o firmware.elf
+qemu-system-arm -M microbit -display none -monitor none -serial stdio -kernel firmware.elf
+```
+
+| option | effect |
+| --- | --- |
+| `--firmware-entry NAME` | the routine reset calls; required for a firmware executable |
+| `--firmware-layout boot\|ram` | `boot`, the default, an image that boots from flash; `ram`, one loaded into and run from RAM |
+| `--linker-script FILE` | link with your own script, which is checked against what the image needs |
+| `--debug lines` | line information for a debugger; firmware takes `lines`, hosted targets `full` |
+
+A firmware link needs the target's GCC: `arm-none-eabi-gcc` or
+`arm-eabi-gcc` for Cortex-M, `riscv64-unknown-elf-gcc` for RV32, and the
+ESP toolchain's `xtensa-esp32-elf-gcc` or `xtensa-esp32s3-elf-gcc` for
+Xtensa. [Running a firmware image under QEMU](targets.md#running-a-firmware-image-under-qemu)
+and [Loading an image onto your own board](targets.md#loading-an-image-onto-your-own-board)
+continue from here.
+
+## Editors and debuggers
+
+### refine lsp
+
+```text
+refine lsp [--stdio]
+```
+
+A language server an editor starts and talks to over standard input and
+output. It gives diagnostics, definitions, hover types, formatting and
+quick fixes from the compiler's own stages. `--stdio` is accepted, since
+many editors add it, and changes nothing. The session's status is 0 after
+the editor's `shutdown` and `exit`, and 1 for any other end.
+
+The packages under `highlight/` start it in the editors they support; see
+[editor support](../highlight/README.md). [What the language server
+answers](server.md) describes each request and the settings an editor can
+pass, such as a target or build options.
+
+### refine dap
+
+```text
+refine dap
+```
+
+A Debug Adapter Protocol server. Set the editor's debug adapter to
+`refine` with the argument `dap`. A launch request names a program that
+`refine compile --debug=full` wrote:
+
+```json
+{"request": "launch", "program": "/path/to/program", "args": [],
+ "cwd": "/path/to", "stopOnEntry": false}
+```
+
+An attach request adds `"remote"`, where a debugger stub listens:
+`HOST:PORT`, or for GDB a socket's path. The program and its sources must
+be at the same paths on both machines.
+
+A Linux program is debugged with GDB. A macOS, FreeBSD or Windows program
+is debugged with LLVM's `lldb-dap`, found on `PATH` or, on macOS, through
+`xcrun --find lldb-dap`. `"debugger": "gdb"` or `"lldb"` chooses the other,
+and `"debuggerPath"` names the executable to start. Library sources are
+shown from the installed library without a source mapping.
+
+Compile with `--panic-map` too, and a stop in `panic_handler` is shown as
+an exception at its source line and column, such as `panic: overflow at
+main.ldn:36:5`. [Debugging from an editor](targets.md#debugging-from-an-editor)
+covers Windows and remote debugging.
+
+### refine site
+
+```text
+refine site [options] PROGRAM SITE
+refine site [options] PROGRAM FILE LINE COLUMN
+```
+
+Turns the number a `panic_handler` received into the source line and the
+check that failed, or a caller's three coordinates into a source position.
+This is how a firmware panic, which has no text, becomes a line you can
+read.
+
+```sh
+refine compile --target=cortex-m0 --firmware-entry=start --panic-map main.ldn -o firmware.elf
+refine site firmware.elf 4194
+```
+
+PROGRAM is what the compilation wrote: an executable, a firmware image, or
+the assembly of `--emit=asm`. SITE is decimal or begins `0x`. The table is
+`PROGRAM.sources.json`, which `--panic-map` writes beside the program; it
+answers only for the build that wrote it, and a stripped program keeps the
+identity that ties them.
+
+| option | effect |
+| --- | --- |
+| `--map FILE` | the build's source table; default `PROGRAM.sources.json` |
+| `--dsym FILE` | a macOS program's dSYM DWARF file, held to the program's UUID |
+
+## Generating sources
+
+### refine svd
+
+```text
+refine svd --policy=POLICY.json --out-dir=DIR DEVICE.svd
+```
+
+Generates a microcontroller's register modules and interrupt declarations
+from the vendor's CMSIS-SVD file. The policy selects the peripherals and
+registers and says how each may be read and written, and names the SVD by
+its SHA-256, so a different file is refused.
+
+| option | effect |
+| --- | --- |
+| `--policy FILE` | the policy that selects what is generated, and how |
+| `--out-dir DIR` | where the outputs are written |
+
+```sh
+refine svd --policy=devices/policies/rp2040.json --out-dir=devices RP2040.svd
+```
+
+Every output is written beside its destination and read back before any is
+replaced, and a failure puts back what was replaced. [The device
+guide](../devices/README.md) describes the policy.
+
+### refine bindings
+
+```text
+refine bindings --clang=CLANG [--sysroot=DIR] --policy=POLICY.json --out-dir=DIR [LOGICAL=]HEADER.h ...
+```
+
+Reads C headers through Clang and writes, for the declarations the policy
+selects, four files: `bindings.ldn`, the Landin declarations;
+`adapters.c`, C adapters for forms Landin does not carry directly;
+`exports.h`, which declares them; and `bindings.json`.
+
+| option | effect |
+| --- | --- |
+| `--clang CLANG` | the Clang that reads the headers, by path or name |
+| `--target NAME` | the target to bind for; default the host |
+| `--sysroot DIR` | the target's system root; required for a hosted target, refused for `cortex-m0` |
+| `--policy FILE` | what is generated, and how |
+| `--out-dir DIR` | where the four files go |
+| `--include-dir DIR` | search DIR for quoted and angled headers; repeatable |
+| `--system-include-dir DIR` | search DIR for system headers; repeatable |
+| `--define NAME[=VALUE]` | define a macro for Clang; repeatable |
+
+```sh
+refine bindings --clang=clang-19 --target=linux-x86-64 \
+    --sysroot=sysroot --policy=policy.json --out-dir=generated \
+    --system-include-dir="$(clang-19 -print-resource-dir)/include" \
+    api/public.h=include/public.h
+```
+
+A header is `LOGICAL=PATH`, or `PATH`, whose last name is then its logical
+one: the name `exports.h` includes it by. Clang gets `-nostdinc` and only
+the roots and macros named here. [The binding guide](../bindings/README.md)
+holds the complete policy reference.
+
+## Information
+
+### refine version
+
+```text
+refine version [--json] [--library=DIR]
+```
+
+Names the compiler, the library it uses, the `citations.txt` that `refine
+explain` reads, and each split command with where it is:
+
+For an installation under PREFIX:
+
+```text
+$ refine version
+refine 0.2.12
+library: PREFIX/lib/landin
+citations: PREFIX/lib/landin/citations.txt, readable
+split command bindings: PREFIX/libexec/landin/refine-bindings
+split command dap: PREFIX/libexec/landin/refine-dap
+split command site: PREFIX/libexec/landin/refine-site
+split command svd: PREFIX/libexec/landin/refine-svd
+```
+
+A release prints its version. A development build prints `refine dev
+(COMMIT)`, and adds `dirty` when built from a modified checkout. `--json`
+adds the full revision, the digest of the compiler's sources, the build
+mode and the host triplet. A build tool should key its cache on the build
+report's `sources`, not on this; see
+[What a build tool reads](commands.md#what-a-build-tool-reads).
+
+### refine targets
+
+```text
+refine targets [--json]
+```
+
+Lists the described targets, as shown under
+[Targets, levels and firmware](#targets-levels-and-firmware).
+
+### refine completion
+
+```text
+refine completion bash|zsh|fish
+```
+
+Prints shell completion for every command and option, contributed commands
+included:
+
+```sh
+source <(refine completion bash)                          # bash
+autoload -Uz compinit; compinit; source <(refine completion zsh)   # zsh
+refine completion fish | source                           # fish
+```
+
+### refine help
+
+```text
+refine help [COMMAND|reference]
+```
+
+`refine help` lists the commands, the external ones under their own
+heading. `refine help COMMAND`, `refine COMMAND --help` and `refine --help
+COMMAND` print one command's help; for an external command, that is the
+command's own help. `refine help reference` prints the help of every
+built-in command in one text.
+
+## Contributed commands
+
+`refine NAME ARGS...` runs `refine-NAME`, an executable of your own, when
+NAME is not a built-in or shipped command. It is found on `PATH`, the
+first directory that has one winning, and gets every word after NAME
+exactly as written. Its standard streams are the terminal's, and `refine`
+exits with its status.
+
+Before running it, `refine` asks `refine-NAME --describe` for a JSON
+description, and `refine help`, shell completion and `refine explain` use
+it too. `refine` sets `LANDIN_REFINE` to its own path for the command, so a
+tool that calls the compiler back runs the same one. `build` is a built-in
+command, so a `refine-build` is never run.
+
+```text
+$ refine help hello
+usage: refine hello [NAME]
+$ refine hello Ada
+hello, Ada
+```
+
+[Writing a command for refine](commands.md) is the whole contract, with a
+complete example.
+
+## Options for compiling
+
+These options say which program is compiled and how. Every command that
+compiles takes them, as the last column shows.
+
+| option | effect | taken by |
+| --- | --- | --- |
+| `--target NAME` | the target; default the compiler's host | check, compile, run, test, build, doc, fix |
+| `--level LEVEL` | the CPU feature level; see [Targets](#targets-levels-and-firmware) | check, compile, run, test, build, doc, fix |
+| `--root DIR` | append an ordered import root; repeatable | check, compile, run, test, build, doc, fix |
+| `--root OWNER/NAME=DIR` | map a package to its directory; repeatable | the same |
+| `--library DIR` | where `core`, `hosted`, `platform`, `numeric` and `strings` are; default the library installed beside `refine` | check, compile, run, test, build, doc, fix, explain, version |
+| `-L DIR` | search DIR for the libraries `linker.library` names; repeatable | check, compile, run, test, build, doc, fix |
+| `--option NAME=VALUE` | set a build option the program declares | check, compile, run, test, build, doc, fix |
+| `--build-mode debug\|release` | the value of `compiler.build_mode`, which source can read; default `debug`. It changes code only where source reads it, and is not optimization | check, compile, run, test, build, doc, fix |
+| `--optimize none\|size\|speed` | what code selection, inlining and register allocation aim for; default `size` | check, compile, run, test, build, doc, fix |
+| `--specialize off\|auto\|all` | turn a generic instance's evidence call into a direct call where the table is known; `auto`, the default, does so where it is worth it, `all` wherever it can | check, compile, run, test, build, doc, fix |
+| `--link static\|libc` | Linux link mode; default `static` | check, compile, run, test, build, doc, fix |
+| `--firmware-entry NAME` | the firmware entry routine | check, compile, run, build, doc, fix |
+| `--firmware-layout boot\|ram` | the firmware layout; default `boot` | check, compile, run, test, build, doc, fix |
+| `--debug none\|full\|lines` | debug information; default `none` | compile, run, test, build, doc |
+| `--panic-map` | write `PROGRAM.sources.json`, which [`refine site`](#refine-site) and `refine dap` read | compile, run, build, doc |
+| `--toolchain DRIVER` | the native compiler driver | compile, run, test, build, doc |
+| `--linker NAME` | the linker, chosen through that driver | compile, run, test, build, doc |
+| `--linker-script FILE` | link firmware with FILE | compile, run, test, build, doc |
+| `--build-report PATH` | write the build's evidence as deterministic JSON | check, compile, run |
+| `--stage-report PATH` | write each compiler stage's CPU time and peak memory as JSON | check, compile, run |
+| `--stack-report PATH` | write each emitted routine's frame and deepest stack as JSON | compile, run |
+| `--warnings`, `--warn`, `--allow`, `--deny` | see [Warnings](#warnings) | check, compile, run, test, build, doc, fix |
+
+Build mode, optimization, specialization and debug information are
+independent: any combination is allowed, and none implies another.
+`--build-report`'s fields are listed under
+[the build report](../compiler/ada/README.md#the-build-report); among them
+are `sources`, every file the program was read from with its SHA-256, and
+`left_indirect`, each evidence call `--specialize` left indirect and why.
+
+## Environment
+
+| variable | read by | meaning |
+| --- | --- | --- |
+| `PATH` | every command | where the C compiler driver, Git, debuggers and contributed `refine-NAME` commands are found; an empty element names no directory |
+| `TMPDIR` | `run`, `test` | where the private build directory is made; `/tmp` when unset |
+| `NO_COLOR` | every command | when set, `--color=auto` gives no colour |
+| `TERM` | every command | `dumb` turns off colour under `--color=auto` |
+| `LANDIN_CACHE` | `fetch`, `add`, `build`, `test`, `doc`, `tree` | the cache of fetched packages |
+| `XDG_CACHE_HOME`, `HOME` | the same | without `LANDIN_CACHE`, the cache is `$XDG_CACHE_HOME/landin` or `~/.cache/landin` on Linux and FreeBSD, and `~/Library/Caches/landin` on macOS |
+| `LANDIN_REFINE` | contributed commands | set by `refine` to its own absolute path when it runs a `refine-NAME` |
+
+On Windows, `refine` runs in WSL as a Linux program and uses WSL's
+`~/.cache/landin`.
+
+## Files
+
+| path | written by | holds |
+| --- | --- | --- |
+| `landin.package` | you, `refine init`, `refine add` | the package's manifest |
+| `*_test.ldn` | you, `refine init` | a module's tests |
+| `landin.lock` | `refine fetch`, `refine add` | the version, commit and tree digest of each remote package |
+| `vendor/` | `refine fetch --vendor` | the locked trees, for offline builds |
+| `vendor/locked` | `refine fetch --vendor` | the mark that `refine` owns `vendor/`, and a copy of the lock |
+| `.landin/build/PROFILE/NAME` | `refine build` | a built program |
+| `.landin/doc/` | `refine doc` | the HTML documentation |
+| `.landin/landin.package.old` | `refine add` | the manifest's earlier text, when you edited it during a fetch |
+| `.landin/` | several | staging for `init`, `fetch` and `add`; never commit it |
+| `a.out`, `a.s`, `a.ir` | `refine compile` | the default outputs |
+| `OUT.s` | `refine compile --keep-asm` | the executable's assembly |
+| `OUT.ld`, `OUT.map` | `refine compile` for firmware | the linker script and the link map |
+| `PROGRAM.sources.json` | `--panic-map` | the source table `refine site` and `refine dap` read |
+| `lib/landin/` beside `bin/refine` | the installation | the library, and `citations.txt` |
+| `libexec/landin/refine-NAME` | the installation | the split commands |
+
+## Exit status
+
+| status | meaning |
+| --- | --- |
+| 0 | success: the program is accepted, every test passed, nothing to change |
+| 1 | a reported failure: an error or a denied warning, a failed or stopped test, a `--check` that found something to change |
+| 2 | misuse: an unknown command or option, a value out of form, `refine init` into taken names, or `refine test` with nothing to run |
+| 70 | an internal compiler defect; the report says so |
+| 71 | the host failed: memory ran out, or standard output could not be written |
+| 72 | an external tool could not be run |
+| 128 + N | cancelled by signal N; `refine` prints `refine: cancelled by signal N` |
+
+`refine run` exits with its program's status instead, or with 128 plus the
+number of the signal that ended the program. A contributed command's status
+is passed on unchanged. `refine lsp` exits 0 after a clean shutdown and 1
+otherwise.
+
+An interrupt, termination or hangup cancels a command: at once if it holds
+nothing, otherwise at the next stage boundary, after stopping the tool it
+runs and restoring its outputs.

@@ -314,5 +314,6 @@ There is no `refine remove`. To drop a need, delete its line from
 | [Remote packages](commands.md#remote-packages) | remote packages and the lock |
 | [Starting and changing a project](commands.md#starting-and-changing-a-project) | `refine init`, `refine add` and `refine tree` in reference form |
 | [Documenting a project](commands.md#documenting-a-project) | `refine doc`, its pages and doc references in reference form |
+| [The refine manual](refine.md) | every `refine` command, its options, files and exit statuses |
 | [The tour](../tour.md) | the language |
 | [Examples](../examples.md) | complete programs |

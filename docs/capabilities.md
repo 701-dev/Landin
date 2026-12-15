@@ -334,7 +334,8 @@ what each selects.
 
 ## The command line
 
-The README has [the commands in brief](../README.md#refine-in-brief);
+The README has [the commands in brief](../README.md#refine-in-brief),
+[the refine manual](refine.md) explains how to use each command, and
 `refine help reference` prints the complete interface.
 
 ### Installed forms
