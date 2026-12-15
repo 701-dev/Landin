@@ -1,0 +1,452 @@
+--  Structured logging: levels, typed key-value fields, records, the `handler`
+--  capability and composable zero-allocation adapters.  No ambient global
+--  state is kept; every producer receives its sink explicitly.
+
+import core/io
+import core/mem
+import core/time
+
+--- Finest diagnostic detail, usually disabled in normal runs.
+public trace: atom
+--- Diagnostic information useful while debugging.
+public debug: atom
+--- Normal operational events.
+public info: atom
+--- Unexpected conditions that the program recovered from.
+public warn: atom
+--- Failures that prevented an operation from completing.
+public error: atom
+--- Threshold that disables every log level.
+public off: atom
+
+--- Log severity level, ordered from `trace` (lowest) to `error` (highest).
+public level: type = trace | debug | info | warn | error
+
+--- Minimum level a sink accepts, or `off` to suppress every record.
+public threshold: type = trace | debug | info | warn | error | off
+
+--- invalid log level
+---
+--- The bytes do not name a log level or threshold.
+public invalid_level: atom
+
+--- Numeric order of a log level: `trace` is 0 and `error` is 4.
+public level_rank: (value: level) -> (rank: u8) =
+    match value
+        trace: rank = 0
+        debug: rank = 1
+        info: rank = 2
+        warn: rank = 3
+        error: rank = 4
+    end match
+end level_rank
+
+--- Numeric order of a threshold: `trace` is 0, `error` is 4 and `off` is 5.
+public threshold_rank: (value: threshold) -> (rank: u8) =
+    match value
+        trace: rank = 0
+        debug: rank = 1
+        info: rank = 2
+        warn: rank = 3
+        error: rank = 4
+        off: rank = 5
+    end match
+end threshold_rank
+
+--- Report whether a sink configured at `minimum` accepts records at
+--- `candidate`.
+public allows: (minimum: threshold, candidate: level) -> (yes: bool) =
+    yes = level_rank(candidate) >= threshold_rank(minimum)
+end allows
+
+--- Lowercase canonical name of `value` (`"trace"` through `"error"`).
+public level_name: (value: level) -> (name: []u8) =
+    match value
+        trace: name = "trace"
+        debug: name = "debug"
+        info: name = "info"
+        warn: name = "warn"
+        error: name = "error"
+    end match
+end level_name
+
+--- Uppercase tag of `value` (`"TRACE"` through `"ERROR"`).
+public level_tag: (value: level) -> (tag: []u8) =
+    match value
+        trace: tag = "TRACE"
+        debug: tag = "DEBUG"
+        info: tag = "INFO"
+        warn: tag = "WARN"
+        error: tag = "ERROR"
+    end match
+end level_tag
+
+lower_ascii: (byte: u8) -> (result: u8) =
+    result = if byte >= u8('A') and byte <= u8('Z') then
+                 byte + (u8('a') - u8('A'))
+             else byte end if
+end lower_ascii
+
+same_ascii_ci: (left: []u8, right: []u8) -> (same: bool) =
+    if lenof left <> lenof right then
+        same = false
+        return
+    end if
+    mut index: usize = 0
+    while index < lenof left do
+        if lower_ascii(left[index]) <> lower_ascii(right[index]) then
+            same = false
+            return
+        end if
+        inc index
+    end while
+    same = true
+end same_ascii_ci
+
+--- Parse a log level name, ASCII case-insensitively (`"trace"`, `"debug"`,
+--- `"info"`, `"warn"`, `"warning"`, `"error"`).
+public parse_level: (bytes: []u8) -> (result: level) ! invalid_level =
+    if same_ascii_ci(bytes, "trace") then
+        result = trace
+    elsif same_ascii_ci(bytes, "debug") then
+        result = debug
+    elsif same_ascii_ci(bytes, "info") then
+        result = info
+    elsif same_ascii_ci(bytes, "warn") or same_ascii_ci(bytes, "warning") then
+        result = warn
+    elsif same_ascii_ci(bytes, "error") then
+        result = error
+    else
+        fail invalid_level
+    end if
+end parse_level
+
+--- Parse a log threshold name, ASCII case-insensitively: any level name,
+--- `"off"` or `"none"`.
+public parse_threshold: (bytes: []u8) -> (result: threshold) ! invalid_level =
+    if same_ascii_ci(bytes, "off") or same_ascii_ci(bytes, "none") then
+        result = off
+    else
+        parsed := try parse_level(bytes)
+        match parsed
+            trace: result = trace
+            debug: result = debug
+            info: result = info
+            warn: result = warn
+            error: result = error
+        end match
+    end if
+end parse_threshold
+
+--- One structured key-value field attached to a log record. Both `key` and
+--- any text payload borrow their backing bytes for the duration of the call.
+public field: type = struct
+    key: []u8
+    value: variant
+        text_value: (value: []u8) |
+        int_value: (value: i64) |
+        uint_value: (value: u64) |
+        hex_value: (value: u64) |
+        bool_value: (value: bool) |
+        float_value: (value: f64)
+    end value
+end field
+
+--- Build a text field from raw bytes.
+public str: (key: []u8, value: []u8) -> (result: field from key, value) =
+    result = (key: key, value: text_value(value: value))
+end str
+
+--- Build a text field from validated UTF-8 text.
+public utf8_str: (key: []u8, value: utf8) -> (result: field from key, value) =
+    raw: []u8 = []u8(value)
+    result = (key: key, value: text_value(value: raw))
+end utf8_str
+
+--- Build a signed 64-bit integer field.
+public int: (key: []u8, value: i64) -> (result: field from key) =
+    result = (key: key, value: int_value(value: value))
+end int
+
+--- Build an unsigned 64-bit integer field.
+public uint: (key: []u8, value: u64) -> (result: field from key) =
+    result = (key: key, value: uint_value(value: value))
+end uint
+
+--- Build an unsigned 64-bit integer field formatted in hexadecimal (`0x...`).
+public hex: (key: []u8, value: u64) -> (result: field from key) =
+    result = (key: key, value: hex_value(value: value))
+end hex
+
+--- Build a boolean field.
+public flag: (key: []u8, value: bool) -> (result: field from key) =
+    result = (key: key, value: bool_value(value: value))
+end flag
+
+--- Build a 64-bit floating-point field.
+public float: (key: []u8, value: f64) -> (result: field from key) =
+    result = (key: key, value: float_value(value: value))
+end float
+
+--- One structured log record passed to a sink. The message and fields slices
+--- are borrowed for the duration of `emit`. When `has_time` is false, `at` is
+--- ignored and no timestamp is emitted.
+public record: type = struct
+    kind: level
+    message: []u8
+    fields: []field
+    has_time: bool
+    at: time.wall_time
+end record
+
+--- Construct a log record without a timestamp.
+public record_of: (kind: level, message: []u8, fields: []field)
+                  -> (result: record from message, fields) =
+    result = (kind: kind, message: message, fields: fields, has_time: false,
+              at: (seconds: 0, nanoseconds: 0))
+end record_of
+
+--- Construct a log record carrying a wall-clock timestamp `at`.
+public timed_record: (kind: level, at: time.wall_time, message: []u8,
+                      fields: []field)
+                     -> (result: record from message, fields) =
+    result = (kind: kind, message: message, fields: fields, has_time: true,
+              at: at)
+end timed_record
+
+--- Structured log sink capability. Producers accept either a generic
+--- `target: type is log.handler` (zero dispatch overhead) or an erased
+--- `any log.handler` (runtime sink selection).
+public handler: type = concept (target: type)
+    --- Report whether this sink currently accepts records at `kind`.
+    enabled: (self: ptr target, kind: level) -> (yes: bool)
+    --- Consume one structured record, copying or writing any bytes needed
+    --- before returning.
+    emit: (self: ptr mut target, entry: record) -> none ! io.io_failed
+end handler
+
+--- Ask `out` whether records at `kind` are enabled.
+public is_enabled: (target: type is handler, out: ptr target, kind: level)
+                   -> (yes: bool) =
+    yes = target.enabled(out, kind)
+end is_enabled
+
+--- Emit a pre-built record to `out` when `out` accepts its level.
+public emit_record: (target: type is handler, out: ptr mut target,
+                     entry: record) -> none ! io.io_failed =
+    if target.enabled(out, entry.kind) then
+        try target.emit(out, entry)
+    end if
+end emit_record
+
+--- Emit a structured log record without a timestamp to `out`.
+public emit: (target: type is handler, out: ptr mut target, kind: level,
+              message: []u8, fields: []field) -> none ! io.io_failed =
+    if target.enabled(out, kind) then
+        try target.emit(out, record_of(kind, message, fields))
+    end if
+end emit
+
+--- Emit a structured log record carrying an explicit wall-clock timestamp.
+public emit_at: (target: type is handler, out: ptr mut target, kind: level,
+                 at: time.wall_time, message: []u8, fields: []field)
+                -> none ! io.io_failed =
+    if target.enabled(out, kind) then
+        try target.emit(out, timed_record(kind, at, message, fields))
+    end if
+end emit_at
+
+--- Emit a structured log record stamped from `clock`, querying `wall_now`
+--- only when `out` is enabled at `kind`.
+public emit_now: (target: type is handler, provider: type is time.wall_clock,
+                  out: ptr mut target, clock: provider, kind: level,
+                  message: []u8, fields: []field) -> none ! io.io_failed =
+    if target.enabled(out, kind) then
+        at: time.wall_time = provider.wall_now(clock)
+        try target.emit(out, timed_record(kind, at, message, fields))
+    end if
+end emit_now
+
+--- Wrapper around an erased `any handler` that itself conforms to `handler`,
+--- so `emit`, `filtered`, `scoped` and `tee` work uniformly over dynamic
+--- sinks.
+public erased: type = struct
+    target: any handler
+end erased
+
+--- Wrap an erased `any handler` as a concrete `erased` sink value.
+public erased_over: (target: any handler) -> (result: erased from target) =
+    result = (target: target)
+end erased_over
+
+erased_enabled: (self: ptr erased, kind: level) -> (yes: bool) =
+    yes = self.val.target.enabled(kind)
+end erased_enabled
+
+erased_emit: (self: ptr mut erased, entry: record) -> none ! io.io_failed =
+    try self.val.target.emit(entry)
+end erased_emit
+
+erased is handler (enabled: erased_enabled, emit: erased_emit)
+
+--- No-op sink that rejects every level and performs no work.
+public discard: type = struct
+    unused: u8
+end discard
+
+--- Create a `discard` sink.
+public discard_sink: () -> (result: discard) =
+    result = (unused: 0)
+end discard_sink
+
+discard_enabled: (self: ptr discard, kind: level) -> (yes: bool) =
+    _ = self
+    _ = kind
+    yes = false
+end discard_enabled
+
+discard_emit: (self: ptr mut discard, entry: record) -> none ! io.io_failed =
+    _ = self
+    _ = entry
+end discard_emit
+
+discard is handler (enabled: discard_enabled, emit: discard_emit)
+
+filtered_value: type (target: type) = struct
+    inner: ptr mut target
+    minimum: threshold
+end filtered_value
+
+--- Sink adapter that gates records by a minimum `threshold` before forwarding
+--- them to an inner sink.
+public filtered: type (target: type) = filtered_value(target)
+
+--- Wrap `inner` in a level-filtering adapter with threshold `minimum`.
+public filter_over: (target: type is handler, inner: ptr mut target,
+                     minimum: threshold)
+                    -> (result: filtered(target) from inner) =
+    result = (inner: inner, minimum: minimum)
+end filter_over
+
+--- Change the minimum threshold of a `filtered` adapter.
+public set_threshold: (target: type, self: ptr mut filtered(target),
+                       minimum: threshold) -> none =
+    self.val.minimum = minimum
+end set_threshold
+
+--- Return the current minimum threshold of a `filtered` adapter.
+public threshold_of: (target: type, self: ptr filtered(target))
+                     -> (minimum: threshold) =
+    minimum = self.val.minimum
+end threshold_of
+
+filtered_enabled: (target: type is handler, self: ptr filtered(target),
+                   kind: level) -> (yes: bool) =
+    yes = allows(self.val.minimum, kind)
+          and target.enabled(self.val.inner, kind)
+end filtered_enabled
+
+filtered_emit: (target: type is handler, self: ptr mut filtered(target),
+                entry: record) -> none ! io.io_failed =
+    if allows(self.val.minimum, entry.kind)
+      and target.enabled(self.val.inner, entry.kind) then
+        try target.emit(self.val.inner, entry)
+    end if
+end filtered_emit
+
+(target: type is handler) filtered_value(target) is handler
+    (enabled: filtered_enabled, emit: filtered_emit)
+
+--- Maximum total fields a `scoped` adapter combines on the stack (prefix
+--- fields plus record fields). Extra trailing fields are not forwarded.
+public scoped_field_limit: usize = 32
+
+scoped_value: type (target: type) = struct
+    inner: ptr mut target
+    prefix: []field
+end scoped_value
+
+--- Sink adapter that prepends caller-owned `prefix` fields to every record
+--- forwarded to `inner`, without heap allocation.
+public scoped: type (target: type) = scoped_value(target)
+
+--- Wrap `inner` in a `scoped` adapter that prepends `prefix` to each record.
+--- Keep both `inner` and `prefix` alive while the adapter is used.
+public scope_over: (target: type is handler, inner: ptr mut target,
+                    prefix: []field)
+                   -> (result: scoped(target) from inner, prefix) =
+    result = (inner: inner, prefix: prefix)
+end scope_over
+
+scoped_enabled: (target: type is handler, self: ptr scoped(target),
+                 kind: level) -> (yes: bool) =
+    yes = target.enabled(self.val.inner, kind)
+end scoped_enabled
+
+field_scratch: type = struct
+    items: [32]field
+end field_scratch
+
+scoped_emit: (target: type is handler, self: ptr mut scoped(target),
+              entry: record) -> none ! io.io_failed =
+    if not target.enabled(self.val.inner, entry.kind) then
+        return
+    end if
+    mut combined: field_scratch = (items: uninit)
+    mut count: usize = 0
+    mut index: usize = 0
+    while index < lenof self.val.prefix and count < 32 do
+        combined.items[count] = self.val.prefix[index]
+        inc count
+        inc index
+    end while
+    index = 0
+    while index < lenof entry.fields and count < 32 do
+        combined.items[count] = entry.fields[index]
+        inc count
+        inc index
+    end while
+    merged: record = (kind: entry.kind, message: entry.message,
+                      fields: combined.items[0..<count],
+                      has_time: entry.has_time, at: entry.at)
+    try target.emit(self.val.inner, merged)
+end scoped_emit
+
+(target: type is handler) scoped_value(target) is handler
+    (enabled: scoped_enabled, emit: scoped_emit)
+
+tee_value: type (left: type, right: type) = struct
+    first: ptr mut left
+    second: ptr mut right
+end tee_value
+
+--- Sink adapter that forwards each record to two sinks, respecting each
+--- sink's own `enabled` check.
+public tee: type (left: type, right: type) = tee_value(left, right)
+
+--- Combine `first` and `second` into one `tee` sink.
+public tee_over: (left: type is handler, right: type is handler,
+                  first: ptr mut left, second: ptr mut right)
+                 -> (result: tee(left, right) from first, second) =
+    result = (first: first, second: second)
+end tee_over
+
+tee_enabled: (left: type is handler, right: type is handler,
+              self: ptr tee(left, right), kind: level) -> (yes: bool) =
+    yes = left.enabled(self.val.first, kind)
+          or right.enabled(self.val.second, kind)
+end tee_enabled
+
+tee_emit: (left: type is handler, right: type is handler,
+           self: ptr mut tee(left, right), entry: record)
+          -> none ! io.io_failed =
+    if left.enabled(self.val.first, entry.kind) then
+        try left.emit(self.val.first, entry)
+    end if
+    if right.enabled(self.val.second, entry.kind) then
+        try right.emit(self.val.second, entry)
+    end if
+end tee_emit
+
+(left: type is handler, right: type is handler) tee_value(left, right)
+    is handler (enabled: tee_enabled, emit: tee_emit)

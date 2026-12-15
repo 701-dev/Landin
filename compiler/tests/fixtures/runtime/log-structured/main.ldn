@@ -1,0 +1,170 @@
+import core/io
+import core/log
+import core/mem
+import core/text
+import core/time
+import hosted/blocking
+
+--  Fake wall clock that counts how many times `wall_now` was queried.
+fake_clock_state: type = struct
+    at: time.wall_time
+    calls: usize
+end fake_clock_state
+
+fake_clock: type = struct
+    state: ptr mut fake_clock_state
+end fake_clock
+
+fake_wall_now: (self: fake_clock) -> (at: time.wall_time) =
+    inc self.state.val.calls
+    at = self.state.val.at
+end fake_wall_now
+
+fake_clock is time.wall_clock (wall_now: fake_wall_now)
+
+--  Custom sink that counts records per level.
+level_counter: type = struct
+    counts: [5]usize
+end level_counter
+
+counter_enabled: (self: ptr level_counter, kind: log.level) -> (yes: bool) =
+    _ = self
+    _ = kind
+    yes = true
+end counter_enabled
+
+counter_emit: (self: ptr mut level_counter, entry: log.record)
+              -> none ! io.io_failed =
+    inc self.val.counts[usize(log.level_rank(entry.kind))]
+end counter_emit
+
+level_counter is log.handler (enabled: counter_enabled, emit: counter_emit)
+
+write_line: (host: blocking.host, line: []u8) -> none ! io.io_failed =
+    try io.write(host, io.out(host), line)
+    try io.write(host, io.out(host), "\n")
+end write_line
+
+run: (host: blocking.host) -> none ! ... =
+    --  1. Levels, ranks, names, tags and parsing.
+    try write_line(host, log.level_name(log.trace))
+    try write_line(host, log.level_tag(log.warn))
+    p1 := try log.parse_level("WARNING")
+    p2 := try log.parse_threshold("off")
+    if p1 == log.warn and p2 == log.off and not log.allows(p2, log.error) then
+        try write_line(host, "parse=ok")
+    end if
+    mut bad_level := false
+    _ = log.parse_level("verbose") else (problem)
+        bad_level = problem == log.invalid_level
+        log.info
+    end
+    if bad_level then
+        try write_line(host, "bad_level=ok")
+    end if
+
+    --  2. Stream sink in key_value (logfmt) directly to hosted stdout.
+    out_writer: any io.writer = any(addr host)
+    mut kv_stream := log.stream_over(out_writer, io.out(host), log.info,
+                                     log.key_value)
+    try log.emit(addr kv_stream, log.debug, "filtered out", [])
+    name_utf8 := try text.from_bytes("alice smith")
+    try log.emit(addr kv_stream, log.info, "user login",
+                 [log.utf8_str("user", name_utf8), log.int("id", -42),
+                  log.uint("tries", 3), log.hex("flags", 0xdead),
+                  log.flag("admin", false), log.float("ms", 1.5),
+                  log.str("empty", ""), log.str("note", "a=b\"c\nd")])
+
+    --  3. Stream sink in json_lines with RFC 3339 timestamp via wall_clock.
+    mut clock_state: fake_clock_state = (
+        at: (seconds: 1709211909, nanoseconds: 250000000), calls: 0)
+    clock: fake_clock = (state: addr clock_state)
+    mut json_stream := log.stream_over(out_writer, io.out(host), log.warn,
+                                       log.json_lines)
+    --  Disabled level must not query wall_now.
+    try log.emit_now(addr json_stream, clock, log.info, "skipped", [])
+    if clock_state.calls == 0 then
+        try write_line(host, "clock_skipped=ok")
+    end if
+    nan_val: f64 = 0.0 / 0.0
+    try log.emit_now(addr json_stream, clock, log.error, "bad \"req\"\t!",
+                     [log.str("path", "/a\\b"), log.int("code", 500),
+                      log.flag("retry", true), log.hex("ptr", 0x10),
+                      log.float("ratio", nan_val)])
+    if clock_state.calls == 1 then
+        try write_line(host, "clock_called=ok")
+    end if
+
+    --  4. Buffer sink with overflow rollback (no partial line left).
+    mut small_buf: [48]u8 = zeroed
+    mut bsink := log.buffer_over(small_buf, log.trace, log.key_value)
+    try log.emit(addr bsink, log.info, "fit", [log.int("k", 1)])
+    try log.emit(addr bsink, log.info, "this message is far too long to fit",
+                 [])
+    if log.buffer_written(addr bsink) == 1
+      and log.buffer_dropped(addr bsink) == 1 then
+        try io.write(host, io.out(host), log.buffer_bytes(addr bsink))
+    end if
+
+    --  5. Memory (fake/test) sink + scoped + filtered + tee + erased + discard.
+    mut msink := log.memory_new(capacity: 2, minimum: log.debug)
+    mut custom: level_counter = (counts: zeroed)
+    mut tee_sink := log.tee_over(addr msink, addr custom)
+    mut filtered := log.filter_over(addr tee_sink, log.info)
+    prefix: [1]log.field = [log.str("svc", "api")]
+    mut scoped := log.scope_over(addr filtered, prefix)
+    mut dyn_sink := log.erased_over(any(addr scoped))
+
+    try log.emit(addr dyn_sink, log.debug, "dropped by filter", [])
+    try log.emit(addr dyn_sink, log.info, "req", [log.int("status", 200)])
+    log.set_threshold(addr filtered, log.warn)
+    try log.emit(addr dyn_sink, log.info, "now dropped", [])
+    try log.emit(addr dyn_sink, log.warn, "slow", [log.uint("ms", 900)])
+    try log.emit(addr dyn_sink, log.error, "overflow", [])
+
+    if log.memory_length(addr msink) == 2
+      and log.memory_dropped(addr msink) == 1
+      and custom.counts[2] == 1 and custom.counts[3] == 1
+      and custom.counts[4] == 1 then
+        try write_line(host, "adapters=ok")
+    end if
+
+    rec0 := try log.memory_at(addr msink, 0)
+    f_svc := try log.record_find_field(rec0, "svc")
+    f_status := try log.record_find_field(rec0, "status")
+    mut svc_ok := false
+    match f_svc.value
+        log.text_value(v): svc_ok = text.equal_bytes(v, "api")
+        log.int_value, log.uint_value, log.hex_value, log.bool_value,
+            log.float_value: svc_ok = false
+    end match
+    mut status_ok := false
+    match f_status.value
+        log.int_value(v): status_ok = v == 200
+        log.text_value, log.uint_value, log.hex_value, log.bool_value,
+            log.float_value: status_ok = false
+    end match
+    mut missing_ok := false
+    _ = log.record_find_field(rec0, "absent") else (problem)
+        missing_ok = problem == mem.not_found
+    end
+    if svc_ok and status_ok and missing_ok then
+        try write_line(host, "memory_inspect=ok")
+    end if
+
+    mut null_sink := log.discard_sink()
+    if not log.is_enabled(addr null_sink, log.error) then
+        try log.emit(addr null_sink, log.error, "never", [])
+        try write_line(host, "discard=ok")
+    end if
+end run
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    run(host) else (problem)
+        _ = problem
+        code = 1
+        return
+    end
+    code = 0
+end main

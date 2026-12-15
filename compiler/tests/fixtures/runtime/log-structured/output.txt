@@ -1,0 +1,12 @@
+trace
+WARN
+parse=ok
+bad_level=ok
+level=info msg="user login" user="alice smith" id=-42 tries=3 flags=0xdead admin=false ms=1.5 empty="" note="a=b\"c\nd"
+clock_skipped=ok
+{"time":"2024-02-29T13:05:09.250Z","level":"error","msg":"bad \"req\"\t!","path":"/a\\b","code":500,"retry":true,"ptr":"0x10","ratio":"NaN"}
+clock_called=ok
+level=info msg="fit" k=1
+adapters=ok
+memory_inspect=ok
+discard=ok
