@@ -739,7 +739,7 @@ guide and reference sections updated.
 
 ### R27.20 — Wire and web primitives (`base64`, `hex`, `uuid`, `url`)
 
-Status: planned
+Status: active
 Depends on: R26.10
 
 Add freestanding-friendly encoding and identifier modules:
