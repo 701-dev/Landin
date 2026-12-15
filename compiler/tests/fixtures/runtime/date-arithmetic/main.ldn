@@ -81,6 +81,18 @@ period: (host: blocking.host, inout out: text.builder, source: []u8,
         return
     end
     try date.append_period(out, found)
+    --  What append_period writes reads back as the same period.
+    mut storage: [96]u8 = zeroed
+    mut written := text.over(storage)
+    try date.append_period(written, found)
+    again := date.parse_period(text.used(written)) else begin
+        compiler.unreachable()
+    end
+    if again.months <> found.months or again.days <> found.days
+      or again.seconds <> found.seconds
+      or again.nanoseconds <> found.nanoseconds then
+        compiler.unreachable()
+    end if
     try text.append(out, ", from ")
     try date.append_date_time(out, start)
     try text.append(out, " to ")
@@ -241,6 +253,44 @@ cases: (host: blocking.host) -> none ! ... =
     try period(host, out, "P2147483648D", start)
     try period(host, out, "PT9223372036S", start)
     try period(host, out, "P1000000Y", start)
+    --  A fraction is the seconds' alone, even when it is zero, and every
+    --  part reaches its type's most negative value as append_period
+    --  writes it.
+    try period(host, out, "PT1.0H", start)
+    try period(host, out, "PT1,0M", start)
+    try period(host, out, "P-2147483648D", start)
+    try period(host, out, "P-2147483649D", start)
+    try period(host, out, "P-178956970Y-8M", start)
+    try period(host, out, "P-178956970Y-9M", start)
+    try period(host, out, "PT1000000000000000000S", start)
+    try period(host, out, "PT9223372036000000000S", start)
+    try period(host, out, "PT9223372036000000001S", start)
+    try period(host, out, "PT-9223372036000000001S", start)
+    try period(host, out, "PT-9223372036000000002S", start)
+    try period(host, out, "PT9999999999999999999S", start)
+    try period(host, out, "PT10000000000000000000S", start)
+    --  The first and last moments core/date holds, through the wall clock
+    --  and back at offsets of nearly a day either way.
+    ends: [2]date.date_time = [at_of(-999999, 1, 1, 0, 0, 0, 0),
+                               at_of(999999, 12, 31, 23, 59, 59, 999999999)]
+    offsets: [3]i32 = [0, 86399, -86399]
+    for each in ends do
+        for offset in offsets do
+            text.clear(out)
+            try date.append_date_time(out, each)
+            try text.append(out, " at ")
+            try date.append_offset(out, offset)
+            try text.append(out, " -> ")
+            wall: time.wall_time = date.wall_time_of(each, offset)
+            back := date.moment_of(wall, offset) else (problem)
+                try text.append(out, []u8(compiler.name(problem)))
+                try line(host, out)
+                continue
+            end
+            try date.append_moment(out, back)
+            try line(host, out)
+        end for
+    end for
 end cases
 
 public main: () -> (code: i32) =

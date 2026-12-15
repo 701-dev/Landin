@@ -280,8 +280,12 @@ public days_between: (earlier: date, later: date) -> (count: i64) =
 end days_between
 
 --- -1 when `left` is the earlier date, 0 when the two are the same day and
---- 1 when `left` is the later.
+--- 1 when `left` is the later.  It traps for a date `date.is_valid`
+--- refuses.
 public compare: (left: date, right: date) -> (order: i32) =
+    if not is_valid(left) or not is_valid(right) then
+        compiler.unreachable()
+    end if
     order = 0
     if left.year <> right.year then
         order = if left.year < right.year then -1 else 1 end if
@@ -436,8 +440,8 @@ public date_time_of: (at: time.wall_time, offset: i32) -> (result: date_time)
     fail invalid_offset when offset >= offset_limit
       or offset <= 0 - offset_limit
     if at.nanoseconds > 999999999 then compiler.unreachable() end if
-    limit: i64 = (last_day + 2) * day_seconds
-    fail invalid_date when at.seconds > limit or at.seconds < 0 - limit
+    fail invalid_date when at.seconds > (last_day + 2) * day_seconds
+      or at.seconds < (first_day - 2) * day_seconds
     result = try from_local_seconds(at.seconds + i64(offset), at.nanoseconds)
 end date_time_of
 
@@ -1132,8 +1136,8 @@ end parse_rfc3339
 --  FRACTION allows one: its whole part, its fraction in nanoseconds and
 --  whether it was negative.
 scan_number: (source: []u8, at: usize, fraction: bool)
-             -> (whole: i64, part: u32, negative: bool, next: usize)
-             ! invalid_text =
+             -> (whole: i64, part: u32, fractional: bool, negative: bool,
+                 next: usize) ! invalid_text =
     next = at
     negative = false
     if byte_at(source, next, u8('-')) or byte_at(source, next, u8('+')) then
@@ -1141,26 +1145,36 @@ scan_number: (source: []u8, at: usize, fraction: bool)
         next = next + 1
     end if
     run: usize = digit_run(source, next)
-    fail invalid_text when run == 0 or run > 18
-    whole = try digits(source, next, run)
+    fail invalid_text when run == 0 or run > 19
+    --  Nineteen digits fit a u64; the whole part must fit an i64.
+    mut value: u64 = 0
+    for index in next..<next + run do
+        value = value * 10 + u64(source[index] - u8('0'))
+    end for
+    fail invalid_text when value > 9223372036854775807
+    whole = i64(value)
     next = next + run
     part = 0
+    fractional = false
     if fraction and (byte_at(source, next, u8('.'))
                      or byte_at(source, next, u8(','))) then
         (nanoseconds: nanoseconds, next: after) := try scan_fraction(source,
                                                                      next + 1)
         part = nanoseconds
+        fractional = true
         next = after
     end if
 end scan_number
 
---  WHOLE times SCALE added to TOTAL, inside LIMIT either way.
+--  WHOLE times SCALE, negated when NEGATIVE, added to TOTAL, the sum
+--  inside -LIMIT - 1 to LIMIT as a two's complement integer's range is.
 accumulate: (total: i64, whole: i64, scale: i64, negative: bool, limit: i64)
             -> (result: i64) ! invalid_text =
-    fail invalid_text when whole > limit / scale
+    fail invalid_text when not negative and whole > limit / scale
+    fail invalid_text when negative and whole > (limit + 1) / scale
     signed: i64 = if negative then 0 - whole * scale else whole * scale end if
     fail invalid_text when (signed > 0 and total > limit - signed)
-      or (signed < 0 and total < 0 - limit - signed)
+      or (signed < 0 and total < 0 - limit - 1 - signed)
     result = total + signed
 end accumulate
 
@@ -1198,12 +1212,12 @@ public parse_period: (source: []u8) -> (result: period) ! invalid_text =
             at = at + 1
             fail invalid_text when at == lenof source
         else
-            (whole: whole, part: part, negative: sign, next: after) :=
-                try scan_number(source, at, timed)
+            (whole: whole, part: part, fractional: fractional, negative: sign,
+             next: after) := try scan_number(source, at, timed)
             fail invalid_text when after >= lenof source
             negative: bool = sign <> flipped
             designator: u8 = source[after]
-            fail invalid_text when part <> 0 and designator <> u8('S')
+            fail invalid_text when fractional and designator <> u8('S')
             mut order: usize = 0
             if not timed then
                 if designator == u8('Y') then

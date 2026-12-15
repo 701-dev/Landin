@@ -247,11 +247,15 @@ end read_header
 
 --  The bytes of the body a header describes, with times SIZE bytes wide,
 --  or the whole file's length plus one when it is longer than the file.
+--  Counted in a u64, where six counts each below 2^32 times at most 12 fit
+--  on a 32-bit target as on a 64-bit one.
 body_size: (counts: header, size: usize, room: usize) -> (bytes: usize) =
-    bytes = counts.transitions * (size + 1) + counts.types * 6 + counts.names
-    bytes = bytes + counts.leaps * (size + 4) + counts.standard_indicators
-            + counts.utc_indicators
-    if bytes > room then bytes = room + 1 end if
+    wide: u64 = u64(size)
+    total: u64 = u64(counts.transitions) * (wide + 1) + u64(counts.types) * 6
+                 + u64(counts.names) + u64(counts.leaps) * (wide + 4)
+                 + u64(counts.standard_indicators)
+                 + u64(counts.utc_indicators)
+    bytes = if total > u64(room) then room + 1 else usize(total) end if
 end body_size
 
 --  Check the body of IN: transitions in order, each naming a type, each
@@ -301,6 +305,7 @@ public load: (data: []u8) -> (result: zone from data) ! invalid_zone =
     if version <> 0 then
         start = 44 + first_size
         counts = try read_header(data, start)
+        fail invalid_zone when data[start + 4] <> version
         start = start + 44
         size = 8
         fail invalid_zone when body_size(counts, 8, lenof data - start)
@@ -322,7 +327,7 @@ public load: (data: []u8) -> (result: zone from data) ! invalid_zone =
         while ending < lenof data and data[ending] <> u8('\n') do
             inc ending
         end while
-        fail invalid_zone when ending == lenof data
+        fail invalid_zone when ending + 1 <> lenof data
         if ending > footer + 1 then
             result.keeps = try parse_rule(data[footer + 1..<ending])
             result.has_rule = true
@@ -557,14 +562,14 @@ span: type = struct
     daylight_saving: bool
 end span
 
---  The year a rule's standard time shows at AT, kept inside the years
---  core/date holds with one to spare each way.
+--  A Gregorian cycle of 400 years in seconds: its calendar, weekdays
+--  included, repeats exactly, and so does every rule's.
+cycle_seconds: i64 = 146097 * day_seconds
+
+--  The year a rule's standard time shows at AT, a second of the cycle
+--  from 1970, so between 1969 and 2370.
 rule_year: (keeps: rule, at: i64) -> (year: i32) =
-    bound: i64 = (364522971 - 400) * day_seconds
-    mut local: i64 = at
-    if local > bound then local = bound end if
-    if local < 0 - bound then local = 0 - bound end if
-    local = local + i64(keeps.standard)
+    local: i64 = at + i64(keeps.standard)
     days: i64 = if local >= 0 then local / day_seconds
                 else (local + 1) / day_seconds - 1 end if
     found: date.date = date.from_day_number(days) else begin
@@ -576,6 +581,28 @@ end rule_year
 rule_span: (keeps: rule, at: i64) -> (result: span) =
     result = (start: least, finish: most, daylight_saving: false)
     return when not keeps.daylight_saving
+    --  AT moved by whole cycles into the one from 1970, and the span moved
+    --  back, so that a rule holds at every second of every year; a bound
+    --  past the ends of an i64 is the end.
+    mut within: i64 = at % cycle_seconds
+    if within < 0 then within = within + cycle_seconds end if
+    found: span = cycle_span(keeps, within)
+    result = (start: if found.start == least then least
+                     else moved(at, found.start - within) end if,
+              finish: if found.finish == most then most
+                      else moved(at, found.finish - within) end if,
+              daylight_saving: found.daylight_saving)
+end rule_span
+
+--  AT plus BY, or the end of an i64 it passes.
+moved: (at: i64, by: i64) -> (result: i64) =
+    result = if by < 0 and at < least - by then least
+             elsif by > 0 and at > most - by then most
+             else at + by end if
+end moved
+
+--  A daylight saving rule's span at AT, a second of the cycle from 1970.
+cycle_span: (keeps: rule, at: i64) -> (result: span) =
     year: i32 = rule_year(keeps, at)
     --  Each year's two changes in UTC, three years about AT's, in order;
     --  where an end and a start fall together the end comes first, so
@@ -616,7 +643,7 @@ rule_span: (keeps: rule, at: i64) -> (result: span) =
     result = (start: times[found],
               finish: if found < 5 then times[found + 1] else most end if,
               daylight_saving: starts[found])
-end rule_span
+end cycle_span
 
 rule_info: (keeps: rule, daylight_saving: bool) -> (result: info) =
     result = (offset: if daylight_saving then keeps.daylight
@@ -729,8 +756,9 @@ public resolve: (place: zone, local: date.date_time) -> (result: resolution) =
             gap_before = previous.keeps.offset
             gap_after = current.keeps.offset
         end if
+        --  Each period ends after it starts, so the walk ends: through
+        --  however many transitions a file puts within the day.
         break when current.finish == most or current.finish > seconds + reach
-          or steps == 64
         previous = current
         current = period_at(place, current.finish)
         inc steps
@@ -771,7 +799,10 @@ public next_change: (place: zone, after: i64) -> (found: bool, at: i64) =
     mut current: period = period_at(place, after)
     found = false
     at = most
-    for step in usize(0)..<8 do
+    --  Every transition of the file may keep what the one before it kept;
+    --  past them a rule's periods alternate between standard and daylight
+    --  saving time, so two more steps find a change if there is one.
+    for step in usize(0)..<place.transitions + 3 do
         _ = step
         return when current.finish == most
         following: period = period_at(place, current.finish)

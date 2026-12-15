@@ -2682,7 +2682,8 @@ A `period` keeps months, days and an exact time apart, because a month is
 - `parse_period` reads `P`, years, months, weeks and days, then `T` and
   hours, minutes and seconds. Only the seconds take a fraction. Each part
   may take a sign, `P1M-3D`, and a sign before the `P` changes every
-  part's.
+  part's. The months and the days are each an `i32`'s range, and the
+  seconds about 292 billion years either way.
 - `append_period` writes the same form, `PT0S` for the empty period.
 
 ### Text
@@ -2709,7 +2710,7 @@ A `period` keeps months, days and an exact time apart, because a month is
 Where Python's `fromisoformat` reads a text differently, as it does with
 any character between the date and the time, digits of a time not in
 pairs, 24:00 and an offset of 60 minutes, `scripts/date_oracle.py` names
-the rule core/date keeps.
+the rule core/date keeps, and stops on any other difference.
 
 ### Conformance and size
 
@@ -2718,7 +2719,7 @@ the rule core/date keeps.
   dates, and the weeks of each year. So do the leap years of every year
   core/date holds: `runtime/date-calendar-oracle`. Firmware checks every
   day of 1900 to 2100 and the leap years to 9999 either side.
-- 400 texts are read as Python reads them, or as the rules above say:
+- 402 texts are read as Python reads them, or as the rules above say:
   `runtime/date-text-oracle`.
 - `runtime/library-shared-date` makes a date, adds a month, and reads,
   moves and writes an RFC 3339 timestamp on Cortex-M0, in about 17 KB of
@@ -2808,12 +2809,15 @@ changes is `invalid_zone`.
 ### Conformance and size
 
 - Eleven zones of the IANA database 2026c, one whole and ten slim, one
-  read as a version-1 file, and nine rules alone agree with Python's
+  read as a version-1 file, one change behind 65 transitions that change
+  nothing, and nine rules alone agree with Python's
   `zoneinfo` from 1800 to 2100. Each zone's every change, what it keeps
   at and between them, and how it shows the local times about them agree:
   `runtime/date-zone-oracle`. Firmware checks four of them from 1970 to
   2040 in about 28 KB of flash at the size and speed profiles.
-- Sixteen files with one fault each are refused.
+- Eighteen files with one fault each are refused.
+- `runtime/date-zones` checks a rule in the first and last years core/date
+  holds, where Python cannot.
 - Python reads a zero-based `n` day a day early, and `J59` in a leap year
   as February 29th. Those forms are checked against POSIX by hand in
   `runtime/date-zones`.

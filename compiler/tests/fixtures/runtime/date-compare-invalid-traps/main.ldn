@@ -1,0 +1,9 @@
+import core/date
+
+--  A date made field by field and never checked is refused by every call
+--  that reads it: date.compare, which cannot fail, traps on it rather than
+--  ordering it, even against another such date (D6424).
+public main: () -> (code: i32) =
+    blank: date.date = zeroed
+    code = date.compare(blank, blank)
+end main

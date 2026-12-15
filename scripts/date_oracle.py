@@ -605,40 +605,107 @@ def python_reading(kind, source):
 
 
 #  Where core/date's documented reading and Python's differ, and why.
-#  Each rule tests the text; a case where the two differ that no rule
-#  explains stops the script.
+#  Each rule is a test of the case and of the two readings: it holds only
+#  for the difference it names, core/date's refusal or reading on one side
+#  and Python's on the other, so a case the two read differently for any
+#  other reason stops the script.
+
+def accepted(theirs):
+    return not isinstance(theirs, str)
+
+
+def trailing_offset(text):
+    """The offset at the end of TEXT as (hours, minutes, seconds, has a
+    fraction), or None."""
+    found = re.search(r'[+-](\d{2})(?::?(\d{2}))?(?::?(\d{2}))?([.,]\d+)?\Z',
+                      text, re.ASCII)
+    if found is None:
+        return None
+    return (int(found.group(1)), int(found.group(2) or 0),
+            int(found.group(3) or 0), found.group(4) is not None)
+
+
+def time_part(kind, text):
+    """The text after a date's separator, or all of a time's."""
+    if kind == 'time':
+        return text
+    found = DATE_SYNTAX.match(text)
+    if found is None or found.end() >= len(text):
+        return ''
+    return text[found.end() + 1:]
+
+
+def unpaired(kind, text):
+    return re.search(r'(?:^|[:+-])(?:\d|\d{3}|\d{5}|\d{7,})(?:[^\d]|\Z)',
+                     time_part(kind, text), re.ASCII) is not None
+
+
+def bad_separator(kind, text):
+    """Whether TEXT has a calendar date, extended or basic, followed by a
+    character that is no separator, a digit of the time included."""
+    found = re.match(r'(?:\d{4}-\d{2}-\d{2}|\d{8})(.)', text, re.ASCII)
+    return (kind in ('date_time', 'moment', 'rfc3339') and found is not None
+            and found.group(1) not in 'Tt ')
+
+
 RULES_OF_TEXT = (
     ('RFC 3339 has one form, its own; Python reads every ISO 8601 form',
-     lambda kind, text: kind == 'rfc3339' and not RFC_PATTERN.match(text)),
+     lambda kind, text, refused, theirs: kind == 'rfc3339'
+     and refused == 'invalid_text' and accepted(theirs)
+     and not RFC_PATTERN.match(text)),
     ('a date and its time are separated by T, t or a space only; Python'
-     ' takes any character',
-     lambda kind, text: re.match(r'[+-]?\d{4,6}[-\dW]*[^-\dW+Tt ]', text)
-     is not None),
+     ' takes any character, and reads the time after it',
+     lambda kind, text, refused, theirs: refused == 'invalid_text'
+     and (accepted(theirs) or theirs == 'invalid_time')
+     and bad_separator(kind, text)),
     ('expanded years, ordinal dates and year zero are read; Python reads'
      ' none',
-     lambda kind, text: re.match(r'[+-]|0000|\d{4}-?\d{3}(?!\d)', text)
+     lambda kind, text, refused, theirs: theirs == 'invalid_text'
+     and refused in (None, 'invalid_date', 'invalid_time', 'invalid_offset')
+     and re.match(r'[+-]\d{6}|0000|\d{4}-?\d{3}(?!\d)', text, re.ASCII)
      is not None),
+    ('year zero is a year; Python calls it no such date',
+     lambda kind, text, refused, theirs: refused is None
+     and theirs == 'invalid_date' and text.startswith('0000')),
     ('24:00 is past the day; Python reads it',
-     lambda kind, text: re.search(r'(?:^|[Tt ])24', text) is not None),
+     lambda kind, text, refused, theirs: refused == 'invalid_time'
+     and accepted(theirs) and time_part(kind, text).startswith('24')),
     ('the digits of a time and an offset come in pairs; Python reads odd'
-     ' ones', lambda kind, text: re.search(
-         r'(?:^|[Tt :+-])(?:\d|\d{3}|\d{5}|\d{7,})(?:[^\d]|\Z)',
-         text.split('T')[-1] if kind != 'date' else '') is not None),
+     ' ones, or a time out of range from them',
+     lambda kind, text, refused, theirs: refused == 'invalid_text'
+     and (accepted(theirs) or theirs == 'invalid_time')
+     and unpaired(kind, text)),
     ('a week or weekday out of range is no such date; Python calls it bad'
-     ' text', lambda kind, text: 'W' in text),
+     ' text',
+     lambda kind, text, refused, theirs: refused == 'invalid_date'
+     and theirs == 'invalid_text' and 'W' in text),
     ('an offset of 60 minutes or seconds is no such offset; Python carries'
      ' it into the next field',
-     lambda kind, text: re.search(r'[+-]\d{2}:?(?:[6-9]\d|\d{2}:?[6-9]\d)',
-                                  text) is not None),
+     lambda kind, text, refused, theirs: refused == 'invalid_offset'
+     and accepted(theirs) and trailing_offset(text) is not None
+     and max(trailing_offset(text)[1:3]) >= 60),
     ('the offset is checked after the date and the time; Python checks it'
-     ' first', lambda kind, text: re.search(r'[+-](?:2[4-9]|[3-9]\d)', text)
-     is not None),
+     ' first',
+     lambda kind, text, refused, theirs: theirs == 'invalid_offset'
+     and refused in ('invalid_date', 'invalid_time')
+     and trailing_offset(text) is not None
+     and trailing_offset(text)[0] >= 24),
     ('an offset has no fraction; Python reads one',
-     lambda kind, text: re.search(r'[+-]\d{2}:?\d{2}:?\d{2}[.,]', text)
-     is not None),
-    ('a time of day reads no offset and a moment needs one; Python reads'
-     ' either with or without',
-     lambda kind, text: kind in ('time', 'date_time', 'moment')),
+     lambda kind, text, refused, theirs: refused == 'invalid_text'
+     and accepted(theirs) and trailing_offset(text) is not None
+     and trailing_offset(text)[3]),
+    ('a time of day and a date-time read no offset; Python reads one',
+     lambda kind, text, refused, theirs: kind in ('time', 'date_time')
+     and refused == 'invalid_text' and accepted(theirs)
+     and theirs[2] is not None),
+    ('a moment needs an offset; Python reads one without',
+     lambda kind, text, refused, theirs: kind == 'moment'
+     and refused == 'invalid_text' and accepted(theirs)
+     and theirs[2] is None),
+    ('a time of day has no leading T; Python reads one',
+     lambda kind, text, refused, theirs: kind == 'time'
+     and refused == 'invalid_text' and accepted(theirs)
+     and text[:1] in ('T', 't')),
 )
 
 
@@ -680,7 +747,7 @@ def text_result(kind, source):
         agree = same_reading(kind, mine, theirs)
     if not agree:
         reasons = [reason for reason, test in RULES_OF_TEXT
-                   if test(kind, source)]
+                   if test(kind, source, refused, theirs)]
         if not reasons:
             raise Failure('%s %r: core/date reads %s and Python %s, and no'
                           ' rule says why' % (kind, source, refused or mine,
@@ -839,6 +906,18 @@ def version_one(data):
     return b'TZif\0' + data[5:44 + size]
 
 
+def unchanging_transitions():
+    """A version-1 file of 66 transitions a second apart, from -66 to -1,
+    every one to UTC but the last, which goes to an hour east: a zone
+    whose one change hides behind 65 that change nothing."""
+    count = 66
+    head = b'TZif\0' + bytes(15) + struct.pack('>6l', 0, 0, 0, count, 2, 8)
+    times = b''.join(struct.pack('>l', at) for at in range(-count, 0))
+    kinds = bytes([0] * (count - 1) + [1])
+    types = struct.pack('>lBB', 0, 0, 0) + struct.pack('>lBB', 3600, 0, 4)
+    return head + times + kinds + types + b'UTC\0ONE\0'
+
+
 def refused_files(data):
     """Files RFC 8536 refuses, each made from DATA, a slim file of a few
     transitions, and what is wrong with it."""
@@ -879,6 +958,10 @@ def refused_files(data):
         ('its footer has no newline after it', whole[:-1] + b' '),
         ('its footer is no TZ rule', whole[:len(whole) - len(footer)]
          + b'\nEST\n'),
+        ('its second header names another version',
+         whole[:start + 4] + (b'4' if whole[start + 4:start + 5] != b'4'
+                              else b'2') + whole[start + 5:]),
+        ('bytes follow its footer', whole + b'x'),
     )
 
 
@@ -904,6 +987,9 @@ def state(zone, seconds):
 
 
 def table_times(data):
+    if data[4:5] == b'\0':
+        times = struct.unpack('>l', data[32:36])[0]
+        return list(struct.unpack('>%dl' % times, data[44:44 + times * 4]))
     _, block, _ = tzif_parts(data)
     times = struct.unpack('>l', block[32:36])[0]
     return list(struct.unpack('>%dq' % times, block[44:44 + times * 8]))
@@ -1002,6 +1088,10 @@ def zone_program(directory, version):
     entries.append(('Asia/Kathmandu as a version-1 file', one, None,
                     zoneinfo.ZoneInfo.from_file(io.BytesIO(one)),
                     (directory / 'Asia/Kathmandu').read_bytes()))
+    many = unchanging_transitions()
+    entries.append(('65 transitions that change nothing before one that'
+                    ' does', many, None,
+                    zoneinfo.ZoneInfo.from_file(io.BytesIO(many)), many))
     for rule in RULES:
         written = rule_file(rule)
         import io

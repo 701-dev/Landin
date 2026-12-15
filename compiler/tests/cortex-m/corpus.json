@@ -1789,6 +1789,9 @@
     "runtime/date-calendar-oracle": {
       "mode": "execute"
     },
+    "runtime/date-compare-invalid-traps": {
+      "mode": "execute"
+    },
     "runtime/date-text-oracle": {
       "codes": [
         "L0015"
@@ -3668,7 +3671,7 @@
     "runtime/library-shared-date": {
       "mode": "execute",
       "profile_limit": "selected-image",
-      "reason": "At none/off core/date's RFC 3339 reader and writer with the calendar's day numbers take the image to 33,328 bytes of flash, over the 32 KiB profile by 560: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, at 17,060 bytes or fewer, and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
+      "reason": "At none/off core/date's RFC 3339 reader and writer with the calendar's day numbers take the image to 33,328 bytes of flash, over the 32 KiB profile by 560: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, at 17,156 bytes or fewer, and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
