@@ -872,8 +872,8 @@ byte; on Cortex-M0 `runtime/library-shared-data` runs immediate mode,
 a streamed copy and a refusal, and `runtime/library-shared-data-tree`
 retained mode and a refusal into a tree, split so each fits 32 KiB
 unoptimized. Its benchmark (`--option=bench=true`, x86-64, `speed`) wrote
-and read MessagePack within 1% of the direct calls and wrote and read
-JSON 5-7% slower (at `size`, MessagePack read 6% slower and the rest
+MessagePack within 1% of the direct calls, read it and JSON up to 5%
+slower and wrote JSON 7% slower (at `size`, MessagePack read 6% slower and the rest
 within 3%) with no evidence call left indirect, filed as SR-4021; SR-4020 files the reader-first declaration
 order that lent text forces. The docs checker no longer takes a
 parameter's `data.rows` for `core/data`'s.

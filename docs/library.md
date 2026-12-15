@@ -3261,9 +3261,11 @@ written once over it for any format, and a tree of values in storage the
 caller gives (D6505). A format conforms to `data.reader` and
 `data.writer` with its own functions, so a function written against the
 concepts compiles, for each format, to the calls it would make if it
-named the format: under `--specialize=auto`, the default, or `all`,
-nothing goes through a table unless the program asks for
-`any data.reader`.
+named the format wherever `--specialize` specializes its instance: under
+`all` when the tables are proven, and under `auto`, the default, when the
+instance is also the only one or worth its growth. The build report's
+`left_indirect` names each call still made through a table, as
+`any data.reader` makes them.
 
 Reading a record names the keys it wants and skips the rest, in whatever
 order they come:

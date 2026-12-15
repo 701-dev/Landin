@@ -303,18 +303,19 @@ same: (left: []u8, right: []u8) -> (yes: bool) =
     yes = data.named(left, right)
 end same
 
-checksum: (items: []endpoint) -> (sum: u64) =
-    sum = u64(lenof items)
-    for item in items do
-        sum = sum *% 31 +% u64(item.port) +% u64(item.weight + 1000000)
-        for b in item.name do
-            sum = sum *% 131 +% u64(b)
-        end for
-        if item.secure then
-            sum = sum +% 3
+matches: (left: []endpoint, right: []endpoint) -> (yes: bool) =
+    yes = lenof left == lenof right
+    return when not yes
+    for i in 0..<lenof left do
+        a := left[i]
+        b := right[i]
+        if not same(a.name, b.name) or a.port <> b.port or a.secure <> b.secure
+          or a.weight <> b.weight then
+            yes = false
+            return
         end if
     end for
-end checksum
+end matches
 
 -- --------------------------------------------------------------- cases
 
@@ -350,8 +351,8 @@ immediate: (host: blocking.host) -> none ! data.refused | data.full =
     mut second: config = (title: "", retries: 0, count: 0,
                           endpoints: [blank, blank, blank, blank])
     try read_config(addr back, second)
-    verdict(host, checksum(second.endpoints[0..<second.count])
-                  == checksum(first.endpoints[0..<first.count])
+    verdict(host, matches(second.endpoints[0..<second.count],
+                          first.endpoints[0..<first.count])
                   and same(second.title, first.title)
                   and second.retries == first.retries,
             "  pack read back", "  pack differs")
@@ -376,8 +377,8 @@ direct: (host: blocking.host) -> none ! data.refused | data.full =
     mut read_b: [3]endpoint = [blank, blank, blank]
     na := try read_endpoints_pack(addr ra, read_a)
     nb := try read_endpoints(addr rb, read_b)
-    verdict(host, na == 3 and nb == 3 and checksum(read_a) == checksum(read_b)
-                  and checksum(read_a) == checksum(items),
+    verdict(host, na == 3 and nb == 3 and matches(read_a, read_b)
+                  and matches(read_a, items),
             "  pack reads agree", "  pack reads differ")
 
     mut text_a: [256]u8 = zeroed
@@ -395,8 +396,8 @@ direct: (host: blocking.host) -> none ! data.refused | data.full =
     mut read_d: [3]endpoint = [blank, blank, blank]
     nja := try read_endpoints_json(addr rja, read_c)
     njb := try read_endpoints(addr rjb, read_d)
-    verdict(host, nja == 3 and njb == 3 and checksum(read_c) == checksum(read_d)
-                  and checksum(read_c) == checksum(items),
+    verdict(host, nja == 3 and njb == 3 and matches(read_c, read_d)
+                  and matches(read_c, items),
             "  JSON reads agree", "  JSON reads differ")
 end direct
 
@@ -578,7 +579,7 @@ end report
 --  the storage blanked for the next.
 bench_verify: (host: blocking.host, got: usize, into: []mut endpoint, items: []endpoint)
               -> none =
-    verdict(host, got == lenof items and checksum(into[0..<got]) == checksum(items),
+    verdict(host, got == lenof items and matches(into[0..<got], items),
             "  values agree", "  values differ")
     for i in 0..<lenof into do
         into[i] = blank

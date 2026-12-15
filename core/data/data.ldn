@@ -3,10 +3,15 @@
 --
 --  A format supplies `reader` and `writer` with its own public functions,
 --  named directly in its conformance, so code written against the concepts
---  compiles, under `--specialize=auto` or `all`, to the calls it would make
---  if it named the format: no entry is called through a table unless the
---  program asks for `any reader` or `any writer`, or `--specialize=off`. Immediate mode is such code over a format's own reader and
---  writer, with no node storage; retained mode reads into a `tree` in
+--  compiles to the calls it would make if it named the format wherever
+--  `--specialize` specializes its instance: under `all` when the tables are
+--  proven, and under `auto`, the default, when the instance is also the
+--  only one or worth its growth. The build report's `left_indirect` names
+--  each entry still called through a table, as `any reader`, `any writer`
+--  and `--specialize=off` call them.
+--
+--  Immediate mode is such code over a format's own reader and writer, with
+--  no node storage; retained mode reads into a `tree` in
 --  storage the caller gives, which is itself a writer, and reads back out
 --  of it through a `cursor`, which is a reader.
 
