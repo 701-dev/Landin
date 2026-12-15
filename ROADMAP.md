@@ -702,6 +702,21 @@ documented cleanly using only `refine` (`init`, `add`, `tree`, `fetch`,
 `build`, `test`, `doc`), covering `R26.10`–`R26.50` end-to-end with the full
 multi-OS/firmware matrix verification green.
 
+Claimed after `R26.50` on `7501df02e624`: all five `R26` items (`R26.10`,
+`R26.20`, `R26.30`, `R26.40`, `R26.50`) have their exit evidence, an
+end-to-end multi-package hosted and firmware (`cortex-m0`) project using
+only `refine` (`init`, `add`, `fetch --vendor`, `fetch --check --vendor`,
+`tree`, `test`, hosted `build`, firmware `build --profile=firmware`, `doc`
+with cross-package references, and `doc --target=cortex-m0`, offline from
+`vendor/` with `LANDIN_CACHE` removed) succeeded cleanly, `python3
+scripts/records.py check --fail-stale` passed
+(`compiler/tests/records/math-f32-exhaustive.json` fresh across 30 routines
+on `linux-x86-64`, `linux-arm64` and `linux-rv64`, unchanged since
+`e6cbc601a08f`), and full Tier 3 + boards `scope=full` gate run
+`49486256969` passed (113 succeeded, 8 skipped, 0 failed; rebuilt board
+bundles bit-identical to `48938007617`, plus `measure-time-*` and cross-host
+`determinism`).
+
 ## R27 — Everyday library: time, wire/web primitives and logging
 
 Adds the everyday library modules queued on 2026-11-27, forming the foundation
