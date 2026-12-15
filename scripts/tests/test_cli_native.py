@@ -1535,6 +1535,41 @@ class NativeCLI(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in
                                     (hello / '.landin').iterdir()), ['doc'])
 
+            # So is a plain doc, which has no response file to look for:
+            # names, inodes and bytes stay as they were.
+            (hello / 'via').unlink()
+            landin = hello / '.landin'
+
+            def state():
+                return {str(p.relative_to(landin)):
+                        (p.stat().st_ino, p.read_bytes() if p.is_file()
+                         else None)
+                        for p in landin.rglob('*')}
+
+            before_plain = state()
+            blind.chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                blind.chmod(0o700)
+            self.assertIn('cannot list .landin/doc/blind', refused.stderr)
+            self.assertEqual(state(), before_plain)
+
+            # And with the earlier pages left at doc-old and an unlistable
+            # directory at doc-next, nothing is put back first.
+            doc.rename(landin / 'doc-old')
+            (landin / 'doc-next/blind').mkdir(parents=True)
+            (landin / 'doc-next/blind/x').write_text('x')
+            before_plain = state()
+            (landin / 'doc-next/blind').chmod(0o300)
+            try:
+                refused = self.run_in('hello', 'doc', status=1, env=env)
+            finally:
+                (landin / 'doc-next/blind').chmod(0o700)
+            self.assertIn('cannot list .landin/doc-next/blind',
+                          refused.stderr)
+            self.assertEqual(state(), before_plain)
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

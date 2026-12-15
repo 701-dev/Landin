@@ -1442,7 +1442,7 @@ package body Landin.Commands.Documenting is
                            null;
                         elsif Host.Is_Directory (Path) then
                            Walk (Path);
-                        else
+                        elsif not Protected_Identities.Is_Empty then
                            declare
                               Identity : constant
                                 Landin.Platform.File_Identity :=
@@ -1469,9 +1469,11 @@ package body Landin.Commands.Documenting is
                if not Host.Exists (Tree) then
                   return;
                end if;
-               if not Protected_Identities.Is_Empty
-                 and then not Host.Is_Link (Tree)
-               then
+               --  D6401: every directory is listed even with no response
+               --  file to look for, since one that cannot be listed
+               --  cannot be removed either, and that is found out before
+               --  anything is moved.
+               if not Host.Is_Link (Tree) then
                   Walk (Tree);
                   if US.Length (Input) > 0 or else US.Length (Unlisted) > 0
                   then
@@ -1537,10 +1539,10 @@ package body Landin.Commands.Documenting is
                           & " keep the response file outside .landin");
                         return;
                      elsif US.Length (Unlisted) > 0 then
-                        Cannot ("cannot list " & (-Unlisted) & ", so"
-                          & " refine doc cannot tell whether " & Path
-                          & " holds a response file this command was read"
-                          & " from, and it replaces that directory whole;"
+                        Cannot ("cannot list " & (-Unlisted) & ", and"
+                          & " refine doc replaces " & Path & " whole, which"
+                          & " it could neither remove nor search for a"
+                          & " response file this command was read from;"
                           & " make " & (-Unlisted) & " readable or remove"
                           & " it");
                         return;
