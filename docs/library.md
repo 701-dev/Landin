@@ -68,6 +68,7 @@ several of the tasks together.
 | Show a moment in a place's time | `tz.load(bytes)` over the zone's file read into storage, or `tz.posix(rule)`, then `tz.local_at(place, at)` | [core/date/tz](../core/date/tz) |
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
+| Write a structured log record | `mut logger := log.stream_over(any(addr host), io.err(host), log.info, log.key_value)`, then `try log.emit(addr logger, log.info, "started", [log.int("port", 8080)])` | [core/log](../core/log) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
 | Turn a failure into words for a person | `compiler.summary(problem)`, for the library's atoms, an errno from `platform/posix` and a program's own; `compiler` needs no import | [A failure in words](#a-failure-in-words) |
@@ -307,6 +308,8 @@ The library covers:
 - dates, times and date-times on the civil calendar, their ISO 8601 and
   RFC 3339 text and calendar periods, `core/date`, and time zones from
   the IANA database's files or POSIX rules, `core/date/tz`;
+- structured logging with levels, typed key-value fields, `key_value`
+  and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -3140,6 +3143,43 @@ checked for both.
 | streaming | `diag.stream` | Holds a copy of an erased writer and a file. Writes each note as `W:` or `E:`, the decimal byte offset, `:` and the message, and propagates I/O failure. |
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-diag/main.ldn)
+
+## core/log
+
+Structured operational logging with zero ambient global state (D6484).
+Unlike `core/diag`, which collects source-positioned parser and checker
+notes, `core/log` emits typed key-value records through any caller-supplied
+`log.handler` (statically via `target: type is log.handler` or dynamically
+via `any log.handler` and `log.erased_over`).
+
+Levels are the ordered atom set `trace | debug | info | warn | error`,
+with `threshold` adding `off` to silence a sink. `parse_level` and
+`parse_threshold` read level names ASCII case-insensitively.
+
+Structured fields (`log.field`) borrow their key bytes and hold a typed
+payload built with `log.str`, `log.utf8_str`, `log.int`, `log.uint`,
+`log.hex`, `log.flag` and `log.float`. `log.emit_now` queries a
+`time.wall_clock` only when the sink is enabled at the record's level.
+Timestamps format as UTC RFC 3339 truncated to milliseconds for years
+0000–9999, as ISO 8601 expanded-year moments outside 0000–9999 within
+`core/date`'s range, and as decimal Unix seconds beyond it. Both
+`key_value` and `json_lines` preserve valid UTF-8 and replace malformed
+or truncated UTF-8 bytes with `\ufffd`; `json_lines` emits non-finite
+floats (`NaN`, `inf`, `-inf`) as quoted strings.
+
+| Sink or adapter | Made by | Behaviour |
+|---|---|---|
+| stream | `log.stream_over` | Formats each accepted record in `key_value` (logfmt) or `json_lines` (RFC 8259) into a `stream_line_capacity` (512-byte, including `\n`) stack buffer and writes it in one call to an `any io.writer` and `io.file`; longer records fail with `io.io_failed` without calling `write`. |
+| buffer | `log.buffer_over` | Formats into a caller-supplied `[]mut u8` with zero allocation; rolls back and counts records that do not fit in `buffer_dropped` (both `buffer_written` and `buffer_dropped` saturate at `usize` maximum). |
+| memory | `log.memory_new` | Retains up to a fixed `capacity` of structured records without allocating (truncating messages at 128 bytes, keys at 32, text values at 64, and keeping at most 8 fields per record; `memory_dropped` saturates at `usize` maximum), inspectable by level, message and field key in tests or firmware. |
+| discard | `log.discard_sink` | Rejects every level and performs no work. |
+| filtered | `log.filter_over` | Gates an inner handler by a mutable minimum `threshold`. |
+| scoped | `log.scope_over` | Prepends caller-owned prefix fields to every forwarded record on the stack (up to `scoped_field_limit`, 32 fields). |
+| tee | `log.tee_over` | Forwards each record to `first` then `second`, checking each handler's `enabled`; fails fast without calling `second` if `first` returns `io.io_failed`. |
+| erased | `log.erased_over` | Adapts an `any log.handler` so generic helpers and adapters compose over dynamic sinks. |
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-log/main.ldn)
+and [hosted example](../compiler/tests/fixtures/runtime/log-structured/main.ldn).
 
 ## core/tree
 

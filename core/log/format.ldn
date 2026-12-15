@@ -1,0 +1,299 @@
+--  Record formatters: logfmt-style `key_value` and RFC 8259 `json_lines`,
+--  both writing directly into any `text.builder` without heap allocation.
+
+import core/date
+import core/mem
+import core/text
+import core/time
+
+--- Logfmt-style text format: `level=info msg="..." key=value\n`.
+public key_value: atom
+--- One RFC 8259 JSON object per line: `{"level":"info","msg":"...",...}\n`.
+public json_lines: atom
+
+--- Wire format used by text-producing sinks (`stream_sink`, `buffer_sink`).
+public format_kind: type = key_value | json_lines
+
+hex_digit: (nibble: u8) -> (byte: u8) =
+    byte = if nibble < 10 then u8('0') + nibble
+           else u8('a') + (nibble - 10) end if
+end hex_digit
+
+no_timestamp: (inout into: text.builder, at: time.wall_time)
+              -> none ! mem.out_of_memory =
+    _ = into
+    _ = at
+end no_timestamp
+
+no_float: (inout into: text.builder, value: f64)
+          -> none ! mem.out_of_memory =
+    _ = into
+    _ = value
+end no_float
+
+write_f64: (inout into: text.builder, value: f64)
+           -> none ! mem.out_of_memory =
+    try text.append_f64(into, value)
+end write_f64
+
+append_timestamp: (inout into: text.builder, at: time.wall_time)
+                  -> none ! mem.out_of_memory =
+    stamped := date.moment_of(at, 0) else (problem)
+        _ = problem
+        try text.append_i64(into, at.seconds)
+        return
+    end
+    date.append_rfc3339(into, stamped, 3) else (problem)
+        fail mem.out_of_memory when problem == mem.out_of_memory
+        try date.append_moment(into, stamped)
+    end
+end append_timestamp
+
+needs_kv_quotes: (bytes: []u8) -> (yes: bool) =
+    if lenof bytes == 0 then
+        yes = true
+        return
+    end if
+    mut index: usize = 0
+    while index < lenof bytes do
+        byte: u8 = bytes[index]
+        if byte <= 0x20 or byte >= 0x7f or byte == u8('"')
+          or byte == u8('\\') or byte == u8('=') then
+            yes = true
+            return
+        end if
+        inc index
+    end while
+    yes = false
+end needs_kv_quotes
+
+is_cont: (byte: u8) -> (yes: bool) =
+    yes = (byte & 0xc0) == 0x80
+end is_cont
+
+utf8_valid_len: (bytes: []u8, at: usize) -> (count: usize) =
+    count = 0
+    b0: u8 = bytes[at]
+    if b0 >= 0xc2 and b0 <= 0xdf then
+        if at + 1 < lenof bytes and is_cont(bytes[at + 1]) then
+            count = 2
+        end if
+    elsif b0 == 0xe0 then
+        if at + 2 < lenof bytes and bytes[at + 1] >= 0xa0
+          and bytes[at + 1] <= 0xbf and is_cont(bytes[at + 2]) then
+            count = 3
+        end if
+    elsif (b0 >= 0xe1 and b0 <= 0xec) or b0 == 0xee or b0 == 0xef then
+        if at + 2 < lenof bytes and is_cont(bytes[at + 1])
+          and is_cont(bytes[at + 2]) then
+            count = 3
+        end if
+    elsif b0 == 0xed then
+        if at + 2 < lenof bytes and bytes[at + 1] >= 0x80
+          and bytes[at + 1] <= 0x9f and is_cont(bytes[at + 2]) then
+            count = 3
+        end if
+    elsif b0 == 0xf0 then
+        if at + 3 < lenof bytes and bytes[at + 1] >= 0x90
+          and bytes[at + 1] <= 0xbf and is_cont(bytes[at + 2])
+          and is_cont(bytes[at + 3]) then
+            count = 4
+        end if
+    elsif b0 >= 0xf1 and b0 <= 0xf3 then
+        if at + 3 < lenof bytes and is_cont(bytes[at + 1])
+          and is_cont(bytes[at + 2]) and is_cont(bytes[at + 3]) then
+            count = 4
+        end if
+    elsif b0 == 0xf4 then
+        if at + 3 < lenof bytes and bytes[at + 1] >= 0x80
+          and bytes[at + 1] <= 0x8f and is_cont(bytes[at + 2])
+          and is_cont(bytes[at + 3]) then
+            count = 4
+        end if
+    end if
+end utf8_valid_len
+
+append_escaped_string: (inout into: text.builder, bytes: []u8)
+                       -> none ! mem.out_of_memory =
+    try text.append_byte(into, u8('"'))
+    mut index: usize = 0
+    while index < lenof bytes do
+        byte: u8 = bytes[index]
+        if byte == u8('"') then
+            try text.append(into, "\\\"")
+            inc index
+        elsif byte == u8('\\') then
+            try text.append(into, "\\\\")
+            inc index
+        elsif byte == 0x08 then
+            try text.append(into, "\\b")
+            inc index
+        elsif byte == 0x0c then
+            try text.append(into, "\\f")
+            inc index
+        elsif byte == u8('\n') then
+            try text.append(into, "\\n")
+            inc index
+        elsif byte == u8('\r') then
+            try text.append(into, "\\r")
+            inc index
+        elsif byte == u8('\t') then
+            try text.append(into, "\\t")
+            inc index
+        elsif byte < 0x20 then
+            try text.append(into, "\\u00")
+            try text.append_byte(into, hex_digit(byte >> 4))
+            try text.append_byte(into, hex_digit(byte & 0x0f))
+            inc index
+        elsif byte < 0x80 then
+            try text.append_byte(into, byte)
+            inc index
+        else
+            seq: usize = utf8_valid_len(bytes, index)
+            if seq > 0 then
+                try text.append(into, bytes[index..<index + seq])
+                index += seq
+            else
+                --  Replace any malformed or truncated UTF-8 byte with escaped
+                --  U+FFFD so output is always valid UTF-8 and RFC 8259 JSON.
+                try text.append(into, "\\ufffd")
+                inc index
+            end if
+        end if
+    end while
+    try text.append_byte(into, u8('"'))
+end append_escaped_string
+
+append_kv_text: (inout into: text.builder, bytes: []u8)
+                -> none ! mem.out_of_memory =
+    if needs_kv_quotes(bytes) then
+        try append_escaped_string(into, bytes)
+    else
+        try text.append(into, bytes)
+    end if
+end append_kv_text
+
+append_kv_value: (inout into: text.builder, item: field)
+                 -> none ! mem.out_of_memory =
+    match item.value
+        text_value(value): try append_kv_text(into, value)
+        int_value(value): try text.append_i64(into, value)
+        uint_value(value): try text.append_u64(into, value)
+        hex_value(value): begin
+            try text.append(into, "0x")
+            try text.append_hex_u64(into, value)
+        end
+        bool_value(value):
+            try text.append(into, if value then "true" else "false" end if)
+        float_value(value, write): try write(into, value)
+    end match
+end append_kv_value
+
+append_json_float: (inout into: text.builder, value: f64,
+                    write: float_formatter)
+                   -> none ! mem.out_of_memory =
+    --  RFC 8259 forbids NaN and Infinity as bare JSON numbers; format into a
+    --  small stack buffer and quote non-finite spellings.
+    mut buf: [40]u8 = zeroed
+    mut tmp := text.over(buf)
+    write(tmp, value) else (problem)
+        _ = problem
+        compiler.unreachable()
+    end
+    written: []u8 = text.used(tmp)
+    non_finite: bool = lenof written > 0
+                       and (written[0] == u8('N') or written[0] == u8('i')
+                            or (lenof written > 1 and written[0] == u8('-')
+                                and written[1] == u8('i')))
+    if non_finite then
+        try text.append_byte(into, u8('"'))
+        try text.append(into, written)
+        try text.append_byte(into, u8('"'))
+    else
+        try text.append(into, written)
+    end if
+end append_json_float
+
+append_json_value: (inout into: text.builder, item: field)
+                   -> none ! mem.out_of_memory =
+    match item.value
+        text_value(value): try append_escaped_string(into, value)
+        int_value(value): try text.append_i64(into, value)
+        uint_value(value): try text.append_u64(into, value)
+        hex_value(value): begin
+            try text.append(into, "\"0x")
+            try text.append_hex_u64(into, value)
+            try text.append_byte(into, u8('"'))
+        end
+        bool_value(value):
+            try text.append(into, if value then "true" else "false" end if)
+        float_value(value, write): try append_json_float(into, value, write)
+    end match
+end append_json_value
+
+--- Format `entry` as one logfmt-style `key_value` line ending with `\n`.
+--- Quoted strings preserve valid UTF-8 and replace malformed or truncated
+--- UTF-8 bytes with `\ufffd`. Timestamps are formatted as UTC RFC 3339
+--- truncated to milliseconds for years 0000-9999, as ISO 8601 expanded-year
+--- moments outside 0000-9999 within `core/date`'s range, and as decimal
+--- Unix seconds beyond it.
+public format_key_value: (inout into: text.builder, entry: record)
+                         -> none ! mem.out_of_memory =
+    if entry.has_time then
+        try text.append(into, "time=")
+        writer: time_formatter = entry.write_time
+        try writer(into, entry.at)
+        try text.append_byte(into, u8(' '))
+    end if
+    try text.append(into, "level=")
+    try text.append(into, level_name(entry.kind))
+    try text.append(into, " msg=")
+    try append_escaped_string(into, entry.message)
+    mut index: usize = 0
+    while index < lenof entry.fields do
+        try text.append_byte(into, u8(' '))
+        try append_kv_text(into, entry.fields[index].key)
+        try text.append_byte(into, u8('='))
+        try append_kv_value(into, entry.fields[index])
+        inc index
+    end while
+    try text.append_byte(into, u8('\n'))
+end format_key_value
+
+--- Format `entry` as one RFC 8259 JSON object line ending with `\n`.
+--- Valid UTF-8 sequences are preserved; malformed or truncated UTF-8 bytes
+--- in messages, keys or text values are replaced with `\ufffd`. Non-finite
+--- floats (`NaN`, `inf`, `-inf`) are emitted as quoted strings. Timestamps
+--- follow `format_key_value`'s UTC RFC 3339 and out-of-range policy.
+public format_json_line: (inout into: text.builder, entry: record)
+                         -> none ! mem.out_of_memory =
+    try text.append_byte(into, u8('{'))
+    if entry.has_time then
+        try text.append(into, "\"time\":\"")
+        writer: time_formatter = entry.write_time
+        try writer(into, entry.at)
+        try text.append(into, "\",")
+    end if
+    try text.append(into, "\"level\":\"")
+    try text.append(into, level_name(entry.kind))
+    try text.append(into, "\",\"msg\":")
+    try append_escaped_string(into, entry.message)
+    mut index: usize = 0
+    while index < lenof entry.fields do
+        try text.append_byte(into, u8(','))
+        try append_escaped_string(into, entry.fields[index].key)
+        try text.append_byte(into, u8(':'))
+        try append_json_value(into, entry.fields[index])
+        inc index
+    end while
+    try text.append(into, "}\n")
+end format_json_line
+
+--- Format `entry` into `into` using `style` (`key_value` or `json_lines`).
+public format_record: (inout into: text.builder, style: format_kind,
+                       entry: record) -> none ! mem.out_of_memory =
+    match style
+        key_value: try format_key_value(into, entry)
+        json_lines: try format_json_line(into, entry)
+    end match
+end format_record

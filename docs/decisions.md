@@ -1843,3 +1843,4 @@ because writing the text layer is what forced them.
 | [D6428](decisions/D6428.md) | A time zone is `core/date/tz`, read from a TZif file's bytes the caller holds or from a POSIX TZ rule, with nothing read from the system |
 | [D6429](decisions/D6429.md) | A local time a zone shows twice or never is resolved as Python's `fold` resolves it, `earlier` and `later` |
 | [D6430](decisions/D6430.md) | A POSIX TZ rule is read as POSIX and RFC 8536 write it, daylight saving time with its changes or not at all |
+| [D6484](decisions/D6484.md) | Structured logging is `core/log` with its own `handler` concept rather than `core/diag.log` |
