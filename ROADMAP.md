@@ -837,7 +837,7 @@ modes, plus first-class XML as a clean layer on top.
 
 ### R28.10 — Serdes core (`data.reader` / `data.writer`, immediate and retained)
 
-Status: active
+Status: complete
 Depends on: R27.20
 
 Establish the core serialization namespace and concepts (`data.reader`,
@@ -852,6 +852,29 @@ supporting both:
 Exit evidence: generic read/write benchmark verifying zero dispatch overhead
 against direct format calls, exact error position reporting, and both modes
 running on hosted and Cortex-M targets.
+
+Done: Added `core/data` (`data.ldn`, `tree.ldn`, `data_test.ldn`): the
+`data.reader` and `data.writer` concepts, which a format satisfies with its
+own functions so code written once over them compiles to the calls naming
+the format would make (D6505); `data.copy` from any reader to any writer;
+retained mode as a `data.tree` over node and byte slices the caller gives,
+a writer itself, read by node, by key in any order (`data.member`) and
+through `data.cursor`, a reader (D6506); and `data.position`, the byte,
+line and column a refusing reader stays at (D6507). Making it met a
+compiler defect, fixed here: an evidence call whose argument had its own
+`try` was left indirect, every value call of `copy` among them (D6508,
+`opt driver/a callee saved before a try argument is direct`).
+`runtime/data-serdes` runs one set of generic functions over a JSON and a
+MessagePack of its own in immediate mode and over a tree, byte for byte
+the same as the functions naming each format, converts format to format
+streamed and through a tree, and prints each refusal's line, column and
+byte; `runtime/library-shared-data` runs both modes and a refusal on
+Cortex-M0. Its benchmark (`--option=bench=true`, x86-64, `speed`) wrote
+both formats and read JSON within 3% of the direct calls and read
+MessagePack 8-17% slower (4% at `size`) with no evidence call left
+indirect, filed as SR-4021; SR-4020 files the reader-first declaration
+order that lent text forces. The docs checker no longer takes a
+parameter's `data.rows` for `core/data`'s.
 
 ### R28.20 — JSON, CBOR and MessagePack
 

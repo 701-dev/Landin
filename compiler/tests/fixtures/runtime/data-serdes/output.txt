@@ -12,6 +12,7 @@ naming the format
   JSON reads agree
 retained
   18 nodes, 79 bytes
+  the second is not secure
   title edge retries 3 second port 8080 items 2
   absent member is missing
 port

@@ -337,7 +337,8 @@ def unresolved_names(modules, files):
     comment's own module imports, by its alias or its last segment, that
     module itself, or the one library module with that last segment.  A
     qualifier that is none of these is a value's name, `text.len`, and is
-    left alone.  The reference pages and an editor's hover show these
+    left alone, as is one the declaration's own signature names, a
+    parameter's or a result's `data.rows`.  The reference pages and an editor's hover show these
     comments, and a name under the wrong module, `io.duration` for
     `time.duration`, links nowhere and misleads both.
     """
@@ -355,6 +356,8 @@ def unresolved_names(modules, files):
         for item in items:
             for found in QUALIFIED.finditer(item.documentation):
                 qualifier, name = found[1], found[2]
+                if re.search(r'(?<![\w.])%s\s*:' % re.escape(qualifier), item.signature):
+                    continue
                 target = aliases.get(module, {}).get(qualifier)
                 if target is None and module.split('/')[-1] == qualifier:
                     target = module

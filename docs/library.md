@@ -3268,28 +3268,34 @@ Reading a record names the keys it wants and skips the rest, in whatever
 order they come:
 
 ```landin
-read_point: (r: type is data.reader, escaping into v source: ptr mut r,
-             inout v: point) -> none ! data.refused =
+read_settings: (r: type is data.reader, escaping into v source: ptr mut r,
+                inout v: settings) -> none ! data.refused =
     mut opened := try r.begin_record(source)
     loop do
         another := try r.more(source, opened)
         break when not another
         name := try r.key(source)
-        if data.named(name, "x") then
-            v.x = try r.integer(source)
-        elsif data.named(name, "label") then
-            v.label = try r.text(source)
+        if data.named(name, "name") then
+            v.name = try r.text(source)
+        elsif data.named(name, "rate") then
+            rate := try r.unsigned(source)
+            fail data.refused when rate > 0xffff
+            v.rate = u32(rate)
+        elsif data.named(name, "offset") then
+            v.offset = try r.integer(source)
+        elsif data.named(name, "on") then
+            v.enabled = try r.boolean(source)
         else
             try r.skip(source)
         end if
     end loop
     try r.end_record(source, opened)
-end read_point
+end read_settings
 ```
 
 Text a reader gives is lent from the reader, so the reader is declared
 before the value that keeps it. Writing gives each record's or list's
-count first, `w.begin_record(target, 2)`, then `w.key(target, "x")` and
+count first, `w.begin_record(target, 4)`, then `w.key(target, "rate")` and
 the value before each member, and `w.end_record(target)`.
 
 | Concept entry | Reads or writes |

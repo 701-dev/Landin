@@ -339,6 +339,12 @@ public real: atom
         self.assertEqual(faults('Calls `time.duration(3)` and `io.sleep`.'), [])
         #  A value's member is no module's name.
         self.assertEqual(faults('Reads `text.len` and `self.duration`.'), [])
+        #  Nor is a member of a parameter the declaration names, though a
+        #  module shares its name.
+        source = '--- Reads `time.span`.\npublic wait: (time: u64) -> none =\nend wait\n'
+        self.assertEqual(library.unresolved_names(
+            {'core/time': time, 'core/io': self.items('core/io', source)},
+            {'core/io/io.ldn': source}), [])
         #  The declaration lives elsewhere: refused, naming where and what.
         (fault,) = faults('Waits an `io.duration`.')
         self.assertIn('core/io/io.ldn:2: the comment of io.sleep writes `io.duration`, and'
