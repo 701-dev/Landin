@@ -1514,20 +1514,20 @@ package body Landin.Tests.Commands_Suite is
    begin
       Host.Raise_On_Read;
       Refused (["--root=lib", "compile", "a.ldn"],
-               "--root=lib is an option of check, compile, run, test, build"
-               & " and fix, and follows its command: refine compile"
+               "--root=lib is an option of check, compile, run, test, build,"
+               & " doc and fix, and follows its command: refine compile"
                & " --root=lib ...");
       Refused (["--library", "/opt/lib", "compile", "a.ldn"],
                "--library=/opt/lib is an option of check, compile, run,"
-               & " test, build, fix, explain and version, and follows its"
-               & " command:"
+               & " test, build, doc, fix, explain and version, and follows"
+               & " its command:"
                & " refine compile --library=/opt/lib ...");
       Refused (["--emit=asm", "check", "a.ldn"],
                "--emit=asm is an option of compile, not of check, and"
                & " follows its command: refine compile --emit=asm ...");
       Refused (["--target=linux-x86-64", "--version"],
                "--target=linux-x86-64 is an option of check, compile,"
-               & " run, test, build and fix, not of version");
+               & " run, test, build, doc and fix, not of version");
       --  D1463: with no command, the request is named again after the
       --  command of the option `check` does not take.
       Refused (["-o", "x.s", "main.ldn"],
@@ -1537,8 +1537,8 @@ package body Landin.Tests.Commands_Suite is
                "name the command first: refine compile --library=/opt/lib"
                & " --depfile=d main.ldn");
       Refused (["--root=lib"],
-               "--root=lib is an option of check, compile, run, test, build"
-               & " and fix, and follows its command: refine check"
+               "--root=lib is an option of check, compile, run, test, build,"
+               & " doc and fix, and follows its command: refine check"
                & " --root=lib ...");
       Landin.Testing.Check_Equal
         (Item, Host.Write_Count, 0, "misuse writes nothing");
