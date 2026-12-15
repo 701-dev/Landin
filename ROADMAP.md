@@ -837,7 +837,7 @@ modes, plus first-class XML as a clean layer on top.
 
 ### R28.10 — Serdes core (`data.reader` / `data.writer`, immediate and retained)
 
-Status: planned
+Status: active
 Depends on: R27.20
 
 Establish the core serialization namespace and concepts (`data.reader`,

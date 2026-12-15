@@ -692,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R28.10 — Serdes core (`data.reader` / `data.writer`, immediate and retained) (planned).**
+**Current roadmap work: R28.10 — Serdes core (`data.reader` / `data.writer`, immediate and retained).**
 
 ## Questions, bugs and ideas
 
