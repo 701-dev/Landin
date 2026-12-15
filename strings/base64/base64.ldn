@@ -1,0 +1,160 @@
+--  RFC 4648 base64 for caller-supplied byte buffers.
+
+import core/mem
+
+--- The RFC 4648 alphabet with '+' and '/'.
+public standard: atom
+--- The URL and filename safe alphabet with '-' and '_'.
+public url_safe: atom
+--- Which characters represent the last two values of the alphabet.
+public alphabet: type = standard | url_safe
+
+--- Use '=' to complete the final group of four characters.
+public padded: atom
+--- Omit '=' from the final group of characters.
+public unpadded: atom
+--- Whether the final group includes padding.
+public padding: type = padded | unpadded
+
+--- invalid base64 encoding
+---
+--- The input has a character outside the selected alphabet, an invalid
+--- final group or padding, or nonzero unused bits in the last character.
+public malformed: atom
+
+standard_digits: []u8 =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+url_safe_digits: []u8 =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+--- Write the base64 encoding of `source` to `into` and return the number
+--- of bytes written. Supply disjoint buffers. If the destination is too
+--- short, fail `mem.out_of_memory` before writing any bytes.
+public encode: (source: []u8, into: []mut u8, symbols: alphabet, ending: padding)
+               -> (count: usize) ! mem.out_of_memory =
+    groups: usize = lenof source / 3
+    tail: usize = lenof source % 3
+    mut extra: usize = 0
+    if tail <> 0 then
+        extra = if ending == padded then 4 else tail + 1 end if
+    end if
+    fail mem.out_of_memory when groups > lenof into / 4
+    whole: usize = groups * 4
+    fail mem.out_of_memory when extra > lenof into - whole
+    count = whole + extra
+
+    digits: []u8 = if symbols == standard then standard_digits
+                   else url_safe_digits end if
+    mut read_at: usize = 0
+    mut write_at: usize = 0
+    while write_at < whole do
+        first: u8 = source[read_at]
+        second: u8 = source[read_at + 1]
+        third: u8 = source[read_at + 2]
+        into[write_at] = digits[usize(first >> 2)]
+        into[write_at + 1] = digits[usize(((first & 3) << 4) | (second >> 4))]
+        into[write_at + 2] = digits[usize(((second & 15) << 2) | (third >> 6))]
+        into[write_at + 3] = digits[usize(third & 63)]
+        read_at += 3
+        write_at += 4
+    end while
+    if tail == 1 then
+        first: u8 = source[read_at]
+        into[write_at] = digits[usize(first >> 2)]
+        into[write_at + 1] = digits[usize((first & 3) << 4)]
+        if ending == padded then
+            into[write_at + 2] = u8('=')
+            into[write_at + 3] = u8('=')
+        end if
+    elsif tail == 2 then
+        first: u8 = source[read_at]
+        second: u8 = source[read_at + 1]
+        into[write_at] = digits[usize(first >> 2)]
+        into[write_at + 1] = digits[usize(((first & 3) << 4) | (second >> 4))]
+        into[write_at + 2] = digits[usize((second & 15) << 2)]
+        if ending == padded then
+            into[write_at + 3] = u8('=')
+        end if
+    end if
+end encode
+
+digit: (byte: u8, symbols: alphabet) -> (value: u8) =
+    if byte >= u8('A') and byte <= u8('Z') then
+        value = byte - u8('A')
+    elsif byte >= u8('a') and byte <= u8('z') then
+        value = byte - u8('a') + 26
+    elsif byte >= u8('0') and byte <= u8('9') then
+        value = byte - u8('0') + 52
+    elsif (symbols == standard and byte == u8('+'))
+      or (symbols == url_safe and byte == u8('-')) then
+        value = 62
+    elsif (symbols == standard and byte == u8('/'))
+      or (symbols == url_safe and byte == u8('_')) then
+        value = 63
+    else
+        value = 64
+    end if
+end digit
+
+--  Count the alphabet characters after checking padding, alphabet and
+--  the unused bits of an incomplete final group.
+checked_digits: (source: []u8, symbols: alphabet, ending: padding)
+                -> (count: usize) ! malformed =
+    count = lenof source
+    if ending == padded then
+        fail malformed when count % 4 <> 0
+        if count <> 0 and source[count - 1] == u8('=') then
+            count -= 1
+            if source[count - 1] == u8('=') then
+                count -= 1
+            end if
+        end if
+    end if
+
+    tail: usize = count % 4
+    fail malformed when tail == 1
+    mut last: u8 = 0
+    mut at: usize = 0
+    while at < count do
+        last = digit(source[at], symbols)
+        fail malformed when last == 64
+        inc at
+    end while
+    fail malformed when (tail == 2 and last & 15 <> 0)
+      or (tail == 3 and last & 3 <> 0)
+end checked_digits
+
+--- Decode base64 using exactly the selected alphabet and padding mode.
+--- Whitespace, misplaced or missing padding, and nonzero unused bits
+--- fail `malformed`. Supply disjoint buffers. Return the number of bytes
+--- written, or fail `mem.out_of_memory` if `into` is too short. Both
+--- failures leave `into` untouched.
+public decode: (source: []u8, into: []mut u8, symbols: alphabet, ending: padding)
+               -> (count: usize) ! malformed | mem.out_of_memory =
+    digits := try checked_digits(source, symbols, ending)
+    tail: usize = digits % 4
+    tail_bytes: usize = if tail == 0 then 0 else tail - 1 end if
+    count = digits / 4 * 3 + tail_bytes
+    fail mem.out_of_memory when lenof into < count
+
+    mut read_at: usize = 0
+    mut write_at: usize = 0
+    while read_at < digits do
+        remaining: usize = digits - read_at
+        first: u8 = digit(source[read_at], symbols)
+        second: u8 = digit(source[read_at + 1], symbols)
+        into[write_at] = (first << 2) | (second >> 4)
+        inc write_at
+        if remaining > 2 then
+            third: u8 = digit(source[read_at + 2], symbols)
+            into[write_at] = ((second & 15) << 4) | (third >> 2)
+            inc write_at
+            if remaining > 3 then
+                fourth: u8 = digit(source[read_at + 3], symbols)
+                into[write_at] = ((third & 3) << 6) | fourth
+                inc write_at
+            end if
+        end if
+        read_at += if remaining < 4 then remaining else 4 end if
+    end while
+end decode

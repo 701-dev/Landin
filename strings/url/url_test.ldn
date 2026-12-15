@@ -1,0 +1,21 @@
+import core/test
+
+test_empty_query: (inout each: test.case) -> none ! ... =
+    mut out: [32]u8 = zeroed
+    n := try resolve("https://a/b?x#f", "?", out[0..<32])
+    test.equal_bytes(each, out[0..<n], "https://a/b?")
+end test_empty_query
+
+test_reserved: (inout each: test.case) -> none ! ... =
+    mut out: [32]u8 = zeroed
+    n := try normalize("X:/a//b/%2f/%7e", out[0..<32])
+    test.equal_bytes(each, out[0..<n], "x:/a//b/%2F/~")
+    test.check(each, (decode("%4", out[0..<32]) else 99) == 99, "incomplete escape")
+    test.check(each, (encode(" ", out[0..<2]) else 99) == 99, "short output")
+end test_reserved
+
+test_path_stays_a_path: (inout each: test.case) -> none ! ... =
+    mut out: [32]u8 = zeroed
+    n := try normalize("x:/a/..//b", out[0..<32])
+    test.equal_bytes(each, out[0..<n], "x:/.//b")
+end test_path_stays_a_path

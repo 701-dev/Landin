@@ -1,0 +1,113 @@
+--  RFC 9562 UUID text and generation over explicit entropy and clocks.
+
+import core/io
+import core/time
+
+--- A UUID's sixteen octets in network byte order.
+public value: type = struct
+    bytes: [16]u8
+end value
+
+--- invalid UUID text
+---
+--- The input is missing a hexadecimal digit or a required hyphen, or
+--- contains extra bytes.
+public invalid_uuid: atom
+
+--- UUID timestamp out of range
+---
+--- The wall clock's reading lies outside the unsigned 48-bit range of
+--- Unix milliseconds used by UUIDv7.
+public timestamp_out_of_range: atom
+
+separator_before: (octet: usize) -> (yes: bool) =
+    yes = octet == 4 or octet == 6 or octet == 8 or octet == 10
+end separator_before
+
+hex_digit: (byte: u8) -> (digit: u8) ! invalid_uuid =
+    if byte >= u8('0') and byte <= u8('9') then
+        digit = byte - u8('0')
+    elsif byte >= u8('a') and byte <= u8('f') then
+        digit = byte - u8('a') + 10
+    elsif byte >= u8('A') and byte <= u8('F') then
+        digit = byte - u8('A') + 10
+    else
+        fail invalid_uuid
+    end if
+end hex_digit
+
+--- Read the 36-byte UUID spelling with 8-4-4-4-12 hexadecimal digits.
+--- Accepts either case, including mixed case, and preserves every bit.
+--- The input must consist solely of the UUID spelling.
+public parse: (source: []u8) -> (result: value) ! invalid_uuid =
+    fail invalid_uuid when lenof source <> 36
+    result = zeroed
+    mut at: usize = 0
+    for octet in usize(0)..<16 do
+        if separator_before(octet) then
+            fail invalid_uuid when source[at] <> u8('-')
+            inc at
+        end if
+        high: u8 = try hex_digit(source[at])
+        low: u8 = try hex_digit(source[at + 1])
+        result.bytes[octet] = (high << 4) | low
+        at += 2
+    end for
+end parse
+
+hex_digits: []u8 = "0123456789abcdef"
+
+--- Write the UUID's lowercase hexadecimal spelling as 36 ASCII bytes
+--- with hyphens and no terminator.
+public format: (identifier: value) -> (result: [36]u8) =
+    result = zeroed
+    mut at: usize = 0
+    for octet in usize(0)..<16 do
+        if separator_before(octet) then
+            result[at] = u8('-')
+            inc at
+        end if
+        byte: u8 = identifier.bytes[octet]
+        result[at] = hex_digits[usize(byte >> 4)]
+        result[at + 1] = hex_digits[usize(byte & 0x0f)]
+        at += 2
+    end for
+end format
+
+--- Generate a version 4 UUID from sixteen bytes of the caller's entropy,
+--- setting the version and RFC variant bits. Propagates an entropy failure.
+public v4: (provider: type is io.entropy, entropy: provider)
+           -> (result: value) ! io.io_failed =
+    result = zeroed
+    try io.fill_random(entropy, result.bytes[0..<16])
+    result.bytes[6] = (result.bytes[6] & 0x0f) | 0x40
+    result.bytes[8] = (result.bytes[8] & 0x3f) | 0x80
+end v4
+
+last_millisecond: u64 = 0xffffffffffff
+
+--- Generate a version 7 UUID from the caller's wall clock and entropy.
+--- The timestamp is Unix milliseconds rounded down. Within a millisecond
+--- the remaining bits are random, apart from the version and variant.
+--- Fails for a timestamp outside the 48-bit field or an entropy failure.
+public v7: (clock_provider: type is time.wall_clock, clock: clock_provider,
+            random_provider: type is io.entropy, entropy: random_provider)
+           -> (result: value) ! io.io_failed | timestamp_out_of_range =
+    wall: time.wall_time = time.wall_now(clock)
+    fail timestamp_out_of_range when wall.seconds < 0
+      or wall.seconds > i64(last_millisecond / 1000)
+    millis: u64 = u64(wall.seconds) * 1000
+                  + u64(wall.nanoseconds / 1000000)
+    fail timestamp_out_of_range when millis > last_millisecond
+
+    result = zeroed
+    try io.fill_random(entropy, result.bytes[6..<16])
+    result.bytes[0] = u8(millis >> 40)
+    result.bytes[1] = u8((millis >> 32) & 0xff)
+    result.bytes[2] = u8((millis >> 24) & 0xff)
+    result.bytes[3] = u8((millis >> 16) & 0xff)
+    result.bytes[4] = u8((millis >> 8) & 0xff)
+    result.bytes[5] = u8(millis & 0xff)
+    result.bytes[6] = (result.bytes[6] & 0x0f) | 0x70
+    result.bytes[8] = (result.bytes[8] & 0x3f) | 0x80
+end v7

@@ -1386,6 +1386,75 @@ The program is [Text as a reader sees it](../examples.md#text-as-a-reader-sees-i
 it counts the characters of a name and of two flags, lists the words of a
 sentence, changes case, and compares two texts ignoring case.
 
+## strings/base64
+
+Choose the alphabet and padding the protocol specifies. For example,
+`base64.encode(bytes, out, base64.url_safe, base64.unpadded)` uses
+`-` and `_` and omits trailing `=`. For standard padded Base64 use
+`base64.standard` and `base64.padded`. Pass the same choices to
+`base64.decode`. It rejects whitespace, stray or missing padding, letters
+outside the chosen alphabet and nonzero unused bits in the last group.
+It never guesses the alphabet from the input.
+
+Both calls take separate byte slices for input and output and return the
+number of bytes written. Three bytes become four characters. A final one
+or two bytes become two or three characters, padded to four if requested.
+A short output slice or malformed input leaves the destination untouched.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-base64/main.ldn)
+
+## strings/hex
+
+`hex.encode(bytes, out, hex.lower)` writes two lowercase hexadecimal
+digits per byte. Use `hex.upper` for RFC 4648 Base16. `hex.decode(digits,
+out)` accepts either case, even mixed, and requires complete pairs without
+a prefix or separators. As with Base64, supply separate slices and read
+only the returned count of bytes. An error leaves the output untouched.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-hex/main.ldn)
+
+## strings/uuid
+
+`uuid.v4(entropy)` draws sixteen bytes from an `io.entropy` provider.
+`uuid.v7(clock, entropy)` reads a `time.wall_clock` once for Unix
+milliseconds and draws ten bytes for the remaining fields. Both set the
+version and variant bits. Choose v7 for timestamp order across different
+milliseconds. Draws in one millisecond have random order and the clock
+can move backwards. A time outside the unsigned 48-bit range fails before
+any draw.
+
+`uuid.parse(source)` reads the hyphenated 8-4-4-4-12 form in either
+case. It accepts all versions, including the special Nil and Max values.
+`uuid.format(id)` returns 36 lowercase ASCII bytes. For a binary field,
+`id.bytes` holds the sixteen bytes in network order.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-uuid/main.ldn)
+
+## strings/url
+
+`url.parse(source)` checks the generic ASCII syntax of an RFC 3986 URI
+reference. If it returns `r`, read the path as
+`source[r.path.first..<r.path.past]`. A trailing `?` makes
+`r.query.present` true with equal endpoints. Without the delimiter the
+flag is false. Parsing leaves escapes intact so that an escaped slash
+cannot split a path segment.
+
+Use `url.resolve(base, reference, out)` with an absolute base. For
+example, resolving `../g` against `http://a/b/c/d;p?q` gives
+`http://a/b/g`. Leave room for the merged path before dot removal.
+`url.normalize(source, out)` takes an absolute URI and applies generic
+case, percent and dot-segment normalization. It preserves explicit ports.
+These operations use RFC 3986 syntax. They perform no browser error
+recovery, international domain conversion or scheme-specific host checks.
+
+`url.encode(bytes, out)` quotes a component, including any slash, plus or
+space. Supply UTF-8 bytes for text. `url.decode(bytes, out)` decodes
+once, preserves literal plus and may return arbitrary bytes. Use separate
+input and output slices for all four writers. Keep only the returned byte
+count on success and discard any partial output on failure.
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-url/main.ldn)
+
 ## strings/encoding
 
 Text in the encodings that are not UTF-8, converted to and from `utf8`.

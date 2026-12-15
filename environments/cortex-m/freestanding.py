@@ -30,7 +30,7 @@ MODULES = tuple('core/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
                  'interpolation', 'learn', 'ode', 'optimize', 'pde', 'polynomial', 'sparse', 'special',
                  'statistics')) + tuple('strings/'+name for name in
-                ('encoding', 'locale', 'regex', 'unicode')) + ('platform/cortex_m',)
+                ('base64', 'encoding', 'hex', 'locale', 'regex', 'unicode', 'url', 'uuid')) + ('platform/cortex_m',)
 #  A library module whose smallest consumer is past the reference profile's
 #  32 KiB of flash: its library-shared fixture runs on the M7 corpus lane
 #  instead, whose map has room, as its corpus row records (D2680, D3097).

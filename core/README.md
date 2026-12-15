@@ -87,9 +87,11 @@ available wherever `core` is, under `numeric` (D4340): `numeric/calculus`,
 `numeric/fourier`, `numeric/fractional`, `numeric/geometry`,
 `numeric/interpolation`, `numeric/learn`, `numeric/ode`, `numeric/optimize`,
 `numeric/pde`, `numeric/polynomial`, `numeric/sparse`, `numeric/special` and
-`numeric/statistics`. Unicode, the character encodings, the locales and
+`numeric/statistics`. Base64, hexadecimal, UUIDs, URI references, Unicode,
+the character encodings, the locales and
 regular expressions are freestanding as well and available wherever `core`
-is, under `strings` (D4800): `strings/encoding` with its submodules
+is, under `strings` (D4800): `strings/base64`, `strings/hex`,
+`strings/url`, `strings/uuid`, `strings/encoding` with its submodules
 `strings/encoding/chinese`, `strings/encoding/japanese` and
 `strings/encoding/korean`, `strings/locale`, `strings/regex` and
 `strings/unicode`. A `core` module imports none of them; `check.py` says so

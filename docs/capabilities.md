@@ -1711,6 +1711,11 @@ over `core/text`, whose `utf8` they read and write.
   tables its routines reach, which stay in flash; NFKC and NFKD alone do
   not fit Cortex-M0's 32 KiB profile. Scripts, line breaking and collation
   are not covered.
+- **Wire formats and identifiers.** `strings/base64` and `strings/hex`
+  implement strict RFC 4648 codecs. `strings/uuid` reads and writes RFC
+  9562 UUIDs and generates v4 and v7 with caller providers. `strings/url`
+  parses and resolves RFC 3986 references, normalizes absolute URIs and
+  percent-encodes and decodes bytes. All four run on firmware.
 - **Character encodings.** `strings/encoding` converts between `utf8` and
   the 40 encodings the WHATWG Encoding Standard names, by its algorithms:
   UTF-8, UTF-16BE and UTF-16LE, the 28 single-byte encodings, GBK,

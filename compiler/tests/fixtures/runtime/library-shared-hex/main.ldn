@@ -1,0 +1,84 @@
+import core/mem
+import core/text
+import strings/hex
+
+vector: (source: []u8, expected: []u8, letters: hex.casing) -> (ok: bool) =
+    ok = false
+    mut encoded: [16]u8 = zeroed
+    mut decoded: [8]u8 = zeroed
+    encoded[lenof expected] = 0xff
+    decoded[lenof source] = 0xff
+    written := hex.encode(source, encoded[0..<16], letters) else (problem)
+        _ = problem
+        return
+    end
+    return when written <> lenof expected or encoded[written] <> 0xff
+    return when not text.equal_bytes(encoded[0..<written], expected)
+    read := hex.decode(expected, decoded[0..<8]) else (problem)
+        _ = problem
+        return
+    end
+    ok = read == lenof source and decoded[read] == 0xff
+         and text.equal_bytes(decoded[0..<read], source)
+end vector
+
+rfc_vectors: () -> (ok: bool) =
+    ok = vector("", "", hex.upper)
+         and vector("f", "66", hex.upper)
+         and vector("fo", "666F", hex.upper)
+         and vector("foo", "666F6F", hex.upper)
+         and vector("foob", "666F6F62", hex.upper)
+         and vector("fooba", "666F6F6261", hex.upper)
+         and vector("foobar", "666F6F626172", hex.upper)
+end rfc_vectors
+
+mixed_case: () -> (ok: bool) =
+    ok = false
+    mut into: [4]u8 = zeroed
+    count := hex.decode("00fFaBcD", into[0..<4]) else (problem)
+        _ = problem
+        return
+    end
+    ok = count == 4 and text.equal_bytes(into[0..<4], "\x00\xff\xab\xcd")
+end mixed_case
+
+rejects: (source: []u8) -> (ok: bool) =
+    ok = false
+    mut into: [4]u8 = [0xff, 0xff, 0xff, 0xff]
+    _ = hex.decode(source, into[0..<4]) else (problem)
+        ok = problem == hex.malformed
+             and text.equal_bytes(into[0..<4], "\xff\xff\xff\xff")
+        return
+    end
+end rejects
+
+short: () -> (ok: bool) =
+    ok = false
+    mut into: [3]u8 = [0xff, 0xff, 0xff]
+    mut refused: bool = false
+    _ = hex.encode("fo", into[0..<3], hex.lower) else (problem)
+        refused = problem == mem.out_of_memory
+        0
+    end
+    return when not refused or not text.equal_bytes(into[0..<3], "\xff\xff\xff")
+    _ = hex.decode("666f", into[0..<1]) else (problem)
+        ok = problem == mem.out_of_memory
+             and text.equal_bytes(into[0..<3], "\xff\xff\xff")
+        return
+    end
+end short
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not rfc_vectors()
+    code = 2
+    return when not vector("\x00\xff\xab\xcd", "00ffabcd", hex.lower)
+      or not mixed_case()
+    code = 3
+    return when not rejects("0") or not rejects("0x")
+      or not rejects("0g") or not rejects("ff 0") or not rejects("40:2")
+      or not rejects("40\x002") or not rejects("40\xff2")
+    code = 4
+    return when not short()
+    code = 42
+end main

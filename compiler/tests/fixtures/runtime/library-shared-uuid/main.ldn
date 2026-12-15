@@ -1,0 +1,105 @@
+import core/cmp
+import core/io
+import core/io/fake
+import core/time
+import strings/uuid
+
+spells: (identifier: uuid.value, expected: []u8) -> (yes: bool) =
+    printed: [36]u8 = uuid.format(identifier)
+    yes = cmp.compare(printed[0..<36], expected) == cmp.equal
+end spells
+
+refuses: (source: []u8) -> (yes: bool) =
+    yes = false
+    _ = uuid.parse(source) else (problem)
+        yes = problem == uuid.invalid_uuid
+    end
+end refuses
+
+text_cases: () -> (ok: bool) ! uuid.invalid_uuid =
+    ok = false
+    mixed: uuid.value = try uuid.parse("f81D4fAe-7DEc-11d0-A765-00a0C91e6BF6")
+    return when not spells(mixed, "f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+    nil: uuid.value = try uuid.parse("00000000-0000-0000-0000-000000000000")
+    max: uuid.value = try uuid.parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")
+    ok = spells(nil, "00000000-0000-0000-0000-000000000000")
+         and spells(max, "ffffffff-ffff-ffff-ffff-ffffffffffff")
+         and refuses("919108f752d143209bacf847db4148a8")
+         and refuses("{919108f7-52d1-4320-9bac-f847db4148a8}")
+         and refuses("919108f7_52d1-4320-9bac-f847db4148a8")
+         and refuses("919108f7-52d1-4320-9bac-f847db4148ag")
+end text_cases
+
+--  RFC 9562 Appendix A.3, including the overwritten version and variant.
+random_v4: [16]u8 = [0x91, 0x91, 0x08, 0xf7, 0x52, 0xd1, 0x33, 0x20,
+                     0x5b, 0xac, 0xf8, 0x47, 0xdb, 0x41, 0x48, 0xa8]
+
+v4_cases: () -> (ok: bool) ! io.io_failed =
+    ok = false
+    mut state: fake.entropy_space = zeroed
+    entropy := fake.entropy_over(state, random_v4[0..<16])
+    identifier: uuid.value = try uuid.v4(entropy)
+    return when not spells(identifier, "919108f7-52d1-4320-9bac-f847db4148a8")
+      or state.used <> 16 or state.requests <> 1
+    _ = uuid.v4(entropy) else (problem)
+        ok = problem == io.io_failed and state.used == 16
+    end
+end v4_cases
+
+--  RFC 9562 Appendix A.6. High bits in octets 6 and 8 are overwritten.
+random_v7: [10]u8 = [0xfc, 0xc3, 0xd8, 0xc4, 0xdc, 0x0c, 0x0c, 0x07, 0x39, 0x8f]
+
+v7_vector: () -> (ok: bool) ! ... =
+    ok = false
+    mut clock_state: fake.clock_space = zeroed
+    clock := fake.clock_over(clock_state, time.instant(0),
+                             (seconds: 1645557742, nanoseconds: 999999))
+    mut random_state: fake.entropy_space = zeroed
+    entropy := fake.entropy_over(random_state, random_v7[0..<10])
+    identifier: uuid.value = try uuid.v7(clock, entropy)
+    return when not spells(identifier, "017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
+      or clock_state.readings <> 1 or random_state.used <> 10
+      or random_state.requests <> 1
+    _ = uuid.v7(clock, entropy) else (problem)
+        ok = problem == io.io_failed
+    end
+end v7_vector
+
+refuses_time: (clock: fake.clock, entropy: fake.entropy) -> (yes: bool) =
+    yes = false
+    _ = uuid.v7(clock, entropy) else (problem)
+        yes = problem == uuid.timestamp_out_of_range
+    end
+end refuses_time
+
+v7_limits: () -> (ok: bool) ! ... =
+    ok = false
+    mut clock_state: fake.clock_space = zeroed
+    clock := fake.clock_over(clock_state, time.instant(0),
+                             (seconds: -1, nanoseconds: 999999999))
+    mut random_state: fake.entropy_space = zeroed
+    random: [10]u8 = zeroed
+    entropy := fake.entropy_over(random_state, random[0..<10])
+    return when not refuses_time(clock, entropy)
+    clock_state.wall_seconds = 281474976711
+    clock_state.wall_nanoseconds = 0
+    return when not refuses_time(clock, entropy)
+    clock_state.wall_seconds = 281474976710
+    clock_state.wall_nanoseconds = 656000000
+    return when not refuses_time(clock, entropy) or random_state.requests <> 0
+    clock_state.wall_nanoseconds = 655999999
+    identifier: uuid.value = try uuid.v7(clock, entropy)
+    ok = spells(identifier, "ffffffff-ffff-7000-8000-000000000000")
+end v7_limits
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not (text_cases() else false)
+    code = 2
+    return when not (v4_cases() else false)
+    code = 3
+    return when not (v7_vector() else false)
+    code = 4
+    return when not (v7_limits() else false)
+    code = 42
+end main

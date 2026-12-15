@@ -766,7 +766,7 @@ zero-based `n` day one day early and `J59` in a leap year as February 29
 
 ### R27.20 — Wire and web primitives (`base64`, `hex`, `uuid`, `url`)
 
-Status: planned
+Status: complete
 Depends on: R26.10
 
 Add freestanding-friendly encoding and identifier modules:
@@ -778,6 +778,11 @@ Add freestanding-friendly encoding and identifier modules:
 
 Exit evidence: RFC 4648, RFC 9562 and RFC 3986 / WHATWG conformance fixtures
 passing on hosted and Cortex-M/RV32 targets; `refine test` suites and docs.
+
+Done: `strings/base64`, `strings/hex`, `strings/uuid` and `strings/url`
+ship with module tests and five shared fixtures. The RFC 3986 resolution
+table runs separately so even unoptimized RV32 images fit. The library
+inventory check now recognizes digits in names such as `base64`.
 
 ### R27.30 — Structured logging
 

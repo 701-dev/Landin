@@ -449,6 +449,12 @@ class CoreModulePlaces(unittest.TestCase):
         self.assertEqual(faults(checker.check_core_module_places,
                                 written=self.written()), [])
 
+    def test_digits_in_a_module_name_survive_both_inventories(self):
+        files = {path.replace("mem", "base64"): body.replace("mem", "base64")
+                 for path, body in self.written().items()}
+        self.assertEqual(faults(checker.check_core_module_places,
+                                written=files), [])
+
     def test_a_new_module_is_told_every_missing_place(self):
         said = reasons(checker.check_core_module_places,
                        written=self.written(**{"core/new/new.ldn":
