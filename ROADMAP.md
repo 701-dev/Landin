@@ -781,7 +781,7 @@ passing on hosted and Cortex-M/RV32 targets; `refine test` suites and docs.
 
 ### R27.30 — Structured logging
 
-Status: planned
+Status: active
 Depends on: R27.10
 
 Add structured logging built over `core/diag` (Q-912), or record the decision
