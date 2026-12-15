@@ -4,6 +4,7 @@ with Ada.Strings.Fixed;
 
 with Landin.Commands.Building;
 with Landin.Commands.Catalogue;
+with Landin.Commands.Fetching;
 with Landin.Diagnostics;
 with Landin.Diagnostics.Catalogue;
 with Landin.Diagnostics.Text;
@@ -1205,6 +1206,116 @@ package body Landin.Commands.Documenting is
                        DC.Unwritable_Output);
                Any_Failed := True;
             end Cannot;
+
+            --  Under the hold: the pages written into Next and given
+            --  Target's name.
+            procedure Publish;
+            procedure Publish is
+            begin
+               for Path of Landin.Platform.Path_List'[Target, Next, Old] loop
+                  if Host.Is_Link (Path)
+                    or else (Host.Exists (Path) and then not Host.Is_Directory
+                                                         (Path))
+                  then
+                     Cannot (Path & " is a link or a file, and refine doc"
+                       & " writes only a directory of its own there; move it"
+                       & " away");
+                     return;
+                  end if;
+               end loop;
+               --  What an interrupted run left is refine doc's own.
+               for Path of Landin.Platform.Path_List'[Next, Old] loop
+                  Host.Remove_Tree (Path, Removed);
+                  if Removed = Landin.Platform.Not_Removable then
+                     Cannot ("cannot remove " & Path & ", which an earlier"
+                       & " refine doc left: " & Host.Removal_Failure_Reason);
+                     return;
+                  end if;
+               end loop;
+               Host.Make_New_Directory (Next, Made);
+               if Made /= Landin.Platform.Write_Ok then
+                  Cannot ("cannot make " & Next);
+                  return;
+               end if;
+               Host.Write_File (Landin.Paths.Joined_Path (Next, "style.css"),
+                                Style, Made);
+               if Made /= Landin.Platform.Write_Ok then
+                  Cannot ("cannot write " & Next & "/style.css");
+                  return;
+               end if;
+               for Each of Pages loop
+                  declare
+                     Path : constant String := -Each.Path;
+                     Into : US.Unbounded_String := +Next;
+                     Start : Positive := Path'First;
+                  begin
+                     --  Each directory of the page's path, in turn.
+                     while Start <= Path'Last loop
+                        declare
+                           Slash : constant Natural :=
+                             Ada.Strings.Fixed.Index
+                               (Path (Start .. Path'Last), "/");
+                           Stop : constant Natural :=
+                             (if Slash = 0 then Path'Last else Slash - 1);
+                        begin
+                           Into := +Landin.Paths.Joined_Path
+                             (-Into, Path (Start .. Stop));
+                           Host.Make_Directory (-Into, Made);
+                           if Made /= Landin.Platform.Write_Ok then
+                              Cannot ("cannot make " & (-Into));
+                              return;
+                           end if;
+                           Start := Stop + 2;
+                        end;
+                     end loop;
+                     Host.Write_File
+                       (Landin.Paths.Joined_Path (-Into, "index.html"),
+                        -Each.Text, Made);
+                     if Made /= Landin.Platform.Write_Ok then
+                        Cannot ("cannot write " & (-Into) & "/index.html");
+                        return;
+                     end if;
+                     Count := Count + 1;
+                  end;
+               end loop;
+               if Host.Exists (Target) then
+                  Host.Rename (Target, Old, Moved, Reason);
+                  if Moved /= Landin.Platform.Moved then
+                     Cannot ("cannot move the earlier " & Target & " aside: "
+                       & (-Reason));
+                     return;
+                  end if;
+               end if;
+               Host.Rename (Next, Target, Moved, Reason);
+               if Moved /= Landin.Platform.Moved then
+                  Cannot ("cannot rename " & Next & " to " & Target & ": "
+                    & (-Reason));
+                  --  The earlier pages back where they were.
+                  Host.Rename (Old, Target, Moved, Reason);
+                  return;
+               end if;
+               Host.Remove_Tree (Old, Removed);
+               if Removed = Landin.Platform.Not_Removable then
+                  Cannot ("the pages are written, but the earlier ones in "
+                    & Old & " cannot be removed: "
+                    & Host.Removal_Failure_Reason);
+                  return;
+               end if;
+               US.Append (Result.Output, "documented "
+                 & Ada.Strings.Fixed.Trim
+                     (Natural'Image (Natural (Project.Packages.Length)),
+                      Ada.Strings.Left)
+                 & (if Natural (Project.Packages.Length) = 1 then " package"
+                    else " packages")
+                 & " and"
+                 & Natural'Image (Natural (Modules.Length))
+                 & (if Natural (Modules.Length) = 1 then " module"
+                    else " modules")
+                 & " in" & Natural'Image (Count) & " pages: "
+                 & Landin.Paths.Joined_Path (Target, "index.html") & LF);
+            end Publish;
+
+            Hold : Integer := -1;
          begin
             --  D6401: nothing is removed or written through a link.
             if Host.Is_Link (Landin_Directory) then
@@ -1219,107 +1330,19 @@ package body Landin.Commands.Documenting is
                  & " there, or the directory cannot be written");
                goto Report;
             end if;
-            for Path of Landin.Platform.Path_List'[Target, Next, Old] loop
-               if Host.Is_Link (Path)
-                 or else (Host.Exists (Path) and then not Host.Is_Directory
-                                                      (Path))
-               then
-                  Cannot (Path & " is a link or a file, and refine doc"
-                    & " writes only a directory of its own there; move it"
-                    & " away");
-                  goto Report;
-               end if;
-            end loop;
-            --  What an interrupted run left is refine doc's own.
-            for Path of Landin.Platform.Path_List'[Next, Old] loop
-               Host.Remove_Tree (Path, Removed);
-               if Removed = Landin.Platform.Not_Removable then
-                  Cannot ("cannot remove " & Path & ", which an earlier"
-                    & " refine doc left: " & Host.Removal_Failure_Reason);
-                  goto Report;
-               end if;
-            end loop;
-            Host.Make_New_Directory (Next, Made);
-            if Made /= Landin.Platform.Write_Ok then
-               Cannot ("cannot make " & Next);
+            --  D6397: one at a time, a fetch, an add or a doc, holds
+            --  the project's .landin/ while it writes there.
+            Host.Lock_Output
+              (Landin.Paths.Joined_Path
+                 (Landin_Directory,
+                  Landin.Commands.Fetching.Hold_Name), Hold);
+            if Hold < 0 then
+               Cannot ("cannot hold " & Landin_Directory
+                 & " against a refine fetch, add or doc");
                goto Report;
             end if;
-            Host.Write_File (Landin.Paths.Joined_Path (Next, "style.css"),
-                             Style, Made);
-            if Made /= Landin.Platform.Write_Ok then
-               Cannot ("cannot write " & Next & "/style.css");
-               goto Report;
-            end if;
-            for Each of Pages loop
-               declare
-                  Path : constant String := -Each.Path;
-                  Into : US.Unbounded_String := +Next;
-                  Start : Positive := Path'First;
-               begin
-                  --  Each directory of the page's path, in turn.
-                  while Start <= Path'Last loop
-                     declare
-                        Slash : constant Natural :=
-                          Ada.Strings.Fixed.Index (Path (Start .. Path'Last),
-                                                   "/");
-                        Stop : constant Natural :=
-                          (if Slash = 0 then Path'Last else Slash - 1);
-                     begin
-                        Into := +Landin.Paths.Joined_Path
-                          (-Into, Path (Start .. Stop));
-                        Host.Make_Directory (-Into, Made);
-                        if Made /= Landin.Platform.Write_Ok then
-                           Cannot ("cannot make " & (-Into));
-                           goto Report;
-                        end if;
-                        Start := Stop + 2;
-                     end;
-                  end loop;
-                  Host.Write_File
-                    (Landin.Paths.Joined_Path (-Into, "index.html"),
-                     -Each.Text, Made);
-                  if Made /= Landin.Platform.Write_Ok then
-                     Cannot ("cannot write " & (-Into) & "/index.html");
-                     goto Report;
-                  end if;
-                  Count := Count + 1;
-               end;
-            end loop;
-            if Host.Exists (Target) then
-               Host.Rename (Target, Old, Moved, Reason);
-               if Moved /= Landin.Platform.Moved then
-                  Cannot ("cannot move the earlier " & Target & " aside: "
-                    & (-Reason));
-                  goto Report;
-               end if;
-            end if;
-            Host.Rename (Next, Target, Moved, Reason);
-            if Moved /= Landin.Platform.Moved then
-               Cannot ("cannot rename " & Next & " to " & Target & ": "
-                 & (-Reason));
-               --  The earlier pages back where they were.
-               Host.Rename (Old, Target, Moved, Reason);
-               goto Report;
-            end if;
-            Host.Remove_Tree (Old, Removed);
-            if Removed = Landin.Platform.Not_Removable then
-               Cannot ("the pages are written, but the earlier ones in "
-                 & Old & " cannot be removed: "
-                 & Host.Removal_Failure_Reason);
-               goto Report;
-            end if;
-            US.Append (Result.Output, "documented "
-              & Ada.Strings.Fixed.Trim
-                  (Natural'Image (Natural (Project.Packages.Length)),
-                   Ada.Strings.Left)
-              & (if Natural (Project.Packages.Length) = 1 then " package"
-                 else " packages")
-              & " and"
-              & Natural'Image (Natural (Modules.Length))
-              & (if Natural (Modules.Length) = 1 then " module"
-                 else " modules")
-              & " in" & Natural'Image (Count) & " pages: "
-              & Landin.Paths.Joined_Path (Target, "index.html") & LF);
+            Publish;
+            Host.Unlock_Output (Hold);
          end;
       end;
 
