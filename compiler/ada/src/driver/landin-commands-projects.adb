@@ -853,6 +853,7 @@ package body Landin.Commands.Projects is
          Removed : Landin.Platform.Remove_Status;
          Read : Landin.Platform.Read_Status;
          There : Boolean;
+         Backup_Changed : Boolean := False;
          Why : US.Unbounded_String;
       begin
          --  The manifest as it is now that add holds .landin/.
@@ -876,6 +877,18 @@ package body Landin.Commands.Projects is
                   Failed := True;
                end if;
             end if;
+         end if;
+         --  The text before an earlier add that could not be put back is
+         --  the user's, and add removes it never: until it is gone, add
+         --  decides nothing, not even that a need is there already.
+         if not (Misused or else Failed)
+           and then (Host.Exists (Staged_Old)
+                     or else Host.Is_Link (Staged_Old))
+         then
+            Refuse (Staged_Old & " holds " & Manifest_Path & "'s text from"
+              & " before an earlier refine add, which did not put it back;"
+              & " compare the two, keep what you want, remove "
+              & Staged_Old & " and add again");
          end if;
          if Misused or else Failed then
             Finish (Result, Found, Sources, Misused, Failed);
@@ -921,12 +934,7 @@ package body Landin.Commands.Projects is
             --  is the user's, and add removes it never; nor anything but
             --  a file, or a link, its own staging left at the new text's
             --  name.
-            if Host.Exists (Staged_Old) or else Host.Is_Link (Staged_Old) then
-               Refuse (Staged_Old & " holds " & Manifest_Path & "'s text from"
-                 & " before an earlier refine add, which did not put it back;"
-                 & " compare the two, keep what you want, remove "
-                 & Staged_Old & " and add again");
-            elsif Host.Is_Directory (Staged_New)
+            if Host.Is_Directory (Staged_New)
               and then not Host.Is_Link (Staged_New)
             then
                Refuse (Staged_New & " is a directory, where refine add stages"
@@ -1002,8 +1010,12 @@ package body Landin.Commands.Projects is
             else
                --  Put back only over the text add wrote: an edit made
                --  while the fetch ran stays, and so does the text before.
+               --  And only the text add staged: a backup that is no longer
+               --  that file, or no longer says that, is not put in place.
                declare
-                  Now : US.Unbounded_String;
+                  Now, Before : US.Unbounded_String;
+                  Read_Before : Landin.Platform.Read_Status :=
+                    Landin.Platform.Not_Readable;
                begin
                   Host.Read_File (Manifest_Path, Now, Read);
                   if Host.Is_Link (Manifest_Path)
@@ -1015,7 +1027,25 @@ package body Landin.Commands.Projects is
                        ("it changed while the fetch ran, and that change"
                         & " is kept");
                   else
-                     Host.Rename (Staged_Old, Manifest_Path, Moved, Why);
+                     if not Host.Is_Link (Staged_Old)
+                       and then Host.Is_Regular_File (Staged_Old)
+                     then
+                        Host.Read_File (Staged_Old, Before, Read_Before);
+                     end if;
+                     if Host.Is_Link (Staged_Old)
+                       or else not Host.Is_Regular_File (Staged_Old)
+                       or else Read_Before /= Landin.Platform.Read_Ok
+                       or else Before /= Old_Text
+                     then
+                        Moved := Landin.Platform.Not_Movable;
+                        Backup_Changed := True;
+                        Why := US.To_Unbounded_String
+                          ("its staged text before changed while the fetch"
+                           & " ran, so it holds the needs line refine add"
+                           & " wrote");
+                     else
+                        Host.Rename (Staged_Old, Manifest_Path, Moved, Why);
+                     end if;
                   end if;
                end;
                Result.Output := Fetched.Output
@@ -1024,9 +1054,14 @@ package body Landin.Commands.Projects is
                       & " was, since the fetch failed" & LF
                     else "refine add did not put " & Manifest_Path
                       & " back as it was, since the fetch failed ("
-                      & US.To_String (Why) & "): its text before refine"
-                      & " add is in " & Staged_Old & ", which the next"
-                      & " refine add asks you to remove" & LF);
+                      & US.To_String (Why) & ")"
+                      & (if Backup_Changed
+                         then ": " & Staged_Old & " no longer holds its text"
+                           & " before refine add; the next refine add asks"
+                           & " you to remove what is there"
+                         else ": its text before refine add is in "
+                           & Staged_Old & ", which the next refine add asks"
+                           & " you to remove") & LF);
                if Result.Status = Landin.Driver.Status_Success then
                   Result.Status := Landin.Driver.Status_Reported;
                end if;

@@ -1429,8 +1429,38 @@ class NativeCLI(unittest.TestCase):
         self.assertEqual(old.read_text(), manifest)
         again = self.run_in('app', 'add', '../lib', status=2, env=env)
         self.assertIn('.landin/landin.package.old holds', again.stderr)
+        # The same add again decides nothing either, though its need is
+        # written there now.
+        again = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                            status=2, env=env)
+        self.assertIn('.landin/landin.package.old holds', again.stderr)
         self.assertEqual(old.read_text(), manifest)
         self.assertEqual((app / 'landin.package').read_text(), text)
+
+    def test_add_puts_back_only_the_text_it_staged(self):
+        """D6399: a staged text from before that changed while the fetch
+        ran, here into a dangling link, is not put in place: the manifest
+        stays a file, holding what add wrote, and add says so."""
+        env, app, manifest = self.fetch_world()
+        tools = self.root / 'swapping-git'
+        tools.mkdir()
+        old = app / '.landin/landin.package.old'
+        (tools / 'git').write_text(
+            '#!/bin/sh\nrm -f "%s"\nln -s missing "%s"\nexit 1\n'
+            % (old, old))
+        (tools / 'git').chmod(0o755)
+        swapping = dict(env, PATH=str(tools) + os.pathsep + env['PATH'])
+        refused = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                              status=1, env=swapping)
+        self.assertIn('did not put landin.package back as it was',
+                      refused.stdout)
+        self.assertIn('no longer holds its text before refine add',
+                      refused.stdout)
+        target = app / 'landin.package'
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(target.read_text(), manifest
+                         + 'needs example.com/demo/other v1.0.0\n')
+        self.assertTrue(old.is_symlink())
 
     def test_add_waits_for_an_add_before_it(self):
         """D6399: an add that waits on another's hold decides from what

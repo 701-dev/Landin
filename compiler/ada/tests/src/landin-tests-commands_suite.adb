@@ -5866,6 +5866,10 @@ package body Landin.Tests.Commands_Suite is
          Expect (Run (Host, Tools, ["add", "--project=bare", "../util"]), 2,
                  "bare/.landin/landin.package.old holds",
                  "add refuses while an earlier text waits");
+         Expect (Run (Host, Tools, ["add", "--project=bare", "../lib"]), 2,
+                 "bare/.landin/landin.package.old holds",
+                 "add refuses while an earlier text waits, even for a need"
+                 & " that is there");
          Landin.Testing.Check
            (Item, Read (Host, "bare/.landin/landin.package.old")
               = "-- before" & LF,
