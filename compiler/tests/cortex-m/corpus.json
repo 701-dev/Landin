@@ -3607,6 +3607,9 @@
     "runtime/library-shared-atomic": {
       "mode": "execute"
     },
+    "runtime/library-shared-base64": {
+      "mode": "execute"
+    },
     "runtime/library-shared-big": {
       "mode": "execute"
     },
@@ -3664,6 +3667,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-geometry": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-hex": {
       "mode": "execute"
     },
     "runtime/library-shared-interpolation": {
@@ -3789,6 +3795,12 @@
       "mode": "execute"
     },
     "runtime/library-shared-unicode": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-url": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-uuid": {
       "mode": "execute"
     },
     "runtime/library-shared-vec": {

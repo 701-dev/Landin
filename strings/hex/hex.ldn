@@ -1,0 +1,66 @@
+--  RFC 4648 base16 for caller-supplied byte buffers.
+
+import core/mem
+
+--- Encode the letters 'a' through 'f' in lowercase.
+public lower: atom
+--- Encode the letters 'A' through 'F' in uppercase.
+public upper: atom
+--- The case of the letters written by the encoder.
+public casing: type = lower | upper
+
+--- The input contains a non-hexadecimal byte or an odd number of digits.
+public malformed: atom
+
+lower_digits: []u8 = "0123456789abcdef"
+upper_digits: []u8 = "0123456789ABCDEF"
+
+--- Write two ASCII hexadecimal digits per source byte and return the
+--- number of bytes written. Supply disjoint buffers. If the destination
+--- is too short, fail `mem.out_of_memory` before writing any bytes.
+public encode: (source: []u8, into: []mut u8, letters: casing)
+               -> (count: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when lenof source > lenof into / 2
+    count = lenof source * 2
+    digits: []u8 = if letters == lower then lower_digits else upper_digits end if
+    mut at: usize = 0
+    for byte in source do
+        into[at] = digits[usize(byte >> 4)]
+        into[at + 1] = digits[usize(byte & 15)]
+        at += 2
+    end for
+end encode
+
+digit: (byte: u8) -> (value: u8) =
+    if byte >= u8('0') and byte <= u8('9') then
+        value = byte - u8('0')
+    elsif byte >= u8('A') and byte <= u8('F') then
+        value = byte - u8('A') + 10
+    elsif byte >= u8('a') and byte <= u8('f') then
+        value = byte - u8('a') + 10
+    else
+        value = 16
+    end if
+end digit
+
+--- Decode pairs of ASCII hexadecimal digits to bytes and return the
+--- number of bytes written. Accept letters in either case. An odd length,
+--- whitespace, prefixes and separators fail `malformed`. Supply disjoint
+--- buffers. Fail `mem.out_of_memory` if `into` is too short. Both failures
+--- leave `into` untouched.
+public decode: (source: []u8, into: []mut u8)
+               -> (count: usize) ! malformed | mem.out_of_memory =
+    fail malformed when lenof source % 2 <> 0
+    for byte in source do
+        fail malformed when digit(byte) == 16
+    end for
+    count = lenof source / 2
+    fail mem.out_of_memory when lenof into < count
+    mut at: usize = 0
+    while at < count do
+        high: u8 = digit(source[at * 2])
+        low: u8 = digit(source[at * 2 + 1])
+        into[at] = (high << 4) | low
+        inc at
+    end while
+end decode

@@ -1,0 +1,320 @@
+-- RFC 3986 generic syntax. All component boundaries are byte offsets.
+import core/mem
+import core/net
+
+--- A malformed reference, percent escape or non-absolute base.
+public invalid_url: atom
+
+--- Half-open offsets into the original input. For an optional component
+--- present distinguishes an empty value from an absent delimiter.
+public span: type = struct
+    first: usize
+    past: usize
+    present: bool
+end span
+
+--- Components exclude delimiters. Host includes the brackets of an IP
+--- literal. Port is decimal text, with no scheme-specific range check.
+public reference: type = struct
+    scheme: span
+    authority: span
+    userinfo: span
+    host: span
+    port: span
+    path: span
+    query: span
+    fragment: span
+end reference
+
+part: (a: usize, b: usize) -> (s: span) =
+    s = (first: a, past: b, present: true)
+end part
+
+alpha: (c: u8) -> (yes: bool) =
+    yes = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+end alpha
+
+decimal: (c: u8) -> (yes: bool) =
+    yes = c >= 48 and c <= 57
+end decimal
+
+plain: (c: u8) -> (yes: bool) =
+    yes = alpha(c) or decimal(c) or c == 45 or c == 46 or c == 95 or c == 126
+end plain
+
+sub: (c: u8) -> (yes: bool) =
+    chars: []u8 = "!$&'()*+,;="
+    yes = mem.find(chars, c) < lenof chars
+end sub
+
+digit: (c: u8) -> (n: u8) ! invalid_url =
+    if decimal(c) then n = c - 48
+    elsif c >= 65 and c <= 70 then n = c - 55
+    elsif c >= 97 and c <= 102 then n = c - 87
+    else fail invalid_url
+    end if
+end digit
+
+escaped: (s: []u8, at: usize) -> (c: u8) ! invalid_url =
+    fail invalid_url when lenof s - at < 3
+    hi := try digit(s[at + 1])
+    lo := try digit(s[at + 2])
+    c = hi * 16 + lo
+end escaped
+
+validate: (s: []u8, extra: []u8) -> none ! invalid_url =
+    mut i: usize = 0
+    while i < lenof s do
+        c := s[i]
+        if c == 37 then
+            _ = try escaped(s, i)
+            i = i + 3
+        else
+            fail invalid_url when not plain(c) and not sub(c) and mem.find(extra, c) == lenof extra
+            inc i
+        end if
+    end while
+end validate
+
+literal: (s: []u8) -> none ! invalid_url =
+    fail invalid_url when lenof s == 0 or mem.find(s, 37) < lenof s
+    if s[0] == 118 or s[0] == 86 then
+        dot := mem.find(s, 46)
+        fail invalid_url when dot < 2 or dot >= lenof s - 1
+        for c in s[1..<dot] do
+            _ = try digit(c)
+        end for
+        try validate(s[dot + 1..<lenof s], ":")
+    else
+        fail invalid_url when mem.find(s, 58) == lenof s
+        _ = net.parse_ip(s) else (problem)
+            _ = problem
+            fail invalid_url
+        end
+    end if
+end literal
+
+server: (s: []u8, inout r: reference) -> none ! invalid_url =
+    mut i := r.authority.first
+    last := r.authority.past
+    at := i + mem.find(s[i..<last], 64)
+    if at < last then
+        r.userinfo = part(i, at)
+        try validate(s[i..<at], ":")
+        i = at + 1
+    end if
+    mut stop := i + mem.find(s[i..<last], 58)
+    if i < last and s[i] == 91 then
+        stop = i + mem.find(s[i..<last], 93)
+        fail invalid_url when stop == last
+        try literal(s[i + 1..<stop])
+        inc stop
+    else
+        try validate(s[i..<stop], "")
+    end if
+    r.host = part(i, stop)
+    if stop < last then
+        fail invalid_url when s[stop] <> 58
+        r.port = part(stop + 1, last)
+        for c in s[stop + 1..<last] do
+            fail invalid_url when not decimal(c)
+        end for
+    end if
+end server
+
+--- Parse an ASCII URI or relative reference without decoding its escapes.
+--- A registered name need not be a DNS name. No network access occurs.
+public parse: (s: []u8) -> (r: reference) ! invalid_url =
+    r = zeroed
+    hash := mem.find(s, 35)
+    if hash < lenof s then
+        r.fragment = part(hash + 1, lenof s)
+        try validate(s[hash + 1..<lenof s], ":@/?")
+    end if
+    last := mem.find(s[0..<hash], 63)
+    if last < hash then
+        r.query = part(last + 1, hash)
+        try validate(s[last + 1..<hash], ":@/?")
+    end if
+    mut i: usize = 0
+    slash := mem.find(s[0..<last], 47)
+    colon := mem.find(s[0..<slash], 58)
+    if colon < slash then
+        fail invalid_url when colon == 0 or not alpha(s[0])
+        for c in s[1..<colon] do
+            fail invalid_url when not alpha(c) and not decimal(c) and c <> 43 and c <> 45 and c <> 46
+        end for
+        r.scheme = part(0, colon)
+        i = colon + 1
+    end if
+    if last - i >= 2 and s[i] == 47 and s[i + 1] == 47 then
+        i = i + 2
+        stop := i + mem.find(s[i..<last], 47)
+        r.authority = part(i, stop)
+        try server(s, r)
+        i = stop
+    end if
+    r.path = part(i, last)
+    try validate(s[i..<last], ":@/")
+end parse
+
+put: (out: []mut u8, inout n: usize, c: u8) -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when n == lenof out
+    out[n] = c
+    inc n
+end put
+
+quote: (out: []mut u8, inout n: usize, c: u8) -> none ! mem.out_of_memory =
+    table: []u8 = "0123456789ABCDEF"
+    try put(out, n, 37)
+    try put(out, n, table[usize(c >> 4)])
+    try put(out, n, table[usize(c & 15)])
+end quote
+
+--- Encode arbitrary bytes as one component, leaving only RFC 3986
+--- unreserved bytes literal. All writers take separate input and output,
+--- return the byte count and may leave a partial result on failure.
+public encode: (s: []u8, out: []mut u8) -> (n: usize) ! mem.out_of_memory =
+    n = 0
+    for c in s do
+        if plain(c) then try put(out, n, c)
+        else try quote(out, n, c)
+        end if
+    end for
+end encode
+
+--- Decode percent triplets once, leaving plus literal. The result can
+--- contain any bytes. Split a reference into components before decoding.
+public decode: (s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out_of_memory =
+    n = 0
+    mut i: usize = 0
+    while i < lenof s do
+        mut c := s[i]
+        if c == 37 then
+            c = try escaped(s, i)
+            i = i + 2
+        end if
+        try put(out, n, c)
+        inc i
+    end while
+end decode
+
+-- Section 5.2.4. The write cursor never passes the read cursor.
+dots: (path: []mut u8) -> (n: usize) =
+    n = 0
+    mut i: usize = 0
+    while i < lenof path do
+        slash := path[i] == 47
+        mut start := i
+        if slash then inc start end if
+        stop := start + mem.find(path[start..<lenof path], 47)
+        size := stop - start
+        if (size == 1 and path[start] == 46) or (size == 2 and path[start] == 46 and path[start + 1] == 46) then
+            if slash and size == 2 then
+                while n > 0 and path[n - 1] <> 47 do
+                    dec n
+                end while
+                if n > 0 then dec n end if
+            end if
+            if slash and stop == lenof path then
+                path[n] = 47
+                inc n
+            end if
+            i = stop
+            if not slash and i < lenof path then inc i end if
+        else
+            while i < stop do
+                path[n] = path[i]
+                inc n
+                inc i
+            end while
+        end if
+    end while
+end dots
+
+copy: (out: []mut u8, inout n: usize, s: []u8) -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when lenof s > lenof out - n
+    for c in s do
+        out[n] = c
+        inc n
+    end for
+end copy
+
+--- Resolve a reference against an absolute base by RFC 3986 section 5.
+--- Allow room for the merged path before dot segments are removed.
+public resolve: (base: []u8, s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out_of_memory =
+    b := try parse(base)
+    r := try parse(s)
+    fail invalid_url when not b.scheme.present
+    n = 0
+    if r.scheme.present then
+        try copy(out, n, s[0..<r.path.first])
+    elsif r.authority.present then
+        try copy(out, n, base[0..<b.scheme.past + 1])
+        try copy(out, n, s[0..<r.path.first])
+    else
+        try copy(out, n, base[0..<b.path.first])
+        if r.path.first == r.path.past then
+            mut stop := b.path.past
+            if not r.query.present and b.query.present then stop = b.query.past end if
+            try copy(out, n, base[b.path.first..<stop])
+            try copy(out, n, s)
+            return
+        end if
+    end if
+    start := n
+    if not r.scheme.present and not r.authority.present and s[r.path.first] <> 47 then
+        if b.authority.present and b.path.first == b.path.past then
+            try put(out, n, 47)
+        else
+            mut stop := b.path.past
+            while stop > b.path.first and base[stop - 1] <> 47 do
+                dec stop
+            end while
+            try copy(out, n, base[b.path.first..<stop])
+        end if
+    end if
+    try copy(out, n, s[r.path.first..<r.path.past])
+    n = start + dots(out[start..<n])
+    try copy(out, n, s[r.path.past..<lenof s])
+end resolve
+
+canonical: (s: []u8, fold: bool, out: []mut u8, inout n: usize) -> none ! invalid_url | mem.out_of_memory =
+    mut i: usize = 0
+    while i < lenof s do
+        mut c := s[i]
+        quoted := c == 37
+        if quoted then
+            c = try escaped(s, i)
+            i = i + 2
+        end if
+        if quoted and not plain(c) then
+            try quote(out, n, c)
+        else
+            if fold and c >= 65 and c <= 90 then c = c + 32 end if
+            try put(out, n, c)
+        end if
+        inc i
+    end while
+end canonical
+
+--- Normalize an absolute URI by scheme and host case, escape spelling,
+--- decoding unreserved bytes and removing dot segments. No default port
+--- or scheme-specific rules are assumed. Input length suffices for output.
+public normalize: (s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out_of_memory =
+    r := try parse(s)
+    fail invalid_url when not r.scheme.present
+    n = 0
+    try canonical(s[0..<r.scheme.past], true, out, n)
+    if r.authority.present then
+        try canonical(s[r.scheme.past..<r.host.first], false, out, n)
+        try canonical(s[r.host.first..<r.host.past], true, out, n)
+        try copy(out, n, s[r.host.past..<r.path.first])
+    else
+        try put(out, n, 58)
+    end if
+    start := n
+    try canonical(s[r.path.first..<r.path.past], false, out, n)
+    n = start + dots(out[start..<n])
+    try canonical(s[r.path.past..<lenof s], false, out, n)
+end normalize

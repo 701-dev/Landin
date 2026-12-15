@@ -1,0 +1,7 @@
+import core/test
+
+test_round_trip: (inout each: test.case) -> none ! invalid_uuid =
+    id := try parse("01234567-89AB-CDEF-0123-456789ABCDEF")
+    bytes := format(id)
+    test.equal_bytes(each, bytes[0..<36], "01234567-89ab-cdef-0123-456789abcdef")
+end test_round_trip

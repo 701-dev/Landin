@@ -1,0 +1,110 @@
+import core/mem
+import core/text
+import strings/base64
+
+vector: (source: []u8, expected: []u8, symbols: base64.alphabet,
+         ending: base64.padding) -> (ok: bool) =
+    ok = false
+    mut encoded: [12]u8 = zeroed
+    mut decoded: [12]u8 = zeroed
+    encoded[lenof expected] = 0xff
+    decoded[lenof source] = 0xff
+    written := base64.encode(source, encoded[0..<12], symbols, ending) else (
+        problem)
+        _ = problem
+        return
+    end
+    return when written <> lenof expected or encoded[written] <> 0xff
+    return when not text.equal_bytes(encoded[0..<written], expected)
+    read := base64.decode(expected, decoded[0..<12], symbols, ending) else (
+        problem)
+        _ = problem
+        return
+    end
+    ok = read == lenof source and decoded[read] == 0xff
+         and text.equal_bytes(decoded[0..<read], source)
+end vector
+
+rfc_vectors: () -> (ok: bool) =
+    ok = vector("", "", base64.standard, base64.padded)
+         and vector("f", "Zg==", base64.standard, base64.padded)
+         and vector("fo", "Zm8=", base64.standard, base64.padded)
+         and vector("foo", "Zm9v", base64.standard, base64.padded)
+         and vector("foob", "Zm9vYg==", base64.standard, base64.padded)
+         and vector("fooba", "Zm9vYmE=", base64.standard, base64.padded)
+         and vector("foobar", "Zm9vYmFy", base64.standard, base64.padded)
+         and vector("\x14\xfb\x9c\x03\xd9\x7e", "FPucA9l+",
+                    base64.standard, base64.padded)
+end rfc_vectors
+
+variants: () -> (ok: bool) =
+    ok = vector("\xfb\xff\xff", "+///", base64.standard, base64.unpadded)
+         and vector("\xfb", "+w", base64.standard, base64.unpadded)
+         and vector("\xfb\xff", "+/8", base64.standard, base64.unpadded)
+         and vector("\xfb\xff\xff", "-___", base64.url_safe, base64.unpadded)
+         and vector("\xfb", "-w", base64.url_safe, base64.unpadded)
+         and vector("\xfb\xff", "-_8", base64.url_safe, base64.unpadded)
+         and vector("\xfb", "-w==", base64.url_safe, base64.padded)
+         and vector("\xfb\xff", "-_8=", base64.url_safe, base64.padded)
+end variants
+
+rejects: (source: []u8, symbols: base64.alphabet, ending: base64.padding)
+         -> (ok: bool) =
+    ok = false
+    mut into: [8]u8 = zeroed
+    into[0] = 0xff
+    _ = base64.decode(source, into[0..<8], symbols, ending) else (problem)
+        ok = problem == base64.malformed
+             and text.equal_bytes(into[0..<8], "\xff\x00\x00\x00\x00\x00\x00\x00")
+        return
+    end
+end rejects
+
+malformed: () -> (ok: bool) =
+    ok = rejects("Zg", base64.standard, base64.padded)
+         and rejects("Zg=", base64.standard, base64.padded)
+         and rejects("Zg======", base64.standard, base64.padded)
+         and rejects("Zg==AAAA", base64.standard, base64.padded)
+         and rejects("Z=g=", base64.standard, base64.padded)
+         and rejects("Zh==", base64.standard, base64.padded)
+         and rejects("Zm9=", base64.standard, base64.padded)
+         and rejects("Zm9vZg=\x00", base64.standard, base64.padded)
+         and rejects("Zm9v g==", base64.standard, base64.padded)
+         and rejects("Zm9v\nA==", base64.standard, base64.padded)
+         and rejects("Zg==", base64.standard, base64.unpadded)
+         and rejects("A", base64.standard, base64.unpadded)
+         and rejects("Zh", base64.standard, base64.unpadded)
+         and rejects("Zm9", base64.standard, base64.unpadded)
+         and rejects("+/8=", base64.url_safe, base64.padded)
+         and rejects("-_8=", base64.standard, base64.padded)
+end malformed
+
+short: () -> (ok: bool) =
+    ok = false
+    mut into: [3]u8 = [0xff, 0xff, 0xff]
+    mut refused: bool = false
+    _ = base64.encode("f", into[0..<3], base64.standard, base64.padded) else (
+        problem)
+        refused = problem == mem.out_of_memory
+        0
+    end
+    return when not refused or not text.equal_bytes(into[0..<3], "\xff\xff\xff")
+    _ = base64.decode("Zm9v", into[0..<2], base64.standard, base64.padded) else (
+        problem)
+        ok = problem == mem.out_of_memory
+             and text.equal_bytes(into[0..<3], "\xff\xff\xff")
+        return
+    end
+end short
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not rfc_vectors()
+    code = 2
+    return when not variants()
+    code = 3
+    return when not malformed()
+    code = 4
+    return when not short()
+    code = 42
+end main

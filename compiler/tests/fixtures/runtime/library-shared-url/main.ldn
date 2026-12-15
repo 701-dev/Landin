@@ -1,0 +1,135 @@
+import core/text
+import strings/url
+
+-- RFC 3986 section 5.4, normal and abnormal references.
+resolves: (s: []u8, expected: []u8) -> (ok: bool) =
+    mut out: [64]u8 = zeroed
+    n := url.resolve("http://a/b/c/d;p?q", s, out[0..<64]) else 64
+    ok = text.equal_bytes(out[0..<n], expected)
+end resolves
+
+bad: (s: []u8) -> (ok: bool) =
+    ok = false
+    _ = url.parse(s) else (problem)
+        ok = problem == url.invalid_url
+    end
+end bad
+
+parts: () -> (ok: bool) ! ... =
+    ok = false
+    s: []u8 = "https://u:p@[::1]:443/path?#"
+    r := try url.parse(s)
+    return when not r.query.present or r.query.first <> r.query.past or not r.fragment.present
+    return when not text.equal_bytes(s[r.host.first..<r.host.past], "[::1]")
+    return when not text.equal_bytes(s[r.userinfo.first..<r.userinfo.past], "u:p")
+    return when not text.equal_bytes(s[r.port.first..<r.port.past], "443")
+    _ = try url.parse("//[vF.a:b]/")
+    ok = bad("1:x") and bad("a b") and bad("//[:::]") and bad("//x:ab")
+         and bad("//u@@x") and bad("x%a") and bad("#a#") and bad("?%xz")
+end parts
+
+writing: () -> (ok: bool) ! ... =
+    ok = false
+    mut out: [64]u8 = zeroed
+    a := try url.normalize("HTTP://U@EX%41MPLE.COM/a/%2e%2E/%7e/%2f?x=%3a#Z", out[0..<64])
+    return when not text.equal_bytes(out[0..<a], "http://U@example.com/~/%2F?x=%3A#Z")
+    -- WHATWG URL Standard, percent-encoding U+2261 with UTF-8.
+    b := try url.encode("≡ +/", out[0..<64])
+    return when not text.equal_bytes(out[0..<b], "%E2%89%A1%20%2B%2F")
+    c := try url.decode("%E2%89%A1+%252f", out[0..<64])
+    return when not text.equal_bytes(out[0..<c], "≡+%2f")
+    d := try url.resolve("http://x", "a", out[0..<64])
+    ok = text.equal_bytes(out[0..<d], "http://x/a")
+end writing
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not (parts() else false)
+    code = 2
+    return when not (writing() else false)
+    code = 60
+    return when not resolves("g:h", "g:h")
+    code = 61
+    return when not resolves("g", "http://a/b/c/g")
+    code = 62
+    return when not resolves("./g", "http://a/b/c/g")
+    code = 63
+    return when not resolves("g/", "http://a/b/c/g/")
+    code = 64
+    return when not resolves("/g", "http://a/g")
+    code = 65
+    return when not resolves("//g", "http://g")
+    code = 66
+    return when not resolves("?y", "http://a/b/c/d;p?y")
+    code = 67
+    return when not resolves("g?y", "http://a/b/c/g?y")
+    code = 68
+    return when not resolves("#s", "http://a/b/c/d;p?q#s")
+    code = 69
+    return when not resolves("g#s", "http://a/b/c/g#s")
+    code = 70
+    return when not resolves("g?y#s", "http://a/b/c/g?y#s")
+    code = 71
+    return when not resolves(";x", "http://a/b/c/;x")
+    code = 72
+    return when not resolves("g;x", "http://a/b/c/g;x")
+    code = 73
+    return when not resolves("g;x?y#s", "http://a/b/c/g;x?y#s")
+    code = 74
+    return when not resolves("", "http://a/b/c/d;p?q")
+    code = 75
+    return when not resolves(".", "http://a/b/c/")
+    code = 76
+    return when not resolves("./", "http://a/b/c/")
+    code = 77
+    return when not resolves("..", "http://a/b/")
+    code = 78
+    return when not resolves("../", "http://a/b/")
+    code = 79
+    return when not resolves("../g", "http://a/b/g")
+    code = 80
+    return when not resolves("../..", "http://a/")
+    code = 81
+    return when not resolves("../../", "http://a/")
+    code = 82
+    return when not resolves("../../g", "http://a/g")
+    code = 83
+    return when not resolves("../../../g", "http://a/g")
+    code = 84
+    return when not resolves("../../../../g", "http://a/g")
+    code = 85
+    return when not resolves("/./g", "http://a/g")
+    code = 86
+    return when not resolves("/../g", "http://a/g")
+    code = 87
+    return when not resolves("g.", "http://a/b/c/g.")
+    code = 88
+    return when not resolves(".g", "http://a/b/c/.g")
+    code = 89
+    return when not resolves("g..", "http://a/b/c/g..")
+    code = 90
+    return when not resolves("..g", "http://a/b/c/..g")
+    code = 91
+    return when not resolves("./../g", "http://a/b/g")
+    code = 92
+    return when not resolves("./g/.", "http://a/b/c/g/")
+    code = 93
+    return when not resolves("g/./h", "http://a/b/c/g/h")
+    code = 94
+    return when not resolves("g/../h", "http://a/b/c/h")
+    code = 95
+    return when not resolves("g;x=1/./y", "http://a/b/c/g;x=1/y")
+    code = 96
+    return when not resolves("g;x=1/../y", "http://a/b/c/y")
+    code = 97
+    return when not resolves("g?y/./x", "http://a/b/c/g?y/./x")
+    code = 98
+    return when not resolves("g?y/../x", "http://a/b/c/g?y/../x")
+    code = 99
+    return when not resolves("g#s/./x", "http://a/b/c/g#s/./x")
+    code = 100
+    return when not resolves("g#s/../x", "http://a/b/c/g#s/../x")
+    code = 101
+    return when not resolves("http:g", "http:g")
+    code = 42
+end main

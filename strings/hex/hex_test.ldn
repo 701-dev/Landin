@@ -1,0 +1,13 @@
+import core/test
+
+test_all_octets: (inout each: test.case) -> none ! ... =
+    mut bytes: [256]u8 = zeroed
+    for i in usize(0)..<256 do
+        bytes[i] = u8(i)
+    end for
+    mut encoded: [512]u8 = zeroed
+    mut decoded: [256]u8 = zeroed
+    n := try encode(bytes[0..<256], encoded[0..<512], upper)
+    size := try decode(encoded[0..<n], decoded[0..<256])
+    test.equal_bytes(each, decoded[0..<size], bytes[0..<256])
+end test_all_octets
