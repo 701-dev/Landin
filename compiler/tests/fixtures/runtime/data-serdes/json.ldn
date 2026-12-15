@@ -1,0 +1,416 @@
+--  A small JSON for the fixture: objects, arrays, text without escapes,
+--  integers, booleans and null, with lines and columns. No floats or bytes:
+--  its reader and writer refuse them, as a format may.
+
+import core/data
+
+json_reader: type = struct
+    source: []u8
+    at: usize
+    line: usize
+    line_start: usize
+end json_reader
+
+json_over: (source: []u8) -> (result: json_reader from source) =
+    result = (source: source, at: 0, line: 1, line_start: 0)
+end json_over
+
+json_space: (r: ptr mut json_reader) -> none =
+    while r.val.at < lenof r.val.source do
+        b := r.val.source[r.val.at]
+        if b == u8('\n') then
+            r.val.line_start = r.val.at + 1
+            inc r.val.line
+        elsif b <> u8(' ') and b <> u8('\t') and b <> u8('\r') then
+            return
+        end if
+        inc r.val.at
+    end while
+end json_space
+
+--  The next byte after space, which the reader stays at.
+json_look: (r: ptr mut json_reader) -> (b: u8) ! data.refused =
+    json_space(r)
+    fail data.refused when r.val.at >= lenof r.val.source
+    b = r.val.source[r.val.at]
+end json_look
+
+json_expect: (r: ptr mut json_reader, wanted: u8) -> none ! data.refused =
+    b := try json_look(r)
+    fail data.refused when b <> wanted
+    inc r.val.at
+end json_expect
+
+json_word: (r: ptr mut json_reader, word: []u8) -> none ! data.refused =
+    _ = try json_look(r)
+    for i in 0..<lenof word do
+        fail data.refused when r.val.at >= lenof r.val.source
+        fail data.refused when r.val.source[r.val.at] <> word[i]
+        inc r.val.at
+    end for
+end json_word
+
+json_is_digit: (b: u8) -> (yes: bool) =
+    yes = b >= u8('0') and b <= u8('9')
+end json_is_digit
+
+json_peek: (r: ptr mut json_reader) -> (what: data.kind) ! data.refused =
+    b := try json_look(r)
+    if b == u8('{') then
+        what = data.record
+    elsif b == u8('[') then
+        what = data.list
+    elsif b == u8('"') then
+        what = data.text
+    elsif b == u8('t') or b == u8('f') then
+        what = data.boolean
+    elsif b == u8('n') then
+        what = data.nothing
+    elsif b == u8('-') then
+        what = data.integer
+    elsif json_is_digit(b) then
+        what = data.unsigned
+    else
+        fail data.refused
+    end if
+end json_peek
+
+--  A frame's note: the closing byte, times four, and its state: 0 before the
+--  first member, 1 after one, 2 closed.
+json_open: (r: ptr mut json_reader, opener: u8, closer: u8)
+           -> (opened: data.frame) ! data.refused =
+    try json_expect(r, opener)
+    opened = (count: data.unknown, note: usize(closer) * 4)
+end json_open
+
+json_begin_record: (r: ptr mut json_reader) -> (opened: data.frame) ! data.refused =
+    opened = try json_open(r, u8('{'), u8('}'))
+end json_begin_record
+
+json_begin_list: (r: ptr mut json_reader) -> (opened: data.frame) ! data.refused =
+    opened = try json_open(r, u8('['), u8(']'))
+end json_begin_list
+
+json_more: (r: ptr mut json_reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    closer: u8 = u8(opened.note / 4)
+    state := opened.note % 4
+    yes = false
+    return when state == 2
+    b := try json_look(r)
+    if b == closer then
+        inc r.val.at
+        opened.note = usize(closer) * 4 + 2
+    elsif state == 0 then
+        opened.note = usize(closer) * 4 + 1
+        yes = true
+    else
+        fail data.refused when b <> u8(',')
+        inc r.val.at
+        yes = true
+    end if
+end json_more
+
+json_end_record: (r: ptr mut json_reader, opened: data.frame) -> none ! data.refused =
+    mut left := opened
+    loop do
+        another := try json_more(r, left)
+        break when not another
+        _ = try json_key(r)
+        try json_skip(r)
+    end loop
+end json_end_record
+
+json_end_list: (r: ptr mut json_reader, opened: data.frame) -> none ! data.refused =
+    mut left := opened
+    loop do
+        another := try json_more(r, left)
+        break when not another
+        try json_skip(r)
+    end loop
+end json_end_list
+
+json_text: (r: ptr mut json_reader) -> (value: []u8 from r) ! data.refused =
+    try json_expect(r, u8('"'))
+    begins := r.val.at
+    loop do
+        fail data.refused when r.val.at >= lenof r.val.source
+        b := r.val.source[r.val.at]
+        break when b == u8('"')
+        fail data.refused when b == u8('\\') or b < 0x20
+        inc r.val.at
+    end loop
+    value = r.val.source[begins..<r.val.at]
+    inc r.val.at
+end json_text
+
+json_key: (r: ptr mut json_reader) -> (name: []u8 from r) ! data.refused =
+    name = try json_text(r)
+    try json_expect(r, u8(':'))
+end json_key
+
+json_digits: (r: ptr mut json_reader, limit: u64) -> (value: u64) ! data.refused =
+    fail data.refused when r.val.at >= lenof r.val.source
+    fail data.refused when not json_is_digit(r.val.source[r.val.at])
+    value = 0
+    while r.val.at < lenof r.val.source do
+        b := r.val.source[r.val.at]
+        break when not json_is_digit(b)
+        digit: u64 = u64(b - u8('0'))
+        fail data.refused when value > (limit - digit) / 10
+        value = value * 10 + digit
+        inc r.val.at
+    end while
+    --  A fraction or an exponent would be a float, which this JSON lacks.
+    if r.val.at < lenof r.val.source then
+        b := r.val.source[r.val.at]
+        fail data.refused when b == u8('.') or b == u8('e') or b == u8('E')
+    end if
+end json_digits
+
+json_unsigned: (r: ptr mut json_reader) -> (value: u64) ! data.refused =
+    b := try json_look(r)
+    fail data.refused when not json_is_digit(b)
+    value = try json_digits(r, 0xffffffffffffffff)
+end json_unsigned
+
+json_integer: (r: ptr mut json_reader) -> (value: i64) ! data.refused =
+    b := try json_look(r)
+    if b == u8('-') then
+        inc r.val.at
+        magnitude := try json_digits(r, 0x8000000000000000)
+        if magnitude == 0x8000000000000000 then
+            value = -0x7fffffffffffffff - 1
+        else
+            value = -i64(magnitude)
+        end if
+    else
+        value = i64(try json_digits(r, 0x7fffffffffffffff))
+    end if
+end json_integer
+
+json_float: (r: ptr mut json_reader) -> (value: f64) ! data.refused =
+    _ = try json_look(r)
+    value = 0.0
+    fail data.refused
+end json_float
+
+json_bytes: (r: ptr mut json_reader) -> (value: []u8 from r) ! data.refused =
+    _ = try json_look(r)
+    value = r.val.source[0..<0]
+    fail data.refused
+end json_bytes
+
+json_boolean: (r: ptr mut json_reader) -> (value: bool) ! data.refused =
+    b := try json_look(r)
+    value = b == u8('t')
+    if value then
+        try json_word(r, "true")
+    else
+        try json_word(r, "false")
+    end if
+end json_boolean
+
+json_nothing: (r: ptr mut json_reader) -> none ! data.refused =
+    try json_word(r, "null")
+end json_nothing
+
+json_skip: (r: ptr mut json_reader) -> none ! data.refused =
+    what := try json_peek(r)
+    if what == data.record then
+        opened := try json_begin_record(r)
+        try json_end_record(r, opened)
+    elsif what == data.list then
+        opened := try json_begin_list(r)
+        try json_end_list(r, opened)
+    elsif what == data.text then
+        _ = try json_text(r)
+    elsif what == data.boolean then
+        _ = try json_boolean(r)
+    elsif what == data.nothing then
+        try json_nothing(r)
+    else
+        _ = try json_integer(r)
+    end if
+end json_skip
+
+json_position: (r: ptr json_reader) -> (at: data.position) =
+    at = (offset: r.val.at, line: r.val.line, column: r.val.at - r.val.line_start + 1)
+end json_position
+
+json_reader is data.reader (peek: json_peek, begin_record: json_begin_record,
+                            begin_list: json_begin_list, more: json_more,
+                            end_record: json_end_record, end_list: json_end_list,
+                            key: json_key, text: json_text, bytes: json_bytes,
+                            integer: json_integer, unsigned: json_unsigned,
+                            float: json_float, boolean: json_boolean,
+                            nothing: json_nothing, skip: json_skip,
+                            position: json_position)
+
+-- ------------------------------------------------------------ writing
+
+json_writer: type = struct
+    out: []mut u8
+    len: usize
+    depth: usize
+    --  Bit d is set while nothing has been written at depth d.
+    empty: u64
+    keyed: bool
+end json_writer
+
+json_writing: (out: []mut u8) -> (result: json_writer from out) =
+    result = (out: out, len: 0, depth: 0, empty: 0, keyed: false)
+end json_writing
+
+json_written: (w: ptr json_writer) -> (bytes: []u8 from w) =
+    bytes = w.val.out[0..<w.val.len]
+end json_written
+
+json_put: (w: ptr mut json_writer, b: u8) -> none ! data.full =
+    fail data.full when w.val.len >= lenof w.val.out
+    w.val.out[w.val.len] = b
+    inc w.val.len
+end json_put
+
+--  The comma before a value or key that is not its record's or list's
+--  first; none after a key.
+json_separate: (w: ptr mut json_writer) -> none ! data.full =
+    if w.val.keyed then
+        w.val.keyed = false
+        return
+    end if
+    bit: u64 = u64(1) << u64(w.val.depth)
+    if w.val.depth > 0 and w.val.empty & bit == 0 then
+        try json_put(w, u8(','))
+    end if
+    w.val.empty = w.val.empty & ~bit
+end json_separate
+
+json_quoted: (w: ptr mut json_writer, value: []u8) -> none ! data.refused | data.full =
+    for b in value do
+        fail data.refused when b == u8('"') or b == u8('\\') or b < 0x20
+    end for
+    try json_put(w, u8('"'))
+    for b in value do
+        try json_put(w, b)
+    end for
+    try json_put(w, u8('"'))
+end json_quoted
+
+json_put_begin: (w: ptr mut json_writer, opener: u8) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth >= 63
+    try json_separate(w)
+    try json_put(w, opener)
+    inc w.val.depth
+    w.val.empty = w.val.empty | (u64(1) << u64(w.val.depth))
+end json_put_begin
+
+json_put_end: (w: ptr mut json_writer, closer: u8) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0 or w.val.keyed
+    dec w.val.depth
+    try json_put(w, closer)
+end json_put_end
+
+json_write_begin_record: (w: ptr mut json_writer, count: usize) -> none ! data.refused | data.full =
+    _ = count
+    try json_put_begin(w, u8('{'))
+end json_write_begin_record
+
+json_write_end_record: (w: ptr mut json_writer) -> none ! data.refused | data.full =
+    try json_put_end(w, u8('}'))
+end json_write_end_record
+
+json_write_begin_list: (w: ptr mut json_writer, count: usize) -> none ! data.refused | data.full =
+    _ = count
+    try json_put_begin(w, u8('['))
+end json_write_begin_list
+
+json_write_end_list: (w: ptr mut json_writer) -> none ! data.refused | data.full =
+    try json_put_end(w, u8(']'))
+end json_write_end_list
+
+json_write_key: (w: ptr mut json_writer, name: []u8) -> none ! data.refused | data.full =
+    try json_separate(w)
+    try json_quoted(w, name)
+    try json_put(w, u8(':'))
+    w.val.keyed = true
+end json_write_key
+
+json_write_text: (w: ptr mut json_writer, value: []u8) -> none ! data.refused | data.full =
+    try json_separate(w)
+    try json_quoted(w, value)
+end json_write_text
+
+json_put_digits: (w: ptr mut json_writer, value: u64) -> none ! data.full =
+    mut digits: [20]u8 = zeroed
+    mut count: usize = 0
+    mut left := value
+    loop do
+        digits[count] = u8(left % 10) + u8('0')
+        inc count
+        left = left / 10
+        break when left == 0
+    end loop
+    while count > 0 do
+        dec count
+        try json_put(w, digits[count])
+    end while
+end json_put_digits
+
+json_write_unsigned: (w: ptr mut json_writer, value: u64) -> none ! data.refused | data.full =
+    try json_separate(w)
+    try json_put_digits(w, value)
+end json_write_unsigned
+
+json_write_integer: (w: ptr mut json_writer, value: i64) -> none ! data.refused | data.full =
+    try json_separate(w)
+    if value < 0 then
+        try json_put(w, u8('-'))
+        try json_put_digits(w, u64(-(value + 1)) + 1)
+    else
+        try json_put_digits(w, u64(value))
+    end if
+end json_write_integer
+
+json_write_float: (w: ptr mut json_writer, value: f64) -> none ! data.refused | data.full =
+    _ = w
+    _ = value
+    fail data.refused
+end json_write_float
+
+json_write_bytes: (w: ptr mut json_writer, value: []u8) -> none ! data.refused | data.full =
+    _ = w
+    _ = value
+    fail data.refused
+end json_write_bytes
+
+json_write_boolean: (w: ptr mut json_writer, value: bool) -> none ! data.refused | data.full =
+    try json_separate(w)
+    if value then
+        try json_put_all(w, "true")
+    else
+        try json_put_all(w, "false")
+    end if
+end json_write_boolean
+
+json_write_nothing: (w: ptr mut json_writer) -> none ! data.refused | data.full =
+    try json_separate(w)
+    try json_put_all(w, "null")
+end json_write_nothing
+
+json_put_all: (w: ptr mut json_writer, bytes: []u8) -> none ! data.full =
+    for b in bytes do
+        try json_put(w, b)
+    end for
+end json_put_all
+
+json_writer is data.writer (begin_record: json_write_begin_record,
+                            key: json_write_key,
+                            end_record: json_write_end_record,
+                            begin_list: json_write_begin_list,
+                            end_list: json_write_end_list,
+                            text: json_write_text, bytes: json_write_bytes,
+                            integer: json_write_integer,
+                            unsigned: json_write_unsigned,
+                            float: json_write_float,
+                            boolean: json_write_boolean,
+                            nothing: json_write_nothing)

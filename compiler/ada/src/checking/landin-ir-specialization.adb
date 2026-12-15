@@ -1,5 +1,7 @@
 with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
+with Landin.IR.Control_Flow;
+with Landin.IR.Dominance;
 with Landin.IR.Effects;
 with Landin.IR.Rewriting;
 with Landin.IR.Shape_Measurement;
@@ -218,6 +220,14 @@ package body Landin.IR.Specialization is
             Stored : array (1 .. Held.Slots.Count) of Value_Id :=
               [others => No_Value];
             Blocks : array (Stored'Range) of Block_Id := [others => No_Block];
+            --  A slot's writes in the whole item, and its one store's value
+            --  and block when there is exactly one.
+            Writes : array (Stored'Range) of Natural := [others => 0];
+            Only_Value : array (Stored'Range) of Value_Id :=
+              [others => No_Value];
+            Only_Block : array (Stored'Range) of Block_Id :=
+              [others => No_Block];
+            Across : Boolean := False;
          begin
             for V in 1 .. Held.Values.Count loop
                declare
@@ -232,11 +242,18 @@ package body Landin.IR.Specialization is
                         Stored (Positive (Code.Slot)) := Original
                           (Item, Into.Operands.Element (Code.First_Arg + 1));
                         Blocks (Positive (Code.Slot)) := Code.In_Block;
+                        Writes (Positive (Code.Slot)) :=
+                          Natural'Min (2, Writes (Positive (Code.Slot)) + 1);
+                        Only_Value (Positive (Code.Slot)) :=
+                          Stored (Positive (Code.Slot));
+                        Only_Block (Positive (Code.Slot)) := Code.In_Block;
                      elsif Code.Op = Load
                        and then Blocks (Positive (Code.Slot)) = Code.In_Block
                      then
                         Aliases (Held.Values.First + V) :=
                           Stored (Positive (Code.Slot));
+                     elsif Code.Op = Load then
+                        Across := True;
                      end if;
                   end if;
                   --  Do not forward a store across a block's output write.
@@ -249,11 +266,47 @@ package body Landin.IR.Specialization is
                         if Output /= No_Slot then
                            Stored (Positive (Output)) := No_Value;
                            Blocks (Positive (Output)) := No_Block;
+                           Writes (Positive (Output)) := 2;
                         end if;
                      end;
                   end loop;
                end;
             end loop;
+            --  An argument's `try` ends the block the callee was saved in,
+            --  so its load stands in a later block. A slot written once,
+            --  by a store whose block dominates the load's, holds that
+            --  store's value wherever the load runs.
+            if Across then
+               declare
+                  Graph : constant Control_Flow.Graph :=
+                    Control_Flow.Make (Into, Item);
+                  Dominators : Dominance.Tree;
+               begin
+                  Dominance.Build (Dominators, Graph);
+                  for V in 1 .. Held.Values.Count loop
+                     declare
+                        Code : constant Instruction :=
+                          Code_At (Item, Value_Id (V));
+                     begin
+                        if Code.Op = Load and then Code.Slot /= No_Slot
+                          and then Aliases (Held.Values.First + V)
+                            = Value_Id (V)
+                          and then Private_Slots
+                            (Held.Slots.First + Positive (Code.Slot))
+                          and then Writes (Positive (Code.Slot)) = 1
+                          and then Only_Block (Positive (Code.Slot))
+                            /= Code.In_Block
+                          and then Dominance.Strictly_Dominates
+                            (Dominators, Only_Block (Positive (Code.Slot)),
+                             Code.In_Block)
+                        then
+                           Aliases (Held.Values.First + V) :=
+                             Only_Value (Positive (Code.Slot));
+                        end if;
+                     end;
+                  end loop;
+               end;
+            end if;
          end;
       end loop;
       --  Inspect each call once. Literal evidence is independent of the

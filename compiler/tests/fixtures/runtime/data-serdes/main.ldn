@@ -1,0 +1,669 @@
+--  core/data on a hosted target: one set of read and write functions over
+--  data.reader and data.writer, run over two formats in immediate mode and
+--  over a data.tree in retained mode; the same functions written naming
+--  each format, which must give the same bytes and values; conversion from
+--  format to format, streamed and through a tree; and each refusal's
+--  position. `--option=bench=true` times the functions naming a format
+--  against the generic ones instead.
+
+import core/data
+import core/io
+import core/mem
+import core/time
+import hosted/blocking
+import hosted/heap
+
+option bench: bool = false
+
+fixed if bench then
+    timing: bool = true
+else
+    timing: bool = false
+end if
+
+endpoint: type = struct
+    name: []u8
+    port: u32
+    secure: bool
+    weight: i64
+end endpoint
+
+blank: endpoint = (name: "", port: 0, secure: false, weight: 0)
+
+config: type = struct
+    title: []u8
+    retries: u32
+    count: usize
+    endpoints: [4]endpoint
+end config
+
+-- ------------------------------------------------ generic, both formats
+
+read_port: (r: type is data.reader, source: ptr mut r) -> (port: u32) ! data.refused =
+    value := try r.unsigned(source)
+    fail data.refused when value > 0xffff
+    port = u32(value)
+end read_port
+
+read_endpoint: (r: type is data.reader, escaping into v source: ptr mut r,
+                inout v: endpoint) -> none ! data.refused =
+    mut opened := try r.begin_record(source)
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        name := try r.key(source)
+        if data.named(name, "name") then
+            v.name = try r.text(source)
+        elsif data.named(name, "port") then
+            v.port = try read_port(source)
+        elsif data.named(name, "secure") then
+            v.secure = try r.boolean(source)
+        elsif data.named(name, "weight") then
+            v.weight = try r.integer(source)
+        else
+            try r.skip(source)
+        end if
+    end loop
+    try r.end_record(source, opened)
+end read_endpoint
+
+read_endpoints: (r: type is data.reader, escaping into items source: ptr mut r,
+                 items: []mut endpoint) -> (count: usize) ! data.refused =
+    mut opened := try r.begin_list(source)
+    count = 0
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        fail data.refused when count >= lenof items
+        try read_endpoint(source, items[count])
+        inc count
+    end loop
+    try r.end_list(source, opened)
+end read_endpoints
+
+read_config: (r: type is data.reader, escaping into v source: ptr mut r,
+              inout v: config) -> none ! data.refused =
+    mut opened := try r.begin_record(source)
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        name := try r.key(source)
+        if data.named(name, "title") then
+            v.title = try r.text(source)
+        elsif data.named(name, "retries") then
+            v.retries = u32(try read_port(source))
+        elsif data.named(name, "endpoints") then
+            v.count = try read_endpoints(source, v.endpoints)
+        else
+            try r.skip(source)
+        end if
+    end loop
+    try r.end_record(source, opened)
+end read_config
+
+write_endpoint: (w: type is data.writer, target: ptr mut w, v: endpoint)
+                -> none ! data.refused | data.full =
+    try w.begin_record(target, 4)
+    try w.key(target, "name")
+    try w.text(target, v.name)
+    try w.key(target, "port")
+    try w.unsigned(target, u64(v.port))
+    try w.key(target, "secure")
+    try w.boolean(target, v.secure)
+    try w.key(target, "weight")
+    try w.integer(target, v.weight)
+    try w.end_record(target)
+end write_endpoint
+
+write_endpoints: (w: type is data.writer, target: ptr mut w, items: []endpoint)
+                 -> none ! data.refused | data.full =
+    try w.begin_list(target, lenof items)
+    for item in items do
+        try write_endpoint(target, item)
+    end for
+    try w.end_list(target)
+end write_endpoints
+
+write_config: (w: type is data.writer, target: ptr mut w, v: config)
+              -> none ! data.refused | data.full =
+    try w.begin_record(target, 3)
+    try w.key(target, "title")
+    try w.text(target, v.title)
+    try w.key(target, "retries")
+    try w.unsigned(target, u64(v.retries))
+    try w.key(target, "endpoints")
+    try write_endpoints(target, v.endpoints[0..<v.count])
+    try w.end_record(target)
+end write_config
+
+-- ------------------------------------- the same, naming MessagePack
+
+read_port_pack: (source: ptr mut pack_reader) -> (port: u32) ! data.refused =
+    value := try pack_unsigned(source)
+    fail data.refused when value > 0xffff
+    port = u32(value)
+end read_port_pack
+
+read_endpoint_pack: (escaping into v source: ptr mut pack_reader, inout v: endpoint)
+                    -> none ! data.refused =
+    mut opened := try pack_begin_record(source)
+    loop do
+        another := try pack_more(source, opened)
+        break when not another
+        name := try pack_text(source)
+        if data.named(name, "name") then
+            v.name = try pack_text(source)
+        elsif data.named(name, "port") then
+            v.port = try read_port_pack(source)
+        elsif data.named(name, "secure") then
+            v.secure = try pack_boolean(source)
+        elsif data.named(name, "weight") then
+            v.weight = try pack_integer(source)
+        else
+            try pack_skip(source)
+        end if
+    end loop
+    try pack_end_record(source, opened)
+end read_endpoint_pack
+
+read_endpoints_pack: (escaping into items source: ptr mut pack_reader,
+                      items: []mut endpoint) -> (count: usize) ! data.refused =
+    mut opened := try pack_begin_list(source)
+    count = 0
+    loop do
+        another := try pack_more(source, opened)
+        break when not another
+        fail data.refused when count >= lenof items
+        try read_endpoint_pack(source, items[count])
+        inc count
+    end loop
+    try pack_end_list(source, opened)
+end read_endpoints_pack
+
+write_endpoint_pack: (target: ptr mut pack_writer, v: endpoint)
+                     -> none ! data.refused | data.full =
+    try pack_write_begin_record(target, 4)
+    try pack_write_text(target, "name")
+    try pack_write_text(target, v.name)
+    try pack_write_text(target, "port")
+    try pack_write_unsigned(target, u64(v.port))
+    try pack_write_text(target, "secure")
+    try pack_write_boolean(target, v.secure)
+    try pack_write_text(target, "weight")
+    try pack_write_integer(target, v.weight)
+    try pack_write_end(target)
+end write_endpoint_pack
+
+write_endpoints_pack: (target: ptr mut pack_writer, items: []endpoint)
+                      -> none ! data.refused | data.full =
+    try pack_write_begin_list(target, lenof items)
+    for item in items do
+        try write_endpoint_pack(target, item)
+    end for
+    try pack_write_end(target)
+end write_endpoints_pack
+
+-- ------------------------------------------- the same, naming the JSON
+
+read_port_json: (source: ptr mut json_reader) -> (port: u32) ! data.refused =
+    value := try json_unsigned(source)
+    fail data.refused when value > 0xffff
+    port = u32(value)
+end read_port_json
+
+read_endpoint_json: (escaping into v source: ptr mut json_reader, inout v: endpoint)
+                    -> none ! data.refused =
+    mut opened := try json_begin_record(source)
+    loop do
+        another := try json_more(source, opened)
+        break when not another
+        name := try json_key(source)
+        if data.named(name, "name") then
+            v.name = try json_text(source)
+        elsif data.named(name, "port") then
+            v.port = try read_port_json(source)
+        elsif data.named(name, "secure") then
+            v.secure = try json_boolean(source)
+        elsif data.named(name, "weight") then
+            v.weight = try json_integer(source)
+        else
+            try json_skip(source)
+        end if
+    end loop
+    try json_end_record(source, opened)
+end read_endpoint_json
+
+read_endpoints_json: (escaping into items source: ptr mut json_reader,
+                      items: []mut endpoint) -> (count: usize) ! data.refused =
+    mut opened := try json_begin_list(source)
+    count = 0
+    loop do
+        another := try json_more(source, opened)
+        break when not another
+        fail data.refused when count >= lenof items
+        try read_endpoint_json(source, items[count])
+        inc count
+    end loop
+    try json_end_list(source, opened)
+end read_endpoints_json
+
+write_endpoint_json: (target: ptr mut json_writer, v: endpoint)
+                     -> none ! data.refused | data.full =
+    try json_write_begin_record(target, 4)
+    try json_write_key(target, "name")
+    try json_write_text(target, v.name)
+    try json_write_key(target, "port")
+    try json_write_unsigned(target, u64(v.port))
+    try json_write_key(target, "secure")
+    try json_write_boolean(target, v.secure)
+    try json_write_key(target, "weight")
+    try json_write_integer(target, v.weight)
+    try json_write_end_record(target)
+end write_endpoint_json
+
+write_endpoints_json: (target: ptr mut json_writer, items: []endpoint)
+                      -> none ! data.refused | data.full =
+    try json_write_begin_list(target, lenof items)
+    for item in items do
+        try write_endpoint_json(target, item)
+    end for
+    try json_write_end_list(target)
+end write_endpoints_json
+
+-- -------------------------------------------------------------- output
+
+say: (host: blocking.host, line: []u8) -> none =
+    io.write(host, io.out(host), line) else none
+    io.write(host, io.out(host), "\n") else none
+end say
+
+say_bytes: (host: blocking.host, what: []u8, bytes: []u8) -> none =
+    io.write(host, io.out(host), what) else none
+    for b in bytes do
+        io.write_format(host, io.out(host), " {:02x}", [any(addr b)]) else none
+    end for
+    io.write(host, io.out(host), "\n") else none
+end say_bytes
+
+say_position: (host: blocking.host, what: []u8, at: data.position) -> none =
+    io.write_format(host, io.out(host), "{}: refused at line {}, column {}, byte {}\n",
+                    [any(addr what), any(addr at.line), any(addr at.column),
+                     any(addr at.offset)]) else none
+end say_position
+
+verdict: (host: blocking.host, ok: bool, yes: []u8, no: []u8) -> none =
+    if ok then
+        say(host, yes)
+    else
+        say(host, no)
+    end if
+end verdict
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = data.named(left, right)
+end same
+
+checksum: (items: []endpoint) -> (sum: u64) =
+    sum = 0
+    for item in items do
+        sum = sum *% 31 +% u64(item.port) +% u64(lenof item.name) * 7 +% u64(item.weight + 1000000)
+        if item.secure then
+            sum = sum +% 3
+        end if
+    end for
+end checksum
+
+-- --------------------------------------------------------------- cases
+
+document: []u8 = "{\"title\":\"edge\",\"retries\":3,\"endpoints\":[{\"name\":\"alpha\",\"port\":443,\"secure\":true,\"weight\":-2},{\"name\":\"beta\",\"port\":8080,\"secure\":false,\"weight\":40}]}"
+
+--  The same document with its members in another order, spaced over lines,
+--  with a member nothing reads.
+reordered: []u8 = "{\n  \"endpoints\": [\n    {\"weight\": -2, \"secure\": true, \"port\": 443, \"name\": \"alpha\"},\n    {\"port\": 8080, \"name\": \"beta\", \"note\": [1, {\"x\": null}], \"weight\": 40, \"secure\": false}\n  ],\n  \"retries\": 3,\n  \"title\": \"edge\"\n}\n"
+
+immediate: (host: blocking.host) -> none ! data.refused | data.full =
+    say(host, "immediate")
+    --  Text read is lent from the reader, so the reader is declared before
+    --  the value that keeps it.
+    mut source := json_over(reordered)
+    mut first: config = (title: "", retries: 0, count: 0,
+                         endpoints: [blank, blank, blank, blank])
+    try read_config(addr source, first)
+    io.write_format(host, io.out(host), "  {} retries {} endpoints {}\n",
+                    [any(addr first.title), any(addr first.retries),
+                     any(addr first.count)]) else none
+    mut text_space: [256]u8 = zeroed
+    mut out := json_writing(text_space)
+    try write_config(addr out, first)
+    say(host, json_written(addr out))
+    verdict(host, same(json_written(addr out), document),
+            "  JSON as written", "  JSON differs")
+
+    mut binary_space: [256]u8 = zeroed
+    mut packed := pack_writing(binary_space)
+    try write_config(addr packed, first)
+    say_bytes(host, "  pack", pack_written(addr packed))
+    mut back := pack_over(pack_written(addr packed))
+    mut second: config = (title: "", retries: 0, count: 0,
+                          endpoints: [blank, blank, blank, blank])
+    try read_config(addr back, second)
+    verdict(host, checksum(second.endpoints[0..<second.count])
+                  == checksum(first.endpoints[0..<first.count])
+                  and same(second.title, first.title)
+                  and second.retries == first.retries,
+            "  pack read back", "  pack differs")
+end immediate
+
+direct: (host: blocking.host) -> none ! data.refused | data.full =
+    say(host, "naming the format")
+    items: [3]endpoint = [(name: "a", port: 1, secure: true, weight: -40),
+                          (name: "bb", port: 65535, secure: false, weight: 0),
+                          (name: "ccc", port: 80, secure: true, weight: 123456789012)]
+    mut space_a: [256]u8 = zeroed
+    mut space_b: [256]u8 = zeroed
+    mut a := pack_writing(space_a)
+    mut b := pack_writing(space_b)
+    try write_endpoints_pack(addr a, items)
+    try write_endpoints(addr b, items)
+    verdict(host, same(pack_written(addr a), pack_written(addr b)),
+            "  pack writes agree", "  pack writes differ")
+    mut ra := pack_over(pack_written(addr a))
+    mut rb := pack_over(pack_written(addr a))
+    mut read_a: [3]endpoint = [blank, blank, blank]
+    mut read_b: [3]endpoint = [blank, blank, blank]
+    na := try read_endpoints_pack(addr ra, read_a)
+    nb := try read_endpoints(addr rb, read_b)
+    verdict(host, na == 3 and nb == 3 and checksum(read_a) == checksum(read_b)
+                  and checksum(read_a) == checksum(items),
+            "  pack reads agree", "  pack reads differ")
+
+    mut text_a: [256]u8 = zeroed
+    mut text_b: [256]u8 = zeroed
+    mut ja := json_writing(text_a)
+    mut jb := json_writing(text_b)
+    try write_endpoints_json(addr ja, items)
+    try write_endpoints(addr jb, items)
+    say(host, json_written(addr ja))
+    verdict(host, same(json_written(addr ja), json_written(addr jb)),
+            "  JSON writes agree", "  JSON writes differ")
+    mut rja := json_over(json_written(addr ja))
+    mut rjb := json_over(json_written(addr ja))
+    mut read_c: [3]endpoint = [blank, blank, blank]
+    mut read_d: [3]endpoint = [blank, blank, blank]
+    nja := try read_endpoints_json(addr rja, read_c)
+    njb := try read_endpoints(addr rjb, read_d)
+    verdict(host, nja == 3 and njb == 3 and checksum(read_c) == checksum(read_d)
+                  and checksum(read_c) == checksum(items),
+            "  JSON reads agree", "  JSON reads differ")
+end direct
+
+retained: (host: blocking.host) -> none ! data.refused | data.full | data.missing =
+    say(host, "retained")
+    mut nodes: [32]data.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source := json_over(reordered)
+    top := try data.read(addr source, addr t)
+    used_nodes := data.nodes_used(addr t)
+    used_bytes := data.bytes_used(addr t)
+    io.write_format(host, io.out(host), "  {} nodes, {} bytes\n",
+                    [any(addr used_nodes), any(addr used_bytes)]) else none
+    --  Any member, in any order.
+    title := try data.member(addr t, top, "title")
+    retries := try data.member(addr t, top, "retries")
+    list := try data.member(addr t, top, "endpoints")
+    second := try data.item(addr t, list, 1)
+    port := try data.member(addr t, second, "port")
+    title_text := try data.text_of(addr t, title)
+    retries_value := try data.unsigned_of(addr t, retries)
+    port_value := try data.unsigned_of(addr t, port)
+    items := data.count_of(addr t, list)
+    io.write_format(host, io.out(host), "  title {} retries {} second port {} items {}\n",
+                    [any(addr title_text), any(addr retries_value), any(addr port_value),
+                     any(addr items)]) else none
+    _ = data.member(addr t, second, "absent") else (problem)
+        verdict(host, problem == data.missing,
+                "  absent member is missing", "  absent member found")
+        0
+    end
+    --  Walking the members of the second endpoint.
+    mut walk := data.first(addr t, second)
+    while walk < data.after(addr t, second) do
+        say(host, data.key_of(addr t, walk))
+        walk = data.after(addr t, walk)
+    end while
+    --  The generic functions read the tree as they read a format.
+    mut walker := data.read_at(addr t, top)
+    mut first: config = (title: "", retries: 0, count: 0,
+                         endpoints: [blank, blank, blank, blank])
+    try read_config(addr walker, first)
+    mut text_space: [256]u8 = zeroed
+    mut out := json_writing(text_space)
+    try write_config(addr out, first)
+    verdict(host, same(json_written(addr out), document),
+            "  read from the tree as written", "  tree read differs")
+    --  And write into one.
+    mut more_nodes: [32]data.node = zeroed
+    mut more_store: [256]u8 = zeroed
+    mut built := data.over(more_nodes, more_store)
+    try write_config(addr built, first)
+    mut again := json_writing(text_space)
+    try data.write(addr built, 0, addr again)
+    verdict(host, same(json_written(addr again), document),
+            "  written to a tree and out as written", "  tree write differs")
+    --  Too little storage.
+    mut few: [8]data.node = zeroed
+    mut small := data.over(few, store)
+    mut retry := json_over(document)
+    _ = data.read(addr retry, addr small) else (problem)
+        verdict(host, problem == data.full,
+                "  eight nodes are full", "  eight nodes refused")
+        0
+    end
+end retained
+
+convert: (host: blocking.host) -> none ! data.refused | data.full =
+    say(host, "conversion")
+    mut nodes: [32]data.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source := json_over(document)
+    top := try data.read(addr source, addr t)
+    mut binary_space: [256]u8 = zeroed
+    mut packed := pack_writing(binary_space)
+    try data.write(addr t, top, addr packed)
+    say_bytes(host, "  JSON to pack through a tree", pack_written(addr packed))
+    --  Streamed back: MessagePack gives every count, which JSON ignores.
+    mut text_space: [256]u8 = zeroed
+    mut out := json_writing(text_space)
+    mut back := pack_over(pack_written(addr packed))
+    try data.copy(addr back, addr out)
+    verdict(host, same(json_written(addr out), document),
+            "  pack to JSON streamed as written", "  pack to JSON differs")
+    --  JSON gives no counts, which MessagePack needs, so streaming refuses.
+    mut again := json_over(document)
+    mut refused := pack_writing(binary_space)
+    data.copy(addr again, addr refused) else (problem)
+        verdict(host, problem == data.refused,
+                "  JSON to pack streamed is refused", "  JSON to pack streamed is full")
+    end
+    --  Floats and bytes go through a tree, and JSON refuses them.
+    tail: [21]u8 = [0x83, 0xa1, u8('f'), 0xcb, 0x40, 0x09, 0x21, 0xfb, 0x54, 0x44, 0x2d, 0x18,
+                    0xa1, u8('b'), 0xc4, 0x02, 0xde, 0xad, 0xa1, u8('n'), 0xfb]
+    mut mixed_source := pack_over(tail)
+    data.clear(addr t)
+    mixed_top := try data.read(addr mixed_source, addr t)
+    f_at := data.member(addr t, mixed_top, "f") else 0
+    n_at := data.member(addr t, mixed_top, "n") else 0
+    pi := try data.float_of(addr t, f_at)
+    small := try data.integer_of(addr t, n_at)
+    io.write_format(host, io.out(host), "  float {} small {}\n", [any(addr pi), any(addr small)]) else none
+    mut repacked := pack_writing(binary_space)
+    try data.write(addr t, mixed_top, addr repacked)
+    verdict(host, same(pack_written(addr repacked), tail),
+            "  floats and bytes through a tree as written", "  floats and bytes differ")
+    mut text := json_writing(text_space)
+    data.write(addr t, mixed_top, addr text) else (problem)
+        verdict(host, problem == data.refused,
+                "  JSON refuses a float", "  JSON is full")
+    end
+end convert
+
+refuse: (host: blocking.host, what: []u8, input: []u8) -> none =
+    mut nodes: [32]data.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source := json_over(input)
+    _ = data.read(addr source, addr t) else begin
+        say_position(host, what, json_position(addr source))
+        0
+    end
+end refuse
+
+refuse_config: (host: blocking.host, what: []u8, input: []u8) -> none =
+    mut source := json_over(input)
+    mut v: config = (title: "", retries: 0, count: 0,
+                     endpoints: [blank, blank, blank, blank])
+    read_config(addr source, v) else begin
+        say_position(host, what, json_position(addr source))
+    end
+end refuse_config
+
+positions: (host: blocking.host) -> none =
+    say(host, "positions")
+    refuse(host, "  a stray letter", "{\"title\": \"x\",\n \"retries\": 3x}")
+    refuse(host, "  two commas", "[1, 2,, 3]")
+    refuse(host, "  no colon", "{\n\n    \"a\" 1}")
+    refuse(host, "  a short word", "{\"a\": tru}")
+    refuse(host, "  open text", "[\"abc")
+    refuse(host, "  too large", "[1,\n 18446744073709551616]")
+    refuse(host, "  a float", "[1.5]")
+    refuse_config(host, "  text for a number", "{\"title\": \"x\",\n  \"retries\": \"three\"}")
+    refuse_config(host, "  a port too large", "{\"endpoints\": [{\"port\": 70000}]}")
+    truncated: [6]u8 = [0x82, 0xa1, u8('a'), 0x01, 0xa1, u8('b')]
+    mut nodes: [32]data.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source := pack_over(truncated)
+    _ = data.read(addr source, addr t) else begin
+        say_position(host, "  truncated pack", pack_position(addr source))
+        0
+    end
+end positions
+
+-- ----------------------------------------------------------- benchmark
+
+bench_count: usize = 4000
+bench_rounds: usize = 500
+
+report: (host: blocking.host, what: []u8, began: time.instant) -> none =
+    took: u64 = time.in_milliseconds(time.elapsed(began, time.now(host)))
+    io.write_format(host, io.out(host), "{} {} ms\n", [any(addr what), any(addr took)])
+        else none
+end report
+
+benchmark: (host: blocking.host) -> none ! mem.out_of_memory | data.refused | data.full =
+    memory := heap.new()
+    mut store_a := mem.empty_storage(item: endpoint)
+    try mem.reserve_storage(store_a, memory, bench_count)
+    for i in 0..<bench_count do
+        mut name: []u8 = "beta"
+        if i % 2 == 0 then
+            name = "alpha.example.org"
+        end if
+        made: endpoint = (name: name, port: u32(i % 65536), secure: i % 3 == 0,
+                          weight: i64(i) - 7000)
+        _ = try mem.admit(store_a, made)
+    end for
+    items: []mut endpoint = mem.used(store_a)
+    space: usize = bench_count * 80 + 64
+    buffer := try mem.allocate_bytes(memory, space)
+    bytes: []mut u8 = mem.bytes(buffer)
+    --  The readers are declared before the values that keep text they lend.
+    mut pr := pack_over(bytes)
+    mut jr := json_over(bytes)
+    mut into: [bench_count]endpoint = [of blank]
+    mut length: usize = 0
+    mut began := time.now(host)
+    for round in 0..<bench_rounds do
+        mut w := pack_writing(bytes)
+        try write_endpoints_pack(addr w, items)
+        length = w.len
+    end for
+    report(host, "pack write, naming the format", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        mut w := pack_writing(bytes)
+        try write_endpoints(addr w, items)
+        length = w.len
+    end for
+    report(host, "pack write, generic          ", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        pr = pack_over(bytes[0..<length])
+        _ = try read_endpoints_pack(addr pr, into)
+    end for
+    report(host, "pack read,  naming the format", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        pr = pack_over(bytes[0..<length])
+        _ = try read_endpoints(addr pr, into)
+    end for
+    report(host, "pack read,  generic          ", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        mut w := json_writing(bytes)
+        try write_endpoints_json(addr w, items)
+        length = w.len
+    end for
+    report(host, "JSON write, naming the format", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        mut w := json_writing(bytes)
+        try write_endpoints(addr w, items)
+        length = w.len
+    end for
+    report(host, "JSON write, generic          ", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        jr = json_over(bytes[0..<length])
+        _ = try read_endpoints_json(addr jr, into)
+    end for
+    report(host, "JSON read,  naming the format", began)
+    began = time.now(host)
+    for round in 0..<bench_rounds do
+        jr = json_over(bytes[0..<length])
+        _ = try read_endpoints(addr jr, into)
+    end for
+    report(host, "JSON read,  generic          ", began)
+    verdict(host, checksum(into) == checksum(items),
+            "values agree", "values differ")
+end benchmark
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 0
+    if timing then
+        benchmark(host) else (problem)
+            code = 1
+        end
+        return
+    end if
+    immediate(host) else begin
+        say(host, "immediate failed")
+        code = 1
+    end
+    direct(host) else begin
+        say(host, "naming the format failed")
+        code = 1
+    end
+    retained(host) else begin
+        say(host, "retained failed")
+        code = 1
+    end
+    convert(host) else begin
+        say(host, "conversion failed")
+        code = 1
+    end
+    positions(host)
+end main

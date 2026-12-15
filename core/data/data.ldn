@@ -1,0 +1,167 @@
+--  core/data: the shape every serialization format's reader and writer has,
+--  and the generic code over it.
+--
+--  A format supplies `reader` and `writer` with its own public functions,
+--  named directly in its conformance, so code written against the concepts
+--  compiles to the calls it would make if it named the format: nothing is
+--  dispatched through a table unless the program asks for `any reader` or
+--  `any writer`. Immediate mode is such code over a format's own reader and
+--  writer, with no node storage; retained mode reads into a `tree` in
+--  storage the caller gives, which is itself a writer, and reads back out
+--  of it through a `cursor`, which is a reader.
+
+--- refused
+---
+--- The input is malformed, or the next value is not of the kind asked for,
+--- or a writer cannot represent the value it was given. A reader's
+--- `position` says where.
+public refused: atom
+--- full
+---
+--- The output or the storage has no room for what was written.
+public full: atom
+
+--- A record: members, each a key and a value.
+public record: atom
+--- A list: items, each a value without a key.
+public list: atom
+--- Text, UTF-8 as the format gives it.
+public text: atom
+--- Bytes, which the format does not read as text.
+public bytes: atom
+--- A negative integer; it reads as `integer`.
+public integer: atom
+--- A non-negative integer; it reads as `unsigned`, and as `integer` while it
+--- fits.
+public unsigned: atom
+--- A floating-point number.
+public float: atom
+--- `true` or `false`.
+public boolean: atom
+--- The format's null.
+public nothing: atom
+
+--- The kind of the next value, which `peek` tells.
+public kind: type = record | list | text | bytes | integer | unsigned
+    | float | boolean | nothing
+
+--- A frame's count when the format does not say how many members or items
+--- follow. A writer that must know the count before them refuses it.
+public unknown: usize = 0 -% 1
+
+--- What `begin_record` and `begin_list` return and the caller keeps for
+--- `more` and the matching end: how many members or items follow, or
+--- `unknown`, and a note of the format's own.
+public frame: type = struct
+    count: usize
+    note: usize
+end frame
+
+--- Where a reader is: `offset` bytes into its input, and for a format with
+--- lines the 1-based `line` and the 1-based byte `column` within it; 0 and 0
+--- for a format without lines. After a refusal, where the refused value or
+--- byte begins.
+public position: type = struct
+    offset: usize
+    line: usize
+    column: usize
+end position
+
+--- How a format reads. Inside a record, `key` precedes each member's value;
+--- `more` says whether another member or item follows, and the matching end
+--- leaves the record or list, skipping whatever of it was not read.
+public reader: type = concept (r: type)
+    peek: (self: ptr mut r) -> (what: kind) ! refused
+    begin_record: (self: ptr mut r) -> (opened: frame) ! refused
+    begin_list: (self: ptr mut r) -> (opened: frame) ! refused
+    more: (self: ptr mut r, inout opened: frame) -> (yes: bool) ! refused
+    end_record: (self: ptr mut r, opened: frame) -> none ! refused
+    end_list: (self: ptr mut r, opened: frame) -> none ! refused
+    key: (self: ptr mut r) -> (name: []u8 from self) ! refused
+    text: (self: ptr mut r) -> (value: []u8 from self) ! refused
+    bytes: (self: ptr mut r) -> (value: []u8 from self) ! refused
+    integer: (self: ptr mut r) -> (value: i64) ! refused
+    unsigned: (self: ptr mut r) -> (value: u64) ! refused
+    float: (self: ptr mut r) -> (value: f64) ! refused
+    boolean: (self: ptr mut r) -> (value: bool) ! refused
+    nothing: (self: ptr mut r) -> none ! refused
+    skip: (self: ptr mut r) -> none ! refused
+    position: (self: ptr r) -> (at: position)
+end reader
+
+--- How a format writes. `begin_record` and `begin_list` take how many members
+--- or items follow, or `unknown`; inside a record, `key` precedes each
+--- member's value.
+public writer: type = concept (w: type)
+    begin_record: (self: ptr mut w, count: usize) -> none ! refused | full
+    key: (self: ptr mut w, name: []u8) -> none ! refused | full
+    end_record: (self: ptr mut w) -> none ! refused | full
+    begin_list: (self: ptr mut w, count: usize) -> none ! refused | full
+    end_list: (self: ptr mut w) -> none ! refused | full
+    text: (self: ptr mut w, value: []u8) -> none ! refused | full
+    bytes: (self: ptr mut w, value: []u8) -> none ! refused | full
+    integer: (self: ptr mut w, value: i64) -> none ! refused | full
+    unsigned: (self: ptr mut w, value: u64) -> none ! refused | full
+    float: (self: ptr mut w, value: f64) -> none ! refused | full
+    boolean: (self: ptr mut w, value: bool) -> none ! refused | full
+    nothing: (self: ptr mut w) -> none ! refused | full
+end writer
+
+--- Copy the next value of `source`, with everything inside it, to `target`:
+--- format to format with no storage between them. A record's or list's
+--- count goes across as the reader gives it, so a reader that gives
+--- `unknown` reaches a writer that must know the count only through a
+--- `tree`. On a refusal from `source`, its `position` says where.
+public copy: (r: type is reader, w: type is writer, source: ptr mut r,
+              target: ptr mut w) -> none ! refused | full =
+    what := try r.peek(source)
+    if what == record then
+        mut opened := try r.begin_record(source)
+        try w.begin_record(target, opened.count)
+        loop do
+            another := try r.more(source, opened)
+            break when not another
+            try w.key(target, try r.key(source))
+            try copy(source, target)
+        end loop
+        try r.end_record(source, opened)
+        try w.end_record(target)
+    elsif what == list then
+        mut opened := try r.begin_list(source)
+        try w.begin_list(target, opened.count)
+        loop do
+            another := try r.more(source, opened)
+            break when not another
+            try copy(source, target)
+        end loop
+        try r.end_list(source, opened)
+        try w.end_list(target)
+    elsif what == text then
+        try w.text(target, try r.text(source))
+    elsif what == bytes then
+        try w.bytes(target, try r.bytes(source))
+    elsif what == integer then
+        try w.integer(target, try r.integer(source))
+    elsif what == unsigned then
+        try w.unsigned(target, try r.unsigned(source))
+    elsif what == float then
+        try w.float(target, try r.float(source))
+    elsif what == boolean then
+        try w.boolean(target, try r.boolean(source))
+    else
+        try r.nothing(source)
+        try w.nothing(target)
+    end if
+end copy
+
+--- Whether `name`, a key a reader gave, is `wanted`.
+public named: (name: []u8, wanted: []u8) -> (yes: bool) =
+    yes = lenof name == lenof wanted
+    return when not yes
+    for i in 0..<lenof name do
+        if name[i] <> wanted[i] then
+            yes = false
+            return
+        end if
+    end for
+end named

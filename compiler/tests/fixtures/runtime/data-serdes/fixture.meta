@@ -1,0 +1,10 @@
+class: runtime
+profiles: specialization
+summary: core/data's generic read and write functions run over a JSON and a MessagePack reader and writer in immediate mode and over a data.tree in retained mode, agree byte for byte with the same functions naming each format, convert format to format streamed and through a tree, find members in any order, and give each refusal's line, column and byte
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 1230, 1240, 1290, 1300, 1310

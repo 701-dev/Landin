@@ -1,0 +1,42 @@
+immediate
+  edge retries 3 endpoints 2
+{"title":"edge","retries":3,"endpoints":[{"name":"alpha","port":443,"secure":true,"weight":-2},{"name":"beta","port":8080,"secure":false,"weight":40}]}
+  JSON as written
+  pack 83 a5 74 69 74 6c 65 a4 65 64 67 65 a7 72 65 74 72 69 65 73 03 a9 65 6e 64 70 6f 69 6e 74 73 92 84 a4 6e 61 6d 65 a5 61 6c 70 68 61 a4 70 6f 72 74 cd 01 bb a6 73 65 63 75 72 65 c3 a6 77 65 69 67 68 74 fe 84 a4 6e 61 6d 65 a4 62 65 74 61 a4 70 6f 72 74 cd 1f 90 a6 73 65 63 75 72 65 c2 a6 77 65 69 67 68 74 28
+  pack read back
+naming the format
+  pack writes agree
+  pack reads agree
+[{"name":"a","port":1,"secure":true,"weight":-40},{"name":"bb","port":65535,"secure":false,"weight":0},{"name":"ccc","port":80,"secure":true,"weight":123456789012}]
+  JSON writes agree
+  JSON reads agree
+retained
+  18 nodes, 79 bytes
+  title edge retries 3 second port 8080 items 2
+  absent member is missing
+port
+name
+note
+weight
+secure
+  read from the tree as written
+  written to a tree and out as written
+  eight nodes are full
+conversion
+  JSON to pack through a tree 83 a5 74 69 74 6c 65 a4 65 64 67 65 a7 72 65 74 72 69 65 73 03 a9 65 6e 64 70 6f 69 6e 74 73 92 84 a4 6e 61 6d 65 a5 61 6c 70 68 61 a4 70 6f 72 74 cd 01 bb a6 73 65 63 75 72 65 c3 a6 77 65 69 67 68 74 fe 84 a4 6e 61 6d 65 a4 62 65 74 61 a4 70 6f 72 74 cd 1f 90 a6 73 65 63 75 72 65 c2 a6 77 65 69 67 68 74 28
+  pack to JSON streamed as written
+  JSON to pack streamed is refused
+  float 3.141592653589793 small -5
+  floats and bytes through a tree as written
+  JSON refuses a float
+positions
+  a stray letter: refused at line 2, column 14, byte 28
+  two commas: refused at line 1, column 7, byte 6
+  no colon: refused at line 3, column 9, byte 11
+  a short word: refused at line 1, column 10, byte 9
+  open text: refused at line 1, column 6, byte 5
+  too large: refused at line 2, column 21, byte 24
+  a float: refused at line 1, column 3, byte 2
+  text for a number: refused at line 2, column 14, byte 28
+  a port too large: refused at line 1, column 30, byte 29
+  truncated pack: refused at line 0, column 0, byte 6

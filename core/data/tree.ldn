@@ -1,0 +1,482 @@
+--  Retained mode: a tree of values in storage the caller gives, written as a
+--  `writer` and read back through a `cursor`, which is a `reader`, or by
+--  asking for any node in any order.
+
+--  A node's kind, as a byte so that storage for nodes can be `zeroed`.
+kind_none: u8 = 0
+kind_record: u8 = 1
+kind_list: u8 = 2
+kind_text: u8 = 3
+kind_bytes: u8 = 4
+kind_integer: u8 = 5
+kind_unsigned: u8 = 6
+kind_float: u8 = 7
+kind_boolean: u8 = 8
+kind_nothing: u8 = 9
+
+node_value: type = struct
+    what: u8
+    --  The member's key, in the tree's text storage; empty for an item.
+    key_at: usize
+    key_length: usize
+    --  An integer's value: an unsigned one's as it is, a negative one's as
+    --  -(v + 1); a float's bits; 1 for `true`; where a text or bytes value
+    --  begins in the text storage; the count a record or list was begun
+    --  with.
+    bits: u64
+    --  A record's members or a list's items; a text or bytes value's length.
+    count: usize
+    --  The node after this one's value, with everything inside it. While a
+    --  record or list is open, the open record or list around it, or
+    --  `unknown`.
+    after: usize
+end node_value
+--- One node of a `tree`: a value, with the key it has as a member. Storage
+--- for nodes may be `zeroed`.
+public node: type = node_value
+
+tree_value: type = struct
+    nodes: []mut node_value
+    used: usize
+    store: []mut u8
+    stored: usize
+    open: usize
+    key_at: usize
+    key_length: usize
+    keyed: bool
+end tree_value
+--- A tree of values in caller storage: nodes in a slice of `node`, and the
+--- bytes of keys, text and bytes values in a slice of `u8`. It is a `writer`,
+--- which appends the values written to it; nothing is allocated.
+public tree: type = tree_value
+
+--- A tree over `nodes` and `store`, empty.
+public over: (nodes: []mut node, store: []mut u8)
+             -> (result: tree from nodes, store) =
+    result = (nodes: nodes, used: 0, store: store, stored: 0, open: unknown,
+              key_at: 0, key_length: 0, keyed: false)
+end over
+
+--- Empty the tree, keeping its storage.
+public clear: (self: ptr mut tree) -> none =
+    self.val.used = 0
+    self.val.stored = 0
+    self.val.open = unknown
+    self.val.keyed = false
+end clear
+
+--- How many nodes the tree holds.
+public nodes_used: (self: ptr tree) -> (count: usize) =
+    count = self.val.used
+end nodes_used
+
+--- How many bytes of keys, text and bytes the tree holds.
+public bytes_used: (self: ptr tree) -> (count: usize) =
+    count = self.val.stored
+end bytes_used
+
+-- ------------------------------------------------------- writing a tree
+
+keep: (self: ptr mut tree, value: []u8) -> (at: usize) ! full =
+    fail full when lenof value > lenof self.val.store - self.val.stored
+    at = self.val.stored
+    for i in 0..<lenof value do
+        self.val.store[at + i] = value[i]
+    end for
+    self.val.stored += lenof value
+end keep
+
+--  Append a node of kind `what` at the place the writer is in, taking the
+--  pending key inside a record.
+add: (self: ptr mut tree, what: u8) -> (at: usize) ! refused | full =
+    fail full when self.val.used >= lenof self.val.nodes
+    open := self.val.open
+    mut key_at: usize = 0
+    mut key_length: usize = 0
+    if open <> unknown then
+        if self.val.nodes[open].what == kind_record then
+            fail refused when not self.val.keyed
+            key_at = self.val.key_at
+            key_length = self.val.key_length
+        else
+            fail refused when self.val.keyed
+        end if
+        inc self.val.nodes[open].count
+    else
+        fail refused when self.val.keyed
+    end if
+    self.val.keyed = false
+    at = self.val.used
+    self.val.nodes[at] = (what: what, key_at: key_at, key_length: key_length,
+                          bits: 0, count: 0, after: at + 1)
+    inc self.val.used
+end add
+
+open_value: (self: ptr mut tree, what: u8, count: usize) -> none ! refused | full =
+    at := try add(self, what)
+    self.val.nodes[at].bits = u64(count)
+    self.val.nodes[at].after = self.val.open
+    self.val.open = at
+end open_value
+
+close_value: (self: ptr mut tree, what: u8) -> none ! refused | full =
+    at := self.val.open
+    fail refused when at == unknown or self.val.keyed
+    fail refused when self.val.nodes[at].what <> what
+    asked := self.val.nodes[at].bits
+    fail refused when asked <> u64(unknown) and asked <> u64(self.val.nodes[at].count)
+    self.val.open = self.val.nodes[at].after
+    self.val.nodes[at].after = self.val.used
+end close_value
+
+tree_begin_record: (self: ptr mut tree, count: usize) -> none ! refused | full =
+    try open_value(self, kind_record, count)
+end tree_begin_record
+
+tree_begin_list: (self: ptr mut tree, count: usize) -> none ! refused | full =
+    try open_value(self, kind_list, count)
+end tree_begin_list
+
+tree_end_record: (self: ptr mut tree) -> none ! refused | full =
+    try close_value(self, kind_record)
+end tree_end_record
+
+tree_end_list: (self: ptr mut tree) -> none ! refused | full =
+    try close_value(self, kind_list)
+end tree_end_list
+
+tree_key: (self: ptr mut tree, name: []u8) -> none ! refused | full =
+    open := self.val.open
+    fail refused when open == unknown or self.val.keyed
+    fail refused when self.val.nodes[open].what <> kind_record
+    self.val.key_at = try keep(self, name)
+    self.val.key_length = lenof name
+    self.val.keyed = true
+end tree_key
+
+keep_value: (self: ptr mut tree, what: u8, value: []u8) -> none ! refused | full =
+    --  The bytes go in before the node does, so a refusal leaves no node
+    --  without them; a refused node leaves its bytes unreached.
+    begins := try keep(self, value)
+    at := try add(self, what)
+    self.val.nodes[at].bits = u64(begins)
+    self.val.nodes[at].count = lenof value
+end keep_value
+
+tree_text: (self: ptr mut tree, value: []u8) -> none ! refused | full =
+    try keep_value(self, kind_text, value)
+end tree_text
+
+tree_bytes: (self: ptr mut tree, value: []u8) -> none ! refused | full =
+    try keep_value(self, kind_bytes, value)
+end tree_bytes
+
+tree_unsigned: (self: ptr mut tree, value: u64) -> none ! refused | full =
+    at := try add(self, kind_unsigned)
+    self.val.nodes[at].bits = value
+end tree_unsigned
+
+tree_integer: (self: ptr mut tree, value: i64) -> none ! refused | full =
+    if value >= 0 then
+        try tree_unsigned(self, u64(value))
+    else
+        at := try add(self, kind_integer)
+        self.val.nodes[at].bits = u64(-(value + 1))
+    end if
+end tree_integer
+
+float_bits: (x: f64) -> (bits: u64) =
+    view: ptr u64 = ptr(usize(addr x))
+    bits = view.val
+end float_bits
+
+bits_float: (bits: u64) -> (x: f64) =
+    view: ptr f64 = ptr(usize(addr bits))
+    x = view.val
+end bits_float
+
+tree_float: (self: ptr mut tree, value: f64) -> none ! refused | full =
+    at := try add(self, kind_float)
+    self.val.nodes[at].bits = float_bits(value)
+end tree_float
+
+tree_boolean: (self: ptr mut tree, value: bool) -> none ! refused | full =
+    at := try add(self, kind_boolean)
+    if value then
+        self.val.nodes[at].bits = 1
+    end if
+end tree_boolean
+
+tree_nothing: (self: ptr mut tree) -> none ! refused | full =
+    _ = try add(self, kind_nothing)
+end tree_nothing
+
+tree is writer (begin_record: tree_begin_record, key: tree_key,
+                end_record: tree_end_record, begin_list: tree_begin_list,
+                end_list: tree_end_list, text: tree_text, bytes: tree_bytes,
+                integer: tree_integer, unsigned: tree_unsigned,
+                float: tree_float, boolean: tree_boolean,
+                nothing: tree_nothing)
+
+-- ------------------------------------------------ reading a tree in place
+
+--- missing
+---
+--- A record has no member of the key asked for, or a list no item at the
+--- index, or the node is not a record or list.
+public missing: atom
+
+kind_of_byte: (what: u8) -> (result: kind) =
+    if what == kind_record then
+        result = record
+    elsif what == kind_list then
+        result = list
+    elsif what == kind_text then
+        result = text
+    elsif what == kind_bytes then
+        result = bytes
+    elsif what == kind_integer then
+        result = integer
+    elsif what == kind_unsigned then
+        result = unsigned
+    elsif what == kind_float then
+        result = float
+    elsif what == kind_boolean then
+        result = boolean
+    else
+        result = nothing
+    end if
+end kind_of_byte
+
+--- The kind of the value at node `at`, which must be below `nodes_used`.
+public kind_of: (self: ptr tree, at: usize) -> (what: kind) =
+    what = kind_of_byte(self.val.nodes[at].what)
+end kind_of
+
+--- How many members or items the record or list at `at` holds, or how many
+--- bytes the text or bytes value does; 0 for any other value.
+public count_of: (self: ptr tree, at: usize) -> (count: usize) =
+    count = self.val.nodes[at].count
+end count_of
+
+--- The key of the member at `at`; empty for a list's item or a value at the
+--- top.
+public key_of: (self: ptr tree, at: usize) -> (name: []u8 from self) =
+    n := self.val.nodes[at]
+    name = self.val.store[n.key_at..<n.key_at + n.key_length]
+end key_of
+
+--- The node of the first member or item of the record or list at `at`; it is
+--- `after(at)` when there is none.
+public first: (self: ptr tree, at: usize) -> (inside: usize) =
+    _ = self
+    inside = at + 1
+end first
+
+--- The node after the value at `at` and everything inside it: the next
+--- member or item of the record or list around it, or that record's or
+--- list's own `after` when it was the last.
+public after: (self: ptr tree, at: usize) -> (next: usize) =
+    next = self.val.nodes[at].after
+end after
+
+--- The member of the record at `at` whose key is `name`, wherever it was
+--- written; the first when there are several.
+public member: (self: ptr tree, at: usize, name: []u8) -> (found: usize) ! missing =
+    fail missing when self.val.nodes[at].what <> kind_record
+    limit := self.val.nodes[at].after
+    found = at + 1
+    while found < limit do
+        n := self.val.nodes[found]
+        return when named(self.val.store[n.key_at..<n.key_at + n.key_length], name)
+        found = n.after
+    end while
+    fail missing
+end member
+
+--- The item of the list, or the member of the record, at `at` whose place is
+--- `index`, counting from 0.
+public item: (self: ptr tree, at: usize, index: usize) -> (found: usize) ! missing =
+    what := self.val.nodes[at].what
+    fail missing when what <> kind_record and what <> kind_list
+    fail missing when index >= self.val.nodes[at].count
+    found = at + 1
+    for i in 0..<index do
+        found = self.val.nodes[found].after
+    end for
+end item
+
+--- The text or bytes value at `at`.
+public text_of: (self: ptr tree, at: usize) -> (value: []u8 from self) ! refused =
+    n := self.val.nodes[at]
+    fail refused when n.what <> kind_text and n.what <> kind_bytes
+    begins := usize(n.bits)
+    value = self.val.store[begins..<begins + n.count]
+end text_of
+
+--- The integer at `at`, when it fits an `i64`.
+public integer_of: (self: ptr tree, at: usize) -> (value: i64) ! refused =
+    n := self.val.nodes[at]
+    if n.what == kind_integer then
+        value = -i64(n.bits) - 1
+    else
+        fail refused when n.what <> kind_unsigned or n.bits > 0x7fffffffffffffff
+        value = i64(n.bits)
+    end if
+end integer_of
+
+--- The non-negative integer at `at`.
+public unsigned_of: (self: ptr tree, at: usize) -> (value: u64) ! refused =
+    n := self.val.nodes[at]
+    fail refused when n.what <> kind_unsigned
+    value = n.bits
+end unsigned_of
+
+--- The float at `at`.
+public float_of: (self: ptr tree, at: usize) -> (value: f64) ! refused =
+    n := self.val.nodes[at]
+    fail refused when n.what <> kind_float
+    value = bits_float(n.bits)
+end float_of
+
+--- The boolean at `at`.
+public boolean_of: (self: ptr tree, at: usize) -> (value: bool) ! refused =
+    n := self.val.nodes[at]
+    fail refused when n.what <> kind_boolean
+    value = n.bits <> 0
+end boolean_of
+
+-- ------------------------------------------- reading a tree as a reader
+
+cursor_value: type = struct
+    source: ptr tree
+    at: usize
+    limit: usize
+end cursor_value
+--- A `reader` over one value of a tree and everything inside it. Its
+--- `position` is the node it is at, in `offset`.
+public cursor: type = cursor_value
+
+--- A cursor over the value at node `at`.
+public read_at: (source: ptr tree, at: usize) -> (result: cursor from source) =
+    result = (source: source, at: at, limit: source.val.nodes[at].after)
+end read_at
+
+current: (self: ptr mut cursor) -> (n: node_value) ! refused =
+    fail refused when self.val.at >= self.val.limit
+    n = self.val.source.val.nodes[self.val.at]
+end current
+
+cursor_peek: (self: ptr mut cursor) -> (what: kind) ! refused =
+    n := try current(self)
+    what = kind_of_byte(n.what)
+end cursor_peek
+
+open_at: (self: ptr mut cursor, what: u8) -> (opened: frame) ! refused =
+    n := try current(self)
+    fail refused when n.what <> what
+    opened = (count: n.count, note: n.after)
+    inc self.val.at
+end open_at
+
+cursor_begin_record: (self: ptr mut cursor) -> (opened: frame) ! refused =
+    opened = try open_at(self, kind_record)
+end cursor_begin_record
+
+cursor_begin_list: (self: ptr mut cursor) -> (opened: frame) ! refused =
+    opened = try open_at(self, kind_list)
+end cursor_begin_list
+
+cursor_more: (self: ptr mut cursor, inout opened: frame) -> (yes: bool) ! refused =
+    yes = self.val.at < opened.note
+end cursor_more
+
+cursor_end: (self: ptr mut cursor, opened: frame) -> none ! refused =
+    fail refused when self.val.at > opened.note
+    self.val.at = opened.note
+end cursor_end
+
+cursor_key: (self: ptr mut cursor) -> (name: []u8 from self) ! refused =
+    n := try current(self)
+    name = self.val.source.val.store[n.key_at..<n.key_at + n.key_length]
+end cursor_key
+
+take: (self: ptr mut cursor, what: u8) -> (n: node_value) ! refused =
+    n = try current(self)
+    fail refused when n.what <> what
+    self.val.at = n.after
+end take
+
+cursor_text: (self: ptr mut cursor) -> (value: []u8 from self) ! refused =
+    n := try take(self, kind_text)
+    begins := usize(n.bits)
+    value = self.val.source.val.store[begins..<begins + n.count]
+end cursor_text
+
+cursor_bytes: (self: ptr mut cursor) -> (value: []u8 from self) ! refused =
+    n := try take(self, kind_bytes)
+    begins := usize(n.bits)
+    value = self.val.source.val.store[begins..<begins + n.count]
+end cursor_bytes
+
+cursor_integer: (self: ptr mut cursor) -> (value: i64) ! refused =
+    n := try current(self)
+    value = try integer_of(self.val.source, self.val.at)
+    self.val.at = n.after
+end cursor_integer
+
+cursor_unsigned: (self: ptr mut cursor) -> (value: u64) ! refused =
+    n := try take(self, kind_unsigned)
+    value = n.bits
+end cursor_unsigned
+
+cursor_float: (self: ptr mut cursor) -> (value: f64) ! refused =
+    n := try take(self, kind_float)
+    value = bits_float(n.bits)
+end cursor_float
+
+cursor_boolean: (self: ptr mut cursor) -> (value: bool) ! refused =
+    n := try take(self, kind_boolean)
+    value = n.bits <> 0
+end cursor_boolean
+
+cursor_nothing: (self: ptr mut cursor) -> none ! refused =
+    _ = try take(self, kind_nothing)
+end cursor_nothing
+
+cursor_skip: (self: ptr mut cursor) -> none ! refused =
+    n := try current(self)
+    self.val.at = n.after
+end cursor_skip
+
+cursor_position: (self: ptr cursor) -> (at: position) =
+    at = (offset: self.val.at, line: 0, column: 0)
+end cursor_position
+
+cursor is reader (peek: cursor_peek, begin_record: cursor_begin_record,
+                  begin_list: cursor_begin_list, more: cursor_more,
+                  end_record: cursor_end, end_list: cursor_end,
+                  key: cursor_key, text: cursor_text, bytes: cursor_bytes,
+                  integer: cursor_integer, unsigned: cursor_unsigned,
+                  float: cursor_float, boolean: cursor_boolean,
+                  nothing: cursor_nothing, skip: cursor_skip,
+                  position: cursor_position)
+
+-- ------------------------------------------------------ whole values
+
+--- Read the next value of `source` into the tree and return its node; the
+--- tree may already hold others. On a refusal from `source`, its `position`
+--- says where; the tree then holds part of the value, and `clear` empties
+--- it.
+public read: (r: type is reader, source: ptr mut r, self: ptr mut tree)
+             -> (at: usize) ! refused | full =
+    at = self.val.used
+    try copy(source, self)
+end read
+
+--- Write the value at node `at`, with everything inside it, to `target`.
+public write: (w: type is writer, self: ptr tree, at: usize, target: ptr mut w)
+              -> none ! refused | full =
+    mut walk := read_at(self, at)
+    try copy(addr walk, target)
+end write

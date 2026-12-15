@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/data consumer reads and writes one record through generic data.reader and data.writer functions in immediate mode with no storage, through a data.tree in static storage in retained mode with members found in any order, and streams it with data.copy, refusing a cut input at its byte
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, cortex-m0, windows-x86-64, windows-arm64
+constructs: 1230, 1240, 1290, 1300, 1310
