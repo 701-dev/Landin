@@ -1,0 +1,389 @@
+--  core/date/tz as a program uses it: zones of POSIX TZ rules and what
+--  each refuses, a zone of a fixed offset and UTC, the local times a zone
+--  shows twice or never and the moment each choice gives, a daily meeting
+--  kept at nine in the morning across both changes of a year, the changes
+--  of a rule listed, names a zone's file may be read by, and a zone read
+--  from a file of a volume, Asia/Kolkata's from the IANA database 2026c,
+--  written slim.
+import core/date
+import core/date/tz
+import core/io
+import core/io/fake
+import core/mem
+import core/text
+import core/time
+import hosted/blocking
+
+kolkata: []u8 = "TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x07\x00\x00\x00\x05\x00\x00\x00\x16\xff\xff\xff\xff&\xba\x18(\xff\xff\xff\xffC\xe7\xeb0\xff\xff\xff\xff\x87\x9d\xbc\xba\xff\xff\xff\xff\xca\xdb\x8c(\xff\xff\xff\xff\xcc\x05q\x18\xff\xff\xff\xff\xcc\x952\xa8\xff\xff\xff\xff\xd2t\x12\x98\x01\x02\x03\x04\x03\x04\x03\x00\x00R\xd8\x00\x00\x00\x00R\xd0\x00\x04\x00\x00KF\x00\x08\x00\x00MX\x00\x0c\x00\x00[h\x01\x10LMT\x00HMT\x00MMT\x00IST\x00+0630\x00\x0aIST-5:30\x0a"
+
+--  A version-1 file of 66 transitions a second apart, -66 to -1, each to
+--  UTC but the last, to an hour east: one change behind 65 that make none.
+unchanging: []u8 = "TZif\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00B\x00\x00\x00\x02\x00\x00\x00\x08\xff\xff\xff\xbe\xff\xff\xff\xbf\xff\xff\xff\xc0\xff\xff\xff\xc1\xff\xff\xff\xc2\xff\xff\xff\xc3\xff\xff\xff\xc4\xff\xff\xff\xc5\xff\xff\xff\xc6\xff\xff\xff\xc7\xff\xff\xff\xc8\xff\xff\xff\xc9\xff\xff\xff\xca\xff\xff\xff\xcb\xff\xff\xff\xcc\xff\xff\xff\xcd\xff\xff\xff\xce\xff\xff\xff\xcf\xff\xff\xff\xd0\xff\xff\xff\xd1\xff\xff\xff\xd2\xff\xff\xff\xd3\xff\xff\xff\xd4\xff\xff\xff\xd5\xff\xff\xff\xd6\xff\xff\xff\xd7\xff\xff\xff\xd8\xff\xff\xff\xd9\xff\xff\xff\xda\xff\xff\xff\xdb\xff\xff\xff\xdc\xff\xff\xff\xdd\xff\xff\xff\xde\xff\xff\xff\xdf\xff\xff\xff\xe0\xff\xff\xff\xe1\xff\xff\xff\xe2\xff\xff\xff\xe3\xff\xff\xff\xe4\xff\xff\xff\xe5\xff\xff\xff\xe6\xff\xff\xff\xe7\xff\xff\xff\xe8\xff\xff\xff\xe9\xff\xff\xff\xea\xff\xff\xff\xeb\xff\xff\xff\xec\xff\xff\xff\xed\xff\xff\xff\xee\xff\xff\xff\xef\xff\xff\xff\xf0\xff\xff\xff\xf1\xff\xff\xff\xf2\xff\xff\xff\xf3\xff\xff\xff\xf4\xff\xff\xff\xf5\xff\xff\xff\xf6\xff\xff\xff\xf7\xff\xff\xff\xf8\xff\xff\xff\xf9\xff\xff\xff\xfa\xff\xff\xff\xfb\xff\xff\xff\xfc\xff\xff\xff\xfd\xff\xff\xff\xfe\xff\xff\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x0e\x10\x00\x04UTC\x00ONE\x00"
+
+--  A version-2 file whose one transition, to an hour east, is at the last
+--  second an i64 holds.
+at_the_end: []u8 = "TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x08\x7f\xff\xff\xff\xff\xff\xff\xff\x01\x00\x00\x00\x00\x00\x00\x00\x00\x0e\x10\x00\x04UTC\x00ONE\x00\x0a\x0a"
+
+--  A file of no transitions whose footer's rule starts daylight saving
+--  time at the last second an i64 holds.
+last_rule_file: []u8 = "TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00TZif2\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x0aSTD0DST,338/15:30:07,350/0\x0a"
+
+rules: [11]utf8 = ["UTC0", "EST5EDT,M3.2.0,M11.1.0", "<+0530>-5:30",
+                   "CET-1CEST,M3.5.0,M10.5.0/3", "EST5EDT,0/0,J365/25",
+                   "<-03>3<-02>,M3.5.0/-2,M10.5.0/-1",
+                   "NZST-12NZDT,M9.5.0,M4.1.0/3", "IST-1GMT0,M10.5.0,M3.5.0/1",
+                   "<+0330>-3:30<+0430>,J79/24,J263/24",
+                   "ABC3DEF,59/2,300/2", "XYZ-23:59:59"]
+
+refusals: [20]utf8 = ["", "EST", "ES5", "EST5EDT", "EST5,M3.2.0,M11.1.0",
+                      "EST5EDT,M3.2.0", "EST5EDT,M13.2.0,M11.1.0",
+                      "EST5EDT,M3.6.0,M11.1.0", "EST5EDT,M3.2.7,M11.1.0",
+                      "EST5EDT,J0,J365", "EST5EDT,366,0",
+                      "EST5EDT,M3.2.0/168,M11.1.0", "<+05", "<+0530>-5:60",
+                      "EST5EDT,M3.2.0,M11.1.0,", "EST24", "EST5EDT-24",
+                      "EST5EDT,M3.2.0/2:3,M11.1.0", "<+05+>-5 ",
+                      "ABCDEFGHIJKLMNOP5"]
+
+names: [10]utf8 = ["Europe/Berlin", "America/Argentina/Buenos_Aires",
+                   "Etc/GMT+5", "../etc/passwd", "/etc/passwd",
+                   "Europe//Berlin", "Europe/", "-Europe", "Europe/Ber lin",
+                   "."]
+
+line: (host: blocking.host, out: text.builder) -> none ! ... =
+    try io.write(host, io.out(host), text.used(out))
+    try io.write(host, io.out(host), "\n")
+end line
+
+append_info: (inout out: text.builder, at: tz.info) -> none ! ... =
+    try text.append(out, at.name[0..<tz.name_length(at)])
+    try text.append(out, " ")
+    try date.append_offset(out, at.offset)
+    if at.daylight_saving then try text.append(out, " daylight") end if
+end append_info
+
+--  The moment AT in PLACE, its local date-time and what the zone keeps.
+append_local: (inout out: text.builder, place: tz.zone, at: time.wall_time)
+              -> none ! ... =
+    try date.append_moment(out, try tz.local_at(place, at))
+    try text.append(out, " ")
+    try append_info(out, tz.info_at(place, at))
+end append_local
+
+local_of: (year: i32, month: u8, day: u8, hour: u8, minute: u8)
+          -> (result: date.date_time) =
+    on := date.of(year, month, day) else begin
+        compiler.unreachable()
+    end
+    clock := date.time_of(hour, minute, 0, 0) else begin
+        compiler.unreachable()
+    end
+    result = (date: on, time: clock)
+end local_of
+
+utc_of: (year: i32, month: u8, day: u8, hour: u8) -> (at: time.wall_time) =
+    at = date.wall_time_of(local_of(year, month, day, hour, 0), 0)
+end utc_of
+
+--  How PLACE shows LOCAL, and the moment each choice gives.
+shows: (host: blocking.host, inout out: text.builder, place: tz.zone,
+        local: date.date_time) -> none ! ... =
+    text.clear(out)
+    try date.append_date_time(out, local)
+    found: tz.resolution = tz.resolve(place, local)
+    try text.append(out, if found.shown == tz.unique then " unique"
+                         elsif found.shown == tz.repeated then " repeated"
+                         else " skipped" end if)
+    try text.append(out, ": earlier ")
+    try append_local(out, place, tz.wall_of(place, local, tz.earlier))
+    try text.append(out, ", later ")
+    try append_local(out, place, tz.wall_of(place, local, tz.later))
+    try line(host, out)
+end shows
+
+rule_cases: (host: blocking.host, inout out: text.builder) -> none ! ... =
+    for rule in rules do
+        text.clear(out)
+        try text.append(out, "posix [")
+        try text.append(out, []u8(rule))
+        try text.append(out, "] ")
+        place := try tz.posix([]u8(rule))
+        try append_local(out, place, utc_of(2024, 1, 15, 12))
+        try text.append(out, "; ")
+        try append_local(out, place, utc_of(2024, 7, 15, 12))
+        try line(host, out)
+    end for
+    for rule in refusals do
+        text.clear(out)
+        try text.append(out, "posix [")
+        try text.append(out, []u8(rule))
+        try text.append(out, "] ")
+        _ = tz.posix([]u8(rule)) else (problem)
+            try text.append(out, []u8(compiler.name(problem)))
+        end
+        try line(host, out)
+    end for
+    text.clear(out)
+    try text.append(out, "fixed_offset: ")
+    try append_local(out, try tz.fixed_offset(-12600, "NST"),
+                     utc_of(2024, 1, 15, 12))
+    try text.append(out, "; utc: ")
+    try append_local(out, tz.utc(), utc_of(2024, 1, 15, 12))
+    try text.append(out, "; a day: ")
+    _ = tz.fixed_offset(86400, "") else (problem)
+        try text.append(out, []u8(compiler.name(problem)))
+    end
+    try line(host, out)
+    --  The days a zero-based `n` and a `Jn` name about February 29th,
+    --  which Python's zoneinfo reads a day early.
+    days := try tz.posix("ABC3DEF,59/2,300/2")
+    julian := try tz.posix("ABC3DEF,J59/2,J300/2")
+    starts: [6]time.wall_time = [utc_of(2023, 2, 28, 12), utc_of(2023, 3, 1, 12),
+                                 utc_of(2024, 2, 28, 12), utc_of(2024, 2, 29, 12),
+                                 utc_of(2024, 10, 26, 12), utc_of(2024, 10, 27, 12)]
+    for at in starts do
+        text.clear(out)
+        try text.append(out, "n days ")
+        try append_local(out, days, at)
+        try text.append(out, "; J days ")
+        try append_local(out, julian, at)
+        try line(host, out)
+    end for
+end rule_cases
+
+change_cases: (host: blocking.host, inout out: text.builder) -> none ! ... =
+    york := try tz.posix("EST5EDT,M3.2.0,M11.1.0")
+    try shows(host, out, york, local_of(2024, 3, 10, 2, 30))
+    try shows(host, out, york, local_of(2024, 11, 3, 1, 30))
+    try shows(host, out, york, local_of(2024, 7, 1, 12, 0))
+    howe := try tz.posix("<+1030>-10:30<+11>-11,M10.1.0,M4.1.0")
+    try shows(host, out, howe, local_of(2024, 4, 7, 1, 45))
+    try shows(host, out, howe, local_of(2024, 10, 6, 2, 15))
+    --  Nine in the morning on each day about both changes: one calendar
+    --  day later each time, which is not always 24 hours later.
+    mut day: date.date = try date.of(2024, 3, 8)
+    for step in usize(0)..<4 do
+        _ = step
+        nine: date.date_time = (date: day, time: try date.time_of(9, 0, 0, 0))
+        at: time.wall_time = tz.wall_of(york, nine, tz.earlier)
+        text.clear(out)
+        try text.append(out, "meeting ")
+        try date.append_moment(out, try tz.local_at(york, at))
+        try text.append(out, " is ")
+        try date.append_moment(out, try date.moment_of(at, 0))
+        try line(host, out)
+        day = try date.add_days(day, 1)
+    end for
+    new_year: time.wall_time = utc_of(2024, 1, 1, 0)
+    mut after: i64 = new_year.seconds
+    for step in usize(0)..<5 do
+        _ = step
+        (found: found, at: change) := tz.next_change(york, after)
+        text.clear(out)
+        try text.append(out, "change ")
+        if found then
+            try append_local(out, york, (seconds: change, nanoseconds: 0))
+        end if
+        try line(host, out)
+        after = change
+    end for
+    still := try tz.posix("<+0530>-5:30")
+    (found: none_found, at: never) := tz.next_change(still, 0)
+    text.clear(out)
+    try text.append(out, "a zone that never changes: ")
+    try text.append(out, if none_found then "a change" else "none" end if)
+    _ = never
+    try line(host, out)
+end change_cases
+
+name_cases: (host: blocking.host, inout out: text.builder) -> none ! ... =
+    for name in names do
+        text.clear(out)
+        try text.append(out, "name [")
+        try text.append(out, []u8(name))
+        try text.append(out, "] ")
+        try text.append(out, if tz.is_zone_name([]u8(name)) then "may be read"
+                             else "refused" end if)
+        try line(host, out)
+    end for
+end name_cases
+
+--  Rooms for the volume's nodes.
+mut paths: [4][64]u8 = zeroed
+mut contents: [4][256]u8 = zeroed
+
+--  A free node over the rooms at INDEX.
+node_of: (index: usize) -> (node: fake.volume_node) =
+    node = (path: paths[index][0..<64], path_length: 0,
+            contents: contents[index][0..<256], length: 0, kind: io.regular,
+            read_only: false, executable: false,
+            modified: (seconds: 0, nanoseconds: 0))
+end node_of
+
+--  Give NODE the path PATH, the kind KIND and the bytes BYTES.
+given: (inout node: fake.volume_node, path: []u8, kind: io.entry_kind,
+        bytes: []u8) -> none ! ... =
+    try mem.copy(node.path[0..<lenof path], path)
+    node.path_length = lenof path
+    try mem.copy(node.contents[0..<lenof bytes], bytes)
+    node.length = lenof bytes
+    node.kind = kind
+end given
+
+--  Read a zone's file by its name from a volume, as a hosted program
+--  reads /usr/share/zoneinfo, here the volume's own `zoneinfo`, into storage of the program's own.
+file_case: (host: blocking.host, inout out: text.builder) -> none ! ... =
+    mut nodes: [4]fake.volume_node = [node_of(0), node_of(1), node_of(2),
+                                      node_of(3)]
+    try given(nodes[0], "zoneinfo", io.subdirectory, "")
+    try given(nodes[1], "zoneinfo/Asia", io.subdirectory, "")
+    try given(nodes[2], "zoneinfo/Asia/Kolkata", io.regular, kolkata)
+    mut space: fake.volume_space = zeroed
+    volume := fake.volume_over(space, nodes[0..<4], "/")
+    name: []u8 = "Asia/Kolkata"
+    if not tz.is_zone_name(name) then compiler.unreachable() end if
+    mut room: [96]u8 = zeroed
+    mut path := text.over(room)
+    try text.append(path, "zoneinfo/")
+    try text.append(path, name)
+    file := try io.open_read(volume, text.os_string_over(text.used(path)))
+    mut storage: [512]u8 = zeroed
+    mut bytes := text.over(storage)
+    io.read_all(volume, file, bytes) else (problem)
+        io.close(volume, file) else none
+        fail problem
+    end
+    try io.close(volume, file)
+    place := try tz.load(text.used(bytes))
+    years: [5]i32 = [1850, 1900, 1942, 1945, 2024]
+    for year in years do
+        text.clear(out)
+        try text.append(out, "Asia/Kolkata ")
+        try append_local(out, place, utc_of(year, 6, 1, 0))
+        try line(host, out)
+    end for
+end file_case
+
+--  A rule at the first and last years core/date holds, and at the ends of
+--  an i64's seconds; and a file whose one change comes after many
+--  transitions that change nothing.
+edge_cases: (host: blocking.host, inout out: text.builder) -> none ! ... =
+    york := try tz.posix("EST5EDT,M3.2.0,M11.1.0")
+    try shows(host, out, york, local_of(-999999, 1, 15, 12, 0))
+    try shows(host, out, york, local_of(-999999, 7, 1, 12, 0))
+    try shows(host, out, york, local_of(-999999, 3, 11, 2, 30))
+    try shows(host, out, york, local_of(-999999, 11, 4, 1, 30))
+    try shows(host, out, york, local_of(999999, 7, 1, 12, 0))
+    try shows(host, out, york, local_of(999999, 3, 14, 2, 30))
+    try shows(host, out, york, local_of(999999, 11, 7, 1, 30))
+    bounds: [2]i64 = [-9223372036854775807 - 1, 9223372036854775807]
+    for bound in bounds do
+        text.clear(out)
+        try text.append(out, "at second ")
+        try text.append_i64(out, bound)
+        try text.append(out, " ")
+        try append_info(out, tz.info_at(york, (seconds: bound, nanoseconds: 0)))
+        (found: found, at: change) := tz.next_change(york, bound)
+        try text.append(out, if found then ", a change" else ", no change"
+                             end if)
+        _ = change
+        try line(host, out)
+    end for
+    many := try tz.load(unchanging)
+    (found: found, at: change) := tz.next_change(many, -10)
+    text.clear(out)
+    try text.append(out, "after -10 the change ")
+    if found then try text.append_i64(out, change) end if
+    try line(host, out)
+    try shows(host, out, many, local_of(1970, 1, 1, 2, 0))
+    try shows(host, out, many, local_of(1970, 1, 1, 0, 30))
+    try shows(host, out, many, local_of(1969, 12, 31, 23, 59))
+    --  Daylight saving time whose end and start fall together in years of
+    --  365 days, at midnight UTC on March 1st, and a day apart in leap
+    --  years, when standard time is kept on February 29th alone.
+    leap := try tz.posix("STD0DST,J60/0,59/1")
+    first_day: time.wall_time = utc_of(2021, 1, 1, 0)
+    mut after: i64 = first_day.seconds
+    for step in usize(0)..<3 do
+        _ = step
+        (found: found_leap, at: leap_change) := tz.next_change(leap, after)
+        text.clear(out)
+        try text.append(out, "leap-day change ")
+        if found_leap then
+            try append_local(out, leap, (seconds: leap_change, nanoseconds: 0))
+        end if
+        try line(host, out)
+        after = leap_change
+    end for
+    ending := try tz.load(at_the_end)
+    last: i64 = 9223372036854775807
+    (found: found_end, at: end_change) := tz.next_change(ending, last - 1)
+    text.clear(out)
+    try text.append(out, "change at the last second: ")
+    try text.append(out, if found_end and end_change == last then "found"
+                         else "missed" end if)
+    try text.append(out, ", ")
+    try append_info(out, tz.info_at(ending, (seconds: last - 1,
+                                             nanoseconds: 0)))
+    try text.append(out, " then ")
+    try append_info(out, tz.info_at(ending, (seconds: last, nanoseconds: 0)))
+    (found: found_past, at: past_change) := tz.next_change(ending, last)
+    _ = past_change
+    try text.append(out, if found_past then ", and one after" else
+                             ", and none after" end if)
+    try line(host, out)
+    --  Both of a year's changes before its New Year, 48 and 23 hours
+    --  before midnight on January 1st.
+    spill := try tz.posix("STD0DST,0/-48,0/-23")
+    eve: time.wall_time = utc_of(2024, 12, 31, 0)
+    after = eve.seconds
+    for step in usize(0)..<4 do
+        _ = step
+        (found: found_spill, at: spill_change) := tz.next_change(spill, after)
+        text.clear(out)
+        try text.append(out, "spilled change ")
+        if found_spill then
+            try append_local(out, spill, (seconds: spill_change,
+                                          nanoseconds: 0))
+        end if
+        try line(host, out)
+        after = spill_change
+    end for
+    --  A rule whose daylight saving time starts at the last second, read
+    --  from its text and from a file's footer.
+    from_text := try tz.posix("STD0DST,338/15:30:07,350/0")
+    from_file := try tz.load(last_rule_file)
+    places: [2]tz.zone = [from_text, from_file]
+    for each in places do
+        (found: found_rule, at: rule_change) := tz.next_change(each, last - 1)
+        text.clear(out)
+        try text.append(out, "rule change at the last second: ")
+        try text.append(out, if found_rule and rule_change == last then "found"
+                             else "missed" end if)
+        try text.append(out, ", ")
+        try append_info(out, tz.info_at(each, (seconds: last - 1,
+                                               nanoseconds: 0)))
+        try text.append(out, " then ")
+        try append_info(out, tz.info_at(each, (seconds: last, nanoseconds: 0)))
+        try line(host, out)
+    end for
+end edge_cases
+
+cases: (host: blocking.host) -> none ! ... =
+    mut storage: [512]u8 = zeroed
+    mut out := text.over(storage)
+    try rule_cases(host, out)
+    try change_cases(host, out)
+    try name_cases(host, out)
+    try file_case(host, out)
+    try edge_cases(host, out)
+end cases
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 1
+    cases(host) else (problem)
+        io.write(host, io.err(host), []u8(compiler.name(problem))) else none
+        return
+    end
+    code = 0
+end main

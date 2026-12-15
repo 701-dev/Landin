@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: core/date reads ISO 8601 and RFC 3339 dates, times, date-times and offsets, and refuses what is not one with the atom that says why, as Python's fromisoformat does where core/date's rules agree with it, each case's line written by scripts/date_oracle.py
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0570, 0600, 0960

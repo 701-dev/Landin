@@ -1216,6 +1216,26 @@ module, and no `core` module is in an import cycle or reaches half of
   `none/off` (D3097). The examples read their arguments through it.
   Values from the environment or a configuration file, and shell
   completions, are not covered.
+- **Dates and time zones.** `core/date` has dates, times of day,
+  date-times and moments with their offset from UTC on ISO 8601's
+  proleptic Gregorian calendar from year -999,999 to 999,999, in integer
+  arithmetic with no allocation: day numbers, weekdays and ISO weeks,
+  days, months and years added with the day kept or made the month's last,
+  spans of `core/time` added, calendar periods, and the wall clock seen at
+  an offset (D6424, D6425). It reads and writes ISO 8601's dates, times,
+  date-times, offsets and durations and RFC 3339's timestamps, refusing
+  with the atom that says why (D6426, D6427). `core/date/tz` reads a time
+  zone from a TZif file of the IANA database, versions 1 to 4, from the
+  caller's bytes without copying them, or from a POSIX TZ rule alone, and
+  gives the offset, daylight saving time and name at a moment, the next
+  change, and the moments a local time a zone shows twice or never names,
+  as Python's `fold` does; the program reads the file, and nothing is
+  read from the system (D6428-D6430). The `date-*-oracle` fixtures check
+  every day of years 1 to 9999 against Python's `datetime`, 402 texts
+  against its `fromisoformat` and twenty-two zones from 1800 to 2100 against
+  its `zoneinfo`; `runtime/library-shared-date` runs on Cortex-M0.
+  Locale-formatted dates, calendars other than the Gregorian, and leap
+  seconds are not covered.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of limbs beneath them, which allocates nothing.

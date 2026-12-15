@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: Small shared core/date consumer makes and checks a date, reads its day number, weekday and ISO week, adds a month past a short month's end, and reads an RFC 3339 timestamp, moves it to another offset and writes it back, refusing a date not in the calendar
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0570, 0960, 1150

@@ -285,7 +285,7 @@ What the library's namespaces hold:
 
 | namespace | what it holds |
 | --- | --- |
-| `core` | allocators, containers, text, I/O, time, networking, serial line settings, random numbers, atomic cells, bit operations and byte order; the elementary mathematical functions; integers and rationals of any size; command-line arguments parsed against a table with their help; and floats written and read as text, with a template's placeholders taking Rust's format specification. Each provider has a fake for testing. |
+| `core` | allocators, containers, text, I/O, time, dates with their ISO 8601 and RFC 3339 text and time zones from the IANA database or POSIX rules, networking, serial line settings, random numbers, atomic cells, bit operations and byte order; the elementary mathematical functions; integers and rationals of any size; command-line arguments parsed against a table with their help; and floats written and read as text, with a template's placeholders taking Rust's format specification. Each provider has a fake for testing. |
 | `strings` | as available as `core`: Unicode text, character encodings, numbers written for CLDR's locales and regular expressions |
 | `numeric` | as available as `core`: the special functions; complex numbers; Q15 and Q31 fixed point; Fourier transforms, convolution and correlation; dense linear algebra's vectors and matrices with LAPACK's factorizations, solves, least squares, eigenvalues and singular values, and a matrix's exponential and square root; roots, minima, derivatives and integrals of a function of one variable; polynomials and their roots; interpolation by polynomials and splines; minimization, least squares, nonlinear equations and linear programs; ordinary differential equations, stiff ones and events among them; partial differential equations by finite differences on grids and finite volumes on meshes of polygons and polyhedra; statistics with the common distributions, their draws, the standard tests and linear regression; learning from data by clustering, principal components, nearest neighbours, regression, naive Bayes and decision trees; digital filters with their windows, FIR and IIR filtering and the design of both; sparse matrices and their iterative solvers; small vectors, rotations and transforms |
 | `hosted` | providers over POSIX on Linux, macOS and FreeBSD and over Windows' own interface (`platform/windows`) on Windows, among them threads started as a group a function joins. `hosted/app` runs a command's work with explicit I/O and heap handles and reports a failure in words. |
@@ -690,7 +690,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R27.10 — Dates, calendars and time zones (planned).**
+**Next roadmap item: R27.20 — Wire and web primitives (`base64`, `hex`, `uuid`, `url`) (planned).**
 
 ## Questions, bugs and ideas
 

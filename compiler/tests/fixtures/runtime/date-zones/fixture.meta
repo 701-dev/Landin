@@ -1,0 +1,10 @@
+class: runtime
+profiles: standard
+summary: core/date/tz reads POSIX TZ rules and refuses malformed ones, keeps a fixed offset and UTC, resolves local times shown twice or never with both choices, keeps a daily meeting across both changes, lists a rule's changes, checks zone names and reads a zone's TZif file from a volume
+program: main.ldn
+root: ../../../../..
+run_expect: output.txt
+stream: output
+status: 0
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0520, 0570, 0960
