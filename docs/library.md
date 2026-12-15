@@ -2721,10 +2721,9 @@ the rule core/date keeps, and stops on any other difference.
   day of 1900 to 2100 and the leap years to 9999 either side.
 - 402 texts are read as Python reads them, or as the rules above say:
   `runtime/date-text-oracle`.
-- `runtime/library-shared-date` makes a date, adds a month, and reads,
-  moves and writes an RFC 3339 timestamp on Cortex-M0, in about 17 KB of
-  flash at the size and speed profiles. Unoptimized, at none/off, it is
-  33 KB, over the reference's 32 KiB.
+- `runtime/library-shared-date` makes a date and reads, moves and writes
+  an RFC 3339 timestamp on Cortex-M0, in under 31 KB of flash at every
+  profile, unoptimized included.
 
 [Executable example](../compiler/tests/fixtures/runtime/date-arithmetic/main.ldn)
 

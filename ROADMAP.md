@@ -757,9 +757,8 @@ texts against `fromisoformat` with each difference named by its rule; and
 `date-zone-oracle`, eleven IANA 2026c zones, a version-1 file, a file
 whose one change follows 65 that change nothing, and nine POSIX rules against `zoneinfo` around every change from 1800 to 2100,
 with 18 TZif files refused. Firmware runs both oracles' smaller variants
-and `library-shared-date`, the probe of the freestanding slice, in 17 KB
-of Cortex-M0 flash at the size and speed profiles and 33 KB, a profile
-limit, unoptimized; the hand-written `date-arithmetic` and `date-zones`
+and `library-shared-date`, the probe of the freestanding slice, in under
+31 KB of Cortex-M0 flash at every profile; the hand-written `date-arithmetic` and `date-zones`
 show the guide's cases.
 `docs/library.md` has both modules' sections. Python's `zoneinfo` reads a
 zero-based `n` day one day early and `J59` in a leap year as February 29

@@ -2,18 +2,15 @@ import core/date
 import core/text
 
 --  A little of core/date, the freestanding civil-date slice: a date made
---  and checked, its day number, weekday and ISO week, a month added past
---  a short month's end, and an RFC 3339 timestamp read, moved to another
---  offset through the wall clock and written back, with a refusal.
+--  and checked, its day number and weekday, and an RFC 3339 timestamp
+--  read, moved to another offset through the wall clock and written back,
+--  with a refusal. ISO weeks and months added run on firmware in
+--  date-calendar-oracle; with them this image is over the reference's
+--  32 KiB of flash unoptimized.
 exercise: () -> (ok: bool) =
     ok = false
     leap := date.of(2024, 2, 29) else begin return end
     return when date.day_number(leap) <> 19782 or date.weekday(leap) <> 4
-    week: date.week_date = date.iso_week(leap)
-    return when week.year <> 2024 or week.week <> 9
-    later := date.add_months(date.of(2024, 1, 31) else begin return end, 1)
-        else begin return end
-    return when date.compare(later, leap) <> 0
     stamp := date.parse_rfc3339("2024-02-29T13:05:09.25Z") else begin
         return
     end

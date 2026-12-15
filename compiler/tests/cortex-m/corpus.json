@@ -3670,16 +3670,14 @@
     },
     "runtime/library-shared-date": {
       "mode": "execute",
-      "profile_limit": "selected-image",
-      "reason": "At none/off core/date's RFC 3339 reader and writer with the calendar's day numbers take the image to 33,568 bytes of flash, over the 32 KiB profile by 800: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, at 17,200 bytes or fewer, and execute the whole fixture, its results checked; this image limit is not runtime evidence.",
       "lanes": {
         "esp32c3": {
           "mode": "limit",
-          "reason": "D698: at none/off RV32's needs FLASH 42100 of this lane's 32 KiB, over by 9332, and the Cortex-M0 image its profile limit; its other profiles fit and execute."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38476 of this lane's 32 KiB, over by 5708; its other profiles fit and execute."
         },
         "sifive-e": {
           "mode": "limit",
-          "reason": "D698: at none/off RV32's needs FLASH 40820 of this lane's 32 KiB, over by 8052, and the Cortex-M0 image its profile limit; its other profiles fit and execute."
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37196 of this lane's 32 KiB, over by 4428; its other profiles fit and execute."
         }
       }
     },
