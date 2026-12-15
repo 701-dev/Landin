@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: RFC 3986 components, resolution and normalization with WHATWG UTF-8 percent encoding
+summary: RFC 3986 components and normalization with WHATWG UTF-8 percent encoding
 program: main.ldn
 root: ../../../../..
 status: 42

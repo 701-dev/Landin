@@ -6437,6 +6437,9 @@
     "runtime/unsigned-division-by-powers-of-two": {
       "mode": "execute"
     },
+    "runtime/url-resolution": {
+      "mode": "execute"
+    },
     "runtime/utf16-conversion-invalid-traps": {
       "mode": "execute"
     },

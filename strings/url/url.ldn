@@ -31,15 +31,15 @@ part: (a: usize, b: usize) -> (s: span) =
 end part
 
 alpha: (c: u8) -> (yes: bool) =
-    yes = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+    yes = (c >= u8('A') and c <= u8('Z')) or (c >= u8('a') and c <= u8('z'))
 end alpha
 
 decimal: (c: u8) -> (yes: bool) =
-    yes = c >= 48 and c <= 57
+    yes = c >= u8('0') and c <= u8('9')
 end decimal
 
 plain: (c: u8) -> (yes: bool) =
-    yes = alpha(c) or decimal(c) or c == 45 or c == 46 or c == 95 or c == 126
+    yes = alpha(c) or decimal(c) or c == u8('-') or c == u8('.') or c == u8('_') or c == u8('~')
 end plain
 
 sub: (c: u8) -> (yes: bool) =
@@ -48,9 +48,9 @@ sub: (c: u8) -> (yes: bool) =
 end sub
 
 digit: (c: u8) -> (n: u8) ! invalid_url =
-    if decimal(c) then n = c - 48
-    elsif c >= 65 and c <= 70 then n = c - 55
-    elsif c >= 97 and c <= 102 then n = c - 87
+    if decimal(c) then n = c - u8('0')
+    elsif c >= u8('A') and c <= u8('F') then n = c - u8('A') + 10
+    elsif c >= u8('a') and c <= u8('f') then n = c - u8('a') + 10
     else fail invalid_url
     end if
 end digit
@@ -66,7 +66,7 @@ validate: (s: []u8, extra: []u8) -> none ! invalid_url =
     mut i: usize = 0
     while i < lenof s do
         c := s[i]
-        if c == 37 then
+        if c == u8('%') then
             _ = try escaped(s, i)
             i = i + 3
         else
@@ -77,16 +77,16 @@ validate: (s: []u8, extra: []u8) -> none ! invalid_url =
 end validate
 
 literal: (s: []u8) -> none ! invalid_url =
-    fail invalid_url when lenof s == 0 or mem.find(s, 37) < lenof s
-    if s[0] == 118 or s[0] == 86 then
-        dot := mem.find(s, 46)
+    fail invalid_url when lenof s == 0 or mem.find(s, u8('%')) < lenof s
+    if s[0] == u8('v') or s[0] == u8('V') then
+        dot := mem.find(s, u8('.'))
         fail invalid_url when dot < 2 or dot >= lenof s - 1
         for c in s[1..<dot] do
             _ = try digit(c)
         end for
         try validate(s[dot + 1..<lenof s], ":")
     else
-        fail invalid_url when mem.find(s, 58) == lenof s
+        fail invalid_url when mem.find(s, u8(':')) == lenof s
         _ = net.parse_ip(s) else (problem)
             _ = problem
             fail invalid_url
@@ -97,15 +97,15 @@ end literal
 server: (s: []u8, inout r: reference) -> none ! invalid_url =
     mut i := r.authority.first
     last := r.authority.past
-    at := i + mem.find(s[i..<last], 64)
+    at := i + mem.find(s[i..<last], u8('@'))
     if at < last then
         r.userinfo = part(i, at)
         try validate(s[i..<at], ":")
         i = at + 1
     end if
-    mut stop := i + mem.find(s[i..<last], 58)
-    if i < last and s[i] == 91 then
-        stop = i + mem.find(s[i..<last], 93)
+    mut stop := i + mem.find(s[i..<last], u8(':'))
+    if i < last and s[i] == u8('[') then
+        stop = i + mem.find(s[i..<last], u8(']'))
         fail invalid_url when stop == last
         try literal(s[i + 1..<stop])
         inc stop
@@ -114,7 +114,7 @@ server: (s: []u8, inout r: reference) -> none ! invalid_url =
     end if
     r.host = part(i, stop)
     if stop < last then
-        fail invalid_url when s[stop] <> 58
+        fail invalid_url when s[stop] <> u8(':')
         r.port = part(stop + 1, last)
         for c in s[stop + 1..<last] do
             fail invalid_url when not decimal(c)
@@ -126,30 +126,30 @@ end server
 --- A registered name need not be a DNS name. No network access occurs.
 public parse: (s: []u8) -> (r: reference) ! invalid_url =
     r = zeroed
-    hash := mem.find(s, 35)
+    hash := mem.find(s, u8('#'))
     if hash < lenof s then
         r.fragment = part(hash + 1, lenof s)
         try validate(s[hash + 1..<lenof s], ":@/?")
     end if
-    last := mem.find(s[0..<hash], 63)
+    last := mem.find(s[0..<hash], u8('?'))
     if last < hash then
         r.query = part(last + 1, hash)
         try validate(s[last + 1..<hash], ":@/?")
     end if
     mut i: usize = 0
-    slash := mem.find(s[0..<last], 47)
-    colon := mem.find(s[0..<slash], 58)
+    slash := mem.find(s[0..<last], u8('/'))
+    colon := mem.find(s[0..<slash], u8(':'))
     if colon < slash then
         fail invalid_url when colon == 0 or not alpha(s[0])
         for c in s[1..<colon] do
-            fail invalid_url when not alpha(c) and not decimal(c) and c <> 43 and c <> 45 and c <> 46
+            fail invalid_url when not alpha(c) and not decimal(c) and c <> u8('+') and c <> u8('-') and c <> u8('.')
         end for
         r.scheme = part(0, colon)
         i = colon + 1
     end if
-    if last - i >= 2 and s[i] == 47 and s[i + 1] == 47 then
+    if last - i >= 2 and s[i] == u8('/') and s[i + 1] == u8('/') then
         i = i + 2
-        stop := i + mem.find(s[i..<last], 47)
+        stop := i + mem.find(s[i..<last], u8('/'))
         r.authority = part(i, stop)
         try server(s, r)
         i = stop
@@ -166,7 +166,7 @@ end put
 
 quote: (out: []mut u8, inout n: usize, c: u8) -> none ! mem.out_of_memory =
     table: []u8 = "0123456789ABCDEF"
-    try put(out, n, 37)
+    try put(out, n, u8('%'))
     try put(out, n, table[usize(c >> 4)])
     try put(out, n, table[usize(c & 15)])
 end quote
@@ -190,7 +190,7 @@ public decode: (s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out_of
     mut i: usize = 0
     while i < lenof s do
         mut c := s[i]
-        if c == 37 then
+        if c == u8('%') then
             c = try escaped(s, i)
             i = i + 2
         end if
@@ -200,24 +200,24 @@ public decode: (s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out_of
 end decode
 
 -- Section 5.2.4. The write cursor never passes the read cursor.
-dots: (path: []mut u8) -> (n: usize) =
+dots: (path: []mut u8, authority: bool) -> (n: usize) =
     n = 0
     mut i: usize = 0
     while i < lenof path do
-        slash := path[i] == 47
+        slash := path[i] == u8('/')
         mut start := i
         if slash then inc start end if
-        stop := start + mem.find(path[start..<lenof path], 47)
+        stop := start + mem.find(path[start..<lenof path], u8('/'))
         size := stop - start
-        if (size == 1 and path[start] == 46) or (size == 2 and path[start] == 46 and path[start + 1] == 46) then
+        if (size == 1 and path[start] == u8('.')) or (size == 2 and path[start] == u8('.') and path[start + 1] == u8('.')) then
             if slash and size == 2 then
-                while n > 0 and path[n - 1] <> 47 do
+                while n > 0 and path[n - 1] <> u8('/') do
                     dec n
                 end while
                 if n > 0 then dec n end if
             end if
             if slash and stop == lenof path then
-                path[n] = 47
+                path[n] = u8('/')
                 inc n
             end if
             i = stop
@@ -230,6 +230,18 @@ dots: (path: []mut u8) -> (n: usize) =
             end while
         end if
     end while
+    -- Without an authority a leading double slash would reparse as
+    -- one. Retain a dot segment to disambiguate (WHATWG URL serializer).
+    if not authority and n >= 2 and path[0] == u8('/') and path[1] == u8('/') then
+        mut j := n
+        while j > 0 do
+            dec j
+            path[j + 2] = path[j]
+        end while
+        path[0] = u8('/')
+        path[1] = u8('.')
+        n += 2
+    end if
 end dots
 
 copy: (out: []mut u8, inout n: usize, s: []u8) -> none ! mem.out_of_memory =
@@ -263,19 +275,19 @@ public resolve: (base: []u8, s: []u8, out: []mut u8) -> (n: usize) ! invalid_url
         end if
     end if
     start := n
-    if not r.scheme.present and not r.authority.present and s[r.path.first] <> 47 then
+    if not r.scheme.present and not r.authority.present and s[r.path.first] <> u8('/') then
         if b.authority.present and b.path.first == b.path.past then
-            try put(out, n, 47)
+            try put(out, n, u8('/'))
         else
             mut stop := b.path.past
-            while stop > b.path.first and base[stop - 1] <> 47 do
+            while stop > b.path.first and base[stop - 1] <> u8('/') do
                 dec stop
             end while
             try copy(out, n, base[b.path.first..<stop])
         end if
     end if
     try copy(out, n, s[r.path.first..<r.path.past])
-    n = start + dots(out[start..<n])
+    n = start + dots(out[start..<n], r.authority.present or (not r.scheme.present and b.authority.present))
     try copy(out, n, s[r.path.past..<lenof s])
 end resolve
 
@@ -283,7 +295,7 @@ canonical: (s: []u8, fold: bool, out: []mut u8, inout n: usize) -> none ! invali
     mut i: usize = 0
     while i < lenof s do
         mut c := s[i]
-        quoted := c == 37
+        quoted := c == u8('%')
         if quoted then
             c = try escaped(s, i)
             i = i + 2
@@ -291,7 +303,7 @@ canonical: (s: []u8, fold: bool, out: []mut u8, inout n: usize) -> none ! invali
         if quoted and not plain(c) then
             try quote(out, n, c)
         else
-            if fold and c >= 65 and c <= 90 then c = c + 32 end if
+            if fold and c >= u8('A') and c <= u8('Z') then c = c + 32 end if
             try put(out, n, c)
         end if
         inc i
@@ -311,10 +323,10 @@ public normalize: (s: []u8, out: []mut u8) -> (n: usize) ! invalid_url | mem.out
         try canonical(s[r.host.first..<r.host.past], true, out, n)
         try copy(out, n, s[r.host.past..<r.path.first])
     else
-        try put(out, n, 58)
+        try put(out, n, u8(':'))
     end if
     start := n
     try canonical(s[r.path.first..<r.path.past], false, out, n)
-    n = start + dots(out[start..<n])
+    n = start + dots(out[start..<n], r.authority.present)
     try canonical(s[r.path.past..<lenof s], false, out, n)
 end normalize
