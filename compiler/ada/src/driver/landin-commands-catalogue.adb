@@ -768,7 +768,8 @@ package body Landin.Commands.Catalogue is
               & LF & "newest release when none is given. A remote package"
               & LF & "already needed takes the version given. Comments and"
               & LF & "layout are kept, and when the fetch fails"
-              & LF & "landin.package is put back as it was."
+              & LF & "landin.package is put back as it was, unless it was"
+              & LF & "changed meanwhile."
               & LF & "Example: refine add ../util"
               & LF & "Example: refine add example.com/demo/words v1.2.0"
               & LF);

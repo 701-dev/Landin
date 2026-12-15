@@ -452,7 +452,8 @@ remote one by HOST/OWNER/NAME and a version, the
 newest release when none is given. A remote package
 already needed takes the version given. Comments and
 layout are kept, and when the fetch fails
-landin.package is put back as it was.
+landin.package is put back as it was, unless it was
+changed meanwhile.
 Example: refine add ../util
 Example: refine add example.com/demo/words v1.2.0
 

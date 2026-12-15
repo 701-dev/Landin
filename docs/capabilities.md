@@ -562,8 +562,8 @@ put back when a rename fails, `--check`
   line, local or remote (the newest release when no version is given),
   into the `landin.package` of the working directory or `--project=DIR`,
   keeping every other byte, renames the staged text
-  over it and fetches, putting the old text back when the fetch fails
-  (D6399). `refine tree` prints the needs a project's packages reach, as
+  over it and fetches, putting the old text back when the fetch fails,
+  unless the file changed meanwhile (D6399). `refine tree` prints the needs a project's packages reach, as
   written and as locked, each package's once, marking cycles (D6400).
   [Starting a project](starting.md) is the newcomer's guide to them.
 - Every request names its command. A source given without one, `refine

@@ -299,8 +299,11 @@ entry module is `cmd/NAME`; `--kind=library` writes no program. It
 writes only names that are not there: when one of its files, the
 directories they go in or the project's `.landin/` is taken, by a file or
 a link, it names them all and writes nothing. The files are staged in
-`.landin/` and moved into place without replacing anything, and a failure
-takes back everything it made.
+`.landin/init/` and moved into place by a hard link, which replaces
+nothing, so a filesystem without hard links, as FAT is, is refused; a
+failure takes back the files and empty directories it made, and nothing
+else. A name either of whose segments is a reserved word is refused, as
+is a program NAME over 64 bytes.
 
 `refine add ../DIR` and `refine add HOST/OWNER/NAME [VERSION]` add a
 `needs` line to the `landin.package` of the working directory, or of
@@ -314,7 +317,9 @@ comments, layout and line endings included: the line goes after the last
 first profile. The new text is staged in `.landin/` and renamed over the
 file, so nothing is written through a link, and a link is refused; when
 the fetch fails, the old text is renamed back, and the manifest, the lock
-and `vendor/` are as they were.
+and `vendor/` are as they were. A manifest edited while the fetch ran
+keeps the edit, and its text from before stays in
+`.landin/landin.package.old` until you remove it.
 
 `refine tree [DIR]` reads the project as `refine build` does, from its
 lock and offline, and prints its package, then under each package the

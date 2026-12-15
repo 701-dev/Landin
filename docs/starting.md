@@ -14,7 +14,9 @@ on your disk and one fetched with Git. It takes a few minutes.
 A package has a name of two lower-case segments, `owner/name`. Each
 segment is a lower-case letter followed by lower-case letters, digits or
 `_`. The first segment may not be `core`, `hosted`, `platform`, `strings`,
-`numeric` or `landin`: those are the roots of the library.
+`numeric` or `landin`: those are the roots of the library. Neither
+segment may be a reserved word of the language, as `if` is, and a
+program's name, the second segment, is at most 64 bytes.
 
 Make a directory and start a program package in it:
 
@@ -194,7 +196,9 @@ me/hello  .
 ## A package from somewhere else
 
 A remote package is named by where Git finds it, `HOST/OWNER/NAME`, and a
-version:
+version. `example.com` below only stands for a host: no package is
+served there, so run the command with the location of a real
+repository, and expect the lines it prints to name that one:
 
 ```sh
 refine add example.com/demo/words v1.2.0

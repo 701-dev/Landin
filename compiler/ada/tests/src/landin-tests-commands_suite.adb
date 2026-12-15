@@ -5569,8 +5569,27 @@ package body Landin.Tests.Commands_Suite is
                & Character'Val (16#BF#) & "package me/a" & LF
                & "kind library" & LF & "needs ../b" & LF
            and then Edited (Head & "needs  ../a  -- one" & LF, "../b")
-             = Head & "needs  ../a  -- one" & LF & "needs  ../b" & LF,
+             = Head & "needs  ../a  -- one" & LF & "needs  ../b" & LF
+           and then Edited ("package me/a" & LF & "kind library" & CR,
+                            "../b")
+             = "package me/a" & LF & "kind library" & CR & LF & "needs ../b"
+               & LF,
          "refine add's edit keeps comments, layout and line endings");
+      --  A manifest of many short lines is edited as a short one is: the
+      --  lines are not counted out on the stack.
+      declare
+         Many : US.Unbounded_String :=
+           US.To_Unbounded_String ("package me/a" & LF & "kind library" & LF);
+      begin
+         for Each in 1 .. 8_000 loop
+            US.Append (Many, "-- test" & LF);
+         end loop;
+         Landin.Testing.Check
+           (Item, Edited (US.To_String (Many), "../b")
+              = "package me/a" & LF & "kind library" & LF & "needs ../b" & LF
+                & US.Slice (Many, 27, US.Length (Many)),
+            "refine add edits a manifest of 8,000 comment lines");
+      end;
 
       --  refine init.
       declare
@@ -5626,25 +5645,88 @@ package body Landin.Tests.Commands_Suite is
          Expect (Run (Host, Tools, ["init", "core/x", "x"]), 2,
                  "core/x is no package name",
                  "init refuses a name no package has");
+         --  Names its starter could not be built with, refused before
+         --  anything is written.
+         Expect (Run (Host, Tools, ["init", "me/if", "if"]), 2,
+                 "if is a reserved word [1760]",
+                 "init refuses a name its import could not write");
+         Expect (Run (Host, Tools, ["init", "for/x", "forx"]), 2,
+                 "for is a reserved word [1760]",
+                 "init refuses an owner its import could not write");
+         Expect (Run (Host, Tools, ["init", [1 .. 1_100 => 'a'] & "/x",
+                                    "long"]), 2,
+                 "a package's name is at most 255 bytes",
+                 "init refuses a name longer than a manifest's word");
+         Expect (Run (Host, Tools, ["init", "me/" & [1 .. 65 => 'b'],
+                                    "longer"]), 2,
+                 "a program's name is at most 64 bytes",
+                 "init says why a long program name is refused");
+         Expect (Run (Host, Tools, ["init", "--kind=library",
+                                    "me/" & [1 .. 65 => 'b'], "longlib"]), 0,
+                 "started library package",
+                 "a library's name may be longer than a program's");
+         Landin.Testing.Check
+           (Item, not Host.Exists ("if") and then not Host.Exists ("forx")
+              and then not Host.Exists ("long")
+              and then not Host.Exists ("longer"),
+            "a refused name writes nothing");
+         --  A directory that goes back past a name may be another than the
+         --  one it reads as.
+         Expect (Run (Host, Tools, ["init", "me/new", "hello/../new"]), 2,
+                 "hello/../new goes back with .. past a directory it names",
+                 "init refuses a directory a link could make another");
+         Landin.Testing.Check
+           (Item, not Host.Exists ("new"), "and writes nothing");
+         --  What an earlier init left in .landin/init is removed never.
+         Host.Add_Directory ("left");
+         Host.Add_Directory ("left/.landin");
+         Host.Add_Directory ("left/.landin/init");
+         Host.Add_File ("left/.landin/init/notes", "mine" & LF);
+         Result := Run (Host, Tools, ["init", "me/left", "left"]);
+         Expect (Result, 2, "left/.landin/init, which an earlier refine init"
+                 & " left, is in the way",
+                 "init refuses a staging directory it did not make");
+         Landin.Testing.Check
+           (Item, Read (Host, "left/.landin/init/notes") = "mine" & LF
+              and then not Host.Exists ("left/greeting")
+              and then not Host.Exists ("left/cmd"),
+            "and leaves it, and writes nothing");
          Expect (Run (Host, Tools, ["init"]), 2,
                  "init takes the new package's name",
                  "init needs a name");
          --  A move that fails takes back what was written.
          Host.Fail_Move (At_Move => 3);
-         Host.Refuse_Rename ("half/.landin/init/3");
          Result := Run (Host, Tools, ["init", "me/half", "half"]);
          Expect (Result, 2, "refine init took back what it wrote",
                  "init takes back what it wrote");
          Landin.Testing.Check
            (Item, not Host.Exists ("half"),
             "the directory init made is gone again");
+         --  In a directory that was there, a file that arrived in one init
+         --  made stays, and so does that directory.
+         Host.Add_Directory ("busy");
+         Host.Add_Directory ("busy/greeting");
+         Host.Add_File ("busy/greeting/other.ldn", "-- theirs" & LF);
+         Host.Fail_Move (At_Move => 2);
+         Result := Run (Host, Tools, ["init", "me/busy", "busy"]);
+         Expect (Result, 2, "refine init took back what it wrote in busy",
+                 "init takes back what it wrote beside another file");
+         Landin.Testing.Check
+           (Item, Read (Host, "busy/greeting/other.ldn") = "-- theirs" & LF
+              and then not Host.Exists ("busy/landin.package")
+              and then not Host.Exists ("busy/greeting/greeting.ldn")
+              and then not Host.Exists ("busy/cmd")
+              and then not Host.Exists ("busy/.landin"),
+            "only what init made is taken back");
+         --  With no move that cannot replace, init refuses, and replaces
+         --  nothing.
          Host.Fail_Move (At_Move => 1);
          Result := Run (Host, Tools, ["init", "me/flat", "flat"]);
-         Expect (Result, 0, "started program package me/flat",
-                 "a move a filesystem refuses falls back to a rename");
+         Expect (Result, 2, "a filesystem without hard links",
+                 "init refuses where no move keeps what is there");
          Landin.Testing.Check
-           (Item, Host.Exists ("flat/landin.package"),
-            "and the file is in place");
+           (Item, not Host.Exists ("flat"),
+            "and takes back the directory it made");
       end;
 
       --  refine add and refine tree.
@@ -5708,6 +5790,48 @@ package body Landin.Tests.Commands_Suite is
            (Item, Read (Host, "app/landin.package") = US.To_String (Before),
             "a refused rename leaves landin.package as it was");
 
+         --  One operand is one word: a line break in it would write a
+         --  second statement.
+         Result := Run (Host, Tools, ["add", "--project=app",
+                                      "../lib" & LF & "needs ../deep"]);
+         Expect (Result, 2, "each one word with no space or control",
+                 "add refuses an operand with a line break");
+         Expect (Run (Host, Tools, ["add", "--project=app",
+                                    "example.com/demo/words",
+                                    "v1.0.0 x"]), 2,
+                 "each one word with no space or control",
+                 "add refuses a version with a space");
+         Landin.Testing.Check
+           (Item, Read (Host, "app/landin.package") = US.To_String (Before),
+            "and changes nothing");
+         Expect (Run (Host, Tools, ["add", "--project=lib/../app",
+                                    "../deep"]), 2,
+                 "lib/../app goes back with .. past a directory it names",
+                 "add refuses a project a link could make another");
+         Expect (Run (Host, Tools, ["tree", "lib/../app"]), 2,
+                 "goes back with .. past a directory it names",
+                 "tree refuses it too");
+         --  A last line ended by a CR alone stays the line it was.
+         Host.Add_Directory ("bare");
+         Host.Add_File ("bare/landin.package",
+                        "package demo/bare" & LF & "kind library" & CR);
+         Expect (Run (Host, Tools, ["add", "--project=bare", "../lib"]), 0,
+                 "added needs ../lib", "add takes a last line ended by CR");
+         Landin.Testing.Check
+           (Item, Read (Host, "bare/landin.package")
+              = "package demo/bare" & LF & "kind library" & CR & LF
+                & "needs ../lib" & LF,
+            "and adds its line after it");
+         --  The text from before an add that was not put back is removed
+         --  never; the next add asks for it to be.
+         Host.Add_File ("bare/.landin/landin.package.old", "-- before" & LF);
+         Expect (Run (Host, Tools, ["add", "--project=bare", "../util"]), 2,
+                 "bare/.landin/landin.package.old holds",
+                 "add refuses while an earlier text waits");
+         Landin.Testing.Check
+           (Item, Read (Host, "bare/.landin/landin.package.old")
+              = "-- before" & LF,
+            "and leaves it");
          Expect (Run (Host, Tools, ["add", "--project=app", "util"]), 2,
                  "begun with ./ or ../", "add refuses a bare name");
          Expect (Run (Host, Tools, ["add", "--project=app", "..\lib"]), 2,

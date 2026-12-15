@@ -1405,6 +1405,78 @@ class NativeCLI(unittest.TestCase):
         self.assertIn('cannot make no/such', refused.stderr)
         self.assertFalse((self.root / 'no').exists())
 
+    def test_add_keeps_an_edit_made_while_it_fetched(self):
+        """D6399: a fetch that fails puts landin.package back only over the
+        text refine add wrote; an edit made meanwhile stays, the text from
+        before is kept in .landin/, and the next add asks for it."""
+        env, app, manifest = self.fetch_world()
+        tools = self.root / 'paused-git'
+        tools.mkdir()
+        (tools / 'git').write_text(
+            '#!/bin/sh\n[ -e "%s" ] || printf -- "-- mine\\n" >> "%s"\n'
+            'touch "%s"\nexit 1\n'
+            % (tools / 'edited', app / 'landin.package', tools / 'edited'))
+        (tools / 'git').chmod(0o755)
+        paused = dict(env, PATH=str(tools) + os.pathsep + env['PATH'])
+        refused = self.run_in('app', 'add', 'example.com/demo/other', 'v1.0.0',
+                              status=1, env=paused)
+        self.assertIn('did not put landin.package back as it was',
+                      refused.stdout)
+        text = (app / 'landin.package').read_text()
+        self.assertTrue(text.endswith('needs example.com/demo/other v1.0.0\n'
+                                      '-- mine\n'), text)
+        old = app / '.landin/landin.package.old'
+        self.assertEqual(old.read_text(), manifest)
+        again = self.run_in('app', 'add', '../lib', status=2, env=env)
+        self.assertIn('.landin/landin.package.old holds', again.stderr)
+        self.assertEqual(old.read_text(), manifest)
+        self.assertEqual((app / 'landin.package').read_text(), text)
+
+    def test_project_commands_refuse_what_they_would_misread(self):
+        """D6398, D6399: names and operands refine init and refine add
+        would write wrongly are refused before anything is written, and a
+        manifest refine tree reads, refine add edits."""
+        # A path through a link and back: the host would reach real/new.
+        (self.root / 'real/sub').mkdir(parents=True)
+        (self.root / 'real/new').mkdir()
+        (self.root / 'new').mkdir()
+        (self.root / 'link').symlink_to(self.root / 'real/sub')
+        refused = self.run_in('.', 'init', 'me/new', 'link/../new', status=2)
+        self.assertIn('goes back with .. past a directory it names',
+                      refused.stderr)
+        self.assertEqual(list((self.root / 'new').iterdir()), [])
+        self.assertEqual(list((self.root / 'real/new').iterdir()), [])
+        # Names the starter could not be built or read with.
+        for name, says in (('me/if', 'if is a reserved word'),
+                           ('a' * 1100 + '/x', 'at most 255 bytes'),
+                           ('me/' + 'b' * 65, 'at most 64 bytes')):
+            refused = self.run_in('.', 'init', name, 'refused', status=2)
+            self.assertIn(says, refused.stderr)
+            self.assertFalse((self.root / 'refused').exists())
+        self.run_in('.', 'init', '--kind=library', 'me/lib', 'lib')
+        self.run_in('.', 'init', '--kind=library', 'me/other', 'other')
+        app = self.root / 'app'
+        app.mkdir()
+        manifest = app / 'landin.package'
+        # One operand is one word of the line it writes.
+        manifest.write_text('package me/app\nkind library\n')
+        refused = self.run_in('app', 'add', '../lib\nneeds ../other', status=2)
+        self.assertIn('no space or control character', refused.stderr)
+        self.assertEqual(manifest.read_text(), 'package me/app\nkind library\n')
+        # A last line ended by a CR alone, which refine tree reads.
+        manifest.write_bytes(b'package me/app\nkind library\r')
+        self.run_in('app', 'tree')
+        self.run_in('app', 'add', '../lib')
+        self.assertEqual(manifest.read_bytes(),
+                         b'package me/app\nkind library\r\nneeds ../lib\n')
+        self.run_in('app', 'tree')
+        # Many short lines.
+        comments = '-- test\n' * 8000
+        manifest.write_text('package me/app\nkind library\n' + comments)
+        self.run_in('app', 'add', '../lib')
+        self.assertEqual(manifest.read_text(), 'package me/app\nkind library\n'
+                         'needs ../lib\n' + comments)
+
     def test_build_reads_a_vendored_project(self):
         """D6395: the checked-in project's remote package is read from its
         vendor/ alone, with no cache and no repository, and verified; a changed
