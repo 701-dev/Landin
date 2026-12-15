@@ -7825,6 +7825,56 @@ package body Landin.Tests.Backend_Suite is
       end loop;
    end Compiler_Owned_Linkage_Is_Guarded;
 
+   procedure Arm64_Register_Symbols (Item : in out Landin.Testing.Context);
+
+   procedure Arm64_Register_Symbols (Item : in out Landin.Testing.Context) is
+      procedure Check
+        (Facts : Landin.Targets.Target_Facts; Local, Alias, Foreign : String);
+
+      procedure Check
+        (Facts : Landin.Targets.Target_Facts; Local, Alias, Foreign : String)
+      is
+         Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Ran : Natural;
+         Assembly : Ada.Strings.Unbounded.Unbounded_String;
+         Report : Landin.Build_Reports.Report;
+      begin
+         Lower
+           (Work,
+            "extern(c) link(symbol: ""X7"") imported: () -> (r: i32)" & LF
+            & "fp: () -> (r: i32) =" & LF
+            & "    r = imported()" & LF
+            & "end fp" & LF
+            & "v4: () -> (r: i32) =" & LF
+            & "    r = fp()" & LF
+            & "end v4" & LF
+            & "public extern(c) caller: () -> (r: i32) =" & LF
+            & "    r = v4()" & LF
+            & "end caller" & LF, Ran);
+         Landin.Testing.Check_Equal (Item, Ran, 5, "five stages ran");
+         Landin.Backend.Arm64.Emit
+           (Landin.Stages.Code (Work).all,
+            Landin.Stages.Meanings (Work).all,
+            Landin.Stages.Identities (Work).all,
+            Facts, Landin.Optimization.Reference_Options, Assembly, Report);
+         declare
+            Text : constant String :=
+              Ada.Strings.Unbounded.To_String (Assembly);
+         begin
+            Landin.Testing.Check
+              (Item, Contains (Text, HT & "bl " & Local & LF)
+               and then Contains (Text, HT & "bl " & Alias & LF)
+               and then Contains (Text, HT & "bl " & Foreign & LF),
+               "native and C calls keep register-shaped symbol names");
+         end;
+      end Check;
+   begin
+      Check (Landin.Targets.FreeBSD_Arm64, """v4""", """fp""", """X7""");
+      Check (Landin.Targets.Windows_Arm64, """v4""", """fp""", """X7""");
+      Check (Landin.Targets.Linux_Arm64, """v4""", """fp""", """X7""");
+      Check (Landin.Targets.Darwin_Arm64, "_v4", "_fp", "_X7");
+   end Arm64_Register_Symbols;
+
    procedure Dollar_Link_Names_Are_Assembler_Symbols
      (Item : in out Landin.Testing.Context);
 
@@ -13628,6 +13678,9 @@ package body Landin.Tests.Backend_Suite is
       Landin.Testing.Register
         (Into, "backend", "compiler-owned linkage is guarded",
          Compiler_Owned_Linkage_Is_Guarded'Access);
+      Landin.Testing.Register
+        (Into, "backend", "arm64 register names as call targets",
+         Arm64_Register_Symbols'Access);
       Landin.Testing.Register
         (Into, "backend", "dollar link names are assembler symbols",
          Dollar_Link_Names_Are_Assembler_Symbols'Access);

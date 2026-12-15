@@ -1,3 +1,4 @@
+with Ada.Characters.Handling;
 with Ada.Containers.Generic_Sort;
 with Ada.Containers.Ordered_Maps;
 with Ada.Containers.Vectors;
@@ -3355,6 +3356,27 @@ package body Landin.Backend.Arm64 is
          return Spelling;
       end Symbol;
 
+      --  LLVM parses a bare branch operand such as v4 or FP as a register.
+      --  Its vector parser also reads v4.suffix as a qualified register.
+      --  Match conservatively, without changing the name in the object.
+      function Call_Target (Item : Landin.IR.Item_Id) return String;
+
+      function Call_Target (Item : Landin.IR.Item_Id) return String is
+         Name : constant String := Symbol (Item);
+         Key : constant String := Ada.Characters.Handling.To_Lower (Name);
+      begin
+         if Key in "fp" | "lr" | "sp" | "wsp" | "xzr" | "wzr"
+           | "nzcv" | "fpcr" | "fpsr" | "ffr" | "vg" | "zt0"
+           or else (Key'Length >= 2
+                    and then Key (Key'First) in
+                      'w' | 'x' | 'b' | 'h' | 's' | 'd' | 'q' | 'v' | 'z' | 'p'
+                    and then Key (Key'First + 1) in '0' .. '9')
+         then
+            return '"' & Name & '"';
+         end if;
+         return Name;
+      end Call_Target;
+
       function Evidence_Symbol (Id : Landin.IR.Evidence_Id) return String
         is (Local_Prefix & "landin_evidence_"
             & Trimmed (Landin.IR.Evidence_Id'Image (Id)));
@@ -4888,7 +4910,7 @@ package body Landin.Backend.Arm64 is
                  (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1), "x14");
                Emit ("blr x14");
             else
-               Emit ("bl " & Symbol
+               Emit ("bl " & Call_Target
                  (Landin.IR.Callee_Of (Of_Unit, Item, Value)));
             end if;
             if not Plan.Result.Shape.Indirect
@@ -8348,8 +8370,8 @@ package body Landin.Backend.Arm64 is
                         Load_Value (Operand (1), "x14");
                         Emit ("blr x14");
                      else
-                        Emit ("bl " & Symbol (Landin.IR.Callee_Of (Of_Unit,
-                          Item, Value)));
+                        Emit ("bl " & Call_Target
+                          (Landin.IR.Callee_Of (Of_Unit, Item, Value)));
                      end if;
                      if Landin.IR.Failure_Slot_Of (Of_Unit, Item, Value) /=
                        Landin.IR.No_Slot
@@ -8535,12 +8557,12 @@ package body Landin.Backend.Arm64 is
          if Item = Hosted_Entry and then Level_Check /= Landin.IR.No_Item then
             Emit ("stp x0, x1, [sp, #-32]!");
             Emit ("str x2, [sp, #16]");
-            Emit ("bl " & Symbol (Level_Check));
+            Emit ("bl " & Call_Target (Level_Check));
             Emit ("ldr x2, [sp, #16]");
             Emit ("ldp x0, x1, [sp], #32");
          end if;
          if Item = Hosted_Entry and then Initializer /= Landin.IR.No_Item then
-            Emit ("bl " & Symbol (Initializer));
+            Emit ("bl " & Call_Target (Initializer));
          end if;
          --  D471: the frame is checked against the current stack's limit
          --  before it is reserved, unless the routine calls nothing and
@@ -8822,7 +8844,7 @@ package body Landin.Backend.Arm64 is
                Immediate ("x0", Pattern (Landin.Panics.Code
                  (Panic.all, Edge.Reason)));
                Immediate ("x1", Pattern (Edge.Site));
-               Emit ("bl " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("bl " & Call_Target (Landin.Panics.Handler (Panic.all)));
                Emit ("brk #1");
             else
                --  D361 and D5020: the reporter reads this operation's line
@@ -8850,7 +8872,7 @@ package body Landin.Backend.Arm64 is
                Immediate ("x1", Pattern (Landin.Panics.Site
                  (Panic.all, Landin.IR.Origin_Of (Of_Unit, Item),
                   Landin.Panics.Stack_Exhausted)));
-               Emit ("bl " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("bl " & Call_Target (Landin.Panics.Handler (Panic.all)));
                Emit ("brk #1");
             else
                Emit_Report_Call
@@ -10642,7 +10664,7 @@ package body Landin.Backend.Arm64 is
                Immediate ("x0", Pattern (Landin.Panics.Code
                  (Panic.all, Landin.Panics.Unreachable)));
                Emit ("mov x1, #0");
-               Emit ("bl " & Symbol (Landin.Panics.Handler (Panic.all)));
+               Emit ("bl " & Call_Target (Landin.Panics.Handler (Panic.all)));
             elsif Panic /= null
               and then Landin.Panics.Reports_Default (Panic.all)
             then
