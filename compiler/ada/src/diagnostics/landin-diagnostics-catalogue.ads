@@ -360,7 +360,9 @@ package Landin.Diagnostics.Catalogue is
       --  the trees the lock pins.
       Lock_Invalid,
       Fetched_Unverified,
-      Fetch_Failed);
+      Fetch_Failed,
+      --  D6403: `refine doc` resolves a doc comment's references.
+      Doc_Reference_Broken);
 
    --  Live, or kept so its number is never reused. A code is retired when
    --  the rule it names stops existing: `No_Frontend` retired when the
@@ -1629,7 +1631,14 @@ package Landin.Diagnostics.Catalogue is
          Least => 0, Most => 0, Notes => 0, Route => False,
          Fixes => No_Fix, Shown_By => Invocation,
          Rule => +("D6394: a remote package refine fetch could not fetch, or"
-                   & " whose tree a fetched package may not hold"))];
+                   & " whose tree a fetched package may not hold")),
+      Doc_Reference_Broken =>
+        (Code => "L0709", Level => Error, State => Live,
+         Source => True, Bytes => True,
+         Least => 0, Most => 0, Notes => 1, Route => False,
+         Fixes => No_Fix, Shown_By => Invocation,
+         Rule => +("D6403: a doc reference in a doc comment refine doc"
+                   & " shows that names no public declaration or module"))];
 
    ------------------------------------------------------------------
    --  The columns, read out of the table

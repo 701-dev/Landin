@@ -17,6 +17,7 @@ package body Landin.Commands.Catalogue is
          when Compile => "compile", when Run => "run",
          when Test => "test", when Build => "build", when Fetch => "fetch",
          when Init => "init", when Add => "add", when Tree => "tree",
+         when Doc => "doc",
          when Format => "fmt",
          when Fix => "fix",
          when Explain => "explain",
@@ -42,6 +43,8 @@ package body Landin.Commands.Catalogue is
            "Add a package to landin.package's needs and update the lock",
          when Tree =>
            "Show the packages a project needs, and what each needs",
+         when Doc =>
+           "Write a project's documentation as HTML into .landin/doc",
          when Test =>
            "Compile a module with its *_test.ldn files and run its tests",
          when Format =>
@@ -248,6 +251,14 @@ package body Landin.Commands.Catalogue is
                            and then Flag not in Emit | Output | Keep_Asm
                              | Dry_Run | Depfile | Build_Report
                              | Stage_Report | Stack_Report)
+            or else Flag in Warnings .. Deny
+            or else Flag = Profile,
+          --  D6401: build's, since doc checks each module as build checks
+          --  a library's; what a check does not take is left out there.
+          when Doc => (Flag in Target .. Depfile
+                         and then Flag not in Emit | Output | Keep_Asm
+                           | Dry_Run | Depfile | Build_Report
+                           | Stage_Report | Stack_Report)
             or else Flag in Warnings .. Deny
             or else Flag = Profile,
           --  D6394: whether to vendor, check or update; nothing compiles.
@@ -535,6 +546,7 @@ package body Landin.Commands.Catalogue is
             when Init => " [options] OWNER/NAME [DIR]",
             when Add => " [options] ../DIR|HOST/OWNER/NAME [VERSION]",
             when Tree => " [options] [DIR]",
+            when Doc => " [options] [DIR]",
             when Format => " [options] source.ldn|DIR ...",
             when Explain => " [options] [CODE|[NNNN]|DNNN ...]",
             when Completion => " [options] bash|zsh|fish",
@@ -783,6 +795,22 @@ package body Landin.Commands.Catalogue is
               & LF & "reads the project as refine build does, offline."
               & LF & "Example: refine tree"
               & LF);
+         when Doc =>
+            US.Append (Text, LF
+              & "DIR, or the working directory, holds the project's"
+              & LF & "landin.package. Reads the project as refine build"
+              & LF & "does, offline, checks every module of its packages"
+              & LF & "and of each package they need, and writes static"
+              & LF & "HTML into DIR/.landin/doc: index.html, a page for"
+              & LF & "each package and each module, listing its public"
+              & LF & "declarations with their --- doc comments. A doc"
+              & LF & "comment's [`name`], [`module.name`] or"
+              & LF & "[`owner/name/module`] links to what it names and"
+              & LF & "must name a public declaration or a module (L0709);"
+              & LF & "`name` alone is code and not checked. Nothing is"
+              & LF & "written when a check fails."
+              & LF & "Example: refine doc"
+              & LF & "Example: refine doc --profile=board app" & LF);
          when Completion =>
             US.Append (Text, LF
               & "To enable completion in the current shell:" & LF

@@ -2641,7 +2641,22 @@ package body Landin.Diagnostics.Explanations is
                & "Git reach the host, or let a mirror stand in through Git"
                & "'s own `url.BASE.insteadOf` setting; or put an `instead`"
                & " line in the project's `landin.package` that takes the p"
-               & "ackage from a local directory or a fork.");
+               & "ackage from a local directory or a fork.",
+            when Catalogue.Doc_Reference_Broken =>
+               "A doc comment that `refine doc` shows holds a doc refere"
+               & "nce that names nothing it can link to (D6403). A doc ref"
+               & "erence is a name in backticks inside square brackets: ``"
+               & "[`name`]`` names a declaration the declaration's file ca"
+               & "n see, its own module's or one an import selects, or a m"
+               & "odule that file imports; ``[`module.name`]`` names a pub"
+               & "lic declaration of the module the file imports as `modul"
+               & "e`; and ``[`owner/name/module`]`` names a module by its "
+               & "import path. The page links each to the page and section"
+               & " that show it, so what it names must be public, or a mod"
+               & "ule these pages or the library hold. A name in backticks"
+               & " without the brackets is shown as code and is not checke"
+               & "d. Correct the name, import the module it is in, make th"
+               & "e declaration public, or take away the brackets.");
 
    function Example (Of_Code : Catalogue.Code_Name) return String
      is (case Of_Code is
@@ -3869,6 +3884,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Fetched_Unverified =>
                "",
             when Catalogue.Fetch_Failed =>
+               "",
+            when Catalogue.Doc_Reference_Broken =>
                "");
 
    function Fixture (Of_Code : Catalogue.Code_Name) return String
@@ -4763,6 +4780,8 @@ package body Landin.Diagnostics.Explanations is
             when Catalogue.Fetched_Unverified =>
                "",
             when Catalogue.Fetch_Failed =>
+               "",
+            when Catalogue.Doc_Reference_Broken =>
                "");
 
 end Landin.Diagnostics.Explanations;

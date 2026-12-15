@@ -18,6 +18,7 @@ with Landin.Diagnostics;
 with Landin.Diagnostics.Warning_Policy;
 with Landin.Outcomes;
 with Landin.Platform;
+with Landin.Stages;
 with Landin.Targets.Selection;
 
 package Landin.Driver is
@@ -76,12 +77,20 @@ package Landin.Driver is
       Protected_Identities : Landin.Platform.Identity_List :=
         Landin.Platform.Identity_Vectors.Empty_Vector;
       Tests_Of : String := "";
-      Packages : Package_Rules := No_Packages) return Outcome;
+      Packages : Package_Rules := No_Packages;
+      Visit    : access procedure
+        (Context : in out Landin.Stages.Compilation) := null)
+      return Outcome;
 
    --  Tests_Of is the import path of the module `refine test` tests,
    --  whose `*_test.ldn` files join it (D6362); "" for every other request.
    --  Packages are the project's (D6371), which the loader holds every
    --  import between two of them to.
+   --  Visit, when given, is shown the compilation once every stage has
+   --  run and accepted it, before anything is emitted: `refine doc` reads
+   --  the checked tables there (D6401).  What it reports into Context
+   --  joins the request's report, and an error it reports fails the
+   --  request.
 
    --  Identity without a version.  This roadmap assigns no release
    --  designation, so neither does the executable.

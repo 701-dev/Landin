@@ -1189,6 +1189,9 @@ contract an optimization has to keep.
 | [D6398](decisions/D6398.md) | `refine init` writes a new package's files beside nothing it would replace |
 | [D6399](decisions/D6399.md) | `refine add` edits one `needs` line in place, fetches, and puts the file back when the fetch fails |
 | [D6400](decisions/D6400.md) | `refine tree` prints the needs a project's packages reach, as written and as locked |
+| [D6401](decisions/D6401.md) | `refine doc` checks a project's packages and writes their pages whole into `.landin/doc/` |
+| [D6402](decisions/D6402.md) | A project's pages show each module's public declarations as written, with their doc comments |
+| [D6403](decisions/D6403.md) | A doc reference names what its name names in the declaration's file, and a broken one is L0709 |
 
 ## THE CORE LIBRARY AND THE DERIVED PROGRAMS
 

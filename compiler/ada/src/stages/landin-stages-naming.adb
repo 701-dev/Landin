@@ -24,26 +24,40 @@ package body Landin.Stages.Naming is
    use type Tok.Space_Kind;
    use type Ty.Type_Kind;
 
-   function Doc_Comment
+   --  One kept line of a doc comment: its text's first and last byte in
+   --  the one-based copy of the source, From past Stop for an empty one.
+   type Line_Range is record
+      From : Positive;
+      Stop : Natural;
+   end record;
+   package Line_Ranges is new Ada.Containers.Vectors
+     (Index_Type => Positive, Element_Type => Line_Range);
+
+   --  [2000]'s run of doc comment lines above Offset's line, nearest the
+   --  declaration first, and the length of their text joined with LF.
+   procedure Doc_Lines
      (Text   : String;
       Offset : Landin.Source.Byte_Offset;
       Spaces : Landin.Tokens.Spacing.Table;
-      Source : Landin.Source.Source_Id) return String
-   is
-      type Line_Range is record
-         From : Positive;
-         Stop : Natural;
-      end record;
-      package Line_Ranges is new Ada.Containers.Vectors
-        (Index_Type => Positive, Element_Type => Line_Range);
+      Source : Landin.Source.Source_Id;
+      Lines  : out Line_Ranges.Vector;
+      Length : out Natural);
 
+   procedure Doc_Lines
+     (Text   : String;
+      Offset : Landin.Source.Byte_Offset;
+      Spaces : Landin.Tokens.Spacing.Table;
+      Source : Landin.Source.Source_Id;
+      Lines  : out Line_Ranges.Vector;
+      Length : out Natural)
+   is
       --  Text is read as one-based for these indices.
       Bytes : constant String := Landin.Source.One_Based (Text);
-      Lines : Line_Ranges.Vector;
-      Length : Natural := 0;
       --  The first byte of the line being looked above.
       Start : Natural := Natural'Min (Natural (Offset), Bytes'Length) + 1;
    begin
+      Lines.Clear;
+      Length := 0;
       --  The start of the declaration's own line.
       while Start > 1 and then Bytes (Start - 1) not in ASCII.LF | ASCII.CR
       loop
@@ -120,6 +134,19 @@ package body Landin.Stages.Naming is
             Start := First;
          end;
       end loop;
+   end Doc_Lines;
+
+   function Doc_Comment
+     (Text   : String;
+      Offset : Landin.Source.Byte_Offset;
+      Spaces : Landin.Tokens.Spacing.Table;
+      Source : Landin.Source.Source_Id) return String
+   is
+      Bytes : constant String := Landin.Source.One_Based (Text);
+      Lines : Line_Ranges.Vector;
+      Length : Natural;
+   begin
+      Doc_Lines (Text, Offset, Spaces, Source, Lines, Length);
       declare
          Next : Positive := 1;
       begin
@@ -142,6 +169,24 @@ package body Landin.Stages.Naming is
          end return;
       end;
    end Doc_Comment;
+
+   function Doc_Line_Starts
+     (Text   : String;
+      Offset : Landin.Source.Byte_Offset;
+      Spaces : Landin.Tokens.Spacing.Table;
+      Source : Landin.Source.Source_Id) return Offset_List
+   is
+      Lines : Line_Ranges.Vector;
+      Length : Natural;
+   begin
+      Doc_Lines (Text, Offset, Spaces, Source, Lines, Length);
+      return Result : Offset_List (1 .. Natural (Lines.Length)) do
+         for Index in Result'Range loop
+            Result (Index) := Landin.Source.Byte_Offset
+              (Lines.Element (Natural (Lines.Length) - Index + 1).From - 1);
+         end loop;
+      end return;
+   end Doc_Line_Starts;
 
    function First_Paragraph (Doc : String) return String is
       Result : String (1 .. Doc'Length);

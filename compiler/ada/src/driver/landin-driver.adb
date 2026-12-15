@@ -50,7 +50,6 @@ with Landin.Source.Names;
 with Landin.Source.Sets;
 with Landin.Source_Digests;
 with Landin.Source_Maps;
-with Landin.Stages;
 with Landin.Stages.Syntax;
 with Landin.Syntax;
 with Landin.Syntax.Forest;
@@ -1105,7 +1104,10 @@ package body Landin.Driver is
       Protected_Identities : Landin.Platform.Identity_List :=
         Landin.Platform.Identity_Vectors.Empty_Vector;
       Tests_Of : String := "";
-      Packages : Package_Rules := No_Packages) return Outcome
+      Packages : Package_Rules := No_Packages;
+      Visit    : access procedure
+        (Context : in out Landin.Stages.Compilation) := null)
+      return Outcome
    is
       --  D257: the compiler's own host unless --target= names another.  A
       --  host no description covers has no default, and a build that then
@@ -6797,6 +6799,13 @@ package body Landin.Driver is
                      Frontend_Stop'Access, Stopped);
                   if Stopped or else Host.Cancellation_Requested then
                      Cancelled := True;
+                  end if;
+                  --  D6401: the accepted compilation, shown to the caller
+                  --  before anything is emitted from it.
+                  if Visit /= null and then not Cancelled
+                    and then not Landin.Stages.Failed (Context)
+                  then
+                     Visit (Context);
                   end if;
                end;
                Policy_Denied := Landin.Diagnostics.Warning_Policy.Denied

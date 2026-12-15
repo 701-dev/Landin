@@ -1362,6 +1362,90 @@ class NativeCLI(unittest.TestCase):
                          'me/util/greeting: test_line: ok\n'
                          'me/util/greeting: 1 passed\n')
 
+    def test_doc_documents_a_project_and_its_needs(self):
+        """D6401-D6403: refine doc checks every module of a project and of
+        the local and fetched packages it needs, writes static pages for
+        each into .landin/doc whose every link and anchor is there, gives
+        the same bytes again, and refuses a broken doc reference with
+        L0709, writing nothing."""
+        env, _, _ = self.fetch_world()
+        self.run_in('.', 'init', 'me/hello', 'hello')
+        self.run_in('.', 'init', '--kind=library', 'me/util', 'util')
+        hello = self.root / 'hello'
+        self.run_in('hello', 'add', '../util', env=env)
+        self.run_in('hello', 'add', 'example.com/demo/greet', env=env)
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            'import core/text\n'
+            '--- How loud [`shout`] is, which [`text.parse_bool`] does not say.\n'
+            'public loudness: type = u8\n'
+            '\n'
+            '--- Twice the word count, from [`demo/greet/hi`]-free code.\n'
+            '---\n'
+            '--- - kept in [`loudness`]\n'
+            '--- - see [`me/util/greeting`] and `plain` < 3\n'
+            'public shout: (count: i32) -> (result: i32) =\n'
+            '    result = count * 2\n'
+            'end shout\n')
+        (hello / 'greeting/extra.ldn').write_text(
+            'import demo/greet/hi\nimport me/util/greeting as util\n'
+            '--- [`hi.twice`] and [`util.shout`], summed.\n'
+            'public extra: () -> (result: i32) =\n'
+            '    result = hi.twice() + util.shout(1)\n'
+            'end extra\n')
+        made = self.run_in('hello', 'doc', env=env)
+        self.assertEqual(made.stdout,
+                         'documented 4 packages and 5 modules in 10 pages:'
+                         ' .landin/doc/index.html\n')
+        doc = hello / '.landin/doc'
+        pages = sorted(str(p.relative_to(doc)) for p in doc.rglob('*')
+                       if p.is_file())
+        self.assertEqual(pages, [
+            'demo/greet/hi/index.html', 'demo/greet/index.html',
+            'demo/words/index.html', 'demo/words/text/index.html',
+            'index.html', 'me/hello/cmd/hello/index.html',
+            'me/hello/greeting/index.html', 'me/hello/index.html',
+            'me/util/greeting/index.html', 'me/util/index.html',
+            'style.css'])
+        # Every link leads to a page there, and every anchor to an id on it.
+        for page in doc.rglob('*.html'):
+            text = page.read_text()
+            self.assertNotIn('<script', text)
+            for href in re.findall(r'href="([^"]+)"', text):
+                path, _, anchor = href.partition('#')
+                target = (page.parent / path).resolve() if path else page
+                self.assertTrue(target.is_file(), (page, href))
+                if anchor:
+                    self.assertIn('id="%s"' % anchor, target.read_text(),
+                                  (page, href))
+        greeting = (doc / 'me/hello/greeting/index.html').read_text()
+        self.assertIn('<a href="../../../demo/greet/hi/index.html#item-twice">'
+                      '<code>hi.twice</code></a>', greeting)
+        self.assertIn('<a href="../../../me/util/greeting/index.html'
+                      '#item-shout"><code>util.shout</code></a>', greeting)
+        shout = (doc / 'me/util/greeting/index.html').read_text()
+        # A library declaration is code, not a link; `plain` is not checked.
+        self.assertIn('which <code>text.parse_bool</code> does not say', shout)
+        self.assertIn('<code>plain</code> &lt; 3', shout)
+        self.assertIn('<pre><code>shout: (count: i32) -&gt; (result: i32)'
+                      '</code></pre>', shout)
+        before = {p: p.read_bytes() for p in doc.rglob('*') if p.is_file()}
+        self.run_in('hello', 'doc', env=env)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+        self.assertEqual(sorted(p.name for p in (hello / '.landin').iterdir()),
+                         ['doc'])
+
+        # A broken reference writes nothing and says where it is.
+        (self.root / 'util/greeting/shout.ldn').write_text(
+            '--- See [`whisper`].\n'
+            'public loudness: type = u8\n')
+        refused = self.run_in('hello', 'doc', status=1, env=env)
+        self.assertIn('error[L0709]: the doc reference [`whisper`] in'
+                      " loudness's doc comment names nothing:", refused.stderr)
+        self.assertIn('--> ../util/greeting/shout.ldn:1:9', refused.stderr)
+        self.assertEqual({p: p.read_bytes() for p in doc.rglob('*')
+                          if p.is_file()}, before)
+
     def test_add_writes_nothing_through_a_link_or_another_name(self):
         """D6399: refine add renames a staged landin.package over the
         package's own, so another hard link keeps its bytes, and refuses a

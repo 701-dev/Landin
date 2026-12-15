@@ -5,7 +5,7 @@ package Landin.Commands.Catalogue is
 
    type Action is
      (Overview, Check, Compile, Run, Test, Build, Fetch, Init, Add, Tree,
-      Format, Fix, Explain,
+      Doc, Format, Fix, Explain,
       Server,
       Version, Targets, Completion, Help);
 
