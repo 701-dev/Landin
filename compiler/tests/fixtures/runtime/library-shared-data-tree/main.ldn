@@ -1,0 +1,297 @@
+import core/data
+
+--  A small MessagePack subset's reader for firmware: fixmap, fixarray,
+--  fixstr, positive and negative fixint, uint8 and uint16, booleans and nil.
+--  It refuses what it lacks, floats and bytes among them. The writer and
+--  immediate mode are runtime/library-shared-data's.
+
+small_reader: type = struct
+    source: []u8
+    at: usize
+end small_reader
+
+small_look: (r: ptr mut small_reader) -> (b: u8) ! data.refused =
+    fail data.refused when r.val.at >= lenof r.val.source
+    b = r.val.source[r.val.at]
+end small_look
+
+small_peek: (r: ptr mut small_reader) -> (what: data.kind) ! data.refused =
+    b := try small_look(r)
+    if b < 0x80 or b == 0xcc or b == 0xcd then
+        what = data.unsigned
+    elsif b >= 0xe0 then
+        what = data.integer
+    elsif b & 0xf0 == 0x80 then
+        what = data.record
+    elsif b & 0xf0 == 0x90 then
+        what = data.list
+    elsif b & 0xe0 == 0xa0 then
+        what = data.text
+    elsif b == 0xc2 or b == 0xc3 then
+        what = data.boolean
+    elsif b == 0xc0 then
+        what = data.nothing
+    else
+        fail data.refused
+    end if
+end small_peek
+
+small_open: (r: ptr mut small_reader, short: u8) -> (opened: data.frame) ! data.refused =
+    b := try small_look(r)
+    fail data.refused when b & 0xf0 <> short
+    inc r.val.at
+    count := usize(b & 0x0f)
+    opened = (count: count, note: count)
+end small_open
+
+small_begin_record: (r: ptr mut small_reader) -> (opened: data.frame) ! data.refused =
+    opened = try small_open(r, 0x80)
+end small_begin_record
+
+small_begin_list: (r: ptr mut small_reader) -> (opened: data.frame) ! data.refused =
+    opened = try small_open(r, 0x90)
+end small_begin_list
+
+small_more: (r: ptr mut small_reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    _ = r
+    yes = opened.note > 0
+    if yes then
+        dec opened.note
+    end if
+end small_more
+
+small_end_record: (r: ptr mut small_reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try small_skip(r)
+        try small_skip(r)
+    end for
+end small_end_record
+
+small_end_list: (r: ptr mut small_reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try small_skip(r)
+    end for
+end small_end_list
+
+small_text: (r: ptr mut small_reader) -> (value: []u8 from r) ! data.refused =
+    b := try small_look(r)
+    fail data.refused when b & 0xe0 <> 0xa0
+    count := usize(b & 0x1f)
+    if count >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = r.val.source[r.val.at + 1..<r.val.at + 1 + count]
+    r.val.at += count + 1
+end small_text
+
+small_unsigned: (r: ptr mut small_reader) -> (value: u64) ! data.refused =
+    b := try small_look(r)
+    if b < 0x80 then
+        value = u64(b)
+        inc r.val.at
+    elsif b == 0xcc or b == 0xcd then
+        width: usize = usize(b - 0xcb)
+        if width >= lenof r.val.source - r.val.at then
+            r.val.at = lenof r.val.source
+            fail data.refused
+        end if
+        value = 0
+        for i in 1..width do
+            value = (value << 8) | u64(r.val.source[r.val.at + i])
+        end for
+        r.val.at += width + 1
+    else
+        fail data.refused
+    end if
+end small_unsigned
+
+small_integer: (r: ptr mut small_reader) -> (value: i64) ! data.refused =
+    b := try small_look(r)
+    if b >= 0xe0 then
+        value = i64(b) - 256
+        inc r.val.at
+    else
+        value = i64(try small_unsigned(r))
+    end if
+end small_integer
+
+small_float: (r: ptr mut small_reader) -> (value: f64) ! data.refused =
+    _ = r
+    value = 0.0
+    fail data.refused
+end small_float
+
+small_bytes: (r: ptr mut small_reader) -> (value: []u8 from r) ! data.refused =
+    value = r.val.source[0..<0]
+    fail data.refused
+end small_bytes
+
+small_boolean: (r: ptr mut small_reader) -> (value: bool) ! data.refused =
+    b := try small_look(r)
+    fail data.refused when b <> 0xc2 and b <> 0xc3
+    value = b == 0xc3
+    inc r.val.at
+end small_boolean
+
+small_nothing: (r: ptr mut small_reader) -> none ! data.refused =
+    b := try small_look(r)
+    fail data.refused when b <> 0xc0
+    inc r.val.at
+end small_nothing
+
+small_skip: (r: ptr mut small_reader) -> none ! data.refused =
+    what := try small_peek(r)
+    if what == data.record then
+        opened := try small_begin_record(r)
+        try small_end_record(r, opened)
+    elsif what == data.list then
+        opened := try small_begin_list(r)
+        try small_end_list(r, opened)
+    elsif what == data.text then
+        _ = try small_text(r)
+    elsif what == data.boolean then
+        _ = try small_boolean(r)
+    elsif what == data.nothing then
+        try small_nothing(r)
+    else
+        _ = try small_integer(r)
+    end if
+end small_skip
+
+small_position: (r: ptr small_reader) -> (at: data.position) =
+    at = (offset: r.val.at, line: 0, column: 0)
+end small_position
+
+small_reader is data.reader (peek: small_peek, begin_record: small_begin_record,
+                             begin_list: small_begin_list, more: small_more,
+                             end_record: small_end_record, end_list: small_end_list,
+                             key: small_text, text: small_text, bytes: small_bytes,
+                             integer: small_integer, unsigned: small_unsigned,
+                             float: small_float, boolean: small_boolean,
+                             nothing: small_nothing, skip: small_skip,
+                             position: small_position)
+
+--  A sensor's settings, read and written by one pair of generic functions.
+settings: type = struct
+    name: []u8
+    rate: u32
+    offset: i64
+    enabled: bool
+end settings
+
+read_settings: (r: type is data.reader, escaping into v source: ptr mut r,
+                inout v: settings) -> none ! data.refused =
+    mut opened := try r.begin_record(source)
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        name := try r.key(source)
+        if data.named(name, "name") then
+            v.name = try r.text(source)
+        elsif data.named(name, "rate") then
+            rate := try r.unsigned(source)
+            fail data.refused when rate > 0xffff
+            v.rate = u32(rate)
+        elsif data.named(name, "offset") then
+            v.offset = try r.integer(source)
+        elsif data.named(name, "on") then
+            v.enabled = try r.boolean(source)
+        else
+            try r.skip(source)
+        end if
+    end loop
+    try r.end_record(source, opened)
+end read_settings
+
+same: (left: []u8, right: []u8) -> (yes: bool) =
+    yes = data.named(left, right)
+end same
+
+--  {"on": true, "skip": [1, nil], "offset": -3, "rate": 400, "name": "imu"}
+input: [38]u8 = [0x85, 0xa2, u8('o'), u8('n'), 0xc3,
+                 0xa4, u8('s'), u8('k'), u8('i'), u8('p'), 0x92, 0x01, 0xc0,
+                 0xa6, u8('o'), u8('f'), u8('f'), u8('s'), u8('e'), u8('t'), 0xfd,
+                 0xa4, u8('r'), u8('a'), u8('t'), u8('e'), 0xcd, 0x01, 0x90,
+                 0xa4, u8('n'), u8('a'), u8('m'), u8('e'), 0xa3, u8('i'), u8('m'), u8('u')]
+
+--  Retained mode: a tree in static storage, read in any order, read by the
+--  generic function through a cursor, and written whole into another tree.
+retained: (bytes: []u8) -> (ok: bool) =
+    ok = false
+    mut nodes: [16]data.node = zeroed
+    mut store: [48]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut source: small_reader = (source: bytes, at: 0)
+    top := data.read(addr source, addr t) else begin
+        return
+    end
+    return when data.nodes_used(addr t) <> 8
+    rate_at := data.member(addr t, top, "rate") else begin
+        return
+    end
+    rate := data.unsigned_of(addr t, rate_at) else begin
+        return
+    end
+    return when rate <> 400
+    skip_at := data.member(addr t, top, "skip") else begin
+        return
+    end
+    second := data.item(addr t, skip_at, 1) else begin
+        return
+    end
+    return when data.kind_of(addr t, second) <> data.nothing
+    mut absent := false
+    _ = data.member(addr t, top, "absent") else (problem)
+        absent = problem == data.missing
+        0
+    end
+    return when not absent
+    mut walker := data.read_at(addr t, top)
+    mut v: settings = (name: "", rate: 0, offset: 0, enabled: false)
+    read_settings(addr walker, v) else begin
+        return
+    end
+    return when not same(v.name, "imu") or v.offset <> -3
+    mut copies: [16]data.node = zeroed
+    mut copied: [48]u8 = zeroed
+    mut again := data.over(copies, copied)
+    data.write(addr t, top, addr again) else begin
+        return
+    end
+    return when data.nodes_used(addr again) <> 8 or data.bytes_used(addr again) <> data.bytes_used(addr t)
+    name_at := data.member(addr again, 0, "name") else begin
+        return
+    end
+    name := data.text_of(addr again, name_at) else begin
+        return
+    end
+    ok = same(name, "imu")
+end retained
+
+--  A cut input read into a tree, refused at the end of the input.
+cut: (bytes: []u8) -> (ok: bool) =
+    ok = false
+    --  Cut inside the "name" member's key.
+    mut source: small_reader = (source: bytes[0..<31], at: 0)
+    mut few: [8]data.node = zeroed
+    mut store: [48]u8 = zeroed
+    mut t := data.over(few, store)
+    mut refused := false
+    _ = data.read(addr source, addr t) else (problem)
+        refused = problem == data.refused
+        0
+    end
+    return when not refused
+    at := small_position(addr source)
+    ok = at.offset == 31
+end cut
+
+public main: () -> (code: i32) =
+    bytes: [38]u8 = input
+    code = 1
+    return when not retained(bytes)
+    code = 2
+    return when not cut(bytes)
+    code = 42
+end main

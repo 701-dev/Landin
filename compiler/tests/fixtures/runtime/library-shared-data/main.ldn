@@ -343,52 +343,6 @@ immediate: (bytes: []u8) -> (ok: bool) =
          and w.enabled == v.enabled and again.at == out.len
 end immediate
 
---  Retained mode: a tree in static storage, read in any order, written out
---  in another format's writer, and read by the same generic function.
-retained: (bytes: []u8) -> (ok: bool) =
-    ok = false
-    mut nodes: [16]data.node = zeroed
-    mut store: [48]u8 = zeroed
-    mut t := data.over(nodes, store)
-    mut source: small_reader = (source: bytes, at: 0)
-    top := data.read(addr source, addr t) else begin
-        return
-    end
-    return when data.nodes_used(addr t) <> 8
-    rate_at := data.member(addr t, top, "rate") else begin
-        return
-    end
-    rate := data.unsigned_of(addr t, rate_at) else begin
-        return
-    end
-    return when rate <> 400
-    skip_at := data.member(addr t, top, "skip") else begin
-        return
-    end
-    second := data.item(addr t, skip_at, 1) else begin
-        return
-    end
-    return when data.kind_of(addr t, second) <> data.nothing
-    mut absent := false
-    _ = data.member(addr t, top, "absent") else (problem)
-        absent = problem == data.missing
-        0
-    end
-    return when not absent
-    mut walker := data.read_at(addr t, top)
-    mut v: settings = (name: "", rate: 0, offset: 0, enabled: false)
-    read_settings(addr walker, v) else begin
-        return
-    end
-    return when not same(v.name, "imu") or v.offset <> -3
-    mut space: [40]u8 = zeroed
-    mut out: small_writer = (out: space[0..<40], len: 0)
-    data.write(addr t, top, addr out) else begin
-        return
-    end
-    ok = same(space[0..<out.len], bytes)
-end retained
-
 --  Streaming copy, and a refusal's position.
 streams: (bytes: []u8) -> (ok: bool) =
     ok = false
@@ -401,13 +355,10 @@ streams: (bytes: []u8) -> (ok: bool) =
     return when not same(space[0..<out.len], bytes)
     --  Cut inside the "name" member's key: refused at the end of the input.
     mut cut: small_reader = (source: bytes[0..<31], at: 0)
-    mut few: [8]data.node = zeroed
-    mut store: [48]u8 = zeroed
-    mut t := data.over(few, store)
+    mut v: settings = (name: "", rate: 0, offset: 0, enabled: false)
     mut refused := false
-    _ = data.read(addr cut, addr t) else (problem)
+    read_settings(addr cut, v) else (problem)
         refused = problem == data.refused
-        0
     end
     return when not refused
     at := small_position(addr cut)
@@ -420,8 +371,6 @@ public main: () -> (code: i32) =
     code = 1
     return when not immediate(bytes)
     code = 2
-    return when not retained(bytes)
-    code = 3
     return when not streams(bytes)
     code = 42
 end main

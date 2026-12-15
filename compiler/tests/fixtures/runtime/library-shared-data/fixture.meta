@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: Small shared core/data consumer reads and writes one record through generic data.reader and data.writer functions in immediate mode with no storage, through a data.tree in static storage in retained mode with members found in any order, and streams it with data.copy, refusing a cut input at its byte
+summary: Small shared core/data consumer reads and writes one record through generic data.reader and data.writer functions in immediate mode with no storage, and streams it with data.copy, refusing a cut input at its byte
 program: main.ldn
 root: ../../../../..
 status: 42
