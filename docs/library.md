@@ -2814,7 +2814,7 @@ changes is `invalid_zone`.
   `zoneinfo` from 1800 to 2100. Each zone's every change, what it keeps
   at and between them, and how it shows the local times about them agree:
   `runtime/date-zone-oracle`. Firmware checks four of them from 1970 to
-  2040 in about 28 KB of flash at the size and speed profiles.
+  2040 in about 29 KB of flash at the size and speed profiles.
 - Eighteen files with one fault each are refused.
 - `runtime/date-zones` checks a rule in the first and last years core/date
   holds, where Python cannot.
