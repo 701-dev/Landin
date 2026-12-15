@@ -709,7 +709,7 @@ for serdes, crypto and HTTP.
 
 ### R27.10 — Dates, calendars and time zones
 
-Status: planned
+Status: active
 Depends on: R26.10
 
 Build civil dates, times, calendars, ISO-8601 / RFC 3339 parsing and
