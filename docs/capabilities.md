@@ -1269,7 +1269,8 @@ module, and no `core` module is in an import cycle or reaches half of
   format to format. A refusing reader says where, by byte and, for a
   format with lines, line and column (D6507). `runtime/data-serdes` runs
   both modes over a JSON and a MessagePack of its own on hosted targets,
-  and `runtime/library-shared-data` both on Cortex-M0. The library's own
+  and `runtime/library-shared-data` and `runtime/library-shared-data-tree`
+  one mode each on Cortex-M0. The library's own
   formats are not covered yet.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in

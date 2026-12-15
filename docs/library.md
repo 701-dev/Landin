@@ -3335,6 +3335,9 @@ A tree is itself a `data.writer`, so the code that writes a format writes
 into one. It copies each key and text, so it outlives the reader that
 filled it, and it fails `data.full` when its nodes or bytes run out.
 
+A tree filled and read on firmware is in
+[the tree example](../compiler/tests/fixtures/runtime/library-shared-data-tree/main.ldn).
+
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-data/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-serdes/main.ldn),
 whose JSON and MessagePack readers and writers show a format's side.
