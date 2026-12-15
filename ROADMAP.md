@@ -658,7 +658,7 @@ New row `SR-3936`; `SR-3926` restated, `SR-3905` met again.
 
 ### R26.50 — Project documentation generator (`refine doc`)
 
-Status: planned
+Status: active
 Depends on: R26.20
 
 Built into `refine`, add a compiler-backed static HTML package documentation

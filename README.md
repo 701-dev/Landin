@@ -689,7 +689,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R26.50 — Project documentation generator (`refine doc`) (planned).**
+**Current roadmap work: R26.50 — Project documentation generator (`refine doc`).**
 
 ## Questions, bugs and ideas
 
