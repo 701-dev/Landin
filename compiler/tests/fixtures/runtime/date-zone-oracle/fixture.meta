@@ -1,0 +1,8 @@
+class: runtime
+profiles: standard
+summary: core/date/tz reads TZif files of the IANA database, whole and slim, and POSIX TZ rules, and agrees with Python's zoneinfo on every change from 1800 to 2100, the offset, daylight saving time and name at and between them, and how local times about them are shown, compared by digests scripts/date_oracle.py computed; firmware checks four zones from 1970 to 2040
+program: main.ldn
+root: ../../../../..
+status: 42
+targets: linux-x86-64, linux-arm64, linux-rv64, darwin-arm64, freebsd-x86-64, freebsd-arm64, windows-x86-64, windows-arm64
+constructs: 0520, 0540, 0570

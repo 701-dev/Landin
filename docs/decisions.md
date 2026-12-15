@@ -1836,3 +1836,10 @@ because writing the text layer is what forced them.
 | [D3275](decisions/D3275.md) | Each other language runs the game's own program, chosen by one rule |
 | [D3276](decisions/D3276.md) | The other languages' toolchains are flake.lock's nixpkgs, built by the script |
 | [D6364](decisions/D6364.md) | core/test checks at the caller's line and goes on |
+| [D6424](decisions/D6424.md) | Civil dates are `core/date`, freestanding integer arithmetic on the proleptic Gregorian calendar over `core/time`'s wall clock |
+| [D6425](decisions/D6425.md) | Months added keep the day or take the month's last, and a period is months, days and an exact time, added in that order |
+| [D6426](decisions/D6426.md) | ISO 8601 text: the complete forms, separated by `T`, `t` or a space, read whole before their fields are checked |
+| [D6427](decisions/D6427.md) | RFC 3339 is read strictly and written with exactly the places asked |
+| [D6428](decisions/D6428.md) | A time zone is `core/date/tz`, read from a TZif file's bytes the caller holds or from a POSIX TZ rule, with nothing read from the system |
+| [D6429](decisions/D6429.md) | A local time a zone shows twice or never is resolved as Python's `fold` resolves it, `earlier` and `later` |
+| [D6430](decisions/D6430.md) | A POSIX TZ rule is read as POSIX and RFC 8536 write it, daylight saving time with its changes or not at all |

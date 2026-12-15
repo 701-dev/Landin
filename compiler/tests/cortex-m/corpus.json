@@ -1780,6 +1780,49 @@
       "reason": "Its C signature compiles on Cortex-M0 since D920, but the program calls the C library's strdup, and firmware links no C library.",
       "stops": "link"
     },
+    "runtime/date-arithmetic": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/date-calendar-oracle": {
+      "mode": "execute"
+    },
+    "runtime/date-compare-invalid-traps": {
+      "mode": "execute"
+    },
+    "runtime/date-text-oracle": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
+    "runtime/date-zone-oracle": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off core/date/tz's TZif and POSIX rule readers, its resolution and the four zones' data take the image to 51,752 bytes of flash, over the 32 KiB profile by 18,984: the Cortex-M0 backend at none gives every IR slot a frame home of its own. Each profile still attempts execution, and size/off, size/auto and speed/auto fit, at 29,096 bytes or fewer, and execute the whole firmware variant, its digests checked; this image limit is not runtime evidence.",
+      "lanes": {
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: at none/off the image needs FLASH 50064 of this lane's 32 KiB, over by 17296, as the reference's is its profile limit; its other profiles fit and execute."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; RV32's needs more at every profile, FLASH 40744 of this lane's 32 KiB at speed/auto, over by 7976, to 61864 at none/off. The Xtensa lanes run it."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile but none/off, its profile limit; RV32's needs more at every profile, FLASH 39976 of this lane's 32 KiB at speed/auto, over by 7208, to 61096 at none/off. The Xtensa lanes run it."
+        }
+      }
+    },
+    "runtime/date-zones": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/declaration-name-and-summary": {
       "mode": "execute"
     },
@@ -3624,6 +3667,19 @@
     },
     "runtime/library-shared-complex": {
       "mode": "execute"
+    },
+    "runtime/library-shared-date": {
+      "mode": "execute",
+      "lanes": {
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 38476 of this lane's 32 KiB, over by 5708; its other profiles fit and execute."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: the Cortex-M0 image fits the reference's 32 KiB at every profile; at none/off RV32's needs FLASH 37196 of this lane's 32 KiB, over by 4428; its other profiles fit and execute."
+        }
+      }
     },
     "runtime/library-shared-dense": {
       "mode": "execute",
