@@ -692,7 +692,7 @@ runs on fakes; the native CLI case documents a project with a local and
 two fetched packages, follows every link and anchor, compares a second
 run's bytes and refuses a broken reference with the pages unchanged.
 `docs/starting.md` and `docs/commands.md` describe it. `SR-3905` met
-again.
+again. Candidate gate run `49475899066` passed.
 
 ### R26 gate
 
