@@ -287,7 +287,7 @@ end read_extension
 public skip: (r: ptr mut reader) -> none ! data.refused =
     --  Count outstanding values, including both halves of each pair.
     --  Deeply nested unknown fields need no stack of frames.
-    mut pending: u64 = 1
+    mut pending: usize = 1
     while pending > 0 do
         dec pending
         if try has_extension(r) then
@@ -296,12 +296,18 @@ public skip: (r: ptr mut reader) -> none ! data.refused =
             _ = ignored_payload
         else
             what := try peek(r)
-            if what == data.record then
-                count := try header(r, true)
-                pending += 2 * u64(count)
-            elsif what == data.list then
-                count := try header(r, false)
-                pending += u64(count)
+            if what == data.record or what == data.list then
+                pairs := what == data.record
+                count := try header(r, pairs)
+                --  Reserve at least one byte per outstanding value before
+                --  multiplying or adding, even for nested map32 headers.
+                left := lenof r.val.source - r.val.at
+                width: usize = if pairs then 2 else 1 end if
+                if pending > left or count > (left - pending) / width then
+                    r.val.at = lenof r.val.source
+                    fail data.refused
+                end if
+                pending += count * width
             elsif what == data.text then
                 _ = try read_text(r)
             elsif what == data.bytes then

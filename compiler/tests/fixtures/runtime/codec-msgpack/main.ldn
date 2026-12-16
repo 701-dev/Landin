@@ -193,7 +193,31 @@ else
     end recursive
 end if
 
+--  Every pending value needs at least one byte, including both halves
+--  of each pair. A reserved marker following an impossible count must
+--  never be visited: the truncation is already known at the header.
+pending_counts: () -> (ok: bool) =
+    ok = false
+    maps: []u8 = "\xdf\xff\xff\xff\xff\xdf\xff\xff\xff\xff\xc1"
+    arrays: []u8 = "\xdd\xff\xff\xff\xff\xc1"
+    return when not rejects(maps, lenof maps)
+    return when not rejects(arrays, lenof arrays)
+    --  The outer array still needs its second item.
+    return when not rejects("\x92\x81\xc1\xc0", 4)
+    return when not rejects("\x92\x91\xc1", 3)
+    --  Consuming a wide header alone can leave too few bytes.
+    return when not rejects("\x93\xdd\x00\x00\x00\x00\xc1", 7)
+    mut r := msgpack.read("\x92\x81\xc0\xc0\x91\xc0")
+    msgpack.skip(addr r) else begin
+        return
+    end
+    at := msgpack.position(addr r)
+    ok = at.offset == 6
+end pending_counts
+
 public main: () -> (code: i32) =
+    code = 10
+    return when not pending_counts()
     code = 1
     roundtrip() else begin
         return

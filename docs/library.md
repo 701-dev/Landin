@@ -3385,7 +3385,9 @@ joins its chunks in scratch and lasts until the next call. Text chunks
 must each be valid UTF-8. `cbor.skip` also handles tags, simple values,
 non-text keys and negative integers outside `i64`. It checks structure,
 leaving tag semantics and key uniqueness to the application. Nesting,
-including tags, is bounded at 32.
+including tags, is bounded at 32. After malformed input, use the
+position for diagnostics and start a fresh reader at a known item
+boundary. A failed skip can leave nested containers open.
 
 `cbor.write(output)` takes definite counts or `data.unknown`. The latter
 writes indefinite arrays and maps. Lengths and integers use the shortest
@@ -3413,7 +3415,9 @@ deeper containers, without changing the open count. Compare the offset
 from `msgpack.position` with the input length to detect a trailing value.
 
 `msgpack.write(output)` needs the item or pair count before the first
-entry. Supply exactly that many entries. Integers use the shortest
+entry. Supply exactly that many entries and alternate keys and values
+in maps. The writer emits the count in the header and does not check it
+or key placement when you close the container. Integers use the shortest
 representation and floats are written as binary64. `msgpack.written`
 counts output bytes. Discard partial output on error with all three
 writers. A short output buffer gives `data.full`.
