@@ -178,6 +178,7 @@ else
             try factor_panel_cholesky(a)
             return
         end if
+        require(matrix_within(a))
         mut first: usize = 0
         while first < n do
             size := lesser(width, n - first)

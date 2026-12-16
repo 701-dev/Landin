@@ -117,7 +117,7 @@ choose_blocking: (item: type is math.floating, room: usize, rows: usize,
     tall := if vector then register_rows(item: item) else 4 end if
     wide := if vector then register_columns(item: item) else 2 end if
     mut row_size := lesser(lesser(round_up(rows, tall), row_block / tall * tall),
-                       (per_depth - wide) / tall * tall)
+                           (per_depth - wide) / tall * tall)
     --  Borrow one row sliver for the column padding when that saves
     --  packing every row again. Round the cap down too: a partial
     --  sliver at the cap would otherwise overrun the panel.
@@ -165,7 +165,8 @@ pack_rows: (item: type is math.floating, into: []mut item, a: matrix(item),
     while sliver < rows do
         height := lesser(tall, rows - sliver)
         base := (row + sliver) * a.row_step + first * a.column_step
-        if height == tall and a.row_step == 1 and vector_kernel and tall == register_rows(item: item) then
+        if height == tall and a.row_step == 1 and vector_kernel
+           and tall == register_rows(item: item) then
             if tall == 16 then
                 pack_pairs(item: item, lanes: 8, into: into, to: to, source: a.values,
                            base: base, step: a.column_step, depth: depth)
@@ -909,6 +910,9 @@ public multiply: (item: type is math.floating, into: matrix(item),
         multiply_unpacked(into, alpha, a, b, overwrite)
         return
     end if
+    --  A caller may have assembled a view by hand. Check both last
+    --  elements before the packers take whole slivers unchecked.
+    require(matrix_within(a) and matrix_within(b), where: where)
     b_base := blocks.rows * blocks.depth
     mut jc: usize = 0
     while jc < n do
