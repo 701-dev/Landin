@@ -1,0 +1,18 @@
+import core/cbor
+
+public main: () -> (code: i32) =
+    input: []u8 = "\x81\x18\x2a"
+    mut scratch: [1]u8 = zeroed
+    mut reader := cbor.read(input, scratch)
+    code = 1
+    cbor.skip(addr reader) else begin
+        return
+    end
+    at := cbor.position(addr reader)
+    return when at.offset <> lenof input
+    mut short := cbor.read(input[0..<2], scratch)
+    code = 2
+    cbor.skip(addr short) else begin
+        code = 42
+    end
+end main

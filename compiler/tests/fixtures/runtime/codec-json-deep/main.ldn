@@ -1,0 +1,25 @@
+--  nst/JSONTestSuite, test_parsing at 1ef36fa01286573e846ac449e8683f8833c5b26a.
+--  Every y_ file must parse and every n_ file must fail. The i_ files
+--  deliberately leave acceptance to the implementation.
+--  See codec-json-suite for the license and the other cases.
+import core/json
+
+mut input: [250001]u8
+
+public main: () -> (code: i32) =
+    --  n_structure_100000_opening_arrays.json
+    for i in usize(0)..<100000 do
+        input[i] = u8('[')
+    end for
+    code = 1
+    return when json.validate(input[0..<100000])
+    --  n_structure_open_array_object.json
+    group: []u8 = "[{\x22\x22:"
+    for i in usize(0)..<250000 do
+        input[i] = group[i % 5]
+    end for
+    input[250000] = 10
+    code = 2
+    return when json.validate(input[0..<250001])
+    code = 42
+end main

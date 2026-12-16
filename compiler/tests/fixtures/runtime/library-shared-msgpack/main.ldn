@@ -1,0 +1,17 @@
+import core/msgpack
+
+public main: () -> (code: i32) =
+    input: []u8 = "\x91\x2a"
+    mut reader := msgpack.read(input)
+    code = 1
+    msgpack.skip(addr reader) else begin
+        return
+    end
+    at := msgpack.position(addr reader)
+    return when at.offset <> lenof input
+    mut short := msgpack.read(input[0..<1])
+    code = 2
+    msgpack.skip(addr short) else begin
+        code = 42
+    end
+end main

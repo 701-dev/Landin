@@ -1,0 +1,18 @@
+import core/json
+
+public main: () -> (code: i32) =
+    input: []u8 = "[42]"
+    mut scratch: [1]u8 = zeroed
+    mut reader := json.read(input, scratch)
+    code = 1
+    json.skip(addr reader) else begin
+        return
+    end
+    at := json.position(addr reader)
+    return when at.offset <> lenof input
+    mut short := json.read(input[0..<3], scratch)
+    code = 2
+    json.skip(addr short) else begin
+        code = 42
+    end
+end main

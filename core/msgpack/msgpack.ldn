@@ -11,7 +11,7 @@ end reader_value
 --- each key as an ordinary value after more.
 public reader: type = reader_value
 
---- Start at the first byte of input. Successive reads consume successive values.
+--- Start at byte zero. Successive reads consume successive values.
 public read: (input: []u8) -> (result: reader from input) =
     result = (source: input, at: 0)
 end read

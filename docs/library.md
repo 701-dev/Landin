@@ -313,7 +313,8 @@ The library covers:
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - the reader and writer every serialization format provides, code
   written once over them for any format, and a tree of values in the
-  caller's storage, `core/data`;
+  caller's storage, `core/data`, with JSON, CBOR and MessagePack in
+  `core/json`, `core/cbor` and `core/msgpack`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -3343,6 +3344,74 @@ A tree filled and read on firmware is in
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-data/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-serdes/main.ldn),
 whose JSON and MessagePack readers and writers show a format's side.
+
+## core/json
+
+Use `json.validate(input)` to check a whole RFC 8259 document without
+converting its numbers or saving its strings. To read values, start with
+`json.read(input, scratch)`, read one value through `data.reader` and call
+`json.finish` to reject any extra input beyond trailing whitespace. On
+failure, `json.position` gives the byte offset from zero and the line and
+byte column from one. CRLF counts as one line break.
+
+Strings must be UTF-8. A string without escapes borrows the input. An
+escaped key or value, including a surrogate pair written as two Unicode
+escapes, decodes into the scratch bytes you supplied. Give it room for
+the longest decoded string and copy it before the next reader call.
+Unpaired surrogates are refused. Objects can have repeated names. Both
+reader and writer allow up to 128 open containers.
+
+`json.write(output)` starts a compact document. Take the first
+`json.written(addr writer)` bytes on success. A fraction or exponent
+selects a float in `data.copy`. Other numbers must fit `i64` for negatives
+or `u64` for nonnegative integers. The float reader and writer use
+`core/text` for binary64 round trips. JSON has no representation for
+infinities, NaNs or byte strings.
+
+[Reading and writing a document](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
+shows both immediate and retained use.
+
+## core/cbor
+
+`cbor.read(input, scratch)` reads a sequence of RFC 8949 items.
+Definite byte and text strings borrow the input. An indefinite string
+joins its chunks in scratch and lasts until the next call. Text chunks
+must each be valid UTF-8. `cbor.skip` also handles tags, simple values,
+non-text keys and negative integers outside `i64`. It checks structure,
+leaving tag semantics and key uniqueness to the application. Nesting,
+including tags, is bounded at 32.
+
+`cbor.write(output)` takes definite counts or `data.unknown`. The latter
+writes indefinite arrays and maps. Lengths and integers use the shortest
+head, floats use binary64 and keys stay in the order you supply.
+`cbor.written` gives the byte count. The common `core/data` interface
+represents text-keyed maps, lists, bytes, text, numbers, booleans and
+null. When you expect exactly one item, compare the offset from
+`cbor.position` after reading it with the input length.
+
+[The Appendix A examples](../compiler/tests/fixtures/runtime/codec-cbor/main.ldn)
+exercise the distinction between skipping and converting.
+
+## core/msgpack
+
+`msgpack.read(input)` borrows UTF-8 strings and binary payloads directly
+from the input. A map read as a `data.record` needs string keys.
+Extensions have a signed type code and an opaque payload. Use
+`msgpack.has_extension`, `msgpack.read_extension` and
+`msgpack.write_extension` to preserve them, including timestamp payloads.
+`msgpack.skip` consumes one value, extensions included. Compare the offset
+from `msgpack.position` with the input length to detect a trailing value.
+
+`msgpack.write(output)` needs the item or pair count before the first
+entry. Supply exactly that many entries. Integers use the shortest
+representation and floats are written as binary64. `msgpack.written`
+counts output bytes. Discard partial output on error with all three
+writers. A short output buffer gives `data.full`.
+
+To go from JSON to MessagePack, read into a `data.tree` so the writer
+gets the counts that JSON omits. [The conversion example](../compiler/tests/fixtures/runtime/codec-cross/main.ldn)
+does this for definite-length CBOR, then uses `data.copy` directly
+from CBOR to MessagePack and from MessagePack to JSON.
 
 ## core/tree
 

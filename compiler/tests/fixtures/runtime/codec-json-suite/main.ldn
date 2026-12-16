@@ -1,0 +1,327 @@
+--  nst/JSONTestSuite, test_parsing at 1ef36fa01286573e846ac449e8683f8833c5b26a.
+--  Every y_ file must parse and every n_ file must fail. The i_ files
+--  deliberately leave acceptance to the implementation.
+--  The two longest inputs run in codec-json-deep.
+--
+--  MIT License
+--
+--  Copyright (c) 2016 Nicolas Seriot
+--
+--  Permission is hereby granted, free of charge, to any person obtaining a copy
+--  of this software and associated documentation files (the "Software"), to deal
+--  in the Software without restriction, including without limitation the rights
+--  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+--  copies of the Software, and to permit persons to whom the Software is
+--  furnished to do so, subject to the following conditions:
+--
+--  The above copyright notice and this permission notice shall be included in all
+--  copies or substantial portions of the Software.
+--
+--  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+--  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+--  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+--  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+--  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+--  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+--  SOFTWARE.
+
+import core/json
+
+accept: [95][]u8 = [
+    "[[]   ]", -- y_array_arraysWithSpaces.json
+    "[\x22\x22]", -- y_array_empty-string.json
+    "[]", -- y_array_empty.json
+    "[\x22a\x22]", -- y_array_ending_with_newline.json
+    "[false]", -- y_array_false.json
+    "[null, 1, \x221\x22, {}]", -- y_array_heterogeneous.json
+    "[null]", -- y_array_null.json
+    "[1\x0a]", -- y_array_with_1_and_newline.json
+    " [1]", -- y_array_with_leading_space.json
+    "[1,null,null,null,2]", -- y_array_with_several_null.json
+    "[2] ", -- y_array_with_trailing_space.json
+    "[123e65]", -- y_number.json
+    "[0e+1]", -- y_number_0e+1.json
+    "[0e1]", -- y_number_0e1.json
+    "[ 4]", -- y_number_after_space.json
+    "[-0.000000000000000000000000000000000000000000000000000000000000000000000000000001]\x0a", -- y_number_double_close_to_zero.json
+    "[20e1]", -- y_number_int_with_exp.json
+    "[-0]", -- y_number_minus_zero.json
+    "[-123]", -- y_number_negative_int.json
+    "[-1]", -- y_number_negative_one.json
+    "[-0]", -- y_number_negative_zero.json
+    "[1E22]", -- y_number_real_capital_e.json
+    "[1E-2]", -- y_number_real_capital_e_neg_exp.json
+    "[1E+2]", -- y_number_real_capital_e_pos_exp.json
+    "[123e45]", -- y_number_real_exponent.json
+    "[123.456e78]", -- y_number_real_fraction_exponent.json
+    "[1e-2]", -- y_number_real_neg_exp.json
+    "[1e+2]", -- y_number_real_pos_exponent.json
+    "[123]", -- y_number_simple_int.json
+    "[123.456789]", -- y_number_simple_real.json
+    "{\x22asd\x22:\x22sdf\x22, \x22dfg\x22:\x22fgh\x22}", -- y_object.json
+    "{\x22asd\x22:\x22sdf\x22}", -- y_object_basic.json
+    "{\x22a\x22:\x22b\x22,\x22a\x22:\x22c\x22}", -- y_object_duplicated_key.json
+    "{\x22a\x22:\x22b\x22,\x22a\x22:\x22b\x22}", -- y_object_duplicated_key_and_value.json
+    "{}", -- y_object_empty.json
+    "{\x22\x22:0}", -- y_object_empty_key.json
+    "{\x22foo\x5cu0000bar\x22: 42}", -- y_object_escaped_null_in_key.json
+    "{ \x22min\x22: -1.0e+28, \x22max\x22: 1.0e+28 }", -- y_object_extreme_numbers.json
+    "{\x22x\x22:[{\x22id\x22: \x22xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x22}], \x22id\x22: \x22xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\x22}", -- y_object_long_strings.json
+    "{\x22a\x22:[]}", -- y_object_simple.json
+    "{\x22title\x22:\x22\x5cu041f\x5cu043e\x5cu043b\x5cu0442\x5cu043e\x5cu0440\x5cu0430 \x5cu0417\x5cu0435\x5cu043c\x5cu043b\x5cu0435\x5cu043a\x5cu043e\x5cu043f\x5cu0430\x22 }", -- y_object_string_unicode.json
+    "{\x0a\x22a\x22: \x22b\x22\x0a}", -- y_object_with_newlines.json
+    "[\x22\x5cu0060\x5cu012a\x5cu12AB\x22]", -- y_string_1_2_3_bytes_UTF-8_sequences.json
+    "[\x22\x5cuD801\x5cudc37\x22]", -- y_string_accepted_surrogate_pair.json
+    "[\x22\x5cud83d\x5cude39\x5cud83d\x5cudc8d\x22]", -- y_string_accepted_surrogate_pairs.json
+    "[\x22\x5c\x22\x5c\x5c\x5c/\x5cb\x5cf\x5cn\x5cr\x5ct\x22]", -- y_string_allowed_escapes.json
+    "[\x22\x5c\x5cu0000\x22]", -- y_string_backslash_and_u_escaped_zero.json
+    "[\x22\x5c\x22\x22]", -- y_string_backslash_doublequotes.json
+    "[\x22a/*b*/c/*d//e\x22]", -- y_string_comments.json
+    "[\x22\x5c\x5ca\x22]", -- y_string_double_escape_a.json
+    "[\x22\x5c\x5cn\x22]", -- y_string_double_escape_n.json
+    "[\x22\x5cu0012\x22]", -- y_string_escaped_control_character.json
+    "[\x22\x5cuFFFF\x22]", -- y_string_escaped_noncharacter.json
+    "[\x22asd\x22]", -- y_string_in_array.json
+    "[ \x22asd\x22]", -- y_string_in_array_with_leading_space.json
+    "[\x22\x5cuDBFF\x5cuDFFF\x22]", -- y_string_last_surrogates_1_and_2.json
+    "[\x22new\x5cu00A0line\x22]", -- y_string_nbsp_uescaped.json
+    "[\x22\xf4\x8f\xbf\xbf\x22]", -- y_string_nonCharacterInUTF-8_U+10FFFF.json
+    "[\x22\xef\xbf\xbf\x22]", -- y_string_nonCharacterInUTF-8_U+FFFF.json
+    "[\x22\x5cu0000\x22]", -- y_string_null_escape.json
+    "[\x22\x5cu002c\x22]", -- y_string_one-byte-utf-8.json
+    "[\x22\xcf\x80\x22]", -- y_string_pi.json
+    "[\x22\xf0\x9b\xbf\xbf\x22]", -- y_string_reservedCharacterInUTF-8_U+1BFFF.json
+    "[\x22asd \x22]", -- y_string_simple_ascii.json
+    "\x22 \x22", -- y_string_space.json
+    "[\x22\x5cuD834\x5cuDd1e\x22]", -- y_string_surrogates_U+1D11E_MUSICAL_SYMBOL_G_CLEF.json
+    "[\x22\x5cu0821\x22]", -- y_string_three-byte-utf-8.json
+    "[\x22\x5cu0123\x22]", -- y_string_two-byte-utf-8.json
+    "[\x22\xe2\x80\xa8\x22]", -- y_string_u+2028_line_sep.json
+    "[\x22\xe2\x80\xa9\x22]", -- y_string_u+2029_par_sep.json
+    "[\x22\x5cu0061\x5cu30af\x5cu30EA\x5cu30b9\x22]", -- y_string_uEscape.json
+    "[\x22new\x5cu000Aline\x22]", -- y_string_uescaped_newline.json
+    "[\x22\x7f\x22]", -- y_string_unescaped_char_delete.json
+    "[\x22\x5cuA66D\x22]", -- y_string_unicode.json
+    "[\x22\x5cu005C\x22]", -- y_string_unicodeEscapedBackslash.json
+    "[\x22\xe2\x8d\x82\xe3\x88\xb4\xe2\x8d\x82\x22]", -- y_string_unicode_2.json
+    "[\x22\x5cuDBFF\x5cuDFFE\x22]", -- y_string_unicode_U+10FFFE_nonchar.json
+    "[\x22\x5cuD83F\x5cuDFFE\x22]", -- y_string_unicode_U+1FFFE_nonchar.json
+    "[\x22\x5cu200B\x22]", -- y_string_unicode_U+200B_ZERO_WIDTH_SPACE.json
+    "[\x22\x5cu2064\x22]", -- y_string_unicode_U+2064_invisible_plus.json
+    "[\x22\x5cuFDD0\x22]", -- y_string_unicode_U+FDD0_nonchar.json
+    "[\x22\x5cuFFFE\x22]", -- y_string_unicode_U+FFFE_nonchar.json
+    "[\x22\x5cu0022\x22]", -- y_string_unicode_escaped_double_quote.json
+    "[\x22\xe2\x82\xac\xf0\x9d\x84\x9e\x22]", -- y_string_utf8.json
+    "[\x22a\x7fa\x22]", -- y_string_with_del_character.json
+    "false", -- y_structure_lonely_false.json
+    "42", -- y_structure_lonely_int.json
+    "-0.1", -- y_structure_lonely_negative_real.json
+    "null", -- y_structure_lonely_null.json
+    "\x22asd\x22", -- y_structure_lonely_string.json
+    "true", -- y_structure_lonely_true.json
+    "\x22\x22", -- y_structure_string_empty.json
+    "[\x22a\x22]\x0a", -- y_structure_trailing_newline.json
+    "[true]", -- y_structure_true_in_array.json
+    " [] " -- y_structure_whitespace_array.json
+]
+
+reject: [186][]u8 = [
+    "[1 true]", -- n_array_1_true_without_comma.json
+    "[a\xe5]", -- n_array_a_invalid_utf8.json
+    "[\x22\x22: 1]", -- n_array_colon_instead_of_comma.json
+    "[\x22\x22],", -- n_array_comma_after_close.json
+    "[,1]", -- n_array_comma_and_number.json
+    "[1,,2]", -- n_array_double_comma.json
+    "[\x22x\x22,,]", -- n_array_double_extra_comma.json
+    "[\x22x\x22]]", -- n_array_extra_close.json
+    "[\x22\x22,]", -- n_array_extra_comma.json
+    "[\x22x\x22", -- n_array_incomplete.json
+    "[x", -- n_array_incomplete_invalid_value.json
+    "[3[4]]", -- n_array_inner_array_no_comma.json
+    "[\xff]", -- n_array_invalid_utf8.json
+    "[1:2]", -- n_array_items_separated_by_semicolon.json
+    "[,]", -- n_array_just_comma.json
+    "[-]", -- n_array_just_minus.json
+    "[   , \x22\x22]", -- n_array_missing_value.json
+    "[\x22a\x22,\x0a4\x0a,1,", -- n_array_newlines_unclosed.json
+    "[1,]", -- n_array_number_and_comma.json
+    "[1,,]", -- n_array_number_and_several_commas.json
+    "[\x22\x0ba\x22\x5cf]", -- n_array_spaces_vertical_tab_formfeed.json
+    "[*]", -- n_array_star_inside.json
+    "[\x22\x22", -- n_array_unclosed.json
+    "[1,", -- n_array_unclosed_trailing_comma.json
+    "[1,\x0a1\x0a,1", -- n_array_unclosed_with_new_lines.json
+    "[{}", -- n_array_unclosed_with_object_inside.json
+    "[fals]", -- n_incomplete_false.json
+    "[nul]", -- n_incomplete_null.json
+    "[tru]", -- n_incomplete_true.json
+    "123\x00", -- n_multidigit_number_then_00.json
+    "[++1234]", -- n_number_++.json
+    "[+1]", -- n_number_+1.json
+    "[+Inf]", -- n_number_+Inf.json
+    "[-01]", -- n_number_-01.json
+    "[-1.0.]", -- n_number_-1.0..json
+    "[-2.]", -- n_number_-2..json
+    "[-NaN]", -- n_number_-NaN.json
+    "[.-1]", -- n_number_.-1.json
+    "[.2e-3]", -- n_number_.2e-3.json
+    "[0.1.2]", -- n_number_0.1.2.json
+    "[0.3e+]", -- n_number_0.3e+.json
+    "[0.3e]", -- n_number_0.3e.json
+    "[0.e1]", -- n_number_0.e1.json
+    "[0E+]", -- n_number_0_capital_E+.json
+    "[0E]", -- n_number_0_capital_E.json
+    "[0e+]", -- n_number_0e+.json
+    "[0e]", -- n_number_0e.json
+    "[1.0e+]", -- n_number_1.0e+.json
+    "[1.0e-]", -- n_number_1.0e-.json
+    "[1.0e]", -- n_number_1.0e.json
+    "[1 000.0]", -- n_number_1_000.json
+    "[1eE2]", -- n_number_1eE2.json
+    "[2.e+3]", -- n_number_2.e+3.json
+    "[2.e-3]", -- n_number_2.e-3.json
+    "[2.e3]", -- n_number_2.e3.json
+    "[9.e+]", -- n_number_9.e+.json
+    "[Inf]", -- n_number_Inf.json
+    "[NaN]", -- n_number_NaN.json
+    "[\xef\xbc\x91]", -- n_number_U+FF11_fullwidth_digit_one.json
+    "[1+2]", -- n_number_expression.json
+    "[0x1]", -- n_number_hex_1_digit.json
+    "[0x42]", -- n_number_hex_2_digits.json
+    "[Infinity]", -- n_number_infinity.json
+    "[0e+-1]", -- n_number_invalid+-.json
+    "[-123.123foo]", -- n_number_invalid-negative-real.json
+    "[123\xe5]", -- n_number_invalid-utf-8-in-bigger-int.json
+    "[1e1\xe5]", -- n_number_invalid-utf-8-in-exponent.json
+    "[0\xe5]\x0a", -- n_number_invalid-utf-8-in-int.json
+    "[-Infinity]", -- n_number_minus_infinity.json
+    "[-foo]", -- n_number_minus_sign_with_trailing_garbage.json
+    "[- 1]", -- n_number_minus_space_1.json
+    "[-012]", -- n_number_neg_int_starting_with_zero.json
+    "[-.123]", -- n_number_neg_real_without_int_part.json
+    "[-1x]", -- n_number_neg_with_garbage_at_end.json
+    "[1ea]", -- n_number_real_garbage_after_e.json
+    "[1e\xe5]", -- n_number_real_with_invalid_utf8_after_e.json
+    "[1.]", -- n_number_real_without_fractional_part.json
+    "[.123]", -- n_number_starting_with_dot.json
+    "[1.2a-3]", -- n_number_with_alpha.json
+    "[1.8011670033376514H-308]", -- n_number_with_alpha_char.json
+    "[012]", -- n_number_with_leading_zero.json
+    "[\x22x\x22, truth]", -- n_object_bad_value.json
+    "{[: \x22x\x22}\x0a", -- n_object_bracket_key.json
+    "{\x22x\x22, null}", -- n_object_comma_instead_of_colon.json
+    "{\x22x\x22::\x22b\x22}", -- n_object_double_colon.json
+    "{\xf0\x9f\x87\xa8\xf0\x9f\x87\xad}", -- n_object_emoji.json
+    "{\x22a\x22:\x22a\x22 123}", -- n_object_garbage_at_end.json
+    "{key: 'value'}", -- n_object_key_with_single_quotes.json
+    "{\x22\xb9\x22:\x220\x22,}", -- n_object_lone_continuation_byte_in_key_and_trailing_comma.json
+    "{\x22a\x22 b}", -- n_object_missing_colon.json
+    "{:\x22b\x22}", -- n_object_missing_key.json
+    "{\x22a\x22 \x22b\x22}", -- n_object_missing_semicolon.json
+    "{\x22a\x22:", -- n_object_missing_value.json
+    "{\x22a\x22", -- n_object_no-colon.json
+    "{1:1}", -- n_object_non_string_key.json
+    "{9999E9999:1}", -- n_object_non_string_key_but_huge_number_instead.json
+    "{null:null,null:null}", -- n_object_repeated_null_null.json
+    "{\x22id\x22:0,,,,,}", -- n_object_several_trailing_commas.json
+    "{'a':0}", -- n_object_single_quote.json
+    "{\x22id\x22:0,}", -- n_object_trailing_comma.json
+    "{\x22a\x22:\x22b\x22}/**/", -- n_object_trailing_comment.json
+    "{\x22a\x22:\x22b\x22}/**//", -- n_object_trailing_comment_open.json
+    "{\x22a\x22:\x22b\x22}//", -- n_object_trailing_comment_slash_open.json
+    "{\x22a\x22:\x22b\x22}/", -- n_object_trailing_comment_slash_open_incomplete.json
+    "{\x22a\x22:\x22b\x22,,\x22c\x22:\x22d\x22}", -- n_object_two_commas_in_a_row.json
+    "{a: \x22b\x22}", -- n_object_unquoted_key.json
+    "{\x22a\x22:\x22a", -- n_object_unterminated-value.json
+    "{ \x22foo\x22 : \x22bar\x22, \x22a\x22 }", -- n_object_with_single_string.json
+    "{\x22a\x22:\x22b\x22}#", -- n_object_with_trailing_garbage.json
+    " ", -- n_single_space.json
+    "[\x22\x5cuD800\x5c\x22]", -- n_string_1_surrogate_then_escape.json
+    "[\x22\x5cuD800\x5cu\x22]", -- n_string_1_surrogate_then_escape_u.json
+    "[\x22\x5cuD800\x5cu1\x22]", -- n_string_1_surrogate_then_escape_u1.json
+    "[\x22\x5cuD800\x5cu1x\x22]", -- n_string_1_surrogate_then_escape_u1x.json
+    "[\xc3\xa9]", -- n_string_accentuated_char_no_quotes.json
+    "[\x22\x5c\x00\x22]", -- n_string_backslash_00.json
+    "[\x22\x5cx00\x22]", -- n_string_escape_x.json
+    "[\x22\x5c\x5c\x5c\x22]", -- n_string_escaped_backslash_bad.json
+    "[\x22\x5c\x09\x22]", -- n_string_escaped_ctrl_char_tab.json
+    "[\x22\x5c\xf0\x9f\x8c\x80\x22]", -- n_string_escaped_emoji.json
+    "[\x22\x5c\x22]", -- n_string_incomplete_escape.json
+    "[\x22\x5cu00A\x22]", -- n_string_incomplete_escaped_character.json
+    "[\x22\x5cuD834\x5cuDd\x22]", -- n_string_incomplete_surrogate.json
+    "[\x22\x5cuD800\x5cuD800\x5cx\x22]", -- n_string_incomplete_surrogate_escape_invalid.json
+    "[\x22\x5cu\xe5\x22]", -- n_string_invalid-utf-8-in-escape.json
+    "[\x22\x5ca\x22]", -- n_string_invalid_backslash_esc.json
+    "[\x22\x5cuqqqq\x22]", -- n_string_invalid_unicode_escape.json
+    "[\x22\x5c\xe5\x22]", -- n_string_invalid_utf8_after_escape.json
+    "[\x5cu0020\x22asd\x22]", -- n_string_leading_uescaped_thinspace.json
+    "[\x5cn]", -- n_string_no_quotes_with_bad_escape.json
+    "\x22", -- n_string_single_doublequote.json
+    "['single quote']", -- n_string_single_quote.json
+    "abc", -- n_string_single_string_no_double_quotes.json
+    "[\x22\x5c", -- n_string_start_escape_unclosed.json
+    "[\x22a\x00a\x22]", -- n_string_unescaped_ctrl_char.json
+    "[\x22new\x0aline\x22]", -- n_string_unescaped_newline.json
+    "[\x22\x09\x22]", -- n_string_unescaped_tab.json
+    "\x22\x5cUA66D\x22", -- n_string_unicode_CapitalU.json
+    "\x22\x22x", -- n_string_with_trailing_garbage.json
+    "[\xe2\x81\xa0]", -- n_structure_U+2060_word_joined.json
+    "\xef\xbb\xbf", -- n_structure_UTF8_BOM_no_data.json
+    "<.>", -- n_structure_angle_bracket_..json
+    "[<null>]", -- n_structure_angle_bracket_null.json
+    "[1]x", -- n_structure_array_trailing_garbage.json
+    "[1]]", -- n_structure_array_with_extra_array_close.json
+    "[\x22asd]", -- n_structure_array_with_unclosed_string.json
+    "a\xc3\xa5", -- n_structure_ascii-unicode-identifier.json
+    "[True]", -- n_structure_capitalized_True.json
+    "1]", -- n_structure_close_unopened_array.json
+    "{\x22x\x22: true,", -- n_structure_comma_instead_of_closing_brace.json
+    "[][]", -- n_structure_double_array.json
+    "]", -- n_structure_end_array.json
+    "\xef\xbb{}", -- n_structure_incomplete_UTF8_BOM.json
+    "\xe5", -- n_structure_lone-invalid-utf-8.json
+    "[", -- n_structure_lone-open-bracket.json
+    "", -- n_structure_no_data.json
+    "[\x00]", -- n_structure_null-byte-outside-string.json
+    "2@", -- n_structure_number_with_trailing_garbage.json
+    "{}}", -- n_structure_object_followed_by_closing_object.json
+    "{\x22\x22:", -- n_structure_object_unclosed_no_value.json
+    "{\x22a\x22:/*comment*/\x22b\x22}", -- n_structure_object_with_comment.json
+    "{\x22a\x22: true} \x22x\x22", -- n_structure_object_with_trailing_garbage.json
+    "['", -- n_structure_open_array_apostrophe.json
+    "[,", -- n_structure_open_array_comma.json
+    "[{", -- n_structure_open_array_open_object.json
+    "[\x22a", -- n_structure_open_array_open_string.json
+    "[\x22a\x22", -- n_structure_open_array_string.json
+    "{", -- n_structure_open_object.json
+    "{]", -- n_structure_open_object_close_array.json
+    "{,", -- n_structure_open_object_comma.json
+    "{[", -- n_structure_open_object_open_array.json
+    "{\x22a", -- n_structure_open_object_open_string.json
+    "{'a'", -- n_structure_open_object_string_with_apostrophes.json
+    "[\x22\x5c{[\x22\x5c{[\x22\x5c{[\x22\x5c{", -- n_structure_open_open.json
+    "\xe9", -- n_structure_single_eacute.json
+    "*", -- n_structure_single_star.json
+    "{\x22a\x22:\x22b\x22}#{}", -- n_structure_trailing_#.json
+    "[\x5cu000A\x22\x22]", -- n_structure_uescaped_LF_before_string.json
+    "[1", -- n_structure_unclosed_array.json
+    "[ false, nul", -- n_structure_unclosed_array_partial_null.json
+    "[ true, fals", -- n_structure_unclosed_array_unfinished_false.json
+    "[ false, tru", -- n_structure_unclosed_array_unfinished_true.json
+    "{\x22asd\x22:\x22asd\x22", -- n_structure_unclosed_object.json
+    "\xc3\xa5", -- n_structure_unicode-identifier.json
+    "[\xe2\x81\xa0]", -- n_structure_whitespace_U+2060_word_joiner.json
+    "[\x0c]" -- n_structure_whitespace_formfeed.json
+]
+
+public main: () -> (code: i32) =
+    code = 1
+    for input in accept do
+        return when not json.validate(input)
+    end for
+    code = 2
+    for input in reject do
+        return when json.validate(input)
+    end for
+    code = 42
+end main

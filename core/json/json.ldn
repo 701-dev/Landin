@@ -448,7 +448,7 @@ public validate: (input: []u8) -> (valid: bool) =
     valid = source.at == lenof input
 end validate
 
---- Zero-based byte offset and one-based line and byte column. CRLF counts once.
+--- Byte offset from zero, line and byte column from one. CRLF counts once.
 public position: (self: ptr reader) -> (at: data.position) =
     at = (offset: self.val.at, line: self.val.line, column: self.val.at - self.val.line_start + 1)
 end position

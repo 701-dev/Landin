@@ -1256,6 +1256,27 @@
     "runtime/cmp-siphash-vectors": {
       "mode": "execute"
     },
+    "runtime/codec-cbor": {
+      "mode": "execute"
+    },
+    "runtime/codec-cross": {
+      "mode": "execute"
+    },
+    "runtime/codec-json": {
+      "mode": "execute"
+    },
+    "runtime/codec-json-deep": {
+      "mode": "execute"
+    },
+    "runtime/codec-json-shared": {
+      "mode": "execute"
+    },
+    "runtime/codec-json-suite": {
+      "mode": "execute"
+    },
+    "runtime/codec-msgpack": {
+      "mode": "execute"
+    },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },
@@ -3671,6 +3692,9 @@
     "runtime/library-shared-calculus": {
       "mode": "execute"
     },
+    "runtime/library-shared-cbor": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cmp": {
       "mode": "execute"
     },
@@ -3749,6 +3773,9 @@
     "runtime/library-shared-iter": {
       "mode": "execute"
     },
+    "runtime/library-shared-json": {
+      "mode": "execute"
+    },
     "runtime/library-shared-learn": {
       "mode": "execute",
       "lanes": {
@@ -3776,6 +3803,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-mem": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-msgpack": {
       "mode": "execute"
     },
     "runtime/library-shared-net": {
