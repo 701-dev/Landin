@@ -1,0 +1,190 @@
+--  core/data's unit tests, which `refine test core/data` runs.
+
+import core/test
+
+test_tree_refuses_misplaced_values: (inout each: test.case) -> none ! refused | full =
+    mut nodes: [8]node = zeroed
+    mut store: [32]u8 = zeroed
+    mut t := over(nodes, store)
+    try tree.begin_record(addr t, 1)
+    mut seen := false
+    tree.text(addr t, "unkeyed") else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "a record's value needs a key")
+    try tree.key(addr t, "k")
+    seen = false
+    tree.key(addr t, "again") else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "two keys in a row are refused")
+    try tree.begin_list(addr t, 2)
+    seen = false
+    tree.key(addr t, "in a list") else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "a list's item takes no key")
+    try tree.unsigned(addr t, 1)
+    seen = false
+    tree.end_list(addr t) else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "a list begun with two items and ended after one")
+    try tree.unsigned(addr t, 2)
+    seen = false
+    tree.end_record(addr t) else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "the list must end before its record")
+    try tree.end_list(addr t)
+    try tree.end_record(addr t)
+    test.equal_u64(each, u64(nodes_used(addr t)), 4)
+    seen = false
+    tree.end_record(addr t) else (problem)
+        seen = problem == refused
+    end
+    test.check(each, seen, "nothing is open")
+end test_tree_refuses_misplaced_values
+
+test_tree_full: (inout each: test.case) -> none ! refused | full =
+    mut nodes: [2]node = zeroed
+    mut store: [4]u8 = zeroed
+    mut t := over(nodes, store)
+    mut seen := false
+    tree.text(addr t, "five!") else (problem)
+        seen = problem == full
+    end
+    test.check(each, seen, "text past the store is full")
+    test.equal_u64(each, u64(nodes_used(addr t)), 0)
+    try tree.boolean(addr t, true)
+    try tree.nothing(addr t)
+    seen = false
+    tree.boolean(addr t, false) else (problem)
+        seen = problem == full
+    end
+    test.check(each, seen, "a node past the nodes is full")
+    clear(addr t)
+    test.equal_u64(each, u64(nodes_used(addr t)), 0)
+    try tree.text(addr t, "four")
+    test.equal_u64(each, u64(bytes_used(addr t)), 4)
+end test_tree_full
+
+test_numbers_keep_their_range: (inout each: test.case) -> none ! refused | full =
+    mut nodes: [8]node = zeroed
+    mut store: [8]u8 = zeroed
+    mut t := over(nodes, store)
+    try tree.begin_list(addr t, unknown)
+    try tree.integer(addr t, -0x7fffffffffffffff - 1)
+    try tree.unsigned(addr t, 0xffffffffffffffff)
+    try tree.integer(addr t, 7)
+    try tree.float(addr t, -2.5)
+    try tree.end_list(addr t)
+    test.check(each, kind_of(addr t, 1) == integer, "a negative integer")
+    test.equal_i64(each, try integer_of(addr t, 1), -0x7fffffffffffffff - 1)
+    test.check(each, kind_of(addr t, 2) == unsigned, "a large unsigned")
+    test.equal_u64(each, try unsigned_of(addr t, 2), 0xffffffffffffffff)
+    mut seen := false
+    _ = integer_of(addr t, 2) else (problem)
+        seen = problem == refused
+        0
+    end
+    test.check(each, seen, "an unsigned past i64 is no integer")
+    test.check(each, kind_of(addr t, 3) == unsigned, "a non-negative integer is unsigned")
+    test.equal_i64(each, try integer_of(addr t, 3), 7)
+    seen = false
+    _ = unsigned_of(addr t, 1) else (problem)
+        seen = problem == refused
+        0
+    end
+    test.check(each, seen, "a negative integer is not unsigned")
+    test.check(each, try float_of(addr t, 4) == -2.5, "a float keeps its value")
+    test.equal_u64(each, u64(count_of(addr t, 0)), 4)
+end test_numbers_keep_their_range
+
+test_cursor_reads_and_skips: (inout each: test.case) -> none ! refused | full | missing =
+    mut nodes: [12]node = zeroed
+    mut store: [32]u8 = zeroed
+    mut t := over(nodes, store)
+    try tree.begin_record(addr t, 3)
+    try tree.key(addr t, "a")
+    try tree.begin_list(addr t, 2)
+    try tree.boolean(addr t, true)
+    try tree.nothing(addr t)
+    try tree.end_list(addr t)
+    try tree.key(addr t, "b")
+    try tree.text(addr t, "bee")
+    try tree.key(addr t, "c")
+    try tree.bytes(addr t, "see")
+    try tree.end_record(addr t)
+    test.equal_u64(each, u64(try member(addr t, 0, "c")), 5)
+    test.equal_u64(each, u64(try item(addr t, 0, 1)), 4)
+    test.equal_u64(each, u64(after(addr t, 1)), 4)
+    test.equal_bytes(each, key_of(addr t, 4), "b")
+    test.equal_bytes(each, try text_of(addr t, 5), "see")
+    mut seen := false
+    _ = item(addr t, 1, 2) else (problem)
+        seen = problem == missing
+        0
+    end
+    test.check(each, seen, "past the list's items is missing")
+
+    --  Read only the first member, then leave: the rest is skipped.
+    mut walk := read_at(addr t, 0)
+    mut opened := try cursor.begin_record(addr walk)
+    test.equal_u64(each, u64(opened.count), 3)
+    another := try cursor.more(addr walk, opened)
+    test.check(each, another, "a first member")
+    test.equal_bytes(each, try cursor.key(addr walk), "a")
+    test.check(each, try cursor.peek(addr walk) == list, "a list")
+    try cursor.skip(addr walk)
+    try cursor.end_record(addr walk, opened)
+    seen = false
+    _ = cursor.peek(addr walk) else (problem)
+        seen = problem == refused
+        record
+    end
+    test.check(each, seen, "nothing follows the value read")
+    at := cursor.position(addr walk)
+    test.equal_u64(each, u64(at.offset), 6)
+
+    --  A copy into another tree is the same tree.
+    mut more_nodes: [12]node = zeroed
+    mut more_store: [32]u8 = zeroed
+    mut u := over(more_nodes, more_store)
+    try write(addr t, 0, addr u)
+    test.equal_u64(each, u64(nodes_used(addr u)), 6)
+    test.equal_u64(each, u64(bytes_used(addr u)), 9)
+    test.equal_bytes(each, try text_of(addr u, try member(addr u, 0, "b")), "bee")
+end test_cursor_reads_and_skips
+
+test_unfinished_record: (inout each: test.case) -> none ! refused | full =
+    mut nodes: [4]node = zeroed
+    mut store: [8]u8 = zeroed
+    mut t := over(nodes, store)
+    --  A read that failed part way leaves its record open.
+    try tree.begin_record(addr t, unknown)
+    try tree.key(addr t, "a")
+    try tree.unsigned(addr t, 1)
+    mut seen := false
+    _ = member(addr t, 0, "b") else (problem)
+        seen = problem == missing
+        0
+    end
+    test.check(each, seen, "an open record's absent member is missing")
+    found := member(addr t, 0, "a") else 9
+    test.equal_u64(each, u64(found), 1)
+    seen = false
+    _ = item(addr t, 0, 1) else (problem)
+        seen = problem == missing
+        0
+    end
+    test.check(each, seen, "past an open record's members is missing")
+    test.equal_u64(each, u64(after(addr t, 0)), 2)
+end test_unfinished_record
+
+test_named: (inout each: test.case) -> none =
+    test.check(each, named("port", "port"), "the same key")
+    test.check(each, not named("port", "ports"), "a longer key")
+    test.check(each, not named("", "x"), "the empty key")
+    test.check(each, named("", ""), "two empty keys")
+end test_named

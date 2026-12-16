@@ -1258,6 +1258,20 @@ module, and no `core` module is in an import cycle or reaches half of
   fail-fast `tee` and `erased` adapters. `runtime/library-shared-log`
   exercises zero-allocation firmware logging on Cortex-M0 and
   `runtime/log-structured` exercises hosted sinks, formats and adapters.
+- **Serialization's shape.** `core/data` has the `data.reader` and
+  `data.writer` concepts a format satisfies with its own functions, so
+  one function written over them reads or writes any format with no
+  table between them, and an `any data.reader` where a program wants
+  dispatch at run time (D6505). Immediate mode streams with no storage;
+  retained mode reads into a `data.tree` over node and byte slices the
+  caller gives, found by key in any order, read back through a
+  `data.cursor` and written to any writer (D6506); `data.copy` converts
+  format to format. A refusing reader says where, by byte and, for a
+  format with lines, line and column (D6507). `runtime/data-serdes` runs
+  both modes over a JSON and a MessagePack of its own on hosted targets,
+  and `runtime/library-shared-data` and `runtime/library-shared-data-tree`
+  one mode each on Cortex-M0. The library's own
+  formats are not covered yet.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of limbs beneath them, which allocates nothing.

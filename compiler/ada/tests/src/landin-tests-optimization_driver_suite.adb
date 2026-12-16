@@ -18,6 +18,28 @@ package body Landin.Tests.Optimization_Driver_Suite is
      & "if t.less(a,b) then r = a else r = b end if end choose "
      & "public main: () -> (code: i32) = code = choose(42,43) end main";
 
+   --  An entry whose argument is a `try` of another entry: lowering saves
+   --  `put`'s callee before the argument's failure branch ends its block.
+   Nested_Try_Source : constant String :=
+     "bad: atom "
+     & "source_c: type = concept (s: type) "
+     & "get: (self: ptr mut s) -> (v: u32) ! bad end source_c "
+     & "sink_c: type = concept (k: type) "
+     & "put: (self: ptr mut k, v: u32) -> none ! bad end sink_c "
+     & "src: type = struct n: u32 end src "
+     & "snk: type = struct total: u32 end snk "
+     & "src_get: (self: ptr mut src) -> (v: u32) ! bad = "
+     & "v = self.val.n end src_get "
+     & "snk_put: (self: ptr mut snk, v: u32) -> none ! bad = "
+     & "self.val.total += v end snk_put "
+     & "src is source_c (get: src_get) "
+     & "snk is sink_c (put: snk_put) "
+     & "nested: (s: type is source_c, k: type is sink_c, a: ptr mut s, "
+     & "b: ptr mut k) -> none ! bad = try k.put(b, try s.get(a)) end nested "
+     & "public main: () -> (code: i32) = "
+     & "mut a: src = (n: 2) mut b: snk = (total: 0) "
+     & "nested(addr a, addr b) else none code = i32(b.total) end main";
+
    type Report_Refusing_Host is new
      Landin.Testing.Fakes.Fake_Filesystem with null record;
    overriding procedure Write_File
@@ -64,6 +86,28 @@ package body Landin.Tests.Optimization_Driver_Suite is
    procedure Path_Bytes (Item : in out Landin.Testing.Context);
    procedure Stage_Reports (Item : in out Landin.Testing.Context);
    procedure Indirect_Calls_Named (Item : in out Landin.Testing.Context);
+   procedure Saved_Callee_Across_Try (Item : in out Landin.Testing.Context);
+
+   --  A callee lowering saved before an argument's `try` is still the
+   --  instance's own table's entry in the block after the failure branch,
+   --  so --specialize makes the call direct.
+   procedure Saved_Callee_Across_Try (Item : in out Landin.Testing.Context) is
+      Host : Landin.Testing.Fakes.Fake_Filesystem;
+      Tools : Landin.Testing.Fakes.Fake_Tool_Runner;
+      Args : Landin.Platform.Path_List := Request;
+      Result : Landin.Driver.Outcome;
+   begin
+      Host.Add_File ("main.ldn", Nested_Try_Source);
+      Args.Append ("--specialize=all");
+      Args.Append ("--build-report=report.json");
+      Result := Landin.Driver.Execute (Args, Host, Tools);
+      Landin.Testing.Check_Equal
+        (Item, Result.Status, 0, "the nested entry calls compile");
+      Landin.Testing.Check
+        (Item, Ada.Strings.Fixed.Index
+           (Host.Written ("report.json"), """left_indirect"":[]") > 0,
+         "no entry call is left indirect: " & Host.Written ("report.json"));
+   end Saved_Callee_Across_Try;
 
    --  The build report names each evidence call the program still
    --  makes through a table, by routine, place and provider, and says why
@@ -896,5 +940,8 @@ package body Landin.Tests.Optimization_Driver_Suite is
       Landin.Testing.Register
         (Into, "opt driver", "build reports name calls left indirect",
          Indirect_Calls_Named'Access);
+      Landin.Testing.Register
+        (Into, "opt driver", "a callee saved before a try argument is direct",
+         Saved_Callee_Across_Try'Access);
    end Register;
 end Landin.Tests.Optimization_Driver_Suite;
