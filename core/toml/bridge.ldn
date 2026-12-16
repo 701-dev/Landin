@@ -1,0 +1,323 @@
+import core/data
+import core/text as words
+
+cursor_state: type = struct
+    doc: ptr reader
+    outer: usize
+    at: usize
+end cursor_state
+--- A data.reader over a retained document. Temporal values read as text
+--- in their source spelling. Position is a node index, with count(doc)
+--- at the end of a container or document.
+public data_cursor: type = cursor_state
+
+--- Finish a retaining reader and lend its root to a cursor. Leave the
+--- reader and its storage intact while the cursor is in use.
+public data_read: (doc: ptr mut reader) -> (c: data_cursor from doc) ! data.refused | data.full =
+    fail data.refused when not doc.val.keep
+    try finish(doc)
+    c = (doc: doc, outer: data.unknown, at: 0)
+end data_read
+
+is_array: (tag: u8) -> (yes: bool) =
+    yes = tag == array_value or tag == tables
+end is_array
+
+cursor_value: (c: ptr data_cursor) -> (v: scalar) ! data.refused =
+    fail data.refused when c.val.at == data.unknown
+    v = value(c.val.doc, c.val.at)
+end cursor_value
+
+cursor_peek: (c: ptr mut data_cursor) -> (what: data.kind) ! data.refused =
+    v := try cursor_value(c)
+    if v.tag == integer_value then
+        what = if v.whole < 0 then data.integer else data.unsigned end if
+    elsif v.tag == float_value then
+        what = data.float
+    elsif v.tag == boolean_value then
+        what = data.boolean
+    elsif v.tag <= string_value then
+        what = data.text
+    elsif is_array(v.tag) then
+        what = data.list
+    else
+        what = data.record
+    end if
+end cursor_peek
+
+-- Node zero is the root, but in child and sibling links it means end.
+follow: (c: ptr mut data_cursor, link: usize) -> none =
+    c.val.at = if link == 0 then data.unknown else link end if
+end follow
+
+cursor_skip: (c: ptr mut data_cursor) -> none ! data.refused =
+    fail data.refused when c.val.at == data.unknown
+    follow(c, c.val.doc.val.nodes[c.val.at].sibling)
+end cursor_skip
+
+cursor_open: (c: ptr mut data_cursor, what: data.kind) -> (f: data.frame) ! data.refused =
+    fail data.refused when try cursor_peek(c) <> what
+    c.val.outer = c.val.at
+    first := c.val.doc.val.nodes[c.val.at].first_child
+    f = (count: 0, note: c.val.at)
+    mut child := first
+    while child <> 0 do
+        inc f.count
+        child = c.val.doc.val.nodes[child].sibling
+    end while
+    follow(c, first)
+end cursor_open
+
+cursor_record: (c: ptr mut data_cursor) -> (f: data.frame) ! data.refused =
+    f = try cursor_open(c, data.record)
+end cursor_record
+
+cursor_list: (c: ptr mut data_cursor) -> (f: data.frame) ! data.refused =
+    f = try cursor_open(c, data.list)
+end cursor_list
+
+cursor_more: (c: ptr mut data_cursor, inout f: data.frame) -> (yes: bool) ! data.refused =
+    fail data.refused when c.val.outer == data.unknown or c.val.outer <> f.note
+    yes = c.val.at <> data.unknown
+end cursor_more
+
+cursor_close: (c: ptr mut data_cursor, f: data.frame, list: bool) -> none ! data.refused =
+    fail data.refused when c.val.outer == data.unknown or c.val.outer <> f.note
+    e := c.val.doc.val.nodes[f.note]
+    fail data.refused when is_array(e.value.tag) <> list
+    c.val.outer = if f.note == 0 then data.unknown else e.parent end if
+    follow(c, e.sibling)
+end cursor_close
+
+cursor_end_record: (c: ptr mut data_cursor, f: data.frame) -> none ! data.refused =
+    try cursor_close(c, f, false)
+end cursor_end_record
+
+cursor_end_list: (c: ptr mut data_cursor, f: data.frame) -> none ! data.refused =
+    try cursor_close(c, f, true)
+end cursor_end_list
+
+cursor_key: (c: ptr mut data_cursor) -> (name: []u8 from c) ! data.refused =
+    fail data.refused when c.val.at == data.unknown or c.val.outer == data.unknown
+    fail data.refused when is_array(c.val.doc.val.nodes[c.val.outer].value.tag)
+    name = key(c.val.doc, c.val.at)
+end cursor_key
+
+cursor_text: (c: ptr mut data_cursor) -> (s: []u8 from c) ! data.refused =
+    fail data.refused when try cursor_peek(c) <> data.text
+    s = content(c.val.doc, c.val.at)
+    try cursor_skip(c)
+end cursor_text
+
+cursor_integer: (c: ptr mut data_cursor) -> (n: i64) ! data.refused =
+    v := try cursor_value(c)
+    fail data.refused when v.tag <> integer_value
+    n = v.whole
+    try cursor_skip(c)
+end cursor_integer
+
+cursor_unsigned: (c: ptr mut data_cursor) -> (n: u64) ! data.refused =
+    v := try cursor_value(c)
+    fail data.refused when v.tag <> integer_value or v.whole < 0
+    n = u64(v.whole)
+    try cursor_skip(c)
+end cursor_unsigned
+
+cursor_float: (c: ptr mut data_cursor) -> (n: f64) ! data.refused =
+    v := try cursor_value(c)
+    fail data.refused when v.tag <> float_value
+    n = v.real
+    try cursor_skip(c)
+end cursor_float
+
+cursor_boolean: (c: ptr mut data_cursor) -> (yes: bool) ! data.refused =
+    v := try cursor_value(c)
+    fail data.refused when v.tag <> boolean_value
+    yes = v.truth
+    try cursor_skip(c)
+end cursor_boolean
+
+cursor_bytes: (c: ptr mut data_cursor) -> (s: []u8 from c) ! data.refused =
+    fail data.refused
+end cursor_bytes
+
+cursor_nothing: (c: ptr mut data_cursor) -> none ! data.refused =
+    fail data.refused
+end cursor_nothing
+
+cursor_position: (c: ptr data_cursor) -> (at: data.position) =
+    node := if c.val.at == data.unknown then count(c.val.doc) else c.val.at end if
+    at = (offset: node, line: 0, column: 0)
+end cursor_position
+
+data_cursor is data.reader (peek: cursor_peek, begin_record: cursor_record,
+                            begin_list: cursor_list, more: cursor_more,
+                            end_record: cursor_end_record, end_list: cursor_end_list,
+                            key: cursor_key, text: cursor_text, bytes: cursor_bytes,
+                            integer: cursor_integer, unsigned: cursor_unsigned,
+                            float: cursor_float, boolean: cursor_boolean,
+                            nothing: cursor_nothing, skip: cursor_skip, position: cursor_position)
+
+--- Workspace for one open record or list, including the root record.
+public write_frame: type = struct
+    list: bool
+    first_key: usize
+    expected: usize
+    count: usize
+end write_frame
+
+--- Workspace for one quoted key in an open record.
+public key_span: type = struct
+    start: usize
+    stop: usize
+end key_span
+
+bridge_writer: type = struct
+    out: ptr mut writer
+    frames: []mut write_frame
+    keys: []mut key_span
+    depth: usize
+    used: usize
+    keyed: bool
+    done: bool
+end bridge_writer
+--- A data.writer emitting a single root record as assignments, with inline
+--- tables and arrays below it. Duplicate keys, bytes, null and unsigned
+--- integers above the signed 64-bit range are refused.
+public data_writer: type = bridge_writer
+
+--- Start a TOML document on an empty writer. Supply a frame per open
+--- container and a key span per member seen in all still-open records.
+--- Both workspaces are reused on close. Discard partial output on failure.
+public data_write_over: (out: ptr mut writer, frames: []mut write_frame, keys: []mut key_span)
+                        -> (w: data_writer from out, frames, keys) ! data.refused =
+    fail data.refused when written(out) <> 0
+    w = (out: out, frames: frames, keys: keys, depth: 0, used: 0, keyed: false, done: false)
+end data_write_over
+
+start_member_value: (w: ptr mut data_writer) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0
+    at := w.val.depth - 1
+    f := w.val.frames[at]
+    fail data.refused when f.list == w.val.keyed or f.count == f.expected
+    if f.list and f.count > 0 then
+        try emit(w.val.out, ",")
+    end if
+    inc w.val.frames[at].count
+    w.val.keyed = false
+end start_member_value
+
+open_container: (w: ptr mut data_writer, count: usize, list: bool) -> none ! data.refused | data.full =
+    if w.val.depth == 0 then
+        fail data.refused when w.val.done or list
+    else
+        try start_member_value(w)
+        try emit(w.val.out, if list then "[" else "{" end if)
+    end if
+    fail data.full when w.val.depth == lenof w.val.frames
+    w.val.frames[w.val.depth] = (list: list, first_key: w.val.used, expected: count, count: 0)
+    inc w.val.depth
+end open_container
+
+bridge_record: (w: ptr mut data_writer, count: usize) -> none ! data.refused | data.full =
+    try open_container(w, count, false)
+end bridge_record
+
+bridge_list: (w: ptr mut data_writer, count: usize) -> none ! data.refused | data.full =
+    try open_container(w, count, true)
+end bridge_list
+
+close_container: (w: ptr mut data_writer, list: bool) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0 or w.val.keyed
+    f := w.val.frames[w.val.depth - 1]
+    fail data.refused when f.list <> list or (f.expected <> data.unknown and f.expected <> f.count)
+    dec w.val.depth
+    w.val.used = f.first_key
+    if w.val.depth == 0 then
+        w.val.done = true
+        if f.count > 0 then
+            try emit(w.val.out, "\n")
+        end if
+    else
+        try emit(w.val.out, if list then "]" else "}" end if)
+    end if
+end close_container
+
+bridge_end_record: (w: ptr mut data_writer) -> none ! data.refused | data.full =
+    try close_container(w, false)
+end bridge_end_record
+
+bridge_end_list: (w: ptr mut data_writer) -> none ! data.refused | data.full =
+    try close_container(w, true)
+end bridge_end_list
+
+bridge_key: (w: ptr mut data_writer, name: []u8) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0 or w.val.keyed
+    f := w.val.frames[w.val.depth - 1]
+    fail data.refused when f.list or f.count == f.expected
+    if f.count > 0 then
+        try emit(w.val.out, if w.val.depth == 1 then "\n" else "," end if)
+    end if
+    start := written(w.val.out)
+    try name_to(w.val.out, name)
+    stop := written(w.val.out) - 1
+    output := w.val.out.val.bytes
+    for i in f.first_key..<w.val.used do
+        old := w.val.keys[i]
+        fail data.refused when data.named(output[old.start..<old.stop], output[start..<stop])
+    end for
+    fail data.full when w.val.used == lenof w.val.keys
+    w.val.keys[w.val.used] = (start: start, stop: stop)
+    inc w.val.used
+    w.val.keyed = true
+end bridge_key
+
+bridge_text: (w: ptr mut data_writer, s: []u8) -> none ! data.refused | data.full =
+    try start_member_value(w)
+    try string_to(w.val.out, s)
+end bridge_text
+
+bridge_integer: (w: ptr mut data_writer, n: i64) -> none ! data.refused | data.full =
+    try start_member_value(w)
+    mut buffer: [20]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_i64(tmp, n) else begin
+        fail data.full
+    end
+    try emit(w.val.out, words.used(tmp))
+end bridge_integer
+
+bridge_unsigned: (w: ptr mut data_writer, n: u64) -> none ! data.refused | data.full =
+    fail data.refused when n > 0x7fffffffffffffff
+    try bridge_integer(w, i64(n))
+end bridge_unsigned
+
+bridge_float: (w: ptr mut data_writer, n: f64) -> none ! data.refused | data.full =
+    try start_member_value(w)
+    mut buffer: [40]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_f64(tmp, n) else begin
+        fail data.full
+    end
+    s := words.used(tmp)
+    try emit(w.val.out, if data.named(s, "NaN") then "nan" else s end if)
+end bridge_float
+
+bridge_boolean: (w: ptr mut data_writer, yes: bool) -> none ! data.refused | data.full =
+    try start_member_value(w)
+    try emit(w.val.out, if yes then "true" else "false" end if)
+end bridge_boolean
+
+bridge_bytes: (w: ptr mut data_writer, s: []u8) -> none ! data.refused | data.full =
+    fail data.refused
+end bridge_bytes
+
+bridge_nothing: (w: ptr mut data_writer) -> none ! data.refused | data.full =
+    fail data.refused
+end bridge_nothing
+
+data_writer is data.writer (begin_record: bridge_record, key: bridge_key,
+                            end_record: bridge_end_record, begin_list: bridge_list,
+                            end_list: bridge_end_list, text: bridge_text, bytes: bridge_bytes,
+                            integer: bridge_integer, unsigned: bridge_unsigned,
+                            float: bridge_float, boolean: bridge_boolean, nothing: bridge_nothing)

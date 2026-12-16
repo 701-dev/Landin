@@ -1,0 +1,141 @@
+import core/data
+import core/json
+import core/toml
+
+-- Interleaved table definitions must be visited as complete records.
+document: []u8 = "a.x=-2\nb={}\na.y=[[],false,2.0]\n[[row]]\nid=0x2a\n[[row]]\nid=0\nd=1999-12-31t23:59:59.00z"
+projected: []u8 = "{\"a\":{\"x\":-2,\"y\":[[],false,2.0]},\"b\":{},\"row\":[{\"id\":42},{\"id\":0,\"d\":\"1999-12-31t23:59:59.00z\"}]}"
+assignments: []u8 = "\"a\"={\"x\"=-2,\"y\"=[[],false,2.0]}\n\"b\"={}\n\"row\"=[{\"id\"=42},{\"id\"=0,\"d\"=\"1999-12-31t23:59:59.00z\"}]\n"
+
+to_json: (input: []u8, output: []mut u8) -> (used: usize) ! data.full | data.refused =
+    mut nodes: [24]toml.node = zeroed
+    mut store: [128]u8 = zeroed
+    mut doc := toml.read(input, nodes, store, true)
+    mut cursor := try toml.data_read(addr doc)
+    mut w := json.write(output)
+    try data.copy(addr cursor, addr w)
+    used = json.written(addr w)
+end to_json
+
+to_toml: (input: []u8, output: []mut u8, depth: usize, capacity: usize)
+         -> (used: usize) ! data.full | data.refused =
+    mut scratch: [64]u8 = zeroed
+    mut r := json.read(input, scratch)
+    mut frames: [4]toml.write_frame = zeroed
+    mut keys: [8]toml.key_span = zeroed
+    mut out := toml.write(output)
+    mut w := try toml.data_write_over(addr out, frames[0..<depth], keys[0..<capacity])
+    try data.copy(addr r, addr w)
+    used = toml.written(addr out)
+end to_toml
+
+converts: () -> (ok: bool) ! data.full | data.refused =
+    ok = false
+    mut output: [256]u8 = zeroed
+    n := try to_json(document, output)
+    return when not data.named(output[0..<n], projected)
+    m := try to_toml(projected, output, 4, 5)
+    return when not data.named(output[0..<m], assignments)
+    dates := try to_json("d=[2000-02-29,00:01:02.30,2001-02-03 04:05:06]", output)
+    return when not data.named(output[0..<dates], "{\"d\":[\"2000-02-29\",\"00:01:02.30\",\"2001-02-03 04:05:06\"]}")
+    quoted := try to_toml("{\"a.b\":\"\\n\",\"\":-9223372036854775808}", output, 1, 2)
+    return when not data.named(output[0..<quoted], "\"a.b\"=\"\\u000a\"\n\"\"=-9223372036854775808\n")
+    empty := try to_json("", output)
+    return when not data.named(output[0..<empty], "{}")
+    ok = try to_toml("{}", output[0..<0], 1, 0) == 0
+end converts
+
+fails: (input: []u8, depth: usize, keys: usize, room: usize, wanted: data.refused | data.full)
+       -> (yes: bool) =
+    mut output: [128]u8 = zeroed
+    yes = false
+    _ = to_toml(input, output[0..<room], depth, keys) else (problem)
+        yes = problem == wanted
+        return
+    end
+end fails
+
+-- Leave a list partly read and skip a whole subtree. Check the cursor
+-- resumes at the right sibling and reports exact lengths.
+walk: (r: type is data.reader, c: ptr mut r) -> (ok: bool) ! data.refused =
+    ok = false
+    mut root := try r.begin_record(c)
+    return when root.count <> 3 or not data.named(try r.key(c), "a")
+    try r.skip(c)
+    return when not data.named(try r.key(c), "b")
+    f := try r.begin_list(c)
+    return when f.count <> 3 or try r.integer(c) <> 1
+    try r.end_list(c, f)
+    return when not data.named(try r.key(c), "c") or not try r.boolean(c)
+    return when try r.more(c, root)
+    try r.end_record(c, root)
+    ok = true
+end walk
+
+cursor_cases: () -> (ok: bool) ! data.refused | data.full =
+    mut nodes: [12]toml.node = zeroed
+    mut store: [32]u8 = zeroed
+    mut doc := toml.read("a.b.c=4\nb=[1, 2, 3]\nc=true", nodes, store, true)
+    mut cursor := try toml.data_read(addr doc)
+    ok = try walk(addr cursor)
+    return when not ok
+    mut immediate := toml.read("", nodes, store, false)
+    ok = false
+    _ = toml.data_read(addr immediate) else (problem)
+        ok = problem == data.refused
+        return
+    end
+end cursor_cases
+
+-- TOML can carry non-finite floats through the concepts. This path also
+-- exercises the definite container counts from the retained cursor.
+toml_floats: () -> (ok: bool) ! data.full | data.refused =
+    mut nodes: [6]toml.node = zeroed
+    mut store: [16]u8 = zeroed
+    mut doc := toml.read("v=[+nan,inf,-inf,-0.0]", nodes, store, true)
+    mut cursor := try toml.data_read(addr doc)
+    mut frames: [2]toml.write_frame = zeroed
+    mut keys: [1]toml.key_span = zeroed
+    mut output: [32]u8 = zeroed
+    mut out := toml.write(output)
+    mut target := try toml.data_write_over(addr out, frames, keys)
+    try data.copy(addr cursor, addr target)
+    ok = data.named(output[0..<toml.written(addr out)], "\"v\"=[nan,inf,-inf,-0.0]\n")
+end toml_floats
+
+binary_refused: (w: type is data.writer, target: ptr mut w) -> (ok: bool) ! data.refused | data.full =
+    try w.begin_record(target, 1)
+    try w.key(target, "x")
+    ok = false
+    w.bytes(target, "abc") else (problem)
+        ok = problem == data.refused
+    end
+end binary_refused
+
+writer_cases: () -> (ok: bool) ! data.refused | data.full =
+    mut frames: [1]toml.write_frame = zeroed
+    mut keys: [1]toml.key_span = zeroed
+    mut output: [16]u8 = zeroed
+    mut out := toml.write(output)
+    mut target := try toml.data_write_over(addr out, frames, keys)
+    ok = try binary_refused(addr target)
+end writer_cases
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not (converts() else false) or not (toml_floats() else false)
+    code = 2
+    return when not (cursor_cases() else false) or not (writer_cases() else false)
+    code = 3
+    return when not fails("[]", 1, 1, 32, data.refused) or not fails("1", 1, 1, 32, data.refused)
+    return when not fails("{\"x\":null}", 1, 1, 32, data.refused)
+    return when not fails("{\"x\":9223372036854775808}", 1, 1, 32, data.refused)
+    code = 4
+    return when not fails("{\"a\":{\"b\":0},\"\\u0061\":1}", 2, 2, 32, data.refused)
+    return when not fails("{\"a\":[{\"x\":1,\"x\":2}]}", 3, 3, 32, data.refused)
+    code = 5
+    return when not fails("{\"x\":{}}", 1, 1, 32, data.full)
+    return when not fails("{\"x\":0,\"y\":1}", 1, 1, 32, data.full)
+    return when not fails("{\"x\":0}", 1, 1, 5, data.full)
+    code = 42
+end main
