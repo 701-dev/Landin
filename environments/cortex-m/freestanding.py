@@ -23,8 +23,8 @@ import lane_refine  # noqa: E402
 #  `strings` (D4800).
 EVERYWHERE = ('core/', 'numeric/', 'strings/')
 MODULES = tuple('core/'+name for name in
-                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cmp', 'data', 'date', 'diag', 'fault',
-                 'fibre', 'io', 'iter', 'line', 'log', 'map', 'math', 'mem', 'net', 'panic',
+                ('args', 'arena', 'atomic', 'big', 'bits', 'cache', 'cbor', 'cmp', 'data', 'date', 'diag', 'fault',
+                 'fibre', 'io', 'iter', 'json', 'line', 'log', 'map', 'math', 'mem', 'msgpack', 'net', 'panic',
                  'pool', 'random', 'region', 'sort', 'spill', 'test', 'text', 'time', 'tree',
                  'vec', 'zone')) + tuple('numeric/'+name for name in
                 ('calculus', 'complex', 'dense', 'distribution', 'filter', 'fourier', 'fractional', 'geometry',
@@ -52,7 +52,9 @@ def imports(program):
         if not line.startswith('import '):
             continue
         #  A submodule, `core/io/fake`, is staged with the module it is in.
-        match = re.fullmatch(r'import ((?:core|numeric|strings|platform)/\w+)((?:/\w+)*)', line)
+        #  An alias changes the local name, never the directory to stage.
+        match = re.fullmatch(r'import ((?:core|numeric|strings|platform)/\w+)((?:/\w+)*)'
+                             r'(?: as [a-z_]\w*)?', line)
         require(match is not None and match[1] in MODULES,
                 'undeclared freestanding module: '+line)
         result.add(match[1] + match[2])

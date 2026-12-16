@@ -313,7 +313,8 @@ The library covers:
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - the reader and writer every serialization format provides, code
   written once over them for any format, and a tree of values in the
-  caller's storage, `core/data`;
+  caller's storage, `core/data`, with JSON, CBOR and MessagePack in
+  `core/json`, `core/cbor` and `core/msgpack`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -3318,6 +3319,12 @@ A reader fails `data.refused` and stays at the byte it refused, or at the
 end of an input cut short, where `position` points; a writer fails `data.refused` for a value its format
 cannot carry and `data.full` when its output has no room.
 
+`data.copy` makes a recursive call for each nested record or list.
+`data.read` uses the same traversal to fill a tree. Budget call stack for
+the deepest input you accept, even when you supply all the node storage.
+A small firmware or fibre stack can run out before the reader reaches its
+nesting limit.
+
 Retained mode (D6506) reads into a `data.tree` over a slice of
 `data.node` and a slice of bytes the caller gives, `data.over(nodes,
 store)`, and allocates nothing; storage for nodes may be `zeroed`.
@@ -3343,6 +3350,108 @@ A tree filled and read on firmware is in
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-data/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-serdes/main.ldn),
 whose JSON and MessagePack readers and writers show a format's side.
+
+## core/json
+
+Use `json.validate(input)` to check a whole RFC 8259 document without
+converting its numbers or saving its strings. To read values, start with
+`json.read(input, scratch)`, read one value through `data.reader` and call
+`json.finish` to reject any extra input beyond trailing whitespace. On
+failure, `json.position` gives the byte offset from zero and the line and
+byte column from one. CRLF counts as one line break.
+
+Strings must be UTF-8. A string without escapes borrows the input. An
+escaped key or value, including a surrogate pair written as two Unicode
+escapes, decodes into the scratch bytes you supplied. Give it room for
+the longest decoded string and copy it before the next reader call.
+Unpaired surrogates are refused. Objects can have repeated names. Both
+reader and writer allow up to 128 open containers.
+
+`json.write(output)` starts a compact document. Take the first
+`json.written(addr writer)` bytes on success. A fraction or exponent
+selects a float in `data.copy`. Other numbers must fit `i64` for negatives
+or `u64` for nonnegative integers. The float reader and writer use
+`core/text` for binary64 round trips. JSON has no representation for
+infinities, NaNs or byte strings.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
+shows both immediate and retained use.
+
+## core/cbor
+
+`cbor.read(input, scratch)` reads a sequence of RFC 8949 items.
+Definite byte and text strings borrow the input. An indefinite string
+joins its chunks in scratch and lasts until the next call. Text chunks
+must each be valid UTF-8. `cbor.skip` also handles tags, simple values,
+non-text keys and negative integers outside `i64`. It checks structure,
+leaving tag semantics and key uniqueness to the application. Nesting,
+including tags, is bounded at 32. After malformed input, use the
+position for diagnostics and start a fresh reader at a known item
+boundary. A failed skip can leave nested containers open.
+
+`cbor.write(output)` takes definite counts or `data.unknown`. The latter
+writes indefinite arrays and maps. Lengths and integers use the shortest
+head, floats use binary64 and keys stay in the order you supply.
+`cbor.written` gives the byte count. The common `core/data` interface
+represents text-keyed maps, lists, bytes, text, numbers, booleans and
+null. When you expect exactly one item, compare the offset from
+`cbor.position` after reading it with the input length.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-cbor/main.ldn)
+contrasts skipping and converting the Appendix A examples.
+
+## core/msgpack
+
+`msgpack.read(input)` borrows UTF-8 strings and binary payloads directly
+from the input. A map read as a `data.record` needs string keys.
+Extensions have a signed type code and an opaque payload. Use
+`msgpack.has_extension`, `msgpack.read_extension` and
+`msgpack.write_extension` to preserve them, including timestamp payloads.
+
+A reader can have up to 128 maps and arrays open at once. Opening a
+129th returns `data.refused` and leaves `msgpack.position` at its header.
+`msgpack.skip` consumes one value iteratively, including extensions and
+deeper containers, without changing the open count. Compare the offset
+from `msgpack.position` with the input length to detect a trailing value.
+
+`msgpack.write(output)` needs the item or pair count before the first
+entry. Supply exactly that many entries and alternate keys and values
+in maps. The writer emits the count in the header and does not check it
+or key placement when you close the container. Integers use the shortest
+representation and floats are written as binary64. `msgpack.written`
+counts output bytes. Discard partial output on error with all three
+writers. A short output buffer gives `data.full`.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-msgpack/main.ldn)
+
+To go from JSON to MessagePack, read into a `data.tree` so the writer
+gets the counts that JSON omits. [The conversion example](../compiler/tests/fixtures/runtime/codec-cross/main.ldn)
+does this for definite-length CBOR, then uses `data.copy` directly
+from CBOR to MessagePack and from MessagePack to JSON.
+
+### What the conversion example costs
+
+One round converts a map with a five-element list through all three
+formats, checking the bytes after each conversion. On Linux x86-64
+(EPYC 7302), the median process CPU time of five runs of a million rounds
+each gave these figures. The sizes are the executable's text, data and
+BSS in bytes as reported by GNU `size`, including the checks and the tree.
+
+| Optimization | Text | Data | BSS | CPU time per round |
+| --- | ---: | ---: | ---: | ---: |
+| `size` | 134585 | 1176 | 128 | 4.451 µs |
+| `speed` | 159498 | 1176 | 128 | 2.241 µs |
+
+From the repository root, run
+`refine compile --optimize=size --option=bench=true compiler/tests/fixtures/runtime/codec-cross/main.ldn -o convert`.
+Use `size convert` for the image and `time ./convert` for the run, adding
+user and system time. Exit status 42 means all checks passed. Repeat with
+`--optimize=speed` for the second row.
+
+On the emulated Cortex-M7 (MPS2 AN500), the single-round fixture at
+`size` with automatic specialization used 71,612 bytes of flash and
+2,420 observed stack bytes. This includes the floating-point conversions
+reachable through the generic readers and writers.
 
 ## core/tree
 
