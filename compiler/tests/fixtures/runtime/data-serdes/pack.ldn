@@ -1,0 +1,401 @@
+--  A MessagePack subset for the fixture: maps, arrays, str, bin, integers,
+--  float64, booleans and nil. Its writer must know a map's or array's count.
+
+import core/data
+
+pack_reader: type = struct
+    source: []u8
+    at: usize
+end pack_reader
+
+pack_over: (source: []u8) -> (result: pack_reader from source) =
+    result = (source: source, at: 0)
+end pack_over
+
+pack_look: (r: ptr mut pack_reader) -> (b: u8) ! data.refused =
+    fail data.refused when r.val.at >= lenof r.val.source
+    b = r.val.source[r.val.at]
+end pack_look
+
+--  The `count` bytes after the reader's byte, big-endian, and the reader
+--  past them; refused at the end of the input when they are cut short.
+pack_big: (r: ptr mut pack_reader, count: usize) -> (value: u64) ! data.refused =
+    if count >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = 0
+    for i in 1..count do
+        value = (value << 8) | u64(r.val.source[r.val.at + i])
+    end for
+    r.val.at += count + 1
+end pack_big
+
+pack_peek: (r: ptr mut pack_reader) -> (what: data.kind) ! data.refused =
+    b := try pack_look(r)
+    if b < 0x80 or (b >= 0xcc and b <= 0xcf) then
+        what = data.unsigned
+    elsif b >= 0xe0 then
+        what = data.integer
+    elsif b >= 0xd0 and b <= 0xd3 then
+        --  A signed form may hold a non-negative value.
+        mut copy := r.val
+        value := pack_integer(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
+        if value < 0 then
+            what = data.integer
+        else
+            what = data.unsigned
+        end if
+    elsif (b & 0xf0) == 0x80 or b == 0xde or b == 0xdf then
+        what = data.record
+    elsif (b & 0xf0) == 0x90 or b == 0xdc or b == 0xdd then
+        what = data.list
+    elsif (b & 0xe0) == 0xa0 or (b >= 0xd9 and b <= 0xdb) then
+        what = data.text
+    elsif b >= 0xc4 and b <= 0xc6 then
+        what = data.bytes
+    elsif b == 0xcb then
+        what = data.float
+    elsif b == 0xc2 or b == 0xc3 then
+        what = data.boolean
+    elsif b == 0xc0 then
+        what = data.nothing
+    else
+        fail data.refused
+    end if
+end pack_peek
+
+pack_header: (r: ptr mut pack_reader, short: u8, mask: u8, wide: u8)
+             -> (count: usize) ! data.refused =
+    b := try pack_look(r)
+    if (b & ~mask) == short then
+        count = usize(b & mask)
+        inc r.val.at
+    elsif b == wide then
+        count = usize(try pack_big(r, 2))
+    elsif b == wide + 1 then
+        count = usize(try pack_big(r, 4))
+    else
+        fail data.refused
+    end if
+end pack_header
+
+pack_begin_record: (r: ptr mut pack_reader) -> (opened: data.frame) ! data.refused =
+    count := try pack_header(r, 0x80, 0x0f, 0xde)
+    opened = (count: count, note: count)
+end pack_begin_record
+
+pack_begin_list: (r: ptr mut pack_reader) -> (opened: data.frame) ! data.refused =
+    count := try pack_header(r, 0x90, 0x0f, 0xdc)
+    opened = (count: count, note: count)
+end pack_begin_list
+
+pack_more: (r: ptr mut pack_reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    _ = r
+    yes = opened.note > 0
+    if yes then
+        dec opened.note
+    end if
+end pack_more
+
+pack_end_record: (r: ptr mut pack_reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try pack_skip(r)
+        try pack_skip(r)
+    end for
+end pack_end_record
+
+pack_end_list: (r: ptr mut pack_reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try pack_skip(r)
+    end for
+end pack_end_list
+
+pack_sized: (r: ptr mut pack_reader, count: usize) -> (value: []u8 from r) ! data.refused =
+    if count > lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = r.val.source[r.val.at..<r.val.at + count]
+    r.val.at += count
+end pack_sized
+
+pack_text: (r: ptr mut pack_reader) -> (value: []u8 from r) ! data.refused =
+    b := try pack_look(r)
+    mut count: usize = 0
+    if (b & 0xe0) == 0xa0 then
+        count = usize(b & 0x1f)
+        inc r.val.at
+    elsif b >= 0xd9 and b <= 0xdb then
+        count = usize(try pack_big(r, usize(1) << usize(b - 0xd9)))
+    else
+        fail data.refused
+    end if
+    value = try pack_sized(r, count)
+end pack_text
+
+pack_bytes: (r: ptr mut pack_reader) -> (value: []u8 from r) ! data.refused =
+    b := try pack_look(r)
+    fail data.refused when b < 0xc4 or b > 0xc6
+    count := usize(try pack_big(r, usize(1) << usize(b - 0xc4)))
+    value = try pack_sized(r, count)
+end pack_bytes
+
+pack_unsigned: (r: ptr mut pack_reader) -> (value: u64) ! data.refused =
+    b := try pack_look(r)
+    if b < 0x80 then
+        value = u64(b)
+        inc r.val.at
+    elsif b >= 0xcc and b <= 0xcf then
+        value = try pack_big(r, usize(1) << usize(b - 0xcc))
+    elsif b >= 0xd0 and b <= 0xd3 then
+        mut copy := r.val
+        signed := pack_integer(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
+        fail data.refused when signed < 0
+        r.val = copy
+        value = u64(signed)
+    else
+        fail data.refused
+    end if
+end pack_unsigned
+
+pack_integer: (r: ptr mut pack_reader) -> (value: i64) ! data.refused =
+    b := try pack_look(r)
+    if b >= 0xe0 then
+        value = i64(b) - 256
+        inc r.val.at
+    elsif b >= 0xd0 and b <= 0xd3 then
+        width := usize(1) << usize(b - 0xd0)
+        raw := try pack_big(r, width)
+        bits: u32 = u32(width) * 8
+        if bits < 64 and raw >= u64(1) << u64(bits - 1) then
+            value = i64(raw) - i64(u64(1) << u64(bits))
+        elsif bits == 64 and raw >= 0x8000000000000000 then
+            value = -i64(0xffffffffffffffff - raw) - 1
+        else
+            value = i64(raw)
+        end if
+    else
+        mut copy := r.val
+        whole := pack_unsigned(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
+        fail data.refused when whole > 0x7fffffffffffffff
+        r.val = copy
+        value = i64(whole)
+    end if
+end pack_integer
+
+pack_float: (r: ptr mut pack_reader) -> (value: f64) ! data.refused =
+    b := try pack_look(r)
+    fail data.refused when b <> 0xcb
+    raw := try pack_big(r, 8)
+    view: ptr f64 = ptr(usize(addr raw))
+    value = view.val
+end pack_float
+
+pack_boolean: (r: ptr mut pack_reader) -> (value: bool) ! data.refused =
+    b := try pack_look(r)
+    fail data.refused when b <> 0xc2 and b <> 0xc3
+    value = b == 0xc3
+    inc r.val.at
+end pack_boolean
+
+pack_nothing: (r: ptr mut pack_reader) -> none ! data.refused =
+    b := try pack_look(r)
+    fail data.refused when b <> 0xc0
+    inc r.val.at
+end pack_nothing
+
+pack_skip: (r: ptr mut pack_reader) -> none ! data.refused =
+    what := try pack_peek(r)
+    if what == data.record then
+        opened := try pack_begin_record(r)
+        try pack_end_record(r, opened)
+    elsif what == data.list then
+        opened := try pack_begin_list(r)
+        try pack_end_list(r, opened)
+    elsif what == data.text then
+        _ = try pack_text(r)
+    elsif what == data.bytes then
+        _ = try pack_bytes(r)
+    elsif what == data.unsigned then
+        _ = try pack_unsigned(r)
+    elsif what == data.integer then
+        _ = try pack_integer(r)
+    elsif what == data.float then
+        _ = try pack_float(r)
+    elsif what == data.boolean then
+        _ = try pack_boolean(r)
+    else
+        try pack_nothing(r)
+    end if
+end pack_skip
+
+pack_position: (r: ptr pack_reader) -> (at: data.position) =
+    at = (offset: r.val.at, line: 0, column: 0)
+end pack_position
+
+pack_reader is data.reader (peek: pack_peek, begin_record: pack_begin_record,
+                            begin_list: pack_begin_list, more: pack_more,
+                            end_record: pack_end_record, end_list: pack_end_list,
+                            key: pack_text, text: pack_text, bytes: pack_bytes,
+                            integer: pack_integer, unsigned: pack_unsigned,
+                            float: pack_float, boolean: pack_boolean,
+                            nothing: pack_nothing, skip: pack_skip,
+                            position: pack_position)
+
+-- ------------------------------------------------------------ writing
+
+pack_writer: type = struct
+    out: []mut u8
+    len: usize
+end pack_writer
+
+pack_writing: (out: []mut u8) -> (result: pack_writer from out) =
+    result = (out: out, len: 0)
+end pack_writing
+
+pack_written: (w: ptr pack_writer) -> (bytes: []u8 from w) =
+    bytes = w.val.out[0..<w.val.len]
+end pack_written
+
+pack_put: (w: ptr mut pack_writer, b: u8) -> none ! data.full =
+    fail data.full when w.val.len >= lenof w.val.out
+    w.val.out[w.val.len] = b
+    inc w.val.len
+end pack_put
+
+pack_put_big: (w: ptr mut pack_writer, value: u64, count: usize) -> none ! data.full =
+    for i in 0..<count do
+        try pack_put(w, u8((value >> u64(8 * (count - 1 - i))) & 0xff))
+    end for
+end pack_put_big
+
+pack_put_header: (w: ptr mut pack_writer, short: u8, limit: usize, wide: u8,
+                  count: usize) -> none ! data.refused | data.full =
+    fail data.refused when count == data.unknown
+    if count <= limit then
+        try pack_put(w, short | u8(count))
+    elsif count <= 0xffff then
+        try pack_put(w, wide)
+        try pack_put_big(w, u64(count), 2)
+    else
+        try pack_put(w, wide + 1)
+        try pack_put_big(w, u64(count), 4)
+    end if
+end pack_put_header
+
+pack_write_begin_record: (w: ptr mut pack_writer, count: usize) -> none ! data.refused | data.full =
+    try pack_put_header(w, 0x80, 15, 0xde, count)
+end pack_write_begin_record
+
+pack_write_begin_list: (w: ptr mut pack_writer, count: usize) -> none ! data.refused | data.full =
+    try pack_put_header(w, 0x90, 15, 0xdc, count)
+end pack_write_begin_list
+
+pack_write_end: (w: ptr mut pack_writer) -> none ! data.refused | data.full =
+    _ = w
+end pack_write_end
+
+pack_put_sized: (w: ptr mut pack_writer, first: u8, value: []u8) -> none ! data.full =
+    count := lenof value
+    if count <= 0xff then
+        try pack_put(w, first)
+        try pack_put(w, u8(count))
+    elsif count <= 0xffff then
+        try pack_put(w, first + 1)
+        try pack_put_big(w, u64(count), 2)
+    else
+        try pack_put(w, first + 2)
+        try pack_put_big(w, u64(count), 4)
+    end if
+    for b in value do
+        try pack_put(w, b)
+    end for
+end pack_put_sized
+
+pack_write_text: (w: ptr mut pack_writer, value: []u8) -> none ! data.refused | data.full =
+    if lenof value <= 31 then
+        try pack_put(w, 0xa0 | u8(lenof value))
+        for b in value do
+            try pack_put(w, b)
+        end for
+    else
+        try pack_put_sized(w, 0xd9, value)
+    end if
+end pack_write_text
+
+pack_write_bytes: (w: ptr mut pack_writer, value: []u8) -> none ! data.refused | data.full =
+    try pack_put_sized(w, 0xc4, value)
+end pack_write_bytes
+
+pack_write_unsigned: (w: ptr mut pack_writer, value: u64) -> none ! data.refused | data.full =
+    if value < 0x80 then
+        try pack_put(w, u8(value))
+    elsif value <= 0xff then
+        try pack_put(w, 0xcc)
+        try pack_put(w, u8(value))
+    elsif value <= 0xffff then
+        try pack_put(w, 0xcd)
+        try pack_put_big(w, value, 2)
+    elsif value <= 0xffffffff then
+        try pack_put(w, 0xce)
+        try pack_put_big(w, value, 4)
+    else
+        try pack_put(w, 0xcf)
+        try pack_put_big(w, value, 8)
+    end if
+end pack_write_unsigned
+
+pack_write_integer: (w: ptr mut pack_writer, value: i64) -> none ! data.refused | data.full =
+    if value >= 0 then
+        try pack_write_unsigned(w, u64(value))
+    elsif value >= -32 then
+        try pack_put(w, u8(value + 256))
+    else
+        --  int64, its two's complement written from the magnitude.
+        try pack_put(w, 0xd3)
+        try pack_put_big(w, 0xffffffffffffffff - u64(-(value + 1)), 8)
+    end if
+end pack_write_integer
+
+pack_write_float: (w: ptr mut pack_writer, value: f64) -> none ! data.refused | data.full =
+    view: ptr u64 = ptr(usize(addr value))
+    try pack_put(w, 0xcb)
+    try pack_put_big(w, view.val, 8)
+end pack_write_float
+
+pack_write_boolean: (w: ptr mut pack_writer, value: bool) -> none ! data.refused | data.full =
+    if value then
+        try pack_put(w, 0xc3)
+    else
+        try pack_put(w, 0xc2)
+    end if
+end pack_write_boolean
+
+pack_write_nothing: (w: ptr mut pack_writer) -> none ! data.refused | data.full =
+    try pack_put(w, 0xc0)
+end pack_write_nothing
+
+pack_writer is data.writer (begin_record: pack_write_begin_record,
+                            key: pack_write_text,
+                            end_record: pack_write_end,
+                            begin_list: pack_write_begin_list,
+                            end_list: pack_write_end,
+                            text: pack_write_text, bytes: pack_write_bytes,
+                            integer: pack_write_integer,
+                            unsigned: pack_write_unsigned,
+                            float: pack_write_float,
+                            boolean: pack_write_boolean,
+                            nothing: pack_write_nothing)

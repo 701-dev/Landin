@@ -456,6 +456,7 @@ call deduces, and the erased pair behind `any`.
 | [D1363](decisions/D1363.md) | A conformance may hand its entries to a field |
 | [D1364](decisions/D1364.md) | An entry is called through a concrete type's name |
 | [D1368](decisions/D1368.md) | A report made in an instance names it |
+| [D6508](decisions/D6508.md) | An evidence call whose argument has its own `try` is specialized as a call without one is |
 
 ## MODULES AND COMPILE TIME
 
@@ -1844,3 +1845,6 @@ because writing the text layer is what forced them.
 | [D6429](decisions/D6429.md) | A local time a zone shows twice or never is resolved as Python's `fold` resolves it, `earlier` and `later` |
 | [D6430](decisions/D6430.md) | A POSIX TZ rule is read as POSIX and RFC 8536 write it, daylight saving time with its changes or not at all |
 | [D6484](decisions/D6484.md) | Structured logging is `core/log` with its own `handler` concept rather than `core/diag.log` |
+| [D6505](decisions/D6505.md) | Serialization is `core/data`: `reader` and `writer` concepts a format's own functions satisfy, with no table between them |
+| [D6506](decisions/D6506.md) | Retained mode is a `data.tree` in two slices the caller gives, which copies what it is written and is read in any order |
+| [D6507](decisions/D6507.md) | A reader that refuses stays at the byte it refused, and says where in a `data.position` |
