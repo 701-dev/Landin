@@ -1456,6 +1456,211 @@ package body Landin.Backend is
             Assembly_Registers (Of_Unit, Item, Value, Names, Facts),
             Landin.IR.Firmware_Profile (Of_Unit).Float));
 
+   function Chain_At
+     (Of_Unit : IR.Unit;
+      Item : IR.Item_Id;
+      First : IR.Block_Id;
+      Uses, References : Use_Counts) return Product_Chain
+   is
+      use type IR.Block_Id;
+      use type IR.Opcode;
+      use type IR.Value_Id;
+      use type IR.Slot_Id;
+      use type Landin.Types.Magnitude;
+
+      --  Match instructions in execution order. Count every use, including
+      --  stores to locals. An extra reader of an intermediate, a checked
+      --  operation, or an instruction between the sum and its test ends
+      --  the match. No intermediate needs an allocated home in the result.
+      Miss : exception;
+      Chain : Product_Chain;
+      Block : IR.Block_Id := First;
+      Position : Positive := 1;
+      Temps : array (1 .. 12) of IR.Slot_Id := [others => IR.No_Slot];
+      Count : Natural := 0;
+
+      procedure Require (Condition : Boolean);
+      procedure Require (Condition : Boolean) is
+      begin
+         if not Condition then
+            raise Miss;
+         end if;
+      end Require;
+
+      function Take
+        (Op : IR.Opcode; Readers : Natural;
+         A, B, C, D : IR.Value_Id := IR.No_Value) return IR.Value_Id;
+      function Take
+        (Op : IR.Opcode; Readers : Natural;
+         A, B, C, D : IR.Value_Id := IR.No_Value) return IR.Value_Id
+      is
+         Args : constant array (1 .. 4) of IR.Value_Id := [A, B, C, D];
+         V : IR.Value_Id;
+      begin
+         Require (Position <= IR.Length (Of_Unit, Item, Block));
+         V := IR.Nth_Value (Of_Unit, Item, Block, Position);
+         Position := Position + 1;
+         Require (IR.Op_Of (Of_Unit, Item, V) = Op
+                  and then Uses (Positive (V)) = Readers);
+         for I in Args'Range loop
+            exit when Args (I) = IR.No_Value;
+            Require (IR.Nth_Operand (Of_Unit, Item, V, I) = Args (I));
+         end loop;
+         return V;
+      end Take;
+
+      function Slot (V : IR.Value_Id) return IR.Slot_Id is
+        (IR.Slot_Of (Of_Unit, Item, V));
+
+      function Save (V : IR.Value_Id; Reads : Natural) return IR.Slot_Id;
+      function Save (V : IR.Value_Id; Reads : Natural) return IR.Slot_Id is
+         S : constant IR.Slot_Id := Slot (Take (IR.Store, 0, V));
+      begin
+         Require (References (Positive (S)) = Reads + 1
+                  and then S /= IR.Result_Slot (Of_Unit, Item)
+                  and then (for all T of Temps => T /= S));
+         Count := Count + 1;
+         Temps (Count) := S;
+         return S;
+      end Save;
+
+      function Read (S : IR.Slot_Id) return IR.Value_Id;
+      function Read (S : IR.Slot_Id) return IR.Value_Id is
+         V : constant IR.Value_Id := Take (IR.Load, 1);
+      begin
+         Require (Slot (V) = S);
+         return V;
+      end Read;
+
+      function Address (Base : out IR.Slot_Id) return IR.Slot_Id;
+      function Address (Base : out IR.Slot_Id) return IR.Slot_Id is
+         P : constant IR.Value_Id := Take (IR.Load, 1);
+         N : constant IR.Value_Id := Take (IR.Load, 1);
+         I : constant IR.Value_Id := Take (IR.Load, 2);
+         V : constant IR.Value_Id := Take (IR.Slice_Address, 1, P, N, I, I);
+         Shape : constant IR.Field_Shape := IR.Slice_Element_Shape
+           (Of_Unit, Item, V);
+      begin
+         Require (IR.Is_Unchecked (Of_Unit, Item, V)
+                  and then Shape.Kind = IR.Scalar_Field_Shape
+                  and then Shape.Element = Landin.Types.U64);
+         Base := Slot (P);
+         if Chain.Index = IR.No_Slot then
+            Chain.Index := Slot (I);
+         else
+            Require (Chain.Index = Slot (I));
+         end if;
+         return Save (V, 1);
+      end Address;
+
+      procedure Advance;
+      procedure Advance is
+         Jump : constant IR.Value_Id := Take (IR.Jump, 0);
+      begin
+         Require (IR.Target_Of (Of_Unit, Item, Jump) = Block + 1);
+         Block := Block + 1;
+         Position := 1;
+      end Advance;
+
+      Upper : IR.Slot_Id;
+      procedure Increment (Left, Right : IR.Value_Id);
+      procedure Increment (Left, Right : IR.Value_Id) is
+         H : constant IR.Value_Id := Read (Upper);
+         One : constant IR.Value_Id := Take (IR.Number, 1);
+         Zero : constant IR.Value_Id := Take (IR.Number, 1);
+         Test : constant IR.Value_Id := Take (IR.Less_Than, 1, Left, Right);
+         Bit : constant IR.Value_Id := Take (IR.Choose, 1, Test, One, Zero);
+         Sum : constant IR.Value_Id := Take (IR.Wrapping_Add, 1, H, Bit);
+      begin
+         Require (IR.Number_Of (Of_Unit, Item, One) = 1
+                  and then IR.Number_Of (Of_Unit, Item, Zero) = 0
+                  and then Slot (Take (IR.Store, 0, Sum)) = Upper);
+      end Increment;
+
+      X, F, High, Low, Carry, Sum, Have, Total, Output, Store : IR.Value_Id;
+      Place, Temp, Saved_Sum, Saved_Total, Dest : IR.Slot_Id;
+      Extra, Subtract : Boolean;
+   begin
+      if IR.Length (Of_Unit, Item, First) /= 25
+        or else IR.Op_Of (Of_Unit, Item, IR.Nth_Value
+          (Of_Unit, Item, First, 10)) /= IR.Multiply_High
+      then
+         return (others => <>);
+      end if;
+      Place := Address (Chain.Source);
+      X := Take (IR.Load_Indirect, 3, Read (Place));
+      Require (IR.Result_Of (Of_Unit, Item, X) = Landin.Types.U64);
+      Temp := Save (X, 0);
+      F := Take (IR.Load, 1);
+      Chain.Factor := Slot (F);
+      High := Take (IR.Multiply_High, 1, X, F);
+      Extra := Natural (First) < IR.Block_Count (Of_Unit, Item)
+        and then IR.Length (Of_Unit, Item, First + 1) /= 11;
+      Subtract := Extra and then IR.Length (Of_Unit, Item, First + 1) = 17;
+      Upper := Save (High, (if Extra then 5 else 3));
+      Low := Take (IR.Wrapping_Multiply, 3, X, Read (Chain.Factor));
+      Temp := Save (Low, 0);
+      Carry := Take (IR.Load, 1);
+      Chain.Carry := Slot (Carry);
+      Sum := Take (IR.Wrapping_Add, 2, Low, Carry);
+      Saved_Sum := Save (Sum, (if Extra then 2 else 1));
+      Increment (Sum, Low);
+      Advance;
+      Saved_Total := Saved_Sum;
+      if Extra then
+         Place := Address (Dest);
+         Have := Take (IR.Load_Indirect, (if Subtract then 2 else 1),
+                       Read (Place));
+         if Subtract then
+            Chain.Mode := Minus_Product;
+            Saved_Total := Save (Have, 1);
+            Increment (Have, Read (Saved_Sum));
+         else
+            Chain.Mode := Plus_Product;
+            Total := Take (IR.Wrapping_Add, 2, Have, Read (Saved_Sum));
+            Saved_Total := Save (Total, 1);
+            Increment (Total, Read (Saved_Sum));
+         end if;
+         Advance;
+      end if;
+      Place := Address (Chain.Destination);
+      Require (not Extra or else Dest = Chain.Destination);
+      Output := Read (Saved_Total);
+      if Subtract then
+         Output := Take (IR.Wrapping_Subtract, 1, Output, Read (Saved_Sum));
+      end if;
+      Store := Take (IR.Store_Indirect, 0, Read (Place), Output);
+      Require (Slot (Take (IR.Store, 0, Read (Upper))) = Chain.Carry);
+      Chain.Last := Block;
+      Require (Position = IR.Length (Of_Unit, Item, Block)
+               and then IR.Op_Of (Of_Unit, Item, IR.Nth_Value
+                 (Of_Unit, Item, Block, Position)) = IR.Jump);
+
+      --  Exclude side entrances to the interior labels. Each already has
+      --  its fall-through jump. A branch to either invalidates the run.
+      for I in 1 .. IR.Block_Count (Of_Unit, Item) loop
+         declare
+            B : constant IR.Block_Id := IR.Block_Id (I);
+            V : constant IR.Value_Id := IR.Nth_Value
+              (Of_Unit, Item, B, IR.Length (Of_Unit, Item, B));
+         begin
+            case IR.Op_Of (Of_Unit, Item, V) is
+               when IR.Jump =>
+                  Require (IR.Target_Of (Of_Unit, Item, V)
+                             not in First + 1 .. Block or else B in First .. Block - 1);
+               when IR.Branch =>
+                  Require (IR.Target_Of (Of_Unit, Item, V) not in First + 1 .. Block
+                           and then IR.Alternative_Of (Of_Unit, Item, V)
+                             not in First + 1 .. Block);
+               when others => null;
+            end case;
+         end;
+      end loop;
+      return Chain;
+   exception
+      when Miss => return (others => <>);
+   end Chain_At;
+
    procedure Count_Uses
      (Of_Unit : Landin.IR.Unit;
       Item : Landin.IR.Item_Id;

@@ -391,6 +391,23 @@ package Landin.Backend is
                  and then References'Last
                    = Landin.IR.Slot_Count (Of_Unit, Item);
 
+   --  A double-word product accumulated through a straight-line run of
+   --  blocks. Only the five named homes are live into the run. The store
+   --  and the new carry are its only effects. Last excludes the final jump.
+   type Accumulation is (Product, Plus_Product, Minus_Product);
+   type Product_Chain is record
+      Mode : Accumulation := Product;
+      Source, Destination, Index, Factor, Carry : Landin.IR.Slot_Id :=
+        Landin.IR.No_Slot;
+      Last : Landin.IR.Block_Id := Landin.IR.No_Block;
+   end record;
+
+   function Chain_At
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      First : Landin.IR.Block_Id;
+      Uses, References : Use_Counts) return Product_Chain;
+
    --  D3175: the call whose failure register still holds the status the
    --  failure test after the load at Position reads.  The load reads the
    --  failure slot of the call just before it, or of the call before the

@@ -5608,6 +5608,55 @@ package body Landin.Backend.Arm64 is
             end case;
          end Emit_Vector;
 
+         Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
+
+         procedure Select_Chain (First : Landin.IR.Block_Id);
+         procedure Select_Chain (First : Landin.IR.Block_Id) is
+            C : constant Product_Chain :=
+              Chain_At (Of_Unit, Item, First, Uses, References);
+            function Reg (S : Landin.IR.Slot_Id) return Natural is
+              (Plan.Slots (Positive (S)).Register);
+         begin
+            if C.Last = Landin.IR.No_Block
+              or else Reg (C.Carry) = No_Register
+              or else Reg (C.Index) = No_Register
+              or else Reg (C.Source) = No_Register
+              or else Reg (C.Destination) = No_Register
+              or else Reg (C.Factor) = No_Register
+            then
+               return;
+            end if;
+            declare
+               K : constant String := Name (Reg (C.Carry));
+               F : constant String := Name (Reg (C.Factor));
+               Offset : constant String :=
+                 ", " & Name (Reg (C.Index)) & ", lsl #3]";
+               Dest : constant String :=
+                 "[" & Name (Reg (C.Destination)) & Offset;
+            begin
+               Emit ("ldr x9, [" & Name (Reg (C.Source)) & Offset);
+               if C.Mode /= Product then
+                  Emit ("ldr x12, " & Dest);
+               end if;
+               --  Start the dependent low half first. The high multiply
+               --  can execute independently of the low addition.
+               Emit ("mul x10, x9, " & F);
+               Emit ("umulh x11, x9, " & F);
+               Emit ("adds x10, x10, " & K);
+               Emit ("adc " & K & ", x11, xzr");
+               if C.Mode = Plus_Product then
+                  Emit ("adds x10, x12, x10");
+                  Emit ("adc " & K & ", " & K & ", xzr");
+               elsif C.Mode = Minus_Product then
+                  --  C clear means a borrow, increasing the word owed.
+                  Emit ("subs x10, x12, x10");
+                  Emit ("cinc " & K & ", " & K & ", lo");
+               end if;
+               Emit ("str x10, " & Dest);
+               Chain_End := C.Last;
+            end;
+         end Select_Chain;
+
          procedure Instruction (Value : Landin.IR.Value_Id);
 
          procedure Instruction (Value : Landin.IR.Value_Id) is
@@ -8772,7 +8821,18 @@ package body Landin.Backend.Arm64 is
                       (Of_Unit, Item, Landin.IR.Block_Id (Block))));
                   Row := Lines.Last_Index;
                end if;
-               Instruction (Current_Value);
+               if Position = 1 and then Optimized
+                 and then Debug = null and then Current_Block > Chain_End
+               then
+                  Select_Chain (Current_Block);
+               end if;
+               if Current_Block > Chain_End
+                 or else (Current_Block = Chain_End
+                          and then Position = Landin.IR.Length
+                            (Of_Unit, Item, Current_Block))
+               then
+                  Instruction (Current_Value);
+               end if;
                if Debug /= null then
                   --  A value that emits no instruction, such as a constant
                   --  stored from the zero register where it is used, keeps

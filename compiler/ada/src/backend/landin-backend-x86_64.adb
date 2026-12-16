@@ -2665,6 +2665,58 @@ package body Landin.Backend.X86_64 is
             return Cell (Slot_Offset (Layout, Slot));
          end Slot_Cell;
 
+         Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
+
+         procedure Select_Chain (First : Landin.IR.Block_Id);
+         procedure Select_Chain (First : Landin.IR.Block_Id) is
+            C : constant Product_Chain :=
+              Chain_At (Of_Unit, Item, First, Uses, References);
+            function GP (S : Landin.IR.Slot_Id) return Boolean is
+              (Allocation_Plan.Slot (Positive (S)).Kind = Allocation.GP);
+         begin
+            if C.Last = Landin.IR.No_Block or else not GP (C.Carry)
+              or else not GP (C.Index) or else not GP (C.Destination)
+              or else not GP (C.Factor)
+              or else Allocation_Plan.Slot (Positive (C.Source)).Kind
+                not in Allocation.GP | Allocation.Stack
+            then
+               return;
+            end if;
+            declare
+               K : constant String := Slot_Cell (C.Carry);
+               I : constant String := Slot_Cell (C.Index);
+               P : constant String :=
+                 (if GP (C.Source) then Slot_Cell (C.Source) else "%rcx");
+               Dest : constant String :=
+                 "(" & Slot_Cell (C.Destination) & "," & I & ",8)";
+               Low : constant String :=
+                 (if C.Mode = Minus_Product then "%rdx" else "%rax");
+            begin
+               --  The three scratch registers have no allocated homes.
+               --  mulx reads its address before writing its high result.
+               if not GP (C.Source) then
+                  Emit ("movq " & Slot_Cell (C.Source) & ", %rcx");
+               end if;
+               Emit ("movq " & Slot_Cell (C.Factor) & ", %rdx");
+               Emit ("mulxq (" & P & "," & I & ",8), %rax, %rcx");
+               Emit ("addq " & K & ", %rax");
+               Emit ("movq %rcx, " & K);
+               Emit ("adcq $0, " & K);
+               if C.Mode = Plus_Product then
+                  Emit ("addq " & Dest & ", %rax");
+               elsif C.Mode = Minus_Product then
+                  Emit ("movq " & Dest & ", %rdx");
+                  Emit ("subq %rax, %rdx");
+               end if;
+               if C.Mode /= Product then
+                  --  A borrow increases the high word owed.
+                  Emit ("adcq $0, " & K);
+               end if;
+               Emit ("movq " & Low & ", " & Dest);
+               Chain_End := C.Last;
+            end;
+         end Select_Chain;
+
          function Slot_Address (Slot : Landin.IR.Slot_Id) return String is
          begin
             if not Has_Slot_Home (Layout, Slot) then
@@ -10817,7 +10869,18 @@ package body Landin.Backend.X86_64 is
                           & ":");
                         Put (Value_Line_Of (Item, Value));
                      end if;
-                     Emit_Instruction (Value);
+                     if Position = 1 and then Optimized and then Has_BMI2
+                       and then Debug = null and then Block > Chain_End
+                     then
+                        Select_Chain (Block);
+                     end if;
+                     if Block > Chain_End
+                       or else (Block = Chain_End
+                                and then Position = Landin.IR.Length
+                                  (Of_Unit, Item, Block))
+                     then
+                        Emit_Instruction (Value);
+                     end if;
                      if Debug /= null then
                         Put (Dwarf.Label_Name
                           (Local_Prefix, "after", Item, Natural (Value))
