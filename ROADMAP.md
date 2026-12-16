@@ -1098,7 +1098,7 @@ records size and speed. Tier 2 gate run 49874604127 (batch-47) passed.
 
 ### R28.30 — TOML and CSV
 
-Status: active
+Status: complete
 Depends on: R28.20
 
 Implement **TOML** (v1.0.0) and **CSV** (RFC 4180, configurable delimiter,
@@ -1107,6 +1107,17 @@ quoted fields, streaming row reader/writer) in immediate and retained modes.
 Exit evidence: `toml-test` conformance suite and RFC 4180 edge-case fixtures
 passing; `refine build`'s manifest reader able to parse through the library's
 own TOML module.
+
+Done: `core/toml` reads pull events and retained tables. Both writers
+passed the 208 valid and 509 invalid TOML 1.0 cases of `toml-test`
+at `96fd0884`, including typed value checks. `scripts/toml/check.sh`
+also builds and runs a program through a TOML adapter. The bootstrap
+driver's `landin.package` uses keyword statements, so the adapter
+writes that syntax (Q-1269). `core/csv` streams configurable-delimiter
+rows and retains them as `core/data` lists. The two codec fixtures cover
+quoting, empty and multiline fields, malformed input, scoped keys,
+typed values and storage limits. The small consumers exercise doubled
+quotes and Unicode escapes.
 
 ### R28.40 — XML (immediate streaming + retained DOM layer)
 
