@@ -142,9 +142,10 @@ package body Landin.Backend.Arm64 is
    --  x19-x28, which the prologue saves and every epilogue restores.
    subtype Saved_General is Register_Number range 19 .. 28;
    subtype Float_Register is Register_Number range 64 .. 95;
+   --  v0-v6 between calls. v7 is scratch for a fused product.
+   subtype Leaf_Vector is Float_Register range 64 .. 70;
    --  d8-d15, whose low halves AAPCS64 preserves across a call and which
    --  an assembly block names only by declaring, saved as x19-x28 are.
-   subtype Leaf_Vector is Float_Register range 64 .. 70;
    subtype Saved_Float is Float_Register range 72 .. 79;
    --  d18-d31.  Selection's float scratch is d16 and d17 and C transport's
    --  d0-d7, so only a call or assembly changes these.
@@ -290,6 +291,7 @@ package body Landin.Backend.Arm64 is
       Register : Natural := No_Register;
       From, Through : Landin.IR.Value_Id := Landin.IR.No_Value;
       Vector : Boolean := False;
+      Omitted : Boolean := False;
    end record;
    package Slot_Vectors is new Ada.Containers.Vectors
      (Positive, Slot_Location);
@@ -419,6 +421,7 @@ package body Landin.Backend.Arm64 is
          --  Whether a callee-saved register pays for its save: below this
          --  much scalar traffic a routine leaves them alone.
          Saving : Boolean := False;
+         Has_Product : Boolean := False;
          --  Size and speed both keep values and slots in registers.
          --  Speed weights a slot's references by the loops around them;
          --  size counts each once, as x86-64's size does.
@@ -426,7 +429,7 @@ package body Landin.Backend.Arm64 is
            Options.Optimize = Landin.Optimization.Speed;
          Spans : Landin.IR.Liveness.Interval_Vectors.Vector
            renames Facts_Of.Spans;
-         --  Registers x0-x7, x19-x24, d8-d15 and d18-d31 may hold slots,
+         --  Registers x0-x7, x19-x24, v0-v6, v8-v15 and v18-v31 hold slots,
          --  each over a run of disjoint intervals, and the next interval
          --  each has still to open.
          subtype Slot_General is Saved_General range 19 .. 24;
@@ -1300,8 +1303,26 @@ package body Landin.Backend.Arm64 is
                                 Positive (First (First (B)));
                            begin
                               Result.Values (I).Indexed := J;
+                              Result.Values (Positive (B)).Omitted := True;
                               Lasts (Source) := Natural'Max
                                 (Lasts (Source), Facts_Of.Starts.Data (I));
+                           end;
+                        elsif Landin.IR.Op_Of (Of_Unit, Item, V)
+                          = Landin.IR.Store
+                          and then Landin.IR.Op_Of (Of_Unit, Item, B)
+                            = Landin.IR.Broadcast
+                        then
+                           --  Forwarding leaves a store to the original
+                           --  local. Only a sole store to an unaddressed
+                           --  slot may disappear along with the broadcast.
+                           declare
+                              S : constant Positive := Positive
+                                (Landin.IR.Slot_Of (Of_Unit, Item, V));
+                           begin
+                              if not Eligible (S) or else Uses (S) /= 1 then
+                                 Hold (Positive (B)) :=
+                                   Hold (Positive (B)) + 1;
+                              end if;
                            end;
                         else
                            Hold (Positive (B)) := Hold (Positive (B)) + 1;
@@ -1311,19 +1332,17 @@ package body Landin.Backend.Arm64 is
                end;
             end loop;
             for I in 1 .. Value_Count loop
-               if Hold (I) = 0 and then Landin.IR.Op_Of
+               if Result.Values (I).Omitted and then Hold (I) /= 0 then
+                  Result.Values (I).Omitted := False;
+               elsif Result.Values (I).Omitted and then Landin.IR.Op_Of
                  (Of_Unit, Item, Landin.IR.Value_Id (I)) = Landin.IR.Broadcast
                then
                   declare
                      E : constant Positive :=
                        Positive (First (Landin.IR.Value_Id (I)));
                   begin
-                     Result.Values (I).Omitted := True;
                      Hold (E) := Hold (E) - 1;
-                     if Hold (E) = 0 and then Landin.IR.Op_Of
-                       (Of_Unit, Item, Landin.IR.Value_Id (E))
-                         = Landin.IR.Extract_Lane
-                     then
+                     if Hold (E) = 0 then
                         Result.Values (E).Omitted := True;
                      end if;
                   end;
@@ -1337,8 +1356,16 @@ package body Landin.Backend.Arm64 is
          for Index in 1 .. Value_Count loop
             Result.Values (Index).Address_Required :=
               Facts_Of.Address_Required.Data (Index);
+            Has_Product := Has_Product or else
+              (Landin.IR.Op_Of (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                 = Landin.IR.Lanewise
+               and then Landin.IR.Lane_Op_Of
+                 (Of_Unit, Item, Landin.IR.Value_Id (Index))
+                   = Landin.IR.Fused_Multiply_Add);
          end loop;
-         Index_Products;
+         if Has_Product and then not Has_Assembly then
+            Index_Products;
+         end if;
          Saving := Facts_Of.Traffic >= 12;
          for Index in 1 .. Value_Count loop
             Hold (Index) := Lasts (Index);
@@ -1366,10 +1393,21 @@ package body Landin.Backend.Arm64 is
                begin
                   if Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Store
                   then
-                     Stores (Positive (Landin.IR.Slot_Of
-                       (Of_Unit, Item, Value))) :=
-                       Stores (Positive (Landin.IR.Slot_Of
-                         (Of_Unit, Item, Value))) + 1;
+                     declare
+                        S : constant Positive :=
+                          Positive (Landin.IR.Slot_Of (Of_Unit, Item, Value));
+                     begin
+                        if Has_Product and then Result.Values (Positive
+                          (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1)))
+                            .Omitted
+                        then
+                           Result.Values (Positive (Value)).Omitted := True;
+                           Result.Slots (S).Omitted := True;
+                           Eligible (S) := False;
+                        else
+                           Stores (S) := Stores (S) + 1;
+                        end if;
+                     end;
                   end if;
                end;
             end loop;
@@ -1679,7 +1717,9 @@ package body Landin.Backend.Arm64 is
       LF : constant Character := Character'Val (10);
       Register : constant Natural := Plan.Slots (Positive (Slot)).Register;
    begin
-      if Register in Float_Register then
+      if Plan.Slots (Positive (Slot)).Omitted then
+         return "";
+      elsif Register in Float_Register then
          return (if Address_Only then ""
                  else HT & ".byte 0x90" & LF & HT & ".uleb128 "
                    & Trimmed (Natural'Image (Register)) & LF);
@@ -1810,7 +1850,9 @@ package body Landin.Backend.Arm64 is
       package CV renames Landin.Backend.Codeview;
       Register : constant Natural := Plan.Slots (Positive (Slot)).Register;
    begin
-      if Register in Float_Register then
+      if Plan.Slots (Positive (Slot)).Omitted then
+         return (others => <>);
+      elsif Register in Float_Register then
          --  CodeView numbers d0-d31 from 140 and, for D4560's vector
          --  slot, q0-q31 from 180 (D4720).
          if not Indirect and then not Address_Only then
