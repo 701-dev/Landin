@@ -1,0 +1,48 @@
+import core/csv
+import core/data
+
+exercise: () -> none ! data.refused | data.full =
+    mut scratch: [16]u8 = zeroed
+    mut r := csv.read(" a ;\"b;c\";\"x\"\"y\r\nz\";\r\n\r\nlast", scratch, 59)
+    mut nodes: [6]data.node = zeroed
+    mut store: [32]u8 = zeroed
+    mut tree := data.over(nodes, store)
+    top := try data.read(addr r, addr tree)
+    mut output: [64]u8 = zeroed
+    mut w := csv.write(output, 44)
+    try data.write(addr tree, top, addr w)
+    try data.copy(addr r, addr w)
+    try data.copy(addr r, addr w)
+    fail data.refused when csv.has_row(addr r)
+    fail data.refused when not data.named(output[0..<csv.written(addr w)], " a ,b;c,\"x\"\"y\r\nz\",\r\n\r\nlast\r\n")
+end exercise
+
+rejects: (input: []u8, delimiter: u8) -> (ok: bool) =
+    mut scratch: [1]u8 = zeroed
+    mut r := csv.read(input, scratch, delimiter)
+    mut output: [32]u8 = zeroed
+    mut w := csv.write(output, 44)
+    ok = false
+    data.copy(addr r, addr w) else (problem)
+        ok = problem == data.refused
+    end
+end rejects
+
+public main: () -> (code: i32) =
+    code = 1
+    exercise() else begin
+        return
+    end
+    return when not rejects("a\nb", 44) or not rejects("a\rb", 44)
+    return when not rejects("\"abc", 44) or not rejects("a\"b", 44)
+    return when not rejects("\"a\"x", 44) or not rejects("x", 34)
+    return when not rejects("\"a\"\"b\"", 44)
+    mut output: [2]u8 = zeroed
+    mut r := csv.read("x", output, 44)
+    mut w := csv.write(output, 44)
+    data.copy(addr r, addr w) else (problem)
+        if problem == data.full then
+            code = 42
+        end if
+    end
+end main

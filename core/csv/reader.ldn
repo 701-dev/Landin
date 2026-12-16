@@ -1,0 +1,212 @@
+import core/data
+import core/text
+
+read_state: type = struct
+    input: []u8
+    scratch: []mut u8
+    delimiter: u8
+    at: usize
+    opened: bool
+    pending: bool
+end read_state
+
+--- A sequence of rows. Each row is a core/data list of UTF-8 text fields.
+--- The caller interprets headers and decides whether widths must match.
+public reader: type = read_state
+
+--- Read one row at a time from input. Fields containing doubled quotes use
+--- scratch until the next call. Other fields borrow input. Use 44 for comma.
+public read: (input: []u8, scratch: []mut u8, delimiter: u8) -> (r: reader from input, scratch) =
+    r = (input: input, scratch: scratch, delimiter: delimiter, at: 0,
+         opened: false, pending: false)
+end read
+
+valid_delimiter: (b: u8) -> (ok: bool) =
+    ok = b == 9 or (b >= 32 and b < 127 and b <> 34)
+end valid_delimiter
+
+--- Whether another row starts here, before opening it.
+public has_row: (r: ptr reader) -> (yes: bool) =
+    yes = not r.val.opened and r.val.at < lenof r.val.input
+end has_row
+
+--- Byte offset and one-based physical line and byte column.
+public position: (r: ptr reader) -> (p: data.position) =
+    p = (offset: r.val.at, line: 1, column: 1)
+    for i in 0..<r.val.at do
+        if r.val.input[i] == 10 then
+            inc p.line
+            p.column = 1
+        else
+            inc p.column
+        end if
+    end for
+end position
+
+inspect: (r: ptr mut reader) -> (what: data.kind) ! data.refused =
+    fail data.refused when not valid_delimiter(r.val.delimiter)
+    if r.val.opened then
+        fail data.refused when not r.val.pending
+        what = data.text
+    else
+        fail data.refused when not has_row(r)
+        what = data.list
+    end if
+end inspect
+
+--- Open the next row. A terminating CRLF is optional on the last row.
+public begin_row: (r: ptr mut reader) -> (f: data.frame) ! data.refused =
+    fail data.refused when (try inspect(r)) <> data.list
+    r.val.opened = true
+    r.val.pending = true
+    f = (count: data.unknown, note: 0)
+end begin_row
+
+--- Whether the open row has another field, including a final empty field.
+public more: (r: ptr mut reader, inout f: data.frame) -> (yes: bool) ! data.refused =
+    fail data.refused when not r.val.opened
+    yes = r.val.pending
+end more
+
+--- Read a field, removing enclosing quotes and unescaping doubled quotes.
+public field: (r: ptr mut reader) -> (value: []u8 from r) ! data.refused =
+    fail data.refused when not r.val.opened or not r.val.pending
+    start := r.val.at
+    input := r.val.input
+    quoted := start < lenof input and input[start] == 34
+    mut first := start
+    if quoted then
+        inc first
+    end if
+    mut i := first
+    mut escapes: usize = 0
+    while i < lenof input do
+        b := input[i]
+        if b == 34 then
+            if not quoted then
+                r.val.at = i
+                fail data.refused
+            end if
+            break when i + 1 == lenof input or input[i + 1] <> 34
+            inc escapes
+            inc i
+        elsif not quoted and (b == r.val.delimiter or b == 13 or b == 10) then
+            break
+        elsif (b < 32 and b <> 13 and b <> 10 and b <> r.val.delimiter) or b == 127 then
+            r.val.at = i
+            fail data.refused
+        end if
+        inc i
+    end while
+    last := i
+    if quoted then
+        r.val.at = i
+        fail data.refused when i == lenof input
+        inc i
+    end if
+    r.val.at = i
+    r.val.pending = false
+    if i < lenof input then
+        if input[i] == r.val.delimiter then
+            inc r.val.at
+            r.val.pending = true
+        else
+            fail data.refused when input[i] <> 13 or i + 1 == lenof input or input[i + 1] <> 10
+            r.val.at += 2
+        end if
+    end if
+    if escapes == 0 then
+        value = input[first..<last]
+    else
+        if last - first - escapes > lenof r.val.scratch then
+            r.val.at = start
+            fail data.refused
+        end if
+        i = first
+        mut used: usize = 0
+        while i < last do
+            r.val.scratch[used] = input[i]
+            inc used
+            if input[i] == 34 then
+                inc i
+            end if
+            inc i
+        end while
+        value = r.val.scratch[0..<used]
+    end if
+    if not text.valid(value) then
+        r.val.at = start
+        fail data.refused
+    end if
+end field
+
+--- Close a row, consuming and validating its remaining fields.
+public end_row: (r: ptr mut reader, f: data.frame) -> none ! data.refused =
+    fail data.refused when not r.val.opened
+    while r.val.pending do
+        _ = try field(r)
+    end while
+    r.val.opened = false
+end end_row
+
+skip: (r: ptr mut reader) -> none ! data.refused =
+    if r.val.opened then
+        _ = try field(r)
+    else
+        f := try begin_row(r)
+        try end_row(r, f)
+    end if
+end skip
+
+refuse_reader_begin_record: (self: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    fail data.refused
+end refuse_reader_begin_record
+
+refuse_reader_end_record: (self: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    fail data.refused
+end refuse_reader_end_record
+
+refuse_reader_key: (self: ptr mut reader) -> (name: []u8 from self) ! data.refused =
+    fail data.refused
+end refuse_reader_key
+
+refuse_reader_bytes: (self: ptr mut reader) -> (value: []u8 from self) ! data.refused =
+    fail data.refused
+end refuse_reader_bytes
+
+refuse_reader_integer: (self: ptr mut reader) -> (value: i64) ! data.refused =
+    fail data.refused
+end refuse_reader_integer
+
+refuse_reader_unsigned: (self: ptr mut reader) -> (value: u64) ! data.refused =
+    fail data.refused
+end refuse_reader_unsigned
+
+refuse_reader_float: (self: ptr mut reader) -> (value: f64) ! data.refused =
+    fail data.refused
+end refuse_reader_float
+
+refuse_reader_boolean: (self: ptr mut reader) -> (value: bool) ! data.refused =
+    fail data.refused
+end refuse_reader_boolean
+
+refuse_reader_nothing: (self: ptr mut reader) -> none ! data.refused =
+    fail data.refused
+end refuse_reader_nothing
+
+reader is data.reader (peek: inspect,
+    begin_list: begin_row,
+    end_list: end_row,
+    more: more,
+    text: field,
+    skip: skip,
+    position: position,
+    begin_record: refuse_reader_begin_record,
+    end_record: refuse_reader_end_record,
+    key: refuse_reader_key,
+    bytes: refuse_reader_bytes,
+    integer: refuse_reader_integer,
+    unsigned: refuse_reader_unsigned,
+    float: refuse_reader_float,
+    boolean: refuse_reader_boolean,
+    nothing: refuse_reader_nothing)
