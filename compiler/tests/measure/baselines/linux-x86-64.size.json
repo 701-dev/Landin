@@ -109,7 +109,7 @@
   "x86-64-v1/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1478085,
+    ".text": 1479004,
     ".rodata": 123611,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -305,7 +305,7 @@
   "x86-64-v1/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1478160,
+    ".text": 1479079,
     ".rodata": 123611,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -501,7 +501,7 @@
   "x86-64-v1/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1478198,
+    ".text": 1479117,
     ".rodata": 123611,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -697,7 +697,7 @@
   "x86-64-v1/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 407316,
+    ".text": 407503,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -893,7 +893,7 @@
   "x86-64-v1/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 407521,
+    ".text": 407708,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1089,7 +1089,7 @@
   "x86-64-v1/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 407908,
+    ".text": 408095,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1285,7 +1285,7 @@
   "x86-64-v1/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 575388,
+    ".text": 575516,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1481,7 +1481,7 @@
   "x86-64-v1/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 575388,
+    ".text": 575516,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1677,7 +1677,7 @@
   "x86-64-v1/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 574445,
+    ".text": 574573,
     ".rodata": 122809,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1873,7 +1873,7 @@
   "x86-64-v2/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1482481,
+    ".text": 1483400,
     ".rodata": 123779,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2069,7 +2069,7 @@
   "x86-64-v2/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1482556,
+    ".text": 1483475,
     ".rodata": 123779,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2265,7 +2265,7 @@
   "x86-64-v2/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1482594,
+    ".text": 1483513,
     ".rodata": 123779,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2461,7 +2461,7 @@
   "x86-64-v2/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409007,
+    ".text": 409194,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2657,7 +2657,7 @@
   "x86-64-v2/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409212,
+    ".text": 409399,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2853,7 +2853,7 @@
   "x86-64-v2/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409599,
+    ".text": 409786,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3049,7 +3049,7 @@
   "x86-64-v2/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 583068,
+    ".text": 583196,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3245,7 +3245,7 @@
   "x86-64-v2/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 583068,
+    ".text": 583196,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3441,7 +3441,7 @@
   "x86-64-v2/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 582189,
+    ".text": 582317,
     ".rodata": 122969,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3637,7 +3637,7 @@
   "x86-64-v3/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1483118,
+    ".text": 1484037,
     ".rodata": 123839,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3833,7 +3833,7 @@
   "x86-64-v3/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1483193,
+    ".text": 1484112,
     ".rodata": 123839,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4029,7 +4029,7 @@
   "x86-64-v3/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1483231,
+    ".text": 1484150,
     ".rodata": 123839,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4225,7 +4225,7 @@
   "x86-64-v3/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409635,
+    ".text": 409822,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4421,7 +4421,7 @@
   "x86-64-v3/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409840,
+    ".text": 410027,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4617,7 +4617,7 @@
   "x86-64-v3/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410230,
+    ".text": 410417,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4813,7 +4813,7 @@
   "x86-64-v3/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 584348,
+    ".text": 584476,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5009,7 +5009,7 @@
   "x86-64-v3/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 584348,
+    ".text": 584476,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5205,7 +5205,7 @@
   "x86-64-v3/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 583661,
+    ".text": 583789,
     ".rodata": 123025,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5401,7 +5401,7 @@
   "x86-64-v4/none-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1484526,
+    ".text": 1485445,
     ".rodata": 123899,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5597,7 +5597,7 @@
   "x86-64-v4/none-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1484601,
+    ".text": 1485520,
     ".rodata": 123899,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5793,7 +5793,7 @@
   "x86-64-v4/none-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1484639,
+    ".text": 1485558,
     ".rodata": 123899,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5989,7 +5989,7 @@
   "x86-64-v4/size-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410017,
+    ".text": 410204,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6185,7 +6185,7 @@
   "x86-64-v4/size-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410222,
+    ".text": 410409,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6381,7 +6381,7 @@
   "x86-64-v4/size-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 410612,
+    ".text": 410799,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6577,7 +6577,7 @@
   "x86-64-v4/speed-all/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 584860,
+    ".text": 584988,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6773,7 +6773,7 @@
   "x86-64-v4/speed-auto/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 584860,
+    ".text": 584988,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6969,7 +6969,7 @@
   "x86-64-v4/speed-off/library-text": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 584173,
+    ".text": 584301,
     ".rodata": 123085,
     ".note.gnu.property": 64,
     ".tbss": 4,
