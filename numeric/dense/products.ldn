@@ -123,7 +123,7 @@ choose_blocking: (item: type is math.floating, room: usize, rows: usize,
     --  sliver at the cap would otherwise overrun the panel.
     wanted := round_up(columns, wide)
     if wanted <= column_block and row_size > tall
-       and wanted > per_depth - row_size and wanted <= per_depth - (row_size - tall) then
+      and wanted > per_depth - row_size and wanted <= per_depth - (row_size - tall) then
         row_size -= tall
     end if
     column_size := lesser(lesser(wanted, column_block / wide * wide),
@@ -166,7 +166,7 @@ pack_rows: (item: type is math.floating, into: []mut item, a: matrix(item),
         height := lesser(tall, rows - sliver)
         base := (row + sliver) * a.row_step + first * a.column_step
         if height == tall and a.row_step == 1 and vector_kernel
-           and tall == register_rows(item: item) then
+          and tall == register_rows(item: item) then
             if tall == 16 then
                 pack_pairs(item: item, lanes: 8, into: into, to: to, source: a.values,
                            base: base, step: a.column_step, depth: depth)

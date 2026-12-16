@@ -190,7 +190,7 @@ else
             size := lesser(rank_k_block, n - first)
             panel := block(a, first, 0, size, depth)
             if vector_kernel and alpha == item(-1) and beta == item(1)
-               and a.row_step == 1 and c.row_step == 1 then
+              and a.row_step == 1 and c.row_step == 1 then
                 square := block(c, first, first, size, size)
                 lanes := lanes_of(item: item)
                 if lanes == 8 then
