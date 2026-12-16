@@ -1276,6 +1276,20 @@ module, and no `core` module is in an import cycle or reaches half of
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
   CBOR accepts indefinite lengths. MessagePack exposes extension payloads.
   `runtime/codec-cross` checks both streaming and retained conversion.
+- **XML 1.0.** `core/data/xml` implements XML 1.0 (Fifth Edition) and
+  Namespaces in XML 1.0 with zero heap allocation (D6565): an immediate
+  pull-parser (`xml.parse`, `xml.next`) and streaming writer
+  (`xml.write_over`, `xml.copy_events`) with exact `data.position`
+  error reporting, a retained caller-storage DOM tree
+  (`xml.document_over`, `xml.read_document`, `xml.write_document`)
+  preserving elements, attributes, namespaces, mixed content, ordered
+  duplicate children, CDATA, comments and processing instructions, and
+  an optional projection into `core/data`'s `data.reader` and
+  `data.writer` concepts (`xml.data_cursor`, `xml.data_writer`) for
+  data-oriented XML. `runtime/data-xml` exercises W3C well-formedness
+  and refusal cases, streaming and DOM round-trips, CMSIS-SVD parsing
+  and `core/data` projection; `runtime/library-shared-xml` exercises
+  immediate streaming and refusal reporting on Cortex-M0.
 - **Big numbers.** `core/big` has integers and rationals of any size over
   the caller's allocator, and `core/big/limbs` the natural numbers in
   caller-supplied slices of limbs beneath them, which allocates nothing.

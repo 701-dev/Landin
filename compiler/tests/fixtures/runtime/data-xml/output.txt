@@ -1,0 +1,9 @@
+w3c-valid: ok
+w3c-xmlts-refused: 25/25
+extra-refused: 18/18
+writer-refused: ok
+roundtrip-stream: ok
+roundtrip-dom: ok
+svd-stream: RP2040 CM0PLUS peripherals=2 registers=5 fields=10 interrupts=1
+svd-dom: RP2040 CM0PLUS first=XOSC derivedFrom=UART0 irq=UART1_IRQ enums=12
+data-projection: ok

@@ -1848,3 +1848,4 @@ because writing the text layer is what forced them.
 | [D6505](decisions/D6505.md) | Serialization is `core/data`: `reader` and `writer` concepts a format's own functions satisfy, with no table between them |
 | [D6506](decisions/D6506.md) | Retained mode is a `data.tree` in two slices the caller gives, which copies what it is written and is read in any order |
 | [D6507](decisions/D6507.md) | A reader that refuses stays at the byte it refused, and says where in a `data.position` |
+| [D6565](decisions/D6565.md) | XML 1.0 is `core/data/xml`: immediate pull-parser and streaming writer, retained caller-storage DOM, and optional `core/data` projection |

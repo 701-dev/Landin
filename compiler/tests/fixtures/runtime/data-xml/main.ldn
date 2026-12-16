@@ -1,0 +1,1005 @@
+--  core/data/xml conformance, round-trip, real RP2040 CMSIS-SVD and core/data
+--  projection. Pass an optional `.svd` path on the command line to parse a
+--  full vendor CMSIS-SVD file (such as RP2040.svd) in both streaming and
+--  retained DOM modes.
+
+import core/data
+import core/data/xml
+import core/io
+import core/mem
+import core/text
+import hosted/blocking
+import hosted/heap
+
+--  Helper: parse an entire document and return whether it is well-formed.
+is_well_formed: (src: []u8) -> (ok: bool) =
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [32]xml.binding = zeroed
+    mut attrs: [32]xml.attr_slot = zeroed
+    mut scratch: [1024]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := xml.next(addr p) else begin
+            ok = false
+            return
+        end
+        break when ev.what == xml.end_document
+    end loop
+    ok = true
+end is_well_formed
+
+--  Helper: verify `src` fails with `data.refused` (never `data.full`) at
+--  exact `(expected_line, expected_col)`.
+is_refused_at: (src: []u8, expected_line: usize, expected_col: usize)
+               -> (ok: bool) =
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [32]xml.binding = zeroed
+    mut attrs: [32]xml.attr_slot = zeroed
+    mut scratch: [1024]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := xml.next(addr p) else (problem)
+            if problem <> data.refused then
+                ok = false
+                return
+            end if
+            at := xml.position(addr p)
+            ok = at.line == expected_line and at.column == expected_col
+            return
+        end
+        break when ev.what == xml.end_document
+    end loop
+    ok = false
+end is_refused_at
+
+--  W3C XML 1.0 + Namespaces well-formedness positive checks.
+check_w3c_valid: () -> (ok: bool) =
+    ok = false
+    --  BOM + XML decl (version, encoding, standalone) + prolog/epilog Misc.
+    doc1: []u8 = "\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<!--prolog-->\n<?app opt=1?>\n<doc/> <!--epilog-->"
+    return when not is_well_formed(doc1)
+
+    --  Unicode NameStartChar / NameChar (Greek & Latin-1), single/double quotes,
+    --  supplementary plane char ref, CDATA with ]], mixed content.
+    doc2: []u8 = "<\xce\xb1\xc3\xa9 a.1='1\t2\r\n3&#10;4' b_2=\"&#x1F600;&amp;&lt;&gt;&quot;&apos;\">x<![CDATA[a]]b<c>&d]]>y</\xce\xb1\xc3\xa9>"
+    mut stack: [16]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [512]u8 = zeroed
+    mut p := xml.parse(doc2, stack, bindings, attrs, scratch)
+    e0 := xml.next(addr p) else begin
+        return
+    end
+    return when e0.what <> xml.start_element
+    a1 := xml.attribute_named(addr p, "a.1") else begin
+        return
+    end
+    return when not data.named(a1, "1 2 3\n4")
+    b2 := xml.attribute_named(addr p, "b_2") else begin
+        return
+    end
+    return when not data.named(b2, "\xf0\x9f\x98\x80&<>\"'")
+    e1 := xml.next(addr p) else begin
+        return
+    end
+    return when e1.what <> xml.text or not data.named(e1.value, "x")
+    e2 := xml.next(addr p) else begin
+        return
+    end
+    return when e2.what <> xml.cdata or not data.named(e2.value, "a]]b<c>&d")
+    e3 := xml.next(addr p) else begin
+        return
+    end
+    return when e3.what <> xml.text or not data.named(e3.value, "y")
+    e4 := xml.next(addr p) else begin
+        return
+    end
+    return when e4.what <> xml.end_element
+    e5 := xml.next(addr p) else begin
+        return
+    end
+    return when e5.what <> xml.end_document
+
+    --  Namespaces: default, prefixed, rebinding, unbinding, xml:lang,
+    --  attribute written before xmlns:p, unprefixed attr not inheriting default.
+    doc3: []u8 = "<root p:k=\"1\" raw=\"2\" xml:lang=\"en\" xmlns=\"urn:a\" xmlns:p=\"urn:p\"><inner xmlns=\"urn:b\" xmlns:p=\"urn:p2\"><p:leaf/><plain xmlns=\"\"/></inner><back/></root>"
+    mut p3 := xml.parse(doc3, stack, bindings, attrs, scratch)
+    r0 := xml.next(addr p3) else begin
+        return
+    end
+    return when not data.named(r0.namespace, "urn:a")
+    v_pk := xml.attribute_ns(addr p3, "urn:p", "k") else begin
+        return
+    end
+    v_raw := xml.attribute_ns(addr p3, "", "raw") else begin
+        return
+    end
+    v_lang := xml.attribute_ns(addr p3, "http://www.w3.org/XML/1998/namespace", "lang") else begin
+        return
+    end
+    return when not data.named(v_pk, "1") or not data.named(v_raw, "2") or not data.named(v_lang, "en")
+    r1 := xml.next(addr p3) else begin
+        return
+    end
+    return when not data.named(r1.namespace, "urn:b")
+    r2 := xml.next(addr p3) else begin
+        return
+    end
+    return when not data.named(r2.namespace, "urn:p2") or not data.named(r2.local, "leaf")
+    _ = xml.next(addr p3) else begin
+        return
+    end
+    r4 := xml.next(addr p3) else begin
+        return
+    end
+    return when not data.named(r4.namespace, "") or not data.named(r4.local, "plain")
+    _ = xml.next(addr p3) else begin
+        return
+    end
+    _ = xml.next(addr p3) else begin
+        return
+    end
+    r7 := xml.next(addr p3) else begin
+        return
+    end
+    return when not data.named(r7.namespace, "urn:a") or not data.named(r7.local, "back")
+
+    --  Line ending normalization: \r\n and standalone \r become \n.
+    doc4: []u8 = "<t>a\r\nb\rc\nd</t>"
+    mut p4 := xml.parse(doc4, stack, bindings, attrs, scratch)
+    _ = xml.next(addr p4) else begin
+        return
+    end
+    t4 := xml.next(addr p4) else begin
+        return
+    end
+    return when not data.named(t4.value, "a\nb\nc\nd")
+
+    ok = true
+end check_w3c_valid
+
+refusal_case: type = struct
+    src: []u8
+    line: usize
+    col: usize
+end refusal_case
+
+--  Helper: verify `src` fails with `data.refused` (never `data.full`).
+is_refused: (src: []u8) -> (ok: bool) =
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [32]xml.binding = zeroed
+    mut attrs: [32]xml.attr_slot = zeroed
+    mut scratch: [1024]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := xml.next(addr p) else (problem)
+            ok = problem == data.refused
+            return
+        end
+        break when ev.what == xml.end_document
+    end loop
+    ok = false
+end is_refused
+
+--  Verified W3C XML Conformance Test Suite (xmlts20130923) `not-wf` subset:
+--  byte-exact inputs and IDs from `xmlconf/xmltest/xmltest.xml` and
+--  `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml`.
+check_w3c_suite_refused: () -> (passed: usize, total: usize) =
+    cases: [25][]u8 = [
+        "<doc>\r\n<doc\r\n?\r\n<a</a>\r\n</doc>\r\n", --  not-wf-sa-001
+        "<doc><? ?></doc>\r\n", --  not-wf-sa-003
+        "<doc><!-- a comment -- another --></doc>\r\n", --  not-wf-sa-006
+        "<doc>&amp no refc</doc>\r\n", --  not-wf-sa-007
+        "<doc>A & B</doc>\r\n", --  not-wf-sa-010
+        "<doc a1=\"<foo>\"></doc>\r\n", --  not-wf-sa-014
+        "<doc><![CDATA[</doc>\r\n", --  not-wf-sa-017
+        "<doc></>\r\n", --  not-wf-sa-019
+        "<doc>]]></doc>\r\n", --  not-wf-sa-025
+        "<doc>A form feed (\x0c) is not legal in data</doc>\r\n", --  not-wf-sa-030
+        "<doc>1 < 2 but not in XML</doc>\r\n", --  not-wf-sa-035
+        "<doc></doc>\r\n<doc></doc>\r\n", --  not-wf-sa-040
+        "<doc/>\r\nIllegal data\r\n", --  not-wf-sa-043
+        "", --  not-wf-sa-050
+        "<doc></DOC>\r\n", --  not-wf-sa-053
+        "<doc>\xed\xa0\x80</doc>\r\n", --  not-wf-sa-168
+        "<doc>\xf7\x80\x80\x80</doc>\r\n", --  not-wf-sa-170
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: multiple colons -->\n<foo>\n<bar a:b:attr=\"1\"/>\n</foo>\n", --  rmt-ns10-013
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at end -->\n<foo: />\n", --  rmt-ns10-014
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at start -->\n<:foo />\n", --  rmt-ns10-015
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: xmlns: -->\n<foo xmlns:=\"http://example.org/namespace\" />\n", --  rmt-ns10-016
+        "<?xml version=\"1.0\"?>\n<!-- Unbound element prefix -->\n<a:foo/>\n", --  rmt-ns10-025
+        "<?xml version=\"1.0\"?>\n<!-- Unbound attribute prefix -->\n<foo a:attr=\"1\"/>\n", --  rmt-ns10-026
+        "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xml prefix incorrectly -->\n<foo xmlns:xml=\"http://example.org/namespace\"/>\n\n", --  rmt-ns10-029
+        "<?xml version=\"1.0\"?>\n<!-- Colon in PI name -->\n<?a:b bogus?>\n<foo/>\n" --  rmt-ns10-042
+    ]
+    total = lenof cases
+    passed = 0
+    for c in cases do
+        if is_refused(c) then
+            inc passed
+        end if
+    end for
+end check_w3c_suite_refused
+
+--  Additional handwritten refusal cases checking exact `(line, column)` and
+--  `data.refused` (never `data.full`).
+check_extra_refused: () -> (passed: usize, total: usize) =
+    cases: [18]refusal_case = [
+        (src: "   \n\t ", line: 2, col: 3), --  whitespace only
+        (src: "<a x=\"1\"y=\"2\"/>", line: 1, col: 9), --  missing space between attrs
+        (src: "<a x=\"1\" x=\"2\"/>", line: 1, col: 10), --  duplicate raw attr
+        (src: "<a xmlns:x=\"urn:1\" xmlns:y=\"urn:1\" x:k=\"1\" y:k=\"2\"/>", line: 1, col: 44), --  duplicate expanded attr
+        (src: "<a   p:x=\"1\"/>", line: 1, col: 6), --  unbound attribute prefix position
+        (src: "<a xmlns:p=\"\"/>", line: 1, col: 4), --  empty prefixed xmlns
+        (src: "<a xmlns:xmlns=\"urn:x\"/>", line: 1, col: 4), --  reserved xmlns prefix
+        (src: "<a xmlns:p=\"http://www.w3.org/XML/1998/namespace\"/>", line: 1, col: 4), --  xml URI on non-xml prefix
+        (src: "<!--a---><a/>", line: 1, col: 6), --  ---> comment end
+        (src: " <?xml version=\"1.0\"?><a/>", line: 1, col: 2), --  xml decl after space
+        (src: "<?XML target?><a/>", line: 1, col: 1), --  reserved XML PI target
+        (src: "<?xml version=\"2.0\"?><a/>", line: 1, col: 20), --  unsupported version
+        (src: "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>", line: 1, col: 38), --  unsupported encoding
+        (src: "<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>\xc3\xa9</a>", line: 1, col: 45), --  non-ASCII under us-ascii
+        (src: "\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"us-ascii\"?><a/>", line: 1, col: 40), --  UTF-8 BOM with us-ascii
+        (src: "<?xml version=\"1.0\" standalone=\"maybe\"?><a/>", line: 1, col: 39), --  invalid standalone
+        (src: "<!DOCTYPE a><a/>", line: 1, col: 1), --  DOCTYPE refused (D6565)
+        (src: "<a>\n  <b>\n  </c>\n</a>", line: 3, col: 3) --  multi-line mismatched end tag
+    ]
+    total = lenof cases
+    passed = 0
+    for c in cases do
+        if is_refused_at(c.src, c.line, c.col) then
+            inc passed
+        end if
+    end for
+end check_extra_refused
+
+--  Verify the streaming writer refuses malformed XML (injection, duplicates,
+--  reserved xmlns, unbound prefixes, colon in PI target).
+check_writer_refused: () -> (ok: bool) =
+    ok = false
+    mut out: [256]u8 = zeroed
+    mut wstack: [8]xml.write_frame = zeroed
+
+    mut w1 := xml.write_over(out, wstack)
+    mut refused := false
+    xml.write_declaration(addr w1, "1.0\"?><evil/><?p \"", "utf-8") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    mut w2 := xml.write_over(out, wstack)
+    refused = false
+    xml.write_pi(addr w2, "a:b", "x") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    mut w3 := xml.write_over(out, wstack)
+    xml.start_tag(addr w3, "a") else begin
+        return
+    end
+    xml.write_attribute(addr w3, "x", "1") else begin
+        return
+    end
+    refused = false
+    xml.write_attribute(addr w3, "x", "2") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+    refused = false
+    xml.write_attribute(addr w3, "xmlns", "urn:x") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+    refused = false
+    xml.write_namespace(addr w3, "xmlns", "urn:x") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    mut w4 := xml.write_over(out, wstack)
+    xml.start_tag(addr w4, "q:a") else begin
+        return
+    end
+    refused = false
+    xml.end_tag(addr w4) else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    --  Duplicate expanded attributes (same URI via x and y) refused on empty
+    --  and non-empty tags, and across inherited bindings.
+    mut w5 := xml.write_over(out, wstack)
+    xml.start_tag(addr w5, "a") else begin
+        return
+    end
+    xml.write_namespace(addr w5, "x", "urn:1") else begin
+        return
+    end
+    xml.write_namespace(addr w5, "y", "urn:1") else begin
+        return
+    end
+    xml.write_attribute(addr w5, "x:k", "1") else begin
+        return
+    end
+    xml.write_attribute(addr w5, "y:k", "2") else begin
+        return
+    end
+    refused = false
+    xml.end_tag(addr w5) else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    --  Atomic validation: caught bad attr value leaves valid `<a/>`.
+    mut w6 := xml.write_over(out, wstack)
+    xml.start_tag(addr w6, "a") else begin
+        return
+    end
+    refused = false
+    xml.write_attribute(addr w6, "bad", "\x00") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+    xml.end_tag(addr w6) else begin
+        return
+    end
+    res6 := xml.finish(addr w6) else begin
+        return
+    end
+    return when not data.named(res6, "<a/>")
+
+    ok = true
+end check_writer_refused
+
+--  Round-trip through streaming copy_events and through retained DOM.
+check_round_trips: () -> (stream_ok: bool, dom_ok: bool) =
+    src: []u8 = "<!--before--><?pi args?><doc xmlns=\"urn:d\" xmlns:x=\"urn:x\" a=\"1&amp;2\" b=\"line&#xA;two\">hi <x:n>1</x:n><x:n>2</x:n><![CDATA[<raw>&]]> &lt;end&gt;</doc><!--after-->"
+    mut stack: [16]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [512]u8 = zeroed
+
+    --  1. Streaming round-trip (zero DOM allocation) + write_declaration/written/skip_element.
+    mut p1 := xml.parse(src, stack, bindings, attrs, scratch)
+    mut out1: [512]u8 = zeroed
+    mut wstack: [16]xml.write_frame = zeroed
+    mut w1 := xml.write_over(out1, wstack)
+    xml.copy_events(addr p1, addr w1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    res1 := xml.finish(addr w1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    stream_ok = data.named(res1, src)
+                and data.named(xml.written(addr w1), src)
+                and xml.written_length(addr w1) == lenof src
+
+    --  Verify write_declaration and skip_element.
+    mut decl_out: [128]u8 = zeroed
+    mut dw1 := xml.write_over(decl_out, wstack)
+    xml.write_declaration(addr dw1, "1.0", "utf-8") else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.start_tag(addr dw1, "a") else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.start_tag(addr dw1, "skipme") else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.start_tag(addr dw1, "deep") else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.end_tag(addr dw1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.end_tag(addr dw1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.start_tag(addr dw1, "after") else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.end_tag(addr dw1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.end_tag(addr dw1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    decl_bytes := xml.finish(addr dw1) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    mut p_skip := xml.parse(decl_bytes, stack, bindings, attrs, scratch)
+    _ = xml.next(addr p_skip) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    _ = xml.next(addr p_skip) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    xml.skip_element(addr p_skip) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    ev_after := xml.next(addr p_skip) else begin
+        stream_ok = false
+        dom_ok = false
+        return
+    end
+    stream_ok = stream_ok and ev_after.what == xml.start_element
+                and data.named(ev_after.name, "after")
+
+    --  2. Retained DOM round-trip + full DOM accessor checks.
+    mut p2 := xml.parse(src, stack, bindings, attrs, scratch)
+    mut nodes: [32]xml.dom_node = zeroed
+    mut dattrs: [16]xml.dom_attr = zeroed
+    mut dns: [16]xml.dom_ns = zeroed
+    mut store: [1024]u8 = zeroed
+    mut doc := xml.document_over(nodes, dattrs, dns, store)
+    root_at := xml.read_document(addr p2, addr doc) else begin
+        dom_ok = false
+        return
+    end
+    mut out2: [512]u8 = zeroed
+    mut w2 := xml.write_over(out2, wstack)
+    xml.write_document(addr doc, addr w2) else begin
+        dom_ok = false
+        return
+    end
+    res2 := xml.finish(addr w2) else begin
+        dom_ok = false
+        return
+    end
+    x_node := xml.child_ns(addr doc, root_at, "urn:x", "n") else begin
+        dom_ok = false
+        return
+    end
+    a_val := xml.node_attr_ns(addr doc, root_at, "", "a") else begin
+        dom_ok = false
+        return
+    end
+    first_c := xml.node_first_child(addr doc, root_at)
+    next_c := xml.node_next_sibling(addr doc, first_c)
+    dom_ok = data.named(res2, src)
+             and xml.doc_root(addr doc) == root_at
+             and xml.doc_nodes_used(addr doc) > 0
+             and xml.doc_bytes_used(addr doc) > 0
+             and xml.node_kind_of(addr doc, root_at) == xml.node_element
+             and xml.node_parent(addr doc, x_node) == root_at
+             and data.named(xml.node_prefix(addr doc, x_node), "x")
+             and data.named(xml.node_local(addr doc, x_node), "n")
+             and data.named(xml.node_namespace(addr doc, x_node), "urn:x")
+             and xml.node_attr_count(addr doc, root_at) == 2
+             and xml.node_ns_count(addr doc, root_at) == 2
+             and data.named(a_val, "1&2")
+             and next_c == x_node
+end check_round_trips
+
+--  Generic core/data projection test using a generic data.reader function.
+sensor_cfg: type = struct
+    ver: u64
+    name: []u8
+    port: u64
+    offset: i64
+    enabled: bool
+    gain: f64
+    item_sum: i64
+end sensor_cfg
+
+read_sensor_cfg: (r: type is data.reader, escaping into v source: ptr mut r,
+                  inout v: sensor_cfg) -> none ! data.refused =
+    mut opened := try r.begin_record(source)
+    loop do
+        another := try r.more(source, opened)
+        break when not another
+        k := try r.key(source)
+        if data.named(k, "@ver") then
+            v.ver = try r.unsigned(source)
+        elsif data.named(k, "name") then
+            v.name = try r.text(source)
+        elsif data.named(k, "port") then
+            v.port = try r.unsigned(source)
+        elsif data.named(k, "offset") then
+            v.offset = try r.integer(source)
+        elsif data.named(k, "enabled") then
+            v.enabled = try r.boolean(source)
+        elsif data.named(k, "gain") then
+            v.gain = try r.float(source)
+        elsif data.named(k, "samples") then
+            mut list_f := try r.begin_list(source)
+            loop do
+                has := try r.more(source, list_f)
+                break when not has
+                v.item_sum += try r.integer(source)
+            end loop
+            try r.end_list(source, list_f)
+        else
+            try r.skip(source)
+        end if
+    end loop
+    try r.end_record(source, opened)
+end read_sensor_cfg
+
+check_data_projection: () -> (ok: bool) =
+    ok = false
+    src: []u8 = "<sensor ver=\"2\"><name>imu</name><port>400</port><offset>-7</offset><enabled>true</enabled><gain>1.5</gain><extra>skip</extra><samples><s1>10</s1><s2>20</s2><s3>-5</s3></samples></sensor>"
+    mut stack: [16]xml.frame = zeroed
+    mut bindings: [8]xml.binding = zeroed
+    mut attrs: [8]xml.attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+
+    mut nodes: [32]xml.dom_node = zeroed
+    mut dattrs: [8]xml.dom_attr = zeroed
+    mut dns: [8]xml.dom_ns = zeroed
+    mut store: [512]u8 = zeroed
+    mut doc := xml.document_over(nodes, dattrs, dns, store)
+    root := xml.read_document(addr p, addr doc) else begin
+        return
+    end
+
+    mut cur := xml.data_read_at(addr doc, root)
+    mut cfg: sensor_cfg = (ver: 0, name: "", port: 0, offset: 0,
+                           enabled: false, gain: 0.0, item_sum: 0)
+    read_sensor_cfg(addr cur, cfg) else begin
+        return
+    end
+    return when cfg.ver <> 2 or not data.named(cfg.name, "imu")
+      or cfg.port <> 400 or cfg.offset <> -7 or not cfg.enabled
+      or cfg.gain <> 1.5 or cfg.item_sum <> 25
+
+    --  Copy XML -> data.tree -> XML through data.read and data.write.
+    mut dnodes: [32]data.node = zeroed
+    mut dstore: [512]u8 = zeroed
+    mut tree := data.over(dnodes, dstore)
+    mut cur2 := xml.data_read_at(addr doc, root)
+    _ = data.read(addr cur2, addr tree) else begin
+        return
+    end
+    mut out_buf: [512]u8 = zeroed
+    mut wstack: [16]xml.write_frame = zeroed
+    mut xw := xml.write_over(out_buf, wstack)
+    mut dw := xml.data_write_over(addr xw, "sensor", "item")
+    data.write(addr tree, 0, addr dw) else begin
+        return
+    end
+    out := xml.finish(addr xw) else begin
+        return
+    end
+    return when not data.named(out, src)
+
+    --  Attribute + text preserves text via `#text` without silent loss.
+    at_src: []u8 = "<r><name lang=\"en\">Bob</name></r>"
+    mut p_at := xml.parse(at_src, stack, bindings, attrs, scratch)
+    root_at := xml.read_document(addr p_at, addr doc) else begin
+        return
+    end
+    data.clear(addr tree)
+    mut cur_at := xml.data_read_at(addr doc, root_at)
+    _ = data.read(addr cur_at, addr tree) else begin
+        return
+    end
+    mut xw2 := xml.write_over(out_buf, wstack)
+    mut dw2 := xml.data_write_over(addr xw2, "r", "item")
+    data.write(addr tree, 0, addr dw2) else begin
+        return
+    end
+    out2 := xml.finish(addr xw2) else begin
+        return
+    end
+    return when not data.named(out2, at_src)
+
+    --  Mixed content is refused rather than silently dropping text.
+    mix_src: []u8 = "<r>hi <b>x</b> there</r>"
+    mut p_mix := xml.parse(mix_src, stack, bindings, attrs, scratch)
+    root_mix := xml.read_document(addr p_mix, addr doc) else begin
+        return
+    end
+    data.clear(addr tree)
+    mut cur_mix := xml.data_read_at(addr doc, root_mix)
+    mut mix_refused := false
+    _ = data.read(addr cur_mix, addr tree) else (problem)
+        mix_refused = problem == data.refused
+        0
+    end
+    return when not mix_refused
+
+    ok = true
+end check_data_projection
+
+--  Verbatim vendor CMSIS-SVD excerpt from devices/inputs.json (rp2040/RP2040.svd,
+--  pico-sdk a1438dff, BSD-3-Clause, Raspberry Pi Ltd 2024): device header, CM0PLUS
+--  CPU, XOSC peripheral (all 5 registers and enumerated values) and UART1
+--  (derivedFrom="UART0" with interrupt).
+
+rp2040_svd_source: []u8 = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!--\nCopyright (c) 2024 Raspberry Pi Ltd.\n\nSPDX-License-Identifier: BSD-3-Clause\n-->\n<device schemaVersion=\"1.1\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema-instance\" xs:noNamespaceSchemaLocation=\"CMSIS-SVD.xsd\">\n    <vendor>Raspberry Pi</vendor>\n    <name>RP2040</name>\n    <series>RP</series>\n    <version>0.1</version>\n    <description>\n        Dual-core Arm Cortex-M0+ processor, flexible clock running up to 133 MHz\n        264KB on-chip SRAM\n        2 x UART, 2 x SPI controllers, 2 x I2C controllers, 16 x PWM channels\n        1 x USB 1.1 controller and PHY, with host and device support\n        8 x Programmable I/O (PIO) state machines for custom peripheral support\n        Supported input power 1.8-5.5V DC\n        Operating temperature -20C to +85C\n        Drag-and-drop programming using mass storage over USB\n        Low-power sleep and dormant modes\n        Accurate on-chip clock\n        Temperature sensor\n        Accelerated integer and floating-point libraries on-chip\n    </description>\n    <width>32</width>\n    <size>32</size>\n    <resetMask>0xffffffff</resetMask>\n    <resetValue>0x00000000</resetValue>\n    <access>read-write</access>\n    <licenseText>\n        Copyright (c) 2024 Raspberry Pi Ltd.\n\n        SPDX-License-Identifier: BSD-3-Clause\n    </licenseText>\n    <cpu>\n        <name>CM0PLUS</name>\n        <revision>r0p1</revision>\n        <endian>little</endian>\n        <mpuPresent>true</mpuPresent>\n        <fpuPresent>false</fpuPresent>\n        <vtorPresent>1</vtorPresent>\n        <nvicPrioBits>2</nvicPrioBits>\n        <vendorSystickConfig>false</vendorSystickConfig>\n        <deviceNumInterrupts>26</deviceNumInterrupts>\n    </cpu>\n    <addressUnitBits>8</addressUnitBits>\n    <peripherals>\n    <peripheral>\n        <name>XOSC</name>\n        <description>Controls the crystal oscillator</description>\n        <baseAddress>0x40024000</baseAddress>\n        <addressBlock>\n            <offset>0</offset>\n            <size>32</size>\n            <usage>registers</usage>\n        </addressBlock>\n        <registers>\n            <register>\n                <name>CTRL</name>\n                <addressOffset>0x00000000</addressOffset>\n                <description>Crystal Oscillator Control</description>\n                <resetValue>0x00000000</resetValue>\n                <fields>\n                    <field>\n                        <name>ENABLE</name>\n                        <description>On power-up this field is initialised to DISABLE and the chip runs from the ROSC. \n                            If the chip has subsequently been programmed to run from the XOSC then DISABLE may lock-up the chip. If this is a concern then run the clk_ref from the ROSC and enable the clk_sys RESUS feature. \n                            The 12-bit code is intended to give some protection against accidental writes. An invalid setting will enable the oscillator.</description>\n                        <bitRange>[23:12]</bitRange>\n                        <access>read-write</access>\n                        <enumeratedValues>\n                            <enumeratedValue>\n                                <name>DISABLE</name>\n                                <value>3358</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>ENABLE</name>\n                                <value>4011</value>\n                            </enumeratedValue>\n                        </enumeratedValues>\n                    </field>\n                    <field>\n                        <name>FREQ_RANGE</name>\n                        <description>Frequency range. An invalid setting will retain the previous value. The actual value being used can be read from STATUS_FREQ_RANGE. This resets to 0xAA0 and cannot be changed.</description>\n                        <bitRange>[11:0]</bitRange>\n                        <access>read-write</access>\n                        <enumeratedValues>\n                            <enumeratedValue>\n                                <name>1_15MHZ</name>\n                                <value>2720</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_1</name>\n                                <value>2721</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_2</name>\n                                <value>2722</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_3</name>\n                                <value>2723</value>\n                            </enumeratedValue>\n                        </enumeratedValues>\n                    </field>\n                </fields>\n            </register>\n            <register>\n                <name>STATUS</name>\n                <addressOffset>0x00000004</addressOffset>\n                <description>Crystal Oscillator Status</description>\n                <resetValue>0x00000000</resetValue>\n                <fields>\n                    <field>\n                        <name>STABLE</name>\n                        <description>Oscillator is running and stable</description>\n                        <bitRange>[31:31]</bitRange>\n                        <access>read-only</access>\n                    </field>\n                    <field>\n                        <name>BADWRITE</name>\n                        <description>An invalid value has been written to CTRL_ENABLE or CTRL_FREQ_RANGE or DORMANT</description>\n                        <bitRange>[24:24]</bitRange>\n                        <access>read-write</access>\n                        <modifiedWriteValues>oneToClear</modifiedWriteValues>\n                    </field>\n                    <field>\n                        <name>ENABLED</name>\n                        <description>Oscillator is enabled but not necessarily running and stable, resets to 0</description>\n                        <bitRange>[12:12]</bitRange>\n                        <access>read-only</access>\n                    </field>\n                    <field>\n                        <name>FREQ_RANGE</name>\n                        <description>The current frequency range setting, always reads 0</description>\n                        <bitRange>[1:0]</bitRange>\n                        <access>read-only</access>\n                        <enumeratedValues>\n                            <enumeratedValue>\n                                <name>1_15MHZ</name>\n                                <value>0</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_1</name>\n                                <value>1</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_2</name>\n                                <value>2</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>RESERVED_3</name>\n                                <value>3</value>\n                            </enumeratedValue>\n                        </enumeratedValues>\n                    </field>\n                </fields>\n            </register>\n            <register>\n                <name>DORMANT</name>\n                <addressOffset>0x00000008</addressOffset>\n                <description>Crystal Oscillator pause control</description>\n                <resetMask>0x00000000</resetMask>\n                <fields>\n                    <field>\n                        <name>DORMANT</name>\n                        <description>This is used to save power by pausing the XOSC \n                            On power-up this field is initialised to WAKE \n                            An invalid write will also select WAKE \n                            Warning: stop the PLLs before selecting dormant mode \n                            Warning: setup the irq before selecting dormant mode</description>\n                        <bitRange>[31:0]</bitRange>\n                        <access>read-write</access>\n                        <enumeratedValues>\n                            <enumeratedValue>\n                                <name>dormant</name>\n                                <value>1668246881</value>\n                            </enumeratedValue>\n                            <enumeratedValue>\n                                <name>WAKE</name>\n                                <value>2002873189</value>\n                            </enumeratedValue>\n                        </enumeratedValues>\n                    </field>\n                </fields>\n            </register>\n            <register>\n                <name>STARTUP</name>\n                <addressOffset>0x0000000c</addressOffset>\n                <description>Controls the startup delay</description>\n                <resetValue>0x00000000</resetValue>\n                <fields>\n                    <field>\n                        <name>X4</name>\n                        <description>Multiplies the startup_delay by 4. This is of little value to the user given that the delay can be programmed directly.</description>\n                        <bitRange>[20:20]</bitRange>\n                        <access>read-write</access>\n                    </field>\n                    <field>\n                        <name>DELAY</name>\n                        <description>in multiples of 256*xtal_period. The reset value of 0xc4 corresponds to approx 50 000 cycles.</description>\n                        <bitRange>[13:0]</bitRange>\n                        <access>read-write</access>\n                    </field>\n                </fields>\n            </register>\n            <register>\n                <name>COUNT</name>\n                <addressOffset>0x0000001c</addressOffset>\n                <description>A down counter running at the xosc frequency which counts to zero and stops. \n                    To start the counter write a non-zero value. \n                    Can be used for short software pauses when setting up time sensitive hardware.</description>\n                <resetValue>0x00000000</resetValue>\n                <fields>\n                    <field>\n                        <name>COUNT</name>\n                        <bitRange>[7:0]</bitRange>\n                        <access>read-write</access>\n                    </field>\n                </fields>\n            </register>\n        </registers>\n    </peripheral>\n    <peripheral derivedFrom=\"UART0\">\n        <name>UART1</name>\n        <baseAddress>0x40038000</baseAddress>\n        <interrupt>\n        <name>UART1_IRQ</name>\n        <value>21</value>\n    </interrupt>\n    </peripheral>\n    </peripherals>\n</device>\n"
+
+--  Stream-parse any CMSIS-SVD byte slice and report counts.
+svd_stream_counts: (src: []u8, dev_out: []mut u8, cpu_out: []mut u8)
+                   -> (ok: bool, dev_len: usize, cpu_len: usize,
+                       peripherals: usize, registers: usize,
+                       fields: usize, interrupts: usize) =
+    ok = false
+    dev_len = 0
+    cpu_len = 0
+    peripherals = 0
+    registers = 0
+    fields = 0
+    interrupts = 0
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [4096]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+    mut in_cpu := false
+    mut capture_dev := false
+    mut capture_cpu := false
+    loop do
+        ev := xml.next(addr p) else begin
+            return
+        end
+        break when ev.what == xml.end_document
+        if ev.what == xml.start_element then
+            if data.named(ev.name, "cpu") then
+                in_cpu = true
+            elsif data.named(ev.name, "name") and xml.depth(addr p) == 2 then
+                capture_dev = true
+            elsif data.named(ev.name, "name") and in_cpu then
+                capture_cpu = true
+            elsif data.named(ev.name, "peripheral") then
+                inc peripherals
+            elsif data.named(ev.name, "register") then
+                inc registers
+            elsif data.named(ev.name, "field") then
+                inc fields
+            elsif data.named(ev.name, "interrupt") then
+                inc interrupts
+            end if
+        elsif ev.what == xml.end_element then
+            if data.named(ev.name, "cpu") then
+                in_cpu = false
+            end if
+            capture_dev = false
+            capture_cpu = false
+        elsif ev.what == xml.text then
+            if capture_dev and lenof ev.value <= lenof dev_out then
+                dev_len = lenof ev.value
+                for i in 0..<dev_len do
+                    dev_out[i] = ev.value[i]
+                end for
+            elsif capture_cpu and lenof ev.value <= lenof cpu_out then
+                cpu_len = lenof ev.value
+                for i in 0..<cpu_len do
+                    cpu_out[i] = ev.value[i]
+                end for
+            end if
+        end if
+    end loop
+    ok = true
+end svd_stream_counts
+
+--  Parse a full vendor `.svd` file passed on the command line in both
+--  immediate streaming mode and heap-backed retained DOM mode.
+run_external_svd: (host: blocking.host, path: []u8) -> (code: i32) =
+    out := io.out(host)
+    code = 1
+    mut memory := heap.new()
+    file := io.open_read(host, text.os_string_over(path)) else begin
+        return
+    end
+    mut whole := text.growing(any(addr memory))
+    io.read_all(host, file, whole) else begin
+        io.close(host, file) else none
+        text.release(whole)
+        return
+    end
+    io.close(host, file) else begin
+        text.release(whole)
+        return
+    end
+    bytes := text.used(whole)
+
+    mut dev_buf: [32]u8 = zeroed
+    mut cpu_buf: [32]u8 = zeroed
+    (ok: s_ok, dev_len: d_len, cpu_len: c_len, peripherals: ps,
+     registers: rs, fields: fs, interrupts: is_cnt) := svd_stream_counts(bytes, dev_buf, cpu_buf)
+    if not s_ok then
+        text.release(whole)
+        return
+    end if
+    dev_s: []u8 = dev_buf[0..<d_len]
+    cpu_s: []u8 = cpu_buf[0..<c_len]
+
+    --  Retained DOM over heap-allocated slices.
+    node_cap: usize = 200000
+    attr_cap: usize = 4096
+    ns_cap: usize = 64
+    store_cap: usize = lenof bytes + 65536
+    node_bytes: usize = node_cap * sizeof xml.dom_node
+    attr_bytes: usize = attr_cap * sizeof xml.dom_attr
+    ns_bytes: usize = ns_cap * sizeof xml.dom_ns
+    raw_nodes := mem.allocate(any(addr memory), node_bytes, alignof xml.dom_node) else begin
+        text.release(whole)
+        return
+    end
+    raw_attrs := mem.allocate(any(addr memory), attr_bytes, alignof xml.dom_attr) else begin
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end
+    raw_ns := mem.allocate(any(addr memory), ns_bytes, alignof xml.dom_ns) else begin
+        mem.release(any(addr memory), raw_attrs, attr_bytes)
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end
+    mut store := mem.allocate_bytes(any(addr memory), store_cap) else begin
+        mem.release(any(addr memory), raw_ns, ns_bytes)
+        mem.release(any(addr memory), raw_attrs, attr_bytes)
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end
+    first_nodes: ptr mut [1]xml.dom_node = ptr(usize(raw_nodes))
+    first_attrs: ptr mut [1]xml.dom_attr = ptr(usize(raw_attrs))
+    first_ns: ptr mut [1]xml.dom_ns = ptr(usize(raw_ns))
+    mut nodes: []mut xml.dom_node = first_nodes.val[0..<1]
+    mut dattrs: []mut xml.dom_attr = first_attrs.val[0..<1]
+    mut dns: []mut xml.dom_ns = first_ns.val[0..<1]
+    unchecked begin
+        nodes = nodes[0..<node_cap]
+        dattrs = dattrs[0..<attr_cap]
+        dns = dns[0..<ns_cap]
+    end unchecked
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [4096]u8 = zeroed
+    mut p := xml.parse(bytes, stack, bindings, attrs, scratch)
+    mut doc := xml.document_over(nodes, dattrs, dns, mem.bytes(store))
+    root := xml.read_document(addr p, addr doc) else begin
+        mem.release_bytes(any(addr memory), store)
+        mem.release(any(addr memory), raw_ns, ns_bytes)
+        mem.release(any(addr memory), raw_attrs, attr_bytes)
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end
+    dom_nodes := xml.doc_nodes_used(addr doc)
+    dom_bytes := xml.doc_bytes_used(addr doc)
+    d_name := xml.element_text(addr doc, xml.child_named(addr doc, root, "name") else begin
+        mem.release_bytes(any(addr memory), store)
+        mem.release(any(addr memory), raw_ns, ns_bytes)
+        mem.release(any(addr memory), raw_attrs, attr_bytes)
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end) else begin
+        mem.release_bytes(any(addr memory), store)
+        mem.release(any(addr memory), raw_ns, ns_bytes)
+        mem.release(any(addr memory), raw_attrs, attr_bytes)
+        mem.release(any(addr memory), raw_nodes, node_bytes)
+        text.release(whole)
+        return
+    end
+    io.write_format(host, out,
+                    "external-svd: {} {} peripherals={} registers={} fields={} interrupts={} dom_name={} dom_nodes={} dom_bytes={}\n",
+                    [any(addr dev_s), any(addr cpu_s), any(addr ps),
+                     any(addr rs), any(addr fs), any(addr is_cnt),
+                     any(addr d_name), any(addr dom_nodes), any(addr dom_bytes)]) else begin
+                         mem.release_bytes(any(addr memory), store)
+                         mem.release(any(addr memory), raw_ns, ns_bytes)
+                         mem.release(any(addr memory), raw_attrs, attr_bytes)
+                         mem.release(any(addr memory), raw_nodes, node_bytes)
+                         text.release(whole)
+                         return
+                     end
+    mem.release_bytes(any(addr memory), store)
+    mem.release(any(addr memory), raw_ns, ns_bytes)
+    mem.release(any(addr memory), raw_attrs, attr_bytes)
+    mem.release(any(addr memory), raw_nodes, node_bytes)
+    text.release(whole)
+    code = 0
+end run_external_svd
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    if io.arguments_length(host) > 0 then
+        arg := io.argument(host, 0) else (problem)
+            _ = problem
+            code = 1
+            return
+        end
+        code = run_external_svd(host, text.os_string_bytes(arg))
+        return
+    end if
+
+    out := io.out(host)
+    code = 1
+
+    return when not check_w3c_valid()
+    io.write_text(host, out, "w3c-valid: ok\n") else begin
+        return
+    end
+
+    (passed: w3c_passed, total: w3c_total) := check_w3c_suite_refused()
+    io.write_format(host, out, "w3c-xmlts-refused: {}/{}\n",
+                    [any(addr w3c_passed), any(addr w3c_total)]) else begin
+                        return
+                    end
+    return when w3c_passed <> w3c_total
+
+    (passed: extra_passed, total: extra_total) := check_extra_refused()
+    io.write_format(host, out, "extra-refused: {}/{}\n",
+                    [any(addr extra_passed), any(addr extra_total)]) else begin
+                        return
+                    end
+    return when extra_passed <> extra_total
+
+    return when not check_writer_refused()
+    io.write_text(host, out, "writer-refused: ok\n") else begin
+        return
+    end
+
+    (stream_ok: stream_ok, dom_ok: dom_ok) := check_round_trips()
+    return when not stream_ok or not dom_ok
+    io.write_text(host, out, "roundtrip-stream: ok\nroundtrip-dom: ok\n") else begin
+        return
+    end
+
+    --  Real vendor RP2040 CMSIS-SVD excerpt: immediate streaming parse.
+    mut dev_buf: [32]u8 = zeroed
+    mut cpu_buf: [32]u8 = zeroed
+    (ok: s_ok, dev_len: d_len, cpu_len: c_len, peripherals: peripherals,
+     registers: registers, fields: fields, interrupts: interrupts) := svd_stream_counts(rp2040_svd_source, dev_buf, cpu_buf)
+    return when not s_ok
+    dev_s: []u8 = dev_buf[0..<d_len]
+    cpu_s: []u8 = cpu_buf[0..<c_len]
+    io.write_format(host, out,
+                    "svd-stream: {} {} peripherals={} registers={} fields={} interrupts={}\n",
+                    [any(addr dev_s), any(addr cpu_s), any(addr peripherals),
+                     any(addr registers), any(addr fields), any(addr interrupts)]) else begin
+                         return
+                     end
+
+    --  Real vendor RP2040 CMSIS-SVD excerpt: retained DOM parse and inspection.
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [16]xml.binding = zeroed
+    mut attrs: [16]xml.attr_slot = zeroed
+    mut scratch: [2048]u8 = zeroed
+    mut p2 := xml.parse(rp2040_svd_source, stack, bindings, attrs, scratch)
+    mut nodes: [1024]xml.dom_node = zeroed
+    mut dattrs: [64]xml.dom_attr = zeroed
+    mut dns: [16]xml.dom_ns = zeroed
+    mut store: [16384]u8 = zeroed
+    mut doc := xml.document_over(nodes, dattrs, dns, store)
+    root := xml.read_document(addr p2, addr doc) else begin
+        return
+    end
+    d_name := xml.element_text(addr doc, xml.child_named(addr doc, root, "name") else begin
+        return
+    end) else begin
+        return
+    end
+    cpu_node := xml.child_named(addr doc, root, "cpu") else begin
+        return
+    end
+    c_name := xml.element_text(addr doc, xml.child_named(addr doc, cpu_node, "name") else begin
+        return
+    end) else begin
+        return
+    end
+    periphs := xml.child_named(addr doc, root, "peripherals") else begin
+        return
+    end
+    xosc := xml.child_named(addr doc, periphs, "peripheral") else begin
+        return
+    end
+    xosc_name := xml.element_text(addr doc, xml.child_named(addr doc, xosc, "name") else begin
+        return
+    end) else begin
+        return
+    end
+    uart1 := xml.next_child_named(addr doc, xosc, "peripheral") else begin
+        return
+    end
+    derived := xml.node_attr(addr doc, uart1, "derivedFrom") else begin
+        return
+    end
+    irq_node := xml.child_named(addr doc, uart1, "interrupt") else begin
+        return
+    end
+    irq_name := xml.element_text(addr doc, xml.child_named(addr doc, irq_node, "name") else begin
+        return
+    end) else begin
+        return
+    end
+    --  Count enumeratedValue elements under XOSC's CTRL register in DOM.
+    mut enum_count: usize = 0
+    regs := xml.child_named(addr doc, xosc, "registers") else begin
+        return
+    end
+    mut reg := xml.child_named(addr doc, regs, "register") else begin
+        return
+    end
+    loop do
+        f_cont := xml.child_named(addr doc, reg, "fields") else begin
+            reg = xml.next_child_named(addr doc, reg, "register") else begin
+                break
+            end
+            continue
+        end
+        mut f := xml.child_named(addr doc, f_cont, "field") else begin
+            reg = xml.next_child_named(addr doc, reg, "register") else begin
+                break
+            end
+            continue
+        end
+        loop do
+            evs := xml.child_named(addr doc, f, "enumeratedValues") else begin
+                f = xml.next_child_named(addr doc, f, "field") else begin
+                    break
+                end
+                continue
+            end
+            mut ev_n := xml.child_named(addr doc, evs, "enumeratedValue") else begin
+                f = xml.next_child_named(addr doc, f, "field") else begin
+                    break
+                end
+                continue
+            end
+            loop do
+                inc enum_count
+                ev_n = xml.next_child_named(addr doc, ev_n, "enumeratedValue") else begin
+                    break
+                end
+            end loop
+            f = xml.next_child_named(addr doc, f, "field") else begin
+                break
+            end
+        end loop
+        reg = xml.next_child_named(addr doc, reg, "register") else begin
+            break
+        end
+    end loop
+    io.write_format(host, out,
+                    "svd-dom: {} {} first={} derivedFrom={} irq={} enums={}\n",
+                    [any(addr d_name), any(addr c_name), any(addr xosc_name),
+                     any(addr derived), any(addr irq_name), any(addr enum_count)]) else begin
+                         return
+                     end
+
+    return when not check_data_projection()
+    io.write_text(host, out, "data-projection: ok\n") else begin
+        return
+    end
+
+    code = 0
+end main

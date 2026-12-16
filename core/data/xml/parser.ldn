@@ -1,0 +1,1205 @@
+--  Immediate XML 1.0 + Namespaces pull-parser: zero DOM allocation, zero heap
+--  allocation, exact byte/line/column error positions (`data.position`).
+--
+--  The caller provides four slices (from the stack, static storage or an
+--  arena): `stack` for open elements, `bindings` for active namespace
+--  declarations, `attrs` for the current start element's attributes, and
+--  `scratch` for unescaped text, attribute values and namespace URIs.
+
+import core/data
+
+-- ---------------------------------------------------------- parser storage
+
+frame_value: type = struct
+    name_at: usize
+    name_len: usize
+    prefix_len: usize
+    local_at: usize
+    ns_mark: usize
+    ns_floor: usize
+end frame_value
+--- One open element frame kept by `parser`. Storage may be `zeroed`.
+public frame: type = frame_value
+
+binding_value: type = struct
+    prefix_at: usize
+    prefix_len: usize
+    uri_at: usize
+    uri_len: usize
+    uri_in_scratch: bool
+end binding_value
+--- One active namespace binding kept by `parser`. Storage may be `zeroed`.
+public binding: type = binding_value
+
+attr_slot_value: type = struct
+    name_at: usize
+    name_len: usize
+    prefix_len: usize
+    local_at: usize
+    attr_line: usize
+    attr_col: usize
+    ns_at: usize
+    ns_len: usize
+    ns_source: u8
+    val_at: usize
+    val_len: usize
+    val_in_scratch: bool
+end attr_slot_value
+--- One parsed attribute slot kept by `parser` for the current
+--- `start_element`. Storage may be `zeroed`.
+public attr_slot: type = attr_slot_value
+
+--  Where an attribute's resolved namespace URI lives.
+ns_src_empty: u8 = 0
+ns_src_source: u8 = 1
+ns_src_scratch: u8 = 2
+ns_src_xml: u8 = 3
+
+parser_value: type = struct
+    source: []u8
+    at: usize
+    line: usize
+    column: usize
+    stack: []mut frame_value
+    depth: usize
+    bindings: []mut binding_value
+    ns_count: usize
+    attrs: []mut attr_slot_value
+    attr_count: usize
+    event_ns_start: usize
+    event_ns_count: usize
+    scratch: []mut u8
+    temp_used: usize
+    ns_floor: usize
+    started: bool
+    had_bom: bool
+    ascii_only: bool
+    root_seen: bool
+    root_done: bool
+    pending_empty_end: bool
+end parser_value
+--- An immediate XML 1.0 pull-parser over a byte slice and caller-provided
+--- working slices. Nothing is allocated.
+public parser: type = parser_value
+
+--- A pull-parser over `source` using caller-provided `stack`, `bindings`,
+--- `attrs` and `scratch` slices.
+public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
+               attrs: []mut attr_slot, scratch: []mut u8)
+              -> (result: parser from source, stack, bindings, attrs, scratch) =
+    result = (source: source, at: 0, line: 1, column: 1,
+              stack: stack, depth: 0,
+              bindings: bindings, ns_count: 0,
+              attrs: attrs, attr_count: 0,
+              event_ns_start: 0, event_ns_count: 0,
+              scratch: scratch, temp_used: 0, ns_floor: lenof scratch,
+              started: false, had_bom: false, ascii_only: false,
+              root_seen: false, root_done: false, pending_empty_end: false)
+end parse
+
+--- The parser's current position in its input: byte offset, 1-based line and
+--- 1-based column. After a refusal, where the refused construct begins.
+public position: (self: ptr parser) -> (at: data.position) =
+    at = (offset: self.val.at, line: self.val.line, column: self.val.column)
+end position
+
+--- Current element nesting depth (0 outside the root element).
+public depth: (self: ptr parser) -> (count: usize) =
+    count = self.val.depth
+end depth
+
+-- ---------------------------------------------------- position & scanning
+
+set_pos: (self: ptr mut parser, at: usize, line: usize, col: usize) -> none =
+    self.val.at = at
+    self.val.line = line
+    self.val.column = col
+end set_pos
+
+advance_byte: (self: ptr mut parser) -> none =
+    b := self.val.source[self.val.at]
+    inc self.val.at
+    if b == 0x0d then
+        if self.val.at < lenof self.val.source and self.val.source[self.val.at] == 0x0a then
+            inc self.val.at
+        end if
+        inc self.val.line
+        self.val.column = 1
+    elsif b == 0x0a then
+        inc self.val.line
+        self.val.column = 1
+    else
+        inc self.val.column
+    end if
+end advance_byte
+
+advance_ascii: (self: ptr mut parser, count: usize) -> none =
+    self.val.at += count
+    self.val.column += count
+end advance_ascii
+
+starts_with: (self: ptr parser, literal: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof literal > lenof self.val.source - self.val.at
+    for i in 0..<lenof literal do
+        return when self.val.source[self.val.at + i] <> literal[i]
+    end for
+    yes = true
+end starts_with
+
+skip_spaces: (self: ptr mut parser) -> (skipped: usize) =
+    skipped = 0
+    while self.val.at < lenof self.val.source and is_space(self.val.source[self.val.at]) do
+        advance_byte(self)
+        inc skipped
+    end while
+end skip_spaces
+
+push_temp: (self: ptr mut parser, b: u8) -> none ! data.full =
+    fail data.full when self.val.temp_used >= self.val.ns_floor
+    self.val.scratch[self.val.temp_used] = b
+    inc self.val.temp_used
+end push_temp
+
+push_temp_utf8: (self: ptr mut parser, cp: u32) -> none ! data.full =
+    avail := self.val.ns_floor - self.val.temp_used
+    need: usize = if cp < 0x80 then 1 elsif cp < 0x800 then 2 elsif cp < 0x10000 then 3 else 4 end if
+    fail data.full when avail < need
+    w := try encode_utf8(cp, self.val.scratch, self.val.temp_used)
+    self.val.temp_used += w
+end push_temp_utf8
+
+push_ns_bytes: (self: ptr mut parser, bytes: []u8) -> (at: usize) ! data.full =
+    need := lenof bytes
+    fail data.full when need > self.val.ns_floor - self.val.temp_used
+    self.val.ns_floor -= need
+    at = self.val.ns_floor
+    for i in 0..<need do
+        self.val.scratch[at + i] = bytes[i]
+    end for
+end push_ns_bytes
+
+-- ---------------------------------------------------- namespace lookup
+
+binding_uri: (self: ptr parser, index: usize) -> (uri: []u8 from self) =
+    b := self.val.bindings[index]
+    if b.uri_in_scratch then
+        uri = self.val.scratch[b.uri_at..<b.uri_at + b.uri_len]
+    else
+        uri = self.val.source[b.uri_at..<b.uri_at + b.uri_len]
+    end if
+end binding_uri
+
+binding_prefix: (self: ptr parser, index: usize) -> (prefix: []u8 from self) =
+    b := self.val.bindings[index]
+    prefix = self.val.source[b.prefix_at..<b.prefix_at + b.prefix_len]
+end binding_prefix
+
+ns_resolved: type = struct
+    at: usize
+    len: usize
+    src: u8
+end ns_resolved
+
+resolve_prefix: (self: ptr parser, prefix: []u8, for_element: bool)
+                -> (result: ns_resolved) ! data.refused =
+    if lenof prefix == 0 then
+        if not for_element then
+            result = (at: 0, len: 0, src: ns_src_empty)
+            return
+        end if
+        --  Search backwards for default namespace binding (prefix_len == 0).
+        mut i := self.val.ns_count
+        while i > 0 do
+            dec i
+            if self.val.bindings[i].prefix_len == 0 then
+                b := self.val.bindings[i]
+                if b.uri_len == 0 then
+                    result = (at: 0, len: 0, src: ns_src_empty)
+                elsif b.uri_in_scratch then
+                    result = (at: b.uri_at, len: b.uri_len, src: ns_src_scratch)
+                else
+                    result = (at: b.uri_at, len: b.uri_len, src: ns_src_source)
+                end if
+                return
+            end if
+        end while
+        result = (at: 0, len: 0, src: ns_src_empty)
+        return
+    end if
+    if data.named(prefix, xml_prefix_bytes) then
+        result = (at: 0, len: lenof xml_namespace_uri, src: ns_src_xml)
+        return
+    end if
+    mut i := self.val.ns_count
+    while i > 0 do
+        dec i
+        if data.named(binding_prefix(self, i), prefix) then
+            b := self.val.bindings[i]
+            if b.uri_in_scratch then
+                result = (at: b.uri_at, len: b.uri_len, src: ns_src_scratch)
+            else
+                result = (at: b.uri_at, len: b.uri_len, src: ns_src_source)
+            end if
+            return
+        end if
+    end while
+    fail data.refused
+end resolve_prefix
+
+slice_of_ns: (self: ptr parser, src: u8, at: usize, len: usize) -> (uri: []u8 from self) =
+    if src == ns_src_empty then
+        uri = self.val.source[0..<0]
+    elsif src == ns_src_source then
+        uri = self.val.source[at..<at + len]
+    elsif src == ns_src_scratch then
+        uri = self.val.scratch[at..<at + len]
+    else
+        uri = xml_namespace_uri
+    end if
+end slice_of_ns
+
+-- ---------------------------------------------------- reference decoding
+
+--  Decode a reference starting at `&` (already at `self.val.at`), appending
+--  the decoded UTF-8 bytes into `temp` scratch.
+decode_reference: (self: ptr mut parser) -> none ! data.refused | data.full =
+    start_at := self.val.at
+    start_line := self.val.line
+    start_col := self.val.column
+    fail data.refused when self.val.at >= lenof self.val.source
+      or self.val.source[self.val.at] <> u8('&')
+    advance_ascii(self, 1)
+    if self.val.at < lenof self.val.source and self.val.source[self.val.at] == u8('#') then
+        advance_ascii(self, 1)
+        mut hex := false
+        if self.val.at < lenof self.val.source and self.val.source[self.val.at] == u8('x') then
+            hex = true
+            advance_ascii(self, 1)
+        end if
+        mut cp: u32 = 0
+        mut digits: usize = 0
+        while self.val.at < lenof self.val.source and self.val.source[self.val.at] <> u8(';') do
+            b := self.val.source[self.val.at]
+            mut d: u32 = 0
+            if b >= u8('0') and b <= u8('9') then
+                d = u32(b - u8('0'))
+            elsif hex and b >= u8('a') and b <= u8('f') then
+                d = u32(b - u8('a')) + 10
+            elsif hex and b >= u8('A') and b <= u8('F') then
+                d = u32(b - u8('A')) + 10
+            else
+                set_pos(self, start_at, start_line, start_col)
+                fail data.refused
+            end if
+            base: u32 = if hex then 16 else 10 end if
+            if cp > 0x10ffff then
+                set_pos(self, start_at, start_line, start_col)
+                fail data.refused
+            end if
+            cp = cp * base + d
+            inc digits
+            advance_ascii(self, 1)
+        end while
+        if digits == 0 or self.val.at >= lenof self.val.source
+          or self.val.source[self.val.at] <> u8(';') or not is_xml_char(cp)
+        then
+            set_pos(self, start_at, start_line, start_col)
+            fail data.refused
+        end if
+        advance_ascii(self, 1)
+        try push_temp_utf8(self, cp)
+    else
+        name_start := self.val.at
+        while self.val.at < lenof self.val.source and self.val.source[self.val.at] <> u8(';') do
+            b := self.val.source[self.val.at]
+            if b == u8('<') or b == u8('&') or is_space(b) then
+                set_pos(self, start_at, start_line, start_col)
+                fail data.refused
+            end if
+            advance_ascii(self, 1)
+        end while
+        if self.val.at >= lenof self.val.source or self.val.source[self.val.at] <> u8(';') then
+            set_pos(self, start_at, start_line, start_col)
+            fail data.refused
+        end if
+        name := self.val.source[name_start..<self.val.at]
+        advance_ascii(self, 1)
+        if data.named(name, "amp") then
+            try push_temp(self, u8('&'))
+        elsif data.named(name, "lt") then
+            try push_temp(self, u8('<'))
+        elsif data.named(name, "gt") then
+            try push_temp(self, u8('>'))
+        elsif data.named(name, "quot") then
+            try push_temp(self, u8('"'))
+        elsif data.named(name, "apos") then
+            try push_temp(self, u8('\''))
+        else
+            set_pos(self, start_at, start_line, start_col)
+            fail data.refused
+        end if
+    end if
+end decode_reference
+
+-- ---------------------------------------------------- name scanning
+
+name_span: type = struct
+    at: usize
+    len: usize
+end name_span
+
+scan_name: (self: ptr mut parser) -> (span: name_span) ! data.refused =
+    start_at := self.val.at
+    start_line := self.val.line
+    start_col := self.val.column
+    first := decode_utf8(self.val.source, self.val.at) else begin
+        set_pos(self, start_at, start_line, start_col)
+        fail data.refused
+    end
+    if (self.val.ascii_only and first.cp >= 0x80) or not is_name_start_char(first.cp) then
+        set_pos(self, start_at, start_line, start_col)
+        fail data.refused
+    end if
+    self.val.at += first.width
+    self.val.column += first.width
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        --  Fast exit on common ASCII delimiters.
+        break when b == 0x20 or b == 0x09 or b == 0x0a or b == 0x0d
+          or b == u8('>') or b == u8('/') or b == u8('=') or b == u8('?')
+          or b == u8('<') or b == u8('"') or b == u8('\'')
+        step := decode_utf8(self.val.source, self.val.at) else begin
+            set_pos(self, self.val.at, self.val.line, self.val.column)
+            fail data.refused
+        end
+        if self.val.ascii_only and step.cp >= 0x80 then
+            set_pos(self, self.val.at, self.val.line, self.val.column)
+            fail data.refused
+        end if
+        break when not is_name_char(step.cp)
+        self.val.at += step.width
+        self.val.column += step.width
+    end while
+    span = (at: start_at, len: self.val.at - start_at)
+end scan_name
+
+-- ---------------------------------------------------- XML declaration
+
+ascii_lower: (b: u8) -> (out: u8) =
+    if b >= u8('A') and b <= u8('Z') then
+        out = b + 32
+    else
+        out = b
+    end if
+end ascii_lower
+
+equal_ascii_ci: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof a <> lenof b
+    for i in 0..<lenof a do
+        return when ascii_lower(a[i]) <> ascii_lower(b[i])
+    end for
+    yes = true
+end equal_ascii_ci
+
+scan_decl_value: (self: ptr mut parser) -> (span: name_span) ! data.refused =
+    _ = skip_spaces(self)
+    fail data.refused when self.val.at >= lenof self.val.source
+      or self.val.source[self.val.at] <> u8('=')
+    advance_ascii(self, 1)
+    _ = skip_spaces(self)
+    fail data.refused when self.val.at >= lenof self.val.source
+    quote := self.val.source[self.val.at]
+    fail data.refused when quote <> u8('"') and quote <> u8('\'')
+    advance_ascii(self, 1)
+    start := self.val.at
+    while self.val.at < lenof self.val.source and self.val.source[self.val.at] <> quote do
+        b := self.val.source[self.val.at]
+        fail data.refused when b < 0x20 or b >= 0x80
+        advance_ascii(self, 1)
+    end while
+    fail data.refused when self.val.at >= lenof self.val.source
+    span = (at: start, len: self.val.at - start)
+    advance_ascii(self, 1)
+end scan_decl_value
+
+parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
+    --  Already checked `<?xml` followed by whitespace.
+    advance_ascii(self, 5)
+    ws := skip_spaces(self)
+    fail data.refused when ws == 0
+    --  Required `version` pseudo-attribute.
+    fail data.refused when not starts_with(self, "version")
+    advance_ascii(self, 7)
+    ver := try scan_decl_value(self)
+    --  XML 1.0 5e: VersionNum ::= '1.' [0-9]+
+    fail data.refused when ver.len < 3
+      or self.val.source[ver.at] <> u8('1')
+      or self.val.source[ver.at + 1] <> u8('.')
+    for i in 2..<ver.len do
+        b := self.val.source[ver.at + i]
+        fail data.refused when b < u8('0') or b > u8('9')
+    end for
+    mut had_ws := skip_spaces(self) > 0
+    --  Optional `encoding`.
+    if had_ws and starts_with(self, "encoding") then
+        advance_ascii(self, 8)
+        enc := try scan_decl_value(self)
+        fail data.refused when enc.len == 0
+        b0 := self.val.source[enc.at]
+        fail data.refused when not ((b0 >= u8('A') and b0 <= u8('Z'))
+                                    or (b0 >= u8('a') and b0 <= u8('z')))
+        for i in 1..<enc.len do
+            b := self.val.source[enc.at + i]
+            ok := (b >= u8('A') and b <= u8('Z'))
+                  or (b >= u8('a') and b <= u8('z'))
+                  or (b >= u8('0') and b <= u8('9'))
+                  or b == u8('.') or b == u8('_') or b == u8('-')
+            fail data.refused when not ok
+        end for
+        enc_bytes := self.val.source[enc.at..<enc.at + enc.len]
+        is_ascii := equal_ascii_ci(enc_bytes, "us-ascii")
+                    or equal_ascii_ci(enc_bytes, "ascii")
+        supported := equal_ascii_ci(enc_bytes, "utf-8")
+                     or equal_ascii_ci(enc_bytes, "utf8")
+                     or is_ascii
+        fail data.refused when not supported
+        fail data.refused when is_ascii and self.val.had_bom
+        self.val.ascii_only = is_ascii
+        had_ws = skip_spaces(self) > 0
+    end if
+    --  Optional `standalone`.
+    if had_ws and starts_with(self, "standalone") then
+        advance_ascii(self, 10)
+        st := try scan_decl_value(self)
+        st_bytes := self.val.source[st.at..<st.at + st.len]
+        fail data.refused when not data.named(st_bytes, "yes")
+          and not data.named(st_bytes, "no")
+        _ = skip_spaces(self)
+    end if
+    fail data.refused when not starts_with(self, "?>")
+    advance_ascii(self, 2)
+end parse_xml_declaration
+
+-- ---------------------------------------------------- comment, PI, CDATA
+
+decoded_span: type = struct
+    at: usize
+    len: usize
+    in_scratch: bool
+end decoded_span
+
+--  Scan body until `delim`, validating UTF-8 + XML `Char`, normalizing
+--  `\r\n` and `\r` to `\n`, and refusing `forbid` if non-empty.
+scan_delimited: (self: ptr mut parser, delim: []u8, forbid_double_dash: bool)
+                -> (span: decoded_span) ! data.refused | data.full =
+    start_at := self.val.at
+    mut needs_norm := false
+    --  First pass: locate delimiter, validate chars, detect `\r`.
+    mut found := false
+    mut end_at: usize = 0
+    while self.val.at < lenof self.val.source do
+        if starts_with(self, delim) then
+            end_at = self.val.at
+            found = true
+            break
+        end if
+        if forbid_double_dash and starts_with(self, "--") then
+            fail data.refused
+        end if
+        b := self.val.source[self.val.at]
+        if b == 0x0d then
+            needs_norm = true
+            advance_byte(self)
+        elsif b == 0x0a then
+            advance_byte(self)
+        elsif b < 0x80 then
+            fail data.refused when not is_xml_char(u32(b))
+            advance_ascii(self, 1)
+        else
+            fail data.refused when self.val.ascii_only
+            step := try decode_utf8(self.val.source, self.val.at)
+            fail data.refused when not is_xml_char(step.cp)
+            self.val.at += step.width
+            self.val.column += step.width
+        end if
+    end while
+    fail data.refused when not found
+    --  Comments cannot end with `--->` (XML 1.0 §2.5).
+    if forbid_double_dash and end_at > start_at and self.val.source[end_at - 1] == u8('-') then
+        fail data.refused
+    end if
+    advance_ascii(self, lenof delim)
+    if not needs_norm then
+        span = (at: start_at, len: end_at - start_at, in_scratch: false)
+    else
+        out_start := self.val.temp_used
+        mut i := start_at
+        while i < end_at do
+            b := self.val.source[i]
+            if b == 0x0d then
+                try push_temp(self, 0x0a)
+                if i + 1 < end_at and self.val.source[i + 1] == 0x0a then
+                    i += 2
+                else
+                    inc i
+                end if
+            else
+                try push_temp(self, b)
+                inc i
+            end if
+        end while
+        span = (at: out_start, len: self.val.temp_used - out_start, in_scratch: true)
+    end if
+end scan_delimited
+
+slice_of_decoded: (self: ptr parser, in_scratch: bool, at: usize, len: usize)
+                  -> (bytes: []u8 from self) =
+    if in_scratch then
+        bytes = self.val.scratch[at..<at + len]
+    else
+        bytes = self.val.source[at..<at + len]
+    end if
+end slice_of_decoded
+
+parse_comment: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    advance_ascii(self, 4)
+    span := try scan_delimited(self, "-->", true)
+    empty := self.val.source[0..<0]
+    val := slice_of_decoded(self, span.in_scratch, span.at, span.len)
+    ev = (what: comment, name: empty, prefix: empty, local: empty,
+          namespace: empty, value: val, attribute_count: 0,
+          namespace_count: 0, empty: false)
+end parse_comment
+
+parse_cdata: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    advance_ascii(self, 9)
+    span := try scan_delimited(self, "]]>", false)
+    empty := self.val.source[0..<0]
+    val := slice_of_decoded(self, span.in_scratch, span.at, span.len)
+    ev = (what: cdata, name: empty, prefix: empty, local: empty,
+          namespace: empty, value: val, attribute_count: 0,
+          namespace_count: 0, empty: false)
+end parse_cdata
+
+parse_pi: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    start_at := self.val.at
+    start_line := self.val.line
+    start_col := self.val.column
+    advance_ascii(self, 2)
+    target_span := try scan_name(self)
+    target := self.val.source[target_span.at..<target_span.at + target_span.len]
+    if is_reserved_xml_name(target) or not is_valid_ncname(target) then
+        set_pos(self, start_at, start_line, start_col)
+        fail data.refused
+    end if
+    mut val_span: decoded_span = (at: 0, len: 0, in_scratch: false)
+    if starts_with(self, "?>") then
+        advance_ascii(self, 2)
+    else
+        ws := skip_spaces(self)
+        if ws == 0 then
+            set_pos(self, start_at, start_line, start_col)
+            fail data.refused
+        end if
+        val_span = try scan_delimited(self, "?>", false)
+    end if
+    empty := self.val.source[0..<0]
+    val := slice_of_decoded(self, val_span.in_scratch, val_span.at, val_span.len)
+    ev = (what: processing_instruction, name: target, prefix: empty,
+          local: empty, namespace: empty, value: val, attribute_count: 0,
+          namespace_count: 0, empty: false)
+end parse_pi
+
+-- ---------------------------------------------------- character data
+
+parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    start_at := self.val.at
+    mut needs_decode := false
+    mut end_at := self.val.at
+    --  Fast scan: check for `<`, `&`, `\r`, `]]>`, and validate UTF-8/Char.
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        break when b == u8('<')
+        if b == u8(']') and starts_with(self, "]]>") then
+            fail data.refused
+        end if
+        if b == u8('&') or b == 0x0d then
+            needs_decode = true
+            break
+        elsif b == 0x0a then
+            advance_byte(self)
+        elsif b < 0x80 then
+            fail data.refused when not is_xml_char(u32(b))
+            advance_ascii(self, 1)
+        else
+            fail data.refused when self.val.ascii_only
+            step := try decode_utf8(self.val.source, self.val.at)
+            fail data.refused when not is_xml_char(step.cp)
+            self.val.at += step.width
+            self.val.column += step.width
+        end if
+    end while
+    empty := self.val.source[0..<0]
+    if not needs_decode then
+        end_at = self.val.at
+        ev = (what: text, name: empty, prefix: empty, local: empty,
+              namespace: empty, value: self.val.source[start_at..<end_at],
+              attribute_count: 0, namespace_count: 0, empty: false)
+        return
+    end if
+    --  Slow path: copy prefix already scanned, then decode references and CR.
+    out_start := self.val.temp_used
+    for i in start_at..<self.val.at do
+        try push_temp(self, self.val.source[i])
+    end for
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        break when b == u8('<')
+        if b == u8(']') and starts_with(self, "]]>") then
+            fail data.refused
+        end if
+        if b == u8('&') then
+            try decode_reference(self)
+        elsif b == 0x0d then
+            try push_temp(self, 0x0a)
+            advance_byte(self)
+        elsif b == 0x0a then
+            try push_temp(self, 0x0a)
+            advance_byte(self)
+        elsif b < 0x80 then
+            fail data.refused when not is_xml_char(u32(b))
+            try push_temp(self, b)
+            advance_ascii(self, 1)
+        else
+            fail data.refused when self.val.ascii_only
+            step := try decode_utf8(self.val.source, self.val.at)
+            fail data.refused when not is_xml_char(step.cp)
+            for j in 0..<step.width do
+                try push_temp(self, self.val.source[self.val.at + j])
+            end for
+            self.val.at += step.width
+            self.val.column += step.width
+        end if
+    end while
+    ev = (what: text, name: empty, prefix: empty, local: empty,
+          namespace: empty,
+          value: self.val.scratch[out_start..<self.val.temp_used],
+          attribute_count: 0, namespace_count: 0, empty: false)
+end parse_text
+
+-- ---------------------------------------------------- attribute value
+
+parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused | data.full =
+    fail data.refused when self.val.at >= lenof self.val.source
+    quote := self.val.source[self.val.at]
+    fail data.refused when quote <> u8('"') and quote <> u8('\'')
+    advance_ascii(self, 1)
+    start_at := self.val.at
+    mut needs_decode := false
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        break when b == quote
+        fail data.refused when b == u8('<')
+        if b == u8('&') or b == 0x09 or b == 0x0a or b == 0x0d then
+            needs_decode = true
+            break
+        elsif b < 0x80 then
+            fail data.refused when not is_xml_char(u32(b))
+            advance_ascii(self, 1)
+        else
+            fail data.refused when self.val.ascii_only
+            step := try decode_utf8(self.val.source, self.val.at)
+            fail data.refused when not is_xml_char(step.cp)
+            self.val.at += step.width
+            self.val.column += step.width
+        end if
+    end while
+    if not needs_decode then
+        fail data.refused when self.val.at >= lenof self.val.source
+        end_at := self.val.at
+        advance_ascii(self, 1)
+        span = (at: start_at, len: end_at - start_at, in_scratch: false)
+        return
+    end if
+    out_start := self.val.temp_used
+    for i in start_at..<self.val.at do
+        try push_temp(self, self.val.source[i])
+    end for
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        break when b == quote
+        fail data.refused when b == u8('<')
+        if b == u8('&') then
+            try decode_reference(self)
+        elsif b == 0x09 or b == 0x0a or b == 0x0d then
+            --  XML 1.0 §3.3.3 attribute-value normalization: literal
+            --  whitespace becomes #x20.
+            try push_temp(self, 0x20)
+            advance_byte(self)
+        elsif b < 0x80 then
+            fail data.refused when not is_xml_char(u32(b))
+            try push_temp(self, b)
+            advance_ascii(self, 1)
+        else
+            fail data.refused when self.val.ascii_only
+            step := try decode_utf8(self.val.source, self.val.at)
+            fail data.refused when not is_xml_char(step.cp)
+            for j in 0..<step.width do
+                try push_temp(self, self.val.source[self.val.at + j])
+            end for
+            self.val.at += step.width
+            self.val.column += step.width
+        end if
+    end while
+    fail data.refused when self.val.at >= lenof self.val.source
+    advance_ascii(self, 1)
+    span = (at: out_start, len: self.val.temp_used - out_start, in_scratch: true)
+end parse_attr_value
+
+-- ---------------------------------------------------- start and end tags
+
+parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    tag_at := self.val.at
+    tag_line := self.val.line
+    tag_col := self.val.column
+    advance_ascii(self, 1)
+    name_sp := try scan_name(self)
+    name_bytes := self.val.source[name_sp.at..<name_sp.at + name_sp.len]
+    qn := split_qname(name_bytes) else begin
+        set_pos(self, tag_at, tag_line, tag_col)
+        fail data.refused
+    end
+    fail data.full when self.val.depth >= lenof self.val.stack
+    ns_mark := self.val.ns_count
+    ns_floor_mark := self.val.ns_floor
+    self.val.attr_count = 0
+    self.val.event_ns_start = ns_mark
+    self.val.event_ns_count = 0
+
+    mut is_empty := false
+    mut need_space := true
+    loop do
+        ws := skip_spaces(self)
+        fail data.refused when self.val.at >= lenof self.val.source
+        b := self.val.source[self.val.at]
+        if b == u8('>') then
+            advance_ascii(self, 1)
+            break
+        elsif b == u8('/') then
+            fail data.refused when not starts_with(self, "/>")
+            advance_ascii(self, 2)
+            is_empty = true
+            break
+        end if
+        fail data.refused when need_space and ws == 0
+        need_space = true
+
+        attr_at := self.val.at
+        attr_line := self.val.line
+        attr_col := self.val.column
+        a_name_sp := try scan_name(self)
+        a_name := self.val.source[a_name_sp.at..<a_name_sp.at + a_name_sp.len]
+        a_qn := split_qname(a_name) else begin
+            set_pos(self, attr_at, attr_line, attr_col)
+            fail data.refused
+        end
+        _ = skip_spaces(self)
+        fail data.refused when self.val.at >= lenof self.val.source
+          or self.val.source[self.val.at] <> u8('=')
+        advance_ascii(self, 1)
+        _ = skip_spaces(self)
+        val_sp := try parse_attr_value(self)
+
+        --  Namespace declaration (`xmlns` or `xmlns:prefix`)?
+        is_default_ns := data.named(a_name, xmlns_prefix_bytes)
+        is_prefixed_ns := a_qn.prefix_len == 5
+                          and data.named(a_name[0..<5], xmlns_prefix_bytes)
+        if is_default_ns or is_prefixed_ns then
+            fail data.full when self.val.ns_count >= lenof self.val.bindings
+            mut p_at: usize = 0
+            mut p_len: usize = 0
+            if is_prefixed_ns then
+                p_at = a_name_sp.at + a_qn.local_at
+                p_len = a_name_sp.len - a_qn.local_at
+            end if
+            --  Check duplicate xmlns declaration on the same element.
+            for j in ns_mark..<self.val.ns_count do
+                if data.named(binding_prefix(self, j),
+                              self.val.source[p_at..<p_at + p_len])
+                then
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+            end for
+            --  Copy decoded URI into the LIFO namespace region if needed.
+            mut u_at := val_sp.at
+            u_len := val_sp.len
+            u_in_scratch := val_sp.in_scratch
+            if u_in_scratch then
+                u_at = try push_ns_bytes(self, self.val.scratch[val_sp.at..<val_sp.at + val_sp.len])
+            end if
+            uri_bytes := slice_of_decoded(self, u_in_scratch, u_at, u_len)
+            pfx_bytes := self.val.source[p_at..<p_at + p_len]
+            --  Namespaces in XML 1.0 §3: reserved prefixes & URIs.
+            if is_prefixed_ns then
+                if u_len == 0 then
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+                if data.named(pfx_bytes, xmlns_prefix_bytes) then
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+                if data.named(pfx_bytes, xml_prefix_bytes) then
+                    if not data.named(uri_bytes, xml_namespace_uri) then
+                        set_pos(self, attr_at, attr_line, attr_col)
+                        fail data.refused
+                    end if
+                else
+                    if data.named(uri_bytes, xml_namespace_uri)
+                      or data.named(uri_bytes, xmlns_namespace_uri)
+                    then
+                        set_pos(self, attr_at, attr_line, attr_col)
+                        fail data.refused
+                    end if
+                end if
+            else
+                if data.named(uri_bytes, xml_namespace_uri)
+                  or data.named(uri_bytes, xmlns_namespace_uri)
+                then
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+            end if
+            self.val.bindings[self.val.ns_count] = (prefix_at: p_at,
+                                                    prefix_len: p_len, uri_at: u_at, uri_len: u_len,
+                                                    uri_in_scratch: u_in_scratch)
+            inc self.val.ns_count
+            inc self.val.event_ns_count
+        else
+            --  Regular attribute: check raw duplicate name first.
+            for j in 0..<self.val.attr_count do
+                prev := self.val.attrs[j]
+                if data.named(self.val.source[prev.name_at..<prev.name_at + prev.name_len],
+                              a_name)
+                then
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+            end for
+            fail data.full when self.val.attr_count >= lenof self.val.attrs
+            self.val.attrs[self.val.attr_count] = (
+                name_at: a_name_sp.at, name_len: a_name_sp.len,
+                prefix_len: a_qn.prefix_len, local_at: a_qn.local_at,
+                attr_line: attr_line, attr_col: attr_col,
+                ns_at: 0, ns_len: 0, ns_source: ns_src_empty,
+                val_at: val_sp.at, val_len: val_sp.len,
+                val_in_scratch: val_sp.in_scratch)
+            inc self.val.attr_count
+        end if
+    end loop
+
+    --  Resolve element's namespace after all `xmlns` on this tag are bound.
+    el_prefix := self.val.source[name_sp.at..<name_sp.at + qn.prefix_len]
+    el_ns := resolve_prefix(self, el_prefix, true) else begin
+        set_pos(self, tag_at, tag_line, tag_col)
+        fail data.refused
+    end
+    --  Resolve every attribute's namespace and check expanded-name uniqueness.
+    for i in 0..<self.val.attr_count do
+        a := self.val.attrs[i]
+        a_pfx := self.val.source[a.name_at..<a.name_at + a.prefix_len]
+        a_ns := resolve_prefix(self, a_pfx, false) else begin
+            set_pos(self, a.name_at, a.attr_line, a.attr_col)
+            fail data.refused
+        end
+        self.val.attrs[i].ns_at = a_ns.at
+        self.val.attrs[i].ns_len = a_ns.len
+        self.val.attrs[i].ns_source = a_ns.src
+        a_uri := slice_of_ns(self, a_ns.src, a_ns.at, a_ns.len)
+        a_loc := self.val.source[a.name_at + a.local_at..<a.name_at + a.name_len]
+        for j in 0..<i do
+            b := self.val.attrs[j]
+            b_uri := slice_of_ns(self, b.ns_source, b.ns_at, b.ns_len)
+            b_loc := self.val.source[b.name_at + b.local_at..<b.name_at + b.name_len]
+            if data.named(a_uri, b_uri) and data.named(a_loc, b_loc) then
+                set_pos(self, a.name_at, a.attr_line, a.attr_col)
+                fail data.refused
+            end if
+        end for
+    end for
+
+    --  Push element frame.
+    self.val.stack[self.val.depth] = (
+        name_at: name_sp.at, name_len: name_sp.len,
+        prefix_len: qn.prefix_len, local_at: qn.local_at,
+        ns_mark: ns_mark, ns_floor: ns_floor_mark)
+    inc self.val.depth
+    self.val.root_seen = true
+    self.val.pending_empty_end = is_empty
+
+    empty := self.val.source[0..<0]
+    ev = (what: start_element,
+          name: self.val.source[name_sp.at..<name_sp.at + name_sp.len],
+          prefix: el_prefix,
+          local: self.val.source[name_sp.at + qn.local_at..<name_sp.at + name_sp.len],
+          namespace: slice_of_ns(self, el_ns.src, el_ns.at, el_ns.len),
+          value: empty,
+          attribute_count: self.val.attr_count,
+          namespace_count: self.val.event_ns_count,
+          empty: is_empty)
+end parse_start_tag
+
+pop_end_event: (self: ptr mut parser) -> (ev: event from self) ! data.refused =
+    dec self.val.depth
+    top := self.val.stack[self.val.depth]
+    el_prefix := self.val.source[top.name_at..<top.name_at + top.prefix_len]
+    el_ns := try resolve_prefix(self, el_prefix, true)
+    --  If the resolved namespace URI lived in scratch above `top.ns_floor`,
+    --  copy it into temp scratch so it remains valid until the next `next()`.
+    mut uri_slice := slice_of_ns(self, el_ns.src, el_ns.at, el_ns.len)
+    if el_ns.src == ns_src_scratch and el_ns.at < top.ns_floor then
+        out_start := self.val.temp_used
+        --  There is always room: the URI was inside scratch above temp_used.
+        for i in 0..<el_ns.len do
+            self.val.scratch[out_start + i] = self.val.scratch[el_ns.at + i]
+        end for
+        self.val.temp_used += el_ns.len
+        uri_slice = self.val.scratch[out_start..<self.val.temp_used]
+    end if
+    self.val.ns_count = top.ns_mark
+    self.val.ns_floor = top.ns_floor
+    if self.val.depth == 0 then
+        self.val.root_done = true
+    end if
+    empty := self.val.source[0..<0]
+    ev = (what: end_element,
+          name: self.val.source[top.name_at..<top.name_at + top.name_len],
+          prefix: el_prefix,
+          local: self.val.source[top.name_at + top.local_at..<top.name_at + top.name_len],
+          namespace: uri_slice,
+          value: empty, attribute_count: 0, namespace_count: 0, empty: false)
+end pop_end_event
+
+parse_end_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused =
+    tag_at := self.val.at
+    tag_line := self.val.line
+    tag_col := self.val.column
+    fail data.refused when self.val.depth == 0
+    advance_ascii(self, 2)
+    name_sp := try scan_name(self)
+    _ = skip_spaces(self)
+    if self.val.at >= lenof self.val.source or self.val.source[self.val.at] <> u8('>') then
+        set_pos(self, tag_at, tag_line, tag_col)
+        fail data.refused
+    end if
+    advance_ascii(self, 1)
+    top := self.val.stack[self.val.depth - 1]
+    expected := self.val.source[top.name_at..<top.name_at + top.name_len]
+    actual := self.val.source[name_sp.at..<name_sp.at + name_sp.len]
+    if not data.named(expected, actual) then
+        set_pos(self, tag_at, tag_line, tag_col)
+        fail data.refused
+    end if
+    ev = try pop_end_event(self)
+end parse_end_tag
+
+-- ---------------------------------------------------- public pull API
+
+--- Pull the next event from the document. Slices in the returned `event` and
+--- from `attribute_at` / `namespace_at` stay valid until the next `next` call.
+public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    self.val.temp_used = 0
+    self.val.attr_count = 0
+    self.val.event_ns_count = 0
+
+    if not self.val.started then
+        self.val.started = true
+        --  Optional UTF-8 BOM.
+        if lenof self.val.source >= 3
+          and self.val.source[0] == 0xef
+          and self.val.source[1] == 0xbb
+          and self.val.source[2] == 0xbf
+        then
+            self.val.at = 3
+            self.val.had_bom = true
+        end if
+        --  Optional XML declaration at the very beginning.
+        if starts_with(self, "<?xml")
+          and self.val.at + 5 < lenof self.val.source
+          and is_space(self.val.source[self.val.at + 5])
+        then
+            try parse_xml_declaration(self)
+        end if
+    end if
+
+    if self.val.pending_empty_end then
+        self.val.pending_empty_end = false
+        ev = try pop_end_event(self)
+        return
+    end if
+
+    if self.val.depth == 0 then
+        --  Prolog or epilog: skip whitespace, accept comments/PIs, one root.
+        _ = skip_spaces(self)
+        if self.val.at >= lenof self.val.source then
+            fail data.refused when not self.val.root_done
+            empty := self.val.source[0..<0]
+            ev = (what: end_document, name: empty, prefix: empty, local: empty,
+                  namespace: empty, value: empty, attribute_count: 0,
+                  namespace_count: 0, empty: false)
+            return
+        end if
+        fail data.refused when self.val.source[self.val.at] <> u8('<')
+        if starts_with(self, "<!--") then
+            ev = try parse_comment(self)
+            return
+        elsif starts_with(self, "<?") then
+            ev = try parse_pi(self)
+            return
+        elsif starts_with(self, "<!") or starts_with(self, "</") then
+            fail data.refused
+        else
+            fail data.refused when self.val.root_done
+            ev = try parse_start_tag(self)
+            return
+        end if
+    else
+        --  Inside an open element.
+        fail data.refused when self.val.at >= lenof self.val.source
+        if self.val.source[self.val.at] == u8('<') then
+            if starts_with(self, "</") then
+                ev = try parse_end_tag(self)
+                return
+            elsif starts_with(self, "<!--") then
+                ev = try parse_comment(self)
+                return
+            elsif starts_with(self, "<![CDATA[") then
+                ev = try parse_cdata(self)
+                return
+            elsif starts_with(self, "<?") then
+                ev = try parse_pi(self)
+                return
+            elsif starts_with(self, "<!") then
+                fail data.refused
+            else
+                ev = try parse_start_tag(self)
+                return
+            end if
+        else
+            ev = try parse_text(self)
+            return
+        end if
+    end if
+end next
+
+--- The `index`-th regular attribute of the current `start_element` event
+--- (excluding `xmlns` declarations).
+public attribute_at: (self: ptr parser, index: usize)
+                     -> (result: attribute from self) ! data.missing =
+    fail data.missing when index >= self.val.attr_count
+    a := self.val.attrs[index]
+    val := slice_of_decoded(self, a.val_in_scratch, a.val_at, a.val_len)
+    result = (
+        name: self.val.source[a.name_at..<a.name_at + a.name_len],
+        prefix: self.val.source[a.name_at..<a.name_at + a.prefix_len],
+        local: self.val.source[a.name_at + a.local_at..<a.name_at + a.name_len],
+        namespace: slice_of_ns(self, a.ns_source, a.ns_at, a.ns_len),
+        value: val)
+end attribute_at
+
+--- Find the value of the attribute with raw QName `name` on the current
+--- `start_element`.
+public attribute_named: (self: ptr parser, name: []u8)
+                        -> (value: []u8 from self) ! data.missing =
+    for i in 0..<self.val.attr_count do
+        a := self.val.attrs[i]
+        if data.named(self.val.source[a.name_at..<a.name_at + a.name_len], name) then
+            if a.val_in_scratch then
+                value = self.val.scratch[a.val_at..<a.val_at + a.val_len]
+            else
+                value = self.val.source[a.val_at..<a.val_at + a.val_len]
+            end if
+            return
+        end if
+    end for
+    fail data.missing
+end attribute_named
+
+--- Find the value of the attribute with resolved `(namespace, local)` on the
+--- current `start_element`.
+public attribute_ns: (self: ptr parser, namespace: []u8, local: []u8)
+                     -> (value: []u8 from self) ! data.missing =
+    for i in 0..<self.val.attr_count do
+        a := self.val.attrs[i]
+        uri := slice_of_ns(self, a.ns_source, a.ns_at, a.ns_len)
+        loc := self.val.source[a.name_at + a.local_at..<a.name_at + a.name_len]
+        if data.named(uri, namespace) and data.named(loc, local) then
+            if a.val_in_scratch then
+                value = self.val.scratch[a.val_at..<a.val_at + a.val_len]
+            else
+                value = self.val.source[a.val_at..<a.val_at + a.val_len]
+            end if
+            return
+        end if
+    end for
+    fail data.missing
+end attribute_ns
+
+--- The `index`-th namespace declaration (`xmlns` or `xmlns:prefix`) declared
+--- on the current `start_element`.
+public namespace_at: (self: ptr parser, index: usize)
+                     -> (result: namespace_decl from self) ! data.missing =
+    fail data.missing when index >= self.val.event_ns_count
+    slot := self.val.event_ns_start + index
+    result = (prefix: binding_prefix(self, slot), uri: binding_uri(self, slot))
+end namespace_at
+
+--- Skip the remainder of the current open element through its matching
+--- `end_element`.
+public skip_element: (self: ptr mut parser) -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth == 0
+    target_depth := self.val.depth - 1
+    while self.val.depth > target_depth do
+        ev := try next(self)
+        fail data.refused when ev.what == end_document
+    end while
+end skip_element
+
+--- Stream every event from `source` to `target` with zero DOM allocation.
+--- Any XML declaration in `source` is not emitted as an event; call
+--- `write_declaration` before `copy_events` when one is wanted in the output.
+public copy_events: (source: ptr mut parser, target: ptr mut writer)
+                    -> none ! data.refused | data.full =
+    loop do
+        ev := try next(source)
+        break when ev.what == end_document
+        if ev.what == start_element then
+            try start_tag(target, ev.name)
+            for i in 0..<ev.namespace_count do
+                decl := namespace_at(source, i) else begin
+                    fail data.refused
+                end
+                try write_namespace(target, decl.prefix, decl.uri)
+            end for
+            for i in 0..<ev.attribute_count do
+                attr := attribute_at(source, i) else begin
+                    fail data.refused
+                end
+                try write_attribute(target, attr.name, attr.value)
+            end for
+        elsif ev.what == end_element then
+            try end_tag(target)
+        elsif ev.what == text then
+            try write_text(target, ev.value)
+        elsif ev.what == cdata then
+            try write_cdata(target, ev.value)
+        elsif ev.what == comment then
+            try write_comment(target, ev.value)
+        elsif ev.what == processing_instruction then
+            try write_pi(target, ev.name, ev.value)
+        end if
+    end loop
+end copy_events

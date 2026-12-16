@@ -1,0 +1,83 @@
+import core/data
+import core/data/xml
+
+--  Small freestanding XML probe: runs immediate pull-parsing with namespaces
+--  and entities, and malformed-input refusal with exact line/column position,
+--  on Cortex-M0 (32 KiB flash) and hosted targets.
+
+sample: []u8 = "<cfg xmlns:s=\"urn:s\" s:id=\"7\"><rate>400</rate><tag>a&amp;b</tag></cfg>"
+bad_xml: []u8 = "<cfg>\n  <rate>400</wrong>\n</cfg>"
+
+mut g_stack: [8]xml.frame = zeroed
+mut g_bindings: [8]xml.binding = zeroed
+mut g_attrs: [8]xml.attr_slot = zeroed
+mut g_scratch: [128]u8 = zeroed
+
+check_pull: () -> (ok: bool) =
+    ok = false
+    mut p := xml.parse(sample, g_stack, g_bindings, g_attrs, g_scratch)
+    e0 := xml.next(addr p) else begin
+        return
+    end
+    return when e0.what <> xml.start_element or not data.named(e0.name, "cfg")
+    id := xml.attribute_ns(addr p, "urn:s", "id") else begin
+        return
+    end
+    return when not data.named(id, "7")
+    e1 := xml.next(addr p) else begin
+        return
+    end
+    return when e1.what <> xml.start_element or not data.named(e1.name, "rate")
+    e2 := xml.next(addr p) else begin
+        return
+    end
+    return when e2.what <> xml.text or not data.named(e2.value, "400")
+    e3 := xml.next(addr p) else begin
+        return
+    end
+    return when e3.what <> xml.end_element
+    e4 := xml.next(addr p) else begin
+        return
+    end
+    return when e4.what <> xml.start_element or not data.named(e4.name, "tag")
+    e5 := xml.next(addr p) else begin
+        return
+    end
+    return when e5.what <> xml.text or not data.named(e5.value, "a&b")
+    e6 := xml.next(addr p) else begin
+        return
+    end
+    return when e6.what <> xml.end_element
+    e7 := xml.next(addr p) else begin
+        return
+    end
+    return when e7.what <> xml.end_element
+    e8 := xml.next(addr p) else begin
+        return
+    end
+    ok = e8.what == xml.end_document
+end check_pull
+
+check_refusal: () -> (ok: bool) =
+    ok = false
+    mut p := xml.parse(bad_xml, g_stack, g_bindings, g_attrs, g_scratch)
+    mut refused := false
+    loop do
+        ev := xml.next(addr p) else (problem)
+            refused = problem == data.refused
+            break
+        end
+        break when ev.what == xml.end_document
+    end loop
+    return when not refused
+    at := xml.position(addr p)
+    ok = at.line == 2 and at.column == 12
+end check_refusal
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not check_pull()
+    code = 2
+    return when not check_refusal()
+    code = 42
+end main
