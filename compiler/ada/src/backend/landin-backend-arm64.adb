@@ -942,6 +942,10 @@ package body Landin.Backend.Arm64 is
                  or else Number = No_Register
                  or else Span.First > Position
                  or else Span.Last < Store_At
+                 --  The scan below sees the IR operands. An indexed
+                 --  product also reads its extract's original vector.
+                 or else (Has_Product and then Vector_Slot (Slot)
+                          and then Value_Until (Number) > Position)
                then
                   return No_Register;
                end if;
@@ -1397,9 +1401,9 @@ package body Landin.Backend.Arm64 is
                         S : constant Positive :=
                           Positive (Landin.IR.Slot_Of (Of_Unit, Item, Value));
                      begin
-                        if Has_Product and then Result.Values (Positive
-                          (Landin.IR.Nth_Operand (Of_Unit, Item, Value, 1)))
-                            .Omitted
+                        if Has_Product and then Result.Values
+                          (Positive (Landin.IR.Nth_Operand
+                             (Of_Unit, Item, Value, 1))).Omitted
                         then
                            Result.Values (Positive (Value)).Omitted := True;
                            Result.Slots (S).Omitted := True;
@@ -5472,12 +5476,12 @@ package body Landin.Backend.Arm64 is
                Y : Natural := Operand (Right, 7);
                Z : constant Landin.IR.Value_Id := Nth (3);
             begin
-               if X = Into then
+               if X = Into and then Value_Register (Z) /= Into then
                   Emit ("mov " & Whole (17, "16b") & ", "
                         & Whole (Into, "16b"));
                   X := 17;
                end if;
-               if Y = Into then
+               if Y = Into and then Value_Register (Z) /= Into then
                   if Right = Left then
                      Y := X;
                   else
