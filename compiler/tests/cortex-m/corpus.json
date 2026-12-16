@@ -3723,6 +3723,9 @@
     "runtime/library-shared-complex": {
       "mode": "execute"
     },
+    "runtime/library-shared-csv": {
+      "mode": "execute"
+    },
     "runtime/library-shared-data": {
       "mode": "execute"
     },
@@ -3912,6 +3915,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-time": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-toml": {
       "mode": "execute"
     },
     "runtime/library-shared-tree": {

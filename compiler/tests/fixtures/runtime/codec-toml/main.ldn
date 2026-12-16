@@ -9,6 +9,8 @@ roundtrip: () -> none ! data.refused | data.full =
     mut r := toml.read(input, nodes, store, false)
     mut w := toml.write(output)
     try toml.copy(addr w, addr r)
+    at := toml.position(addr r)
+    fail data.refused when at.offset <> lenof input or at.line <> 5
     fail data.refused when not data.named(output[0..<toml.written(addr w)],
                                           "a.b=42\n[[p]]\nx=[nan, \"a\", {d=2000-02-29}]\n[[p]]\nx=true")
 
