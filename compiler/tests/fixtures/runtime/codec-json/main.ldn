@@ -1,0 +1,127 @@
+import core/data
+import core/json
+import core/text
+
+round_trip: (input: []u8, expected: []u8) -> (ok: bool) ! data.refused | data.full =
+    mut scratch: [32]u8 = zeroed
+    mut out: [256]u8 = zeroed
+    mut source := json.read(input, scratch)
+    mut target := json.write(out)
+    try data.copy(addr source, addr target)
+    try json.finish(addr source)
+    ok = data.named(out[0..<json.written(addr target)], expected)
+    return when not ok
+
+    mut nodes: [16]data.node = zeroed
+    mut store: [64]u8 = zeroed
+    mut tree := data.over(nodes, store)
+    mut again := json.read(input, scratch)
+    root := try data.read(addr again, addr tree)
+    try json.finish(addr again)
+    mut retained := json.write(out)
+    try data.write(addr tree, root, addr retained)
+    ok = data.named(out[0..<json.written(addr retained)], expected)
+end round_trip
+
+vectors: () -> (ok: bool) ! data.refused | data.full =
+    ok = try round_trip(" {\"\\u0061\": [\"\\n\",true,false,null],\"z\":{}} ",
+                        "{\"a\":[\"\\u000a\",true,false,null],\"z\":{}}")
+    return when not ok
+    limits: []u8 = "[-9223372036854775808,18446744073709551615]"
+    ok = try round_trip(limits, limits)
+    return when not ok
+    ok = try round_trip("1e-99999999999999999999", "0.0")
+    return when not ok
+    ok = try round_trip("[1e0,-0.0,5e-324,1.7976931348623157E+308,1.0000000000000002]",
+                        "[1.0,-0.0,5.0e-324,1.7976931348623157e308,1.0000000000000002]")
+end vectors
+
+refusals: () -> (ok: bool) =
+    mut tiny: [1]u8 = zeroed
+    mut w := json.write(tiny)
+    ok = false
+    json.write_nothing(addr w) else (problem)
+        ok = problem == data.full
+    end
+    return when not ok
+    mut invalid := json.write(tiny)
+    bad: [1]u8 = [255]
+    ok = false
+    json.write_text(addr invalid, bad) else (problem)
+        ok = problem == data.refused
+    end
+    return when not ok
+    mut finite := json.write(tiny)
+    bits: u64 = 0x7ff0000000000000
+    infinity: ptr f64 = ptr(usize(addr bits))
+    ok = false
+    json.write_float(addr finite, infinity.val) else (problem)
+        ok = problem == data.refused
+    end
+    return when not ok
+    mut r := json.read("\"\\u00ff\"", tiny)
+    ok = false
+    _ = json.text(addr r) else begin
+        at := json.position(addr r)
+        ok = at.offset == 1
+        ""
+    end
+    return when not ok
+    mut huge := json.read("\n 18446744073709551616", tiny)
+    ok = false
+    _ = json.unsigned(addr huge) else begin
+        at := json.position(addr huge)
+        ok = at.offset == 2 and at.line == 2 and at.column == 2
+        0
+    end
+end refusals
+
+--  A large exponent can cancel the position of the first significant
+--  digit. Exercise both directions and both signs without a large stack.
+fixed if compiler.os == freestanding then
+    cancellation: () -> (ok: bool) ! data.refused | data.full =
+        ok = true
+    end cancellation
+else
+    token_length: usize = 10000012
+    mut token: [10000012]u8
+
+    cancellation: () -> (ok: bool) ! data.refused | data.full =
+        ok = false
+        token[0] = u8('-')
+        token[1] = u8('0')
+        token[2] = u8('.')
+        for i in usize(3)..<10000002 do
+            token[i] = u8('0')
+        end for
+        suffix: []u8 = "1e10000000"
+        for b, i in suffix do
+            token[10000002 + i] = b
+        end for
+        return when not (try round_trip(token[1..<token_length], "1.0"))
+        return when not (try round_trip(token, "-1.0"))
+        single := text.parse_f32(token) else 0.0
+        return when single <> -1.0
+
+        --  1 followed by ten million zeros with exponent -10000000.
+        token[1] = u8('1')
+        token[2] = u8('0')
+        token[10000002] = u8('e')
+        token[10000003] = u8('-')
+        ok = try round_trip(token[1..<token_length], "1.0")
+    end cancellation
+end if
+
+public main: () -> (code: i32) =
+    code = 3
+    passed := cancellation() else false
+    return when not passed
+    code = 1
+    ok := vectors() else begin
+        false
+    end
+    return when not ok
+    code = 2
+    return when not refusals()
+    code = 42
+end main

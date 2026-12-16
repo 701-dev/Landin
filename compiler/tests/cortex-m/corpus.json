@@ -1256,6 +1256,37 @@
     "runtime/cmp-siphash-vectors": {
       "mode": "execute"
     },
+    "runtime/codec-cbor": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The Appendix A vectors and retained tree need 53,520 bytes of flash at none/off. All three optimized profiles fit and execute."
+    },
+    "runtime/codec-cross": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At size/auto the three codecs and the retained tree take 79,540 bytes of flash. The conversion executes on the M7."
+    },
+    "runtime/codec-json": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The exact binary64 reader and writer bring the size/auto image to 60,700 bytes of flash. The grammar and Unicode checks run separately in runtime/codec-json-shared."
+    },
+    "runtime/codec-json-deep": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The two deep JSONTestSuite inputs share a 250,001-byte static buffer. The other mandatory cases run in runtime/codec-json-suite."
+    },
+    "runtime/codec-json-shared": {
+      "mode": "execute"
+    },
+    "runtime/codec-json-suite": {
+      "mode": "execute"
+    },
+    "runtime/codec-msgpack": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
+    },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },
@@ -3677,6 +3708,9 @@
     "runtime/library-shared-calculus": {
       "mode": "execute"
     },
+    "runtime/library-shared-cbor": {
+      "mode": "execute"
+    },
     "runtime/library-shared-cmp": {
       "mode": "execute"
     },
@@ -3755,6 +3789,9 @@
     "runtime/library-shared-iter": {
       "mode": "execute"
     },
+    "runtime/library-shared-json": {
+      "mode": "execute"
+    },
     "runtime/library-shared-learn": {
       "mode": "execute",
       "lanes": {
@@ -3782,6 +3819,9 @@
       "mode": "execute"
     },
     "runtime/library-shared-mem": {
+      "mode": "execute"
+    },
+    "runtime/library-shared-msgpack": {
       "mode": "execute"
     },
     "runtime/library-shared-net": {

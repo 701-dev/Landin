@@ -1,0 +1,58 @@
+--  A record with a nested list. Each leg checks its wire bytes so a
+--  matching mistake in two readers and writers cannot hide in the loop.
+import core/data
+import core/json
+import core/cbor
+import core/msgpack
+
+option bench: bool = false
+fixed if bench then
+    rounds: usize = 1000000
+else
+    rounds: usize = 1
+end if
+
+packed: []u8 = "\x81\xa1a\x95\x01\xfe\xc3\xc0\xa2hi"
+document: []u8 = "{\x22a\x22:[1,-2,true,null,\x22hi\x22]}"
+binary: []u8 = "\xa1\x61a\x85\x01\x21\xf5\xf6\x62hi"
+
+convert: () -> (ok: bool) ! data.full | data.refused =
+    ok = false
+    mut first: [64]u8 = zeroed
+    mut second: [64]u8 = zeroed
+    mut scratch: [16]u8 = zeroed
+
+    --  Immediate. MessagePack already carries both counts.
+    mut original := msgpack.read(packed)
+    mut out_text := json.write(first)
+    try data.copy(addr original, addr out_text)
+    length := json.written(addr out_text)
+    return when not data.named(first[0..<length], document)
+
+    --  JSON does not carry counts. Retain the value and give CBOR
+    --  definite lengths from the tree.
+    mut nodes: [8]data.node = zeroed
+    mut store: [16]u8 = zeroed
+    mut tree := data.over(nodes, store)
+    mut source := json.read(first[0..<length], scratch)
+    root := try data.read(addr source, addr tree)
+    mut target := cbor.write(second)
+    try data.write(addr tree, root, addr target)
+    used := cbor.written(addr target)
+    return when not data.named(second[0..<used], binary)
+
+    --  Stream back into the first buffer.
+    mut from_binary := cbor.read(second[0..<used], scratch)
+    mut result := msgpack.write(first)
+    try data.copy(addr from_binary, addr result)
+    ok = data.named(first[0..<msgpack.written(addr result)], packed)
+end convert
+
+public main: () -> (code: i32) =
+    code = 1
+    for i in 0..<rounds do
+        valid := convert() else false
+        return when not valid
+    end for
+    code = 42
+end main

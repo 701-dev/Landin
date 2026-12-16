@@ -1,0 +1,75 @@
+import core/data
+import core/json
+
+-- Focused JSONTestSuite y/n cases, including number grammar independent
+-- of conversion, escaped keys, and invalid bytes inside strings.
+syntax: () -> (ok: bool) =
+    ok = false
+    return when not json.validate(" \r\n\t[0,-0,1.0e+2,-1E-2,18446744073709551616]")
+    return when not json.validate("{\"a\":1,\"a\":[{},true,false,null]}")
+    return when not json.validate("\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\\uDbFF\\udfff\"")
+    return when json.validate("") or json.validate("null true")
+    return when json.validate("[1,]") or json.validate("{\"a\":1,}")
+    return when json.validate("[}") or json.validate("[[]")
+    return when json.validate("{a:1}") or json.validate("{\"a\" 1}")
+    return when json.validate("01") or json.validate("-01") or json.validate("+1")
+    return when json.validate("1.") or json.validate("1e+") or json.validate(".2")
+    return when json.validate("NaN") or json.validate("[1 2]")
+    return when json.validate("\"\\x00\"") or json.validate("\"a\nb\"")
+    return when json.validate("\"\\uD800\"") or json.validate("\"\\udfff\"")
+    return when json.validate("\"\\ud800\\u0000\"")
+    overlong: [4]u8 = [34, 192, 128, 34]
+    surrogate: [5]u8 = [34, 237, 160, 128, 34]
+    high: [6]u8 = [34, 244, 144, 128, 128, 34]
+    return when json.validate(overlong) or json.validate(surrogate) or json.validate(high)
+    mut nested: [258]u8 = zeroed
+    for i in 0..<usize(129) do
+        nested[i] = u8('[')
+        nested[257 - i] = u8(']')
+    end for
+    ok = json.validate(nested[1..<257]) and not json.validate(nested)
+end syntax
+
+location: (input: []u8, offset: usize, line: usize, column: usize) -> (ok: bool) =
+    mut scratch: [1]u8 = zeroed
+    mut r := json.read(input, scratch)
+    ok = false
+    json.skip(addr r) else begin
+        at := json.position(addr r)
+        ok = at.offset == offset and at.line == line and at.column == column
+    end
+end location
+
+strings: () -> (ok: bool) ! data.refused | data.full =
+    mut scratch: [6]u8 = zeroed
+    mut r := json.read("[\"a\\uD834\\uDD1E\\n\",{\"\\u1234\":1e9999}]", scratch)
+    mut frame := try json.begin_list(addr r)
+    ok = false
+    more := try json.more(addr r, frame)
+    return when not more
+    value := try json.text(addr r)
+    expected: [6]u8 = [97, 240, 157, 132, 158, 10]
+    return when not data.named(value, expected)
+    mut out: [16]u8 = zeroed
+    mut w := json.write(out)
+    try json.write_text(addr w, value)
+    return when json.written(addr w) <> 13 or not json.validate(out[0..<13])
+    try json.end_list(addr r, frame)
+    try json.finish(addr r)
+    ok = true
+end strings
+
+public main: () -> (code: i32) =
+    code = 1
+    return when not syntax()
+    code = 2
+    return when not location("[\r\n  1e+]", 8, 2, 6)
+    return when not location("[\n \"\\u0G00\"]", 7, 2, 6)
+    return when not location("[true", 5, 1, 6)
+    code = 3
+    ok := strings() else begin
+        false
+    end
+    return when not ok
+    code = 42
+end main

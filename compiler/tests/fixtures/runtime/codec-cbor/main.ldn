@@ -1,0 +1,152 @@
+import core/cbor
+import core/data
+
+skips: (input: []u8, valid: bool) -> (yes: bool) =
+    mut space: [1]u8 = zeroed
+    mut r := cbor.read(input, space[0..<0])
+    yes = not valid
+    cbor.skip(addr r) else begin
+        return
+    end
+    at := cbor.position(addr r)
+    yes = valid and at.offset == lenof input and at.line == 0 and at.column == 0
+end skips
+
+stream: (input: []u8, expected: []u8) -> (ok: bool) =
+    mut scratch: [9]u8 = zeroed
+    mut output: [32]u8 = zeroed
+    mut r := cbor.read(input, scratch)
+    mut w := cbor.write(output)
+    ok = false
+    data.copy(addr r, addr w) else (problem)
+        ok = lenof expected == 0 and problem == data.refused
+        return
+    end
+    at := cbor.position(addr r)
+    ok = at.offset == lenof input and data.named(output[0..<cbor.written(addr w)], expected)
+end stream
+
+appendix: (rows: []u8) -> (result: i32) =
+    mut at: usize = 0
+    mut index: i32 = 0
+    while at < lenof rows do
+        size := usize(rows[at])
+        mode := usize(rows[at + 1])
+        at += 2
+        input := rows[at..<at + size]
+        at += size
+        result = 130 + index
+        return when not skips(input, true)
+        for i in 0..<size do
+            return when not skips(input[0..<i], false)
+        end for
+        result = 43 + index
+        if mode == 0 then
+            return when not stream(input, input)
+        elsif mode == 255 then
+            return when not stream(input, input[0..<0])
+        else
+            return when not stream(input, rows[at..<at + mode])
+            at += mode
+        end if
+        inc index
+    end while
+    result = 1
+    return when index <> 81
+    result = 0
+end appendix
+
+invalid: (rows: []u8) -> (ok: bool) =
+    ok = false
+    mut at: usize = 0
+    while at < lenof rows do
+        size := usize(rows[at])
+        inc at
+        return when not skips(rows[at..<at + size], false)
+        at += size
+    end while
+    ok = true
+end invalid
+
+-- Retain an indefinite map with a chunked key and text. Overwriting
+-- scratch for the value must leave the tree's key intact.
+retained: () -> (ok: bool) ! data.refused | data.full =
+    input: [17]u8 = [0xbf, 0x7f, 0x61, 0x61, 0xff, 0x9f, 0x7f, 0x61,
+                     0x62, 0xff, 0x41, 0xff, 0xf9, 0x3c, 0, 0xff, 0xff]
+    expected: [17]u8 = [0xa1, 0x61, 0x61, 0x83, 0x61, 0x62, 0x41, 0xff,
+                        0xfb, 0x3f, 0xf0, 0, 0, 0, 0, 0, 0]
+    mut nodes: [5]data.node = zeroed
+    mut store: [3]u8 = zeroed
+    mut tree := data.over(nodes, store)
+    mut scratch: [1]u8 = zeroed
+    mut r := cbor.read(input, scratch)
+    root := try data.read(addr r, addr tree)
+    mut output: [17]u8 = zeroed
+    mut w := cbor.write(output)
+    try data.write(addr tree, root, addr w)
+    ok = data.named(output[0..<cbor.written(addr w)], expected)
+end retained
+
+limits: () -> (ok: bool) =
+    input: [5]u8 = [0x7f, 0x62, 65, 66, 0xff]
+    mut scratch: [1]u8 = zeroed
+    mut output: [2]u8 = zeroed
+    mut r := cbor.read(input, scratch)
+    mut w := cbor.write(output)
+    ok = false
+    data.copy(addr r, addr w) else (problem)
+        at := cbor.position(addr r)
+        ok = problem == data.refused and at.offset == 0
+    end
+    return when not ok
+    ok = false
+    mut full := cbor.read(input[1..<4], scratch)
+    data.copy(addr full, addr w) else (problem)
+        ok = problem == data.full
+    end
+    return when not ok
+    ok = false
+    mut cut := cbor.read(input[1..<3], scratch)
+    cbor.skip(addr cut) else (problem)
+        at := cbor.position(addr cut)
+        ok = problem == data.refused and at.offset == 2
+    end
+end limits
+
+-- Leave a list early, skipping a tagged item and an integer-keyed map,
+-- then consume the next top-level item.
+early: (t: type is data.reader, r: ptr mut t) -> (ok: bool) ! data.refused =
+    mut opened := try t.begin_list(r)
+    ok = try t.more(r, opened)
+    return when not ok
+    n := try t.integer(r)
+    try t.end_list(r, opened)
+    after := try t.integer(r)
+    ok = n == 1 and after == -9223372036854775807 - 1
+end early
+
+public main: () -> (code: i32) =
+    rows: [829]u8 = examples
+    bad: [111]u8 = malformed
+    code = appendix(rows)
+    return when code <> 0
+    code = 2
+    return when not invalid(bad)
+    code = 3
+    saved := retained() else begin
+        return
+    end
+    return when not saved
+    code = 4
+    return when not limits()
+    sequence: [17]u8 = [0x9f, 1, 0xc1, 2, 0xa1, 3, 4, 0xff,
+                        0x3b, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    mut scratch: [1]u8 = zeroed
+    mut r := cbor.read(sequence, scratch)
+    code = 5
+    skipped := early(addr r) else begin
+        return
+    end
+    return when not skipped
+    code = 42
+end main

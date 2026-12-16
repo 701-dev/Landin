@@ -1,0 +1,301 @@
+import core/data
+import core/text
+
+read_state: type = struct
+    source: []u8
+    scratch: []mut u8
+    at: usize
+    depth: usize
+end read_state
+
+--- A CBOR sequence reader. Use reader.peek and the core/data operations
+--- for text-keyed maps, arrays, strings, i64 negatives, u64, floats,
+--- booleans and null. reader.skip checks well-formedness and UTF-8 even
+--- for other keys, tags, simple values and larger negatives. It does
+--- not check tag semantics or key uniqueness. Nesting limit 32 including
+--- tags. Compare position.offset with input length to require one item.
+public reader: type = read_state
+
+--- Borrow input and separate scratch storage. Definite strings refer to
+--- input. Indefinite strings use scratch until the next call and are
+--- refused if they do not fit. Skipping needs no scratch.
+public read: (input: []u8, scratch: []mut u8) -> (result: reader from input, scratch) =
+    result = (source: input, scratch: scratch, at: 0, depth: 0)
+end read
+
+--- Byte offset of the next item or the refusal, with line and column zero.
+public position: (self: ptr reader) -> (at: data.position) =
+    at = (offset: self.val.at, line: 0, column: 0)
+end position
+
+look: (r: ptr reader) -> (b: u8) ! data.refused =
+    fail data.refused when r.val.at == lenof r.val.source
+    b = r.val.source[r.val.at]
+end look
+
+-- Consume a definite head, including any big-endian argument.
+argument: (r: ptr mut reader, b: u8) -> (n: u64) ! data.refused =
+    info := b & 31
+    fail data.refused when info > 27
+    if info < 24 then
+        n = u64(info)
+        inc r.val.at
+        return
+    end if
+    width := usize(1) << usize(info - 24)
+    if width >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    n = 0
+    for i in 1..width do
+        n = (n << 8) | u64(r.val.source[r.val.at + i])
+    end for
+    fail data.refused when b == 0xf8 and n < 32
+    r.val.at += width + 1
+end argument
+
+inspect: (r: ptr mut reader) -> (what: data.kind) ! data.refused =
+    b := try look(r)
+    fail data.refused when (b & 31) > 27 and (b & 31) <> 31
+    if b < 0x20 then
+        fail data.refused when b == 0x1f
+        what = data.unsigned
+    elsif b < 0x40 then
+        start := r.val.at
+        _ = try signed(r)
+        r.val.at = start
+        what = data.integer
+    elsif b < 0x60 then
+        what = data.bytes
+    elsif b < 0x80 then
+        what = data.text
+    elsif b < 0xa0 then
+        what = data.list
+    elsif b < 0xc0 then
+        what = data.record
+    elsif b == 0xf4 or b == 0xf5 then
+        what = data.boolean
+    elsif b == 0xf6 then
+        what = data.nothing
+    elsif b >= 0xf9 and b <= 0xfb then
+        what = data.float
+    else
+        fail data.refused
+    end if
+end inspect
+
+natural: (r: ptr mut reader) -> (value: u64) ! data.refused =
+    b := try look(r)
+    fail data.refused when b >= 32
+    value = try argument(r, b)
+end natural
+
+signed: (r: ptr mut reader) -> (value: i64) ! data.refused =
+    b := try look(r)
+    fail data.refused when b >= 64
+    start := r.val.at
+    n := try argument(r, b)
+    if n > 0x7fffffffffffffff then
+        r.val.at = start
+        fail data.refused
+    end if
+    value = i64(n)
+    if b >= 32 then
+        value = -value - 1
+    end if
+end signed
+
+-- Widen binary16 or binary32 by rebiasing the exponent. Preserve signed
+-- zero, infinities and the payload of NaNs without floating arithmetic.
+widen: (n: u64, fraction: u64, maximum: u64) -> (bits: u64) =
+    exponent := n >> fraction
+    bits = 0
+    if exponent > maximum then
+        bits = 0x8000000000000000
+    end if
+    mut field := exponent & maximum
+    mut tail := (n & ((u64(1) << fraction) - 1)) << (52 - fraction)
+    bias := 1023 - (maximum >> 1)
+    if field == maximum then
+        field = 2047
+    elsif field > 0 then
+        field += bias
+    elsif tail <> 0 then
+        field = bias + 1
+        while tail < 0x10000000000000 do
+            tail = tail << 1
+            dec field
+        end while
+        tail -= 0x10000000000000
+    end if
+    bits = bits | (field << 52) | tail
+end widen
+
+floating: (r: ptr mut reader) -> (value: f64) ! data.refused =
+    b := try look(r)
+    fail data.refused when b < 0xf9 or b > 0xfb
+    mut raw := try argument(r, b)
+    if b == 0xf9 then
+        raw = widen(raw, 10, 31)
+    elsif b == 0xfa then
+        raw = widen(raw, 23, 255)
+    end if
+    view: ptr f64 = ptr(usize(addr raw))
+    value = view.val
+end floating
+
+truth: (r: ptr mut reader) -> (value: bool) ! data.refused =
+    b := try look(r)
+    fail data.refused when b <> 0xf4 and b <> 0xf5
+    value = b == 0xf5
+    inc r.val.at
+end truth
+
+null_value: (r: ptr mut reader) -> none ! data.refused =
+    b := try look(r)
+    fail data.refused when b <> 0xf6
+    inc r.val.at
+end null_value
+
+chunk: (r: ptr mut reader, major: u8) -> (value: []u8 from r) ! data.refused =
+    b := try look(r)
+    fail data.refused when (b & 0xe0) <> major
+    size := try argument(r, b)
+    if size > u64(lenof r.val.source - r.val.at) then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = r.val.source[r.val.at..<r.val.at + usize(size)]
+    fail data.refused when major == 0x60 and not text.valid(value)
+    r.val.at += usize(size)
+end chunk
+
+string_value: (r: ptr mut reader, major: u8, keep: bool)
+              -> (value: []u8 from r) ! data.refused =
+    b := try look(r)
+    if b <> major + 31 then
+        value = try chunk(r, major)
+        return
+    end if
+    start := r.val.at
+    inc r.val.at
+    mut used: usize = 0
+    loop do
+        next := try look(r)
+        break when next == 0xff
+        part := try chunk(r, major)
+        if keep then
+            if lenof part > lenof r.val.scratch - used then
+                r.val.at = start
+                fail data.refused
+            end if
+            for byte in part do
+                r.val.scratch[used] = byte
+                inc used
+            end for
+        end if
+    end loop
+    inc r.val.at
+    value = r.val.scratch[0..<used]
+end string_value
+
+read_text: (r: ptr mut reader) -> (value: []u8 from r) ! data.refused =
+    value = try string_value(r, 0x60, true)
+end read_text
+
+read_bytes: (r: ptr mut reader) -> (value: []u8 from r) ! data.refused =
+    value = try string_value(r, 0x40, true)
+end read_bytes
+
+begin_items: (r: ptr mut reader, major: u8) -> (opened: data.frame) ! data.refused =
+    b := try look(r)
+    fail data.refused when (b & 0xe0) <> major or r.val.depth >= 32
+    mut count := data.unknown
+    if b == major + 31 then
+        inc r.val.at
+    else
+        start := r.val.at
+        n := try argument(r, b)
+        if n >= u64(data.unknown) then
+            r.val.at = start
+            fail data.refused
+        end if
+        count = usize(n)
+    end if
+    inc r.val.depth
+    opened = (count: count, note: count)
+end begin_items
+
+begin_record: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    opened = try begin_items(r, 0xa0)
+end begin_record
+
+begin_list: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    opened = try begin_items(r, 0x80)
+end begin_list
+
+more: (r: ptr mut reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    if opened.count == data.unknown then
+        b := try look(r)
+        yes = b <> 0xff
+    else
+        yes = opened.note > 0
+        if yes then
+            dec opened.note
+        end if
+    end if
+end more
+
+finish: (r: ptr mut reader, opened: data.frame, pairs: bool) -> none ! data.refused =
+    fail data.refused when r.val.depth == 0
+    mut rest := opened
+    loop do
+        another := try more(r, rest)
+        break when not another
+        if pairs then
+            try skip(r)
+        end if
+        try skip(r)
+    end loop
+    if opened.count == data.unknown then
+        inc r.val.at
+    end if
+    dec r.val.depth
+end finish
+
+end_record: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    try finish(r, opened, true)
+end end_record
+
+end_list: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    try finish(r, opened, false)
+end end_list
+
+--- Consume one well-formed item, including values outside core/data.
+public skip: (r: ptr mut reader) -> none ! data.refused =
+    b := try look(r)
+    major := b & 0xe0
+    if major == 0x40 or major == 0x60 then
+        _ = try string_value(r, major, false)
+    elsif major == 0x80 or major == 0xa0 then
+        opened := try begin_items(r, major)
+        try finish(r, opened, major == 0xa0)
+    elsif major == 0xc0 then
+        fail data.refused when r.val.depth >= 32
+        _ = try argument(r, b)
+        inc r.val.depth
+        try skip(r)
+        dec r.val.depth
+    else
+        _ = try argument(r, b)
+    end if
+end skip
+
+reader is data.reader (peek: inspect, begin_record: begin_record,
+                       begin_list: begin_list, more: more,
+                       end_record: end_record, end_list: end_list,
+                       key: read_text, text: read_text, bytes: read_bytes,
+                       integer: signed, unsigned: natural, float: floating,
+                       boolean: truth, nothing: null_value, skip: skip,
+                       position: position)
