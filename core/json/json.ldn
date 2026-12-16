@@ -1,0 +1,673 @@
+import core/data
+import core/text as words
+
+limit: usize = 128
+
+reader_state: type = struct
+    source: []u8
+    scratch: []mut u8
+    at: usize
+    line: usize
+    line_start: usize
+    depth: usize
+end reader_state
+
+--- A core/data reader over UTF-8 JSON with up to 128 nested containers.
+public reader: type = reader_state
+
+--- Borrow input and separate scratch storage. Unescaped strings borrow
+--- input. An escaped key or string needs its decoded length in scratch
+--- and remains valid until the next call. Use finish after the root.
+public read: (input: []u8, scratch: []mut u8) -> (result: reader from input, scratch) =
+    result = (source: input, scratch: scratch, at: 0, line: 1, line_start: 0, depth: 0)
+end read
+
+space: (self: ptr mut reader) -> none =
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        if b == u8('\r') then
+            if lenof self.val.source - self.val.at > 1 and self.val.source[self.val.at + 1] == u8('\n') then
+                inc self.val.at
+            end if
+            self.val.line_start = self.val.at + 1
+            inc self.val.line
+        elsif b == u8('\n') then
+            self.val.line_start = self.val.at + 1
+            inc self.val.line
+        elsif b <> u8(' ') and b <> u8('\t') then
+            return
+        end if
+        inc self.val.at
+    end while
+end space
+
+--  The next byte after space, which the reader stays at.
+look: (self: ptr mut reader) -> (b: u8) ! data.refused =
+    space(self)
+    fail data.refused when self.val.at >= lenof self.val.source
+    b = self.val.source[self.val.at]
+end look
+
+expect: (self: ptr mut reader, wanted: u8) -> none ! data.refused =
+    b := try look(self)
+    fail data.refused when b <> wanted
+    inc self.val.at
+end expect
+
+word_raw: (self: ptr mut reader, word: []u8) -> none ! data.refused =
+    for i in 0..<lenof word do
+        fail data.refused when self.val.at >= lenof self.val.source
+        fail data.refused when self.val.source[self.val.at] <> word[i]
+        inc self.val.at
+    end for
+end word_raw
+
+is_digit: (b: u8) -> (yes: bool) =
+    yes = b >= u8('0') and b <= u8('9')
+end is_digit
+
+--- Inspect the next kind. A fraction or exponent denotes a float.
+public peek: (self: ptr mut reader) -> (what: data.kind) ! data.refused =
+    b := try look(self)
+    if b == u8('{') then
+        what = data.record
+    elsif b == u8('[') then
+        what = data.list
+    elsif b == u8('"') then
+        what = data.text
+    elsif b == u8('t') or b == u8('f') then
+        what = data.boolean
+    elsif b == u8('n') then
+        what = data.nothing
+    elsif b == u8('-') or is_digit(b) then
+        start := self.val.at
+        what = try number(self)
+        self.val.at = start
+    else
+        fail data.refused
+    end if
+end peek
+
+--  A frame's note: the closing byte, times four, and its state: 0 before the
+--  first member, 1 after one, 2 closed.
+open: (self: ptr mut reader, opener: u8, closer: u8)
+      -> (opened: data.frame) ! data.refused =
+    space(self)
+    fail data.refused when self.val.depth >= limit
+    try expect(self, opener)
+    inc self.val.depth
+    opened = (count: data.unknown, note: usize(closer) * 4)
+end open
+
+--- Enter an object of unknown size.
+public begin_record: (self: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    opened = try open(self, u8('{'), u8('}'))
+end begin_record
+
+--- Enter an array of unknown size.
+public begin_list: (self: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    opened = try open(self, u8('['), u8(']'))
+end begin_list
+
+--- Consume a separator or the closing delimiter.
+public more: (self: ptr mut reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    closer: u8 = u8(opened.note / 4)
+    state := opened.note % 4
+    yes = false
+    return when state == 2
+    b := try look(self)
+    if b == closer then
+        inc self.val.at
+        opened.note = usize(closer) * 4 + 2
+    elsif state == 0 then
+        opened.note = usize(closer) * 4 + 1
+        yes = true
+    else
+        fail data.refused when b <> u8(',')
+        inc self.val.at
+        next := try look(self)
+        fail data.refused when next == closer
+        yes = true
+    end if
+end more
+
+--- Skip remaining members and leave the object.
+public end_record: (self: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    fail data.refused when self.val.depth == 0
+    mut left := opened
+    loop do
+        another := try more(self, left)
+        break when not another
+        _ = try string_value(self, false)
+        try expect(self, u8(':'))
+        try skip(self)
+    end loop
+    dec self.val.depth
+end end_record
+
+--- Skip remaining elements and leave the array.
+public end_list: (self: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    fail data.refused when self.val.depth == 0
+    mut left := opened
+    loop do
+        another := try more(self, left)
+        break when not another
+        try skip(self)
+    end loop
+    dec self.val.depth
+end end_list
+
+current: (self: ptr reader) -> (b: u8) ! data.refused =
+    fail data.refused when self.val.at >= lenof self.val.source
+    b = self.val.source[self.val.at]
+end current
+
+hex_unit: (self: ptr mut reader) -> (unit: u32) ! data.refused =
+    unit = 0
+    for i in 0..<4 do
+        _ = i
+        b := try current(self)
+        unit *= 16
+        if is_digit(b) then
+            unit += u32(b - u8('0'))
+        elsif b >= u8('a') and b <= u8('f') then
+            unit += u32(b - u8('a')) + 10
+        elsif b >= u8('A') and b <= u8('F') then
+            unit += u32(b - u8('A')) + 10
+        else
+            fail data.refused
+        end if
+        inc self.val.at
+    end for
+end hex_unit
+
+escape: (self: ptr mut reader) -> (scalar: u32) ! data.refused =
+    start := self.val.at
+    inc self.val.at
+    b := try current(self)
+    if b == u8('u') then
+        inc self.val.at
+        scalar = try hex_unit(self)
+        if scalar >= 0xdc00 and scalar <= 0xdfff then
+            self.val.at = start
+            fail data.refused
+        elsif scalar >= 0xd800 and scalar < 0xdc00 then
+            second := self.val.at
+            try word_raw(self, "\\u")
+            low := try hex_unit(self)
+            if low < 0xdc00 or low > 0xdfff then
+                self.val.at = second
+                fail data.refused
+            end if
+            scalar = 0x10000 + (scalar - 0xd800) * 1024 + (low - 0xdc00)
+        end if
+        return
+    elsif b == u8('"') or b == u8('\\') or b == u8('/') then
+        scalar = u32(b)
+    elsif b == u8('b') then
+        scalar = 8
+    elsif b == u8('f') then
+        scalar = 12
+    elsif b == u8('n') then
+        scalar = 10
+    elsif b == u8('r') then
+        scalar = 13
+    elsif b == u8('t') then
+        scalar = 9
+    else
+        fail data.refused
+    end if
+    inc self.val.at
+end escape
+
+string_value: (self: ptr mut reader, decode: bool) -> (value: []u8 from self) ! data.refused =
+    try expect(self, u8('"'))
+    start := self.val.at
+    mut escaped := false
+    mut used: usize = 0
+    loop do
+        b := try current(self)
+        fail data.refused when b < 0x20
+        break when b == u8('"')
+        if b == u8('\\') then
+            if decode and not escaped then
+                used = self.val.at - start
+                fail data.refused when used > lenof self.val.scratch
+                for i in 0..<used do
+                    self.val.scratch[i] = self.val.source[start + i]
+                end for
+                escaped = true
+            end if
+            escape_start := self.val.at
+            scalar := try escape(self)
+            if decode then
+                n := words.encode(scalar, self.val.scratch[used..<lenof self.val.scratch]) else (problem)
+                    _ = problem
+                    self.val.at = escape_start
+                    fail data.refused
+                end
+                used += n
+            end if
+        else
+            mut width: usize = 1
+            if b >= 128 then
+                width = if b < 224 then 2 elsif b < 240 then 3 else 4 end if
+                fail data.refused when width > lenof self.val.source - self.val.at
+                fail data.refused when not words.valid(self.val.source[self.val.at..<self.val.at + width])
+            end if
+            if escaped then
+                fail data.refused when width > lenof self.val.scratch - used
+                for i in 0..<width do
+                    self.val.scratch[used] = self.val.source[self.val.at + i]
+                    inc used
+                end for
+            end if
+            self.val.at += width
+        end if
+    end loop
+    if escaped then
+        value = self.val.scratch[0..<used]
+    else
+        value = self.val.source[start..<self.val.at]
+    end if
+    inc self.val.at
+end string_value
+
+--- Read a UTF-8 string, decoding escapes in scratch.
+public text: (self: ptr mut reader) -> (value: []u8 from self) ! data.refused =
+    value = try string_value(self, true)
+end text
+
+--- Read a string key and its colon.
+public key: (self: ptr mut reader) -> (name: []u8 from self) ! data.refused =
+    name = try text(self)
+    try expect(self, u8(':'))
+end key
+
+has: (self: ptr reader, b: u8) -> (yes: bool) =
+    yes = self.val.at < lenof self.val.source and self.val.source[self.val.at] == b
+end has
+
+digits: (self: ptr mut reader) -> none ! data.refused =
+    start := self.val.at
+    while self.val.at < lenof self.val.source and is_digit(self.val.source[self.val.at]) do
+        inc self.val.at
+    end while
+    fail data.refused when start == self.val.at
+end digits
+
+-- Check the grammar independently of machine range.
+number: (self: ptr mut reader) -> (what: data.kind) ! data.refused =
+    what = data.unsigned
+    if has(self, u8('-')) then
+        what = data.integer
+        inc self.val.at
+    end if
+    if has(self, u8('0')) then
+        inc self.val.at
+        fail data.refused when self.val.at < lenof self.val.source and is_digit(self.val.source[self.val.at])
+    else
+        try digits(self)
+    end if
+    if has(self, u8('.')) then
+        what = data.float
+        inc self.val.at
+        try digits(self)
+    end if
+    if has(self, u8('e')) or has(self, u8('E')) then
+        what = data.float
+        inc self.val.at
+        if has(self, u8('+')) or has(self, u8('-')) then
+            inc self.val.at
+        end if
+        try digits(self)
+    end if
+end number
+
+--- Read an unsigned 64-bit integer.
+public unsigned: (self: ptr mut reader) -> (value: u64) ! data.refused =
+    _ = try look(self)
+    start := self.val.at
+    _ = try number(self)
+    value = words.parse_u64(self.val.source[start..<self.val.at]) else (problem)
+        _ = problem
+        self.val.at = start
+        fail data.refused
+    end
+end unsigned
+
+--- Read a signed 64-bit integer.
+public integer: (self: ptr mut reader) -> (value: i64) ! data.refused =
+    _ = try look(self)
+    start := self.val.at
+    _ = try number(self)
+    value = words.parse_i64(self.val.source[start..<self.val.at]) else (problem)
+        _ = problem
+        self.val.at = start
+        fail data.refused
+    end
+end integer
+
+--- Read a JSON number rounded to binary64 by core/text.
+public float: (self: ptr mut reader) -> (value: f64) ! data.refused =
+    _ = try look(self)
+    start := self.val.at
+    _ = try number(self)
+    value = words.parse_f64(self.val.source[start..<self.val.at]) else (problem)
+        _ = problem
+        self.val.at = start
+        fail data.refused
+    end
+end float
+
+--- Refuse binary data, which JSON does not distinguish.
+public bytes: (self: ptr mut reader) -> (value: []u8 from self) ! data.refused =
+    _ = try look(self)
+    value = self.val.source[0..<0]
+    fail data.refused
+end bytes
+
+--- Read true or false.
+public boolean: (self: ptr mut reader) -> (value: bool) ! data.refused =
+    b := try look(self)
+    value = b == u8('t')
+    if value then
+        try word_raw(self, "true")
+    else
+        try word_raw(self, "false")
+    end if
+end boolean
+
+--- Read null.
+public nothing: (self: ptr mut reader) -> none ! data.refused =
+    _ = try look(self)
+    try word_raw(self, "null")
+end nothing
+
+--- Consume one complete value without using scratch or converting numbers.
+public skip: (self: ptr mut reader) -> none ! data.refused =
+    mut stack: [limit]u8 = zeroed
+    mut depth: usize = 0
+    loop do
+        b := try look(self)
+        mut first := false
+        if b == u8('{') or b == u8('[') then
+            fail data.refused when depth >= limit - self.val.depth
+            stack[depth] = if b == u8('{') then u8('}') else u8(']') end if
+            inc depth
+            inc self.val.at
+            first = true
+        elsif b == u8('"') then
+            _ = try string_value(self, false)
+        elsif b == u8('t') or b == u8('f') then
+            _ = try boolean(self)
+        elsif b == u8('n') then
+            try nothing(self)
+        else
+            _ = try number(self)
+        end if
+        loop do
+            return when depth == 0
+            closer := stack[depth - 1]
+            next := try look(self)
+            if next == closer then
+                inc self.val.at
+                dec depth
+                first = false
+            else
+                if not first then
+                    try expect(self, u8(','))
+                end if
+                if closer == u8('}') then
+                    _ = try string_value(self, false)
+                    try expect(self, u8(':'))
+                end if
+                break
+            end if
+        end loop
+    end loop
+end skip
+
+--- Require only JSON whitespace after the value just read.
+public finish: (self: ptr mut reader) -> none ! data.refused =
+    space(self)
+    fail data.refused when self.val.depth <> 0 or self.val.at <> lenof self.val.source
+end finish
+
+--- Check exactly one JSON value, including Unicode scalar validity.
+--- Numbers need not fit a machine type. Duplicate keys are allowed.
+public validate: (input: []u8) -> (valid: bool) =
+    mut scratch: [1]u8 = zeroed
+    mut source := read(input, scratch)
+    valid = false
+    skip(addr source) else (problem)
+        _ = problem
+        return
+    end
+    space(addr source)
+    valid = source.at == lenof input
+end validate
+
+--- Zero-based byte offset and one-based line and byte column. CRLF counts once.
+public position: (self: ptr reader) -> (at: data.position) =
+    at = (offset: self.val.at, line: self.val.line, column: self.val.at - self.val.line_start + 1)
+end position
+
+reader is data.reader (peek: peek, begin_record: begin_record,
+                       begin_list: begin_list, more: more,
+                       end_record: end_record, end_list: end_list,
+                       key: key, text: text, bytes: bytes,
+                       integer: integer, unsigned: unsigned,
+                       float: float, boolean: boolean,
+                       nothing: nothing, skip: skip,
+                       position: position)
+
+-- ------------------------------------------------------------ writing
+
+writer_state: type = struct
+    out: []mut u8
+    len: usize
+    depth: usize
+    stack: [limit]u8
+    first: bool
+    keyed: bool
+end writer_state
+
+--- A compact JSON writer over caller storage, with up to 128 open containers.
+public writer: type = writer_state
+
+--- Start a single value. On failure discard the partial output.
+public write: (output: []mut u8) -> (result: writer from output) =
+    result = (out: output, len: 0, depth: 0, stack: zeroed, first: true, keyed: false)
+end write
+
+--- Number of bytes emitted so far.
+public written: (self: ptr writer) -> (count: usize) =
+    count = self.val.len
+end written
+
+put: (self: ptr mut writer, b: u8) -> none ! data.full =
+    fail data.full when self.val.len >= lenof self.val.out
+    self.val.out[self.val.len] = b
+    inc self.val.len
+end put
+
+separate: (self: ptr mut writer, is_key: bool) -> none ! data.refused | data.full =
+    if self.val.keyed then
+        fail data.refused when is_key
+        self.val.keyed = false
+        return
+    end if
+    if self.val.depth == 0 then
+        fail data.refused when is_key or not self.val.first
+    else
+        record := self.val.stack[self.val.depth - 1] == u8('{')
+        fail data.refused when record <> is_key
+        if not self.val.first then
+            try put(self, u8(','))
+        end if
+    end if
+    self.val.first = false
+end separate
+
+quoted: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    fail data.refused when not words.valid(value)
+    hex: []u8 = "0123456789abcdef"
+    try put(self, u8('"'))
+    for b in value do
+        if b < 0x20 then
+            try put_all(self, "\\u00")
+            try put(self, hex[usize(b / 16)])
+            try put(self, hex[usize(b % 16)])
+        else
+            if b == u8('"') or b == u8('\\') then
+                try put(self, u8('\\'))
+            end if
+            try put(self, b)
+        end if
+    end for
+    try put(self, u8('"'))
+end quoted
+
+put_begin: (self: ptr mut writer, opener: u8) -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth >= limit
+    try separate(self, false)
+    try put(self, opener)
+    self.val.stack[self.val.depth] = opener
+    inc self.val.depth
+    self.val.first = true
+end put_begin
+
+put_end: (self: ptr mut writer, closer: u8) -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth == 0 or self.val.keyed
+    opener := self.val.stack[self.val.depth - 1]
+    fail data.refused when (opener == u8('{')) <> (closer == u8('}'))
+    dec self.val.depth
+    self.val.first = false
+    try put(self, closer)
+end put_end
+
+--- Open an object. The count may be unknown.
+public write_begin_record: (self: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    _ = count
+    try put_begin(self, u8('{'))
+end write_begin_record
+
+--- Close an object.
+public write_end_record: (self: ptr mut writer) -> none ! data.refused | data.full =
+    try put_end(self, u8('}'))
+end write_end_record
+
+--- Open an array. The count may be unknown.
+public write_begin_list: (self: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    _ = count
+    try put_begin(self, u8('['))
+end write_begin_list
+
+--- Close an array.
+public write_end_list: (self: ptr mut writer) -> none ! data.refused | data.full =
+    try put_end(self, u8(']'))
+end write_end_list
+
+--- Write a UTF-8 member name.
+public write_key: (self: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
+    try separate(self, true)
+    try quoted(self, name)
+    try put(self, u8(':'))
+    self.val.keyed = true
+end write_key
+
+--- Write UTF-8 text with JSON escapes.
+public write_text: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try separate(self, false)
+    try quoted(self, value)
+end write_text
+
+put_digits: (self: ptr mut writer, value: u64) -> none ! data.full =
+    mut digits: [20]u8 = zeroed
+    mut count: usize = 0
+    mut left := value
+    loop do
+        digits[count] = u8(left % 10) + u8('0')
+        inc count
+        left = left / 10
+        break when left == 0
+    end loop
+    while count > 0 do
+        dec count
+        try put(self, digits[count])
+    end while
+end put_digits
+
+--- Write an unsigned decimal integer.
+public write_unsigned: (self: ptr mut writer, value: u64) -> none ! data.refused | data.full =
+    try separate(self, false)
+    try put_digits(self, value)
+end write_unsigned
+
+--- Write a signed decimal integer.
+public write_integer: (self: ptr mut writer, value: i64) -> none ! data.refused | data.full =
+    try separate(self, false)
+    if value < 0 then
+        try put(self, u8('-'))
+        try put_digits(self, u64(-(value + 1)) + 1)
+    else
+        try put_digits(self, u64(value))
+    end if
+end write_integer
+
+--- Write a finite binary64 value using core/text's shortest round trip.
+public write_float: (self: ptr mut writer, value: f64) -> none ! data.refused | data.full =
+    mut buf: [32]u8 = zeroed
+    mut tmp := words.over(buf)
+    words.append_f64(tmp, value) else (problem)
+        _ = problem
+        fail data.refused
+    end
+    rendered := words.used(tmp)
+    fail data.refused when not is_digit(rendered[0]) and rendered[0] <> u8('-')
+    fail data.refused when rendered[0] == u8('-') and not is_digit(rendered[1])
+    try separate(self, false)
+    try put_all(self, rendered)
+end write_float
+
+--- Refuse binary data. Choose a text encoding explicitly.
+public write_bytes: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    _ = self
+    _ = value
+    fail data.refused
+end write_bytes
+
+--- Write true or false.
+public write_boolean: (self: ptr mut writer, value: bool) -> none ! data.refused | data.full =
+    try separate(self, false)
+    if value then
+        try put_all(self, "true")
+    else
+        try put_all(self, "false")
+    end if
+end write_boolean
+
+--- Write null.
+public write_nothing: (self: ptr mut writer) -> none ! data.refused | data.full =
+    try separate(self, false)
+    try put_all(self, "null")
+end write_nothing
+
+put_all: (self: ptr mut writer, bytes: []u8) -> none ! data.full =
+    for b in bytes do
+        try put(self, b)
+    end for
+end put_all
+
+writer is data.writer (begin_record: write_begin_record,
+                       key: write_key,
+                       end_record: write_end_record,
+                       begin_list: write_begin_list,
+                       end_list: write_end_list,
+                       text: write_text, bytes: write_bytes,
+                       integer: write_integer,
+                       unsigned: write_unsigned,
+                       float: write_float,
+                       boolean: write_boolean,
+                       nothing: write_nothing)
