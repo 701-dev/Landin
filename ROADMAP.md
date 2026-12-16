@@ -123,8 +123,8 @@ holds the size baselines, and scheduled and phase-gate runs hold the timing
 and board-cycle baselines.
 
 Open optimization rows activating at this roadmap's planning (`SR-2543`,
-`SR-2756`, `SR-3070`, `SR-3302`, `SR-3452`, `SR-3453`, `SR-3664`, `SR-3773`,
-and `SR-3783`'s compiler half for promoting named results across loops) are
+`SR-2756`, `SR-3070`, `SR-3302`, `SR-3452`, `SR-3453`, `SR-3773`, and
+`SR-3783`'s compiler half for promoting named results across loops) are
 triaged into continuous `R16`/`R22` items as their measured gains warrant.
 
 ### R16.87 — A named local's stores at `speed`
@@ -172,6 +172,82 @@ with `R16.91` (`Q-1243` option 3), judged by one combined measurement.
 Exit evidence: SR-3301 settled and deleted; combined measurement with
 `R16.91` passing size and timing baselines across hosted and firmware
 targets.
+
+### R16.93 — Carry flags chained and wide multiplies scheduled
+
+Status: planned
+Depends on: none
+
+Takes SR-3664. `core/big`'s `multiply_limb`, `add_multiply_limb` and
+`subtract_multiply_limb` take 13, 18 and 20 instructions a limb on x86-64 and
+11, 15 and 15 on arm64, against GMP's 3.75 and 4.5 to 6.5: each carry is
+computed again by a compare after the addition that already set it, and the
+loop's values move between blocks. Both backends take a wrapping sum's carry
+and a difference's borrow from the flags of the instruction that made it
+(`addq`/`adcq` and `subq`/`sbbq`, `adds`/`adcs` and `subs`/`sbcs`), first
+within a block, and the carry stays in one register across the loop's back
+edge. At `x86-64-v3` a high product and its low half are one BMI2 `mulx`,
+which leaves the flags alone and names its own result registers, in place of
+`mulq`; on arm64 `mul` and `umulh` are scheduled among the additions and
+loads. A flag is used only where nothing between its maker and its reader
+writes flags; checked arithmetic, aliased operands and targets without the
+instructions keep what they do now. ADX's second carry chain is outside this
+item, since `x86-64-v3` does not promise it.
+
+Exit evidence: the three limb kernels' instructions a limb and time on x86-64
+and arm64 against the item's base, at 1 to 5, 16, 28, 29 and 1,000 limbs with
+no short length slower; backend cases for a chained carry, a chained borrow
+and a clobbered flag that is not chained; `core/big`'s operations against GMP
+(`library_costs.py --part numbers`) and `pidigits` against C timed again; the
+integer oracle and the `big-*` fixtures passing unchanged; SR-3664 deleted,
+or reopened with what remains and why.
+
+### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
+
+Status: planned
+Depends on: none
+
+The arm64 backend gives whole vectors fourteen registers, `v18` to `v31`,
+which holds `numeric/dense`'s kernel to eight vector sums. In an interval no
+call crosses, a vector may also take `v0` to `v6` and `v8` to `v15`, 29 in
+all: the first seven where no argument, result or call transport uses them,
+and the other eight with the routine saving their low halves, as the ABI
+asks and as scalar floats already do. `v7`, `v16` and `v17` stay scratch. A
+fused multiply-add whose factor is `Broadcast (Extract_Lane (b, k))`, `k`
+constant, becomes one `fmla v.2d, v.2d, vb.d[k]` (`v.4s` and `vb.s[k]` for
+`f32`) in place of a `dup` and a whole-vector `fmla`, with the same bits; the
+lane form's limit of `v0` to `v15` applies only to 16-bit lanes, so either
+pool serves.
+
+Exit evidence: backend cases on Linux, macOS and Windows arm64 for a leaf
+loop holding more than fourteen vectors with no spill, for `d8` to `d15`
+saved and restored, for a vector live across a call kept out of the added
+registers, and for the indexed `fmla` at both widths; a debugger case reading
+a local held in an added register; the `numeric/dense` and `numeric/fourier`
+workloads no slower and the size baselines held. The larger kernel these
+registers allow is judged by `R22.113`.
+
+### R16.95 — x86-64 broadcasts and fused adds reading memory
+
+Status: planned
+Depends on: none
+
+A broadcast of a loaded element is two instructions at `x86-64-v3`, a scalar
+load and a `vbroadcastsd` from its register, so the twelve-sum kernel of
+`numeric/dense` spends twelve instructions a step on six broadcasts. Where
+the load has that one reader, in the same block with no store or call
+between, the broadcast reads memory itself (`vbroadcastsd` and
+`vbroadcastss`), which halves them. By the same rule `vfmadd231pd` and
+`vfmadd231ps` take a factor from memory, freeing the register it was loaded
+into: that is what a kernel of twelve rows by four columns lacks, since it
+needs all sixteen registers and one is the backend's scratch (D5177).
+
+Exit evidence: backend cases for both folds at both widths and for a load
+left alone because a store lies between or a second reader exists; the dense
+kernel's step counted at six broadcast instructions; a routine of twelve
+sums by four columns compiled with no spill; `library_costs.py --part linalg`
+and the 1000 by 1000 product timed against the item's base, none slower, with
+results bit-identical.
 
 ### R16 gate
 
@@ -224,6 +300,111 @@ change on one machine of each recorded kind (x86-64 and arm64),
 their earlier times — or stating what remains for SR-3783's compiler half;
 results bit-identical; non-finite and overflow-handling behaviour (D5743)
 kept and pinned by `runtime/statistics-moments`; SR-3785 deleted.
+
+### R22.112 — `numeric/dense`'s packing, first write and panels
+
+Status: planned
+Depends on: none
+
+Against OpenBLAS on one core the product of two 1000 by 1000 `f64` matrices
+takes 1.21 times as long on x86-64, but 256 by 256 takes 1.84 times (`f32`
+2.35), and the factorizations, eigenvalues and singular values 1.9 to 3.8
+times on the two hosts: the cost is around the kernel. Library work only, in
+three parts:
+
+- **Packing.** At `x86-64-v3` `choose_blocking` rounds `b`'s panel down to
+  six columns, so 256 and 1,000 columns each leave four for a second panel,
+  and all of `a` is packed again for them. Cut the blocks so that those
+  columns share the panel, within `product_scratch`'s present length. Pack
+  unit-stride operands by whole vectors, and walk column-major matrices down
+  their columns in `elements.ldn`'s `fill_matrix`, `copy_matrix`,
+  `scale_matrix` and `add_matrices`, which now walk along the rows.
+- **First write.** With `beta == 0` the product clears `c` and reads the
+  zeros back. Write `+0 + alpha * sum` directly on the first block of the
+  depth, never reading `c`, with an empty depth, a zero `alpha` and signed
+  zeros as now.
+- **Level 1 and 2, and panels.** Give `trsm`, `trmm` and `syrk` blocked forms
+  that send their rectangular parts through `multiply`, and use them in the
+  LU, Cholesky and QR panels; Cholesky's diagonal blocks stop computing the
+  half they discard. Vectorize unit-stride `gemv`, `symv` and `axpy`.
+
+Vector forms sit under `library_kernels`, and firmware keeps the unblocked
+routines. The product's bits stay D5177's. A `gemv` or `symv` form that would
+add in another order than today's is a maintainer's question first.
+
+Exit evidence: the time of packing, kernel, result write and panels measured
+apart before and after; `a` packed once for 256 and 1,000 columns, shown by a
+count; `library_costs.py --part linalg` against the item's base on x86-64 and
+arm64, with both 256 by 256 products and LU, Cholesky and QR faster and no
+operation slower; `dense-multiply-fused`, the `dense-blas-level-*` and LAPACK
+fixtures passing with `library_kernels` true and false, with added cases for
+`beta == 0` over a `c` holding NaN and for column counts either side of a
+multiple of six; firmware images within their size limits.
+
+### R22.113 — Wider `numeric/dense` kernels
+
+Status: planned
+Depends on: R16.94, R16.95
+
+The arm64 kernel keeps eight vector sums, too few to fill the fused units of
+a wide core, and its 1000 by 1000 `f64` product takes 2.05 times OpenBLAS's
+time. With `R16.94`'s registers it grows to eight rows by four or six columns
+of `f64` (sixteen by four or six of `f32`), reading `b` as whole vectors whose
+lanes feed the indexed `fmla`. At `x86-64-v3` `R16.95`'s folds let twelve rows
+by four columns of `f64` (twenty-four by four of `f32`) run without a spill,
+and four columns divide 256 evenly; it replaces eight by six only where it
+measures faster. Each shape keeps D5177's rule, the depth cut the same on
+every kernel and each sum fused in order of depth, so the bits do not move;
+`row_block` stays a multiple of the kernel's rows and `product_scratch`'s
+length still suffices.
+
+Exit evidence: each candidate shape timed on packed operands on x86-64 and
+arm64 with its spills counted, and the fastest kept on each; the 1000 by 1000
+product and `library_costs.py --part linalg` against OpenBLAS and the item's
+base, with arm64's products faster and no operation slower;
+`dense-multiply-fused`'s recorded bits unchanged on every hosted target, at
+every level and with `library_kernels` false; D5177 amended with the shapes
+chosen and those rejected.
+
+### R22.114 — `core/big`'s base cases, GCD, decimal and quotients
+
+Status: planned
+Depends on: none
+
+`core/big` takes 2.8 to 5.1 times GMP's time on the library's five integer
+operations, and `pidigits` 3.6 to 3.7 times C's. `R16.93` takes the compiler's
+share; this item takes the library's, each part measured on its own and kept
+only if it pays:
+
+- **Base cases.** A two-limb `add_multiply_2`, unrolled, for schoolbook
+  products, and a two-limb Montgomery reduction, `redc_2`; squaring that
+  fuses its doubling and diagonal into the rows; and `divide_by_reciprocal`
+  written out in `estimate_limb`, as `divide_limb` already has it, since a
+  routine of two results is not inlined.
+- **GCD.** `lehmer_steps` caps its cofactors at 32 bits, so a batch removes
+  about half a limb. A two-limb window with 64-bit cofactors, as GMP's
+  `hgcd2`, removes about a whole one and halves the full-length passes.
+- **Decimal.** Divide by the odd powers `5^k` and shift for the twos, so the
+  divisors are about 30% shorter, and keep the fixed `10^19` divisor's
+  reciprocal rather than computing it for every chunk.
+- **Quotients.** A public `big.quotient_truncating` returns the quotient
+  alone. A one-limb quotient comes from the leading limbs and reads the rest
+  only when they do not decide it. `pidigits` uses it where the C program
+  calls `mpz_tdiv_q`.
+
+Cutoffs between methods are swept again afterwards, and again if `R16.93`
+lands later. New code is hosted only where a firmware image would grow.
+Higher Toom steps and transforms, which the gap above 65,536 bits needs, are
+outside this item.
+
+Exit evidence: `library_costs.py --part numbers`, the limb-size sweep of
+`big_oracle.py time` and `pidigits` on x86-64 and arm64 against GMP and the
+item's base, each part's own gain stated, `big-gcd`, `big-decimal`,
+`big-power-modulo` and `pidigits` faster and no size slower; the integer
+oracle passing with added cases for carries through both limbs, Fibonacci
+and coprime GCDs, quotient estimates that need correcting and aliased
+operands; `big.quotient_truncating` documented with a fixture; firmware
+images within their size limits.
 
 ### R22 gate
 
