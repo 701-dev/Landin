@@ -79,84 +79,81 @@ python3 scripts/sparse_timing.py \
     --core 15 --output "$(mktemp -d)"
 ```
 
-Run it inside `nix develop`, alone on its host. On 30 November 2026, on
-one core of an AMD EPYC 7302 (Zen 2) under NixOS at a load near 7, with
-refine at the x86-64-v1 baseline, the median of five runs:
+Run it inside `nix develop`, alone on its host. The iteration counts
+and residuals below come from the x86-64-v1 run of 30 November 2026.
+Use the command above to measure the cost on your own machine.
 
-| matrix | solver | preconditioner | iterations | layout | residual | preconditioner ms | solve ms |
-|---|---|---|---:|---|---:|---:|---:|
-| bcsstk01 | CG | none | 131 | rows | 2.1e-09 | 0.000 | 0.27 |
-| bcsstk01 | CG | Jacobi | 47 | rows | 2.7e-09 | 0.005 | 0.09 |
-| bcsstk01 | CG | Gauss–Seidel | 25 | rows | 4.4e-09 | 0.005 | 0.11 |
-| bcsstk01 | CG | IC(0) | 16 | rows | 5.3e-09 | 0.019 | 0.16 |
-| nos4 | CG | none | 84 | rows | 4.4e-09 | 0.000 | 0.28 |
-| nos4 | CG | Jacobi | 77 | rows | 8.0e-09 | 0.009 | 0.26 |
-| nos4 | CG | Gauss–Seidel | 32 | rows | 5.0e-09 | 0.009 | 0.22 |
-| nos4 | CG | IC(0) | 23 | rows | 3.3e-09 | 0.014 | 0.45 |
-| bcsstk05 | CG | none | 283 | rows | 7.6e-09 | 0.000 | 2.08 |
-| bcsstk05 | CG | Jacobi | 134 | rows | 6.7e-09 | 0.015 | 1.00 |
-| bcsstk05 | CG | Gauss–Seidel | 54 | rows | 5.5e-09 | 0.014 | 0.98 |
-| bcsstk05 | CG | IC(0) | 37 | rows | 4.6e-09 | 0.098 | 1.38 |
-| 494_bus | CG | none | 1149 | rows | 9.5e-09 | 0.000 | 15.15 |
-| 494_bus | CG | Jacobi | 393 | rows | 6.0e-09 | 0.049 | 5.25 |
-| 494_bus | CG | Gauss–Seidel | 191 | rows | 2.1e-09 | 0.045 | 5.82 |
-| 494_bus | CG | IC(0) | 84 | rows | 7.3e-09 | 0.040 | 7.49 |
-| nos6 | CG | none | 666 | columns | 7.0e-09 | 0.000 | 14.22 |
-| nos6 | CG | Jacobi | 84 | columns | 9.6e-09 | 0.059 | 1.86 |
-| nos6 | CG | Gauss–Seidel | 34 | columns | 5.4e-09 | 0.059 | 7.05 |
-| nos6 | CG | IC(0) | 25 | columns | 3.6e-09 | 0.064 | 3.12 |
-| gr_30_30 | CG | none | 41 | columns | 7.1e-09 | 0.000 | 1.58 |
-| gr_30_30 | CG | Jacobi | 41 | columns | 7.1e-09 | 0.078 | 1.59 |
-| gr_30_30 | CG | Gauss–Seidel | 29 | columns | 7.6e-09 | 0.078 | 8.70 |
-| gr_30_30 | CG | IC(0) | 22 | columns | 6.7e-09 | 0.187 | 4.10 |
+| matrix | solver | preconditioner | iterations | layout | residual |
+|---|---|---|---:|---|---:|
+| bcsstk01 | CG | none | 131 | rows | 2.1e-09 |
+| bcsstk01 | CG | Jacobi | 47 | rows | 2.7e-09 |
+| bcsstk01 | CG | Gauss–Seidel | 25 | rows | 4.4e-09 |
+| bcsstk01 | CG | IC(0) | 16 | rows | 5.3e-09 |
+| nos4 | CG | none | 84 | rows | 4.4e-09 |
+| nos4 | CG | Jacobi | 77 | rows | 8.0e-09 |
+| nos4 | CG | Gauss–Seidel | 32 | rows | 5.0e-09 |
+| nos4 | CG | IC(0) | 23 | rows | 3.3e-09 |
+| bcsstk05 | CG | none | 283 | rows | 7.6e-09 |
+| bcsstk05 | CG | Jacobi | 134 | rows | 6.7e-09 |
+| bcsstk05 | CG | Gauss–Seidel | 54 | rows | 5.5e-09 |
+| bcsstk05 | CG | IC(0) | 37 | rows | 4.6e-09 |
+| 494_bus | CG | none | 1149 | rows | 9.5e-09 |
+| 494_bus | CG | Jacobi | 393 | rows | 6.0e-09 |
+| 494_bus | CG | Gauss–Seidel | 191 | rows | 2.1e-09 |
+| 494_bus | CG | IC(0) | 84 | rows | 7.3e-09 |
+| nos6 | CG | none | 666 | columns | 7.0e-09 |
+| nos6 | CG | Jacobi | 84 | columns | 9.6e-09 |
+| nos6 | CG | Gauss–Seidel | 34 | columns | 5.4e-09 |
+| nos6 | CG | IC(0) | 25 | columns | 3.6e-09 |
+| gr_30_30 | CG | none | 41 | columns | 7.1e-09 |
+| gr_30_30 | CG | Jacobi | 41 | columns | 7.1e-09 |
+| gr_30_30 | CG | Gauss–Seidel | 29 | columns | 7.6e-09 |
+| gr_30_30 | CG | IC(0) | 22 | columns | 6.7e-09 |
 
-| matrix | solver | preconditioner | iterations | layout | residual | preconditioner ms | solve ms |
-|---|---|---|---:|---|---:|---:|---:|
-| saylr1 | biCGstab | none | not in 10000 | rows | 2.8e-04 | 0.000 | 137.78 |
-| saylr1 | biCGstab | Jacobi | 1356 | rows | 4.1e-09 | 0.014 | 18.76 |
-| saylr1 | biCGstab | Gauss–Seidel | 375 | rows | 8.6e-09 | 0.014 | 11.09 |
-| saylr1 | biCGstab | ILU(0) | 14 | rows | 2.0e-09 | 0.039 | 0.41 |
-| saylr1 | GMRES(30) | none | not in 10000 | rows | 3.4e-03 | 0.000 | 182.61 |
-| saylr1 | GMRES(30) | Jacobi | not in 10000 | rows | 2.9e-05 | 0.014 | 183.44 |
-| saylr1 | GMRES(30) | Gauss–Seidel | 3269 | rows | 1.0e-08 | 0.015 | 86.20 |
-| saylr1 | GMRES(30) | ILU(0) | 18 | rows | 7.6e-09 | 0.039 | 0.39 |
-| pde900 | biCGstab | none | 79 | rows | 4.4e-09 | 0.000 | 4.05 |
-| pde900 | biCGstab | Jacobi | 77 | rows | 5.0e-09 | 0.052 | 4.01 |
-| pde900 | biCGstab | Gauss–Seidel | 24 | rows | 3.1e-09 | 0.052 | 2.67 |
-| pde900 | biCGstab | ILU(0) | 20 | rows | 6.8e-09 | 0.149 | 2.16 |
-| pde900 | GMRES(30) | none | 331 | rows | 9.2e-09 | 0.000 | 22.17 |
-| pde900 | GMRES(30) | Jacobi | 284 | rows | 9.7e-09 | 0.052 | 18.88 |
-| pde900 | GMRES(30) | Gauss–Seidel | 44 | rows | 9.4e-09 | 0.053 | 4.05 |
-| pde900 | GMRES(30) | ILU(0) | 31 | rows | 7.9e-09 | 0.145 | 3.03 |
-| sherman4 | biCGstab | none | 100 | rows | 9.3e-09 | 0.000 | 5.75 |
-| sherman4 | biCGstab | Jacobi | 70 | rows | 2.5e-09 | 0.066 | 4.11 |
-| sherman4 | biCGstab | Gauss–Seidel | 29 | rows | 4.8e-09 | 0.066 | 3.33 |
-| sherman4 | biCGstab | ILU(0) | 25 | rows | 9.8e-09 | 0.143 | 2.77 |
-| sherman4 | GMRES(30) | none | 540 | rows | 9.7e-09 | 0.000 | 42.82 |
-| sherman4 | GMRES(30) | Jacobi | 342 | rows | 9.5e-09 | 0.066 | 26.91 |
-| sherman4 | GMRES(30) | Gauss–Seidel | 52 | rows | 6.3e-09 | 0.066 | 5.40 |
-| sherman4 | GMRES(30) | ILU(0) | 33 | rows | 8.5e-09 | 0.141 | 3.48 |
-| cdde1 | biCGstab | none | 95 | columns | 5.3e-09 | 0.000 | 5.65 |
-| cdde1 | biCGstab | Jacobi | 95 | columns | 9.0e-09 | 0.055 | 5.77 |
-| cdde1 | biCGstab | Gauss–Seidel | 36 | columns | 6.8e-09 | 0.055 | 15.32 |
-| cdde1 | biCGstab | ILU(0) | 30 | columns | 7.9e-09 | 0.154 | 7.70 |
-| cdde1 | GMRES(30) | none | 775 | columns | 9.8e-09 | 0.000 | 57.02 |
-| cdde1 | GMRES(30) | Jacobi | 775 | columns | 9.8e-09 | 0.055 | 57.57 |
-| cdde1 | GMRES(30) | Gauss–Seidel | 65 | columns | 9.5e-09 | 0.055 | 22.51 |
-| cdde1 | GMRES(30) | ILU(0) | 56 | columns | 6.6e-09 | 0.154 | 12.16 |
-| orsirr_1 | biCGstab | none | 1451 | columns | 9.7e-09 | 0.000 | 103.88 |
-| orsirr_1 | biCGstab | Jacobi | 465 | columns | 9.0e-09 | 0.064 | 33.80 |
-| orsirr_1 | biCGstab | Gauss–Seidel | 136 | columns | 7.3e-09 | 0.062 | 67.24 |
-| orsirr_1 | biCGstab | ILU(0) | 31 | columns | 9.6e-09 | 0.273 | 9.70 |
-| orsirr_1 | GMRES(30) | none | 3837 | columns | 1.0e-08 | 0.000 | 319.28 |
-| orsirr_1 | GMRES(30) | Jacobi | 442 | columns | 9.7e-09 | 0.064 | 36.83 |
-| orsirr_1 | GMRES(30) | Gauss–Seidel | 176 | columns | 9.5e-09 | 0.062 | 68.53 |
-| orsirr_1 | GMRES(30) | ILU(0) | 56 | columns | 8.0e-09 | 0.270 | 13.97 |
+| matrix | solver | preconditioner | iterations | layout | residual |
+|---|---|---|---:|---|---:|
+| saylr1 | biCGstab | none | not in 10000 | rows | 2.8e-04 |
+| saylr1 | biCGstab | Jacobi | 1356 | rows | 4.1e-09 |
+| saylr1 | biCGstab | Gauss–Seidel | 375 | rows | 8.6e-09 |
+| saylr1 | biCGstab | ILU(0) | 14 | rows | 2.0e-09 |
+| saylr1 | GMRES(30) | none | not in 10000 | rows | 3.4e-03 |
+| saylr1 | GMRES(30) | Jacobi | not in 10000 | rows | 2.9e-05 |
+| saylr1 | GMRES(30) | Gauss–Seidel | 3269 | rows | 1.0e-08 |
+| saylr1 | GMRES(30) | ILU(0) | 18 | rows | 7.6e-09 |
+| pde900 | biCGstab | none | 79 | rows | 4.4e-09 |
+| pde900 | biCGstab | Jacobi | 77 | rows | 5.0e-09 |
+| pde900 | biCGstab | Gauss–Seidel | 24 | rows | 3.1e-09 |
+| pde900 | biCGstab | ILU(0) | 20 | rows | 6.8e-09 |
+| pde900 | GMRES(30) | none | 331 | rows | 9.2e-09 |
+| pde900 | GMRES(30) | Jacobi | 284 | rows | 9.7e-09 |
+| pde900 | GMRES(30) | Gauss–Seidel | 44 | rows | 9.4e-09 |
+| pde900 | GMRES(30) | ILU(0) | 31 | rows | 7.9e-09 |
+| sherman4 | biCGstab | none | 100 | rows | 9.3e-09 |
+| sherman4 | biCGstab | Jacobi | 70 | rows | 2.5e-09 |
+| sherman4 | biCGstab | Gauss–Seidel | 29 | rows | 4.8e-09 |
+| sherman4 | biCGstab | ILU(0) | 25 | rows | 9.8e-09 |
+| sherman4 | GMRES(30) | none | 540 | rows | 9.7e-09 |
+| sherman4 | GMRES(30) | Jacobi | 342 | rows | 9.5e-09 |
+| sherman4 | GMRES(30) | Gauss–Seidel | 52 | rows | 6.3e-09 |
+| sherman4 | GMRES(30) | ILU(0) | 33 | rows | 8.5e-09 |
+| cdde1 | biCGstab | none | 95 | columns | 5.3e-09 |
+| cdde1 | biCGstab | Jacobi | 95 | columns | 9.0e-09 |
+| cdde1 | biCGstab | Gauss–Seidel | 36 | columns | 6.8e-09 |
+| cdde1 | biCGstab | ILU(0) | 30 | columns | 7.9e-09 |
+| cdde1 | GMRES(30) | none | 775 | columns | 9.8e-09 |
+| cdde1 | GMRES(30) | Jacobi | 775 | columns | 9.8e-09 |
+| cdde1 | GMRES(30) | Gauss–Seidel | 65 | columns | 9.5e-09 |
+| cdde1 | GMRES(30) | ILU(0) | 56 | columns | 6.6e-09 |
+| orsirr_1 | biCGstab | none | 1451 | columns | 9.7e-09 |
+| orsirr_1 | biCGstab | Jacobi | 465 | columns | 9.0e-09 |
+| orsirr_1 | biCGstab | Gauss–Seidel | 136 | columns | 7.3e-09 |
+| orsirr_1 | biCGstab | ILU(0) | 31 | columns | 9.6e-09 |
+| orsirr_1 | GMRES(30) | none | 3837 | columns | 1.0e-08 |
+| orsirr_1 | GMRES(30) | Jacobi | 442 | columns | 9.7e-09 |
+| orsirr_1 | GMRES(30) | Gauss–Seidel | 176 | columns | 9.5e-09 |
+| orsirr_1 | GMRES(30) | ILU(0) | 56 | columns | 8.0e-09 |
 
-Symmetric Gauss–Seidel's sweeps over a matrix laid out by columns take
-three to four times as long as over the same matrix by rows: gr_30_30's
-29 iterations take 6.5 to 9.5 ms by columns against 2.2 to 2.5 by rows in
-three runs of a program that builds it both ways. A sweep by columns
+A sweep by columns
 subtracts each element's product from an element of `x` in memory where
 one by rows sums a row's products, and finds each column's diagonal by a
 binary search first. IC(0) applies `L` by rows and `Lᵀ` by columns
