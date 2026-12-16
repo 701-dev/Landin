@@ -204,7 +204,7 @@ or reopened with what remains and why.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
 
-Status: planned
+Status: active
 Depends on: none
 
 The arm64 backend gives whole vectors fourteen registers, `v18` to `v31`,
