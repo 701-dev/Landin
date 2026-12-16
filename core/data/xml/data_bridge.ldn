@@ -3,15 +3,24 @@
 --
 --  Mapping:
 --  - An element with attributes or child elements projects to a `data.record`:
---    each attribute `k="v"` becomes member `"@k"` (text), and each child
---    element `<name>...</name>` becomes member `"name"`.
---  - An element read with `begin_list` yields every child element in order.
+--    each attribute `k="v"` becomes member `"@k"` (text), each child element
+--    `<name>...</name>` becomes member `"name"`, and an element with
+--    attributes plus simple text content (`<name lang="en">Bob</name>`)
+--    exposes its text as member `"#text"`.
+--  - Mixed content (an element containing both child elements and
+--    non-whitespace text/CDATA) is refused (`data.refused`) rather than
+--    silently dropping text; whitespace-only indentation between child
+--    elements is ignored.
+--  - An element read with `begin_list` yields every child element in order
+--    (refusing mixed content).
 --  - A leaf element (no attributes and no child elements) projects to
 --    `data.text`, and also parses directly as `integer`, `unsigned`, `float`,
 --    `boolean` or (when empty) `nothing`.
 --  - `data_writer` writes the inverse into a streaming `xml.writer`: keys
---    starting with `@` become attributes on the current open element, other
---    keys become child elements, and list items become `<item_name>` elements.
+--    starting with `@` become attributes on the current open element, `"#text"`
+--    writes text directly into the current element, other keys become child
+--    elements, and list items become `<item_name>` elements. Keys longer than
+--    64 bytes (including the `@` prefix for attributes) fail `data.refused`.
 --    Raw `bytes` are refused, as XML has no native binary value.
 
 import core/data
@@ -25,16 +34,18 @@ data_cursor_value: type = struct
     parent: usize
     at: usize
     attr_pos: usize
+    text_node: usize
     key_buf: [64]u8
 end data_cursor_value
 --- A `data.reader` projecting a retained XML `document` subtree into
---- `core/data` records, lists and scalar values.
+--- `core/data` records, lists and scalar values. Attribute keys `"@name"` are
+--- capped at 64 bytes (`data.refused` if longer).
 public data_cursor: type = data_cursor_value
 
 --- A `data.reader` over the element at node `at` in `doc`.
 public data_read_at: (doc: ptr document, at: usize) -> (result: data_cursor from doc) =
     result = (doc: doc, top: at, parent: data.unknown, at: at,
-              attr_pos: data.unknown, key_buf: zeroed)
+              attr_pos: data.unknown, text_node: data.unknown, key_buf: zeroed)
 end data_read_at
 
 first_elem_child: (doc: ptr document, parent: usize) -> (found: usize) =
@@ -70,13 +81,62 @@ count_elem_children: (doc: ptr document, parent: usize) -> (count: usize) =
     end while
 end count_elem_children
 
+has_non_space_bytes: (bytes: []u8) -> (yes: bool) =
+    for b in bytes do
+        if not is_space(b) then
+            yes = true
+            return
+        end if
+    end for
+    yes = false
+end has_non_space_bytes
+
+--  Whether `parent` has any text/CDATA child containing a non-whitespace byte.
+has_non_space_text: (doc: ptr document, parent: usize) -> (yes: bool) =
+    mut cur := doc.val.nodes[parent].first_child
+    while cur <> data.unknown do
+        k := doc.val.nodes[cur].what
+        if (k == dom_kind_text or k == dom_kind_cdata)
+          and has_non_space_bytes(node_value(doc, cur))
+        then
+            yes = true
+            return
+        end if
+        cur = doc.val.nodes[cur].next_sibling
+    end while
+    yes = false
+end has_non_space_text
+
+--  Find the single text/CDATA child of an element that has no child elements;
+--  returns `data.unknown` if empty, or fails `data.refused` if there are
+--  multiple text/CDATA children.
+single_text_child: (doc: ptr document, parent: usize) -> (found: usize) ! data.refused =
+    found = data.unknown
+    mut cur := doc.val.nodes[parent].first_child
+    while cur <> data.unknown do
+        k := doc.val.nodes[cur].what
+        if k == dom_kind_text or k == dom_kind_cdata then
+            fail data.refused when found <> data.unknown
+            found = cur
+        end if
+        cur = doc.val.nodes[cur].next_sibling
+    end while
+end single_text_child
+
 advance_cursor: (self: ptr mut data_cursor) -> none =
     if self.val.attr_pos <> data.unknown then
         inc self.val.attr_pos
         if self.val.attr_pos >= self.val.doc.val.nodes[self.val.parent].attr_count then
             self.val.attr_pos = data.unknown
-            self.val.at = first_elem_child(self.val.doc, self.val.parent)
+            if self.val.text_node <> data.unknown then
+                self.val.at = data.unknown
+            else
+                self.val.at = first_elem_child(self.val.doc, self.val.parent)
+            end if
         end if
+    elsif self.val.text_node <> data.unknown then
+        self.val.text_node = data.unknown
+        self.val.at = data.unknown
     elsif self.val.at == self.val.top then
         self.val.at = data.unknown
     elsif self.val.at <> data.unknown then
@@ -91,6 +151,8 @@ current_scalar_bytes: (self: ptr data_cursor) -> (bytes: []u8 from self) ! data.
             fail data.refused
         end
         bytes = a.value
+    elsif self.val.text_node <> data.unknown then
+        bytes = node_value(self.val.doc, self.val.text_node)
     else
         fail data.refused when self.val.at == data.unknown
         bytes = element_text(self.val.doc, self.val.at) else begin
@@ -100,13 +162,18 @@ current_scalar_bytes: (self: ptr data_cursor) -> (bytes: []u8 from self) ! data.
 end current_scalar_bytes
 
 dc_peek: (self: ptr mut data_cursor) -> (what: data.kind) ! data.refused =
-    if self.val.attr_pos <> data.unknown then
+    if self.val.attr_pos <> data.unknown or self.val.text_node <> data.unknown then
         what = data.text
         return
     end if
     fail data.refused when self.val.at == data.unknown
     n := self.val.doc.val.nodes[self.val.at]
-    if n.attr_count > 0 or first_elem_child(self.val.doc, self.val.at) <> data.unknown then
+    has_children := first_elem_child(self.val.doc, self.val.at) <> data.unknown
+    if has_children then
+        fail data.refused when has_non_space_text(self.val.doc, self.val.at)
+        what = data.record
+    elsif n.attr_count > 0 then
+        _ = try single_text_child(self.val.doc, self.val.at)
         what = data.record
     else
         what = data.text
@@ -114,16 +181,31 @@ dc_peek: (self: ptr mut data_cursor) -> (what: data.kind) ! data.refused =
 end dc_peek
 
 dc_begin_record: (self: ptr mut data_cursor) -> (opened: data.frame) ! data.refused =
-    fail data.refused when self.val.attr_pos <> data.unknown or self.val.at == data.unknown
+    fail data.refused when self.val.attr_pos <> data.unknown
+      or self.val.text_node <> data.unknown or self.val.at == data.unknown
     node := self.val.at
     n := self.val.doc.val.nodes[node]
     fail data.refused when n.what <> dom_kind_element
-    total := n.attr_count + count_elem_children(self.val.doc, node)
+    child_count := count_elem_children(self.val.doc, node)
+    mut text_at: usize = data.unknown
+    mut total := n.attr_count + child_count
+    if child_count > 0 then
+        fail data.refused when has_non_space_text(self.val.doc, node)
+    else
+        text_at = try single_text_child(self.val.doc, node)
+        if text_at <> data.unknown then
+            inc total
+        end if
+    end if
     opened = (count: total, note: node)
     self.val.parent = node
+    self.val.text_node = text_at
     if n.attr_count > 0 then
         self.val.attr_pos = 0
         self.val.at = node
+    elsif text_at <> data.unknown then
+        self.val.attr_pos = data.unknown
+        self.val.at = data.unknown
     else
         self.val.attr_pos = data.unknown
         self.val.at = first_elem_child(self.val.doc, node)
@@ -131,26 +213,31 @@ dc_begin_record: (self: ptr mut data_cursor) -> (opened: data.frame) ! data.refu
 end dc_begin_record
 
 dc_begin_list: (self: ptr mut data_cursor) -> (opened: data.frame) ! data.refused =
-    fail data.refused when self.val.attr_pos <> data.unknown or self.val.at == data.unknown
+    fail data.refused when self.val.attr_pos <> data.unknown
+      or self.val.text_node <> data.unknown or self.val.at == data.unknown
     node := self.val.at
     n := self.val.doc.val.nodes[node]
     fail data.refused when n.what <> dom_kind_element
+    fail data.refused when has_non_space_text(self.val.doc, node)
     total := count_elem_children(self.val.doc, node)
     opened = (count: total, note: node)
     self.val.parent = node
     self.val.attr_pos = data.unknown
+    self.val.text_node = data.unknown
     self.val.at = first_elem_child(self.val.doc, node)
 end dc_begin_list
 
 dc_more: (self: ptr mut data_cursor, inout opened: data.frame) -> (yes: bool) ! data.refused =
     _ = opened
-    yes = self.val.attr_pos <> data.unknown or self.val.at <> data.unknown
+    yes = self.val.attr_pos <> data.unknown or self.val.text_node <> data.unknown
+          or self.val.at <> data.unknown
 end dc_more
 
 dc_end: (self: ptr mut data_cursor, opened: data.frame) -> none ! data.refused =
     node := opened.note
     fail data.refused when self.val.parent <> node
     self.val.attr_pos = data.unknown
+    self.val.text_node = data.unknown
     if node == self.val.top then
         self.val.parent = data.unknown
         self.val.at = data.unknown
@@ -172,6 +259,8 @@ dc_key: (self: ptr mut data_cursor) -> (name: []u8 from self) ! data.refused =
             self.val.key_buf[1 + i] = a.name[i]
         end for
         name = self.val.key_buf[0..<1 + lenof a.name]
+    elsif self.val.text_node <> data.unknown then
+        name = "#text"
     else
         fail data.refused when self.val.at == data.unknown
         name = node_name(self.val.doc, self.val.at)
@@ -227,7 +316,8 @@ dc_nothing: (self: ptr mut data_cursor) -> none ! data.refused =
 end dc_nothing
 
 dc_skip: (self: ptr mut data_cursor) -> none ! data.refused =
-    fail data.refused when self.val.attr_pos == data.unknown and self.val.at == data.unknown
+    fail data.refused when self.val.attr_pos == data.unknown
+      and self.val.text_node == data.unknown and self.val.at == data.unknown
     advance_cursor(self)
 end dc_skip
 
@@ -256,7 +346,7 @@ data_writer_value: type = struct
     started: bool
 end data_writer_value
 --- A `data.writer` projecting `core/data` values into a streaming
---- `xml.writer`.
+--- `xml.writer`. Keys are capped at 64 bytes (`data.refused` if longer).
 public data_writer: type = data_writer_value
 
 --- Wrap `out` as a `data.writer` using `root_name` for the root element and
@@ -283,8 +373,13 @@ dw_is_attr_key: (self: ptr data_writer) -> (yes: bool) =
           and self.val.pending_key[0] == u8('@')
 end dw_is_attr_key
 
+dw_is_text_key: (self: ptr data_writer) -> (yes: bool) =
+    yes = self.val.has_key
+          and data.named(self.val.pending_key[0..<self.val.pending_len], "#text")
+end dw_is_text_key
+
 dw_begin_container: (self: ptr mut data_writer) -> none ! data.refused | data.full =
-    fail data.refused when dw_is_attr_key(self)
+    fail data.refused when dw_is_attr_key(self) or dw_is_text_key(self)
     tag := dw_next_tag_name(self)
     try start_tag(self.val.out, tag)
     self.val.started = true
@@ -324,6 +419,10 @@ dw_write_scalar: (self: ptr mut data_writer, value: []u8)
     if dw_is_attr_key(self) then
         attr_name := self.val.pending_key[1..<self.val.pending_len]
         try write_attribute(self.val.out, attr_name, value)
+        self.val.has_key = false
+        self.val.pending_len = 0
+    elsif dw_is_text_key(self) then
+        try write_text(self.val.out, value)
         self.val.has_key = false
         self.val.pending_len = 0
     else

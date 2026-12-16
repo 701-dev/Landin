@@ -1,7 +1,8 @@
 w3c-valid: ok
-w3c-refused: 34/34
+w3c-refused: 37/37
+writer-refused: ok
 roundtrip-stream: ok
 roundtrip-dom: ok
-svd-stream: TOY1 CM7 peripherals=2 registers=2 fields=3 interrupts=3
-svd-dom: TOY1 CM7 derivedFrom=UARTA mode=OFF/FAST en=oneToClear level=8..15
+svd-stream: RP2040 CM0PLUS peripherals=2 registers=5 fields=10 interrupts=1
+svd-dom: RP2040 CM0PLUS first=XOSC derivedFrom=UART0 irq=UART1_IRQ enums=12
 data-projection: ok

@@ -1,13 +1,14 @@
---  Immediate streaming XML 1.0 writer: writes well-formed XML into a caller's
---  byte slice with zero heap allocation, tracking open elements in a caller's
---  stack slice so `end_tag` closes empty elements as `/>` and non-empty ones
---  with the exact matching `</name>`.
+--  Immediate streaming XML 1.0 writer: writes well-formed, namespace-valid XML
+--  into a caller's byte slice with zero heap allocation, tracking open
+--  elements in a caller's stack slice so `end_tag` closes empty elements as
+--  `/>` and non-empty ones with the exact matching `</name>`.
 
 import core/data
 
 write_frame_value: type = struct
     name_at: usize
     name_len: usize
+    tag_end: usize
 end write_frame_value
 --- One open element frame kept by a streaming `writer`. Storage may be
 --- `zeroed`.
@@ -19,6 +20,7 @@ writer_value: type = struct
     stack: []mut write_frame_value
     depth: usize
     tag_open: bool
+    ascii_only: bool
     root_written: bool
     root_closed: bool
     decl_allowed: bool
@@ -31,7 +33,8 @@ public writer: type = writer_value
 public write_over: (out: []mut u8, stack: []mut write_frame)
                    -> (result: writer from out, stack) =
     result = (out: out, used: 0, stack: stack, depth: 0, tag_open: false,
-              root_written: false, root_closed: false, decl_allowed: true)
+              ascii_only: false, root_written: false, root_closed: false,
+              decl_allowed: true)
 end write_over
 
 --- The bytes written so far.
@@ -59,23 +62,171 @@ put_bytes: (self: ptr mut writer, bytes: []u8) -> none ! data.full =
     self.val.used += lenof bytes
 end put_bytes
 
-close_open_tag: (self: ptr mut writer) -> none ! data.full =
+validate_writer_chars: (self: ptr writer, bytes: []u8) -> none ! data.refused =
+    try validate_xml_chars(bytes)
+    if self.val.ascii_only then
+        for b in bytes do
+            fail data.refused when b >= 0x80
+        end for
+    end if
+end validate_writer_chars
+
+--  Scan the attributes already written in `[start..<stop)` of `self.val.out`
+--  (each formatted by this writer as ` name="escaped"`), returning whether
+--  `target` already appears as an attribute name.
+has_written_attr: (self: ptr writer, start: usize, stop: usize, target: []u8)
+                  -> (yes: bool) =
+    mut i := start
+    while i < stop do
+        if self.val.out[i] == u8(' ') then
+            inc i
+            name_start := i
+            while i < stop and self.val.out[i] <> u8('=') do
+                inc i
+            end while
+            if data.named(self.val.out[name_start..<i], target) then
+                yes = true
+                return
+            end if
+            --  Skip `="..."`.
+            if i + 1 < stop then
+                i += 2
+                while i < stop and self.val.out[i] <> u8('"') do
+                    inc i
+                end while
+                if i < stop then
+                    inc i
+                end if
+            end if
+        else
+            inc i
+        end if
+    end while
+    yes = false
+end has_written_attr
+
+--  Check whether `prefix` is bound by an `xmlns:prefix="..."` declaration in
+--  any open frame on the writer's stack (or is the implicit `xml` prefix).
+writer_prefix_bound: (self: ptr writer, prefix: []u8) -> (yes: bool) =
+    if lenof prefix == 0 or data.named(prefix, xml_prefix_bytes) then
+        yes = true
+        return
+    end if
+    mut d := self.val.depth
+    while d > 0 do
+        dec d
+        f := self.val.stack[d]
+        attr_start := f.name_at + f.name_len
+        attr_stop := if d + 1 == self.val.depth and self.val.tag_open then
+                         self.val.used
+                     else
+                         f.tag_end
+                     end if
+        mut i := attr_start
+        while i < attr_stop do
+            if self.val.out[i] == u8(' ') then
+                inc i
+                name_start := i
+                while i < attr_stop and self.val.out[i] <> u8('=') do
+                    inc i
+                end while
+                name_len := i - name_start
+                if name_len == 6 + lenof prefix
+                  and data.named(self.val.out[name_start..<name_start + 6], "xmlns:")
+                  and data.named(self.val.out[name_start + 6..<i], prefix)
+                then
+                    yes = true
+                    return
+                end if
+                if i + 1 < attr_stop then
+                    i += 2
+                    while i < attr_stop and self.val.out[i] <> u8('"') do
+                        inc i
+                    end while
+                    if i < attr_stop then
+                        inc i
+                    end if
+                end if
+            else
+                inc i
+            end if
+        end while
+    end while
+    yes = false
+end writer_prefix_bound
+
+--  Validate that the currently open start tag's element prefix and all of its
+--  prefixed attributes are bound in scope.
+verify_open_tag_prefixes: (self: ptr writer) -> none ! data.refused =
+    return when not self.val.tag_open or self.val.depth == 0
+    top := self.val.stack[self.val.depth - 1]
+    el_name := self.val.out[top.name_at..<top.name_at + top.name_len]
+    el_qn := try split_qname(el_name)
+    if el_qn.prefix_len > 0 then
+        fail data.refused when not writer_prefix_bound(self, el_name[0..<el_qn.prefix_len])
+    end if
+    mut i := top.name_at + top.name_len
+    stop := self.val.used
+    while i < stop do
+        if self.val.out[i] == u8(' ') then
+            inc i
+            name_start := i
+            while i < stop and self.val.out[i] <> u8('=') do
+                inc i
+            end while
+            a_name := self.val.out[name_start..<i]
+            a_qn := try split_qname(a_name)
+            if a_qn.prefix_len > 0
+              and not data.named(a_name[0..<a_qn.prefix_len], xmlns_prefix_bytes)
+            then
+                fail data.refused when not writer_prefix_bound(self, a_name[0..<a_qn.prefix_len])
+            end if
+            if i + 1 < stop then
+                i += 2
+                while i < stop and self.val.out[i] <> u8('"') do
+                    inc i
+                end while
+                if i < stop then
+                    inc i
+                end if
+            end if
+        else
+            inc i
+        end if
+    end while
+end verify_open_tag_prefixes
+
+close_open_tag: (self: ptr mut writer) -> none ! data.refused | data.full =
     if self.val.tag_open then
+        try verify_open_tag_prefixes(self)
+        self.val.stack[self.val.depth - 1].tag_end = self.val.used
         try put_byte(self, u8('>'))
         self.val.tag_open = false
     end if
 end close_open_tag
 
 --- Write an XML declaration (`<?xml version="1.0" encoding="..."?>`). Must be
---- called before any other output. Pass an empty `encoding` to omit the
---- encoding attribute.
+--- called before any other output. `version` must match `1.[0-9]+`; `encoding`
+--- may be empty, `UTF-8`, `UTF8`, `US-ASCII` or `ASCII` (case-insensitive).
 public write_declaration: (self: ptr mut writer, version: []u8, encoding: []u8)
                           -> none ! data.refused | data.full =
     fail data.refused when not self.val.decl_allowed
-    fail data.refused when lenof version == 0
-    try validate_xml_chars(version)
-    try validate_xml_chars(encoding)
+    fail data.refused when lenof version < 3 or version[0] <> u8('1')
+      or version[1] <> u8('.')
+    for i in 2..<lenof version do
+        fail data.refused when version[i] < u8('0') or version[i] > u8('9')
+    end for
+    mut is_ascii := false
+    if lenof encoding > 0 then
+        is_ascii = equal_ascii_ci(encoding, "us-ascii")
+                   or equal_ascii_ci(encoding, "ascii")
+        supported := equal_ascii_ci(encoding, "utf-8")
+                     or equal_ascii_ci(encoding, "utf8")
+                     or is_ascii
+        fail data.refused when not supported
+    end if
     self.val.decl_allowed = false
+    self.val.ascii_only = is_ascii
     try put_bytes(self, "<?xml version=\"")
     try put_bytes(self, version)
     try put_byte(self, u8('"'))
@@ -88,11 +239,14 @@ public write_declaration: (self: ptr mut writer, version: []u8, encoding: []u8)
 end write_declaration
 
 --- Open a start tag `<name`. Attributes and namespace declarations may follow
---- before any child content or `end_tag`.
+--- before any child content or `end_tag`. Any prefix on `name` must be bound
+--- by `write_namespace` on this tag or an enclosing element before the tag
+--- closes.
 public start_tag: (self: ptr mut writer, name: []u8)
                   -> none ! data.refused | data.full =
     fail data.refused when self.val.root_closed
     fail data.refused when not is_valid_qname(name)
+    try validate_writer_chars(self, name)
     fail data.full when self.val.depth >= lenof self.val.stack
     try close_open_tag(self)
     self.val.decl_allowed = false
@@ -100,14 +254,15 @@ public start_tag: (self: ptr mut writer, name: []u8)
     try put_byte(self, u8('<'))
     name_at := self.val.used
     try put_bytes(self, name)
-    self.val.stack[self.val.depth] = (name_at: name_at, name_len: lenof name)
+    self.val.stack[self.val.depth] = (name_at: name_at, name_len: lenof name,
+                                      tag_end: self.val.used)
     inc self.val.depth
     self.val.tag_open = true
 end start_tag
 
 write_escaped_attr: (self: ptr mut writer, value: []u8)
                     -> none ! data.refused | data.full =
-    try validate_xml_chars(value)
+    try validate_writer_chars(self, value)
     for b in value do
         if b == u8('&') then
             try put_bytes(self, "&amp;")
@@ -131,11 +286,18 @@ end write_escaped_attr
 
 --- Write an attribute `name="value"` on the currently open start tag,
 --- escaping `&`, `<`, `>`, `"`, tab, LF and CR so the value round-trips
---- verbatim.
+--- verbatim. Refuses duplicate names and `xmlns`/`xmlns:*` (use
+--- `write_namespace` instead).
 public write_attribute: (self: ptr mut writer, name: []u8, value: []u8)
                         -> none ! data.refused | data.full =
     fail data.refused when not self.val.tag_open
-    fail data.refused when not is_valid_qname(name)
+    qn := try split_qname(name)
+    try validate_writer_chars(self, name)
+    fail data.refused when data.named(name, xmlns_prefix_bytes)
+      or (qn.prefix_len == 5 and data.named(name[0..<5], xmlns_prefix_bytes))
+    top := self.val.stack[self.val.depth - 1]
+    fail data.refused when has_written_attr(self, top.name_at + top.name_len,
+                                            self.val.used, name)
     try put_byte(self, u8(' '))
     try put_bytes(self, name)
     try put_bytes(self, "=\"")
@@ -144,15 +306,58 @@ public write_attribute: (self: ptr mut writer, name: []u8, value: []u8)
 end write_attribute
 
 --- Write a namespace declaration (`xmlns="uri"` when `prefix` is empty, or
---- `xmlns:prefix="uri"`) on the currently open start tag.
+--- `xmlns:prefix="uri"`) on the currently open start tag. Refuses reserved
+--- prefixes/URIs and duplicate declarations on the same element.
 public write_namespace: (self: ptr mut writer, prefix: []u8, uri: []u8)
                         -> none ! data.refused | data.full =
     fail data.refused when not self.val.tag_open
+    top := self.val.stack[self.val.depth - 1]
+    attr_start := top.name_at + top.name_len
     if lenof prefix == 0 then
+        fail data.refused when data.named(uri, xml_namespace_uri)
+          or data.named(uri, xmlns_namespace_uri)
+        fail data.refused when has_written_attr(self, attr_start, self.val.used,
+                                                xmlns_prefix_bytes)
         try put_bytes(self, " xmlns=\"")
     else
         fail data.refused when not is_valid_ncname(prefix)
+        try validate_writer_chars(self, prefix)
         fail data.refused when lenof uri == 0
+        fail data.refused when data.named(prefix, xmlns_prefix_bytes)
+        if data.named(prefix, xml_prefix_bytes) then
+            fail data.refused when not data.named(uri, xml_namespace_uri)
+        else
+            fail data.refused when data.named(uri, xml_namespace_uri)
+              or data.named(uri, xmlns_namespace_uri)
+        end if
+        --  Check duplicate `xmlns:prefix` on this element.
+        mut i := attr_start
+        while i < self.val.used do
+            if self.val.out[i] == u8(' ') then
+                inc i
+                name_start := i
+                while i < self.val.used and self.val.out[i] <> u8('=') do
+                    inc i
+                end while
+                if i - name_start == 6 + lenof prefix
+                  and data.named(self.val.out[name_start..<name_start + 6], "xmlns:")
+                  and data.named(self.val.out[name_start + 6..<i], prefix)
+                then
+                    fail data.refused
+                end if
+                if i + 1 < self.val.used then
+                    i += 2
+                    while i < self.val.used and self.val.out[i] <> u8('"') do
+                        inc i
+                    end while
+                    if i < self.val.used then
+                        inc i
+                    end if
+                end if
+            else
+                inc i
+            end if
+        end while
         try put_bytes(self, " xmlns:")
         try put_bytes(self, prefix)
         try put_bytes(self, "=\"")
@@ -165,12 +370,14 @@ end write_namespace
 --- otherwise.
 public end_tag: (self: ptr mut writer) -> none ! data.refused | data.full =
     fail data.refused when self.val.depth == 0
-    dec self.val.depth
-    top := self.val.stack[self.val.depth]
     if self.val.tag_open then
+        try verify_open_tag_prefixes(self)
+        dec self.val.depth
         self.val.tag_open = false
         try put_bytes(self, "/>")
     else
+        dec self.val.depth
+        top := self.val.stack[self.val.depth]
         try put_bytes(self, "</")
         fail data.full when top.name_len > lenof self.val.out - self.val.used
         at := self.val.used
@@ -190,7 +397,7 @@ end end_tag
 public write_text: (self: ptr mut writer, value: []u8)
                    -> none ! data.refused | data.full =
     fail data.refused when self.val.depth == 0
-    try validate_xml_chars(value)
+    try validate_writer_chars(self, value)
     try close_open_tag(self)
     for b in value do
         if b == u8('&') then
@@ -212,7 +419,7 @@ end write_text
 public write_cdata: (self: ptr mut writer, value: []u8)
                     -> none ! data.refused | data.full =
     fail data.refused when self.val.depth == 0
-    try validate_xml_chars(value)
+    try validate_writer_chars(self, value)
     if lenof value >= 3 then
         for i in 0..lenof value - 3 do
             fail data.refused when value[i] == u8(']') and value[i + 1] == u8(']')
@@ -229,7 +436,7 @@ end write_cdata
 --- ends with `-`.
 public write_comment: (self: ptr mut writer, value: []u8)
                       -> none ! data.refused | data.full =
-    try validate_xml_chars(value)
+    try validate_writer_chars(self, value)
     if lenof value > 0 then
         fail data.refused when value[lenof value - 1] == u8('-')
     end if
@@ -246,12 +453,14 @@ public write_comment: (self: ptr mut writer, value: []u8)
 end write_comment
 
 --- Write a processing instruction `<?target value?>` (or `<?target?>` when
---- `value` is empty). Refuses reserved `xml` targets and `?>` in `value`.
+--- `value` is empty). Refuses non-NCName targets (colons), reserved `xml`
+--- targets and `?>` in `value`.
 public write_pi: (self: ptr mut writer, target: []u8, value: []u8)
                  -> none ! data.refused | data.full =
-    fail data.refused when not is_valid_name(target)
+    fail data.refused when not is_valid_ncname(target)
     fail data.refused when is_reserved_xml_name(target)
-    try validate_xml_chars(value)
+    try validate_writer_chars(self, target)
+    try validate_writer_chars(self, value)
     if lenof value >= 2 then
         for i in 0..lenof value - 2 do
             fail data.refused when value[i] == u8('?') and value[i + 1] == u8('>')

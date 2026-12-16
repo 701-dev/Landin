@@ -129,6 +129,8 @@ test_well_formedness_refusals: (inout each: test.case) -> none =
     test.check(each, expect_refused("<a>&nope;</a>"), "unknown entity")
     test.check(each, expect_refused("<a x=\"1\"y=\"2\"/>"), "missing space between attrs")
     test.check(each, expect_refused("<!DOCTYPE a><a/>"), "doctype refused")
+    test.check(each, expect_refused("<?a:b x?><a/>"), "colon in PI target")
+    test.check(each, expect_refused("<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>\xc3\xa9</a>"), "non-ascii in us-ascii")
 end test_well_formedness_refusals
 
 test_error_position: (inout each: test.case) -> none =
@@ -150,6 +152,22 @@ test_error_position: (inout each: test.case) -> none =
     at := position(addr p)
     test.equal_u64(each, u64(at.line), 3)
     test.equal_u64(each, u64(at.column), 3)
+
+    --  Unbound attribute prefix points at the attribute itself (column 6).
+    src2: []u8 = "<a   p:x=\"1\"/>"
+    mut p2 := parse(src2, stack, bindings, attrs, scratch)
+    mut refused2 := false
+    loop do
+        ev := next(addr p2) else (problem)
+            refused2 = problem == data.refused
+            break
+        end
+        break when ev.what == end_document
+    end loop
+    test.check(each, refused2, "unbound attribute prefix refused")
+    at2 := position(addr p2)
+    test.equal_u64(each, u64(at2.line), 1)
+    test.equal_u64(each, u64(at2.column), 6)
 end test_error_position
 
 test_dom_and_round_trip: (inout each: test.case) -> none ! data.refused | data.full | data.missing =
@@ -216,4 +234,114 @@ test_data_projection: (inout each: test.case) -> none ! data.refused | data.full
     try data.write(addr tree, 0, addr dw)
     out := try finish(addr xw)
     test.equal_bytes(each, out, src)
+
+    --  Element with attribute + text round-trips through #text.
+    attr_text_src: []u8 = "<r><name lang=\"en\">Bob</name></r>"
+    mut p_at := parse(attr_text_src, stack, bindings, attrs, scratch)
+    root_at := try read_document(addr p_at, addr doc)
+    data.clear(addr tree)
+    mut cur_at := data_read_at(addr doc, root_at)
+    _ = try data.read(addr cur_at, addr tree)
+    mut xw2 := write_over(out_buf, wstack)
+    mut dw2 := data_write_over(addr xw2, "r", "item")
+    try data.write(addr tree, 0, addr dw2)
+    out2 := try finish(addr xw2)
+    test.equal_bytes(each, out2, attr_text_src)
+
+    --  Mixed content is refused rather than silently dropping text.
+    mixed_src: []u8 = "<r>hi <b>x</b> there</r>"
+    mut p_mix := parse(mixed_src, stack, bindings, attrs, scratch)
+    root_mix := try read_document(addr p_mix, addr doc)
+    data.clear(addr tree)
+    mut cur_mix := data_read_at(addr doc, root_mix)
+    mut mix_refused := false
+    _ = data.read(addr cur_mix, addr tree) else (problem)
+        mix_refused = problem == data.refused
+        0
+    end
+    test.check(each, mix_refused, "mixed content refused by data projection")
 end test_data_projection
+
+test_writer_rejects_malformed: (inout each: test.case) -> none =
+    mut out: [256]u8 = zeroed
+    mut wstack: [8]write_frame = zeroed
+
+    --  Markup injection in write_declaration version.
+    mut w1 := write_over(out, wstack)
+    mut seen := false
+    write_declaration(addr w1, "1.0\"?><evil/><?p \"", "utf-8") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "declaration version injection refused")
+
+    --  Unsupported encoding in write_declaration.
+    mut w2 := write_over(out, wstack)
+    seen = false
+    write_declaration(addr w2, "1.0", "UTF-16") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "unsupported writer encoding refused")
+
+    --  Colon in PI target.
+    mut w3 := write_over(out, wstack)
+    seen = false
+    write_pi(addr w3, "a:b", "x") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "colon in write_pi target refused")
+
+    --  Duplicate attribute, xmlns in write_attribute, reserved xmlns prefix.
+    mut w4 := write_over(out, wstack)
+    start_tag(addr w4, "a") else none
+    write_attribute(addr w4, "x", "1") else none
+    seen = false
+    write_attribute(addr w4, "x", "2") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "duplicate attribute refused")
+    seen = false
+    write_attribute(addr w4, "xmlns", "urn:a") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "xmlns via write_attribute refused")
+    seen = false
+    write_namespace(addr w4, "xmlns", "urn:a") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "reserved xmlns prefix refused")
+    seen = false
+    write_namespace(addr w4, "xml", "urn:wrong") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "wrong xml URI refused")
+
+    --  Unbound element prefix refused when tag closes.
+    mut w5 := write_over(out, wstack)
+    start_tag(addr w5, "q:a") else none
+    seen = false
+    end_tag(addr w5) else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "unbound element prefix refused")
+
+    --  Failed read_document clears the DOM.
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [128]u8 = zeroed
+    bad_dom: []u8 = "<a><b/>"
+    mut p_bad := parse(bad_dom, stack, bindings, attrs, scratch)
+    mut nodes: [8]dom_node = zeroed
+    mut dattrs: [4]dom_attr = zeroed
+    mut dns: [4]dom_ns = zeroed
+    mut store: [64]u8 = zeroed
+    mut doc := document_over(nodes, dattrs, dns, store)
+    seen = false
+    _ = read_document(addr p_bad, addr doc) else (problem)
+        seen = problem == data.refused
+        0
+    end
+    test.check(each, seen, "failed read_document refused")
+    test.equal_u64(each, u64(doc_nodes_used(addr doc)), 0)
+    test.check(each, doc_root(addr doc) == data.unknown, "dom cleared on failure")
+end test_writer_rejects_malformed

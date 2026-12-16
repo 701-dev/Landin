@@ -3354,8 +3354,10 @@ retained caller-storage DOM tree, and an optional projection into
 `core/data`'s `data.reader` and `data.writer` concepts for data-oriented
 XML. Errors use `data.refused`, `data.full` and `data.missing`, and
 `xml.position` returns the `data.position` (byte offset, 1-based line
-and 1-based column) of any refusal. `<!DOCTYPE>` and custom DTD entities
-are refused.
+and 1-based column) of the offending byte, attribute or construct start.
+`<!DOCTYPE>` and custom DTD entities are refused; the XML declaration is
+consumed during parsing and not emitted by `copy_events` or stored in
+the DOM (call `write_declaration` before them when wanted).
 
 | Call | What it does |
 |---|---|
@@ -3363,11 +3365,11 @@ are refused.
 | `xml.next(addr p)` | pulls the next event (`start_element`, `end_element`, `text`, `cdata`, `comment`, `processing_instruction`, `end_document`); empty elements yield `start_element` followed by `end_element` |
 | `xml.attribute_at`, `attribute_named`, `attribute_ns`, `namespace_at` | inspects attributes and `xmlns` declarations on the current `start_element` |
 | `xml.depth`, `xml.position`, `xml.skip_element` | current nesting depth, byte/line/column position, and skipping to the matching `end_element` |
-| `xml.write_over(out, stack)`, `write_declaration`, `start_tag`, `write_attribute`, `write_namespace`, `write_text`, `write_cdata`, `write_comment`, `write_pi`, `end_tag`, `finish` | immediate streaming XML 1.0 writer over caller storage, escaping values for lossless round-trip |
+| `xml.write_over(out, stack)`, `write_declaration`, `start_tag`, `write_attribute`, `write_namespace`, `write_text`, `write_cdata`, `write_comment`, `write_pi`, `end_tag`, `finish` | immediate streaming XML 1.0 writer over caller storage, escaping values and refusing malformed or unbound-prefix XML |
 | `xml.copy_events(addr p, addr w)` | streams an entire document from a parser to a writer with zero DOM allocation |
-| `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | retained caller-storage DOM tree preserving namespaces, attributes, mixed content, CDATA, comments, PIs and ordered duplicate children |
+| `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | retained caller-storage DOM tree (cleared on failure) preserving namespaces, attributes, mixed content, CDATA, comments, PIs and ordered duplicate children |
 | `xml.child_named`, `child_ns`, `next_child_named`, `node_attr`, `node_attr_ns`, `element_text` | queries retained DOM elements, attributes and ordered duplicate children |
-| `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, child elements and leaf scalars) into `core/data` |
+| `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, `#text` for attribute-bearing text, child elements and leaf scalars; 64-byte key cap; mixed content refused) into `core/data` |
 
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-xml/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-xml/main.ldn).

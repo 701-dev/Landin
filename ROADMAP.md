@@ -941,21 +941,24 @@ Done: Added `core/data/xml` (`xml.ldn`, `parser.ldn`, `writer.ldn`, `dom.ldn`,
 and Namespaces in XML 1.0 pull-parser (`xml.parse`, `xml.next`) and streaming
 writer (`xml.write_over`, `xml.copy_events`) over caller-provided slices with
 zero heap or DOM allocation and exact `data.position` error reporting (refusing
-`<!DOCTYPE>` and custom DTD entities), a retained caller-storage DOM tree
-(`xml.document_over`, `xml.read_document`, `xml.write_document`) preserving
-elements, attributes, namespaces, mixed content, ordered duplicate children,
-CDATA, comments and processing instructions, and an optional projection into
-`core/data`'s `data.reader` and `data.writer` concepts (`xml.data_cursor`,
-`xml.data_writer`). `refine test --library=. core/data/xml` passed 6/6;
-`runtime/data-xml` passed W3C well-formedness and 34/34 refusal cases,
-streaming and DOM round-trips, CMSIS-SVD (`TOY1`) parsing in both modes, and
-`core/data` projection; `runtime/library-shared-xml` passed `firmware_limits.py`
-across all 28 images (with `none/off` 32 KiB FLASH limits recorded in
-`compiler/tests/cortex-m/corpus.json` and `size/off`, `size/auto` and
-`speed/auto` fitting all 7 firmware targets) and executed clean under Cortex-M0
-QEMU (`backend_corpus.py`). `./scripts/dev-test.sh --base=origin/main --run`
-(160/160 cases, 57/57 `test_library_docs`, `python3 check.py`,
-`./highlight/test.sh --integration`) passed.
+`<!DOCTYPE>`, custom DTD entities, colons in PI targets, non-ASCII under
+`us-ascii`, duplicate/reserved attributes and unbound prefixes), a retained
+caller-storage DOM tree (`xml.document_over`, `xml.read_document`,
+`xml.write_document`, cleared on failure) preserving elements, attributes,
+namespaces, mixed content, ordered duplicate children, CDATA, comments and
+processing instructions, and an optional projection into `core/data`'s
+`data.reader` and `data.writer` concepts (`xml.data_cursor`, `xml.data_writer`,
+with `#text` for attribute-bearing text and mixed-content refusal).
+`refine test --library=. core/data/xml` passed 7/7; `runtime/data-xml` passed
+W3C well-formedness and 37/37 exact-position refusal cases, writer refusals,
+streaming and DOM round-trips, verbatim Raspberry Pi `RP2040.svd` parsing in
+both modes (plus full 2.5 MB `RP2040.svd`: 37 peripherals, 1,015 registers,
+5,249 fields, 32 interrupts, 117,372 DOM nodes), and `core/data` projection;
+`runtime/library-shared-xml` passed `firmware_limits.py` across all 28 images
+and Cortex-M0 QEMU (`backend_corpus.py`), with `none/off` 32 KiB FLASH limits
+recorded in `compiler/tests/cortex-m/corpus.json`. `./scripts/dev-test.sh
+--base=origin/main --run` (160/160 cases, 57/57 `test_library_docs`,
+`python3 check.py`, `./highlight/test.sh --integration`) passed.
 
 ### R28 gate
 

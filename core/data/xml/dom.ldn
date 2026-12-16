@@ -170,10 +170,8 @@ dom_append_node: (self: ptr mut document, parent: usize, what: u8)
     end if
 end dom_append_node
 
---- Parse a whole document from `source` into `self` (clearing `self` first)
---- and return the root element's node index.
-public read_document: (source: ptr mut parser, self: ptr mut document)
-                      -> (root: usize) ! data.refused | data.full =
+read_document_inner: (source: ptr mut parser, self: ptr mut document)
+                     -> (root: usize) ! data.refused | data.full =
     clear_document(self)
     mut current_parent: usize = data.unknown
     loop do
@@ -256,6 +254,18 @@ public read_document: (source: ptr mut parser, self: ptr mut document)
     end loop
     fail data.refused when self.val.root == data.unknown
     root = self.val.root
+end read_document_inner
+
+--- Parse a whole document from `source` into `self` (clearing `self` first,
+--- and clearing it again on any failure so no partial tree remains) and
+--- return the root element's node index. Any XML declaration in `source` is
+--- consumed during parsing and not stored in the DOM.
+public read_document: (source: ptr mut parser, self: ptr mut document)
+                      -> (root: usize) ! data.refused | data.full =
+    root = read_document_inner(source, self) else (problem)
+        clear_document(self)
+        fail problem
+    end
 end read_document
 
 -- ---------------------------------------------------------- DOM inspection

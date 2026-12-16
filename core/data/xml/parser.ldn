@@ -36,6 +36,8 @@ attr_slot_value: type = struct
     name_len: usize
     prefix_len: usize
     local_at: usize
+    attr_line: usize
+    attr_col: usize
     ns_at: usize
     ns_len: usize
     ns_source: u8
@@ -70,6 +72,7 @@ parser_value: type = struct
     temp_used: usize
     ns_floor: usize
     started: bool
+    ascii_only: bool
     root_seen: bool
     root_done: bool
     pending_empty_end: bool
@@ -89,8 +92,8 @@ public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
               attrs: attrs, attr_count: 0,
               event_ns_start: 0, event_ns_count: 0,
               scratch: scratch, temp_used: 0, ns_floor: lenof scratch,
-              started: false, root_seen: false, root_done: false,
-              pending_empty_end: false)
+              started: false, ascii_only: false, root_seen: false,
+              root_done: false, pending_empty_end: false)
 end parse
 
 --- The parser's current position in its input: byte offset, 1-based line and
@@ -353,7 +356,7 @@ scan_name: (self: ptr mut parser) -> (span: name_span) ! data.refused =
         set_pos(self, start_at, start_line, start_col)
         fail data.refused
     end
-    if not is_name_start_char(first.cp) then
+    if (self.val.ascii_only and first.cp >= 0x80) or not is_name_start_char(first.cp) then
         set_pos(self, start_at, start_line, start_col)
         fail data.refused
     end if
@@ -369,6 +372,10 @@ scan_name: (self: ptr mut parser) -> (span: name_span) ! data.refused =
             set_pos(self, self.val.at, self.val.line, self.val.column)
             fail data.refused
         end
+        if self.val.ascii_only and step.cp >= 0x80 then
+            set_pos(self, self.val.at, self.val.line, self.val.column)
+            fail data.refused
+        end if
         break when not is_name_char(step.cp)
         self.val.at += step.width
         self.val.column += step.width
@@ -451,11 +458,13 @@ parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
             fail data.refused when not ok
         end for
         enc_bytes := self.val.source[enc.at..<enc.at + enc.len]
+        is_ascii := equal_ascii_ci(enc_bytes, "us-ascii")
+                    or equal_ascii_ci(enc_bytes, "ascii")
         supported := equal_ascii_ci(enc_bytes, "utf-8")
                      or equal_ascii_ci(enc_bytes, "utf8")
-                     or equal_ascii_ci(enc_bytes, "us-ascii")
-                     or equal_ascii_ci(enc_bytes, "ascii")
+                     or is_ascii
         fail data.refused when not supported
+        self.val.ascii_only = is_ascii
         had_ws = skip_spaces(self) > 0
     end if
     --  Optional `standalone`.
@@ -507,6 +516,7 @@ scan_delimited: (self: ptr mut parser, delim: []u8, forbid_double_dash: bool)
             fail data.refused when not is_xml_char(u32(b))
             advance_ascii(self, 1)
         else
+            fail data.refused when self.val.ascii_only
             step := try decode_utf8(self.val.source, self.val.at)
             fail data.refused when not is_xml_char(step.cp)
             self.val.at += step.width
@@ -578,7 +588,7 @@ parse_pi: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.
     advance_ascii(self, 2)
     target_span := try scan_name(self)
     target := self.val.source[target_span.at..<target_span.at + target_span.len]
-    if is_reserved_xml_name(target) then
+    if is_reserved_xml_name(target) or not is_valid_ncname(target) then
         set_pos(self, start_at, start_line, start_col)
         fail data.refused
     end if
@@ -622,6 +632,7 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
             fail data.refused when not is_xml_char(u32(b))
             advance_ascii(self, 1)
         else
+            fail data.refused when self.val.ascii_only
             step := try decode_utf8(self.val.source, self.val.at)
             fail data.refused when not is_xml_char(step.cp)
             self.val.at += step.width
@@ -660,6 +671,7 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
             try push_temp(self, b)
             advance_ascii(self, 1)
         else
+            fail data.refused when self.val.ascii_only
             step := try decode_utf8(self.val.source, self.val.at)
             fail data.refused when not is_xml_char(step.cp)
             for j in 0..<step.width do
@@ -695,6 +707,7 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
             fail data.refused when not is_xml_char(u32(b))
             advance_ascii(self, 1)
         else
+            fail data.refused when self.val.ascii_only
             step := try decode_utf8(self.val.source, self.val.at)
             fail data.refused when not is_xml_char(step.cp)
             self.val.at += step.width
@@ -728,6 +741,7 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
             try push_temp(self, b)
             advance_ascii(self, 1)
         else
+            fail data.refused when self.val.ascii_only
             step := try decode_utf8(self.val.source, self.val.at)
             fail data.refused when not is_xml_char(step.cp)
             for j in 0..<step.width do
@@ -877,6 +891,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
             self.val.attrs[self.val.attr_count] = (
                 name_at: a_name_sp.at, name_len: a_name_sp.len,
                 prefix_len: a_qn.prefix_len, local_at: a_qn.local_at,
+                attr_line: attr_line, attr_col: attr_col,
                 ns_at: 0, ns_len: 0, ns_source: ns_src_empty,
                 val_at: val_sp.at, val_len: val_sp.len,
                 val_in_scratch: val_sp.in_scratch)
@@ -895,7 +910,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
         a := self.val.attrs[i]
         a_pfx := self.val.source[a.name_at..<a.name_at + a.prefix_len]
         a_ns := resolve_prefix(self, a_pfx, false) else begin
-            set_pos(self, tag_at, tag_line, tag_col)
+            set_pos(self, a.name_at, a.attr_line, a.attr_col)
             fail data.refused
         end
         self.val.attrs[i].ns_at = a_ns.at
@@ -908,7 +923,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
             b_uri := slice_of_ns(self, b.ns_source, b.ns_at, b.ns_len)
             b_loc := self.val.source[b.name_at + b.local_at..<b.name_at + b.name_len]
             if data.named(a_uri, b_uri) and data.named(a_loc, b_loc) then
-                set_pos(self, tag_at, tag_line, tag_col)
+                set_pos(self, a.name_at, a.attr_line, a.attr_col)
                 fail data.refused
             end if
         end for
@@ -1151,6 +1166,8 @@ public skip_element: (self: ptr mut parser) -> none ! data.refused | data.full =
 end skip_element
 
 --- Stream every event from `source` to `target` with zero DOM allocation.
+--- Any XML declaration in `source` is not emitted as an event; call
+--- `write_declaration` before `copy_events` when one is wanted in the output.
 public copy_events: (source: ptr mut parser, target: ptr mut writer)
                     -> none ! data.refused | data.full =
     loop do
