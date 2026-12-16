@@ -920,7 +920,7 @@ own TOML module.
 
 ### R28.40 — XML (immediate streaming + retained DOM layer)
 
-Status: planned
+Status: active
 Depends on: R28.10
 
 Implement XML 1.0 as a dedicated module on top of the streaming/retained
