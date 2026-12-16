@@ -303,7 +303,7 @@ kept and pinned by `runtime/statistics-moments`; SR-3785 deleted.
 
 ### R22.112 — `numeric/dense`'s packing, first write and panels
 
-Status: active
+Status: complete
 Depends on: none
 
 Against OpenBLAS on one core the product of two 1000 by 1000 `f64` matrices
@@ -340,6 +340,18 @@ operation slower; `dense-multiply-fused`, the `dense-blas-level-*` and LAPACK
 fixtures passing with `library_kernels` true and false, with added cases for
 `beta == 0` over a `c` holding NaN and for column counts either side of a
 multiple of six; firmware images within their size limits.
+
+Done: The padded panel fits the existing scratch and halves the counted
+packing of `a` at 256 and 1,000 columns. The first write skips the read
+even over NaN. Tests cover six-column boundaries and a one-row view whose
+unused stride could overflow. Unit-stride vectors preserve the sum order,
+and hosted factorizations use blocked updates. In nine paired runs against
+the base, the 256-square products took 39% and 27% less time on x86-64
+(`f64`, `f32`) and 9% and 13% less on arm64. LU, Cholesky and QR won
+every pair on both hosts. No slowdown reproduced in follow-up runs.
+All 63 dense fixtures passed with kernels on and off. Firmware keeps
+the small fill loop to fit SiFive E flash. Removed stale
+single-host figures and corrected the scratch reference (`SR-3828`).
 
 ### R22.113 — Wider `numeric/dense` kernels
 
