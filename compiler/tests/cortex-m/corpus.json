@@ -1297,6 +1297,9 @@
       "profile_limit": "selected-image",
       "reason": "The full reader, retained tables and binary64 writer exceed 32 KiB of flash in every reference profile. The small consumer exercises escape decoding separately."
     },
+    "runtime/codec-toml-cross": {
+      "mode": "execute"
+    },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
     },

@@ -1,5 +1,4 @@
 import core/data
-import core/text as words
 
 cursor_state: type = struct
     doc: ptr reader
@@ -279,12 +278,7 @@ end bridge_text
 
 bridge_integer: (w: ptr mut data_writer, n: i64) -> none ! data.refused | data.full =
     try start_member_value(w)
-    mut buffer: [20]u8 = zeroed
-    mut tmp := words.over(buffer)
-    words.append_i64(tmp, n) else begin
-        fail data.full
-    end
-    try emit(w.val.out, words.used(tmp))
+    try integer_to(w.val.out, n)
 end bridge_integer
 
 bridge_unsigned: (w: ptr mut data_writer, n: u64) -> none ! data.refused | data.full =
@@ -294,13 +288,7 @@ end bridge_unsigned
 
 bridge_float: (w: ptr mut data_writer, n: f64) -> none ! data.refused | data.full =
     try start_member_value(w)
-    mut buffer: [40]u8 = zeroed
-    mut tmp := words.over(buffer)
-    words.append_f64(tmp, n) else begin
-        fail data.full
-    end
-    s := words.used(tmp)
-    try emit(w.val.out, if data.named(s, "NaN") then "nan" else s end if)
+    try float_to(w.val.out, n)
 end bridge_float
 
 bridge_boolean: (w: ptr mut data_writer, yes: bool) -> none ! data.refused | data.full =

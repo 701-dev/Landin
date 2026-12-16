@@ -54,29 +54,33 @@ public write_scalar: (w: ptr mut writer, name: []u8, token: []u8, scratch: []mut
     try emit(w, "\n")
 end write_scalar
 
+integer_to: (w: ptr mut writer, n: i64) -> none ! data.full =
+    mut buffer: [20]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_i64(tmp, n) else begin
+        fail data.full
+    end
+    try emit(w, words.used(tmp))
+end integer_to
+
+float_to: (w: ptr mut writer, n: f64) -> none ! data.full =
+    mut buffer: [40]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_f64(tmp, n) else begin
+        fail data.full
+    end
+    s := words.used(tmp)
+    try emit(w, if data.named(s, "NaN") then "nan" else s end if)
+end float_to
+
 primitive: (w: ptr mut writer, r: ptr reader, id: usize) -> none ! data.refused | data.full =
     v := value(r, id)
     if v.tag == string_value then
         try string_to(w, content(r, id))
-    elsif v.tag == integer_value or v.tag == float_value then
-        mut buffer: [40]u8 = zeroed
-        mut tmp := words.over(buffer)
-        if v.tag == integer_value then
-            words.append_i64(tmp, v.whole) else (problem)
-                _ = problem
-                fail data.full
-            end
-        else
-            words.append_f64(tmp, v.real) else (problem)
-                _ = problem
-                fail data.full
-            end
-        end if
-        if data.named(words.used(tmp), "NaN") then
-            try emit(w, "nan")
-        else
-            try emit(w, words.used(tmp))
-        end if
+    elsif v.tag == integer_value then
+        try integer_to(w, v.whole)
+    elsif v.tag == float_value then
+        try float_to(w, v.real)
     elsif v.tag == boolean_value then
         if v.truth then
             try emit(w, "true")
