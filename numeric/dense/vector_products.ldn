@@ -16,6 +16,41 @@ scale_result: (item: type is math.floating, y: vector(item), beta: item)
     end if
 end scale_result
 
+--  Short columns, as on a diagonal panel. Keep a section of y in
+--  registers across all columns. Each lane still adds alpha*x[j]
+--  times its element of column j in increasing order of j.
+column_products: (item: type is math.floating, fixed lanes: usize,
+                  a: matrix(item), alpha: item, x: vector(item),
+                  ys: []mut item) -> none =
+    mut i: usize = 0
+    unchecked begin
+        while i + lanes <= a.rows do
+            y: ptr mut [lanes]item = ptr(usize(addr ys[i]))
+            mut total := y.val
+            mut at := i
+            for j in 0..<a.columns do
+                v: ptr [lanes]item = ptr(usize(addr a.values[at]))
+                factor := alpha * x.values[j * x.step]
+                total = total + factor * v.val
+                at += a.column_step
+            end for
+            y.val = total
+            i += lanes
+        end while
+        while i < a.rows do
+            mut total := ys[i]
+            mut at := i
+            for j in 0..<a.columns do
+                factor := alpha * x.values[j * x.step]
+                total = total + factor * a.values[at]
+                at += a.column_step
+            end for
+            ys[i] = total
+            inc i
+        end while
+    end unchecked
+end column_products
+
 --  Four contiguous rows share one pass over x.  Only the products
 --  run in parallel within a row.  Adding the lanes from left to right
 --  keeps each dot product's roundings, including the initial +0.
@@ -220,6 +255,17 @@ else
                     inc i
                 end while
             elsif vector_kernel and row_step == 1 and y_step == 1 then
+                if rows <= 64 then
+                    lanes := lanes_of(item: item)
+                    if lanes == 8 then
+                        column_products(item: item, lanes: 8, a: a, alpha: alpha, x: x, ys: ys)
+                    elsif lanes == 4 then
+                        column_products(item: item, lanes: 4, a: a, alpha: alpha, x: x, ys: ys)
+                    else
+                        column_products(item: item, lanes: 2, a: a, alpha: alpha, x: x, ys: ys)
+                    end if
+                    return
+                end if
                 for j in 0..<columns do
                     factor := alpha * xs[j * x_step]
                     add_scaled_contiguous(ys, factor, elements,

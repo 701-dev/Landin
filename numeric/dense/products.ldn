@@ -137,14 +137,18 @@ end choose_blocking
 pack_pairs: (item: type is math.floating, fixed lanes: usize,
              into: []mut item, to: usize, source: []item, base: usize,
              step: usize, depth: usize) -> none =
-    for p in 0..<depth do
-        at := base + p * step
-        out := to + p * (2 * lanes)
-        lo := mem.load_each(item: item, n: lanes, source: source, at: at)
-        hi := mem.load_each(item: item, n: lanes, source: source, at: at + lanes)
-        mem.store_each(item: item, n: lanes, into: into, at: out, value: lo)
-        mem.store_each(item: item, n: lanes, into: into, at: out + lanes, value: hi)
-    end for
+    unchecked begin
+        for p in 0..<depth do
+            at := base + p * step
+            out := to + p * (2 * lanes)
+            lo: ptr [lanes]item = ptr(usize(addr source[at]))
+            hi: ptr [lanes]item = ptr(usize(addr source[at + lanes]))
+            first: ptr mut [lanes]item = ptr(usize(addr into[out]))
+            second: ptr mut [lanes]item = ptr(usize(addr into[out + lanes]))
+            first.val = lo.val
+            second.val = hi.val
+        end for
+    end unchecked
 end pack_pairs
 
 --  Copy the block of `a` from (`row`, `first`), `rows` by `depth`, into

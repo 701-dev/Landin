@@ -132,7 +132,14 @@ factor_panel: (item: type is math.floating, a: matrix(item), pivots: []mut usize
     a12 := block(a, 0, n1, n1, n2)
     solve_lower_by_blocks(a12, block(a, 0, 0, n1, n1), unit, scratch)
     a22 := block(a, n1, n1, m - n1, n2)
-    multiply(a22, item(-1), block(a, n1, 0, m - n1, n1), a12, item(1), scratch)
+    --  The last split has just one product per entry. Packing two
+    --  slivers for this one column costs more than the update itself.
+    if n == 2 and vector_kernel and a.row_step == 1 and a12.values[0] <> item(0) then
+        add_scaled(column(a22, 0), -a12.values[0],
+                   segment(column(a, 0), 1, m - 1))
+    else
+        multiply(a22, item(-1), block(a, n1, 0, m - n1, n1), a12, item(1), scratch)
+    end if
     if factor_panel(a22, pivots[n1..<n], scratch) then
         zero_pivot = true
     end if

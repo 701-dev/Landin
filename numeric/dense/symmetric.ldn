@@ -107,7 +107,7 @@ fixed if compiler.os == freestanding then
 else
     --  A multiple of both four and six, so a rectangle's columns
     --  fill the product kernel at either width.
-    rank_k_block: usize = 24
+    rank_k_block: usize = 12
 
     --  Cut the stored triangle into strips.  Each has one small
     --  triangle, and a rectangle below it for the packed product.
@@ -282,6 +282,29 @@ fixed if compiler.os == freestanding then
         end if
     end solve_triangular
 else
+    --  In a transposed Cholesky panel the right-hand sides lie
+    --  together. One vector holds several solves at the same row.
+    forward_lanes: (item: type is math.floating, fixed lanes: usize,
+                    b: matrix(item), a: matrix(item)) -> (done: usize) =
+        done = 0
+        unchecked begin
+            while done + lanes <= b.columns do
+                for i in 0..<b.rows do
+                    target: ptr mut [lanes]item = ptr(usize(addr b.values[done + i * b.row_step]))
+                    mut total := target.val
+                    mut at := i * a.row_step
+                    for j in 0..<i do
+                        source: ptr [lanes]item = ptr(usize(addr b.values[done + j * b.row_step]))
+                        total = total - a.values[at] * source.val
+                        at += a.column_step
+                    end for
+                    target.val = total / a.values[at]
+                end for
+                done += lanes
+            end while
+        end unchecked
+    end forward_lanes
+
     --  Multiply or solve with one diagonal block from the left.  Four
     --  right-hand sides share a pass along each row of A.  The diagonal
     --  is applied first for a product, last for a solve.  As in trmv and
@@ -297,6 +320,16 @@ else
         rs := b.row_step
         cs := b.column_step
         mut col: usize = 0
+        if vector_kernel and solve and part == lower and diagonal == stored and cs == 1 then
+            lanes := lanes_of(item: item)
+            if lanes == 8 then
+                col = forward_lanes(item: item, lanes: 8, b: b, a: a)
+            elsif lanes == 4 then
+                col = forward_lanes(item: item, lanes: 4, b: b, a: a)
+            else
+                col = forward_lanes(item: item, lanes: 2, b: b, a: a)
+            end if
+        end if
         --  The caller checked the two views.  All four columns are
         --  present, and the indices of A and the rows of B are below n.
         unchecked begin
@@ -369,14 +402,17 @@ else
             return
         end if
         require(matrix_within(a) and matrix_within(b))
-        if columns < 4 or n <= substitution_block then
+        --  In the transposed panel put the short dimension along the
+        --  product's columns, in complete groups of four or six.
+        width := if b.column_step == 1 then usize(24) else substitution_block end if
+        if columns < 4 or n <= width then
             triangular_diagonal(b, a, part, diagonal, solve)
             return
         end if
         forward := (part == lower) == solve
         mut done: usize = 0
         while done < n do
-            size := lesser(substitution_block, n - done)
+            size := lesser(width, n - done)
             rest := n - done - size
             at := if forward then done else rest end if
             here := block(b, at, 0, size, columns)
@@ -385,7 +421,10 @@ else
             if rest > 0 then
                 next := if forward then done + size else 0 end if
                 other := block(b, next, 0, rest, columns)
-                if solve then
+                if solve and b.column_step == 1 then
+                    multiply(transposed(other), item(-1), transposed(here),
+                             transposed(block(a, next, at, rest, size)), item(1), scratch)
+                elsif solve then
                     multiply(other, item(-1), block(a, next, at, rest, size),
                              here, item(1), scratch)
                 else
