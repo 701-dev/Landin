@@ -1,0 +1,46 @@
+import core/data
+import core/io
+import core/toml
+import hosted/blocking
+
+mut nodes: [8192]toml.node
+mut store: [262144]u8
+mut source: [262144]u8
+mut output: [524288]u8
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 2
+    mut used: usize = 0
+    loop do
+        n := io.read(host, io.input(host), source[used..<lenof source]) else begin return end
+        break when n == 0
+        used += n
+        return when used == lenof source
+    end loop
+    return when used == 0
+    keep := source[0] == 1
+    mut r := toml.read(source[1..<used], nodes, store, keep)
+    mut w := toml.write(output)
+    if keep then
+        toml.finish(addr r) else (problem)
+            if problem == data.refused then
+                code = 1
+            end if
+            return
+        end
+        toml.write_document(addr w, addr r) else (problem)
+            _ = problem
+            return
+        end
+    else
+        toml.copy(addr w, addr r) else (problem)
+            if problem == data.refused then
+                code = 1
+            end if
+            return
+        end
+    end if
+    io.write(host, io.out(host), output[0..<toml.written(addr w)]) else begin return end
+    code = 0
+end main

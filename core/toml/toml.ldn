@@ -1,0 +1,398 @@
+import core/data
+import core/text as words
+
+--  Scalar tags 1..7 come from parse_scalar.
+--- A decoded UTF-8 string.
+public string_value: u8 = 8
+--- A bracketed array of values.
+public array_value: u8 = 9
+--- A closed set of members written between braces.
+public inline_table: u8 = 10
+--- A table declared by a header or an element of an array of tables.
+public table: u8 = 11
+--- An array extended with double-bracket headers.
+public tables: u8 = 12
+--- A parent created by a header. A later header may define it.
+public implicit: u8 = 13
+--- A parent defined by a dotted key.
+public dotted: u8 = 14
+
+entry: type = struct
+    parent: usize
+    name: usize
+    length: usize
+    start: usize
+    size: usize
+    first_child: usize
+    sibling: usize
+    last: usize
+    enclosing: usize
+    value: scalar
+end entry
+
+--- One definition in the name index, or one retained array element.
+public node: type = entry
+
+state: type = struct
+    source: []u8
+    nodes: []mut node
+    store: []mut u8
+    used: usize
+    count: usize
+    at: usize
+    token: usize
+    section: usize
+    container: usize
+    previous: usize
+    keep: bool
+    separator: bool
+    initialized: bool
+end state
+
+--- A pull reader with a name index in caller storage.
+public reader: type = state
+
+--- Borrow three disjoint slices. Retain all values if keep is true.
+public read: (input: []u8, nodes: []mut node, store: []mut u8, keep: bool)
+             -> (result: reader from input, nodes, store) =
+    result = (source: input, nodes: nodes, store: store, used: 0, count: 0,
+              at: 0, token: 0, section: 0, container: 0, previous: 0,
+              keep: keep, separator: false, initialized: false)
+end read
+
+--- Location of the next byte or start of a refused token.
+public position: (r: ptr reader) -> (p: data.position) =
+    p = (offset: r.val.at, line: 1, column: 1)
+    for i in 0..<r.val.at do
+        if r.val.source[i] == 10 then
+            inc p.line
+            p.column = 1
+        else
+            inc p.column
+        end if
+    end for
+end position
+
+--- Name of a definition. Root and array items have no name.
+public key: (r: ptr reader, id: usize) -> (s: []u8 from r) =
+    e := r.val.nodes[id]
+    s = r.val.store[e.name..<e.name + e.length]
+end key
+
+--- Containing table or array. The root is its own parent.
+public parent: (r: ptr reader, id: usize) -> (outer: usize) =
+    outer = r.val.nodes[id].parent
+end parent
+
+--- Decoded number or boolean and the kind tag for every value.
+public value: (r: ptr reader, id: usize) -> (v: scalar) =
+    v = r.val.nodes[id].value
+end value
+
+--- Decoded string, or original lexical bytes of a non-string scalar.
+public content: (r: ptr reader, id: usize) -> (s: []u8 from r) =
+    e := r.val.nodes[id]
+    if e.value.tag == string_value then
+        s = r.val.store[e.start..<e.start + e.size]
+    else
+        s = r.val.source[e.start..<e.start + e.size]
+    end if
+end content
+
+--- Index past the last entry. Iterate from 1, selecting by parent.
+public count: (r: ptr reader) -> (n: usize) =
+    n = r.val.count
+end count
+
+--- Look up a table member by decoded name. Zero means absent.
+public member: (r: ptr reader, outer: usize, name: []u8) -> (id: usize) =
+    id = 0
+    return when outer >= r.val.count
+    id = r.val.nodes[outer].first_child
+    while id <> 0 do
+        return when data.named(key(r, id), name)
+        id = r.val.nodes[id].sibling
+    end while
+end member
+
+append: (r: ptr mut reader, outer: usize, n: usize, tag: u8) -> (id: usize) ! data.full =
+    id = r.val.count
+    fail data.full when id >= lenof r.val.nodes
+    mut e: entry = zeroed
+    e.parent = outer
+    e.name = r.val.used
+    e.length = n
+    e.value.tag = tag
+    r.val.nodes[id] = e
+    previous := r.val.nodes[outer].last
+    if previous == 0 then
+        r.val.nodes[outer].first_child = id
+    else
+        r.val.nodes[previous].sibling = id
+    end if
+    r.val.nodes[outer].last = id
+    inc r.val.count
+    r.val.used += n
+end append
+
+peek: (r: ptr reader) -> (b: u8) =
+    b = 0
+    if r.val.at < lenof r.val.source then
+        b = r.val.source[r.val.at]
+    end if
+end peek
+
+take: (r: ptr mut reader, c: u8) -> (yes: bool) =
+    yes = peek(r) == c
+    if yes then
+        inc r.val.at
+    end if
+end take
+
+space: (r: ptr mut reader) -> none =
+    while peek(r) == 32 or peek(r) == 9 do
+        inc r.val.at
+    end while
+end space
+
+lines: (r: ptr mut reader, required: bool) -> none ! data.refused =
+    mut need := required
+    loop do
+        space(r)
+        if take(r, 35) then
+            while r.val.at < lenof r.val.source and peek(r) <> 10 and peek(r) <> 13 do
+                b := peek(r)
+                fail data.refused when (b < 32 and b <> 9) or b == 127
+                inc r.val.at
+            end while
+        end if
+        return when r.val.at == lenof r.val.source
+        cr := take(r, 13)
+        if not take(r, 10) then
+            fail data.refused when need or cr
+            return
+        end if
+        need = false
+    end loop
+end lines
+
+bare: (b: u8) -> (ok: bool) =
+    ok = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or
+        (b >= 48 and b <= 57) or b == 45 or b == 95
+end bare
+
+quoted: (r: ptr mut reader, name: bool) -> (n: usize) ! data.refused | data.full =
+    (after: after, count: size) := try decode_string(r.val.source, r.val.at, name,
+                                                     r.val.store[r.val.used..<lenof r.val.store])
+    r.val.at = after
+    n = size
+end quoted
+
+part: (r: ptr mut reader) -> (n: usize) ! data.refused | data.full =
+    space(r)
+    if peek(r) == 34 or peek(r) == 39 then
+        n = try quoted(r, true)
+    else
+        n = 0
+        while bare(peek(r)) do
+            fail data.full when n >= lenof r.val.store - r.val.used
+            r.val.store[r.val.used + n] = peek(r)
+            inc n
+            inc r.val.at
+        end while
+        fail data.refused when n == 0
+    end if
+    space(r)
+end part
+
+--  Header prefixes can traverse a dotted definition or the most recent
+--  array element. Assignment prefixes cannot reopen an explicit table.
+path: (r: ptr mut reader, base: usize, header: bool, many: bool)
+      -> (id: usize) ! data.refused | data.full =
+    mut outer := base
+    loop do
+        n := try part(r)
+        id = member(r, outer, r.val.store[r.val.used..<r.val.used + n])
+        mut tag: u8 = 0
+        if id <> 0 then
+            tag = r.val.nodes[id].value.tag
+        end if
+        if not take(r, 46) then
+            if many then
+                if id == 0 then
+                    id = try append(r, outer, n, tables)
+                else
+                    fail data.refused when tag <> tables
+                end if
+                id = try append(r, id, 0, table)
+            elsif header then
+                if id == 0 then
+                    id = try append(r, outer, n, table)
+                else
+                    fail data.refused when tag <> implicit
+                    r.val.nodes[id].value.tag = table
+                end if
+            else
+                fail data.refused when id <> 0
+                id = try append(r, outer, n, 0)
+            end if
+            return
+        end if
+        if header then
+            if id == 0 then
+                id = try append(r, outer, n, implicit)
+            elsif tag == tables then
+                id = r.val.nodes[id].last
+            else
+                fail data.refused when tag <> table and tag <> dotted and tag <> implicit
+            end if
+        elsif id == 0 then
+            id = try append(r, outer, n, dotted)
+        else
+            fail data.refused when tag <> implicit and tag <> dotted
+            r.val.nodes[id].value.tag = dotted
+        end if
+        outer = id
+    end loop
+end path
+
+atom_value: (r: ptr mut reader, id: usize) -> none ! data.refused | data.full =
+    start := r.val.at
+    while r.val.at < lenof r.val.source do
+        b := peek(r)
+        if b == 32 and r.val.at - start == 10 and r.val.source[start + 4] == 45
+          and lenof r.val.source - r.val.at > 1 and
+          r.val.source[r.val.at + 1] >= 48 and r.val.source[r.val.at + 1] <= 57 then
+            inc r.val.at
+        elsif b <= 32 or b == 35 or b == 44 or b == 93 or b == 125 then
+            break
+        else
+            inc r.val.at
+        end if
+    end while
+    stop := r.val.at
+    r.val.at = start
+    fail data.refused when start == stop
+    fail data.full when stop - start > lenof r.val.store - r.val.used
+    v := try parse_scalar(r.val.source[start..<stop], r.val.store[r.val.used..<lenof r.val.store])
+    r.val.nodes[id].value = v
+    r.val.nodes[id].start = start
+    r.val.nodes[id].size = stop - start
+    r.val.at = stop
+end atom_value
+
+--  Array items are independent scopes. In immediate mode reuse their
+--  entire index, and discard an inline table's children on close.
+release_item: (r: ptr mut reader) -> none =
+    id := r.val.previous
+    return when r.val.keep or id == 0 or id == r.val.container
+    if r.val.container <> 0 and r.val.nodes[r.val.container].value.tag == array_value then
+        r.val.nodes[r.val.container].first_child = 0
+        r.val.nodes[r.val.container].last = 0
+        r.val.count = id
+        r.val.used = r.val.nodes[id].name
+    elsif r.val.nodes[id].value.tag == inline_table then
+        r.val.nodes[id].first_child = 0
+        r.val.nodes[id].last = 0
+        r.val.count = id + 1
+        r.val.used = r.val.nodes[id].name + r.val.nodes[id].length
+    end if
+end release_item
+
+--- Pull one header, scalar, opening or closing delimiter. Zero ends the
+--- document. Only arrays and inline tables have closing events. With keep
+--- false, inspect the event before the next call. Stop on any failure.
+public next: (r: ptr mut reader) -> (id: usize, closing: bool) ! data.refused | data.full =
+    closing = false
+    id = 0
+    if not r.val.initialized then
+        fail data.refused when not words.valid(r.val.source)
+        _ = try append(r, 0, 0, table)
+        r.val.initialized = true
+    end if
+    context := r.val.container
+    release_item(r)
+    if context == 0 then
+        try lines(r, r.val.separator)
+        return when r.val.at == lenof r.val.source
+        if take(r, 91) then
+            many := take(r, 91)
+            id = try path(r, 0, true, many)
+            fail data.refused when not take(r, 93)
+            fail data.refused when many and not take(r, 93)
+            r.val.section = id
+            r.val.separator = true
+            r.val.previous = id
+            return
+        end if
+        id = try path(r, r.val.section, false, false)
+    else
+        list := r.val.nodes[context].value.tag == array_value
+        if list then
+            try lines(r, false)
+        else
+            space(r)
+        end if
+        if r.val.separator and take(r, 44) then
+            if list then
+                try lines(r, false)
+            else
+                space(r)
+                fail data.refused when peek(r) == 125
+            end if
+            r.val.separator = false
+        end if
+        if (list and take(r, 93)) or (not list and take(r, 125)) then
+            id = context
+            closing = true
+            r.val.container = r.val.nodes[id].enclosing
+            r.val.separator = true
+            r.val.previous = id
+            return
+        end if
+        fail data.refused when r.val.separator
+        if list then
+            id = try append(r, context, 0, 0)
+        else
+            id = try path(r, context, false, false)
+        end if
+    end if
+    if context == 0 or r.val.nodes[context].value.tag <> array_value then
+        fail data.refused when not take(r, 61)
+        space(r)
+    end if
+    r.val.separator = true
+    r.val.token = r.val.at
+    b := peek(r)
+    if b == 91 or b == 123 then
+        if b == 91 then
+            r.val.nodes[id].value.tag = array_value
+        else
+            r.val.nodes[id].value.tag = inline_table
+        end if
+        r.val.nodes[id].enclosing = context
+        r.val.container = id
+        r.val.separator = false
+        inc r.val.at
+    elsif b == 34 or b == 39 then
+        n := try quoted(r, false)
+        r.val.nodes[id].value.tag = string_value
+        r.val.nodes[id].start = r.val.used
+        r.val.nodes[id].size = n
+        if r.val.keep then
+            r.val.used += n
+        end if
+    else
+        try atom_value(r, id)
+    end if
+    r.val.previous = id
+end next
+
+--- Consume the remaining events, checking all syntax and definitions.
+public finish: (r: ptr mut reader) -> none ! data.refused | data.full =
+    loop do
+        (id, closing) := try next(r)
+        _ = closing
+        return when id == 0
+    end loop
+end finish

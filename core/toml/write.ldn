@@ -1,0 +1,159 @@
+import core/data
+import core/text as words
+
+output_state: type = struct
+    bytes: []mut u8
+    used: usize
+end output_state
+
+--- A sequential writer over caller storage. Discard output on failure.
+public writer: type = output_state
+
+--- Start with an empty output slice.
+public write: (output: []mut u8) -> (w: writer from output) =
+    w = (bytes: output, used: 0)
+end write
+
+--- Number of bytes emitted.
+public written: (w: ptr writer) -> (n: usize) =
+    n = w.val.used
+end written
+
+emit: (w: ptr mut writer, s: []u8) -> none ! data.full =
+    fail data.full when lenof s > lenof w.val.bytes - w.val.used
+    for b in s do
+        w.val.bytes[w.val.used] = b
+        inc w.val.used
+    end for
+end emit
+
+string_to: (w: ptr mut writer, s: []u8) -> none ! data.refused | data.full =
+    n := try quote_string(s, w.val.bytes[w.val.used..<lenof w.val.bytes])
+    w.val.used += n
+end string_to
+
+name_to: (w: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
+    try string_to(w, name)
+    try emit(w, "=")
+end name_to
+
+--- Append a string assignment, quoting both the single key and its value.
+public write_string: (w: ptr mut writer, name: []u8, s: []u8) -> none ! data.refused | data.full =
+    try name_to(w, name)
+    try string_to(w, s)
+    try emit(w, "\n")
+end write_string
+
+--- Append a validated bare scalar assignment, including dates and times.
+public write_scalar: (w: ptr mut writer, name: []u8, token: []u8, scratch: []mut u8)
+                     -> none ! data.refused | data.full =
+    fail data.full when lenof scratch < lenof token
+    _ = try parse_scalar(token, scratch)
+    try name_to(w, name)
+    try emit(w, token)
+    try emit(w, "\n")
+end write_scalar
+
+integer_to: (w: ptr mut writer, n: i64) -> none ! data.full =
+    mut buffer: [20]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_i64(tmp, n) else begin
+        fail data.full
+    end
+    try emit(w, words.used(tmp))
+end integer_to
+
+float_to: (w: ptr mut writer, n: f64) -> none ! data.full =
+    mut buffer: [40]u8 = zeroed
+    mut tmp := words.over(buffer)
+    words.append_f64(tmp, n) else begin
+        fail data.full
+    end
+    s := words.used(tmp)
+    try emit(w, if data.named(s, "NaN") then "nan" else s end if)
+end float_to
+
+primitive: (w: ptr mut writer, r: ptr reader, id: usize) -> none ! data.refused | data.full =
+    v := value(r, id)
+    if v.tag == string_value then
+        try string_to(w, content(r, id))
+    elsif v.tag == integer_value then
+        try integer_to(w, v.whole)
+    elsif v.tag == float_value then
+        try float_to(w, v.real)
+    elsif v.tag == boolean_value then
+        if v.truth then
+            try emit(w, "true")
+        else
+            try emit(w, "false")
+        end if
+    else
+        try emit(w, content(r, id))
+    end if
+end primitive
+
+--  Fold table headers and dotted keys into inline tables. Walking the
+--  parent links avoids recursion even for arbitrarily deep dotted keys.
+--- Write a completed retained document, one assignment per root member.
+public write_document: (w: ptr mut writer, r: ptr reader) -> none ! data.refused | data.full =
+    fail data.refused when not r.val.keep or not r.val.initialized or
+      r.val.container <> 0 or r.val.at <> lenof r.val.source
+    mut outer: usize = 0
+    mut i := r.val.nodes[0].first_child
+    loop do
+        kind := r.val.nodes[outer].value.tag
+        list := kind == array_value or kind == tables
+        if i == 0 then
+            return when outer == 0
+            if list then
+                try emit(w, "]")
+            else
+                try emit(w, "}")
+            end if
+            i = outer
+            outer = parent(r, i)
+        else
+            if not list then
+                try name_to(w, key(r, i))
+            end if
+            tag := r.val.nodes[i].value.tag
+            if tag >= array_value then
+                if tag == array_value or tag == tables then
+                    try emit(w, "[")
+                else
+                    try emit(w, "{")
+                end if
+                outer = i
+                i = r.val.nodes[outer].first_child
+                continue
+            end if
+            try primitive(w, r, i)
+        end if
+        if outer == 0 then
+            try emit(w, "\n")
+        elsif r.val.nodes[outer].last <> i then
+            try emit(w, ",")
+        end if
+        i = r.val.nodes[i].sibling
+    end loop
+end write_document
+
+--- Stream a reader into the writer, keeping header and key spellings
+--- and comments but rendering scalar values from their decoded forms.
+public copy: (w: ptr mut writer, r: ptr mut reader) -> none ! data.refused | data.full =
+    loop do
+        start := r.val.at
+        (id, closing) := try next(r)
+        if id == 0 then
+            try emit(w, r.val.source[start..<r.val.at])
+            return
+        end if
+        e := r.val.nodes[id]
+        if closing or e.value.tag >= array_value then
+            try emit(w, r.val.source[start..<r.val.at])
+        else
+            try emit(w, r.val.source[start..<r.val.token])
+            try primitive(w, r, id)
+        end if
+    end loop
+end copy

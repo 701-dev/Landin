@@ -1,0 +1,54 @@
+--  Adapter for a single program. Validate the entire input before emitting
+--  any native manifest statements. The driver checks package naming rules.
+import core/data
+import core/io
+import core/toml
+import hosted/blocking
+
+segment: (s: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof s == 0 or lenof s > 64
+    return when s[0] < u8('a') or s[0] > u8('z')
+    for b in s do
+        return when not ((b >= 97 and b <= 122) or (b >= 48 and b <= 57))
+    end for
+    ok = true
+end segment
+
+field: (r: ptr toml.reader, name: []u8) -> (s: []u8 from r) ! data.refused =
+    id := toml.member(r, 0, name)
+    v := toml.value(r, id)
+    fail data.refused when v.tag <> toml.string_value
+    s = toml.content(r, id)
+    fail data.refused when not segment(s)
+end field
+
+public main: () -> (code: i32) =
+    host := blocking.new()
+    code = 2
+    mut input: [4096]u8 = zeroed
+    mut used: usize = 0
+    loop do
+        n := io.read(host, io.input(host), input[used..<lenof input]) else begin return end
+        break when n == 0
+        used += n
+        return when used == lenof input
+    end loop
+    mut nodes: [3]toml.node = zeroed
+    mut store: [256]u8 = zeroed
+    mut r := toml.read(input[0..<used], nodes, store, true)
+    toml.finish(addr r) else begin return end
+    owner := field(addr r, "owner") else begin return end
+    name := field(addr r, "program") else begin return end
+    out := io.out(host)
+    io.write(host, out, "package ") else begin return end
+    io.write(host, out, owner) else begin return end
+    io.write(host, out, "/") else begin return end
+    io.write(host, out, name) else begin return end
+    io.write(host, out, "\nkind program\nprogram ") else begin return end
+    io.write(host, out, name) else begin return end
+    io.write(host, out, " cmd/") else begin return end
+    io.write(host, out, name) else begin return end
+    io.write(host, out, "\n") else begin return end
+    code = 0
+end main

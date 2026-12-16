@@ -1,0 +1,122 @@
+import core/data
+import core/toml
+
+temporal: (token: []u8, tag: u8) -> none ! data.refused | data.full =
+    mut input: [80]u8 = zeroed
+    input[0] = 120
+    input[1] = 61
+    for b, i in token do
+        input[i + 2] = b
+    end for
+    source := input[0..<lenof token + 2]
+    mut store: [80]u8 = zeroed
+    mut nodes: [2]toml.node = zeroed
+    mut output: [96]u8 = zeroed
+    mut r := toml.read(source, nodes, store, false)
+    mut w := toml.write(output)
+    try toml.copy(addr w, addr r)
+    fail data.refused when not data.named(output[0..<toml.written(addr w)], source)
+    mut doc := toml.read(source, nodes, store, true)
+    try toml.finish(addr doc)
+    v := toml.value(addr doc, 1)
+    fail data.refused when v.tag <> tag or not data.named(toml.content(addr doc, 1), token)
+    mut saved := toml.write(output)
+    try toml.write_document(addr saved, addr doc)
+    n := toml.written(addr saved)
+    fail data.refused when n <> lenof token + 5 or output[n - 1] <> 10
+    fail data.refused when not data.named(output[4..<n - 1], token)
+end temporal
+
+invalid_leap: (token: []u8) -> (yes: bool) =
+    mut store: [64]u8 = zeroed
+    mut output: [64]u8 = zeroed
+    mut w := toml.write(output)
+    yes = false
+    toml.write_scalar(addr w, "x", token, store) else (problem)
+        yes = problem == data.refused and toml.written(addr w) == 0
+    end
+end invalid_leap
+
+roundtrip: () -> none ! data.refused | data.full =
+    try temporal("2016-12-31T23:59:60Z", toml.offset_datetime)
+    try temporal("2017-01-01T00:59:60+01:00", toml.offset_datetime)
+    try temporal("2017-01-01T00:59:60.123456789+01:00", toml.offset_datetime)
+    try temporal("2017-01-01T05:29:60+05:30", toml.offset_datetime)
+    try temporal("2015-06-30t20:29:60-03:30", toml.offset_datetime)
+    try temporal("12:34:60.123456789", toml.time_value)
+    try temporal("2023-02-01 12:34:60", toml.local_datetime)
+    try temporal("2000-02-29", toml.date_value)
+    input: []u8 = "a.b=0x2a\n[[p]]\nx=[nan, 'a', {d=2000-02-29}]\n[[p]]\nx=true"
+    mut store: [128]u8 = zeroed
+    mut nodes: [16]toml.node = zeroed
+    mut output: [256]u8 = zeroed
+    mut r := toml.read(input, nodes, store, false)
+    mut w := toml.write(output)
+    try toml.copy(addr w, addr r)
+    at := toml.position(addr r)
+    fail data.refused when at.offset <> lenof input or at.line <> 5
+    fail data.refused when not data.named(output[0..<toml.written(addr w)],
+                                          "a.b=42\n[[p]]\nx=[nan, \"a\", {d=2000-02-29}]\n[[p]]\nx=true")
+
+    mut doc := toml.read(input, nodes, store, true)
+    try toml.finish(addr doc)
+    a := toml.member(addr doc, 0, "a")
+    b := toml.member(addr doc, a, "b")
+    v := toml.value(addr doc, b)
+    fail data.refused when v.tag <> toml.integer_value or v.whole <> 42
+    mut saved := toml.write(output)
+    try toml.write_document(addr saved, addr doc)
+    fail data.refused when not data.named(output[0..<toml.written(addr saved)],
+                                          "\"a\"={\"b\"=42}\n\"p\"=[{\"x\"=[nan,\"a\",{\"d\"=2000-02-29}]},{\"x\"=true}]\n")
+
+    mut fields := toml.write(output)
+    try toml.write_string(addr fields, "k", "a\"b")
+    try toml.write_scalar(addr fields, "t", "12:00:00", store)
+    fail data.refused when not data.named(output[0..<toml.written(addr fields)],
+                                          "\"k\"=\"a\\\"b\"\n\"t\"=12:00:00\n")
+end roundtrip
+
+rejects: (input: []u8) -> (yes: bool) =
+    mut nodes: [12]toml.node = zeroed
+    mut store: [64]u8 = zeroed
+    yes = false
+    modes := [false, true]
+    for keep in modes do
+        mut r := toml.read(input, nodes, store, keep)
+        yes = false
+        toml.finish(addr r) else (problem)
+            yes = problem == data.refused
+        end
+        return when not yes
+    end for
+end rejects
+
+public main: () -> (code: i32) =
+    code = 1
+    roundtrip() else begin
+        return
+    end
+    code = 2
+    return when not rejects("x=2023-02-01T12:34:60Z") or not invalid_leap("2023-02-01T12:34:60Z")
+    return when not rejects("x=2023-12-31T23:59:60Z") or not rejects("x=2016-12-31T23:59:60+01:00")
+    return when not rejects("x=2017-01-01T00:58:60+01:00") or not rejects("x=2016-12-31T23:59:60-00:01")
+    return when not rejects("\xef\xbb\xbfx=1")
+    return when not rejects("a=1\n\"\\u0061\"=2") or not rejects("a.b=1\n[a]")
+    return when not rejects("[a.b]\n[a]\nb.x=1") or not rejects("a={x=2,}")
+    return when not rejects("a=2023-02-29") or not rejects("a=[0_0]")
+    return when not rejects("a=\"\\ud800\"") or not rejects("a=1\rb=2")
+    code = 3
+    mut nodes: [3]toml.node = zeroed
+    mut store: [4]u8 = zeroed
+    input: []u8 = "a=[1,2,3,4,5]"
+    mut r := toml.read(input, nodes, store, false)
+    toml.finish(addr r) else begin
+        return
+    end
+    mut doc := toml.read(input, nodes, store, true)
+    toml.finish(addr doc) else (problem)
+        if problem == data.full then
+            code = 42
+        end if
+    end
+end main
