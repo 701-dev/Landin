@@ -175,7 +175,7 @@ targets.
 
 ### R16.93 — Carry flags chained and wide multiplies scheduled
 
-Status: planned
+Status: active
 Depends on: none
 
 Takes SR-3664. `core/big`'s `multiply_limb`, `add_multiply_limb` and
