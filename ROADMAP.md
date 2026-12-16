@@ -175,10 +175,10 @@ targets.
 
 ### R16.93 — Carry flags chained and wide multiplies scheduled
 
-Status: active
+Status: complete
 Depends on: none
 
-Takes SR-3664. `core/big`'s `multiply_limb`, `add_multiply_limb` and
+Takes `SR-3664`. `core/big`'s `multiply_limb`, `add_multiply_limb` and
 `subtract_multiply_limb` take 13, 18 and 20 instructions a limb on x86-64 and
 11, 15 and 15 on arm64, against GMP's 3.75 and 4.5 to 6.5: each carry is
 computed again by a compare after the addition that already set it, and the
@@ -199,8 +199,20 @@ and arm64 against the item's base, at 1 to 5, 16, 28, 29 and 1,000 limbs with
 no short length slower; backend cases for a chained carry, a chained borrow
 and a clobbered flag that is not chained; `core/big`'s operations against GMP
 (`library_costs.py --part numbers`) and `pidigits` against C timed again; the
-integer oracle and the `big-*` fixtures passing unchanged; SR-3664 deleted,
+integer oracle and the `big-*` fixtures passing unchanged; `SR-3664` deleted,
 or reopened with what remains and why.
+
+Done: at `97bbf7341` against `061970fc6`, taking the flags directly and
+keeping the carry in its register cut the three loops from 14/18/20 to
+10/12/13 instructions per limb on x86-64-v3 and from 11/15/15 to 9/12/12
+on arm64. No short length lost on median paired time, though individual
+x86-64 layouts varied. At 1,000 limbs the three took 77/78/83% and
+67/76/70% of the original time. Multiply and divide went from 4.77/3.56
+to 4.03/3.09 times GMP on x86-64 and from 4.72/3.54 to 3.98/2.97 on
+arm64. Pidigits fell from 2.99 to 2.46 and 3.72 to 2.86 times C.
+This settles `SR-3664`. The emission-order check now ignores Ada literals
+that made it join unrelated calls. SR-4051 records the scaling script's
+assembler mismatch on arm64.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
 

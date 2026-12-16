@@ -858,8 +858,11 @@ amount.
 On x86-64, arm64 and RV64 the high word of a `u64` product written as
 four products of 32-bit halves, as `core/bits`' `multiply_wide` writes
 it, becomes `Multiply_High` of the two words, another operation lowering
-never makes, which those backends select as `mul`, `umulh` and `mulhu`
-(D4820). No step of the four products can overflow, so their sums and
+never makes (D4820). Arm64 selects `umulh` and RV64 selects `mulhu`.
+On x86-64, `mul` leaves the high word in `%rdx`. With BMI2, `mulx` can
+write it straight to a distinct result register. Both forms leave the
+low word in `%rax` for a wrapping product of the same registers.
+No step of the four products can overflow, so their sums and
 products are marked proved and go with the demand once nothing else reads
 them; the 32-bit targets keep the products, which is how they multiply.
 On the same three targets, once forwarding has given a load through an
@@ -979,7 +982,25 @@ a loop, where each choice would wait on the one before it. Each arm is held to s
 besides constants, loads and stores, and the work is linear in the routine.
 x86-64 selects a choice as `cmov` or `setcc` and arm64 as `csel`, `fcsel` or
 `cset`, each on the flags a comparison right before it leaves when that is
-the comparison's only use. The RISC-V backend, for RV64 and RV32, and the
+the comparison's only use. A wrapping `u64` sum below either addend
+indicates a carry. A minuend below its subtrahend indicates a borrow.
+Both backends can take those tests from the arithmetic flags across
+plain word moves in one block. A second subtraction can consume the
+borrow with `sbb` or `sbc`. The two machines give the carry flag
+opposite meanings after a subtraction. A borrow sets it on x86-64 and
+clears it on arm64.
+
+For a wide product followed by one or two such updates, the selectors
+also recognize the straight-line blocks of a limb loop. Each interior
+block must be entered only from the preceding one. The selectors check
+every use of the intermediate words before replacing their stores and
+reloads. Arm64 starts the low product before the high one. BMI2 x86-64
+reads the source limb directly with `mulx`. Both read the operands before
+writing the result and leave the high word in the next iteration's carry
+register. When subtracting a product, a borrow *increases* the high word
+owed, so that step uses `adc` on x86-64 and `cinc` on arm64.
+
+The RISC-V backend, for RV64 and RV32, and the
 Cortex-M and Xtensa backends select no conditional move: they use the
 condition's own zero or one for a choice of one or zero and branch around
 one load for any other. Xtensa has `moveqz` and `movnez`; the backend does
@@ -1208,8 +1229,9 @@ value stored into a slot held in a register, whose old value is dead
 from that value on, is computed in that register, as are the values
 before it that each become the next one's left operand (D2157), or when
 the slot's interval opens at that store and nothing holds the register
-before it (D2654); an addition into a register neither operand holds is
-one `lea` (D2158). A byte or halfword slot whose stores all leave its
+before it (D2654). An addition into a register neither operand holds
+can use one `lea` when its flags are unused (D2158). A byte or halfword
+slot whose stores all leave its
 register zero-extended is widened there with no move (D2654). A
 proved product by a power of two is a shift or a scaled `lea` (D2251),
 and an element index that is a value plus or minus a constant, made only
