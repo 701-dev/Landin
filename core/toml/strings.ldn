@@ -1,0 +1,158 @@
+import core/data
+import core/text as words
+
+-- LF and CRLF each decode to one LF in a multiline string.
+newline_width: (input: []u8, at: usize) -> (width: usize) =
+    width = 0
+    return when at >= lenof input
+    if input[at] == 10 then
+        width = 1
+    elsif input[at] == 13 and lenof input - at >= 2 and input[at + 1] == 10 then
+        width = 2
+    end if
+end newline_width
+
+-- The backslash may be followed by spaces or tabs before the first newline.
+continuation_end: (input: []u8, start: usize) -> (after: usize) =
+    after = start
+    while after < lenof input and (input[after] == 32 or input[after] == 9) do
+        inc after
+    end while
+    if newline_width(input, after) == 0 then
+        after = start
+        return
+    end if
+    while after < lenof input do
+        if input[after] == 32 or input[after] == 9 then
+            inc after
+        else
+            width := newline_width(input, after)
+            return when width == 0
+            after += width
+        end if
+    end while
+end continuation_end
+
+append_byte: (output: []mut u8, at: usize, byte: u8) -> (after: usize) ! data.full =
+    fail data.full when at >= lenof output
+    output[at] = byte
+    after = at + 1
+end append_byte
+
+escape_scalar: (byte: u8) -> (scalar: u32) ! data.refused =
+    if byte == u8('b') then
+        scalar = 8
+    elsif byte == u8('t') then
+        scalar = 9
+    elsif byte == u8('n') then
+        scalar = 10
+    elsif byte == u8('f') then
+        scalar = 12
+    elsif byte == u8('r') then
+        scalar = 13
+    elsif byte == 34 or byte == 92 then
+        scalar = u32(byte)
+    else
+        fail data.refused
+    end if
+end escape_scalar
+
+--- Decode a quoted token in UTF-8 input, starting at its opening quote.
+--- Keys accept single-line forms only. The caller validates input as UTF-8.
+public decode_string: (input: []u8, start: usize, key: bool, output: []mut u8)
+                      -> (after: usize, count: usize) ! data.refused | data.full =
+    fail data.refused when start >= lenof input
+    delimiter := input[start]
+    fail data.refused when delimiter <> 34 and delimiter <> 39
+    multiline := lenof input - start >= 3 and input[start + 1] == delimiter
+                 and input[start + 2] == delimiter
+    fail data.refused when multiline and key
+    after = start + 1
+    count = 0
+    if multiline then
+        after += 2
+        after += newline_width(input, after)
+    end if
+    while after < lenof input do
+        byte := input[after]
+        inc after
+        if byte == delimiter then
+            return when not multiline
+            mut run: usize = 1
+            while after < lenof input and input[after] == delimiter do
+                inc run
+                fail data.refused when run > 5
+                inc after
+            end while
+            closing := run >= 3
+            if closing then
+                run -= 3
+            end if
+            for i in 0..<run do
+                count = try append_byte(output, count, delimiter)
+            end for
+            return when closing
+        elsif byte == 92 and delimiter == 34 then
+            if multiline then
+                end_space := continuation_end(input, after)
+                if end_space > after then
+                    after = end_space
+                    continue
+                end if
+            end if
+            fail data.refused when after == lenof input
+            code := input[after]
+            inc after
+            mut scalar: u32 = 0
+            if code == u8('u') or code == u8('U') then
+                width: usize = if code == u8('u') then 4 else 8 end if
+                fail data.refused when width > lenof input - after
+                scalar = words.parse_hex_u32(input[after..<after + width]) else (problem)
+                    _ = problem
+                    fail data.refused
+                end
+                after += width
+                fail data.refused when scalar > 0x10ffff or (scalar >= 0xd800 and scalar <= 0xdfff)
+            else
+                scalar = try escape_scalar(code)
+            end if
+            written := words.encode(scalar, output[count..<lenof output]) else (problem)
+                _ = problem
+                fail data.full
+            end
+            count += written
+        elsif byte == 10 or byte == 13 then
+            width := newline_width(input, after - 1)
+            fail data.refused when not multiline or width == 0
+            after += width - 1
+            count = try append_byte(output, count, 10)
+        else
+            fail data.refused when (byte < 32 and byte <> 9) or byte == 127
+            count = try append_byte(output, count, byte)
+        end if
+    end while
+    fail data.refused
+end decode_string
+
+--- Write a single-line basic string, including both quotes.
+public quote_string: (input: []u8, output: []mut u8) -> (count: usize) ! data.refused | data.full =
+    fail data.refused when not words.valid(input)
+    hex: []u8 = "0123456789abcdef"
+    count = try append_byte(output, 0, 34)
+    for byte in input do
+        if byte < 32 or byte == 127 then
+            prefix: []u8 = "\\u00"
+            for b in prefix do
+                count = try append_byte(output, count, b)
+            end for
+            count = try append_byte(output, count, hex[usize(byte / 16)])
+            count = try append_byte(output, count, hex[usize(byte % 16)])
+        else
+            if byte == 34 or byte == 92 then
+                count = try append_byte(output, count, 92)
+            end if
+            count = try append_byte(output, count, byte)
+        end if
+    end for
+    count = try append_byte(output, count, 34)
+end quote_string

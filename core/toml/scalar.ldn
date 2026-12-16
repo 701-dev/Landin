@@ -1,0 +1,160 @@
+import core/data
+import core/date
+import core/text as words
+
+--- A decoded TOML scalar. Calendar and clock values are classified by tag
+--- and retain their original spelling in the caller's token.
+public scalar: type = struct
+    tag: u8
+    whole: i64
+    real: f64
+    truth: bool
+end scalar
+
+scalar_digit: (b: u8) -> (yes: bool) =
+    yes = b >= u8('0') and b <= u8('9')
+end scalar_digit
+
+-- Read exactly two decimal digits.
+pair_at: (s: []u8, at: usize) -> (n: u8) ! data.refused =
+    fail data.refused when at > lenof s or lenof s - at < 2
+    fail data.refused when not scalar_digit(s[at]) or not scalar_digit(s[at + 1])
+    n = (s[at] - u8('0')) * 10 + (s[at + 1] - u8('0'))
+end pair_at
+
+temporal_tag: (s: []u8, dated: bool) -> (tag: u8) ! data.refused =
+    mut at: usize = 0
+    if dated then
+        fail data.refused when lenof s < 10 or s[7] <> u8('-')
+        century := try pair_at(s, 0)
+        year := try pair_at(s, 2)
+        month := try pair_at(s, 5)
+        day := try pair_at(s, 8)
+        fail data.refused when month < 1 or month > 12 or day < 1
+        fail data.refused when day > date.days_in_month(i32(century) * 100 + i32(year), month)
+        tag = 4
+        return when lenof s == 10
+        fail data.refused when s[10] <> u8('T') and s[10] <> u8('t') and s[10] <> u8(' ')
+        at = 11
+    end if
+    fail data.refused when lenof s - at < 8
+    fail data.refused when s[at + 2] <> u8(':') or s[at + 5] <> u8(':')
+    hour := try pair_at(s, at)
+    minute := try pair_at(s, at + 3)
+    second := try pair_at(s, at + 6)
+    fail data.refused when hour > 23 or minute > 59 or second > 60
+    at = at + 8
+    if at < lenof s and s[at] == u8('.') then
+        at = at + 1
+        fail data.refused when at == lenof s or not scalar_digit(s[at])
+        while at < lenof s and scalar_digit(s[at]) do
+            at = at + 1
+        end while
+    end if
+    tag = if dated then 6 else 5 end if
+    return when at == lenof s
+    fail data.refused when not dated
+    tag = 7
+    return when lenof s - at == 1 and (s[at] == u8('Z') or s[at] == u8('z'))
+    fail data.refused when lenof s - at <> 6 or s[at + 3] <> u8(':')
+    fail data.refused when s[at] <> u8('+') and s[at] <> u8('-')
+    offset_hour := try pair_at(s, at + 1)
+    offset_minute := try pair_at(s, at + 4)
+    fail data.refused when offset_hour > 23 or offset_minute > 59
+end temporal_tag
+
+-- Consume decimal digits, allowing one underscore only between digits.
+decimal_run: (s: []u8, start: usize) -> (at: usize) ! data.refused =
+    at = start
+    fail data.refused when at == lenof s or not scalar_digit(s[at])
+    while at < lenof s and scalar_digit(s[at]) do
+        at = at + 1
+        if at < lenof s and s[at] == u8('_') then
+            at = at + 1
+            fail data.refused when at == lenof s or not scalar_digit(s[at])
+        end if
+    end while
+end decimal_run
+
+scalar_base: (s: []u8) -> (base: u32) =
+    base = 10
+    return when lenof s < 2 or s[0] <> u8('0')
+    if s[1] == u8('x') then
+        base = 16
+    elsif s[1] == u8('o') then
+        base = 8
+    elsif s[1] == u8('b') then
+        base = 2
+    end if
+end scalar_base
+
+--- Decode one complete bare token. Scratch must have room for the token.
+--- Tags 1 through 7 denote integer, float, boolean, date, time, local
+--- datetime and offset datetime respectively.
+public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data.refused =
+    fail data.refused when lenof token == 0 or lenof scratch < lenof token
+    result = zeroed
+    if data.named(token, "true") or data.named(token, "false") then
+        result.tag = 3
+        result.truth = token[0] == u8('t')
+        return
+    end if
+    dated := lenof token > 4 and token[4] == u8('-') and scalar_digit(token[0])
+        and scalar_digit(token[1]) and scalar_digit(token[2]) and scalar_digit(token[3])
+    if dated or (lenof token > 2 and token[2] == u8(':')) then
+        result.tag = try temporal_tag(token, dated)
+        return
+    end if
+
+    mut start: usize = 0
+    if token[0] == u8('+') or token[0] == u8('-') then
+        start = 1
+    end if
+    base := scalar_base(token)
+    result.tag = 1
+    if base <> 10 then
+        fail data.refused when lenof token == 2 or token[2] == u8('_')
+        for i in 2..<lenof token do
+            if token[i] == u8('_') then
+                fail data.refused when i + 1 == lenof token or token[i + 1] == u8('_')
+            end if
+        end for
+    elsif data.named(token[start..<lenof token], "inf") or data.named(token[start..<lenof token], "nan") then
+        result.tag = 2
+    else
+        mut at := try decimal_run(token, start)
+        fail data.refused when token[start] == u8('0') and at - start > 1
+        if at < lenof token and token[at] == u8('.') then
+            result.tag = 2
+            at = try decimal_run(token, at + 1)
+        end if
+        if at < lenof token and (token[at] == u8('e') or token[at] == u8('E')) then
+            result.tag = 2
+            at = at + 1
+            if at < lenof token and (token[at] == u8('+') or token[at] == u8('-')) then
+                at = at + 1
+            end if
+            at = try decimal_run(token, at)
+        end if
+        fail data.refused when at <> lenof token
+    end if
+
+    mut used: usize = 0
+    for i in 0..<lenof token do
+        if token[i] <> u8('_') and (i <> 0 or token[i] <> u8('+')) then
+            scratch[used] = token[i]
+            used = used + 1
+        end if
+    end for
+    if result.tag == 1 then
+        result.whole = words.parse_radix_i64(scratch[0..<used], base) else (problem)
+            _ = problem
+            fail data.refused
+        end
+    else
+        result.real = words.parse_f64(scratch[0..<used]) else (problem)
+            _ = problem
+            fail data.refused
+        end
+    end if
+end parse_scalar
