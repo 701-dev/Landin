@@ -3319,6 +3319,12 @@ A reader fails `data.refused` and stays at the byte it refused, or at the
 end of an input cut short, where `position` points; a writer fails `data.refused` for a value its format
 cannot carry and `data.full` when its output has no room.
 
+`data.copy` makes a recursive call for each nested record or list.
+`data.read` uses the same traversal to fill a tree. Budget call stack for
+the deepest input you accept, even when you supply all the node storage.
+A small firmware or fibre stack can run out before the reader reaches its
+nesting limit.
+
 Retained mode (D6506) reads into a `data.tree` over a slice of
 `data.node` and a slice of bytes the caller gives, `data.over(nodes,
 store)`, and allocates nothing; storage for nodes may be `zeroed`.
@@ -3399,7 +3405,11 @@ from the input. A map read as a `data.record` needs string keys.
 Extensions have a signed type code and an opaque payload. Use
 `msgpack.has_extension`, `msgpack.read_extension` and
 `msgpack.write_extension` to preserve them, including timestamp payloads.
-`msgpack.skip` consumes one value, extensions included. Compare the offset
+
+A reader can have up to 128 maps and arrays open at once. Opening a
+129th returns `data.refused` and leaves `msgpack.position` at its header.
+`msgpack.skip` consumes one value iteratively, including extensions and
+deeper containers, without changing the open count. Compare the offset
 from `msgpack.position` with the input length to detect a trailing value.
 
 `msgpack.write(output)` needs the item or pair count before the first
@@ -3407,6 +3417,8 @@ entry. Supply exactly that many entries. Integers use the shortest
 representation and floats are written as binary64. `msgpack.written`
 counts output bytes. Discard partial output on error with all three
 writers. A short output buffer gives `data.full`.
+
+[Executable example](../compiler/tests/fixtures/runtime/codec-msgpack/main.ldn)
 
 To go from JSON to MessagePack, read into a `data.tree` so the writer
 gets the counts that JSON omits. [The conversion example](../compiler/tests/fixtures/runtime/codec-cross/main.ldn)
@@ -3440,8 +3452,6 @@ On the emulated Cortex-M7 (MPS2 AN500), the single-round fixture at
 `size` with automatic specialization used 71,140 bytes of flash and
 2,412 observed stack bytes. This includes the floating-point conversions
 reachable through the generic readers and writers.
-
-[Executable example](../compiler/tests/fixtures/runtime/codec-msgpack/main.ldn)
 
 ## core/tree
 

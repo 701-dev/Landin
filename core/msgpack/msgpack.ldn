@@ -4,16 +4,19 @@ import core/text
 reader_value: type = struct
     source: []u8
     at: usize
+    depth: usize
 end reader_value
 
 --- A MessagePack reader that borrows its input. Strings must be UTF-8.
 --- Through core/data, map keys must be strings. For other keys read
---- each key as an ordinary value after more.
+--- each key as an ordinary value after more. At most 128 maps and
+--- arrays may be open at once. The next opener fails with data.refused
+--- without consuming the header.
 public reader: type = reader_value
 
 --- Start at byte zero. Successive reads consume successive values.
 public read: (input: []u8) -> (result: reader from input) =
-    result = (source: input, at: 0)
+    result = (source: input, at: 0, depth: 0)
 end read
 
 look: (r: ptr mut reader) -> (b: u8) ! data.refused =
@@ -70,11 +73,13 @@ public peek: (r: ptr mut reader) -> (what: data.kind) ! data.refused =
     end if
 end peek
 
-header: (r: ptr mut reader, short: u8, mask: u8, wide: u8)
+header: (r: ptr mut reader, pairs: bool)
         -> (count: usize) ! data.refused =
     b := try look(r)
-    if (b & ~mask) == short then
-        count = usize(b & mask)
+    short: u8 = if pairs then 0x80 else 0x90 end if
+    wide: u8 = if pairs then 0xde else 0xdc end if
+    if (b & 0xf0) == short then
+        count = usize(b & 0x0f)
         inc r.val.at
     elsif b == wide then
         count = usize(try big(r, 2))
@@ -85,16 +90,21 @@ header: (r: ptr mut reader, short: u8, mask: u8, wide: u8)
     end if
 end header
 
+open: (r: ptr mut reader, pairs: bool) -> (opened: data.frame) ! data.refused =
+    fail data.refused when r.val.depth >= 128
+    count := try header(r, pairs)
+    inc r.val.depth
+    opened = (count: count, note: count)
+end open
+
 --- Open a map and report its pair count.
 public begin_record: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
-    count := try header(r, 0x80, 0x0f, 0xde)
-    opened = (count: count, note: count)
+    opened = try open(r, true)
 end begin_record
 
 --- Open an array and report its item count.
 public begin_list: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
-    count := try header(r, 0x90, 0x0f, 0xdc)
-    opened = (count: count, note: count)
+    opened = try open(r, false)
 end begin_list
 
 --- Claim the next pair or item if one remains.
@@ -108,17 +118,21 @@ end more
 
 --- Skip all unclaimed pairs.
 public end_record: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    fail data.refused when r.val.depth == 0
     for i in 0..<opened.note do
         try skip(r)
         try skip(r)
     end for
+    dec r.val.depth
 end end_record
 
 --- Skip all unclaimed items.
 public end_list: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    fail data.refused when r.val.depth == 0
     for i in 0..<opened.note do
         try skip(r)
     end for
+    dec r.val.depth
 end end_list
 
 sized: (r: ptr mut reader, count: usize) -> (value: []u8 from r) ! data.refused =
@@ -269,6 +283,7 @@ public read_extension: (r: ptr mut reader) -> (tag: i8, payload: []u8 from r) ! 
 end read_extension
 
 --- Consume one whole value including any nested values and extensions.
+--- Skipping is iterative and does not use or change the open depth.
 public skip: (r: ptr mut reader) -> none ! data.refused =
     --  Count outstanding values, including both halves of each pair.
     --  Deeply nested unknown fields need no stack of frames.
@@ -282,11 +297,11 @@ public skip: (r: ptr mut reader) -> none ! data.refused =
         else
             what := try peek(r)
             if what == data.record then
-                opened := try begin_record(r)
-                pending += 2 * u64(opened.count)
+                count := try header(r, true)
+                pending += 2 * u64(count)
             elsif what == data.list then
-                opened := try begin_list(r)
-                pending += u64(opened.count)
+                count := try header(r, false)
+                pending += u64(count)
             elsif what == data.text then
                 _ = try read_text(r)
             elsif what == data.bytes then

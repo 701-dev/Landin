@@ -99,6 +99,100 @@ range_checks: () -> (ok: bool) =
     end
 end range_checks
 
+--  At the limit one can still skip the unopened value. Check both kinds
+--  of header and a second run on the same reader after closing the first.
+nesting: () -> none ! data.refused =
+    mut input: [262]u8 = zeroed
+    for i in usize(0)..<lenof input do
+        input[i] = 0x91
+    end for
+    --  127 arrays around {"": {}} and then around {"": [nil]}.
+    input[127] = 0x81
+    input[128] = 0xa0
+    input[129] = 0x80
+    input[257] = 0x81
+    input[258] = 0xa0
+    input[260] = 0xc0
+    input[261] = 0xc3
+    mut r := msgpack.read(input)
+    for pass in 0..<2 do
+        --  Every frame has one claimed item and no items left.
+        mut frame: data.frame = zeroed
+        for i in 0..<127 do
+            frame = try msgpack.begin_list(addr r)
+            fail data.refused when not (try msgpack.more(addr r, frame))
+        end for
+        mut map := try msgpack.begin_record(addr r)
+        fail data.refused when not (try msgpack.more(addr r, map))
+        _ = try msgpack.read_text(addr r)
+        mut refused := false
+        if pass == 0 then
+            _ = msgpack.begin_record(addr r) else (problem)
+                refused = problem == data.refused
+                frame
+            end
+        else
+            _ = msgpack.begin_list(addr r) else (problem)
+                refused = problem == data.refused
+                frame
+            end
+        end if
+        fail data.refused when not refused
+        at := msgpack.position(addr r)
+        fail data.refused when at.offset <> usize(pass) * 130 + 129
+        try msgpack.skip(addr r)
+        try msgpack.end_record(addr r, map)
+        for i in 0..<127 do
+            try msgpack.end_list(addr r, frame)
+        end for
+    end for
+    fail data.refused when not (try msgpack.read_boolean(addr r))
+end nesting
+
+--  The small firmware stack cannot hold 128 recursive calls to data.copy.
+fixed if compiler.os == freestanding then
+    recursive: () -> none ! data.refused | data.full =
+        return
+    end recursive
+else
+    recursive: () -> none ! data.refused | data.full =
+        mut input: [131]u8 = zeroed
+        for i in usize(0)..<128 do
+            input[i] = 0x91
+        end for
+        --  The innermost map has one empty key and a nil value.
+        input[128] = 0x81
+        input[129] = 0xa0
+        input[130] = 0xc0
+        mut out: [131]u8 = zeroed
+        mut w := msgpack.write(out)
+        mut r := msgpack.read(input[1..<131])
+        try data.copy(addr r, addr w)
+        fail data.refused when not data.named(out[0..<msgpack.written(addr w)], input[1..<131])
+        mut nodes: [130]data.node = zeroed
+        mut t := data.over(nodes, out)
+        r = msgpack.read(input[1..<131])
+        _ = try data.read(addr r, addr t)
+        data.clear(addr t)
+        r = msgpack.read(input)
+        mut stopped := false
+        _ = data.read(addr r, addr t) else (problem)
+            at := msgpack.position(addr r)
+            stopped = problem == data.refused and at.offset == 128
+            0
+        end
+        fail data.refused when not stopped
+        r = msgpack.read(input)
+        w = msgpack.write(out)
+        stopped = false
+        data.copy(addr r, addr w) else (problem)
+            at := msgpack.position(addr r)
+            stopped = problem == data.refused and at.offset == 128
+        end
+        fail data.refused when not stopped
+    end recursive
+end if
+
 public main: () -> (code: i32) =
     code = 1
     roundtrip() else begin
@@ -126,6 +220,14 @@ public main: () -> (code: i32) =
     end
     code = 7
     return when not range_checks()
+    code = 8
+    nesting() else begin
+        return
+    end
+    code = 9
+    recursive() else begin
+        return
+    end
     code = 5
     mut out: [1]u8 = zeroed
     mut w := msgpack.write(out)
