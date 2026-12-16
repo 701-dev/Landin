@@ -5931,6 +5931,56 @@ def reported_through(package):
     return out
 
 
+# Ada 2022 reserved words except "all", which can end a name (P.all'Access).
+ADA_NON_PREFIX_WORDS = frozenset("""
+    abort abs abstract accept access aliased and array at begin body case
+    constant declare delay delta digits do else elsif end entry exception
+    exit for function generic goto if in interface is limited loop mod new
+    not null of or others out overriding package parallel pragma private
+    procedure protected raise range record rem renames requeue return
+    reverse select separate some subtype synchronized tagged task terminate
+    then type until use when while with xor
+""".split())
+
+
+def ada_emission_text(text):
+    """Mask comments and literals while keeping delimiters and line numbers."""
+    out = []
+    can_take_tick = False
+    for line in text.split("\n"):
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if c == "-" and line.startswith("--", i):
+                break
+            if c.isalpha():
+                start = i
+                i += 1
+                while i < len(line) and (line[i].isalnum() or line[i] == "_"):
+                    i += 1
+                word = line[start:i]
+                can_take_tick = word.lower() not in ADA_NON_PREFIX_WORDS
+                out.append(word)
+            elif c == '"':
+                end = line.find('"', i + 1)
+                while end >= 0 and line.startswith('""', end):
+                    end = line.find('"', end + 2)
+                i = len(line) if end < 0 else end + 1
+                out.append(" ")
+                can_take_tick = False
+            elif c == "'" and not can_take_tick and line.startswith("'", i + 2):
+                out.append(" ")
+                i += 3
+            else:
+                if not c.isspace():
+                    can_take_tick = c in ")]"
+                out.append(c)
+                i += 1
+        out.append("\n")
+    out.pop()  # No newline after the last split field.
+    return "".join(out)
+
+
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
 #  Outside the stages a `Lower_` name is no lowering function: the
 #  simplifier's `Lower_Of` is a value's least bound, the diagnostics'
@@ -6026,7 +6076,7 @@ def check_emission_order(full_run):
                 continue
             path = os.path.join(here, name)
             with io.open(path, encoding="utf-8") as stream:
-                text = ada_without_comments(stream.read())
+                text = ada_emission_text(stream.read())
             emission = (EMISSION_CALL if name.startswith("landin-stages-")
                         else EMISSION_CALL_OUTSIDE_STAGES)
             if not emission.search(text):

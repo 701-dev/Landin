@@ -3640,6 +3640,9 @@ package body Landin.Backend.Arm64 is
          Reference_Data : Use_Buffers.Buffer
            (if Optimized then Landin.IR.Slot_Count (Of_Unit, Item) else 0);
          References : Use_Counts renames Reference_Data.Data.all;
+         Previous_Data : Use_Buffers.Buffer
+           (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
+         Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
          Current_Block : Landin.IR.Block_Id := 1;
          Current_Position : Positive := 1;
          --  Under debugging, the line holding the current value's row.
@@ -5761,6 +5764,60 @@ package body Landin.Backend.Arm64 is
             end case;
          end Emit_Vector;
 
+         Flag_Reader : Landin.IR.Value_Id := Landin.IR.No_Value;
+         From_Add : Boolean := False;
+         Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
+
+         procedure Select_Chain (First : Landin.IR.Block_Id);
+         procedure Select_Chain (First : Landin.IR.Block_Id) is
+            C : constant Product_Chain :=
+              Chain_At (Of_Unit, Item, First, Uses, References,
+                        Only_From_Previous);
+            function Reg (S : Landin.IR.Slot_Id) return Natural is
+              (Plan.Slots (Positive (S)).Register);
+         begin
+            if C.Last = Landin.IR.No_Block
+              or else Reg (C.Carry) = No_Register
+              or else Reg (C.Index) = No_Register
+              or else Reg (C.Source) = No_Register
+              or else Reg (C.Destination) = No_Register
+              or else Reg (C.Factor) = No_Register
+              or else Reg (C.Carry) in Reg (C.Index) | Reg (C.Source)
+                | Reg (C.Destination) | Reg (C.Factor)
+            then
+               return;
+            end if;
+            declare
+               K : constant String := Name (Reg (C.Carry));
+               F : constant String := Name (Reg (C.Factor));
+               Offset : constant String :=
+                 ", " & Name (Reg (C.Index)) & ", lsl #3]";
+               Dest : constant String :=
+                 "[" & Name (Reg (C.Destination)) & Offset;
+            begin
+               Emit ("ldr x9, [" & Name (Reg (C.Source)) & Offset);
+               if C.Mode /= Product then
+                  Emit ("ldr x12, " & Dest);
+               end if;
+               --  Start the dependent low half first. The high multiply
+               --  can execute independently of the low addition.
+               Emit ("mul x10, x9, " & F);
+               Emit ("umulh x11, x9, " & F);
+               Emit ("adds x10, x10, " & K);
+               Emit ("adc " & K & ", x11, xzr");
+               if C.Mode = Plus_Product then
+                  Emit ("adds x10, x12, x10");
+                  Emit ("adc " & K & ", " & K & ", xzr");
+               elsif C.Mode = Minus_Product then
+                  --  C clear means a borrow, increasing the word owed.
+                  Emit ("subs x10, x12, x10");
+                  Emit ("cinc " & K & ", " & K & ", lo");
+               end if;
+               Emit ("str x10, " & Dest);
+               Chain_End := C.Last;
+            end;
+         end Select_Chain;
+
          procedure Instruction (Value : Landin.IR.Value_Id);
 
          procedure Instruction (Value : Landin.IR.Value_Id) is
@@ -6550,8 +6607,16 @@ package body Landin.Backend.Arm64 is
                      begin
                         Left := Unbounded.To_Unbounded_String
                           (Read (Left_Value, "x9"));
+                        if Op in Landin.IR.Wrapping_Add
+                          | Landin.IR.Wrapping_Subtract
+                        then
+                           Flag_Reader := Flag_Test
+                             (Of_Unit, Item, Current_Block, Current_Position);
+                           From_Add := Adds;
+                        end if;
                         Emit ((if Adding then "add" else "sub")
-                              & (if Checked and then not Narrow_Check
+                              & (if (Checked and then not Narrow_Check)
+                                   or else Flag_Reader /= Landin.IR.No_Value
                                  then "s" else "")
                               & " " & View (Into) & ", " & L & ", "
                               & Right (Amount));
@@ -7990,7 +8055,9 @@ package body Landin.Backend.Arm64 is
                           when Landin.IR.Equal_To => "eq",
                           when Landin.IR.Not_Equal_To => "ne",
                           when Landin.IR.Less_Than =>
-                            (if Float then "mi" elsif Signed then "lt" else
+                            (if Value = Flag_Reader and then From_Add
+                             then "hs"
+                             elsif Float then "mi" elsif Signed then "lt" else
                               "lo"),
                           when Landin.IR.Less_Or_Equal =>
                             (if Float then "ls" elsif Signed then "le" else
@@ -8034,6 +8101,8 @@ package body Landin.Backend.Arm64 is
                                     & FP_Operand (2, "17"));
                            end if;
                         end;
+                     elsif Value = Flag_Reader then
+                        Flag_Reader := Landin.IR.No_Value;
                      elsif Optimized then
                         Compare_Integer (Scalar);
                      else
@@ -8104,6 +8173,14 @@ package body Landin.Backend.Arm64 is
                          (Landin.IR.Op_Of (Of_Unit, Item, Next_Instruction)
                             = Landin.IR.Wrapping_Add
                           or else
+                            (Counts_Up and then Condition = "lo"
+                             and then Kind (Value) = Landin.Types.U64
+                             and then Landin.IR.Op_Of
+                               (Of_Unit, Item, Next_Instruction)
+                               = Landin.IR.Wrapping_Subtract
+                             and then Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Next_Instruction, 2) = Value)
+                          or else
                             (Landin.IR.Op_Of
                                (Of_Unit, Item, Next_Instruction)
                                = Landin.IR.Add
@@ -8130,9 +8207,16 @@ package body Landin.Backend.Arm64 is
                            Source : constant String := Read (Other, "x10");
                            Into : constant String := Target (Sum);
                         begin
-                           Emit ("cinc " & Into & ", " & Source & ", "
-                                 & (if Counts_Up then Condition
-                                    else Inverse (Condition)));
+                           if Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                             = Landin.IR.Wrapping_Subtract
+                           then
+                              --  Subtract one exactly on a clear C.
+                              Emit ("sbc " & Into & ", " & Source & ", xzr");
+                           else
+                              Emit ("cinc " & Into & ", " & Source & ", "
+                                    & (if Counts_Up then Condition
+                                       else Inverse (Condition)));
+                           end if;
                            Deliver (Sum, Into);
                            Fused_Increment := Sum;
                         end;
@@ -8880,6 +8964,7 @@ package body Landin.Backend.Arm64 is
          end if;
          if Optimized then
             Count_Uses (Of_Unit, Item, Uses, References);
+            Find_Fallthroughs (Of_Unit, Item, Only_From_Previous);
          end if;
          if Align_Loops then
             Landin.Backend.Placement.Find_Loop_Heads
@@ -8928,7 +9013,18 @@ package body Landin.Backend.Arm64 is
                       (Of_Unit, Item, Landin.IR.Block_Id (Block))));
                   Row := Lines.Last_Index;
                end if;
-               Instruction (Current_Value);
+               if Position = 1 and then Optimized
+                 and then Debug = null and then Current_Block > Chain_End
+               then
+                  Select_Chain (Current_Block);
+               end if;
+               if Current_Block > Chain_End
+                 or else (Current_Block = Chain_End
+                          and then Position = Landin.IR.Length
+                            (Of_Unit, Item, Current_Block))
+               then
+                  Instruction (Current_Value);
+               end if;
                if Debug /= null then
                   --  A value that emits no instruction, such as a constant
                   --  stored from the zero register where it is used, keeps

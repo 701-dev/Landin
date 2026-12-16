@@ -1993,7 +1993,11 @@ over `core/text`, whose `utf8` they read and write.
   product by a power of two is a shift (D1624, D2251). On x86-64, arm64
   and RV64 the high word of a `u64` product formed from four products of
   32-bit halves, `bits.multiply_wide`'s, is the target's one high-multiply
-  instruction (D4820), and a float's bits read through its own address,
+  instruction (D4820). On x86-64 and arm64 a wrapping `u64` sum or
+  difference can supply the carry or borrow directly to an unsigned
+  comparison. In the single-limb product loops, arm64 and BMI2 x86-64
+  keep the carry in one register across iterations. A float's bits read
+  through its own address,
   `ptr(usize(addr x)).val` as `core/math` reads them, are one move between
   the float and integer registers (D5141). SHA-256's majority
   and choice take gcc's shorter forms on every target, the second with an

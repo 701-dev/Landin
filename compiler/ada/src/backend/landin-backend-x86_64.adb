@@ -549,7 +549,7 @@ package body Landin.Backend.X86_64 is
       --  block's label: padding placed there is never executed.  Labels the
       --  debugger alone needs leave it alone, so a debug build pads alike.
       Transferred : Boolean := False;
-      --  D5340: after the `mulq` of a high product, %rax holds the low
+      --  D5340: after a high product, %rax holds the low
       --  half of the same product, which a wrapping product of the same two
       --  registers takes rather than multiplying again, while nothing
       --  emitted since names %rax, writes either register or is a label
@@ -2664,6 +2664,65 @@ package body Landin.Backend.X86_64 is
             end if;
             return Cell (Slot_Offset (Layout, Slot));
          end Slot_Cell;
+
+         Flag_Reader : Landin.IR.Value_Id := Landin.IR.No_Value;
+         Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
+
+         procedure Select_Chain (First : Landin.IR.Block_Id);
+         procedure Select_Chain (First : Landin.IR.Block_Id) is
+            C : constant Product_Chain :=
+              Chain_At (Of_Unit, Item, First, Uses, References,
+                        Only_From_Previous);
+            function GP (S : Landin.IR.Slot_Id) return Boolean is
+              (Allocation_Plan.Slot (Positive (S)).Kind = Allocation.GP);
+         begin
+            if C.Last = Landin.IR.No_Block or else not GP (C.Carry)
+              or else not GP (C.Index) or else not GP (C.Destination)
+              or else not GP (C.Factor)
+              or else Allocation_Plan.Slot (Positive (C.Source)).Kind
+                not in Allocation.GP | Allocation.Stack
+            then
+               return;
+            end if;
+            declare
+               K : constant String := Slot_Cell (C.Carry);
+               I : constant String := Slot_Cell (C.Index);
+               P : constant String :=
+                 (if GP (C.Source) then Slot_Cell (C.Source) else "%rcx");
+               Dest : constant String :=
+                 "(" & Slot_Cell (C.Destination) & "," & I & ",8)";
+               Low : constant String :=
+                 (if C.Mode = Minus_Product then "%rdx" else "%rax");
+            begin
+               if K = I or else K = Slot_Cell (C.Destination)
+                 or else K = P or else K = Slot_Cell (C.Factor)
+               then
+                  return;
+               end if;
+               --  The three scratch registers have no allocated homes.
+               --  mulx reads its address before writing its high result.
+               if not GP (C.Source) then
+                  Emit ("movq " & Slot_Cell (C.Source) & ", %rcx");
+               end if;
+               Emit ("movq " & Slot_Cell (C.Factor) & ", %rdx");
+               Emit ("mulxq (" & P & "," & I & ",8), %rax, %rcx");
+               Emit ("addq " & K & ", %rax");
+               Emit ("movq %rcx, " & K);
+               Emit ("adcq $0, " & K);
+               if C.Mode = Plus_Product then
+                  Emit ("addq " & Dest & ", %rax");
+               elsif C.Mode = Minus_Product then
+                  Emit ("movq " & Dest & ", %rdx");
+                  Emit ("subq %rax, %rdx");
+               end if;
+               if C.Mode /= Product then
+                  --  A borrow increases the high word owed.
+                  Emit ("adcq $0, " & K);
+               end if;
+               Emit ("movq " & Low & ", " & Dest);
+               Chain_End := C.Last;
+            end;
+         end Select_Chain;
 
          function Slot_Address (Slot : Landin.IR.Slot_Id) return String is
          begin
@@ -5878,6 +5937,7 @@ package body Landin.Backend.X86_64 is
                Address_Sum : constant Boolean :=
                  Direct and then Clear and then Instruction = "add"
                  and then Check = "" and then Left /= Into
+                 and then Flag_Reader = Landin.IR.No_Value
                  and then Held in Landin.Targets.Byte_4
                                 | Landin.Targets.Byte_8
                  and then Allocation_Plan.Value
@@ -7603,22 +7663,38 @@ package body Landin.Backend.X86_64 is
                      & ", ",
                      Check => "");
                when Landin.IR.Multiply_High =>
-                  --  D4820: `mul` leaves the 128-bit product's high word
-                  --  in %rdx; the accumulator and %rdx are selection's
-                  --  scratch, so neither operand is held there.
-                  Emit ("movq " & Value_Operand (Operand (1)) & ", %rax");
-                  Emit ("mulq " & Value_Operand (Operand (2)));
-                  if Optimized
-                    and then Value_Operand (Operand (1)) (1) = '%'
-                    and then Value_Operand (Operand (2)) (1) = '%'
-                  then
-                     Low_In_Rax := True;
-                     Low_Left := Unbounded.To_Unbounded_String
-                       (Value_Operand (Operand (1)));
-                     Low_Right := Unbounded.To_Unbounded_String
-                       (Value_Operand (Operand (2)));
-                  end if;
-                  Store_Value (Value, "%rdx");
+                  declare
+                     Left : constant String := Value_Operand (Operand (1));
+                     Right : constant String := Value_Operand (Operand (2));
+                     Pair : constant Boolean := Optimized
+                       and then Left (1) = '%' and then Right (1) = '%';
+                     High : constant String := Value_Operand (Value);
+                  begin
+                     --  Both products leave the low word in %rax. With
+                     --  BMI2 the high word can go directly to its home
+                     --  without destroying either remembered operand.
+                     if Pair and then Has_BMI2 and then Left /= Right
+                       and then Allocation_Plan.Value (Positive (Value)).Kind
+                         = Allocation.GP
+                       and then High /= Left
+                       and then High /= Right
+                     then
+                        Emit ("movq " & Left & ", %rdx");
+                        Emit ("mulxq " & Right & ", %rax, " & High);
+                        Low_Left := +Left;
+                        Low_Right := +Right;
+                        Low_In_Rax := True;
+                     else
+                        Emit ("movq " & Left & ", %rax");
+                        Emit ("mulq " & Right);
+                        if Pair then
+                           Low_Left := +Left;
+                           Low_Right := +Right;
+                        end if;
+                        Low_In_Rax := Pair;
+                        Store_Value (Value, "%rdx");
+                     end if;
+                  end;
                when Landin.IR.Shift_Left | Landin.IR.Shift_Right =>
                   --  Two rules the hardware does not give.  [0320] fills with
                   --  zeros beyond the width for any amount, and x86-64 masks
@@ -8946,6 +9022,10 @@ package body Landin.Backend.X86_64 is
 
                when Landin.IR.Wrapping_Add
                   | Landin.IR.Wrapping_Subtract =>
+                  if Optimized then
+                     Flag_Reader := Flag_Test
+                       (Of_Unit, Item, Current_Block, Current_Position);
+                  end if;
                   Integer_Binary
                     ((if Op = Landin.IR.Wrapping_Add then "add" else "sub"),
                      Commutes => Op = Landin.IR.Wrapping_Add, Check => "");
@@ -9376,7 +9456,7 @@ package body Landin.Backend.X86_64 is
                      Held : constant Held_Size := Size_Of_Value (Value);
                   begin
                      --  D5340: the low half the last high product's
-                     --  `mulq` left in %rax, when its registers are these.
+                     --  multiply left in %rax, when its registers are these.
                      if Low_In_Rax and then Held = Landin.Targets.Byte_8
                        and then
                          ((Value_Operand (Operand (1))
@@ -9604,7 +9684,9 @@ package body Landin.Backend.X86_64 is
                      --  Size and speed compare a left operand held in a
                      --  register where it lives, and a right one that fits
                      --  as its immediate.
-                     if Optimized
+                     if Value = Flag_Reader then
+                        Flag_Reader := Landin.IR.No_Value;
+                     elsif Optimized
                        and then Allocation_Plan.Value
                          (Positive (Operand (1))).Kind = Allocation.GP
                      then
@@ -9679,10 +9761,10 @@ package body Landin.Backend.X86_64 is
                      Holds : constant String :=
                        (if Counts_Up then Flags
                         else Inverse_Condition (Flags));
-                     --  The addition right after a fused choice of one or
-                     --  zero that is its one use, when that addition cannot
+                     --  The update right after a fused choice of one or
+                     --  zero that is its one use, when the update cannot
                      --  trap, has a word or doubleword register to live in,
-                     --  and its other addend is no constant; No_Value
+                     --  and its other operand is no constant; No_Value
                      --  otherwise.
                      function Increment return Landin.IR.Value_Id;
 
@@ -9699,6 +9781,13 @@ package body Landin.Backend.X86_64 is
                         end if;
                         if not (Landin.IR.Op_Of (Of_Unit, Item, Sum)
                                   = Landin.IR.Wrapping_Add
+                                or else
+                                  (Holds = "b"
+                                   and then Landin.IR.Op_Of
+                                     (Of_Unit, Item, Sum)
+                                     = Landin.IR.Wrapping_Subtract
+                                   and then Landin.IR.Nth_Operand
+                                     (Of_Unit, Item, Sum, 2) = Value)
                                 or else
                                   (Landin.IR.Op_Of (Of_Unit, Item, Sum)
                                      = Landin.IR.Add
@@ -9755,7 +9844,12 @@ package body Landin.Backend.X86_64 is
                            Into : constant String := Value_Operand (Sum);
                         begin
                            Carry (Width, Source_Operand (Other), Into);
-                           Emit ((if Holds = "ae" then "sbb" else "adc")
+                           --  Subtracting the borrow takes sbb $0.
+                           Emit ((if Holds = "ae"
+                                    or else Landin.IR.Op_Of
+                                      (Of_Unit, Item, Sum)
+                                      = Landin.IR.Wrapping_Subtract
+                                  then "sbb" else "adc")
                                  & Suffix (Width)
                                  & (if Holds = "ae" then " $-1, " else " $0, ")
                                  & Into);
@@ -10735,45 +10829,7 @@ package body Landin.Backend.X86_64 is
          --  block before them, across whose labels %rax keeps the low half
          --  of a high product.
          if Optimized then
-            Only_From_Previous := [others => 0];
-            declare
-               Ways_In : array (1 .. Only_From_Previous'Length)
-                 of Natural := [others => 0];
-            begin
-               for Index in Ways_In'Range loop
-                  declare
-                     Block : constant Landin.IR.Block_Id :=
-                       Landin.IR.Block_Id (Index);
-                     Last : constant Landin.IR.Value_Id := Landin.IR.Nth_Value
-                       (Of_Unit, Item, Block,
-                        Landin.IR.Length (Of_Unit, Item, Block));
-                  begin
-                     case Landin.IR.Op_Of (Of_Unit, Item, Last) is
-                        when Landin.IR.Jump =>
-                           declare
-                              Into : constant Positive := Positive
-                                (Landin.IR.Target_Of (Of_Unit, Item, Last));
-                           begin
-                              Ways_In (Into) := Ways_In (Into) + 1;
-                              if Into = Index + 1 then
-                                 Only_From_Previous (Into) := 1;
-                              end if;
-                           end;
-                        when Landin.IR.Branch =>
-                           Ways_In (Positive (Landin.IR.Target_Of
-                             (Of_Unit, Item, Last))) := 2;
-                           Ways_In (Positive (Landin.IR.Alternative_Of
-                             (Of_Unit, Item, Last))) := 2;
-                        when others => null;
-                     end case;
-                  end;
-               end loop;
-               for Index in Ways_In'Range loop
-                  if Ways_In (Index) /= 1 then
-                     Only_From_Previous (Index) := 0;
-                  end if;
-               end loop;
-            end;
+            Find_Fallthroughs (Of_Unit, Item, Only_From_Previous);
          end if;
          for Index in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
             declare
@@ -10817,7 +10873,18 @@ package body Landin.Backend.X86_64 is
                           & ":");
                         Put (Value_Line_Of (Item, Value));
                      end if;
-                     Emit_Instruction (Value);
+                     if Position = 1 and then Optimized and then Has_BMI2
+                       and then Debug = null and then Block > Chain_End
+                     then
+                        Select_Chain (Block);
+                     end if;
+                     if Block > Chain_End
+                       or else (Block = Chain_End
+                                and then Position = Landin.IR.Length
+                                  (Of_Unit, Item, Block))
+                     then
+                        Emit_Instruction (Value);
+                     end if;
                      if Debug /= null then
                         Put (Dwarf.Label_Name
                           (Local_Prefix, "after", Item, Natural (Value))

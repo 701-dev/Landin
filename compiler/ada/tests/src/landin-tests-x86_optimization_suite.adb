@@ -215,6 +215,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Arithmetic_Shapes (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
+   procedure Carry_Flags (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Fused_Products_And_Bits
      (Item : in out Landin.Testing.Context);
@@ -2412,8 +2413,8 @@ package body Landin.Tests.X86_Optimization_Suite is
    end Shifts_Rotate;
 
    --  D4820: core/bits' high word of a u64 product, four products of
-   --  32-bit halves, is one `mulq` at size and speed, its high half moved
-   --  out of %rdx.  None keeps the four products.
+   --  32-bit halves, is one wide multiply at size and speed.
+   --  None keeps the four products.
    procedure High_Products (Item : in out Landin.Testing.Context) is
       use type Opt.Objective;
       M : constant String := "0xffffffff";
@@ -2441,11 +2442,11 @@ package body Landin.Tests.X86_Optimization_Suite is
             else
                Check_Assembly
                  (Item, Text,
-                  Ada.Strings.Fixed.Count (Text, HT & "mulq ") = 1
-                  and then Contains (Text, HT & "movq %rdx, ")
+                  Ada.Strings.Fixed.Count (Text, HT & "mulq ")
+                    + Ada.Strings.Fixed.Count (Text, HT & "mulxq ") = 1
                   and then not Contains (Text, HT & "imul")
                   and then not Contains (Text, HT & "shrq"),
-                  "size and speed select one mulq and nothing of the"
+                  "size and speed select one multiply and nothing of the"
                   & " products");
             end if;
          end;
@@ -3322,6 +3323,36 @@ package body Landin.Tests.X86_Optimization_Suite is
       return Text (First .. Last);
    end Routine;
 
+   procedure Carry_Flags (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "public carry: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h "
+        & "if s < a then k = k +% 1 end if r = k end carry "
+        & "public borrow: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a -% b mut k: u64 = h "
+        & "if a < b then k = k -% 1 end if r = k +% s end borrow "
+        & "public broken: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h *% b "
+        & "if s < a then k = k +% 1 end if r = k end broken";
+      Text : constant String := Converted (Item, Source, Opt.Speed);
+      Sum : constant String := Routine (Text, "carry");
+      Difference : constant String := Routine (Text, "borrow");
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Sum, "addq ")
+               and then Contains (Sum, "adcq $0")
+               and then not Contains (Sum, "cmpq "),
+         "a wrapping sum supplies its carry");
+      Landin.Testing.Check
+        (Item, Contains (Difference, "subq ")
+               and then Contains (Difference, "sbbq $0")
+               and then not Contains (Difference, "cmpq "),
+         "a wrapping difference supplies its borrow");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Text, "broken"), "cmpq "),
+         "an intervening product keeps the comparison");
+   end Carry_Flags;
+
    --  D338: counting the elements a comparison holds for adds the
    --  comparison's own flag, set straight from the comparison and
    --  extended into the register the addition reads.  A `usize` count
@@ -3398,7 +3429,7 @@ package body Landin.Tests.X86_Optimization_Suite is
    end Counted_Flag_Adds;
 
    --  D5340: a wrapping product of the two registers a high product's
-   --  `mulq` just multiplied takes the low half from %rax, across the
+   --  multiply used takes the low half from %rax, across the
    --  label of an inlined helper's block, which one jump enters; a
    --  product of other registers, or one after %rax is written, keeps
    --  its own `imul`.
@@ -3442,21 +3473,24 @@ package body Landin.Tests.X86_Optimization_Suite is
          begin
             Check_Assembly
               (Item, Row,
-               Contains (Row, "mulq ") and then not Contains (Row, "imulq"),
-               "a row's low half comes from the high product's mulq"
+               Contains (Row, "mulxq ")
+                 and then not Contains (Row, "imulq"),
+               "a row takes both halves from one mulxq"
                & Where);
             Check_Assembly
               (Item, Other,
-               Contains (Other, "mulq ") and then Contains (Other, "imulq"),
+               (Contains (Other, "mulq ") or else Contains (Other, "mulxq "))
+                 and then Contains (Other, "imulq"),
                "a product of another register keeps its imul" & Where);
             if Objective = Opt.Speed then
                --  The helper's copy is a block of its own, which the
                --  jump that ends the row's block alone enters.
                Check_Assembly
                  (Item, Helped,
-                  Contains (Helped, "mulq ")
+                  (Contains (Helped, "mulq ")
+                   or else Contains (Helped, "mulxq "))
                     and then not Contains (Helped, "imulq"),
-                  "an inlined helper's mulq gives the low half" & Where);
+                  "an inlined helper's multiply gives the low half" & Where);
             end if;
          end;
       end loop;
@@ -3922,6 +3956,8 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Into, "x86 opt", "arithmetic shapes", Arithmetic_Shapes'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "shifts that rotate", Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "carry flags", Carry_Flags'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "high products", High_Products'Access);
       Landin.Testing.Register

@@ -66,6 +66,7 @@ package body Landin.Tests.Arm64_Selection_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
    procedure Strides_Multiply_Add (Item : in out Landin.Testing.Context);
+   procedure Carry_Flags (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Fused_Products_And_Bits
      (Item : in out Landin.Testing.Context);
@@ -1250,6 +1251,36 @@ package body Landin.Tests.Arm64_Selection_Suite is
       return Emitted (Work, Objective);
    end Converted;
 
+   procedure Carry_Flags (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "public carry: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h "
+        & "if s < a then k = k +% 1 end if r = k end carry "
+        & "public borrow: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a -% b mut k: u64 = h "
+        & "if a < b then k = k -% 1 end if r = k +% s end borrow "
+        & "public broken: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h *% b "
+        & "if s < a then k = k +% 1 end if r = k end broken";
+      Text : constant String := Converted (Item, Source, Opt.Speed);
+      Sum : constant String := Routine (Text, "carry");
+      Difference : constant String := Routine (Text, "borrow");
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Sum, "adds ")
+               and then Contains (Sum, ", hs")
+               and then not Contains (Sum, "cmp "),
+         "a wrapping sum supplies its carry");
+      Landin.Testing.Check
+        (Item, Contains (Difference, "subs ")
+               and then Contains (Difference, "sbc x")
+               and then not Contains (Difference, "cmp "),
+         "a wrapping difference supplies its borrow");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Text, "broken"), "cmp "),
+         "an intervening product keeps the comparison");
+   end Carry_Flags;
+
    --  D338: counting the elements a comparison holds for adds the flag
    --  cset takes from the comparison, and keeps the addition's check.
    --  A `usize` count that never passes its `usize` loop's counter has
@@ -1953,6 +1984,8 @@ package body Landin.Tests.Arm64_Selection_Suite is
       Landin.Testing.Register
         (Into, "arm64 selection", "shifts that rotate",
          Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "arm64 selection", "carry flags", Carry_Flags'Access);
       Landin.Testing.Register
         (Into, "arm64 selection", "high products", High_Products'Access);
       Landin.Testing.Register
