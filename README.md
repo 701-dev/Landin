@@ -692,7 +692,7 @@ macOS links through the Xcode command-line tools.
   and library optimization, crypto validation and repeatable multi-provider
   documentation passes run beside all of it.
 
-**Next roadmap item: R28.20 — JSON, CBOR and MessagePack (planned).**
+**Current roadmap work: R28.20 — JSON, CBOR and MessagePack.**
 
 ## Questions, bugs and ideas
 

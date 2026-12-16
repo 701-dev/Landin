@@ -893,7 +893,7 @@ parameter's `data.rows` for `core/data`'s. Tier 2 gate run 49787685993
 
 ### R28.20 — JSON, CBOR and MessagePack
 
-Status: planned
+Status: active
 Depends on: R28.10
 
 Implement spec-compliant **JSON** (RFC 8259: escapes, surrogate pairs, exact

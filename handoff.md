@@ -270,7 +270,7 @@ release or version decision stay outside it, owned by the successor families
 and roadmap identities are cited in `ROADMAP.md` and the files under
 `roadmap/` and nowhere else.
 
-**Next roadmap item: R28.20 — JSON, CBOR and MessagePack (planned).**
+**Current roadmap work: R28.20 — JSON, CBOR and MessagePack.**
 
 ## Versions
 
