@@ -16,6 +16,53 @@ scale_result: (item: type is math.floating, y: vector(item), beta: item)
     end if
 end scale_result
 
+--  Four contiguous rows share one pass over x.  Only the products
+--  run in parallel within a row.  Adding the lanes from left to right
+--  keeps each dot product's roundings, including the initial +0.
+--  The caller checked the views and the four rows are complete.
+row_products: (item: type is math.floating, fixed lanes: usize,
+               a: matrix(item), i: usize, xs: []mut item)
+              -> (sums: [4]item) =
+    mut s0 := item(0)
+    mut s1 := item(0)
+    mut s2 := item(0)
+    mut s3 := item(0)
+    step := a.row_step
+    mut at := i * step
+    mut j: usize = 0
+    unchecked begin
+        while j + lanes <= a.columns do
+            x: ptr [lanes]item = ptr(usize(addr xs[j]))
+            a0: ptr [lanes]item = ptr(usize(addr a.values[at]))
+            a1: ptr [lanes]item = ptr(usize(addr a.values[at + step]))
+            a2: ptr [lanes]item = ptr(usize(addr a.values[at + 2 * step]))
+            a3: ptr [lanes]item = ptr(usize(addr a.values[at + 3 * step]))
+            p0 := a0.val * x.val
+            p1 := a1.val * x.val
+            p2 := a2.val * x.val
+            p3 := a3.val * x.val
+            for lane in 0..<lanes do
+                s0 = s0 + p0[lane]
+                s1 = s1 + p1[lane]
+                s2 = s2 + p2[lane]
+                s3 = s3 + p3[lane]
+            end for
+            at += lanes
+            j += lanes
+        end while
+        while j < a.columns do
+            xj := xs[j]
+            s0 = s0 + a.values[at] * xj
+            s1 = s1 + a.values[at + step] * xj
+            s2 = s2 + a.values[at + 2 * step] * xj
+            s3 = s3 + a.values[at + 3 * step] * xj
+            inc at
+            inc j
+        end while
+    end unchecked
+    sums = [s0, s1, s2, s3]
+end row_products
+
 fixed if compiler.os == freestanding then
     --- `y ← α·A·x + β·y`, the BLAS's `gemv`; `A·x` with `A`
     --- transposed is this with `dense.transposed(a)`.  When `beta` is 0,
@@ -100,10 +147,8 @@ else
                 where: where)
         --  Along rows, four rows at a time, so that each pass reads `x`
         --  once for all four, each dot product summed in its own order.
-        --  Down columns, one column at a time: the backend runs that loop
-        --  two elements a step when the steps are 1, and two or four
-        --  columns a pass measured slower.  The views lie within their
-        --  storage, so the loops index them unchecked.
+        --  Down columns, one scaled sum per column.  The views lie
+        --  within their storage, so the loops index them unchecked.
         rows := a.rows
         columns := a.columns
         row_step := a.row_step
@@ -119,6 +164,25 @@ else
                 row_2 := 2 * row_step
                 row_3 := 3 * row_step
                 mut i: usize = 0
+                if vector_kernel and column_step == 1 and x_step == 1 then
+                    lanes := lanes_of(item: item)
+                    while i + 4 <= rows do
+                        mut sums: [4]item = zeroed
+                        if lanes == 8 then
+                            sums = row_products(item: item, lanes: 8, a: a, i: i, xs: xs)
+                        elsif lanes == 4 then
+                            sums = row_products(item: item, lanes: 4, a: a, i: i, xs: xs)
+                        else
+                            sums = row_products(item: item, lanes: 2, a: a, i: i, xs: xs)
+                        end if
+                        to := i * y_step
+                        ys[to] = ys[to] + alpha * sums[0]
+                        ys[to + y_step] = ys[to + y_step] + alpha * sums[1]
+                        ys[to + 2 * y_step] = ys[to + 2 * y_step] + alpha * sums[2]
+                        ys[to + 3 * y_step] = ys[to + 3 * y_step] + alpha * sums[3]
+                        i += 4
+                    end while
+                end if
                 while i + 4 <= rows do
                     mut total_0 := item(0)
                     mut total_1 := item(0)
@@ -155,6 +219,12 @@ else
                     ys[to] = ys[to] + alpha * total
                     inc i
                 end while
+            elsif vector_kernel and row_step == 1 and y_step == 1 then
+                for j in 0..<columns do
+                    factor := alpha * xs[j * x_step]
+                    add_scaled_contiguous(ys, factor, elements,
+                                          j * column_step, rows)
+                end for
             else
                 --  Down columns: `into` gathers each column scaled.
                 for j in 0..<columns do
@@ -227,6 +297,40 @@ in_triangle: (part: triangle, i: usize, j: usize) -> (yes: bool) =
     yes = if part == upper then i <= j else i >= j end if
 end in_triangle
 
+--  The full arrays in two columns' common rows.  As in row_products,
+--  add the products one lane at a time.  The first column may already
+--  have a term from the row between the two diagonal elements.
+symmetric_lanes: (item: type is math.floating, fixed lanes: usize,
+                  a: matrix(item), j: usize, xs: []mut item, ys: []mut item,
+                  first: usize, stop: usize, factor: item, factor_next: item,
+                  initial: item) -> (sums: [2]item) =
+    mut s := initial
+    mut t := item(0)
+    mut i := first
+    mut at := first + j * a.column_step
+    unchecked begin
+        --  All views checked at entry, and stop excludes the partial array.
+        while i < stop do
+            p: ptr [lanes]item = ptr(usize(addr a.values[at]))
+            q: ptr [lanes]item = ptr(usize(addr a.values[at + a.column_step]))
+            x: ptr [lanes]item = ptr(usize(addr xs[i]))
+            y: ptr mut [lanes]item = ptr(usize(addr ys[i]))
+            e := p.val
+            f := q.val
+            y.val = y.val + factor * e + factor_next * f
+            left := e * x.val
+            right := f * x.val
+            for lane in 0..<lanes do
+                s = s + left[lane]
+                t = t + right[lane]
+            end for
+            at += lanes
+            i += lanes
+        end while
+    end unchecked
+    sums = [s, t]
+end symmetric_lanes
+
 --- `y ← α·A·x + β·y` for a symmetric `A` of which only the triangle
 --- `part` is read, the other taken to mirror it, the BLAS's `symv`.
 --- When `beta` is 0 `into` is not read, and when `alpha` is 0 `a` and
@@ -269,11 +373,38 @@ public multiply_symmetric_vector: (item: type is math.floating,
             end if
             first: usize = if part == upper then 0 else j + 2 end if
             last := if part == upper then j else n end if
-            mut at_a: usize = first * a.row_step + j * a.column_step
-            mut at_next: usize = first * a.row_step + next * a.column_step
-            mut at_x: usize = first * x.step
-            mut to: usize = first * into.step
-            for i in first..<last do
+            mut start := first
+            if vector_kernel and a.row_step == 1 and x.step == 1 and into.step == 1 then
+                lanes := lanes_of(item: item)
+                start = first + (last - first) / lanes * lanes
+                mut sums: [2]item = zeroed
+                if lanes == 8 then
+                    sums = symmetric_lanes(item: item, lanes: 8, a: a, j: j,
+                                           xs: x.values, ys: into.values,
+                                           first: first, stop: start,
+                                           factor: factor, factor_next: factor_next,
+                                           initial: total)
+                elsif lanes == 4 then
+                    sums = symmetric_lanes(item: item, lanes: 4, a: a, j: j,
+                                           xs: x.values, ys: into.values,
+                                           first: first, stop: start,
+                                           factor: factor, factor_next: factor_next,
+                                           initial: total)
+                else
+                    sums = symmetric_lanes(item: item, lanes: 2, a: a, j: j,
+                                           xs: x.values, ys: into.values,
+                                           first: first, stop: start,
+                                           factor: factor, factor_next: factor_next,
+                                           initial: total)
+                end if
+                total = sums[0]
+                total_next = sums[1]
+            end if
+            mut at_a: usize = start * a.row_step + j * a.column_step
+            mut at_next: usize = start * a.row_step + next * a.column_step
+            mut at_x: usize = start * x.step
+            mut to: usize = start * into.step
+            for i in start..<last do
                 element := a.values[at_a]
                 element_next := a.values[at_next]
                 xi := x.values[at_x]

@@ -53,6 +53,43 @@ public scale: (item: type is math.floating, into: vector(item), alpha: item)
     end for
 end scale
 
+--  A contiguous scaled sum, also the update for one column of a
+--  matrix-vector product.  Its caller checked both views.  Each array
+--  fits because the loop stops before the partial array at the end.
+add_scaled_lanes: (item: type is math.floating, fixed lanes: usize,
+                   ys: []mut item, alpha: item, xs: []mut item,
+                   start: usize, count: usize) -> none =
+    mut i: usize = 0
+    unchecked begin
+        while i + lanes <= count do
+            x: ptr [lanes]item = ptr(usize(addr xs[start + i]))
+            y: ptr mut [lanes]item = ptr(usize(addr ys[i]))
+            y.val = y.val + alpha * x.val
+            i += lanes
+        end while
+        while i < count do
+            ys[i] = ys[i] + alpha * xs[start + i]
+            inc i
+        end while
+    end unchecked
+end add_scaled_lanes
+
+add_scaled_contiguous: (item: type is math.floating, ys: []mut item,
+                        alpha: item, xs: []mut item, start: usize,
+                        count: usize) -> none =
+    lanes := lanes_of(item: item)
+    if lanes == 8 then
+        add_scaled_lanes(item: item, lanes: 8, ys: ys, alpha: alpha,
+                         xs: xs, start: start, count: count)
+    elsif lanes == 4 then
+        add_scaled_lanes(item: item, lanes: 4, ys: ys, alpha: alpha,
+                         xs: xs, start: start, count: count)
+    else
+        add_scaled_lanes(item: item, lanes: 2, ys: ys, alpha: alpha,
+                         xs: xs, start: start, count: count)
+    end if
+end add_scaled_contiguous
+
 --- Add `alpha` times `x` to `into`: `y ← α·x + y`, the BLAS's `axpy`.
 --- When `alpha` is zero `into` is left as it is and `x` is not read.
 --- Stops the program when their lengths differ.
@@ -66,6 +103,10 @@ public add_scaled: (item: type is math.floating, into: vector(item),
         into_step := into.step
         xs := x.values
         x_step := x.step
+        if vector_kernel and into_step == 1 and x_step == 1 then
+            add_scaled_contiguous(into_values, alpha, xs, 0, into.length)
+            return
+        end if
         unchecked begin
             mut to: usize = 0
             mut at: usize = 0
@@ -147,9 +188,25 @@ public divide_elements: (item: type is math.floating, into: vector(item),
     end for
 end divide_elements
 
+--  Walk the shorter stride in the inner loop.  Transpose every
+--  operand together so the same elements still meet.  Empty views
+--  need no walk down their columns.
+walk_columns: (item: type is math.floating, m: matrix(item)) -> (yes: bool) =
+    yes = m.rows > 0 and m.row_step < m.column_step
+end walk_columns
+
 --- Set every element of `into` to `value`.
 public fill_matrix: (item: type is math.floating, into: matrix(item),
                      value: item) -> none =
+    if walk_columns(into) then
+        fill_matrix_rows(transposed(into), value)
+    else
+        fill_matrix_rows(into, value)
+    end if
+end fill_matrix
+
+fill_matrix_rows: (item: type is math.floating,
+                   into: matrix(item), value: item) -> none =
     for i in 0..<into.rows do
         mut at: usize = i * into.row_step
         for j in 0..<into.columns do
@@ -157,7 +214,7 @@ public fill_matrix: (item: type is math.floating, into: matrix(item),
             at += into.column_step
         end for
     end for
-end fill_matrix
+end fill_matrix_rows
 
 --- Set `into` to the identity: ones on the diagonal, zeros elsewhere.
 --- It need not be square.
@@ -173,6 +230,15 @@ public copy_matrix: (item: type is math.floating, into: matrix(item),
                      source: matrix(item), caller where: site) -> none =
     require(into.rows == source.rows and into.columns == source.columns,
             where: where)
+    if walk_columns(into) then
+        copy_matrix_rows(transposed(into), transposed(source))
+    else
+        copy_matrix_rows(into, source)
+    end if
+end copy_matrix
+
+copy_matrix_rows: (item: type is math.floating,
+                   into: matrix(item), source: matrix(item)) -> none =
     for i in 0..<into.rows do
         mut to: usize = i * into.row_step
         mut at: usize = i * source.row_step
@@ -182,11 +248,20 @@ public copy_matrix: (item: type is math.floating, into: matrix(item),
             at += source.column_step
         end for
     end for
-end copy_matrix
+end copy_matrix_rows
 
 --- Multiply every element of `into` by `alpha`.
 public scale_matrix: (item: type is math.floating, into: matrix(item),
                       alpha: item) -> none =
+    if walk_columns(into) then
+        scale_matrix_rows(transposed(into), alpha)
+    else
+        scale_matrix_rows(into, alpha)
+    end if
+end scale_matrix
+
+scale_matrix_rows: (item: type is math.floating,
+                    into: matrix(item), alpha: item) -> none =
     for i in 0..<into.rows do
         mut at: usize = i * into.row_step
         for j in 0..<into.columns do
@@ -194,7 +269,7 @@ public scale_matrix: (item: type is math.floating, into: matrix(item),
             at += into.column_step
         end for
     end for
-end scale_matrix
+end scale_matrix_rows
 
 --- Set `into` to `α·a + β·b`, element by element.  `into` may be `a`
 --- or `b` itself, not another view of their storage; a transposed view
@@ -207,6 +282,17 @@ public add_matrices: (item: type is math.floating, into: matrix(item),
     require(into.rows == a.rows and into.columns == a.columns
             and into.rows == b.rows and into.columns == b.columns,
             where: where)
+    if walk_columns(into) then
+        add_matrices_rows(transposed(into), alpha, transposed(a),
+                          beta, transposed(b))
+    else
+        add_matrices_rows(into, alpha, a, beta, b)
+    end if
+end add_matrices
+
+add_matrices_rows: (item: type is math.floating,
+                    into: matrix(item), alpha: item, a: matrix(item),
+                    beta: item, b: matrix(item)) -> none =
     zero: item = item(0)
     for i in 0..<into.rows do
         mut to: usize = i * into.row_step
@@ -223,4 +309,4 @@ public add_matrices: (item: type is math.floating, into: matrix(item),
             at_b += b.column_step
         end for
     end for
-end add_matrices
+end add_matrices_rows
