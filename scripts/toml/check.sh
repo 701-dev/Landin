@@ -17,6 +17,10 @@ if printf '%s\n' 'owner="me"' 'program="hello\nkind library"' | "$work/manifest"
     echo 'accepted a newline in a program name' >&2
     exit 1
 fi
+if printf '%s\n' 'owner="1"' 'program="hello"' | "$work/manifest"; then
+    echo 'accepted an owner starting with a digit' >&2
+    exit 1
+fi
 "$work/manifest" > "$work/project/landin.package" <<'TOML'
 program = "he\u006clo"
 owner = 'me'

@@ -37,7 +37,16 @@ public main: () -> (code: i32) =
     return when not rejects("\"abc", 44) or not rejects("a\"b", 44)
     return when not rejects("\"a\"x", 44) or not rejects("x", 34)
     return when not rejects("\"a\"\"b\"", 44)
+    return when not rejects("\"a\tb\"", 44) or not rejects("a\tb", 44)
+    return when rejects("a\tb", 9) or rejects("café", 44)
     mut output: [2]u8 = zeroed
+    mut bad := csv.write(output, 44)
+    csv.start_row(addr bad, 1) else begin return end
+    mut refused := false
+    csv.write_field(addr bad, "\t") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
     mut r := csv.read("x", output, 44)
     mut w := csv.write(output, 44)
     data.copy(addr r, addr w) else (problem)

@@ -58,10 +58,10 @@ primitive: (w: ptr mut writer, r: ptr reader, id: usize) -> none ! data.refused 
     v := value(r, id)
     if v.tag == string_value then
         try string_to(w, content(r, id))
-    elsif v.tag == 1 or v.tag == 2 then
+    elsif v.tag == integer_value or v.tag == float_value then
         mut buffer: [40]u8 = zeroed
         mut tmp := words.over(buffer)
-        if v.tag == 1 then
+        if v.tag == integer_value then
             words.append_i64(tmp, v.whole) else (problem)
                 _ = problem
                 fail data.full
@@ -77,7 +77,7 @@ primitive: (w: ptr mut writer, r: ptr reader, id: usize) -> none ! data.refused 
         else
             try emit(w, words.used(tmp))
         end if
-    elsif v.tag == 3 then
+    elsif v.tag == boolean_value then
         if v.truth then
             try emit(w, "true")
         else
@@ -95,14 +95,11 @@ public write_document: (w: ptr mut writer, r: ptr reader) -> none ! data.refused
     fail data.refused when not r.val.keep or not r.val.initialized or
       r.val.container <> 0 or r.val.at <> lenof r.val.source
     mut outer: usize = 0
-    mut i: usize = 1
+    mut i := r.val.nodes[0].first_child
     loop do
-        while i < count(r) and parent(r, i) <> outer do
-            inc i
-        end while
         kind := r.val.nodes[outer].value.tag
         list := kind == array_value or kind == tables
-        if i == count(r) then
+        if i == 0 then
             return when outer == 0
             if list then
                 try emit(w, "]")
@@ -123,7 +120,7 @@ public write_document: (w: ptr mut writer, r: ptr reader) -> none ! data.refused
                     try emit(w, "{")
                 end if
                 outer = i
-                inc i
+                i = r.val.nodes[outer].first_child
                 continue
             end if
             try primitive(w, r, i)
@@ -133,7 +130,7 @@ public write_document: (w: ptr mut writer, r: ptr reader) -> none ! data.refused
         elsif r.val.nodes[outer].last <> i then
             try emit(w, ",")
         end if
-        inc i
+        i = r.val.nodes[i].sibling
     end loop
 end write_document
 

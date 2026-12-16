@@ -23,6 +23,8 @@ entry: type = struct
     length: usize
     start: usize
     size: usize
+    first_child: usize
+    sibling: usize
     last: usize
     enclosing: usize
     value: scalar
@@ -105,12 +107,12 @@ end count
 --- Look up a table member by decoded name. Zero means absent.
 public member: (r: ptr reader, outer: usize, name: []u8) -> (id: usize) =
     id = 0
-    for i in outer + 1..<r.val.count do
-        if parent(r, i) == outer and data.named(key(r, i), name) then
-            id = i
-            return
-        end if
-    end for
+    return when outer >= r.val.count
+    id = r.val.nodes[outer].first_child
+    while id <> 0 do
+        return when data.named(key(r, id), name)
+        id = r.val.nodes[id].sibling
+    end while
 end member
 
 append: (r: ptr mut reader, outer: usize, n: usize, tag: u8) -> (id: usize) ! data.full =
@@ -122,6 +124,12 @@ append: (r: ptr mut reader, outer: usize, n: usize, tag: u8) -> (id: usize) ! da
     e.length = n
     e.value.tag = tag
     r.val.nodes[id] = e
+    previous := r.val.nodes[outer].last
+    if previous == 0 then
+        r.val.nodes[outer].first_child = id
+    else
+        r.val.nodes[previous].sibling = id
+    end if
     r.val.nodes[outer].last = id
     inc r.val.count
     r.val.used += n
@@ -279,9 +287,13 @@ release_item: (r: ptr mut reader) -> none =
     id := r.val.previous
     return when r.val.keep or id == 0 or id == r.val.container
     if r.val.container <> 0 and r.val.nodes[r.val.container].value.tag == array_value then
+        r.val.nodes[r.val.container].first_child = 0
+        r.val.nodes[r.val.container].last = 0
         r.val.count = id
         r.val.used = r.val.nodes[id].name
     elsif r.val.nodes[id].value.tag == inline_table then
+        r.val.nodes[id].first_child = 0
+        r.val.nodes[id].last = 0
         r.val.count = id + 1
         r.val.used = r.val.nodes[id].name + r.val.nodes[id].length
     end if

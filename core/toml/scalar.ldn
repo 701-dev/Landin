@@ -2,6 +2,21 @@ import core/data
 import core/date
 import core/text as words
 
+--- Signed 64-bit integer.
+public integer_value: u8 = 1
+--- Binary64 floating-point number.
+public float_value: u8 = 2
+--- Boolean.
+public boolean_value: u8 = 3
+--- Local calendar date.
+public date_value: u8 = 4
+--- Local time of day.
+public time_value: u8 = 5
+--- Local date and time.
+public local_datetime: u8 = 6
+--- Date and time with a UTC offset.
+public offset_datetime: u8 = 7
+
 --- A decoded TOML scalar. Calendar and clock values are classified by tag
 --- and retain their original spelling in the caller's token.
 public scalar: type = struct
@@ -22,8 +37,40 @@ pair_at: (s: []u8, at: usize) -> (n: u8) ! data.refused =
     n = (s[at] - u8('0')) * 10 + (s[at + 1] - u8('0'))
 end pair_at
 
+-- IERS Leap_Second.dat through Bulletin C 72. Each entry is the UTC
+-- date whose last minute gained a second, encoded as YYYYMMDD.
+insertions: [27]i32 = [19720630, 19721231, 19731231, 19741231, 19751231,
+                       19761231, 19771231, 19781231, 19791231, 19810630,
+                       19820630, 19830630, 19850630, 19871231, 19891231,
+                       19901231, 19920630, 19930630, 19940630, 19951231,
+                       19970630, 19981231, 20051231, 20081231, 20120630,
+                       20150630, 20161231]
+
+leap_minute: (local: date.date, utc_minutes: i32) -> (yes: bool) =
+    yes = false
+    mut day := local
+    -- Offsets are strictly less than a day. Only -1 and 1439 can
+    -- represent 23:59 UTC relative to the start of the local date.
+    if utc_minutes == -1 then
+        day = date.add_days(local, -1) else (problem)
+            _ = problem
+            return
+        end
+    elsif utc_minutes <> 1439 then
+        return
+    end if
+    stamp := day.year * 10000 + i32(day.month) * 100 + i32(day.day)
+    for insertion in insertions do
+        if stamp == insertion then
+            yes = true
+            return
+        end if
+    end for
+end leap_minute
+
 temporal_tag: (s: []u8, dated: bool) -> (tag: u8) ! data.refused =
     mut at: usize = 0
+    mut local: date.date = zeroed
     if dated then
         fail data.refused when lenof s < 10 or s[7] <> u8('-')
         century := try pair_at(s, 0)
@@ -32,7 +79,8 @@ temporal_tag: (s: []u8, dated: bool) -> (tag: u8) ! data.refused =
         day := try pair_at(s, 8)
         fail data.refused when month < 1 or month > 12 or day < 1
         fail data.refused when day > date.days_in_month(i32(century) * 100 + i32(year), month)
-        tag = 4
+        local = (year: i32(century) * 100 + i32(year), month: month, day: day)
+        tag = date_value
         return when lenof s == 10
         fail data.refused when s[10] <> u8('T') and s[10] <> u8('t') and s[10] <> u8(' ')
         at = 11
@@ -51,16 +99,24 @@ temporal_tag: (s: []u8, dated: bool) -> (tag: u8) ! data.refused =
             at = at + 1
         end while
     end if
-    tag = if dated then 6 else 5 end if
+    tag = if dated then local_datetime else time_value end if
     return when at == lenof s
     fail data.refused when not dated
-    tag = 7
-    return when lenof s - at == 1 and (s[at] == u8('Z') or s[at] == u8('z'))
-    fail data.refused when lenof s - at <> 6 or s[at + 3] <> u8(':')
-    fail data.refused when s[at] <> u8('+') and s[at] <> u8('-')
-    offset_hour := try pair_at(s, at + 1)
-    offset_minute := try pair_at(s, at + 4)
-    fail data.refused when offset_hour > 23 or offset_minute > 59
+    tag = offset_datetime
+    mut offset: i32 = 0
+    if lenof s - at <> 1 or (s[at] <> u8('Z') and s[at] <> u8('z')) then
+        fail data.refused when lenof s - at <> 6 or s[at + 3] <> u8(':')
+        fail data.refused when s[at] <> u8('+') and s[at] <> u8('-')
+        offset_hour := try pair_at(s, at + 1)
+        offset_minute := try pair_at(s, at + 4)
+        fail data.refused when offset_hour > 23 or offset_minute > 59
+        offset = i32(offset_hour) * 60 + i32(offset_minute)
+        if s[at] == u8('-') then
+            offset = -offset
+        end if
+    end if
+    fail data.refused when second == 60 and
+      not leap_minute(local, i32(hour) * 60 + i32(minute) - offset)
 end temporal_tag
 
 -- Consume decimal digits, allowing one underscore only between digits.
@@ -95,7 +151,7 @@ public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data
     fail data.refused when lenof token == 0 or lenof scratch < lenof token
     result = zeroed
     if data.named(token, "true") or data.named(token, "false") then
-        result.tag = 3
+        result.tag = boolean_value
         result.truth = token[0] == u8('t')
         return
     end if
@@ -111,7 +167,7 @@ public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data
         start = 1
     end if
     base := scalar_base(token)
-    result.tag = 1
+    result.tag = integer_value
     if base <> 10 then
         fail data.refused when lenof token == 2 or token[2] == u8('_')
         for i in 2..<lenof token do
@@ -120,16 +176,16 @@ public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data
             end if
         end for
     elsif data.named(token[start..<lenof token], "inf") or data.named(token[start..<lenof token], "nan") then
-        result.tag = 2
+        result.tag = float_value
     else
         mut at := try decimal_run(token, start)
         fail data.refused when token[start] == u8('0') and at - start > 1
         if at < lenof token and token[at] == u8('.') then
-            result.tag = 2
+            result.tag = float_value
             at = try decimal_run(token, at + 1)
         end if
         if at < lenof token and (token[at] == u8('e') or token[at] == u8('E')) then
-            result.tag = 2
+            result.tag = float_value
             at = at + 1
             if at < lenof token and (token[at] == u8('+') or token[at] == u8('-')) then
                 at = at + 1
@@ -146,7 +202,7 @@ public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data
             used = used + 1
         end if
     end for
-    if result.tag == 1 then
+    if result.tag == integer_value then
         result.whole = words.parse_radix_i64(scratch[0..<used], base) else (problem)
             _ = problem
             fail data.refused

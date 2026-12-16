@@ -8,6 +8,7 @@ import hosted/blocking
 segment: (s: []u8) -> (ok: bool) =
     ok = false
     return when lenof s == 0 or lenof s > 64
+    return when s[0] < u8('a') or s[0] > u8('z')
     for b in s do
         return when not ((b >= 97 and b <= 122) or (b >= 48 and b <= 57))
     end for
