@@ -1,0 +1,180 @@
+import core/data
+import core/text
+
+container: type = struct
+    remaining: usize
+    pairs: bool
+    keyed: bool
+end container
+
+write_state: type = struct
+    buffer: []mut u8
+    used: usize
+    stack: [32]container
+    depth: usize
+end write_state
+
+--- A core/data writer for CBOR sequences. Integers and lengths use
+--- shortest heads, floats use binary64. Unknown counts give indefinite
+--- arrays and maps. Supply text keys in wire order and ensure uniqueness.
+--- Matching ends, counts and key placement are checked up to 32 levels.
+public writer: type = write_state
+
+--- Write into output. Discard partial output and restart after an error.
+public write: (output: []mut u8) -> (result: writer from output) =
+    result = (buffer: output, used: 0, stack: zeroed, depth: 0)
+end write
+
+--- Number of bytes emitted at the beginning of output.
+public written: (self: ptr writer) -> (count: usize) =
+    count = self.val.used
+end written
+
+put: (w: ptr mut writer, b: u8) -> none ! data.full =
+    fail data.full when w.val.used == lenof w.val.buffer
+    w.val.buffer[w.val.used] = b
+    inc w.val.used
+end put
+
+big: (w: ptr mut writer, n: u64, width: usize) -> none ! data.full =
+    for i in 0..<width do
+        try put(w, u8((n >> u64(8 * (width - 1 - i))) & 255))
+    end for
+end big
+
+head: (w: ptr mut writer, major: u8, n: u64) -> none ! data.full =
+    if n < 24 then
+        try put(w, major + u8(n))
+    elsif n <= 0xff then
+        try put(w, major + 24)
+        try put(w, u8(n))
+    elsif n <= 0xffff then
+        try put(w, major + 25)
+        try big(w, n, 2)
+    elsif n <= 0xffffffff then
+        try put(w, major + 26)
+        try big(w, n, 4)
+    else
+        try put(w, major + 27)
+        try big(w, n, 8)
+    end if
+end head
+
+accept: (w: ptr mut writer) -> none ! data.refused =
+    return when w.val.depth == 0
+    i := w.val.depth - 1
+    frame := w.val.stack[i]
+    fail data.refused when frame.remaining == 0 or (frame.pairs and not frame.keyed)
+    w.val.stack[i].keyed = false
+    if frame.remaining <> data.unknown then
+        dec w.val.stack[i].remaining
+    end if
+end accept
+
+start_items: (w: ptr mut writer, major: u8, count: usize) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == lenof w.val.stack
+    try accept(w)
+    if count == data.unknown then
+        try put(w, major + 31)
+    else
+        try head(w, major, u64(count))
+    end if
+    w.val.stack[w.val.depth] = (remaining: count, pairs: major == 0xa0, keyed: false)
+    inc w.val.depth
+end start_items
+
+close_items: (w: ptr mut writer, pairs: bool) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0
+    frame := w.val.stack[w.val.depth - 1]
+    fail data.refused when frame.pairs <> pairs or frame.keyed
+    if frame.remaining == data.unknown then
+        try put(w, 0xff)
+    else
+        fail data.refused when frame.remaining <> 0
+    end if
+    dec w.val.depth
+end close_items
+
+start_map: (w: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    try start_items(w, 0xa0, count)
+end start_map
+
+start_array: (w: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    try start_items(w, 0x80, count)
+end start_array
+
+close_map: (w: ptr mut writer) -> none ! data.refused | data.full =
+    try close_items(w, true)
+end close_map
+
+close_array: (w: ptr mut writer) -> none ! data.refused | data.full =
+    try close_items(w, false)
+end close_array
+
+put_string: (w: ptr mut writer, major: u8, value: []u8) -> none ! data.refused | data.full =
+    fail data.refused when major == 0x60 and not text.valid(value)
+    try head(w, major, u64(lenof value))
+    for byte in value do
+        try put(w, byte)
+    end for
+end put_string
+
+write_key: (w: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
+    fail data.refused when w.val.depth == 0
+    i := w.val.depth - 1
+    frame := w.val.stack[i]
+    fail data.refused when not frame.pairs or frame.keyed or frame.remaining == 0
+    try put_string(w, 0x60, name)
+    w.val.stack[i].keyed = true
+end write_key
+
+write_text: (w: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try accept(w)
+    try put_string(w, 0x60, value)
+end write_text
+
+write_bytes: (w: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try accept(w)
+    try put_string(w, 0x40, value)
+end write_bytes
+
+write_integer: (w: ptr mut writer, value: i64) -> none ! data.refused | data.full =
+    try accept(w)
+    if value < 0 then
+        try head(w, 32, u64(-(value + 1)))
+    else
+        try head(w, 0, u64(value))
+    end if
+end write_integer
+
+write_unsigned: (w: ptr mut writer, value: u64) -> none ! data.refused | data.full =
+    try accept(w)
+    try head(w, 0, value)
+end write_unsigned
+
+write_float: (w: ptr mut writer, value: f64) -> none ! data.refused | data.full =
+    try accept(w)
+    view: ptr u64 = ptr(usize(addr value))
+    try put(w, 0xfb)
+    try big(w, view.val, 8)
+end write_float
+
+write_boolean: (w: ptr mut writer, value: bool) -> none ! data.refused | data.full =
+    try accept(w)
+    if value then
+        try put(w, 0xf5)
+    else
+        try put(w, 0xf4)
+    end if
+end write_boolean
+
+write_null: (w: ptr mut writer) -> none ! data.refused | data.full =
+    try accept(w)
+    try put(w, 0xf6)
+end write_null
+
+writer is data.writer (begin_record: start_map, key: write_key, end_record: close_map,
+                       begin_list: start_array, end_list: close_array,
+                       text: write_text, bytes: write_bytes, integer: write_integer,
+                       unsigned: write_unsigned, float: write_float,
+                       boolean: write_boolean, nothing: write_null)
