@@ -1268,6 +1268,7 @@ package body Landin.Backend.Arm64 is
          --  original vector through every consuming fmla, so a later store
          --  cannot overwrite a load in place. Count remaining uses in Hold
          --  (still scratch here) to retain shared extracts and broadcasts.
+         procedure Index_Products;
          procedure Index_Products is
             function First (V : Landin.IR.Value_Id) return Landin.IR.Value_Id
               is (Landin.IR.Nth_Operand (Of_Unit, Item, V, 1));
@@ -1733,7 +1734,8 @@ package body Landin.Backend.Arm64 is
       function Writes (Value : Landin.IR.Value_Id) return Boolean is
         (Landin.IR.Op_Of (Of_Unit, Item, Value) = Landin.IR.Assembly
          or else
-           ((Place.Vector or else Place.Register in Argument_Register | Free_Float)
+           ((Place.Vector
+             or else Place.Register in Argument_Register | Free_Float)
             and then (Landin.IR.Op_Of (Of_Unit, Item, Value)
                         in Landin.IR.Call | Landin.IR.Indirect_Call
                       or else Is_Switch (Of_Unit, Item, Value)))
@@ -5417,7 +5419,8 @@ package body Landin.Backend.Arm64 is
                  Plan.Values (Positive (Value)).Indexed;
                E : constant Landin.IR.Value_Id :=
                  (if Indexed = 0 then Landin.IR.No_Value
-                  else Landin.IR.Nth_Operand (Of_Unit, Item, Nth (Indexed), 1));
+                  else Landin.IR.Nth_Operand
+                    (Of_Unit, Item, Nth (Indexed), 1));
                Left : constant Landin.IR.Value_Id :=
                  Nth (if Indexed = 1 then 2 else 1);
                Right : constant Landin.IR.Value_Id :=
