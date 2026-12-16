@@ -5931,21 +5931,54 @@ def reported_through(package):
     return out
 
 
-# Mask literals before searching for opening delimiters or emission calls.
-# Otherwise a double quote character literal starts a string that can span
-# procedures, and a parenthesis inside a string starts a spurious call.
-# In T '('a') the first three punctuation marks also spell a character
-# literal. Consume the qualification tick after the subtype mark, including
-# any intervening separators, leaving the opening delimiter for the call
-# scanner and the inner literal for the next match.
-ADA_NON_CODE = re.compile(
-    r"(?<=[\w)])(?:\s|--[^\n]*\n)*'(?=[(\[]'[^\n]')"
-    r"""|--[^\n]*|"(?:""|[^"\n])*"|(?<![\w)])'[^\n]'""")
+# Ada 2022 reserved words except "all", which can end a name (P.all'Access).
+ADA_NON_PREFIX_WORDS = frozenset("""
+    abort abs abstract accept access aliased and array at begin body case
+    constant declare delay delta digits do else elsif end entry exception
+    exit for function generic goto if in interface is limited loop mod new
+    not null of or others out overriding package parallel pragma private
+    procedure protected raise range record rem renames requeue return
+    reverse select separate some subtype synchronized tagged task terminate
+    then type until use when while with xor
+""".split())
 
 
 def ada_emission_text(text):
-    """Keep the original line numbers even across a qualification gap."""
-    return ADA_NON_CODE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
+    """Mask comments and literals while keeping delimiters and line numbers."""
+    out = []
+    can_take_tick = False
+    for line in text.split("\n"):
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if c == "-" and line.startswith("--", i):
+                break
+            if c.isalpha():
+                start = i
+                i += 1
+                while i < len(line) and (line[i].isalnum() or line[i] == "_"):
+                    i += 1
+                word = line[start:i]
+                can_take_tick = word.lower() not in ADA_NON_PREFIX_WORDS
+                out.append(word)
+            elif c == '"':
+                end = line.find('"', i + 1)
+                while end >= 0 and line.startswith('""', end):
+                    end = line.find('"', end + 2)
+                i = len(line) if end < 0 else end + 1
+                out.append(" ")
+                can_take_tick = False
+            elif c == "'" and not can_take_tick and line.startswith("'", i + 2):
+                out.append(" ")
+                i += 3
+            else:
+                if not c.isspace():
+                    can_take_tick = c in ")]"
+                out.append(c)
+                i += 1
+        out.append("\n")
+    out.pop()  # No newline after the last split field.
+    return "".join(out)
 
 
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")

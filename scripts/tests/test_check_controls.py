@@ -4297,6 +4297,25 @@ end Go;
                 for _, _, why in found:
                     self.assertIn("Emit_A and Emit_B", why)
 
+    def test_character_after_then_keeps_sibling_emissions_visible(self):
+        source = """procedure Go is
+begin
+   Use_Both (Emit_A ((if True then '('&'a' else "ab")), Emit_B ('b'));
+end Go;
+"""
+        said = reasons(checker.check_emission_order, written={
+            self.SAMPLE: source})
+        self.assertEqual(len(said), 1)
+        self.assertIn("Emit_A and Emit_B", said[0])
+
+    def test_tick_depends_on_the_previous_significant_token(self):
+        for prefix in ("T", "P.All", "A (I)", "A [I]"):
+            self.assertEqual(checker.ada_emission_text(prefix + " '('a')"),
+                             prefix + " '( )")
+        for word in ("ThEn", "else", "return", "when", "is", "and"):
+            self.assertEqual(checker.ada_emission_text(word + " '('&'a'"),
+                             word + "  & ")
+
     def test_emissions_bound_first_pass(self):
         self.assertEqual(reasons(checker.check_emission_order, written={
             self.SAMPLE: "procedure Go is\n"
