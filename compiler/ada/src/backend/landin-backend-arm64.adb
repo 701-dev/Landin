@@ -1190,9 +1190,6 @@ package body Landin.Backend.Arm64 is
             Reference_Data : Use_Buffers.Buffer (Slot_Count);
             Value_Uses : Use_Counts renames Use_Data.Data.all;
             References : Use_Counts renames Reference_Data.Data.all;
-         Previous_Data : Use_Buffers.Buffer
-           (if Optimized then Landin.IR.Block_Count (Of_Unit, Item) else 0);
-         Only_From_Previous : Use_Counts renames Previous_Data.Data.all;
          begin
             Count_Uses (Of_Unit, Item, Value_Uses, References);
             for Block in 1 .. Landin.IR.Block_Count (Of_Unit, Item) loop
