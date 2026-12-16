@@ -105,11 +105,23 @@ has_written_attr: (self: ptr writer, start: usize, stop: usize, target: []u8)
     yes = false
 end has_written_attr
 
---  Check whether `prefix` is bound by an `xmlns:prefix="..."` declaration in
---  any open frame on the writer's stack (or is the implicit `xml` prefix).
-writer_prefix_bound: (self: ptr writer, prefix: []u8) -> (yes: bool) =
-    if lenof prefix == 0 or data.named(prefix, xml_prefix_bytes) then
-        yes = true
+writer_ns_binding: type = struct
+    found: bool
+    is_xml: bool
+    uri_start: usize
+    uri_len: usize
+end writer_ns_binding
+
+--  Resolve `prefix` against the nearest `xmlns:prefix="..."` declaration in
+--  any open frame on the writer's stack (or the implicit `xml` prefix).
+writer_resolve_prefix: (self: ptr writer, prefix: []u8)
+                       -> (result: writer_ns_binding) =
+    if lenof prefix == 0 then
+        result = (found: true, is_xml: false, uri_start: 0, uri_len: 0)
+        return
+    end if
+    if data.named(prefix, xml_prefix_bytes) then
+        result = (found: true, is_xml: true, uri_start: 0, uri_len: 0)
         return
     end if
     mut d := self.val.depth
@@ -131,42 +143,58 @@ writer_prefix_bound: (self: ptr writer, prefix: []u8) -> (yes: bool) =
                     inc i
                 end while
                 name_len := i - name_start
-                if name_len == 6 + lenof prefix
-                  and data.named(self.val.out[name_start..<name_start + 6], "xmlns:")
-                  and data.named(self.val.out[name_start + 6..<i], prefix)
-                then
-                    yes = true
-                    return
-                end if
+                mut val_start: usize = 0
+                mut val_end: usize = 0
                 if i + 1 < attr_stop then
                     i += 2
+                    val_start = i
                     while i < attr_stop and self.val.out[i] <> u8('"') do
                         inc i
                     end while
+                    val_end = i
                     if i < attr_stop then
                         inc i
                     end if
+                end if
+                if name_len == 6 + lenof prefix
+                  and data.named(self.val.out[name_start..<name_start + 6], "xmlns:")
+                  and data.named(self.val.out[name_start + 6..<name_start + name_len], prefix)
+                then
+                    result = (found: true, is_xml: false, uri_start: val_start,
+                              uri_len: val_end - val_start)
+                    return
                 end if
             else
                 inc i
             end if
         end while
     end while
-    yes = false
-end writer_prefix_bound
+    result = (found: false, is_xml: false, uri_start: 0, uri_len: 0)
+end writer_resolve_prefix
+
+writer_binding_uri: (self: ptr writer, b: writer_ns_binding) -> (uri: []u8 from self) =
+    if b.is_xml then
+        uri = xml_namespace_uri
+    else
+        uri = self.val.out[b.uri_start..<b.uri_start + b.uri_len]
+    end if
+end writer_binding_uri
 
 --  Validate that the currently open start tag's element prefix and all of its
---  prefixed attributes are bound in scope.
+--  prefixed attributes are bound in scope, and that no two ordinary attributes
+--  expand to the same `(namespace URI, local name)` pair (Namespaces 1.0 §6.3).
 verify_open_tag_prefixes: (self: ptr writer) -> none ! data.refused =
     return when not self.val.tag_open or self.val.depth == 0
     top := self.val.stack[self.val.depth - 1]
     el_name := self.val.out[top.name_at..<top.name_at + top.name_len]
     el_qn := try split_qname(el_name)
     if el_qn.prefix_len > 0 then
-        fail data.refused when not writer_prefix_bound(self, el_name[0..<el_qn.prefix_len])
+        el_b := writer_resolve_prefix(self, el_name[0..<el_qn.prefix_len])
+        fail data.refused when not el_b.found
     end if
-    mut i := top.name_at + top.name_len
+    attr_start := top.name_at + top.name_len
     stop := self.val.used
+    mut i := attr_start
     while i < stop do
         if self.val.out[i] == u8(' ') then
             inc i
@@ -176,10 +204,48 @@ verify_open_tag_prefixes: (self: ptr writer) -> none ! data.refused =
             end while
             a_name := self.val.out[name_start..<i]
             a_qn := try split_qname(a_name)
-            if a_qn.prefix_len > 0
-              and not data.named(a_name[0..<a_qn.prefix_len], xmlns_prefix_bytes)
-            then
-                fail data.refused when not writer_prefix_bound(self, a_name[0..<a_qn.prefix_len])
+            is_ns_decl := data.named(a_name, xmlns_prefix_bytes)
+                          or (a_qn.prefix_len == 5
+                              and data.named(a_name[0..<5], xmlns_prefix_bytes))
+            if not is_ns_decl then
+                a_b := writer_resolve_prefix(self, a_name[0..<a_qn.prefix_len])
+                fail data.refused when not a_b.found
+                a_uri := writer_binding_uri(self, a_b)
+                a_loc := a_name[a_qn.local_at..<lenof a_name]
+                --  Check against all earlier ordinary attributes on this tag.
+                mut j := attr_start
+                while j < name_start - 1 do
+                    if self.val.out[j] == u8(' ') then
+                        inc j
+                        prev_start := j
+                        while j < stop and self.val.out[j] <> u8('=') do
+                            inc j
+                        end while
+                        p_name := self.val.out[prev_start..<j]
+                        p_qn := try split_qname(p_name)
+                        p_is_ns := data.named(p_name, xmlns_prefix_bytes)
+                                   or (p_qn.prefix_len == 5
+                                       and data.named(p_name[0..<5], xmlns_prefix_bytes))
+                        if not p_is_ns then
+                            p_b := writer_resolve_prefix(self, p_name[0..<p_qn.prefix_len])
+                            p_uri := writer_binding_uri(self, p_b)
+                            p_loc := p_name[p_qn.local_at..<lenof p_name]
+                            fail data.refused when data.named(a_uri, p_uri)
+                              and data.named(a_loc, p_loc)
+                        end if
+                        if j + 1 < stop then
+                            j += 2
+                            while j < stop and self.val.out[j] <> u8('"') do
+                                inc j
+                            end while
+                            if j < stop then
+                                inc j
+                            end if
+                        end if
+                    else
+                        inc j
+                    end if
+                end while
             end if
             if i + 1 < stop then
                 i += 2
@@ -293,6 +359,7 @@ public write_attribute: (self: ptr mut writer, name: []u8, value: []u8)
     fail data.refused when not self.val.tag_open
     qn := try split_qname(name)
     try validate_writer_chars(self, name)
+    try validate_writer_chars(self, value)
     fail data.refused when data.named(name, xmlns_prefix_bytes)
       or (qn.prefix_len == 5 and data.named(name[0..<5], xmlns_prefix_bytes))
     top := self.val.stack[self.val.depth - 1]
@@ -311,6 +378,7 @@ end write_attribute
 public write_namespace: (self: ptr mut writer, prefix: []u8, uri: []u8)
                         -> none ! data.refused | data.full =
     fail data.refused when not self.val.tag_open
+    try validate_writer_chars(self, uri)
     top := self.val.stack[self.val.depth - 1]
     attr_start := top.name_at + top.name_len
     if lenof prefix == 0 then

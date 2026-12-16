@@ -1,5 +1,6 @@
 w3c-valid: ok
-w3c-refused: 37/37
+w3c-xmlts-refused: 25/25
+extra-refused: 18/18
 writer-refused: ok
 roundtrip-stream: ok
 roundtrip-dom: ok

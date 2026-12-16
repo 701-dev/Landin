@@ -950,10 +950,13 @@ processing instructions, and an optional projection into `core/data`'s
 `data.reader` and `data.writer` concepts (`xml.data_cursor`, `xml.data_writer`,
 with `#text` for attribute-bearing text and mixed-content refusal).
 `refine test --library=. core/data/xml` passed 7/7; `runtime/data-xml` passed
-W3C well-formedness and 37/37 exact-position refusal cases, writer refusals,
-streaming and DOM round-trips, verbatim Raspberry Pi `RP2040.svd` parsing in
-both modes (plus full 2.5 MB `RP2040.svd`: 37 peripherals, 1,015 registers,
-5,249 fields, 32 interrupts, 117,372 DOM nodes), and `core/data` projection;
+W3C well-formedness, 25/25 verified W3C `xmlts20130923` `not-wf` cases
+(`not-wf-sa-*`, `rmt-ns10-*`) and 18/18 handwritten exact-position refusal
+cases, writer refusals (including duplicate expanded attributes and atomic
+validation), streaming and DOM round-trips, verbatim Raspberry Pi `RP2040.svd`
+parsing in both modes (plus full 2.5 MB `RP2040.svd`: 37 peripherals, 1,015
+registers, 5,249 fields, 32 interrupts, 117,372 DOM nodes), and `core/data`
+projection;
 `runtime/library-shared-xml` passed `firmware_limits.py` across all 28 images
 and Cortex-M0 QEMU (`backend_corpus.py`), with `none/off` 32 KiB FLASH limits
 recorded in `compiler/tests/cortex-m/corpus.json`. `./scripts/dev-test.sh

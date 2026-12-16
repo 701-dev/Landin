@@ -164,47 +164,84 @@ refusal_case: type = struct
     col: usize
 end refusal_case
 
---  W3C XML 1.0 + Namespaces not-well-formed refusal suite, checking
---  `data.refused` (never `data.full`) and exact `(line, column)`.
---  Corresponding W3C XML Conformance Test Suite IDs are noted per case.
-check_w3c_refused: () -> (passed: usize, total: usize) =
-    cases: [37]refusal_case = [
-        (src: "", line: 1, col: 1), --  not-wf-sa-001: empty document
-        (src: "   \n\t ", line: 2, col: 3), --  not-wf-sa-001: whitespace only
-        (src: "junk<a/>", line: 1, col: 1), --  not-wf-sa-040: text in prolog
-        (src: "<a/>junk", line: 1, col: 5), --  not-wf-sa-041: text in epilog
-        (src: "<a/><b/>", line: 1, col: 5), --  not-wf-sa-056: two root elements
-        (src: "<a>", line: 1, col: 4), --  not-wf-sa-060: unclosed root
-        (src: "<a></b>", line: 1, col: 4), --  not-wf-sa-061: mismatched end tag
-        (src: "<a></a x=\"1\">", line: 1, col: 4), --  not-wf-sa-063: attr in end tag
-        (src: "<a x=\"<\"/>", line: 1, col: 7), --  not-wf-sa-010: raw < in attr
-        (src: "<a x=\"1\"y=\"2\"/>", line: 1, col: 9), --  not-wf-sa-025: missing space between attrs
-        (src: "<a x=\"1\" x=\"2\"/>", line: 1, col: 10), --  not-wf-sa-030: duplicate raw attr
-        (src: "<a xmlns:x=\"urn:1\" xmlns:y=\"urn:1\" x:k=\"1\" y:k=\"2\"/>", line: 1, col: 44), --  rmt-ns10-035: duplicate expanded attr
-        (src: "<p:a/>", line: 1, col: 1), --  rmt-ns10-006: unbound element prefix
-        (src: "<a   p:x=\"1\"/>", line: 1, col: 6), --  rmt-ns10-007: unbound attribute prefix
-        (src: "<:a/>", line: 1, col: 1), --  rmt-ns10-001: leading colon in QName
-        (src: "<a:/>", line: 1, col: 1), --  rmt-ns10-002: trailing colon in QName
-        (src: "<a:b:c/>", line: 1, col: 1), --  rmt-ns10-003: multiple colons in QName
-        (src: "<a xmlns:p=\"\"/>", line: 1, col: 4), --  rmt-ns10-004: empty prefixed xmlns
-        (src: "<a xmlns:xmlns=\"urn:x\"/>", line: 1, col: 4), --  rmt-ns10-043: reserved xmlns prefix
-        (src: "<a xmlns:xml=\"urn:wrong\"/>", line: 1, col: 4), --  rmt-ns10-041: wrong xml namespace
-        (src: "<a xmlns:p=\"http://www.w3.org/XML/1998/namespace\"/>", line: 1, col: 4), --  rmt-ns10-042: xml URI on non-xml prefix
-        (src: "<a>]]></a>", line: 1, col: 4), --  not-wf-sa-070: ]]> in text
-        (src: "<!--a--b--><a/>", line: 1, col: 6), --  not-wf-sa-074: -- in comment
-        (src: "<!--a---><a/>", line: 1, col: 6), --  not-wf-sa-075: ---> comment end
-        (src: " <?xml version=\"1.0\"?><a/>", line: 1, col: 2), --  not-wf-sa-113: xml decl after space
-        (src: "<?XML target?><a/>", line: 1, col: 1), --  not-wf-sa-114: reserved XML PI target
-        (src: "<?a:b x?><a/>", line: 1, col: 1), --  rmt-ns10-012: colon in PI target
-        (src: "<?xml version=\"2.0\"?><a/>", line: 1, col: 20), --  not-wf-sa-116: unsupported version
+--  Helper: verify `src` fails with `data.refused` (never `data.full`).
+is_refused: (src: []u8) -> (ok: bool) =
+    mut stack: [32]xml.frame = zeroed
+    mut bindings: [32]xml.binding = zeroed
+    mut attrs: [32]xml.attr_slot = zeroed
+    mut scratch: [1024]u8 = zeroed
+    mut p := xml.parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := xml.next(addr p) else (problem)
+            ok = problem == data.refused
+            return
+        end
+        break when ev.what == xml.end_document
+    end loop
+    ok = false
+end is_refused
+
+--  Verified W3C XML Conformance Test Suite (xmlts20130923) `not-wf` subset:
+--  byte-exact inputs and IDs from `xmlconf/xmltest/xmltest.xml` and
+--  `xmlconf/eduni/namespaces/1.0/rmt-ns10.xml`.
+check_w3c_suite_refused: () -> (passed: usize, total: usize) =
+    cases: [25][]u8 = [
+        "<doc>\r\n<doc\r\n?\r\n<a</a>\r\n</doc>\r\n", --  not-wf-sa-001
+        "<doc><? ?></doc>\r\n", --  not-wf-sa-003
+        "<doc><!-- a comment -- another --></doc>\r\n", --  not-wf-sa-006
+        "<doc>&amp no refc</doc>\r\n", --  not-wf-sa-007
+        "<doc>A & B</doc>\r\n", --  not-wf-sa-010
+        "<doc a1=\"<foo>\"></doc>\r\n", --  not-wf-sa-014
+        "<doc><![CDATA[</doc>\r\n", --  not-wf-sa-017
+        "<doc></>\r\n", --  not-wf-sa-019
+        "<doc>]]></doc>\r\n", --  not-wf-sa-025
+        "<doc>A form feed (\x0c) is not legal in data</doc>\r\n", --  not-wf-sa-030
+        "<doc>1 < 2 but not in XML</doc>\r\n", --  not-wf-sa-035
+        "<doc></doc>\r\n<doc></doc>\r\n", --  not-wf-sa-040
+        "<doc/>\r\nIllegal data\r\n", --  not-wf-sa-043
+        "", --  not-wf-sa-050
+        "<doc></DOC>\r\n", --  not-wf-sa-053
+        "<doc>\xed\xa0\x80</doc>\r\n", --  not-wf-sa-168
+        "<doc>\xf7\x80\x80\x80</doc>\r\n", --  not-wf-sa-170
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: multiple colons -->\n<foo>\n<bar a:b:attr=\"1\"/>\n</foo>\n", --  rmt-ns10-013
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at end -->\n<foo: />\n", --  rmt-ns10-014
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: colon at start -->\n<:foo />\n", --  rmt-ns10-015
+        "<?xml version=\"1.0\"?>\n<!-- Bad QName syntax: xmlns: -->\n<foo xmlns:=\"http://example.org/namespace\" />\n", --  rmt-ns10-016
+        "<?xml version=\"1.0\"?>\n<!-- Unbound element prefix -->\n<a:foo/>\n", --  rmt-ns10-025
+        "<?xml version=\"1.0\"?>\n<!-- Unbound attribute prefix -->\n<foo a:attr=\"1\"/>\n", --  rmt-ns10-026
+        "<?xml version=\"1.0\"?>\n<!-- Reserved prefixes and namespaces: declaring the xml prefix incorrectly -->\n<foo xmlns:xml=\"http://example.org/namespace\"/>\n\n", --  rmt-ns10-029
+        "<?xml version=\"1.0\"?>\n<!-- Colon in PI name -->\n<?a:b bogus?>\n<foo/>\n" --  rmt-ns10-042
+    ]
+    total = lenof cases
+    passed = 0
+    for c in cases do
+        if is_refused(c) then
+            inc passed
+        end if
+    end for
+end check_w3c_suite_refused
+
+--  Additional handwritten refusal cases checking exact `(line, column)` and
+--  `data.refused` (never `data.full`).
+check_extra_refused: () -> (passed: usize, total: usize) =
+    cases: [18]refusal_case = [
+        (src: "   \n\t ", line: 2, col: 3), --  whitespace only
+        (src: "<a x=\"1\"y=\"2\"/>", line: 1, col: 9), --  missing space between attrs
+        (src: "<a x=\"1\" x=\"2\"/>", line: 1, col: 10), --  duplicate raw attr
+        (src: "<a xmlns:x=\"urn:1\" xmlns:y=\"urn:1\" x:k=\"1\" y:k=\"2\"/>", line: 1, col: 44), --  duplicate expanded attr
+        (src: "<a   p:x=\"1\"/>", line: 1, col: 6), --  unbound attribute prefix position
+        (src: "<a xmlns:p=\"\"/>", line: 1, col: 4), --  empty prefixed xmlns
+        (src: "<a xmlns:xmlns=\"urn:x\"/>", line: 1, col: 4), --  reserved xmlns prefix
+        (src: "<a xmlns:p=\"http://www.w3.org/XML/1998/namespace\"/>", line: 1, col: 4), --  xml URI on non-xml prefix
+        (src: "<!--a---><a/>", line: 1, col: 6), --  ---> comment end
+        (src: " <?xml version=\"1.0\"?><a/>", line: 1, col: 2), --  xml decl after space
+        (src: "<?XML target?><a/>", line: 1, col: 1), --  reserved XML PI target
+        (src: "<?xml version=\"2.0\"?><a/>", line: 1, col: 20), --  unsupported version
         (src: "<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>", line: 1, col: 38), --  unsupported encoding
-        (src: "<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>\xc3\xa9</a>", line: 1, col: 45), --  non-ASCII byte under us-ascii
-        (src: "<?xml version=\"1.0\" standalone=\"maybe\"?><a/>", line: 1, col: 39), --  not-wf-sa-119: invalid standalone
+        (src: "<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>\xc3\xa9</a>", line: 1, col: 45), --  non-ASCII under us-ascii
+        (src: "\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"us-ascii\"?><a/>", line: 1, col: 40), --  UTF-8 BOM with us-ascii
+        (src: "<?xml version=\"1.0\" standalone=\"maybe\"?><a/>", line: 1, col: 39), --  invalid standalone
         (src: "<!DOCTYPE a><a/>", line: 1, col: 1), --  DOCTYPE refused (D6565)
-        (src: "<a>&unknown;</a>", line: 1, col: 4), --  not-wf-sa-140: unknown entity
-        (src: "<a>&#0;</a>", line: 1, col: 4), --  not-wf-sa-143: null char ref
-        (src: "<a>&#xD800;</a>", line: 1, col: 4), --  not-wf-sa-144: surrogate char ref
-        (src: "<a>\xff</a>", line: 1, col: 4), --  invalid UTF-8 byte
         (src: "<a>\n  <b>\n  </c>\n</a>", line: 3, col: 3) --  multi-line mismatched end tag
     ]
     total = lenof cases
@@ -214,7 +251,7 @@ check_w3c_refused: () -> (passed: usize, total: usize) =
             inc passed
         end if
     end for
-end check_w3c_refused
+end check_extra_refused
 
 --  Verify the streaming writer refuses malformed XML (injection, duplicates,
 --  reserved xmlns, unbound prefixes, colon in PI target).
@@ -269,6 +306,48 @@ check_writer_refused: () -> (ok: bool) =
         refused = problem == data.refused
     end
     return when not refused
+
+    --  Duplicate expanded attributes (same URI via x and y) refused on empty
+    --  and non-empty tags, and across inherited bindings.
+    mut w5 := xml.write_over(out, wstack)
+    xml.start_tag(addr w5, "a") else begin
+        return
+    end
+    xml.write_namespace(addr w5, "x", "urn:1") else begin
+        return
+    end
+    xml.write_namespace(addr w5, "y", "urn:1") else begin
+        return
+    end
+    xml.write_attribute(addr w5, "x:k", "1") else begin
+        return
+    end
+    xml.write_attribute(addr w5, "y:k", "2") else begin
+        return
+    end
+    refused = false
+    xml.end_tag(addr w5) else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+
+    --  Atomic validation: caught bad attr value leaves valid `<a/>`.
+    mut w6 := xml.write_over(out, wstack)
+    xml.start_tag(addr w6, "a") else begin
+        return
+    end
+    refused = false
+    xml.write_attribute(addr w6, "bad", "\x00") else (problem)
+        refused = problem == data.refused
+    end
+    return when not refused
+    xml.end_tag(addr w6) else begin
+        return
+    end
+    res6 := xml.finish(addr w6) else begin
+        return
+    end
+    return when not data.named(res6, "<a/>")
 
     ok = true
 end check_writer_refused
@@ -770,12 +849,19 @@ public main: () -> (code: i32) =
         return
     end
 
-    (passed: passed, total: total) := check_w3c_refused()
-    io.write_format(host, out, "w3c-refused: {}/{}\n",
-                    [any(addr passed), any(addr total)]) else begin
+    (passed: w3c_passed, total: w3c_total) := check_w3c_suite_refused()
+    io.write_format(host, out, "w3c-xmlts-refused: {}/{}\n",
+                    [any(addr w3c_passed), any(addr w3c_total)]) else begin
                         return
                     end
-    return when passed <> total
+    return when w3c_passed <> w3c_total
+
+    (passed: extra_passed, total: extra_total) := check_extra_refused()
+    io.write_format(host, out, "extra-refused: {}/{}\n",
+                    [any(addr extra_passed), any(addr extra_total)]) else begin
+                        return
+                    end
+    return when extra_passed <> extra_total
 
     return when not check_writer_refused()
     io.write_text(host, out, "writer-refused: ok\n") else begin

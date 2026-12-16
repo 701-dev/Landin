@@ -72,6 +72,7 @@ parser_value: type = struct
     temp_used: usize
     ns_floor: usize
     started: bool
+    had_bom: bool
     ascii_only: bool
     root_seen: bool
     root_done: bool
@@ -92,8 +93,8 @@ public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
               attrs: attrs, attr_count: 0,
               event_ns_start: 0, event_ns_count: 0,
               scratch: scratch, temp_used: 0, ns_floor: lenof scratch,
-              started: false, ascii_only: false, root_seen: false,
-              root_done: false, pending_empty_end: false)
+              started: false, had_bom: false, ascii_only: false,
+              root_seen: false, root_done: false, pending_empty_end: false)
 end parse
 
 --- The parser's current position in its input: byte offset, 1-based line and
@@ -464,6 +465,7 @@ parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
                      or equal_ascii_ci(enc_bytes, "utf8")
                      or is_ascii
         fail data.refused when not supported
+        fail data.refused when is_ascii and self.val.had_bom
         self.val.ascii_only = is_ascii
         had_ws = skip_spaces(self) > 0
     end if
@@ -1022,6 +1024,7 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
           and self.val.source[2] == 0xbf
         then
             self.val.at = 3
+            self.val.had_bom = true
         end if
         --  Optional XML declaration at the very beginning.
         if starts_with(self, "<?xml")

@@ -131,6 +131,7 @@ test_well_formedness_refusals: (inout each: test.case) -> none =
     test.check(each, expect_refused("<!DOCTYPE a><a/>"), "doctype refused")
     test.check(each, expect_refused("<?a:b x?><a/>"), "colon in PI target")
     test.check(each, expect_refused("<?xml version=\"1.0\" encoding=\"us-ascii\"?><a>\xc3\xa9</a>"), "non-ascii in us-ascii")
+    test.check(each, expect_refused("\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"us-ascii\"?><a/>"), "utf-8 bom with us-ascii")
 end test_well_formedness_refusals
 
 test_error_position: (inout each: test.case) -> none =
@@ -323,6 +324,80 @@ test_writer_rejects_malformed: (inout each: test.case) -> none =
         seen = problem == data.refused
     end
     test.check(each, seen, "unbound element prefix refused")
+
+    --  Duplicate expanded attributes refused on empty tag.
+    mut w6 := write_over(out, wstack)
+    start_tag(addr w6, "a") else none
+    write_namespace(addr w6, "x", "urn:1") else none
+    write_namespace(addr w6, "y", "urn:1") else none
+    write_attribute(addr w6, "x:k", "1") else none
+    write_attribute(addr w6, "y:k", "2") else none
+    seen = false
+    end_tag(addr w6) else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "duplicate expanded attr refused on empty tag")
+
+    --  Duplicate expanded attributes refused on non-empty tag (child start_tag).
+    mut w7 := write_over(out, wstack)
+    start_tag(addr w7, "a") else none
+    write_namespace(addr w7, "x", "urn:1") else none
+    write_namespace(addr w7, "y", "urn:1") else none
+    write_attribute(addr w7, "x:k", "1") else none
+    write_attribute(addr w7, "y:k", "2") else none
+    seen = false
+    start_tag(addr w7, "b") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "duplicate expanded attr refused on non-empty tag")
+
+    --  Duplicate expanded attributes via inherited binding refused.
+    mut w8 := write_over(out, wstack)
+    start_tag(addr w8, "outer") else none
+    write_namespace(addr w8, "x", "urn:1") else none
+    start_tag(addr w8, "inner") else none
+    write_namespace(addr w8, "y", "urn:1") else none
+    write_attribute(addr w8, "x:k", "1") else none
+    write_attribute(addr w8, "y:k", "2") else none
+    seen = false
+    end_tag(addr w8) else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "duplicate expanded attr via inherited binding refused")
+
+    --  Shadowed binding resolves to different URI: accepted.
+    mut w9 := write_over(out, wstack)
+    start_tag(addr w9, "outer") else none
+    write_namespace(addr w9, "x", "urn:1") else none
+    write_namespace(addr w9, "y", "urn:1") else none
+    start_tag(addr w9, "inner") else none
+    write_namespace(addr w9, "y", "urn:2") else none
+    write_attribute(addr w9, "x:k", "1") else none
+    write_attribute(addr w9, "y:k", "2") else none
+    mut shadow_ok := true
+    end_tag(addr w9) else begin
+        shadow_ok = false
+    end
+    end_tag(addr w9) else begin
+        shadow_ok = false
+    end
+    _ = finish(addr w9) else begin
+        shadow_ok = false
+        ""
+    end
+    test.check(each, shadow_ok, "shadowed binding allows distinct expanded attrs")
+
+    --  Atomic validation: caught bad attribute value leaves output valid.
+    mut w10 := write_over(out, wstack)
+    start_tag(addr w10, "a") else none
+    seen = false
+    write_attribute(addr w10, "bad", "\x00") else (problem)
+        seen = problem == data.refused
+    end
+    test.check(each, seen, "invalid attr char refused")
+    end_tag(addr w10) else none
+    res10 := finish(addr w10) else ""
+    test.equal_bytes(each, res10, "<a/>")
 
     --  Failed read_document clears the DOM.
     mut stack: [8]frame = zeroed
