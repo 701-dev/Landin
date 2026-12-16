@@ -1786,6 +1786,12 @@
       ],
       "mode": "refuse"
     },
+    "runtime/data-xml": {
+      "codes": [
+        "L0015"
+      ],
+      "mode": "refuse"
+    },
     "runtime/date-arithmetic": {
       "codes": [
         "L0015"
@@ -3876,6 +3882,25 @@
     },
     "runtime/library-shared-vec": {
       "mode": "execute"
+    },
+    "runtime/library-shared-xml": {
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "At none/off core/data/xml's XML 1.0 + Namespaces pull-parser exceeds the 32 KiB Cortex-M0 reference FLASH by 37,797 bytes; size/off, size/auto and speed/auto fit and execute the whole fixture on Cortex-M0.",
+      "lanes": {
+        "mps2-an505": {
+          "mode": "limit",
+          "reason": "D698: at none/off the XML 1.0 + Namespaces pull-parser exceeds this lane's 32 KiB FLASH by 32,341 bytes; size/off, size/auto and speed/auto fit and execute."
+        },
+        "esp32c3": {
+          "mode": "limit",
+          "reason": "D698: at none/off the XML 1.0 + Namespaces pull-parser exceeds this lane's 32 KiB FLASH by 61,549 bytes; size/off, size/auto and speed/auto fit and execute."
+        },
+        "sifive-e": {
+          "mode": "limit",
+          "reason": "D698: at none/off the XML 1.0 + Namespaces pull-parser exceeds this lane's 32 KiB FLASH by 61,293 bytes; size/off, size/auto and speed/auto fit and execute."
+        }
+      }
     },
     "runtime/library-shared-zone": {
       "mode": "execute"

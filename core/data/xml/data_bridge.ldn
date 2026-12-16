@@ -1,0 +1,396 @@
+--  Optional projection between data-oriented XML and `core/data`'s generic
+--  `data.reader` and `data.writer` concepts.
+--
+--  Mapping:
+--  - An element with attributes or child elements projects to a `data.record`:
+--    each attribute `k="v"` becomes member `"@k"` (text), and each child
+--    element `<name>...</name>` becomes member `"name"`.
+--  - An element read with `begin_list` yields every child element in order.
+--  - A leaf element (no attributes and no child elements) projects to
+--    `data.text`, and also parses directly as `integer`, `unsigned`, `float`,
+--    `boolean` or (when empty) `nothing`.
+--  - `data_writer` writes the inverse into a streaming `xml.writer`: keys
+--    starting with `@` become attributes on the current open element, other
+--    keys become child elements, and list items become `<item_name>` elements.
+--    Raw `bytes` are refused, as XML has no native binary value.
+
+import core/data
+import core/text
+
+-- ---------------------------------------------------------- data_cursor
+
+data_cursor_value: type = struct
+    doc: ptr document
+    top: usize
+    parent: usize
+    at: usize
+    attr_pos: usize
+    key_buf: [64]u8
+end data_cursor_value
+--- A `data.reader` projecting a retained XML `document` subtree into
+--- `core/data` records, lists and scalar values.
+public data_cursor: type = data_cursor_value
+
+--- A `data.reader` over the element at node `at` in `doc`.
+public data_read_at: (doc: ptr document, at: usize) -> (result: data_cursor from doc) =
+    result = (doc: doc, top: at, parent: data.unknown, at: at,
+              attr_pos: data.unknown, key_buf: zeroed)
+end data_read_at
+
+first_elem_child: (doc: ptr document, parent: usize) -> (found: usize) =
+    mut cur := doc.val.nodes[parent].first_child
+    while cur <> data.unknown do
+        if doc.val.nodes[cur].what == dom_kind_element then
+            found = cur
+            return
+        end if
+        cur = doc.val.nodes[cur].next_sibling
+    end while
+    found = data.unknown
+end first_elem_child
+
+next_elem_sibling: (doc: ptr document, at: usize) -> (found: usize) =
+    mut cur := doc.val.nodes[at].next_sibling
+    while cur <> data.unknown do
+        if doc.val.nodes[cur].what == dom_kind_element then
+            found = cur
+            return
+        end if
+        cur = doc.val.nodes[cur].next_sibling
+    end while
+    found = data.unknown
+end next_elem_sibling
+
+count_elem_children: (doc: ptr document, parent: usize) -> (count: usize) =
+    count = 0
+    mut cur := first_elem_child(doc, parent)
+    while cur <> data.unknown do
+        inc count
+        cur = next_elem_sibling(doc, cur)
+    end while
+end count_elem_children
+
+advance_cursor: (self: ptr mut data_cursor) -> none =
+    if self.val.attr_pos <> data.unknown then
+        inc self.val.attr_pos
+        if self.val.attr_pos >= self.val.doc.val.nodes[self.val.parent].attr_count then
+            self.val.attr_pos = data.unknown
+            self.val.at = first_elem_child(self.val.doc, self.val.parent)
+        end if
+    elsif self.val.at == self.val.top then
+        self.val.at = data.unknown
+    elsif self.val.at <> data.unknown then
+        self.val.at = next_elem_sibling(self.val.doc, self.val.at)
+    end if
+end advance_cursor
+
+current_scalar_bytes: (self: ptr data_cursor) -> (bytes: []u8 from self) ! data.refused =
+    if self.val.attr_pos <> data.unknown then
+        a := node_attr_at(self.val.doc, self.val.parent, self.val.attr_pos) else (problem)
+            _ = problem
+            fail data.refused
+        end
+        bytes = a.value
+    else
+        fail data.refused when self.val.at == data.unknown
+        bytes = element_text(self.val.doc, self.val.at) else begin
+            fail data.refused
+        end
+    end if
+end current_scalar_bytes
+
+dc_peek: (self: ptr mut data_cursor) -> (what: data.kind) ! data.refused =
+    if self.val.attr_pos <> data.unknown then
+        what = data.text
+        return
+    end if
+    fail data.refused when self.val.at == data.unknown
+    n := self.val.doc.val.nodes[self.val.at]
+    if n.attr_count > 0 or first_elem_child(self.val.doc, self.val.at) <> data.unknown then
+        what = data.record
+    else
+        what = data.text
+    end if
+end dc_peek
+
+dc_begin_record: (self: ptr mut data_cursor) -> (opened: data.frame) ! data.refused =
+    fail data.refused when self.val.attr_pos <> data.unknown or self.val.at == data.unknown
+    node := self.val.at
+    n := self.val.doc.val.nodes[node]
+    fail data.refused when n.what <> dom_kind_element
+    total := n.attr_count + count_elem_children(self.val.doc, node)
+    opened = (count: total, note: node)
+    self.val.parent = node
+    if n.attr_count > 0 then
+        self.val.attr_pos = 0
+        self.val.at = node
+    else
+        self.val.attr_pos = data.unknown
+        self.val.at = first_elem_child(self.val.doc, node)
+    end if
+end dc_begin_record
+
+dc_begin_list: (self: ptr mut data_cursor) -> (opened: data.frame) ! data.refused =
+    fail data.refused when self.val.attr_pos <> data.unknown or self.val.at == data.unknown
+    node := self.val.at
+    n := self.val.doc.val.nodes[node]
+    fail data.refused when n.what <> dom_kind_element
+    total := count_elem_children(self.val.doc, node)
+    opened = (count: total, note: node)
+    self.val.parent = node
+    self.val.attr_pos = data.unknown
+    self.val.at = first_elem_child(self.val.doc, node)
+end dc_begin_list
+
+dc_more: (self: ptr mut data_cursor, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    _ = opened
+    yes = self.val.attr_pos <> data.unknown or self.val.at <> data.unknown
+end dc_more
+
+dc_end: (self: ptr mut data_cursor, opened: data.frame) -> none ! data.refused =
+    node := opened.note
+    fail data.refused when self.val.parent <> node
+    self.val.attr_pos = data.unknown
+    if node == self.val.top then
+        self.val.parent = data.unknown
+        self.val.at = data.unknown
+    else
+        self.val.parent = self.val.doc.val.nodes[node].parent
+        self.val.at = next_elem_sibling(self.val.doc, node)
+    end if
+end dc_end
+
+dc_key: (self: ptr mut data_cursor) -> (name: []u8 from self) ! data.refused =
+    if self.val.attr_pos <> data.unknown then
+        a := node_attr_at(self.val.doc, self.val.parent, self.val.attr_pos) else (problem)
+            _ = problem
+            fail data.refused
+        end
+        fail data.refused when lenof a.name + 1 > lenof self.val.key_buf
+        self.val.key_buf[0] = u8('@')
+        for i in 0..<lenof a.name do
+            self.val.key_buf[1 + i] = a.name[i]
+        end for
+        name = self.val.key_buf[0..<1 + lenof a.name]
+    else
+        fail data.refused when self.val.at == data.unknown
+        name = node_name(self.val.doc, self.val.at)
+    end if
+end dc_key
+
+dc_text: (self: ptr mut data_cursor) -> (value: []u8 from self) ! data.refused =
+    value = try current_scalar_bytes(self)
+    advance_cursor(self)
+end dc_text
+
+dc_bytes: (self: ptr mut data_cursor) -> (value: []u8 from self) ! data.refused =
+    value = self.val.doc.val.store[0..<0]
+    fail data.refused
+end dc_bytes
+
+dc_integer: (self: ptr mut data_cursor) -> (value: i64) ! data.refused =
+    raw := try current_scalar_bytes(self)
+    value = text.parse_i64(raw) else begin
+        fail data.refused
+    end
+    advance_cursor(self)
+end dc_integer
+
+dc_unsigned: (self: ptr mut data_cursor) -> (value: u64) ! data.refused =
+    raw := try current_scalar_bytes(self)
+    value = text.parse_u64(raw) else begin
+        fail data.refused
+    end
+    advance_cursor(self)
+end dc_unsigned
+
+dc_float: (self: ptr mut data_cursor) -> (value: f64) ! data.refused =
+    raw := try current_scalar_bytes(self)
+    value = text.parse_f64(raw) else begin
+        fail data.refused
+    end
+    advance_cursor(self)
+end dc_float
+
+dc_boolean: (self: ptr mut data_cursor) -> (value: bool) ! data.refused =
+    raw := try current_scalar_bytes(self)
+    value = text.parse_bool(raw) else begin
+        fail data.refused
+    end
+    advance_cursor(self)
+end dc_boolean
+
+dc_nothing: (self: ptr mut data_cursor) -> none ! data.refused =
+    raw := try current_scalar_bytes(self)
+    fail data.refused when lenof raw <> 0
+    advance_cursor(self)
+end dc_nothing
+
+dc_skip: (self: ptr mut data_cursor) -> none ! data.refused =
+    fail data.refused when self.val.attr_pos == data.unknown and self.val.at == data.unknown
+    advance_cursor(self)
+end dc_skip
+
+dc_position: (self: ptr data_cursor) -> (at: data.position) =
+    at = (offset: self.val.at, line: 0, column: 0)
+end dc_position
+
+data_cursor is data.reader (peek: dc_peek, begin_record: dc_begin_record,
+                            begin_list: dc_begin_list, more: dc_more,
+                            end_record: dc_end, end_list: dc_end,
+                            key: dc_key, text: dc_text, bytes: dc_bytes,
+                            integer: dc_integer, unsigned: dc_unsigned,
+                            float: dc_float, boolean: dc_boolean,
+                            nothing: dc_nothing, skip: dc_skip,
+                            position: dc_position)
+
+-- ---------------------------------------------------------- data_writer
+
+data_writer_value: type = struct
+    out: ptr mut writer
+    root_name: []u8
+    item_name: []u8
+    pending_key: [64]u8
+    pending_len: usize
+    has_key: bool
+    started: bool
+end data_writer_value
+--- A `data.writer` projecting `core/data` values into a streaming
+--- `xml.writer`.
+public data_writer: type = data_writer_value
+
+--- Wrap `out` as a `data.writer` using `root_name` for the root element and
+--- `item_name` for list items.
+public data_write_over: (out: ptr mut writer, root_name: []u8, item_name: []u8)
+                        -> (result: data_writer from out, root_name, item_name) =
+    result = (out: out, root_name: root_name, item_name: item_name,
+              pending_key: zeroed, pending_len: 0, has_key: false,
+              started: false)
+end data_write_over
+
+dw_next_tag_name: (self: ptr data_writer) -> (name: []u8 from self) =
+    if self.val.has_key then
+        name = self.val.pending_key[0..<self.val.pending_len]
+    elsif not self.val.started then
+        name = self.val.root_name
+    else
+        name = self.val.item_name
+    end if
+end dw_next_tag_name
+
+dw_is_attr_key: (self: ptr data_writer) -> (yes: bool) =
+    yes = self.val.has_key and self.val.pending_len > 1
+          and self.val.pending_key[0] == u8('@')
+end dw_is_attr_key
+
+dw_begin_container: (self: ptr mut data_writer) -> none ! data.refused | data.full =
+    fail data.refused when dw_is_attr_key(self)
+    tag := dw_next_tag_name(self)
+    try start_tag(self.val.out, tag)
+    self.val.started = true
+    self.val.has_key = false
+    self.val.pending_len = 0
+end dw_begin_container
+
+dw_begin_record: (self: ptr mut data_writer, count: usize)
+                 -> none ! data.refused | data.full =
+    _ = count
+    try dw_begin_container(self)
+end dw_begin_record
+
+dw_begin_list: (self: ptr mut data_writer, count: usize)
+               -> none ! data.refused | data.full =
+    _ = count
+    try dw_begin_container(self)
+end dw_begin_list
+
+dw_end: (self: ptr mut data_writer) -> none ! data.refused | data.full =
+    fail data.refused when self.val.has_key
+    try end_tag(self.val.out)
+end dw_end
+
+dw_key: (self: ptr mut data_writer, name: []u8) -> none ! data.refused | data.full =
+    fail data.refused when self.val.has_key or lenof name == 0
+      or lenof name > lenof self.val.pending_key
+    for i in 0..<lenof name do
+        self.val.pending_key[i] = name[i]
+    end for
+    self.val.pending_len = lenof name
+    self.val.has_key = true
+end dw_key
+
+dw_write_scalar: (self: ptr mut data_writer, value: []u8)
+                 -> none ! data.refused | data.full =
+    if dw_is_attr_key(self) then
+        attr_name := self.val.pending_key[1..<self.val.pending_len]
+        try write_attribute(self.val.out, attr_name, value)
+        self.val.has_key = false
+        self.val.pending_len = 0
+    else
+        tag := dw_next_tag_name(self)
+        try start_tag(self.val.out, tag)
+        self.val.started = true
+        self.val.has_key = false
+        self.val.pending_len = 0
+        if lenof value > 0 then
+            try write_text(self.val.out, value)
+        end if
+        try end_tag(self.val.out)
+    end if
+end dw_write_scalar
+
+dw_text: (self: ptr mut data_writer, value: []u8) -> none ! data.refused | data.full =
+    try dw_write_scalar(self, value)
+end dw_text
+
+dw_bytes: (self: ptr mut data_writer, value: []u8) -> none ! data.refused | data.full =
+    _ = self
+    _ = value
+    fail data.refused
+end dw_bytes
+
+dw_integer: (self: ptr mut data_writer, value: i64) -> none ! data.refused | data.full =
+    mut buf: [32]u8 = zeroed
+    mut b := text.over(buf)
+    text.append_i64(b, value) else begin
+        fail data.full
+    end
+    try dw_write_scalar(self, text.used(b))
+end dw_integer
+
+dw_unsigned: (self: ptr mut data_writer, value: u64) -> none ! data.refused | data.full =
+    mut buf: [32]u8 = zeroed
+    mut b := text.over(buf)
+    text.append_u64(b, value) else begin
+        fail data.full
+    end
+    try dw_write_scalar(self, text.used(b))
+end dw_unsigned
+
+dw_float: (self: ptr mut data_writer, value: f64) -> none ! data.refused | data.full =
+    mut buf: [48]u8 = zeroed
+    mut b := text.over(buf)
+    text.append_f64(b, value) else begin
+        fail data.full
+    end
+    try dw_write_scalar(self, text.used(b))
+end dw_float
+
+dw_boolean: (self: ptr mut data_writer, value: bool) -> none ! data.refused | data.full =
+    if value then
+        try dw_write_scalar(self, "true")
+    else
+        try dw_write_scalar(self, "false")
+    end if
+end dw_boolean
+
+dw_nothing: (self: ptr mut data_writer) -> none ! data.refused | data.full =
+    try dw_write_scalar(self, "")
+end dw_nothing
+
+data_writer is data.writer (begin_record: dw_begin_record, key: dw_key,
+                            end_record: dw_end, begin_list: dw_begin_list,
+                            end_list: dw_end, text: dw_text, bytes: dw_bytes,
+                            integer: dw_integer, unsigned: dw_unsigned,
+                            float: dw_float, boolean: dw_boolean,
+                            nothing: dw_nothing)

@@ -1,0 +1,282 @@
+--  core/data/xml: XML 1.0 (Fifth Edition) and Namespaces in XML 1.0.
+--
+--  Provides:
+--  - an immediate streaming pull-parser (`parse`, `next`) with zero DOM
+--    allocation and exact error positions (`data.position`),
+--  - an immediate streaming writer (`write_over`, `start_tag`, `end_tag`, ...)
+--    and zero-DOM `copy_events`,
+--  - a retained caller-storage DOM tree (`document_over`, `read_document`,
+--    `write_document`) preserving elements, attributes, namespaces, mixed
+--    content, ordered duplicate children, CDATA, comments and processing
+--    instructions, and
+--  - an optional projection into `core/data`'s `data.reader` and `data.writer`
+--    concepts (`data_cursor`, `data_writer`) for data-oriented XML.
+
+import core/data
+
+-- ---------------------------------------------------------- event kinds
+
+--- An element's start tag (including an empty-element tag, which is followed
+--- by a matching `end_element` on the next `next` call).
+public start_element: atom
+--- An element's end tag (or the synthetic end of an empty-element tag).
+public end_element: atom
+--- Decoded character data inside an element, with references expanded and
+--- line endings normalized to `\n`.
+public text: atom
+--- A CDATA section's text, with line endings normalized to `\n`.
+public cdata: atom
+--- A comment's body (`<!-- ... -->`), with line endings normalized to `\n`.
+public comment: atom
+--- A processing instruction (`<?target data?>`).
+public processing_instruction: atom
+--- The end of a well-formed document.
+public end_document: atom
+
+--- The kind of event `next` produces.
+public event_kind: type = start_element | end_element | text | cdata
+    | comment | processing_instruction | end_document
+
+-- ---------------------------------------------------------- shared structs
+
+--- One parsed attribute on the current `start_element` or on a DOM element.
+public attribute: type = struct
+    name: []u8
+    prefix: []u8
+    local: []u8
+    namespace: []u8
+    value: []u8
+end attribute
+
+--- One namespace declaration (`xmlns="..."` or `xmlns:prefix="..."`) on an
+--- element. `prefix` is empty for the default namespace declaration.
+public namespace_decl: type = struct
+    prefix: []u8
+    uri: []u8
+end namespace_decl
+
+--- One event returned by `next`. Its slices are valid until the parser's next
+--- `next` call.
+public event: type = struct
+    what: event_kind
+    name: []u8
+    prefix: []u8
+    local: []u8
+    namespace: []u8
+    value: []u8
+    attribute_count: usize
+    namespace_count: usize
+    empty: bool
+end event
+
+-- ---------------------------------------------------- XML 1.0 constants
+
+xml_prefix_bytes: []u8 = "xml"
+xmlns_prefix_bytes: []u8 = "xmlns"
+xml_namespace_uri: []u8 = "http://www.w3.org/XML/1998/namespace"
+xmlns_namespace_uri: []u8 = "http://www.w3.org/2000/xmlns/"
+
+-- ---------------------------------------------- UTF-8 and XML 1.0 chars
+
+--- Whether `b` is XML 1.0 whitespace (`#x20`, `#x9`, `#xA` or `#xD`).
+public is_space: (b: u8) -> (yes: bool) =
+    yes = b == 0x20 or b == 0x09 or b == 0x0a or b == 0x0d
+end is_space
+
+--- Whether `cp` is a valid XML 1.0 Fifth Edition `Char` production.
+public is_xml_char: (cp: u32) -> (yes: bool) =
+    yes = cp == 0x09 or cp == 0x0a or cp == 0x0d
+          or (cp >= 0x20 and cp <= 0xd7ff)
+          or (cp >= 0xe000 and cp <= 0xfffd)
+          or (cp >= 0x10000 and cp <= 0x10ffff)
+end is_xml_char
+
+--- Whether `cp` is an XML 1.0 Fifth Edition `NameStartChar`.
+public is_name_start_char: (cp: u32) -> (yes: bool) =
+    yes = cp == 0x3a
+          or (cp >= 0x41 and cp <= 0x5a)
+          or cp == 0x5f
+          or (cp >= 0x61 and cp <= 0x7a)
+          or (cp >= 0xc0 and cp <= 0xd6)
+          or (cp >= 0xd8 and cp <= 0xf6)
+          or (cp >= 0xf8 and cp <= 0x2ff)
+          or (cp >= 0x370 and cp <= 0x37d)
+          or (cp >= 0x37f and cp <= 0x1fff)
+          or (cp >= 0x200c and cp <= 0x200d)
+          or (cp >= 0x2070 and cp <= 0x218f)
+          or (cp >= 0x2c00 and cp <= 0x2fef)
+          or (cp >= 0x3001 and cp <= 0xd7ff)
+          or (cp >= 0xf900 and cp <= 0xfdcf)
+          or (cp >= 0xfdf0 and cp <= 0xfffd)
+          or (cp >= 0x10000 and cp <= 0xeffff)
+end is_name_start_char
+
+--- Whether `cp` is an XML 1.0 Fifth Edition `NameChar`.
+public is_name_char: (cp: u32) -> (yes: bool) =
+    yes = is_name_start_char(cp)
+          or cp == 0x2d
+          or cp == 0x2e
+          or (cp >= 0x30 and cp <= 0x39)
+          or cp == 0xb7
+          or (cp >= 0x0300 and cp <= 0x036f)
+          or (cp >= 0x203f and cp <= 0x2040)
+end is_name_char
+
+decoded_scalar: type = struct
+    cp: u32
+    width: usize
+end decoded_scalar
+
+--  Decode one well-formed UTF-8 scalar at `source[at]`, refusing overlong
+--  encodings, surrogates, values above U+10FFFF and truncated sequences.
+decode_utf8: (source: []u8, at: usize) -> (result: decoded_scalar) ! data.refused =
+    fail data.refused when at >= lenof source
+    b0 := source[at]
+    if b0 < 0x80 then
+        result = (cp: u32(b0), width: 1)
+    elsif b0 >= 0xc2 and b0 <= 0xdf then
+        fail data.refused when at + 1 >= lenof source
+        b1 := source[at + 1]
+        fail data.refused when (b1 & 0xc0) <> 0x80
+        result = (cp: (u32(b0 & 0x1f) << 6) | u32(b1 & 0x3f), width: 2)
+    elsif b0 >= 0xe0 and b0 <= 0xef then
+        fail data.refused when at + 2 >= lenof source
+        b1 := source[at + 1]
+        b2 := source[at + 2]
+        fail data.refused when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
+        fail data.refused when b0 == 0xe0 and b1 < 0xa0
+        fail data.refused when b0 == 0xed and b1 > 0x9f
+        cp := (u32(b0 & 0x0f) << 12) | (u32(b1 & 0x3f) << 6) | u32(b2 & 0x3f)
+        result = (cp: cp, width: 3)
+    elsif b0 >= 0xf0 and b0 <= 0xf4 then
+        fail data.refused when at + 3 >= lenof source
+        b1 := source[at + 1]
+        b2 := source[at + 2]
+        b3 := source[at + 3]
+        fail data.refused when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
+          or (b3 & 0xc0) <> 0x80
+        fail data.refused when b0 == 0xf0 and b1 < 0x90
+        fail data.refused when b0 == 0xf4 and b1 > 0x8f
+        cp := (u32(b0 & 0x07) << 18) | (u32(b1 & 0x3f) << 12)
+              | (u32(b2 & 0x3f) << 6) | u32(b3 & 0x3f)
+        result = (cp: cp, width: 4)
+    else
+        fail data.refused
+    end if
+end decode_utf8
+
+--  Encode one Unicode scalar into `out` starting at `at`, returning the number
+--  of bytes written.
+encode_utf8: (cp: u32, out: []mut u8, at: usize) -> (width: usize) ! data.full =
+    if cp < 0x80 then
+        fail data.full when at >= lenof out
+        out[at] = u8(cp)
+        width = 1
+    elsif cp < 0x800 then
+        fail data.full when lenof out - at < 2
+        out[at] = u8(0xc0 | (cp >> 6))
+        out[at + 1] = u8(0x80 | (cp & 0x3f))
+        width = 2
+    elsif cp < 0x10000 then
+        fail data.full when lenof out - at < 3
+        out[at] = u8(0xe0 | (cp >> 12))
+        out[at + 1] = u8(0x80 | ((cp >> 6) & 0x3f))
+        out[at + 2] = u8(0x80 | (cp & 0x3f))
+        width = 3
+    else
+        fail data.full when lenof out - at < 4
+        out[at] = u8(0xf0 | (cp >> 18))
+        out[at + 1] = u8(0x80 | ((cp >> 12) & 0x3f))
+        out[at + 2] = u8(0x80 | ((cp >> 6) & 0x3f))
+        out[at + 3] = u8(0x80 | (cp & 0x3f))
+        width = 4
+    end if
+end encode_utf8
+
+--- Whether `name` is a valid XML 1.0 `Name`.
+public is_valid_name: (name: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof name == 0
+    first := decode_utf8(name, 0) else begin
+        return
+    end
+    return when not is_name_start_char(first.cp)
+    mut at: usize = first.width
+    while at < lenof name do
+        step := decode_utf8(name, at) else begin
+            return
+        end
+        return when not is_name_char(step.cp)
+        at += step.width
+    end while
+    yes = true
+end is_valid_name
+
+--- Whether `name` is a valid XML Namespaces `NCName` (`Name` without `:`).
+public is_valid_ncname: (name: []u8) -> (yes: bool) =
+    yes = false
+    return when not is_valid_name(name)
+    for b in name do
+        return when b == u8(':')
+    end for
+    yes = true
+end is_valid_ncname
+
+qname_split: type = struct
+    prefix_len: usize
+    local_at: usize
+end qname_split
+
+--  Validate `name` as an XML Namespaces `QName` (`NCName` or `NCName:NCName`)
+--  and return the prefix length and local-name start offset.
+split_qname: (name: []u8) -> (result: qname_split) ! data.refused =
+    fail data.refused when lenof name == 0
+    mut colon: usize = data.unknown
+    for i in 0..<lenof name do
+        if name[i] == u8(':') then
+            fail data.refused when colon <> data.unknown
+            colon = i
+        end if
+    end for
+    if colon == data.unknown then
+        fail data.refused when not is_valid_ncname(name)
+        result = (prefix_len: 0, local_at: 0)
+    else
+        fail data.refused when colon == 0 or colon + 1 >= lenof name
+        fail data.refused when not is_valid_ncname(name[0..<colon])
+        fail data.refused when not is_valid_ncname(name[colon + 1..<lenof name])
+        result = (prefix_len: colon, local_at: colon + 1)
+    end if
+end split_qname
+
+--- Whether `name` is a valid XML Namespaces `QName`.
+public is_valid_qname: (name: []u8) -> (yes: bool) =
+    _ = split_qname(name) else begin
+        yes = false
+        return
+    end
+    yes = true
+end is_valid_qname
+
+--  Whether `target` matches `[Xx][Mm][Ll]` (reserved in XML 1.0 §2.6).
+is_reserved_xml_name: (target: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof target <> 3
+    b0 := target[0]
+    b1 := target[1]
+    b2 := target[2]
+    yes = (b0 == u8('x') or b0 == u8('X'))
+          and (b1 == u8('m') or b1 == u8('M'))
+          and (b2 == u8('l') or b2 == u8('L'))
+end is_reserved_xml_name
+
+--  Validate that every byte sequence in `bytes` is well-formed UTF-8 and a
+--  valid XML 1.0 `Char`.
+validate_xml_chars: (bytes: []u8) -> none ! data.refused =
+    mut at: usize = 0
+    while at < lenof bytes do
+        step := try decode_utf8(bytes, at)
+        fail data.refused when not is_xml_char(step.cp)
+        at += step.width
+    end while
+end validate_xml_chars

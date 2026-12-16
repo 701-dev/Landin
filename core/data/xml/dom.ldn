@@ -1,0 +1,523 @@
+--  Retained XML 1.0 DOM tree in caller-provided storage slices (arena, stack
+--  or static storage): zero heap allocation, preserves elements, attributes,
+--  namespaces, mixed content, ordered duplicate children, CDATA, comments and
+--  processing instructions, and outlives the source bytes and parser.
+
+import core/data
+
+-- ---------------------------------------------------------- DOM node kinds
+
+--- An XML element node.
+public node_element: atom
+--- A character-data text node.
+public node_text: atom
+--- A CDATA section node.
+public node_cdata: atom
+--- A comment node.
+public node_comment: atom
+--- A processing instruction node.
+public node_pi: atom
+
+--- The kind of a retained DOM node.
+public node_kind: type = node_element | node_text | node_cdata
+    | node_comment | node_pi
+
+dom_kind_element: u8 = 1
+dom_kind_text: u8 = 2
+dom_kind_cdata: u8 = 3
+dom_kind_comment: u8 = 4
+dom_kind_pi: u8 = 5
+
+-- ---------------------------------------------------------- DOM storage
+
+dom_node_value: type = struct
+    what: u8
+    parent: usize
+    first_child: usize
+    last_child: usize
+    next_sibling: usize
+    name_at: usize
+    name_len: usize
+    prefix_len: usize
+    local_at: usize
+    ns_at: usize
+    ns_len: usize
+    val_at: usize
+    val_len: usize
+    attr_first: usize
+    attr_count: usize
+    ns_first: usize
+    ns_count: usize
+end dom_node_value
+--- One node of a retained XML `document`. Storage may be `zeroed`.
+public dom_node: type = dom_node_value
+
+dom_attr_value: type = struct
+    name_at: usize
+    name_len: usize
+    prefix_len: usize
+    local_at: usize
+    ns_at: usize
+    ns_len: usize
+    val_at: usize
+    val_len: usize
+end dom_attr_value
+--- One attribute stored in a retained XML `document`. Storage may be `zeroed`.
+public dom_attr: type = dom_attr_value
+
+dom_ns_value: type = struct
+    prefix_at: usize
+    prefix_len: usize
+    uri_at: usize
+    uri_len: usize
+end dom_ns_value
+--- One namespace declaration stored in a retained XML `document`. Storage may
+--- be `zeroed`.
+public dom_ns: type = dom_ns_value
+
+document_value: type = struct
+    nodes: []mut dom_node_value
+    node_used: usize
+    attrs: []mut dom_attr_value
+    attr_used: usize
+    namespaces: []mut dom_ns_value
+    ns_used: usize
+    store: []mut u8
+    store_used: usize
+    first_top: usize
+    last_top: usize
+    root: usize
+end document_value
+--- A retained XML 1.0 DOM tree over caller-provided slices. Nothing is
+--- allocated; every string is copied into `store`, so the document outlives
+--- the input bytes and the parser.
+public document: type = document_value
+
+--- An empty DOM document over caller-provided `nodes`, `attrs`, `namespaces`
+--- and `store` slices.
+public document_over: (nodes: []mut dom_node, attrs: []mut dom_attr,
+                       namespaces: []mut dom_ns, store: []mut u8)
+                      -> (result: document from nodes, attrs, namespaces, store) =
+    result = (nodes: nodes, node_used: 0, attrs: attrs, attr_used: 0,
+              namespaces: namespaces, ns_used: 0, store: store, store_used: 0,
+              first_top: data.unknown, last_top: data.unknown,
+              root: data.unknown)
+end document_over
+
+--- Empty `self`, keeping its storage slices.
+public clear_document: (self: ptr mut document) -> none =
+    self.val.node_used = 0
+    self.val.attr_used = 0
+    self.val.ns_used = 0
+    self.val.store_used = 0
+    self.val.first_top = data.unknown
+    self.val.last_top = data.unknown
+    self.val.root = data.unknown
+end clear_document
+
+--- The root element's node index, or `data.unknown` if the document is empty.
+public doc_root: (self: ptr document) -> (at: usize) =
+    at = self.val.root
+end doc_root
+
+--- How many DOM nodes are currently stored.
+public doc_nodes_used: (self: ptr document) -> (count: usize) =
+    count = self.val.node_used
+end doc_nodes_used
+
+--- How many bytes of text, names, attributes and URIs are currently stored.
+public doc_bytes_used: (self: ptr document) -> (count: usize) =
+    count = self.val.store_used
+end doc_bytes_used
+
+-- ---------------------------------------------------------- DOM building
+
+dom_keep: (self: ptr mut document, bytes: []u8) -> (at: usize) ! data.full =
+    fail data.full when lenof bytes > lenof self.val.store - self.val.store_used
+    at = self.val.store_used
+    for i in 0..<lenof bytes do
+        self.val.store[at + i] = bytes[i]
+    end for
+    self.val.store_used += lenof bytes
+end dom_keep
+
+dom_append_node: (self: ptr mut document, parent: usize, what: u8)
+                 -> (at: usize) ! data.full =
+    fail data.full when self.val.node_used >= lenof self.val.nodes
+    at = self.val.node_used
+    self.val.nodes[at] = (what: what, parent: parent,
+                          first_child: data.unknown, last_child: data.unknown,
+                          next_sibling: data.unknown,
+                          name_at: 0, name_len: 0, prefix_len: 0, local_at: 0,
+                          ns_at: 0, ns_len: 0, val_at: 0, val_len: 0,
+                          attr_first: 0, attr_count: 0, ns_first: 0, ns_count: 0)
+    inc self.val.node_used
+    if parent == data.unknown then
+        if self.val.first_top == data.unknown then
+            self.val.first_top = at
+        else
+            self.val.nodes[self.val.last_top].next_sibling = at
+        end if
+        self.val.last_top = at
+    else
+        if self.val.nodes[parent].first_child == data.unknown then
+            self.val.nodes[parent].first_child = at
+        else
+            last := self.val.nodes[parent].last_child
+            self.val.nodes[last].next_sibling = at
+        end if
+        self.val.nodes[parent].last_child = at
+    end if
+end dom_append_node
+
+--- Parse a whole document from `source` into `self` (clearing `self` first)
+--- and return the root element's node index.
+public read_document: (source: ptr mut parser, self: ptr mut document)
+                      -> (root: usize) ! data.refused | data.full =
+    clear_document(self)
+    mut current_parent: usize = data.unknown
+    loop do
+        ev := try next(source)
+        break when ev.what == end_document
+        if ev.what == start_element then
+            at := try dom_append_node(self, current_parent, dom_kind_element)
+            if current_parent == data.unknown then
+                self.val.root = at
+            end if
+            n_at := try dom_keep(self, ev.name)
+            ns_at := try dom_keep(self, ev.namespace)
+            local_off: usize = if lenof ev.prefix > 0 then lenof ev.prefix + 1 else 0 end if
+            self.val.nodes[at].name_at = n_at
+            self.val.nodes[at].name_len = lenof ev.name
+            self.val.nodes[at].prefix_len = lenof ev.prefix
+            self.val.nodes[at].local_at = local_off
+            self.val.nodes[at].ns_at = ns_at
+            self.val.nodes[at].ns_len = lenof ev.namespace
+            self.val.nodes[at].ns_first = self.val.ns_used
+            self.val.nodes[at].ns_count = ev.namespace_count
+            for i in 0..<ev.namespace_count do
+                fail data.full when self.val.ns_used >= lenof self.val.namespaces
+                decl := namespace_at(source, i) else begin
+                    fail data.refused
+                end
+                p_at := try dom_keep(self, decl.prefix)
+                u_at := try dom_keep(self, decl.uri)
+                self.val.namespaces[self.val.ns_used] = (
+                    prefix_at: p_at, prefix_len: lenof decl.prefix,
+                    uri_at: u_at, uri_len: lenof decl.uri)
+                inc self.val.ns_used
+            end for
+            self.val.nodes[at].attr_first = self.val.attr_used
+            self.val.nodes[at].attr_count = ev.attribute_count
+            for i in 0..<ev.attribute_count do
+                fail data.full when self.val.attr_used >= lenof self.val.attrs
+                a := attribute_at(source, i) else begin
+                    fail data.refused
+                end
+                an_at := try dom_keep(self, a.name)
+                ans_at := try dom_keep(self, a.namespace)
+                av_at := try dom_keep(self, a.value)
+                a_local: usize = if lenof a.prefix > 0 then lenof a.prefix + 1 else 0 end if
+                self.val.attrs[self.val.attr_used] = (
+                    name_at: an_at, name_len: lenof a.name,
+                    prefix_len: lenof a.prefix, local_at: a_local,
+                    ns_at: ans_at, ns_len: lenof a.namespace,
+                    val_at: av_at, val_len: lenof a.value)
+                inc self.val.attr_used
+            end for
+            current_parent = at
+        elsif ev.what == end_element then
+            fail data.refused when current_parent == data.unknown
+            current_parent = self.val.nodes[current_parent].parent
+        elsif ev.what == text then
+            at := try dom_append_node(self, current_parent, dom_kind_text)
+            v_at := try dom_keep(self, ev.value)
+            self.val.nodes[at].val_at = v_at
+            self.val.nodes[at].val_len = lenof ev.value
+        elsif ev.what == cdata then
+            at := try dom_append_node(self, current_parent, dom_kind_cdata)
+            v_at := try dom_keep(self, ev.value)
+            self.val.nodes[at].val_at = v_at
+            self.val.nodes[at].val_len = lenof ev.value
+        elsif ev.what == comment then
+            at := try dom_append_node(self, current_parent, dom_kind_comment)
+            v_at := try dom_keep(self, ev.value)
+            self.val.nodes[at].val_at = v_at
+            self.val.nodes[at].val_len = lenof ev.value
+        elsif ev.what == processing_instruction then
+            at := try dom_append_node(self, current_parent, dom_kind_pi)
+            n_at := try dom_keep(self, ev.name)
+            v_at := try dom_keep(self, ev.value)
+            self.val.nodes[at].name_at = n_at
+            self.val.nodes[at].name_len = lenof ev.name
+            self.val.nodes[at].val_at = v_at
+            self.val.nodes[at].val_len = lenof ev.value
+        end if
+    end loop
+    fail data.refused when self.val.root == data.unknown
+    root = self.val.root
+end read_document
+
+-- ---------------------------------------------------------- DOM inspection
+
+--- The kind of node `at`.
+public node_kind_of: (self: ptr document, at: usize) -> (what: node_kind) =
+    k := self.val.nodes[at].what
+    if k == dom_kind_element then
+        what = node_element
+    elsif k == dom_kind_text then
+        what = node_text
+    elsif k == dom_kind_cdata then
+        what = node_cdata
+    elsif k == dom_kind_comment then
+        what = node_comment
+    else
+        what = node_pi
+    end if
+end node_kind_of
+
+--- The raw QName of an element node, or the target of a PI node.
+public node_name: (self: ptr document, at: usize) -> (name: []u8 from self) =
+    n := self.val.nodes[at]
+    name = self.val.store[n.name_at..<n.name_at + n.name_len]
+end node_name
+
+--- The namespace prefix of an element node (empty if unprefixed).
+public node_prefix: (self: ptr document, at: usize) -> (prefix: []u8 from self) =
+    n := self.val.nodes[at]
+    prefix = self.val.store[n.name_at..<n.name_at + n.prefix_len]
+end node_prefix
+
+--- The local name of an element node.
+public node_local: (self: ptr document, at: usize) -> (local: []u8 from self) =
+    n := self.val.nodes[at]
+    local = self.val.store[n.name_at + n.local_at..<n.name_at + n.name_len]
+end node_local
+
+--- The resolved namespace URI of an element node (empty if none).
+public node_namespace: (self: ptr document, at: usize) -> (uri: []u8 from self) =
+    n := self.val.nodes[at]
+    uri = self.val.store[n.ns_at..<n.ns_at + n.ns_len]
+end node_namespace
+
+--- The text value of a text, CDATA, comment or PI node.
+public node_value: (self: ptr document, at: usize) -> (value: []u8 from self) =
+    n := self.val.nodes[at]
+    value = self.val.store[n.val_at..<n.val_at + n.val_len]
+end node_value
+
+--- The parent node index of `at`, or `data.unknown` for a top-level node.
+public node_parent: (self: ptr document, at: usize) -> (parent: usize) =
+    parent = self.val.nodes[at].parent
+end node_parent
+
+--- The first child node index of `at`, or `data.unknown` if it has none.
+public node_first_child: (self: ptr document, at: usize) -> (child: usize) =
+    child = self.val.nodes[at].first_child
+end node_first_child
+
+--- The next sibling node index of `at`, or `data.unknown` if it is the last.
+public node_next_sibling: (self: ptr document, at: usize) -> (sibling: usize) =
+    sibling = self.val.nodes[at].next_sibling
+end node_next_sibling
+
+--- How many regular attributes element `at` holds.
+public node_attr_count: (self: ptr document, at: usize) -> (count: usize) =
+    count = self.val.nodes[at].attr_count
+end node_attr_count
+
+--- The `index`-th regular attribute of element `at`.
+public node_attr_at: (self: ptr document, at: usize, index: usize)
+                     -> (result: attribute from self) ! data.missing =
+    n := self.val.nodes[at]
+    fail data.missing when index >= n.attr_count
+    a := self.val.attrs[n.attr_first + index]
+    result = (
+        name: self.val.store[a.name_at..<a.name_at + a.name_len],
+        prefix: self.val.store[a.name_at..<a.name_at + a.prefix_len],
+        local: self.val.store[a.name_at + a.local_at..<a.name_at + a.name_len],
+        namespace: self.val.store[a.ns_at..<a.ns_at + a.ns_len],
+        value: self.val.store[a.val_at..<a.val_at + a.val_len])
+end node_attr_at
+
+--- Find the value of attribute `name` (raw QName) on element `at`.
+public node_attr: (self: ptr document, at: usize, name: []u8)
+                  -> (value: []u8 from self) ! data.missing =
+    n := self.val.nodes[at]
+    for i in 0..<n.attr_count do
+        a := self.val.attrs[n.attr_first + i]
+        if data.named(self.val.store[a.name_at..<a.name_at + a.name_len], name) then
+            value = self.val.store[a.val_at..<a.val_at + a.val_len]
+            return
+        end if
+    end for
+    fail data.missing
+end node_attr
+
+--- Find the value of attribute `(namespace, local)` on element `at`.
+public node_attr_ns: (self: ptr document, at: usize, namespace: []u8, local: []u8)
+                     -> (value: []u8 from self) ! data.missing =
+    n := self.val.nodes[at]
+    for i in 0..<n.attr_count do
+        a := self.val.attrs[n.attr_first + i]
+        uri := self.val.store[a.ns_at..<a.ns_at + a.ns_len]
+        loc := self.val.store[a.name_at + a.local_at..<a.name_at + a.name_len]
+        if data.named(uri, namespace) and data.named(loc, local) then
+            value = self.val.store[a.val_at..<a.val_at + a.val_len]
+            return
+        end if
+    end for
+    fail data.missing
+end node_attr_ns
+
+--- How many namespace declarations element `at` carries.
+public node_ns_count: (self: ptr document, at: usize) -> (count: usize) =
+    count = self.val.nodes[at].ns_count
+end node_ns_count
+
+--- The `index`-th namespace declaration on element `at`.
+public node_ns_at: (self: ptr document, at: usize, index: usize)
+                   -> (result: namespace_decl from self) ! data.missing =
+    n := self.val.nodes[at]
+    fail data.missing when index >= n.ns_count
+    d := self.val.namespaces[n.ns_first + index]
+    result = (
+        prefix: self.val.store[d.prefix_at..<d.prefix_at + d.prefix_len],
+        uri: self.val.store[d.uri_at..<d.uri_at + d.uri_len])
+end node_ns_at
+
+--- Find the first child element of `parent` whose raw QName is `name`.
+public child_named: (self: ptr document, parent: usize, name: []u8)
+                    -> (found: usize) ! data.missing =
+    mut cur := self.val.nodes[parent].first_child
+    while cur <> data.unknown do
+        if self.val.nodes[cur].what == dom_kind_element
+          and data.named(node_name(self, cur), name)
+        then
+            found = cur
+            return
+        end if
+        cur = self.val.nodes[cur].next_sibling
+    end while
+    fail data.missing
+end child_named
+
+--- Find the first child element of `parent` whose resolved
+--- `(namespace, local)` matches.
+public child_ns: (self: ptr document, parent: usize, namespace: []u8, local: []u8)
+                 -> (found: usize) ! data.missing =
+    mut cur := self.val.nodes[parent].first_child
+    while cur <> data.unknown do
+        if self.val.nodes[cur].what == dom_kind_element
+          and data.named(node_namespace(self, cur), namespace)
+          and data.named(node_local(self, cur), local)
+        then
+            found = cur
+            return
+        end if
+        cur = self.val.nodes[cur].next_sibling
+    end while
+    fail data.missing
+end child_ns
+
+--- Find the next sibling element after `after_node` whose raw QName is `name`.
+--- Useful for iterating ordered duplicate children (such as `<register>` or
+--- `<interrupt>`).
+public next_child_named: (self: ptr document, after_node: usize, name: []u8)
+                         -> (found: usize) ! data.missing =
+    mut cur := self.val.nodes[after_node].next_sibling
+    while cur <> data.unknown do
+        if self.val.nodes[cur].what == dom_kind_element
+          and data.named(node_name(self, cur), name)
+        then
+            found = cur
+            return
+        end if
+        cur = self.val.nodes[cur].next_sibling
+    end while
+    fail data.missing
+end next_child_named
+
+--- Return the text content of a simple element (empty slice if empty, the
+--- text/CDATA slice if it has one text/CDATA child, or `data.missing` if it
+--- is not an element or contains child elements or multiple text nodes).
+public element_text: (self: ptr document, at: usize)
+                     -> (value: []u8 from self) ! data.missing =
+    fail data.missing when self.val.nodes[at].what <> dom_kind_element
+    mut cur := self.val.nodes[at].first_child
+    mut found: usize = data.unknown
+    while cur <> data.unknown do
+        k := self.val.nodes[cur].what
+        if k == dom_kind_text or k == dom_kind_cdata then
+            fail data.missing when found <> data.unknown
+            found = cur
+        elsif k == dom_kind_element then
+            fail data.missing
+        end if
+        cur = self.val.nodes[cur].next_sibling
+    end while
+    if found == data.unknown then
+        value = self.val.store[0..<0]
+    else
+        value = node_value(self, found)
+    end if
+end element_text
+
+-- ---------------------------------------------------------- DOM writing
+
+--- Write the entire retained DOM `self` to streaming `target` iteratively
+--- (zero recursion), preserving prolog/epilog comments and PIs, namespaces,
+--- attributes, mixed content, CDATA and ordered duplicate children.
+public write_document: (self: ptr document, target: ptr mut writer)
+                       -> none ! data.refused | data.full =
+    fail data.refused when self.val.root == data.unknown
+    mut cur := self.val.first_top
+    while cur <> data.unknown do
+        n := self.val.nodes[cur]
+        if n.what == dom_kind_element then
+            try start_tag(target, node_name(self, cur))
+            for i in 0..<n.ns_count do
+                decl := node_ns_at(self, cur, i) else begin
+                    fail data.refused
+                end
+                try write_namespace(target, decl.prefix, decl.uri)
+            end for
+            for i in 0..<n.attr_count do
+                a := node_attr_at(self, cur, i) else begin
+                    fail data.refused
+                end
+                try write_attribute(target, a.name, a.value)
+            end for
+            if n.first_child <> data.unknown then
+                cur = n.first_child
+                continue
+            else
+                try end_tag(target)
+            end if
+        elsif n.what == dom_kind_text then
+            try write_text(target, node_value(self, cur))
+        elsif n.what == dom_kind_cdata then
+            try write_cdata(target, node_value(self, cur))
+        elsif n.what == dom_kind_comment then
+            try write_comment(target, node_value(self, cur))
+        elsif n.what == dom_kind_pi then
+            try write_pi(target, node_name(self, cur), node_value(self, cur))
+        end if
+
+        --  Advance to next sibling, or climb parents closing each element.
+        loop do
+            sib := self.val.nodes[cur].next_sibling
+            if sib <> data.unknown then
+                cur = sib
+                break
+            end if
+            parent := self.val.nodes[cur].parent
+            if parent == data.unknown then
+                cur = data.unknown
+                break
+            end if
+            try end_tag(target)
+            cur = parent
+        end loop
+    end while
+end write_document

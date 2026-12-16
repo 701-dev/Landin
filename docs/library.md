@@ -69,6 +69,7 @@ several of the tasks together.
 | Count things in a map | `slot := try map.at_or_insert(counts, memory, key, 0)`, then `slot.val += 1` | [core/map](../core/map) |
 | Sort a map's entries, by count or anything else | `map.append_entries(counts, memory, list)` into a `vec.list(map.entry(key, item))`, then `sort.sort_by(vec.used(list), context, less)` | [core/map](../core/map), [core/sort](../core/sort) |
 | Read or write a record in any format | one function over `r: type is data.reader` or `w: type is data.writer`, called with the format's reader or writer, or with a `data.tree`'s | [core/data](../core/data) |
+| Read or write XML 1.0 | `xml.parse` + `xml.next` to stream, `xml.document_over` + `xml.read_document` for a retained DOM, `xml.write_over` to write, or `xml.data_read_at` / `xml.data_write_over` for `core/data` | [core/data/xml](../core/data/xml) |
 | Write a structured log record | `mut logger := log.stream_over(any(addr host), io.err(host), log.info, log.key_value)`, then `try log.emit(addr logger, log.info, "started", [log.int("port", 8080)])` | [core/log](../core/log) |
 | Write straight to standard error | `io.write(host, io.err(host), bytes)` | [core/io](../core/io) |
 | Write a failure's summary as text | `io.write_text(host, io.err(host), compiler.summary(problem))` | [core/io](../core/io) |
@@ -313,7 +314,8 @@ The library covers:
   and `json_lines` formatters and caller-supplied sinks, `core/log`;
 - the reader and writer every serialization format provides, code
   written once over them for any format, and a tree of values in the
-  caller's storage, `core/data`;
+  caller's storage, `core/data`, and XML 1.0 streaming, retained DOM and
+  `core/data` projection, `core/data/xml`;
 - bit operations, integers in a stated byte order and LEB128 over the
   caller's bytes, and sets of flags, `core/bits`;
 - the elementary mathematical functions of `f32` and `f64`, `core/math`,
@@ -3343,6 +3345,32 @@ A tree filled and read on firmware is in
 [Executable example](../compiler/tests/fixtures/runtime/library-shared-data/main.ldn)
 and [hosted example](../compiler/tests/fixtures/runtime/data-serdes/main.ldn),
 whose JSON and MessagePack readers and writers show a format's side.
+
+## core/data/xml
+
+XML 1.0 (Fifth Edition) and Namespaces in XML 1.0 with zero heap
+allocation (D6565): an immediate streaming pull-parser and writer, a
+retained caller-storage DOM tree, and an optional projection into
+`core/data`'s `data.reader` and `data.writer` concepts for data-oriented
+XML. Errors use `data.refused`, `data.full` and `data.missing`, and
+`xml.position` returns the `data.position` (byte offset, 1-based line
+and 1-based column) of any refusal. `<!DOCTYPE>` and custom DTD entities
+are refused.
+
+| Call | What it does |
+|---|---|
+| `xml.parse(source, stack, bindings, attrs, scratch)` | makes an immediate pull-parser over `source` using caller-provided slices (`xml.frame`, `xml.binding`, `xml.attr_slot`, `[]mut u8`) |
+| `xml.next(addr p)` | pulls the next event (`start_element`, `end_element`, `text`, `cdata`, `comment`, `processing_instruction`, `end_document`); empty elements yield `start_element` followed by `end_element` |
+| `xml.attribute_at`, `attribute_named`, `attribute_ns`, `namespace_at` | inspects attributes and `xmlns` declarations on the current `start_element` |
+| `xml.depth`, `xml.position`, `xml.skip_element` | current nesting depth, byte/line/column position, and skipping to the matching `end_element` |
+| `xml.write_over(out, stack)`, `write_declaration`, `start_tag`, `write_attribute`, `write_namespace`, `write_text`, `write_cdata`, `write_comment`, `write_pi`, `end_tag`, `finish` | immediate streaming XML 1.0 writer over caller storage, escaping values for lossless round-trip |
+| `xml.copy_events(addr p, addr w)` | streams an entire document from a parser to a writer with zero DOM allocation |
+| `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | retained caller-storage DOM tree preserving namespaces, attributes, mixed content, CDATA, comments, PIs and ordered duplicate children |
+| `xml.child_named`, `child_ns`, `next_child_named`, `node_attr`, `node_attr_ns`, `element_text` | queries retained DOM elements, attributes and ordered duplicate children |
+| `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, child elements and leaf scalars) into `core/data` |
+
+[Executable example](../compiler/tests/fixtures/runtime/library-shared-xml/main.ldn)
+and [hosted example](../compiler/tests/fixtures/runtime/data-xml/main.ldn).
 
 ## core/tree
 

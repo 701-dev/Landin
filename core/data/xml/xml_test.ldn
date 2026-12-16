@@ -1,0 +1,219 @@
+--  core/data/xml's unit tests, which `refine test core/data/xml` runs.
+
+import core/data
+import core/test
+
+test_streaming_events_and_entities: (inout each: test.case) -> none ! data.refused | data.full | data.missing =
+    src: []u8 = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<!--top-->\n<?pi data?>\n<root a=\"1\t2&#10;3\" b='&lt;&amp;&gt;&quot;&apos;'>hi &amp; &#65;&#x3B1;<![CDATA[<raw>&]]><empty/>tail</root><!--end-->"
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+
+    ev0 := try next(addr p)
+    test.check(each, ev0.what == comment, "prolog comment")
+    test.equal_bytes(each, ev0.value, "top")
+
+    ev1 := try next(addr p)
+    test.check(each, ev1.what == processing_instruction, "prolog pi")
+    test.equal_bytes(each, ev1.name, "pi")
+    test.equal_bytes(each, ev1.value, "data")
+
+    ev2 := try next(addr p)
+    test.check(each, ev2.what == start_element, "root start")
+    test.equal_bytes(each, ev2.name, "root")
+    test.equal_u64(each, u64(ev2.attribute_count), 2)
+    test.equal_bytes(each, try attribute_named(addr p, "a"), "1 2\n3")
+    test.equal_bytes(each, try attribute_named(addr p, "b"), "<&>\"'")
+
+    ev3 := try next(addr p)
+    test.check(each, ev3.what == text, "text before cdata")
+    test.equal_bytes(each, ev3.value, "hi & A\xce\xb1")
+
+    ev4 := try next(addr p)
+    test.check(each, ev4.what == cdata, "cdata event")
+    test.equal_bytes(each, ev4.value, "<raw>&")
+
+    ev5 := try next(addr p)
+    test.check(each, ev5.what == start_element, "empty start")
+    test.check(each, ev5.empty, "empty flag set")
+    test.equal_bytes(each, ev5.name, "empty")
+
+    ev6 := try next(addr p)
+    test.check(each, ev6.what == end_element, "synthetic empty end")
+    test.equal_bytes(each, ev6.name, "empty")
+
+    ev7 := try next(addr p)
+    test.check(each, ev7.what == text, "tail text")
+    test.equal_bytes(each, ev7.value, "tail")
+
+    ev8 := try next(addr p)
+    test.check(each, ev8.what == end_element, "root end")
+    test.equal_bytes(each, ev8.name, "root")
+
+    ev9 := try next(addr p)
+    test.check(each, ev9.what == comment, "epilog comment")
+    test.equal_bytes(each, ev9.value, "end")
+
+    ev10 := try next(addr p)
+    test.check(each, ev10.what == end_document, "end document")
+end test_streaming_events_and_entities
+
+test_namespaces_scoping: (inout each: test.case) -> none ! data.refused | data.full | data.missing =
+    src: []u8 = "<r p:k=\"v\" plain=\"u\" xml:lang=\"en\" xmlns=\"urn:def\" xmlns:p=\"urn:p\"><c xmlns=\"\"><p:leaf/></c><after/></r>"
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+
+    e0 := try next(addr p)
+    test.equal_bytes(each, e0.namespace, "urn:def")
+    test.equal_bytes(each, try attribute_ns(addr p, "urn:p", "k"), "v")
+    test.equal_bytes(each, try attribute_ns(addr p, "", "plain"), "u")
+    test.equal_bytes(each, try attribute_ns(addr p, "http://www.w3.org/XML/1998/namespace", "lang"), "en")
+
+    e1 := try next(addr p)
+    test.equal_bytes(each, e1.local, "c")
+    test.equal_bytes(each, e1.namespace, "")
+
+    e2 := try next(addr p)
+    test.equal_bytes(each, e2.prefix, "p")
+    test.equal_bytes(each, e2.local, "leaf")
+    test.equal_bytes(each, e2.namespace, "urn:p")
+
+    _ = try next(addr p)
+    _ = try next(addr p)
+    e5 := try next(addr p)
+    test.equal_bytes(each, e5.local, "after")
+    test.equal_bytes(each, e5.namespace, "urn:def")
+end test_namespaces_scoping
+
+expect_refused: (src: []u8) -> (yes: bool) =
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [128]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := next(addr p) else (problem)
+            yes = problem == data.refused
+            return
+        end
+        break when ev.what == end_document
+    end loop
+    yes = false
+end expect_refused
+
+test_well_formedness_refusals: (inout each: test.case) -> none =
+    test.check(each, expect_refused(""), "empty document")
+    test.check(each, expect_refused("<a></b>"), "mismatched end tag")
+    test.check(each, expect_refused("<a>"), "unclosed root")
+    test.check(each, expect_refused("<a/><b/>"), "two root elements")
+    test.check(each, expect_refused("<a x=\"1\" x=\"2\"/>"), "duplicate raw attribute")
+    test.check(each, expect_refused("<a xmlns:x=\"urn:1\" xmlns:y=\"urn:1\" x:k=\"1\" y:k=\"2\"/>"), "duplicate expanded attribute")
+    test.check(each, expect_refused("<p:a/>"), "unbound element prefix")
+    test.check(each, expect_refused("<a p:x=\"1\"/>"), "unbound attribute prefix")
+    test.check(each, expect_refused("<a xmlns:p=\"\"/>"), "empty prefixed xmlns")
+    test.check(each, expect_refused("<a xmlns:xmlns=\"urn:x\"/>"), "reserved xmlns prefix")
+    test.check(each, expect_refused("<a xmlns:xml=\"urn:wrong\"/>"), "wrong xml namespace")
+    test.check(each, expect_refused("<a>]]></a>"), "cdata close in text")
+    test.check(each, expect_refused("<!--a--b--><a/>"), "double dash in comment")
+    test.check(each, expect_refused("<!--a---><a/>"), "triple dash comment end")
+    test.check(each, expect_refused(" <?xml version=\"1.0\"?><a/>"), "xml decl after space")
+    test.check(each, expect_refused("<?XML pi?><a/>"), "reserved XML PI target")
+    test.check(each, expect_refused("<a x=\"<\"/>"), "raw lt in attribute")
+    test.check(each, expect_refused("<a>&#0;</a>"), "null char ref")
+    test.check(each, expect_refused("<a>&#xD800;</a>"), "surrogate char ref")
+    test.check(each, expect_refused("<a>&nope;</a>"), "unknown entity")
+    test.check(each, expect_refused("<a x=\"1\"y=\"2\"/>"), "missing space between attrs")
+    test.check(each, expect_refused("<!DOCTYPE a><a/>"), "doctype refused")
+end test_well_formedness_refusals
+
+test_error_position: (inout each: test.case) -> none =
+    src: []u8 = "<a>\n  <b>\n  </c>\n</a>"
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [64]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+    mut refused := false
+    loop do
+        ev := next(addr p) else (problem)
+            refused = problem == data.refused
+            break
+        end
+        break when ev.what == end_document
+    end loop
+    test.check(each, refused, "mismatched tag refused")
+    at := position(addr p)
+    test.equal_u64(each, u64(at.line), 3)
+    test.equal_u64(each, u64(at.column), 3)
+end test_error_position
+
+test_dom_and_round_trip: (inout each: test.case) -> none ! data.refused | data.full | data.missing =
+    src: []u8 = "<!--head--><doc xmlns:x=\"urn:x\" id=\"7\">alpha<x:item>1</x:item><x:item>2</x:item><![CDATA[raw]]></doc>"
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+
+    mut nodes: [16]dom_node = zeroed
+    mut dattrs: [8]dom_attr = zeroed
+    mut dns: [8]dom_ns = zeroed
+    mut store: [512]u8 = zeroed
+    mut doc := document_over(nodes, dattrs, dns, store)
+    root := try read_document(addr p, addr doc)
+    test.equal_bytes(each, node_name(addr doc, root), "doc")
+    test.equal_bytes(each, try node_attr(addr doc, root, "id"), "7")
+
+    first_item := try child_named(addr doc, root, "x:item")
+    test.equal_bytes(each, node_namespace(addr doc, first_item), "urn:x")
+    test.equal_bytes(each, try element_text(addr doc, first_item), "1")
+    second_item := try next_child_named(addr doc, first_item, "x:item")
+    test.equal_bytes(each, try element_text(addr doc, second_item), "2")
+
+    mut out_buf: [512]u8 = zeroed
+    mut wstack: [8]write_frame = zeroed
+    mut w := write_over(out_buf, wstack)
+    try write_document(addr doc, addr w)
+    out := try finish(addr w)
+    test.equal_bytes(each, out, src)
+end test_dom_and_round_trip
+
+test_data_projection: (inout each: test.case) -> none ! data.refused | data.full | data.missing =
+    src: []u8 = "<cfg ver=\"2\"><name>imu</name><port>400</port><offset>-3</offset><on>true</on></cfg>"
+    mut stack: [8]frame = zeroed
+    mut bindings: [8]binding = zeroed
+    mut attrs: [8]attr_slot = zeroed
+    mut scratch: [256]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+
+    mut nodes: [16]dom_node = zeroed
+    mut dattrs: [8]dom_attr = zeroed
+    mut dns: [8]dom_ns = zeroed
+    mut store: [256]u8 = zeroed
+    mut doc := document_over(nodes, dattrs, dns, store)
+    root := try read_document(addr p, addr doc)
+
+    --  Copy XML DOM into a generic data.tree through data.copy.
+    mut dnodes: [16]data.node = zeroed
+    mut dstore: [256]u8 = zeroed
+    mut tree := data.over(dnodes, dstore)
+    mut cur := data_read_at(addr doc, root)
+    _ = try data.read(addr cur, addr tree)
+    test.equal_bytes(each, try data.text_of(addr tree, try data.member(addr tree, 0, "@ver")), "2")
+    test.equal_bytes(each, try data.text_of(addr tree, try data.member(addr tree, 0, "name")), "imu")
+    test.equal_bytes(each, try data.text_of(addr tree, try data.member(addr tree, 0, "port")), "400")
+
+    --  Write the data.tree back out as XML through data_writer.
+    mut out_buf: [256]u8 = zeroed
+    mut wstack: [8]write_frame = zeroed
+    mut xw := write_over(out_buf, wstack)
+    mut dw := data_write_over(addr xw, "cfg", "item")
+    try data.write(addr tree, 0, addr dw)
+    out := try finish(addr xw)
+    test.equal_bytes(each, out, src)
+end test_data_projection

@@ -1,0 +1,276 @@
+--  Immediate streaming XML 1.0 writer: writes well-formed XML into a caller's
+--  byte slice with zero heap allocation, tracking open elements in a caller's
+--  stack slice so `end_tag` closes empty elements as `/>` and non-empty ones
+--  with the exact matching `</name>`.
+
+import core/data
+
+write_frame_value: type = struct
+    name_at: usize
+    name_len: usize
+end write_frame_value
+--- One open element frame kept by a streaming `writer`. Storage may be
+--- `zeroed`.
+public write_frame: type = write_frame_value
+
+writer_value: type = struct
+    out: []mut u8
+    used: usize
+    stack: []mut write_frame_value
+    depth: usize
+    tag_open: bool
+    root_written: bool
+    root_closed: bool
+    decl_allowed: bool
+end writer_value
+--- A streaming XML 1.0 writer over caller-provided output and tag-stack
+--- slices. Nothing is allocated.
+public writer: type = writer_value
+
+--- A writer over `out` and `stack`, empty.
+public write_over: (out: []mut u8, stack: []mut write_frame)
+                   -> (result: writer from out, stack) =
+    result = (out: out, used: 0, stack: stack, depth: 0, tag_open: false,
+              root_written: false, root_closed: false, decl_allowed: true)
+end write_over
+
+--- The bytes written so far.
+public written: (self: ptr writer) -> (bytes: []u8 from self) =
+    bytes = self.val.out[0..<self.val.used]
+end written
+
+--- How many bytes have been written so far.
+public written_length: (self: ptr writer) -> (count: usize) =
+    count = self.val.used
+end written_length
+
+put_byte: (self: ptr mut writer, b: u8) -> none ! data.full =
+    fail data.full when self.val.used >= lenof self.val.out
+    self.val.out[self.val.used] = b
+    inc self.val.used
+end put_byte
+
+put_bytes: (self: ptr mut writer, bytes: []u8) -> none ! data.full =
+    fail data.full when lenof bytes > lenof self.val.out - self.val.used
+    at := self.val.used
+    for i in 0..<lenof bytes do
+        self.val.out[at + i] = bytes[i]
+    end for
+    self.val.used += lenof bytes
+end put_bytes
+
+close_open_tag: (self: ptr mut writer) -> none ! data.full =
+    if self.val.tag_open then
+        try put_byte(self, u8('>'))
+        self.val.tag_open = false
+    end if
+end close_open_tag
+
+--- Write an XML declaration (`<?xml version="1.0" encoding="..."?>`). Must be
+--- called before any other output. Pass an empty `encoding` to omit the
+--- encoding attribute.
+public write_declaration: (self: ptr mut writer, version: []u8, encoding: []u8)
+                          -> none ! data.refused | data.full =
+    fail data.refused when not self.val.decl_allowed
+    fail data.refused when lenof version == 0
+    try validate_xml_chars(version)
+    try validate_xml_chars(encoding)
+    self.val.decl_allowed = false
+    try put_bytes(self, "<?xml version=\"")
+    try put_bytes(self, version)
+    try put_byte(self, u8('"'))
+    if lenof encoding > 0 then
+        try put_bytes(self, " encoding=\"")
+        try put_bytes(self, encoding)
+        try put_byte(self, u8('"'))
+    end if
+    try put_bytes(self, "?>")
+end write_declaration
+
+--- Open a start tag `<name`. Attributes and namespace declarations may follow
+--- before any child content or `end_tag`.
+public start_tag: (self: ptr mut writer, name: []u8)
+                  -> none ! data.refused | data.full =
+    fail data.refused when self.val.root_closed
+    fail data.refused when not is_valid_qname(name)
+    fail data.full when self.val.depth >= lenof self.val.stack
+    try close_open_tag(self)
+    self.val.decl_allowed = false
+    self.val.root_written = true
+    try put_byte(self, u8('<'))
+    name_at := self.val.used
+    try put_bytes(self, name)
+    self.val.stack[self.val.depth] = (name_at: name_at, name_len: lenof name)
+    inc self.val.depth
+    self.val.tag_open = true
+end start_tag
+
+write_escaped_attr: (self: ptr mut writer, value: []u8)
+                    -> none ! data.refused | data.full =
+    try validate_xml_chars(value)
+    for b in value do
+        if b == u8('&') then
+            try put_bytes(self, "&amp;")
+        elsif b == u8('<') then
+            try put_bytes(self, "&lt;")
+        elsif b == u8('>') then
+            try put_bytes(self, "&gt;")
+        elsif b == u8('"') then
+            try put_bytes(self, "&quot;")
+        elsif b == 0x09 then
+            try put_bytes(self, "&#x9;")
+        elsif b == 0x0a then
+            try put_bytes(self, "&#xA;")
+        elsif b == 0x0d then
+            try put_bytes(self, "&#xD;")
+        else
+            try put_byte(self, b)
+        end if
+    end for
+end write_escaped_attr
+
+--- Write an attribute `name="value"` on the currently open start tag,
+--- escaping `&`, `<`, `>`, `"`, tab, LF and CR so the value round-trips
+--- verbatim.
+public write_attribute: (self: ptr mut writer, name: []u8, value: []u8)
+                        -> none ! data.refused | data.full =
+    fail data.refused when not self.val.tag_open
+    fail data.refused when not is_valid_qname(name)
+    try put_byte(self, u8(' '))
+    try put_bytes(self, name)
+    try put_bytes(self, "=\"")
+    try write_escaped_attr(self, value)
+    try put_byte(self, u8('"'))
+end write_attribute
+
+--- Write a namespace declaration (`xmlns="uri"` when `prefix` is empty, or
+--- `xmlns:prefix="uri"`) on the currently open start tag.
+public write_namespace: (self: ptr mut writer, prefix: []u8, uri: []u8)
+                        -> none ! data.refused | data.full =
+    fail data.refused when not self.val.tag_open
+    if lenof prefix == 0 then
+        try put_bytes(self, " xmlns=\"")
+    else
+        fail data.refused when not is_valid_ncname(prefix)
+        fail data.refused when lenof uri == 0
+        try put_bytes(self, " xmlns:")
+        try put_bytes(self, prefix)
+        try put_bytes(self, "=\"")
+    end if
+    try write_escaped_attr(self, uri)
+    try put_byte(self, u8('"'))
+end write_namespace
+
+--- Close the current element: writes `/>` if it had no content, or `</name>`
+--- otherwise.
+public end_tag: (self: ptr mut writer) -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth == 0
+    dec self.val.depth
+    top := self.val.stack[self.val.depth]
+    if self.val.tag_open then
+        self.val.tag_open = false
+        try put_bytes(self, "/>")
+    else
+        try put_bytes(self, "</")
+        fail data.full when top.name_len > lenof self.val.out - self.val.used
+        at := self.val.used
+        for i in 0..<top.name_len do
+            self.val.out[at + i] = self.val.out[top.name_at + i]
+        end for
+        self.val.used += top.name_len
+        try put_byte(self, u8('>'))
+    end if
+    if self.val.depth == 0 then
+        self.val.root_closed = true
+    end if
+end end_tag
+
+--- Write character data inside the current element, escaping `&`, `<`, `>`
+--- and `\r`.
+public write_text: (self: ptr mut writer, value: []u8)
+                   -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth == 0
+    try validate_xml_chars(value)
+    try close_open_tag(self)
+    for b in value do
+        if b == u8('&') then
+            try put_bytes(self, "&amp;")
+        elsif b == u8('<') then
+            try put_bytes(self, "&lt;")
+        elsif b == u8('>') then
+            try put_bytes(self, "&gt;")
+        elsif b == 0x0d then
+            try put_bytes(self, "&#xD;")
+        else
+            try put_byte(self, b)
+        end if
+    end for
+end write_text
+
+--- Write a `<![CDATA[...]]>` section inside the current element. Refuses
+--- `value` if it contains `]]>`.
+public write_cdata: (self: ptr mut writer, value: []u8)
+                    -> none ! data.refused | data.full =
+    fail data.refused when self.val.depth == 0
+    try validate_xml_chars(value)
+    if lenof value >= 3 then
+        for i in 0..lenof value - 3 do
+            fail data.refused when value[i] == u8(']') and value[i + 1] == u8(']')
+              and value[i + 2] == u8('>')
+        end for
+    end if
+    try close_open_tag(self)
+    try put_bytes(self, "<![CDATA[")
+    try put_bytes(self, value)
+    try put_bytes(self, "]]>")
+end write_cdata
+
+--- Write a comment `<!--value-->`. Refuses `value` if it contains `--` or
+--- ends with `-`.
+public write_comment: (self: ptr mut writer, value: []u8)
+                      -> none ! data.refused | data.full =
+    try validate_xml_chars(value)
+    if lenof value > 0 then
+        fail data.refused when value[lenof value - 1] == u8('-')
+    end if
+    if lenof value >= 2 then
+        for i in 0..lenof value - 2 do
+            fail data.refused when value[i] == u8('-') and value[i + 1] == u8('-')
+        end for
+    end if
+    try close_open_tag(self)
+    self.val.decl_allowed = false
+    try put_bytes(self, "<!--")
+    try put_bytes(self, value)
+    try put_bytes(self, "-->")
+end write_comment
+
+--- Write a processing instruction `<?target value?>` (or `<?target?>` when
+--- `value` is empty). Refuses reserved `xml` targets and `?>` in `value`.
+public write_pi: (self: ptr mut writer, target: []u8, value: []u8)
+                 -> none ! data.refused | data.full =
+    fail data.refused when not is_valid_name(target)
+    fail data.refused when is_reserved_xml_name(target)
+    try validate_xml_chars(value)
+    if lenof value >= 2 then
+        for i in 0..lenof value - 2 do
+            fail data.refused when value[i] == u8('?') and value[i + 1] == u8('>')
+        end for
+    end if
+    try close_open_tag(self)
+    self.val.decl_allowed = false
+    try put_bytes(self, "<?")
+    try put_bytes(self, target)
+    if lenof value > 0 then
+        try put_byte(self, u8(' '))
+        try put_bytes(self, value)
+    end if
+    try put_bytes(self, "?>")
+end write_pi
+
+--- Finish the document, refusing if no root element was written or if any
+--- element remains open, and return the written bytes.
+public finish: (self: ptr mut writer) -> (bytes: []u8 from self) ! data.refused =
+    fail data.refused when not self.val.root_written or self.val.depth <> 0
+    bytes = self.val.out[0..<self.val.used]
+end finish

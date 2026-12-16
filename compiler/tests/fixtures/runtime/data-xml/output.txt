@@ -1,0 +1,7 @@
+w3c-valid: ok
+w3c-refused: 34/34
+roundtrip-stream: ok
+roundtrip-dom: ok
+svd-stream: TOY1 CM7 peripherals=2 registers=2 fields=3 interrupts=3
+svd-dom: TOY1 CM7 derivedFrom=UARTA mode=OFF/FAST en=oneToClear level=8..15
+data-projection: ok
