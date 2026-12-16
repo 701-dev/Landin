@@ -5934,8 +5934,18 @@ def reported_through(package):
 # Mask literals before searching for opening delimiters or emission calls.
 # Otherwise a double quote character literal starts a string that can span
 # procedures, and a parenthesis inside a string starts a spurious call.
-# An apostrophe following a type name can introduce a qualified expression.
-ADA_NON_CODE = re.compile(r"""--[^\n]*|"(?:""|[^"\n])*"|(?<![\w)])'[^\n]'""")
+# In T '('a') the first three punctuation marks also spell a character
+# literal. Consume the qualification tick after the subtype mark, including
+# any intervening separators, leaving the opening delimiter for the call
+# scanner and the inner literal for the next match.
+ADA_NON_CODE = re.compile(
+    r"(?<=[\w)])(?:\s|--[^\n]*\n)*'(?=[(\[]'[^\n]')"
+    r"""|--[^\n]*|"(?:""|[^"\n])*"|(?<![\w)])'[^\n]'""")
+
+
+def ada_emission_text(text):
+    """Keep the original line numbers even across a qualification gap."""
+    return ADA_NON_CODE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
 
 
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
@@ -6033,7 +6043,7 @@ def check_emission_order(full_run):
                 continue
             path = os.path.join(here, name)
             with io.open(path, encoding="utf-8") as stream:
-                text = ADA_NON_CODE.sub(" ", stream.read())
+                text = ada_emission_text(stream.read())
             emission = (EMISSION_CALL if name.startswith("landin-stages-")
                         else EMISSION_CALL_OUTSIDE_STAGES)
             if not emission.search(text):

@@ -211,7 +211,7 @@ x86-64 layouts varied. At 1,000 limbs the three took 77/78/83% and
 to 4.03/3.09 times GMP on x86-64 and from 4.72/3.54 to 3.98/2.97 on
 arm64. Pidigits fell from 2.99 to 2.46 and 3.72 to 2.86 times C.
 This settles `SR-3664`. The emission-order check now ignores Ada literals
-that made it join unrelated calls. SR-4051 records the scaling script's
+that made it join unrelated calls. `SR-4051` records the scaling script's
 assembler mismatch on arm64.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
