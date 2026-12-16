@@ -1267,7 +1267,9 @@
       "reason": "At size/auto the three codecs and the retained tree take 79,540 bytes of flash. The conversion executes on the M7."
     },
     "runtime/codec-csv": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The retained tree and immediate CSV round trips exceed 32 KiB of flash at none/off. The optimized profiles fit."
     },
     "runtime/codec-json": {
       "mode": "execute",
@@ -1291,7 +1293,9 @@
       "reason": "The immediate and retained MessagePack round trips need 53,784 bytes of flash at none/off. All three optimized profiles fit and execute."
     },
     "runtime/codec-toml": {
-      "mode": "execute"
+      "mode": "execute",
+      "profile_limit": "selected-image",
+      "reason": "The full reader, retained tables and binary64 writer exceed 32 KiB of flash in every reference profile. The small consumer exercises escape decoding separately."
     },
     "runtime/comparisons-exit-with-their-verdict": {
       "mode": "execute"
