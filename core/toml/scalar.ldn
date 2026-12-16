@@ -100,7 +100,7 @@ public parse_scalar: (token: []u8, scratch: []mut u8) -> (result: scalar) ! data
         return
     end if
     dated := lenof token > 4 and token[4] == u8('-') and scalar_digit(token[0])
-        and scalar_digit(token[1]) and scalar_digit(token[2]) and scalar_digit(token[3])
+             and scalar_digit(token[1]) and scalar_digit(token[2]) and scalar_digit(token[3])
     if dated or (lenof token > 2 and token[2] == u8(':')) then
         result.tag = try temporal_tag(token, dated)
         return

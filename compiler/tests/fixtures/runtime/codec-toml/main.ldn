@@ -10,7 +10,7 @@ roundtrip: () -> none ! data.refused | data.full =
     mut w := toml.write(output)
     try toml.copy(addr w, addr r)
     fail data.refused when not data.named(output[0..<toml.written(addr w)],
-        "a.b=42\n[[p]]\nx=[nan, \"a\", {d=2000-02-29}]\n[[p]]\nx=true")
+                                          "a.b=42\n[[p]]\nx=[nan, \"a\", {d=2000-02-29}]\n[[p]]\nx=true")
 
     mut doc := toml.read(input, nodes, store, true)
     try toml.finish(addr doc)
@@ -21,13 +21,13 @@ roundtrip: () -> none ! data.refused | data.full =
     mut saved := toml.write(output)
     try toml.write_document(addr saved, addr doc)
     fail data.refused when not data.named(output[0..<toml.written(addr saved)],
-        "\"a\"={\"b\"=42}\n\"p\"=[{\"x\"=[nan,\"a\",{\"d\"=2000-02-29}]},{\"x\"=true}]\n")
+                                          "\"a\"={\"b\"=42}\n\"p\"=[{\"x\"=[nan,\"a\",{\"d\"=2000-02-29}]},{\"x\"=true}]\n")
 
     mut fields := toml.write(output)
     try toml.write_string(addr fields, "k", "a\"b")
     try toml.write_scalar(addr fields, "t", "12:00:00", store)
     fail data.refused when not data.named(output[0..<toml.written(addr fields)],
-        "\"k\"=\"a\\\"b\"\n\"t\"=12:00:00\n")
+                                          "\"k\"=\"a\\\"b\"\n\"t\"=12:00:00\n")
 end roundtrip
 
 rejects: (input: []u8) -> (yes: bool) =

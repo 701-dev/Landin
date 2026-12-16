@@ -170,12 +170,12 @@ end lines
 
 bare: (b: u8) -> (ok: bool) =
     ok = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or
-         (b >= 48 and b <= 57) or b == 45 or b == 95
+        (b >= 48 and b <= 57) or b == 45 or b == 95
 end bare
 
 quoted: (r: ptr mut reader, name: bool) -> (n: usize) ! data.refused | data.full =
     (after: after, count: size) := try decode_string(r.val.source, r.val.at, name,
-                                     r.val.store[r.val.used..<lenof r.val.store])
+                                                     r.val.store[r.val.used..<lenof r.val.store])
     r.val.at = after
     n = size
 end quoted
@@ -253,8 +253,8 @@ atom_value: (r: ptr mut reader, id: usize) -> none ! data.refused | data.full =
     while r.val.at < lenof r.val.source do
         b := peek(r)
         if b == 32 and r.val.at - start == 10 and r.val.source[start + 4] == 45
-           and lenof r.val.source - r.val.at > 1 and
-           r.val.source[r.val.at + 1] >= 48 and r.val.source[r.val.at + 1] <= 57 then
+          and lenof r.val.source - r.val.at > 1 and
+          r.val.source[r.val.at + 1] >= 48 and r.val.source[r.val.at + 1] <= 57 then
             inc r.val.at
         elsif b <= 32 or b == 35 or b == 44 or b == 93 or b == 125 then
             break

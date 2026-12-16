@@ -113,14 +113,14 @@ refuse_writer_nothing: (self: ptr mut writer) -> none ! data.refused | data.full
 end refuse_writer_nothing
 
 writer is data.writer (begin_list: start_row,
-    end_list: finish_row,
-    text: write_field,
-    begin_record: refuse_writer_begin_record,
-    key: refuse_writer_key,
-    end_record: refuse_writer_end_record,
-    bytes: refuse_writer_bytes,
-    integer: refuse_writer_integer,
-    unsigned: refuse_writer_unsigned,
-    float: refuse_writer_float,
-    boolean: refuse_writer_boolean,
-    nothing: refuse_writer_nothing)
+                       end_list: finish_row,
+                       text: write_field,
+                       begin_record: refuse_writer_begin_record,
+                       key: refuse_writer_key,
+                       end_record: refuse_writer_end_record,
+                       bytes: refuse_writer_bytes,
+                       integer: refuse_writer_integer,
+                       unsigned: refuse_writer_unsigned,
+                       float: refuse_writer_float,
+                       boolean: refuse_writer_boolean,
+                       nothing: refuse_writer_nothing)
