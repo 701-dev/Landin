@@ -304,12 +304,13 @@ what each selects.
   x86-64 that is 16 bytes in an XMM register at every level and 32 in a
   YMM register from `x86-64-v3`, which writes them, and every scalar SSE
   instruction beside them, in the VEX forms (D4560, D4983); on arm64, 16
-  bytes in a NEON V register, never held across a call (D4720). Such an
+  bytes in one of 29 NEON V registers between calls (D4720). Such an
   array read or written whole through an address, `core/mem`'s
   `load_each` and `store_each` among them, moves as one vector (D4980,
   D4982), and `compiler.fused_multiply_add` of three such arrays, from
-  `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). Every
-  other target keeps the loop.
+  `x86-64-v3` and on arm64, is one `vfmadd` or `fmla` (D5174). On
+  arm64, `fmla` can read a factor directly from a constant lane of a
+  vector of either float width. Every other target keeps the loop.
 - At `--optimize speed` on those targets a counted loop over slices runs
   its iterations a vector at a time, behind run-time guards, with the
   loop itself running the iterations left over and every iteration when a

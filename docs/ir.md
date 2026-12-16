@@ -1271,7 +1271,15 @@ rather than by the loops around it, and holds a source variable it gives a
 register there for the whole routine, as x86-64's size does. Slots and
 values whose interval no call or assembly crosses take x0-x7 or, for
 floats, d18-d31, neither of which costs a save; a parameter keeps the argument register it arrives in.
-Where enough scalar traffic pays for a save, the rest take callee-saved
+A whole vector can occupy v0-v6 or v18-v31 between calls, or v8-v15
+when the routine saves and restores the low halves. A call may overwrite
+all the upper halves. For a lanewise fused multiply-add, the allocator
+extends a broadcast lane's source vector through the product so `fmla`
+can read the lane directly. If forwarding left just a store to an unread,
+unaddressed local, the store goes with the broadcast and the debugger
+gets no location for that local.
+
+Where enough scalar traffic pays for a save, the remaining scalars take callee-saved
 registers, which a call leaves alone: a slot over its interval takes one of
 x19-x24, a value or a slot's single-block span any of x19-x28, and a float
 one of d8-d15. At speed a value whose last use stores it into a slot

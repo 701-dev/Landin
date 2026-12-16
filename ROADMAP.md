@@ -204,7 +204,7 @@ or reopened with what remains and why.
 
 ### R16.94 — Arm64's leaf vector registers and lane-indexed `fmla`
 
-Status: active
+Status: complete
 Depends on: none
 
 The arm64 backend gives whole vectors fourteen registers, `v18` to `v31`,
@@ -226,6 +226,15 @@ registers, and for the indexed `fmla` at both widths; a debugger case reading
 a local held in an added register; the `numeric/dense` and `numeric/fourier`
 workloads no slower and the size baselines held. The larger kernel these
 registers allow is judged by `R22.113`.
+
+Done: Arm64 now has 29 vector registers between calls. Linux, Darwin
+and Windows selection cases keep 28 sums without spilling, check the
+low-half saves and restores and read both lane widths with indexed
+`fmla`. GDB and LLDB read both elements of a local in `v0`. Across 15
+dense and Fourier workloads the median paired times on Linux arm64
+were within 0.4% of the base. Of 612 Linux and Windows arm64 sizes,
+12 fell by 432 bytes each and the rest held. SR-3050 stays open for
+the missing explanation of allocation choices.
 
 ### R16.95 — x86-64 broadcasts and fused adds reading memory
 
