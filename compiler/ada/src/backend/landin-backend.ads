@@ -391,6 +391,14 @@ package Landin.Backend is
                  and then References'Last
                    = Landin.IR.Slot_Count (Of_Unit, Item);
 
+   --  The unsigned comparison whose result the wrapping operation at
+   --  Position already sets. Only scalar moves may separate them.
+   function Flag_Test
+     (Of_Unit : Landin.IR.Unit;
+      Item : Landin.IR.Item_Id;
+      Block : Landin.IR.Block_Id;
+      Position : Positive) return Landin.IR.Value_Id;
+
    --  A double-word product accumulated through a straight-line run of
    --  blocks. Only the five named homes are live into the run. The store
    --  and the new carry are its only effects. Last excludes the final jump.

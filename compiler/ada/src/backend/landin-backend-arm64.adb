@@ -5608,6 +5608,8 @@ package body Landin.Backend.Arm64 is
             end case;
          end Emit_Vector;
 
+         Flag_Reader : Landin.IR.Value_Id := Landin.IR.No_Value;
+         From_Add : Boolean := False;
          Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
 
          procedure Select_Chain (First : Landin.IR.Block_Id);
@@ -6446,8 +6448,16 @@ package body Landin.Backend.Arm64 is
                      begin
                         Left := Unbounded.To_Unbounded_String
                           (Read (Left_Value, "x9"));
+                        if Op in Landin.IR.Wrapping_Add
+                          | Landin.IR.Wrapping_Subtract
+                        then
+                           Flag_Reader := Flag_Test
+                             (Of_Unit, Item, Current_Block, Current_Position);
+                           From_Add := Adds;
+                        end if;
                         Emit ((if Adding then "add" else "sub")
-                              & (if Checked and then not Narrow_Check
+                              & (if (Checked and then not Narrow_Check)
+                                   or else Flag_Reader /= Landin.IR.No_Value
                                  then "s" else "")
                               & " " & View (Into) & ", " & L & ", "
                               & Right (Amount));
@@ -7883,7 +7893,9 @@ package body Landin.Backend.Arm64 is
                           when Landin.IR.Equal_To => "eq",
                           when Landin.IR.Not_Equal_To => "ne",
                           when Landin.IR.Less_Than =>
-                            (if Float then "mi" elsif Signed then "lt" else
+                            (if Value = Flag_Reader and then From_Add
+                             then "hs"
+                             elsif Float then "mi" elsif Signed then "lt" else
                               "lo"),
                           when Landin.IR.Less_Or_Equal =>
                             (if Float then "ls" elsif Signed then "le" else
@@ -7927,6 +7939,8 @@ package body Landin.Backend.Arm64 is
                                     & FP_Operand (2, "17"));
                            end if;
                         end;
+                     elsif Value = Flag_Reader then
+                        Flag_Reader := Landin.IR.No_Value;
                      elsif Optimized then
                         Compare_Integer (Scalar);
                      else

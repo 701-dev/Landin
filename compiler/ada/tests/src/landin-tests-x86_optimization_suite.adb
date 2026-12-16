@@ -215,6 +215,7 @@ package body Landin.Tests.X86_Optimization_Suite is
      (Item : in out Landin.Testing.Context);
    procedure Arithmetic_Shapes (Item : in out Landin.Testing.Context);
    procedure Shifts_Rotate (Item : in out Landin.Testing.Context);
+   procedure Carry_Flags (Item : in out Landin.Testing.Context);
    procedure High_Products (Item : in out Landin.Testing.Context);
    procedure Fused_Products_And_Bits
      (Item : in out Landin.Testing.Context);
@@ -3331,6 +3332,36 @@ package body Landin.Tests.X86_Optimization_Suite is
    --  lies, with no `movsd`.  D4500: an addition that cannot trap takes
    --  a flag the carry alone holds as one `sbb $-1` or `adc $0`; the
    --  signed count's flag is not the carry and keeps its `setl`.
+   procedure Carry_Flags (Item : in out Landin.Testing.Context) is
+      Source : constant String :=
+        "public carry: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h "
+        & "if s < a then k = k +% 1 end if r = k end carry "
+        & "public borrow: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a -% b mut k: u64 = h "
+        & "if a < b then k = k +% 1 end if r = k +% s end borrow "
+        & "public broken: (a: u64,b: u64,h: u64) -> (r: u64) = "
+        & "s: u64 = a +% b mut k: u64 = h *% b "
+        & "if s < a then k = k +% 1 end if r = k end broken";
+      Text : constant String := Converted (Item, Source, Opt.Speed);
+      Sum : constant String := Routine (Text, "carry");
+      Difference : constant String := Routine (Text, "borrow");
+   begin
+      Landin.Testing.Check
+        (Item, Contains (Sum, "addq ")
+               and then Contains (Sum, "adcq $0")
+               and then not Contains (Sum, "cmpq "),
+         "a wrapping sum supplies its carry");
+      Landin.Testing.Check
+        (Item, Contains (Difference, "subq ")
+               and then Contains (Difference, "adcq $0")
+               and then not Contains (Difference, "cmpq "),
+         "a wrapping difference supplies its borrow");
+      Landin.Testing.Check
+        (Item, Contains (Routine (Text, "broken"), "cmpq "),
+         "an intervening product keeps the comparison");
+   end Carry_Flags;
+
    procedure Counted_Flag_Adds (Item : in out Landin.Testing.Context) is
       HT : constant Character := Character'Val (9);
       Source : constant String :=
@@ -3922,6 +3953,8 @@ package body Landin.Tests.X86_Optimization_Suite is
         (Into, "x86 opt", "arithmetic shapes", Arithmetic_Shapes'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "shifts that rotate", Shifts_Rotate'Access);
+      Landin.Testing.Register
+        (Into, "x86 opt", "carry flags", Carry_Flags'Access);
       Landin.Testing.Register
         (Into, "x86 opt", "high products", High_Products'Access);
       Landin.Testing.Register

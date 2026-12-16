@@ -2665,6 +2665,7 @@ package body Landin.Backend.X86_64 is
             return Cell (Slot_Offset (Layout, Slot));
          end Slot_Cell;
 
+         Flag_Reader : Landin.IR.Value_Id := Landin.IR.No_Value;
          Chain_End : Landin.IR.Block_Id := Landin.IR.No_Block;
 
          procedure Select_Chain (First : Landin.IR.Block_Id);
@@ -5930,6 +5931,7 @@ package body Landin.Backend.X86_64 is
                Address_Sum : constant Boolean :=
                  Direct and then Clear and then Instruction = "add"
                  and then Check = "" and then Left /= Into
+                 and then Flag_Reader = Landin.IR.No_Value
                  and then Held in Landin.Targets.Byte_4
                                 | Landin.Targets.Byte_8
                  and then Allocation_Plan.Value
@@ -8998,6 +9000,10 @@ package body Landin.Backend.X86_64 is
 
                when Landin.IR.Wrapping_Add
                   | Landin.IR.Wrapping_Subtract =>
+                  if Optimized then
+                     Flag_Reader := Flag_Test
+                       (Of_Unit, Item, Current_Block, Current_Position);
+                  end if;
                   Integer_Binary
                     ((if Op = Landin.IR.Wrapping_Add then "add" else "sub"),
                      Commutes => Op = Landin.IR.Wrapping_Add, Check => "");
@@ -9656,7 +9662,9 @@ package body Landin.Backend.X86_64 is
                      --  Size and speed compare a left operand held in a
                      --  register where it lives, and a right one that fits
                      --  as its immediate.
-                     if Optimized
+                     if Value = Flag_Reader then
+                        Flag_Reader := Landin.IR.No_Value;
+                     elsif Optimized
                        and then Allocation_Plan.Value
                          (Positive (Operand (1))).Kind = Allocation.GP
                      then

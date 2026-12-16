@@ -1456,6 +1456,92 @@ package body Landin.Backend is
             Assembly_Registers (Of_Unit, Item, Value, Names, Facts),
             Landin.IR.Firmware_Profile (Of_Unit).Float));
 
+   function Flag_Test
+     (Of_Unit : IR.Unit;
+      Item : IR.Item_Id;
+      Block : IR.Block_Id;
+      Position : Positive) return IR.Value_Id
+   is
+      use type IR.Value_Id;
+      use type IR.Opcode;
+      use type IR.Slot_Id;
+      function Nth (I : Positive) return IR.Value_Id is
+        (IR.Nth_Value (Of_Unit, Item, Block, I));
+      function Op (V : IR.Value_Id) return IR.Opcode is
+        (IR.Op_Of (Of_Unit, Item, V));
+      function Arg (V : IR.Value_Id; N : Positive) return IR.Value_Id is
+        (IR.Nth_Operand (Of_Unit, Item, V, N));
+      function Slot (V : IR.Value_Id) return IR.Slot_Id is
+        (IR.Slot_Of (Of_Unit, Item, V));
+      V : constant IR.Value_Id := Nth (Position);
+
+      --  A reload is equivalent only if both reads are here, separated
+      --  by no write to their slot or through an address.
+      function Same (A, B : IR.Value_Id; Last : Positive) return Boolean;
+      function Same (A, B : IR.Value_Id; Last : Positive) return Boolean is
+         Seen : Boolean := False;
+      begin
+         if A = B then
+            return True;
+         elsif Op (A) /= IR.Load or else Op (B) /= IR.Load
+           or else Slot (A) /= Slot (B)
+         then
+            return False;
+         end if;
+         for I in reverse 1 .. Position - 1 loop
+            if Nth (I) = A then
+               Seen := True;
+               exit;
+            end if;
+            exit when Op (Nth (I)) /= IR.Load;
+         end loop;
+         if Seen then
+            for I in Position + 1 .. Last - 1 loop
+               if Nth (I) = B then
+                  return True;
+               elsif Op (Nth (I)) = IR.Store
+                 and then Slot (Nth (I)) = Slot (A)
+               then
+                  exit;
+               end if;
+            end loop;
+         end if;
+         return False;
+      end Same;
+   begin
+      if IR.Result_Of (Of_Unit, Item, V) /= Landin.Types.U64 then
+         return IR.No_Value;
+      end if;
+      for I in Position + 1 .. IR.Length (Of_Unit, Item, Block) loop
+         declare
+            T : constant IR.Value_Id := Nth (I);
+         begin
+            case Op (T) is
+               when IR.Less_Than =>
+                  if (Op (V) = IR.Wrapping_Add
+                      and then Arg (T, 1) = V
+                      and then (Same (Arg (V, 1), Arg (T, 2), I)
+                                or else Same (Arg (V, 2), Arg (T, 2), I)))
+                    or else (Op (V) = IR.Wrapping_Subtract
+                             and then Same (Arg (V, 1), Arg (T, 1), I)
+                             and then Same (Arg (V, 2), Arg (T, 2), I))
+                  then
+                     return T;
+                  end if;
+                  exit;
+               when IR.Load | IR.Number =>
+                  exit when IR.Result_Of (Of_Unit, Item, T)
+                    /= Landin.Types.U64;
+               when IR.Store =>
+                  exit when IR.Result_Of (Of_Unit, Item, Arg (T, 1))
+                    /= Landin.Types.U64;
+               when others => exit;
+            end case;
+         end;
+      end loop;
+      return IR.No_Value;
+   end Flag_Test;
+
    function Chain_At
      (Of_Unit : IR.Unit;
       Item : IR.Item_Id;
@@ -1543,6 +1629,7 @@ package body Landin.Backend is
       begin
          Require (IR.Is_Unchecked (Of_Unit, Item, V)
                   and then Shape.Kind = IR.Scalar_Field_Shape
+                  and then Shape.Packing.Bits = 0
                   and then Shape.Element = Landin.Types.U64);
          Base := Slot (P);
          if Chain.Index = IR.No_Slot then
@@ -1573,6 +1660,7 @@ package body Landin.Backend is
          Sum : constant IR.Value_Id := Take (IR.Wrapping_Add, 1, H, Bit);
       begin
          Require (IR.Number_Of (Of_Unit, Item, One) = 1
+                  and then not IR.Is_Negated (Of_Unit, Item, One)
                   and then IR.Number_Of (Of_Unit, Item, Zero) = 0
                   and then Slot (Take (IR.Store, 0, Sum)) = Upper);
       end Increment;
