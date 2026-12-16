@@ -1,0 +1,137 @@
+import core/data
+import core/msgpack
+
+--  {"x": [nil, false, true, "é", binary, -32, -33, -129, -32769,
+--         i64 minimum, 127, 128, 256, 65536, u64 maximum, 1.5]}
+wire: [65]u8 = [
+    0x81, 0xa1, 0x78, 0xdc, 0, 16,
+    0xc0, 0xc2, 0xc3, 0xa2, 0xc3, 0xa9, 0xc4, 2, 0, 0xff,
+    0xe0, 0xd0, 0xdf, 0xd1, 0xff, 0x7f, 0xd2, 0xff, 0xff, 0x7f, 0xff,
+    0xd3, 0x80, 0, 0, 0, 0, 0, 0, 0,
+    127, 0xcc, 128, 0xcd, 1, 0, 0xce, 0, 1, 0, 0,
+    0xcf, 255, 255, 255, 255, 255, 255, 255, 255,
+    0xcb, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0]
+
+roundtrip: () -> none ! data.refused | data.full =
+    mut out: [80]u8 = zeroed
+    mut source := msgpack.read(wire)
+    mut target := msgpack.write(out)
+    try data.copy(addr source, addr target)
+    fail data.refused when not data.named(out[0..<msgpack.written(addr target)], wire)
+    mut nodes: [18]data.node = zeroed
+    mut store: [8]u8 = zeroed
+    mut t := data.over(nodes, store)
+    mut again := msgpack.read(out[0..<msgpack.written(addr target)])
+    top := try data.read(addr again, addr t)
+    mut result: [80]u8 = zeroed
+    mut w := msgpack.write(result)
+    try data.write(addr t, top, addr w)
+    fail data.refused when not data.named(result[0..<msgpack.written(addr w)], wire)
+end roundtrip
+
+extensions: () -> none ! data.refused | data.full =
+    values: [50]u8 = [
+        0xd4, 128, 1, 0xd5, 0, 2, 3, 0xd6, 255, 0, 0, 0, 1,
+        0xd7, 42, 1, 2, 3, 4, 5, 6, 7, 8,
+        0xd8, 127, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        0xc7, 3, 1, 0, 255, 1, 0xc7, 0, 2]
+    mut out: [64]u8 = zeroed
+    mut r := msgpack.read(values)
+    mut w := msgpack.write(out)
+    for i in 0..<7 do
+        fail data.refused when not (try msgpack.has_extension(addr r))
+        (tag: kind, payload: bytes) := try msgpack.read_extension(addr r)
+        fail data.refused when i == 2 and kind <> -1
+        try msgpack.write_extension(addr w, kind, bytes)
+    end for
+    fail data.refused when not data.named(out[0..<msgpack.written(addr w)], values)
+end extensions
+
+other_forms: () -> none ! data.refused =
+    values: [21]u8 = [
+        0xca, 0x3f, 0xc0, 0, 0, 0xd1, 0, 1,
+        0x92, 0xc8, 0, 1, 42, 1, 0xc9, 0, 0, 0, 0, 42, 0xc3]
+    mut r := msgpack.read(values)
+    fail data.refused when (try msgpack.read_float(addr r)) <> 1.5
+    fail data.refused when (try msgpack.read_unsigned(addr r)) <> 1
+    try msgpack.skip(addr r)
+    fail data.refused when not (try msgpack.read_boolean(addr r))
+end other_forms
+
+rejects: (input: []u8, offset: usize) -> (yes: bool) =
+    mut r := msgpack.read(input)
+    yes = false
+    msgpack.skip(addr r) else begin
+        at := msgpack.position(addr r)
+        yes = at.offset == offset
+    end
+end rejects
+
+wide: () -> none ! data.refused | data.full =
+    --  Non-minimal map32, array32, string and binary lengths are legal.
+    values: [33]u8 = [
+        0xdf, 0, 0, 0, 1, 0xd9, 1, 0x78, 0xdd, 0, 0, 0, 4,
+        0xda, 0, 1, 0x79, 0xdb, 0, 0, 0, 1, 0x7a,
+        0xc5, 0, 1, 0xff, 0xc6, 0, 0, 0, 1, 0xff]
+    mut r := msgpack.read(values)
+    mut out: [32]u8 = zeroed
+    mut w := msgpack.write(out)
+    try data.copy(addr r, addr w)
+    expected: [14]u8 = [0x81, 0xa1, 0x78, 0x94, 0xa1, 0x79, 0xa1, 0x7a,
+                        0xc4, 1, 0xff, 0xc4, 1, 0xff]
+    fail data.refused when not data.named(out[0..<msgpack.written(addr w)], expected)
+end wide
+
+range_checks: () -> (ok: bool) =
+    values: [11]u8 = [0xcf, 128, 0, 0, 0, 0, 0, 0, 0, 0xd0, 255]
+    mut r := msgpack.read(values)
+    ok = false
+    _ = msgpack.read_integer(addr r) else begin
+        at := msgpack.position(addr r)
+        return when at.offset <> 0
+        msgpack.skip(addr r) else begin
+            return
+        end
+        _ = msgpack.read_unsigned(addr r) else begin
+            next := msgpack.position(addr r)
+            ok = next.offset == 9
+        end
+    end
+end range_checks
+
+public main: () -> (code: i32) =
+    code = 1
+    roundtrip() else begin
+        return
+    end
+    code = 2
+    extensions() else begin
+        return
+    end
+    code = 3
+    other_forms() else begin
+        return
+    end
+    code = 4
+    invalid: [6]u8 = [0xc1, 0xa1, 0xff, 0xd6, 0xff, 0]
+    return when not rejects(invalid, 0)
+    return when not rejects(invalid[1..<3], 1)
+    return when not rejects(invalid[3..<6], 3)
+    for size in usize(0)..<lenof wire do
+        return when not rejects(wire[0..<size], size)
+    end for
+    code = 6
+    wide() else begin
+        return
+    end
+    code = 7
+    return when not range_checks()
+    code = 5
+    mut out: [1]u8 = zeroed
+    mut w := msgpack.write(out)
+    msgpack.write_unsigned(addr w, 128) else (problem)
+        if problem == data.full then
+            code = 42
+        end if
+    end
+end main

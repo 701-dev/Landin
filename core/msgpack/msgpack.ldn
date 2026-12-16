@@ -1,0 +1,516 @@
+import core/data
+import core/text
+
+reader_value: type = struct
+    source: []u8
+    at: usize
+end reader_value
+
+--- A MessagePack reader that borrows its input. Strings must be UTF-8.
+--- Through core/data, map keys must be strings. For other keys read
+--- each key as an ordinary value after more.
+public reader: type = reader_value
+
+--- Start at the first byte of input. Successive reads consume successive values.
+public read: (input: []u8) -> (result: reader from input) =
+    result = (source: input, at: 0)
+end read
+
+look: (r: ptr mut reader) -> (b: u8) ! data.refused =
+    fail data.refused when r.val.at >= lenof r.val.source
+    b = r.val.source[r.val.at]
+end look
+
+--  The `count` bytes after the reader's byte, big-endian, and the reader
+--  past them; refused at the end of the input when they are cut short.
+big: (r: ptr mut reader, count: usize) -> (value: u64) ! data.refused =
+    if count >= lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = 0
+    for i in 1..count do
+        value = (value << 8) | u64(r.val.source[r.val.at + i])
+    end for
+    r.val.at += count + 1
+end big
+
+--- Classify the next value without consuming it. Extensions have no
+--- core/data kind and are refused here. Use has_extension first.
+public peek: (r: ptr mut reader) -> (what: data.kind) ! data.refused =
+    b := try look(r)
+    if b < 0x80 or (b >= 0xcc and b <= 0xcf) then
+        what = data.unsigned
+    elsif b >= 0xe0 then
+        what = data.integer
+    elsif b >= 0xd0 and b <= 0xd3 then
+        --  A signed form may hold a non-negative value.
+        width := usize(1) << usize(b - 0xd0)
+        if width >= lenof r.val.source - r.val.at then
+            r.val.at = lenof r.val.source
+            fail data.refused
+        end if
+        what = if r.val.source[r.val.at + 1] >= 128 then data.integer else data.unsigned end if
+    elsif (b & 0xf0) == 0x80 or b == 0xde or b == 0xdf then
+        what = data.record
+    elsif (b & 0xf0) == 0x90 or b == 0xdc or b == 0xdd then
+        what = data.list
+    elsif (b & 0xe0) == 0xa0 or (b >= 0xd9 and b <= 0xdb) then
+        what = data.text
+    elsif b >= 0xc4 and b <= 0xc6 then
+        what = data.bytes
+    elsif b == 0xca or b == 0xcb then
+        what = data.float
+    elsif b == 0xc2 or b == 0xc3 then
+        what = data.boolean
+    elsif b == 0xc0 then
+        what = data.nothing
+    else
+        fail data.refused
+    end if
+end peek
+
+header: (r: ptr mut reader, short: u8, mask: u8, wide: u8)
+        -> (count: usize) ! data.refused =
+    b := try look(r)
+    if (b & ~mask) == short then
+        count = usize(b & mask)
+        inc r.val.at
+    elsif b == wide then
+        count = usize(try big(r, 2))
+    elsif b == wide + 1 then
+        count = usize(try big(r, 4))
+    else
+        fail data.refused
+    end if
+end header
+
+--- Open a map and report its pair count.
+public begin_record: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    count := try header(r, 0x80, 0x0f, 0xde)
+    opened = (count: count, note: count)
+end begin_record
+
+--- Open an array and report its item count.
+public begin_list: (r: ptr mut reader) -> (opened: data.frame) ! data.refused =
+    count := try header(r, 0x90, 0x0f, 0xdc)
+    opened = (count: count, note: count)
+end begin_list
+
+--- Claim the next pair or item if one remains.
+public more: (r: ptr mut reader, inout opened: data.frame) -> (yes: bool) ! data.refused =
+    _ = r
+    yes = opened.note > 0
+    if yes then
+        dec opened.note
+    end if
+end more
+
+--- Skip all unclaimed pairs.
+public end_record: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try skip(r)
+        try skip(r)
+    end for
+end end_record
+
+--- Skip all unclaimed items.
+public end_list: (r: ptr mut reader, opened: data.frame) -> none ! data.refused =
+    for i in 0..<opened.note do
+        try skip(r)
+    end for
+end end_list
+
+sized: (r: ptr mut reader, count: usize) -> (value: []u8 from r) ! data.refused =
+    if count > lenof r.val.source - r.val.at then
+        r.val.at = lenof r.val.source
+        fail data.refused
+    end if
+    value = r.val.source[r.val.at..<r.val.at + count]
+    r.val.at += count
+end sized
+
+--- Borrow a UTF-8 string or map key from the input.
+public read_text: (r: ptr mut reader) -> (value: []u8 from r) ! data.refused =
+    b := try look(r)
+    mut count: usize = 0
+    if (b & 0xe0) == 0xa0 then
+        count = usize(b & 0x1f)
+        inc r.val.at
+    elsif b >= 0xd9 and b <= 0xdb then
+        count = usize(try big(r, usize(1) << usize(b - 0xd9)))
+    else
+        fail data.refused
+    end if
+    value = try sized(r, count)
+    if not text.valid(value) then
+        r.val.at -= count
+        fail data.refused
+    end if
+end read_text
+
+--- Borrow a binary payload from the input.
+public read_bytes: (r: ptr mut reader) -> (value: []u8 from r) ! data.refused =
+    b := try look(r)
+    fail data.refused when b < 0xc4 or b > 0xc6
+    count := usize(try big(r, usize(1) << usize(b - 0xc4)))
+    value = try sized(r, count)
+end read_bytes
+
+--- Read any nonnegative integer.
+public read_unsigned: (r: ptr mut reader) -> (value: u64) ! data.refused =
+    b := try look(r)
+    if b < 0x80 then
+        value = u64(b)
+        inc r.val.at
+    elsif b >= 0xcc and b <= 0xcf then
+        value = try big(r, usize(1) << usize(b - 0xcc))
+    elsif b >= 0xd0 and b <= 0xd3 then
+        mut copy := r.val
+        signed := read_integer(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
+        fail data.refused when signed < 0
+        r.val = copy
+        value = u64(signed)
+    else
+        fail data.refused
+    end if
+end read_unsigned
+
+--- Read any integer representable as i64.
+public read_integer: (r: ptr mut reader) -> (value: i64) ! data.refused =
+    b := try look(r)
+    if b >= 0xe0 then
+        value = i64(b) - 256
+        inc r.val.at
+    elsif b >= 0xd0 and b <= 0xd3 then
+        width := usize(1) << usize(b - 0xd0)
+        raw := try big(r, width)
+        bits: u32 = u32(width) * 8
+        if bits < 64 and raw >= u64(1) << u64(bits - 1) then
+            value = i64(raw) - i64(u64(1) << u64(bits))
+        elsif bits == 64 and raw >= 0x8000000000000000 then
+            value = -i64(0xffffffffffffffff - raw) - 1
+        else
+            value = i64(raw)
+        end if
+    else
+        mut copy := r.val
+        whole := read_unsigned(addr copy) else (problem)
+            _ = problem
+            r.val.at = copy.at
+            fail data.refused
+        end
+        fail data.refused when whole > 0x7fffffffffffffff
+        r.val = copy
+        value = i64(whole)
+    end if
+end read_integer
+
+--- Read a binary32 or binary64 number as f64.
+public read_float: (r: ptr mut reader) -> (value: f64) ! data.refused =
+    b := try look(r)
+    if b == 0xca then
+        raw := u32(try big(r, 4))
+        view: ptr f32 = ptr(usize(addr raw))
+        value = f64(view.val)
+    elsif b == 0xcb then
+        raw := try big(r, 8)
+        view: ptr f64 = ptr(usize(addr raw))
+        value = view.val
+    else
+        fail data.refused
+    end if
+end read_float
+
+--- Read false or true.
+public read_boolean: (r: ptr mut reader) -> (value: bool) ! data.refused =
+    b := try look(r)
+    fail data.refused when b <> 0xc2 and b <> 0xc3
+    value = b == 0xc3
+    inc r.val.at
+end read_boolean
+
+--- Consume nil.
+public read_nothing: (r: ptr mut reader) -> none ! data.refused =
+    b := try look(r)
+    fail data.refused when b <> 0xc0
+    inc r.val.at
+end read_nothing
+
+is_extension: (b: u8) -> (yes: bool) =
+    yes = (b >= 0xc7 and b <= 0xc9) or (b >= 0xd4 and b <= 0xd8)
+end is_extension
+
+--- Test for an extension marker without consuming it.
+public has_extension: (r: ptr mut reader) -> (yes: bool) ! data.refused =
+    yes = is_extension(try look(r))
+end has_extension
+
+--- Read a signed type code and borrow its opaque payload. This includes
+--- timestamp type -1 without interpreting its contents.
+public read_extension: (r: ptr mut reader) -> (tag: i8, payload: []u8 from r) ! data.refused =
+    b := try look(r)
+    fail data.refused when not is_extension(b)
+    mut count: usize = 0
+    if b >= 0xd4 then
+        count = usize(1) << usize(b - 0xd4)
+        inc r.val.at
+    else
+        count = usize(try big(r, usize(1) << usize(b - 0xc7)))
+    end if
+    raw := try look(r)
+    inc r.val.at
+    tag = if raw < 128 then i8(raw) else i8(i32(raw) - 256) end if
+    payload = try sized(r, count)
+end read_extension
+
+--- Consume one whole value including any nested values and extensions.
+public skip: (r: ptr mut reader) -> none ! data.refused =
+    --  Count outstanding values, including both halves of each pair.
+    --  Deeply nested unknown fields need no stack of frames.
+    mut pending: u64 = 1
+    while pending > 0 do
+        dec pending
+        if try has_extension(r) then
+            (tag: ignored_tag, payload: ignored_payload) := try read_extension(r)
+            _ = ignored_tag
+            _ = ignored_payload
+        else
+            what := try peek(r)
+            if what == data.record then
+                opened := try begin_record(r)
+                pending += 2 * u64(opened.count)
+            elsif what == data.list then
+                opened := try begin_list(r)
+                pending += u64(opened.count)
+            elsif what == data.text then
+                _ = try read_text(r)
+            elsif what == data.bytes then
+                _ = try read_bytes(r)
+            elsif what == data.unsigned then
+                _ = try read_unsigned(r)
+            elsif what == data.integer then
+                _ = try read_integer(r)
+            elsif what == data.float then
+                _ = try read_float(r)
+            elsif what == data.boolean then
+                _ = try read_boolean(r)
+            else
+                try read_nothing(r)
+            end if
+        end if
+    end while
+end skip
+
+--- Byte offset of the next value or failure. Line and column are zero.
+public position: (self: ptr reader) -> (at: data.position) =
+    at = (offset: self.val.at, line: 0, column: 0)
+end position
+
+reader is data.reader (peek: peek, begin_record: begin_record,
+                       begin_list: begin_list, more: more,
+                       end_record: end_record, end_list: end_list,
+                       key: read_text, text: read_text, bytes: read_bytes,
+                       integer: read_integer, unsigned: read_unsigned,
+                       float: read_float, boolean: read_boolean,
+                       nothing: read_nothing, skip: skip,
+                       position: position)
+
+-- ------------------------------------------------------------ writing
+
+writer_value: type = struct
+    out: []mut u8
+    len: usize
+end writer_value
+
+--- A MessagePack writer over caller storage. Supply exactly the declared
+--- number of items or pairs. A full buffer can contain a partial value.
+public writer: type = writer_value
+
+--- Start writing at the first byte of output.
+public write: (output: []mut u8) -> (result: writer from output) =
+    result = (out: output, len: 0)
+end write
+
+--- Number of bytes placed in the output so far.
+public written: (self: ptr writer) -> (count: usize) =
+    count = self.val.len
+end written
+
+put: (w: ptr mut writer, b: u8) -> none ! data.full =
+    fail data.full when w.val.len >= lenof w.val.out
+    w.val.out[w.val.len] = b
+    inc w.val.len
+end put
+
+put_big: (w: ptr mut writer, value: u64, count: usize) -> none ! data.full =
+    for i in 0..<count do
+        try put(w, u8((value >> u64(8 * (count - 1 - i))) & 0xff))
+    end for
+end put_big
+
+put_header: (w: ptr mut writer, short: u8, limit: usize, wide: u8,
+             count: usize) -> none ! data.refused | data.full =
+    fail data.refused when count == data.unknown or u64(count) > 0xffffffff
+    if count <= limit then
+        try put(w, short | u8(count))
+    elsif count <= 0xffff then
+        try put(w, wide)
+        try put_big(w, u64(count), 2)
+    else
+        try put(w, wide + 1)
+        try put_big(w, u64(count), 4)
+    end if
+end put_header
+
+--- Start a map of count pairs. Unknown counts are refused.
+public write_begin_record: (w: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    try put_header(w, 0x80, 15, 0xde, count)
+end write_begin_record
+
+--- Start an array of count items. Unknown counts are refused.
+public write_begin_list: (w: ptr mut writer, count: usize) -> none ! data.refused | data.full =
+    try put_header(w, 0x90, 15, 0xdc, count)
+end write_begin_list
+
+--- Finish an array or map. MessagePack needs no closing bytes.
+public write_end: (w: ptr mut writer) -> none ! data.refused | data.full =
+    _ = w
+end write_end
+
+put_length: (w: ptr mut writer, first: u8, count: usize) -> none ! data.refused | data.full =
+    fail data.refused when u64(count) > 0xffffffff
+    if count <= 0xff then
+        try put(w, first)
+        try put(w, u8(count))
+    elsif count <= 0xffff then
+        try put(w, first + 1)
+        try put_big(w, u64(count), 2)
+    else
+        try put(w, first + 2)
+        try put_big(w, u64(count), 4)
+    end if
+end put_length
+
+put_payload: (w: ptr mut writer, value: []u8) -> none ! data.full =
+    for b in value do
+        try put(w, b)
+    end for
+end put_payload
+
+--- Write a UTF-8 string or map key.
+public write_text: (w: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    fail data.refused when not text.valid(value)
+    if lenof value <= 31 then
+        try put(w, 0xa0 | u8(lenof value))
+    else
+        try put_length(w, 0xd9, lenof value)
+    end if
+    try put_payload(w, value)
+end write_text
+
+--- Write binary data.
+public write_bytes: (w: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try put_length(w, 0xc4, lenof value)
+    try put_payload(w, value)
+end write_bytes
+
+--- Write an unsigned integer in the shortest form.
+public write_unsigned: (w: ptr mut writer, value: u64) -> none ! data.refused | data.full =
+    if value < 0x80 then
+        try put(w, u8(value))
+    elsif value <= 0xff then
+        try put(w, 0xcc)
+        try put(w, u8(value))
+    elsif value <= 0xffff then
+        try put(w, 0xcd)
+        try put_big(w, value, 2)
+    elsif value <= 0xffffffff then
+        try put(w, 0xce)
+        try put_big(w, value, 4)
+    else
+        try put(w, 0xcf)
+        try put_big(w, value, 8)
+    end if
+end write_unsigned
+
+--- Write a signed integer in the shortest form.
+public write_integer: (w: ptr mut writer, value: i64) -> none ! data.refused | data.full =
+    if value >= 0 then
+        try write_unsigned(w, u64(value))
+    elsif value >= -32 then
+        try put(w, u8(value + 256))
+    else
+        raw := 0xffffffffffffffff - u64(-(value + 1))
+        if value >= -128 then
+            try put(w, 0xd0)
+            try put_big(w, raw, 1)
+        elsif value >= -32768 then
+            try put(w, 0xd1)
+            try put_big(w, raw, 2)
+        elsif value >= -2147483648 then
+            try put(w, 0xd2)
+            try put_big(w, raw, 4)
+        else
+            try put(w, 0xd3)
+            try put_big(w, raw, 8)
+        end if
+    end if
+end write_integer
+
+--- Write a binary64 number, preserving its bits.
+public write_float: (w: ptr mut writer, value: f64) -> none ! data.refused | data.full =
+    view: ptr u64 = ptr(usize(addr value))
+    try put(w, 0xcb)
+    try put_big(w, view.val, 8)
+end write_float
+
+--- Write false or true.
+public write_boolean: (w: ptr mut writer, value: bool) -> none ! data.refused | data.full =
+    if value then
+        try put(w, 0xc3)
+    else
+        try put(w, 0xc2)
+    end if
+end write_boolean
+
+--- Write nil.
+public write_nothing: (w: ptr mut writer) -> none ! data.refused | data.full =
+    try put(w, 0xc0)
+end write_nothing
+
+--- Write a signed extension type and opaque bytes using the shortest header.
+public write_extension: (w: ptr mut writer, tag: i8, payload: []u8) -> none ! data.refused | data.full =
+    count := lenof payload
+    if count == 1 then
+        try put(w, 0xd4)
+    elsif count == 2 then
+        try put(w, 0xd5)
+    elsif count == 4 then
+        try put(w, 0xd6)
+    elsif count == 8 then
+        try put(w, 0xd7)
+    elsif count == 16 then
+        try put(w, 0xd8)
+    else
+        try put_length(w, 0xc7, count)
+    end if
+    try put(w, if tag < 0 then u8(i32(tag) + 256) else u8(tag) end if)
+    try put_payload(w, payload)
+end write_extension
+
+writer is data.writer (begin_record: write_begin_record,
+                       key: write_text,
+                       end_record: write_end,
+                       begin_list: write_begin_list,
+                       end_list: write_end,
+                       text: write_text, bytes: write_bytes,
+                       integer: write_integer,
+                       unsigned: write_unsigned,
+                       float: write_float,
+                       boolean: write_boolean,
+                       nothing: write_nothing)
