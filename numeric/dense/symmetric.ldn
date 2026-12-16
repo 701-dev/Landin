@@ -107,7 +107,7 @@ fixed if compiler.os == freestanding then
 else
     --  A multiple of both four and six, so a rectangle's columns
     --  fill the product kernel at either width.
-    rank_k_block: usize = 12
+    rank_k_block: usize = 24
 
     --  Cut the stored triangle into strips.  Each has one small
     --  triangle, and a rectangle below it for the packed product.
@@ -282,28 +282,23 @@ fixed if compiler.os == freestanding then
         end if
     end solve_triangular
 else
-    --  In a transposed Cholesky panel the right-hand sides lie
-    --  together. One vector holds several solves at the same row.
-    forward_lanes: (item: type is math.floating, fixed lanes: usize,
-                    b: matrix(item), a: matrix(item)) -> (done: usize) =
-        done = 0
-        unchecked begin
-            while done + lanes <= b.columns do
-                for i in 0..<b.rows do
-                    target: ptr mut [lanes]item = ptr(usize(addr b.values[done + i * b.row_step]))
-                    mut total := target.val
-                    mut at := i * a.row_step
-                    for j in 0..<i do
-                        source: ptr [lanes]item = ptr(usize(addr b.values[done + j * b.row_step]))
-                        total = total - a.values[at] * source.val
-                        at += a.column_step
-                    end for
-                    target.val = total / a.values[at]
-                end for
-                done += lanes
-            end while
-        end unchecked
-    end forward_lanes
+    --  In a transposed Cholesky panel each row of B is contiguous.
+    --  Update whole rows, so each coefficient of A serves all the
+    --  right-hand sides. Divide only after all earlier rows were used.
+    forward_rows: (item: type is math.floating, b: matrix(item),
+                   a: matrix(item)) -> none =
+        for i in 0..<b.rows do
+            x := row(b, i)
+            for j in 0..<i do
+                add_scaled_contiguous(x.values, -a.values[i * a.row_step + j * a.column_step],
+                                      b.values, j * b.row_step, b.columns)
+            end for
+            diagonal := a.values[i * a.row_step + i * a.column_step]
+            for j in 0..<b.columns do
+                x.values[j] = x.values[j] / diagonal
+            end for
+        end for
+    end forward_rows
 
     --  Multiply or solve with one diagonal block from the left.  Four
     --  right-hand sides share a pass along each row of A.  The diagonal
@@ -321,14 +316,8 @@ else
         cs := b.column_step
         mut col: usize = 0
         if vector_kernel and solve and part == lower and diagonal == stored and cs == 1 then
-            lanes := lanes_of(item: item)
-            if lanes == 8 then
-                col = forward_lanes(item: item, lanes: 8, b: b, a: a)
-            elsif lanes == 4 then
-                col = forward_lanes(item: item, lanes: 4, b: b, a: a)
-            else
-                col = forward_lanes(item: item, lanes: 2, b: b, a: a)
-            end if
+            forward_rows(b, a)
+            return
         end if
         --  The caller checked the two views.  All four columns are
         --  present, and the indices of A and the rows of B are below n.
@@ -404,7 +393,7 @@ else
         require(matrix_within(a) and matrix_within(b))
         --  In the transposed panel put the short dimension along the
         --  product's columns, in complete groups of four or six.
-        width := if b.column_step == 1 then usize(24) else substitution_block end if
+        width := if b.column_step == 1 then usize(12) else substitution_block end if
         if columns < 4 or n <= width then
             triangular_diagonal(b, a, part, diagonal, solve)
             return

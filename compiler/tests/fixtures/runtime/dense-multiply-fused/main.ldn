@@ -210,6 +210,39 @@ public main: () -> (code: i32) =
                         c_values: c32[0..<256], scratch: s32[0..<10000])
         return when not narrower.ok
     end for
+    --  Three diagonal blocks and a short last one. A is unit lower
+    --  triangular with every entry below the diagonal one. Neither
+    --  operation may look at its diagonal or its other triangle.
+    code = 32
+    a := dense.columns_over(a64[0..<2401], 49, 49)
+    b := dense.columns_over(b64[0..<245], 49, 5)
+    dense.fill_matrix(a, math.nan(item: f64))
+    dense.fill_matrix(b, 1.0)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<i do
+            dense.set_element(a, i, j, 1.0)
+        end for
+    end for
+    dense.multiply_triangular(b, dense.left, 1.0, a, dense.lower, dense.unit)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<5 do
+            return when dense.element(b, i, j) <> f64(i + 1)
+        end for
+    end for
+    code = 33
+    dense.solve_triangular(dense.transposed(b), dense.right, 1.0,
+                           dense.transposed(a), dense.upper, dense.unit)
+    for i in usize(0)..<245 do
+        return when b64[i] <> 1.0
+    end for
+    code = 34
+    dense.add_symmetric_product(a, dense.upper, 1.0, b, 0.0)
+    for i in usize(0)..<49 do
+        for j in usize(0)..<49 do
+            want: f64 = if i > j then 1.0 else 5.0 end if
+            return when dense.element(a, i, j) <> want
+        end for
+    end for
     --  The record: every target, level and kernel computes these bits.
     code = 40
     return when wide <> 0x709a58ca2690169d

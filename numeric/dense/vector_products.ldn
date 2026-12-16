@@ -24,6 +24,24 @@ column_products: (item: type is math.floating, fixed lanes: usize,
                   ys: []mut item) -> none =
     mut i: usize = 0
     unchecked begin
+        while i + 2 * lanes <= a.rows do
+            pair0: ptr mut [lanes]item = ptr(usize(addr ys[i]))
+            pair1: ptr mut [lanes]item = ptr(usize(addr ys[i + lanes]))
+            mut lo := pair0.val
+            mut hi := pair1.val
+            mut at := i
+            for j in 0..<a.columns do
+                v0: ptr [lanes]item = ptr(usize(addr a.values[at]))
+                v1: ptr [lanes]item = ptr(usize(addr a.values[at + lanes]))
+                factor := alpha * x.values[j * x.step]
+                lo = lo + factor * v0.val
+                hi = hi + factor * v1.val
+                at += a.column_step
+            end for
+            pair0.val = lo
+            pair1.val = hi
+            i += 2 * lanes
+        end while
         while i + lanes <= a.rows do
             y: ptr mut [lanes]item = ptr(usize(addr ys[i]))
             mut total := y.val
@@ -199,7 +217,7 @@ else
                 row_2 := 2 * row_step
                 row_3 := 3 * row_step
                 mut i: usize = 0
-                if vector_kernel and column_step == 1 and x_step == 1 then
+                if vector_kernel and column_step == 1 and x_step == 1 and columns >= 128 then
                     lanes := lanes_of(item: item)
                     while i + 4 <= rows do
                         mut sums: [4]item = zeroed
