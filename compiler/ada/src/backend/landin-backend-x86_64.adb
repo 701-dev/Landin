@@ -9761,10 +9761,10 @@ package body Landin.Backend.X86_64 is
                      Holds : constant String :=
                        (if Counts_Up then Flags
                         else Inverse_Condition (Flags));
-                     --  The addition right after a fused choice of one or
-                     --  zero that is its one use, when that addition cannot
+                     --  The update right after a fused choice of one or
+                     --  zero that is its one use, when the update cannot
                      --  trap, has a word or doubleword register to live in,
-                     --  and its other addend is no constant; No_Value
+                     --  and its other operand is no constant; No_Value
                      --  otherwise.
                      function Increment return Landin.IR.Value_Id;
 
@@ -9781,6 +9781,13 @@ package body Landin.Backend.X86_64 is
                         end if;
                         if not (Landin.IR.Op_Of (Of_Unit, Item, Sum)
                                   = Landin.IR.Wrapping_Add
+                                or else
+                                  (Holds = "b"
+                                   and then Landin.IR.Op_Of
+                                     (Of_Unit, Item, Sum)
+                                     = Landin.IR.Wrapping_Subtract
+                                   and then Landin.IR.Nth_Operand
+                                     (Of_Unit, Item, Sum, 2) = Value)
                                 or else
                                   (Landin.IR.Op_Of (Of_Unit, Item, Sum)
                                      = Landin.IR.Add
@@ -9837,7 +9844,12 @@ package body Landin.Backend.X86_64 is
                            Into : constant String := Value_Operand (Sum);
                         begin
                            Carry (Width, Source_Operand (Other), Into);
-                           Emit ((if Holds = "ae" then "sbb" else "adc")
+                           --  Subtracting the borrow takes sbb $0.
+                           Emit ((if Holds = "ae"
+                                    or else Landin.IR.Op_Of
+                                      (Of_Unit, Item, Sum)
+                                      = Landin.IR.Wrapping_Subtract
+                                  then "sbb" else "adc")
                                  & Suffix (Width)
                                  & (if Holds = "ae" then " $-1, " else " $0, ")
                                  & Into);

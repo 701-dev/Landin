@@ -8017,6 +8017,14 @@ package body Landin.Backend.Arm64 is
                          (Landin.IR.Op_Of (Of_Unit, Item, Next_Instruction)
                             = Landin.IR.Wrapping_Add
                           or else
+                            (Counts_Up and then Condition = "lo"
+                             and then Kind (Value) = Landin.Types.U64
+                             and then Landin.IR.Op_Of
+                               (Of_Unit, Item, Next_Instruction)
+                               = Landin.IR.Wrapping_Subtract
+                             and then Landin.IR.Nth_Operand
+                               (Of_Unit, Item, Next_Instruction, 2) = Value)
+                          or else
                             (Landin.IR.Op_Of
                                (Of_Unit, Item, Next_Instruction)
                                = Landin.IR.Add
@@ -8043,9 +8051,16 @@ package body Landin.Backend.Arm64 is
                            Source : constant String := Read (Other, "x10");
                            Into : constant String := Target (Sum);
                         begin
-                           Emit ("cinc " & Into & ", " & Source & ", "
-                                 & (if Counts_Up then Condition
-                                    else Inverse (Condition)));
+                           if Landin.IR.Op_Of (Of_Unit, Item, Sum)
+                             = Landin.IR.Wrapping_Subtract
+                           then
+                              --  Subtract one exactly on a clear C.
+                              Emit ("sbc " & Into & ", " & Source & ", xzr");
+                           else
+                              Emit ("cinc " & Into & ", " & Source & ", "
+                                    & (if Counts_Up then Condition
+                                       else Inverse (Condition)));
+                           end if;
                            Deliver (Sum, Into);
                            Fused_Increment := Sum;
                         end;

@@ -3323,15 +3323,6 @@ package body Landin.Tests.X86_Optimization_Suite is
       return Text (First .. Last);
    end Routine;
 
-   --  D338: counting the elements a comparison holds for adds the
-   --  comparison's own flag, set straight from the comparison and
-   --  extended into the register the addition reads.  A `usize` count
-   --  never passes its `usize` loop's counter, so its overflow check is
-   --  proved and gone (D2817); a `u32` count keeps its own.  D2574: the
-   --  float element only the comparison reads is compared where it
-   --  lies, with no `movsd`.  D4500: an addition that cannot trap takes
-   --  a flag the carry alone holds as one `sbb $-1` or `adc $0`; the
-   --  signed count's flag is not the carry and keeps its `setl`.
    procedure Carry_Flags (Item : in out Landin.Testing.Context) is
       Source : constant String :=
         "public carry: (a: u64,b: u64,h: u64) -> (r: u64) = "
@@ -3339,7 +3330,7 @@ package body Landin.Tests.X86_Optimization_Suite is
         & "if s < a then k = k +% 1 end if r = k end carry "
         & "public borrow: (a: u64,b: u64,h: u64) -> (r: u64) = "
         & "s: u64 = a -% b mut k: u64 = h "
-        & "if a < b then k = k +% 1 end if r = k +% s end borrow "
+        & "if a < b then k = k -% 1 end if r = k +% s end borrow "
         & "public broken: (a: u64,b: u64,h: u64) -> (r: u64) = "
         & "s: u64 = a +% b mut k: u64 = h *% b "
         & "if s < a then k = k +% 1 end if r = k end broken";
@@ -3354,7 +3345,7 @@ package body Landin.Tests.X86_Optimization_Suite is
          "a wrapping sum supplies its carry");
       Landin.Testing.Check
         (Item, Contains (Difference, "subq ")
-               and then Contains (Difference, "adcq $0")
+               and then Contains (Difference, "sbbq $0")
                and then not Contains (Difference, "cmpq "),
          "a wrapping difference supplies its borrow");
       Landin.Testing.Check
@@ -3362,6 +3353,15 @@ package body Landin.Tests.X86_Optimization_Suite is
          "an intervening product keeps the comparison");
    end Carry_Flags;
 
+   --  D338: counting the elements a comparison holds for adds the
+   --  comparison's own flag, set straight from the comparison and
+   --  extended into the register the addition reads.  A `usize` count
+   --  never passes its `usize` loop's counter, so its overflow check is
+   --  proved and gone (D2817); a `u32` count keeps its own.  D2574: the
+   --  float element only the comparison reads is compared where it
+   --  lies, with no `movsd`.  D4500: an addition that cannot trap takes
+   --  a flag the carry alone holds as one `sbb $-1` or `adc $0`; the
+   --  signed count's flag is not the carry and keeps its `setl`.
    procedure Counted_Flag_Adds (Item : in out Landin.Testing.Context) is
       HT : constant Character := Character'Val (9);
       Source : constant String :=
