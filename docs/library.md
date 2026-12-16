@@ -3439,8 +3439,8 @@ BSS in bytes as reported by GNU `size`, including the checks and the tree.
 
 | Optimization | Text | Data | BSS | CPU time per round |
 | --- | ---: | ---: | ---: | ---: |
-| `size` | 134231 | 1176 | 128 | 4.506 µs |
-| `speed` | 159242 | 1176 | 128 | 2.303 µs |
+| `size` | 134585 | 1176 | 128 | 4.451 µs |
+| `speed` | 159498 | 1176 | 128 | 2.241 µs |
 
 From the repository root, run
 `refine compile --optimize=size --option=bench=true compiler/tests/fixtures/runtime/codec-cross/main.ldn -o convert`.
@@ -3449,7 +3449,7 @@ user and system time. Exit status 42 means all checks passed. Repeat with
 `--optimize=speed` for the second row.
 
 On the emulated Cortex-M7 (MPS2 AN500), the single-round fixture at
-`size` with automatic specialization used 71,412 bytes of flash and
+`size` with automatic specialization used 71,612 bytes of flash and
 2,420 observed stack bytes. This includes the floating-point conversions
 reachable through the generic readers and writers.
 
