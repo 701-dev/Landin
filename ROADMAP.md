@@ -1094,7 +1094,7 @@ on Linux x86-64, Darwin arm64 and the emulated Cortex-M7. The Cortex-M0
 ran the smaller JSON inputs and optimized CBOR and MessagePack fixtures.
 The freestanding probes now stage aliased imports by module path.
 [The conversion baseline](docs/library.md)
-records size and speed.
+records size and speed. Tier 2 gate run 49874604127 (batch-47) passed.
 
 ### R28.30 — TOML and CSV
 
@@ -1151,7 +1151,8 @@ projection;
 and Cortex-M0 QEMU (`backend_corpus.py`), with `none/off` 32 KiB FLASH limits
 recorded in `compiler/tests/cortex-m/corpus.json`. `./scripts/dev-test.sh
 --base=origin/main --run` (160/160 cases, 57/57 `test_library_docs`,
-`python3 check.py`, `./highlight/test.sh --integration`) passed.
+`python3 check.py`, `./highlight/test.sh --integration`) passed. Tier 2 gate
+run 49874604127 (batch-47) passed.
 
 ### R28 gate
 
