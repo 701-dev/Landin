@@ -109,6 +109,74 @@ else
     --  fill the product kernel at either width.
     rank_k_block: usize = 24
 
+    --  Update two columns of the lower triangle at a time. The
+    --  diagonal of the first column stands alone. Both columns use
+    --  the same rows below it and visit the depth in increasing order.
+    subtract_diagonal: (item: type is math.floating, fixed lanes: usize,
+                        c: matrix(item), a: matrix(item)) -> none =
+        n := c.rows
+        mut j: usize = 0
+        xs := a.values
+        ys := c.values
+        step := a.column_step
+        stride := c.column_step
+        --  Both views are checked, with unit row step. The two
+        --  columns are present and each vector ends before row n.
+        unchecked begin
+            while j + 1 < n do
+                mut diag := ys[j * stride + j]
+                mut p := j
+                for k in 0..<a.columns do
+                    diag = diag - xs[p] * xs[p]
+                    p += step
+                end for
+                ys[j * stride + j] = diag
+                mut i := j + 1
+                while i + lanes <= n do
+                    at := j * stride + i
+                    left: ptr mut [lanes]item = ptr(usize(addr ys[at]))
+                    right: ptr mut [lanes]item = ptr(usize(addr ys[at + stride]))
+                    mut lo := left.val
+                    mut hi := right.val
+                    mut offset: usize = 0
+                    for k in 0..<a.columns do
+                        v: ptr [lanes]item = ptr(usize(addr xs[offset + i]))
+                        lo = lo - xs[offset + j] * v.val
+                        hi = hi - xs[offset + j + 1] * v.val
+                        offset += step
+                    end for
+                    left.val = lo
+                    right.val = hi
+                    i += lanes
+                end while
+                while i < n do
+                    at := j * stride + i
+                    mut lo := ys[at]
+                    mut hi := ys[at + stride]
+                    mut offset: usize = 0
+                    for k in 0..<a.columns do
+                        lo = lo - xs[offset + j] * xs[offset + i]
+                        hi = hi - xs[offset + j + 1] * xs[offset + i]
+                        offset += step
+                    end for
+                    ys[at] = lo
+                    ys[at + stride] = hi
+                    inc i
+                end while
+                j += 2
+            end while
+            if j < n then
+                mut diag := ys[j * stride + j]
+                mut p := j
+                for k in 0..<a.columns do
+                    diag = diag - xs[p] * xs[p]
+                    p += step
+                end for
+                ys[j * stride + j] = diag
+            end if
+        end unchecked
+    end subtract_diagonal
+
     --  Cut the stored triangle into strips.  Each has one small
     --  triangle, and a rectangle below it for the packed product.
     --  Only the stored entries of the diagonal blocks are formed.
@@ -121,7 +189,18 @@ else
         while first < n do
             size := lesser(rank_k_block, n - first)
             panel := block(a, first, 0, size, depth)
-            if alpha == item(-1) and beta == item(1) then
+            if vector_kernel and alpha == item(-1) and beta == item(1)
+               and a.row_step == 1 and c.row_step == 1 then
+                square := block(c, first, first, size, size)
+                lanes := lanes_of(item: item)
+                if lanes == 8 then
+                    subtract_diagonal(item: item, lanes: 8, c: square, a: panel)
+                elsif lanes == 4 then
+                    subtract_diagonal(item: item, lanes: 4, c: square, a: panel)
+                else
+                    subtract_diagonal(item: item, lanes: 2, c: square, a: panel)
+                end if
+            elsif alpha == item(-1) and beta == item(1) then
                 --  Cholesky takes just the suffix of each diagonal
                 --  column, using the same gemv as the factorization.
                 for j in 0..<size do
