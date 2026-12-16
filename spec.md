@@ -2193,7 +2193,7 @@ Decisions: D496, D505, D772. Diagnostics: L0314, L0328, L0347.
 
 A rule above transcribes the tour or decides what it left open. Each decision
 under `docs/decisions/`, [indexed by subject](docs/decisions.md), gives the
-prior wording, choice, reasons, alternatives and pinning fixture. D6566 covers
-the CSV dialect. TOML keeps a name index (D6567), validates offset leap seconds
-against UTC insertions (D6568) and projects retained tables to records (D6569).
-Only new evidence can close a decision. Implementation alone leaves it open.
+prior wording, choice, reasons, alternatives and pinning fixture. Only new
+evidence can close a decision. Implementation alone leaves it open.
+
+Decisions: D6566 (CSV), D6567 (TOML), D6568 (leap seconds), D6569 (conversion).
