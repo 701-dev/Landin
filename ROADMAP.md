@@ -888,7 +888,8 @@ MessagePack within 1% of the direct calls, read it and JSON up to 5%
 slower and wrote JSON 7% slower (at `size`, MessagePack read 6% slower and the rest
 within 3%) with no evidence call left indirect, filed as SR-4021; SR-4020 files the reader-first declaration
 order that lent text forces. The docs checker no longer takes a
-parameter's `data.rows` for `core/data`'s.
+parameter's `data.rows` for `core/data`'s. Tier 2 gate run 49787685993
+(batch-46) passed.
 
 ### R28.20 — JSON, CBOR and MessagePack
 
