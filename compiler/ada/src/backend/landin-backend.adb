@@ -1630,6 +1630,7 @@ package body Landin.Backend is
          Output := Take (IR.Wrapping_Subtract, 1, Output, Read (Saved_Sum));
       end if;
       Store := Take (IR.Store_Indirect, 0, Read (Place), Output);
+      Require (IR.Indirect_Address_Slot (Of_Unit, Item, Store) = Place);
       Require (Slot (Take (IR.Store, 0, Read (Upper))) = Chain.Carry);
       Chain.Last := Block;
       Require (Position = IR.Length (Of_Unit, Item, Block)
@@ -1647,9 +1648,11 @@ package body Landin.Backend is
             case IR.Op_Of (Of_Unit, Item, V) is
                when IR.Jump =>
                   Require (IR.Target_Of (Of_Unit, Item, V)
-                             not in First + 1 .. Block or else B in First .. Block - 1);
+                             not in First + 1 .. Block
+                           or else B in First .. Block - 1);
                when IR.Branch =>
-                  Require (IR.Target_Of (Of_Unit, Item, V) not in First + 1 .. Block
+                  Require (IR.Target_Of (Of_Unit, Item, V)
+                             not in First + 1 .. Block
                            and then IR.Alternative_Of (Of_Unit, Item, V)
                              not in First + 1 .. Block);
                when others => null;
