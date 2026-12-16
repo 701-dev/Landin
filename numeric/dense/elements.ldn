@@ -195,26 +195,42 @@ walk_columns: (item: type is math.floating, m: matrix(item)) -> (yes: bool) =
     yes = m.rows > 1 and m.row_step < m.column_step
 end walk_columns
 
---- Set every element of `into` to `value`.
-public fill_matrix: (item: type is math.floating, into: matrix(item),
-                     value: item) -> none =
-    if walk_columns(into) then
-        fill_matrix_rows(transposed(into), value)
-    else
-        fill_matrix_rows(into, value)
-    end if
-end fill_matrix
-
-fill_matrix_rows: (item: type is math.floating,
-                   into: matrix(item), value: item) -> none =
-    for i in 0..<into.rows do
-        mut at: usize = i * into.row_step
-        for j in 0..<into.columns do
-            into.values[at] = value
-            at += into.column_step
+--  Keep the single loop nest on firmware. The stride dispatch and
+--  transposed view alone put the small learning example over flash.
+fixed if compiler.os == freestanding then
+    --- Set every element of `into` to `value`.
+    public fill_matrix: (item: type is math.floating, into: matrix(item),
+                         value: item) -> none =
+        for i in 0..<into.rows do
+            mut at: usize = i * into.row_step
+            for j in 0..<into.columns do
+                into.values[at] = value
+                at += into.column_step
+            end for
         end for
-    end for
-end fill_matrix_rows
+    end fill_matrix
+else
+    --- Set every element of `into` to `value`.
+    public fill_matrix: (item: type is math.floating, into: matrix(item),
+                         value: item) -> none =
+        if walk_columns(into) then
+            fill_matrix_rows(transposed(into), value)
+        else
+            fill_matrix_rows(into, value)
+        end if
+    end fill_matrix
+
+    fill_matrix_rows: (item: type is math.floating,
+                       into: matrix(item), value: item) -> none =
+        for i in 0..<into.rows do
+            mut at: usize = i * into.row_step
+            for j in 0..<into.columns do
+                into.values[at] = value
+                at += into.column_step
+            end for
+        end for
+    end fill_matrix_rows
+end if
 
 --- Set `into` to the identity: ones on the diagonal, zeros elsewhere.
 --- It need not be square.
