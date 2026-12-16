@@ -5931,6 +5931,13 @@ def reported_through(package):
     return out
 
 
+# Mask literals before searching for opening delimiters or emission calls.
+# Otherwise a double quote character literal starts a string that can span
+# procedures, and a parenthesis inside a string starts a spurious call.
+# An apostrophe following a type name can introduce a qualified expression.
+ADA_NON_CODE = re.compile(r"""--[^\n]*|"(?:""|[^"\n])*"|(?<![\w)])'[^\n]'""")
+
+
 EMISSION_CALL = re.compile(r"\b(?:Emit|Lower)_\w+\s*\(")
 #  Outside the stages a `Lower_` name is no lowering function: the
 #  simplifier's `Lower_Of` is a value's least bound, the diagnostics'
@@ -6026,7 +6033,7 @@ def check_emission_order(full_run):
                 continue
             path = os.path.join(here, name)
             with io.open(path, encoding="utf-8") as stream:
-                text = ada_without_comments(stream.read())
+                text = ADA_NON_CODE.sub(" ", stream.read())
             emission = (EMISSION_CALL if name.startswith("landin-stages-")
                         else EMISSION_CALL_OUTSIDE_STAGES)
             if not emission.search(text):

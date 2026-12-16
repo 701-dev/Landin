@@ -4270,6 +4270,20 @@ class EmissionOrder(unittest.TestCase):
             "      IR.Emit_Number (Unit, 2));\nend Go;\n"})
         self.assertEqual(len(said), 1)
 
+    def test_ada_literals_do_not_join_or_hide_calls(self):
+        source = """procedure Go is
+begin
+   Put (C = '"', "Emit_Dummy (X), Emit_Other (Y)");
+   Put ('(', ')', ',', "a ""quote"" -- (", ']');
+   Use_Both (IR.Emit_Number (Unit, 1), -- a comment
+             Lower_Value (Node));
+end Go;
+"""
+        said = reasons(checker.check_emission_order, written={
+            self.SAMPLE: source})
+        self.assertEqual(len(said), 1)
+        self.assertIn("Emit_Number and Lower_Value", said[0])
+
     def test_emissions_bound_first_pass(self):
         self.assertEqual(reasons(checker.check_emission_order, written={
             self.SAMPLE: "procedure Go is\n"
