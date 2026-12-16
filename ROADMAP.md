@@ -1098,7 +1098,7 @@ records size and speed. Tier 2 gate run 49874604127 (batch-47) passed.
 
 ### R28.30 — TOML and CSV
 
-Status: planned
+Status: active
 Depends on: R28.20
 
 Implement **TOML** (v1.0.0) and **CSV** (RFC 4180, configurable delimiter,
